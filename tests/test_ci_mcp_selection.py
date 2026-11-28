@@ -24,6 +24,9 @@ ROOT = Path(__file__).resolve().parent.parent
         "from tests.{helpers} import call",
         "server = {factory}()",
         "    from mc{p} import ClientSession",
+        'pytest.importorskip("mc{p}.types")',
+        'run([sys.executable, "-m", "{pkg}.cli", "mc{p}"])',
+        'CliRunner().invoke(main, ["mc{p}"])',
     ],
 )
 def test_a_file_that_touches_the_mcp_surface_is_selected(tmp_path, line):

@@ -20,7 +20,10 @@ _MCP_SURFACE = re.compile(
     r"|\bfrom archy import \([^)]*\bmcp"
     r"|\bmcp_helpers\b"
     r"|\bcreate_server\b"
-    r"|^\s*(?:from|import) mcp\b",
+    r"|^\s*(?:from|import) mcp\b"
+    r"""|\bimportorskip\(\s*["']mcp\b"""
+    # Starting the server: `-m archy.cli mcp`, or `invoke(main, ["mcp"])`.
+    r"""|(?:["']archy(?:\.cli)?["'],|\bmain,\s*\[)\s*["']mcp["']""",
     re.MULTILINE,
 )
 
