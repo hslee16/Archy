@@ -17,6 +17,7 @@ archy:mirrored-by ConfigPreview -> archy.cli_install, archy.install,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -34,6 +35,7 @@ from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import (
     DryRunWriteSystem,
     InstallError,
+    PendingWrites,
     RealWriteSystem,
     WriteSystem,
     write_target,
@@ -76,8 +78,7 @@ class InstallResult(BaseModel):
         """Each file touched, once, in order.
 
         Clients can share a file (Codex and OpenCode both use a project's
-        `AGENTS.md`), and every adapter's changes are rendered before any is
-        written, so each of them reports it (#1041).
+        `AGENTS.md`), and more than one of them can report it (#1041).
         """
         return list(dict.fromkeys(p for r in self.results for p in r.written))
 
@@ -171,6 +172,49 @@ def _render_uninstall(
     return rendered
 
 
+# One adapter's changes and notes, rendered over what earlier adapters will write.
+# A refusal goes into the error list instead of being raised.
+_Prepare = Callable[
+    [AgentAdapter, list[FileAction], WriteSystem, list[str]],
+    tuple[list[tuple[Path, str | None]], tuple[str, ...]],
+]
+
+
+def _prepare_uninstall(
+    adapter: AgentAdapter,
+    plan: list[FileAction],
+    write_system: WriteSystem,
+    errors: list[str],
+) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
+    return _render_uninstall(plan, write_system, errors), ()
+
+
+def _prepare_install(
+    adapter: AgentAdapter,
+    plan: list[FileAction],
+    write_system: WriteSystem,
+    errors: list[str],
+) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
+    notes = _denied_notes(plan, write_system)
+    try:
+        return render_plan(plan, write_system), notes
+    except InstallError as exc:
+        errors.append(f"{adapter.id}: {exc}")
+        return [], notes
+
+
+def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
+    """Say which permissions the user already denies, so install leaves them out."""
+    notes: list[str] = []
+    for action in plan:
+        if action.kind != "permissions":
+            continue
+        skipped = denied_archy_permission_patterns(write_system.read_text(action.path))
+        if skipped:
+            notes.append("left denied (not added to allow): " + ", ".join(skipped))
+    return tuple(notes)
+
+
 def _run_for_adapters(
     adapters: list[AgentAdapter],
     scope: Scope,
@@ -186,35 +230,8 @@ def _run_for_adapters(
     changes first, collect every ``InstallError``, and write nothing if any failed.
     """
     ws = write_system if write_system is not None else RealWriteSystem()
-    if for_uninstall:
-        prepared_uninstall: list[tuple[str, list[tuple[Path, str | None]]]] = []
-        errors: list[str] = []
-        for adapter in adapters:
-            plan = plan_for(
-                adapter,
-                scope,
-                project_root=project_root,
-                seed_permissions=seed_permissions,
-                for_uninstall=True,
-            )
-            pairs = _render_uninstall(plan, ws, errors)
-            prepared_uninstall.append((adapter.id, pairs))
-
-        if errors:
-            raise InstallError("; ".join(errors))
-
-        results: list[AdapterResult] = []
-        for adapter_id, pairs in prepared_uninstall:
-            touched = write_rendered(pairs, ws)
-            results.append(
-                AdapterResult(
-                    adapter_id=adapter_id,
-                    written=tuple(touched),
-                    notes=(),
-                )
-            )
-        return InstallResult(results=tuple(results))
-
+    pending = PendingWrites(ws)
+    prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
     prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]]]] = []
     errors: list[str] = []
     for adapter in adapters:
@@ -223,36 +240,25 @@ def _run_for_adapters(
             scope,
             project_root=project_root,
             seed_permissions=seed_permissions,
-            for_uninstall=False,
+            for_uninstall=for_uninstall,
         )
-        notes: list[str] = []
-        for action in plan:
-            if action.kind != "permissions":
-                continue
-            skipped = denied_archy_permission_patterns(ws.read_text(action.path))
-            if skipped:
-                notes.append("left denied (not added to allow): " + ", ".join(skipped))
-        try:
-            pairs = render_plan(plan, ws)
-        except InstallError as exc:
-            errors.append(f"{adapter.id}: {exc}")
-            continue
-        prepared.append((adapter.id, tuple(notes), pairs))
+        pairs, notes = prepare(adapter, plan, pending, errors)
+        write_rendered(pairs, pending)
+        prepared.append((adapter.id, notes, pairs))
 
     if errors:
         raise InstallError("; ".join(errors))
 
-    results = []
-    for adapter_id, adapter_notes, pairs in prepared:
-        touched = write_rendered(pairs, ws)
-        results.append(
+    return InstallResult(
+        results=tuple(
             AdapterResult(
                 adapter_id=adapter_id,
-                written=tuple(touched),
-                notes=adapter_notes,
+                written=tuple(write_rendered(pairs, ws)),
+                notes=notes,
             )
+            for adapter_id, notes, pairs in prepared
         )
-    return InstallResult(results=tuple(results))
+    )
 
 
 def run_install(

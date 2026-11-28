@@ -13,8 +13,8 @@ Keeping every write behind this seam is what lets the slow, OS-specific tests
 stay rare: the bulk of the suite drives the pure render functions through the
 dry-run system on a single Linux runner.
 
-archy:owns        DryRunWriteSystem, InstallError, RealWriteSystem, WriteRecord,
-                  WriteSystem, check_writable, write_target
+archy:owns        DryRunWriteSystem, InstallError, PendingWrites, RealWriteSystem,
+                  WriteRecord, WriteSystem, check_writable, write_target
 archy:mirrored-by DryRunWriteSystem -> archy.cli_install, archy.install.runner,
                   InstallError -> archy.cli_install, archy.install, archy.install.base,
                   archy.install.merge, archy.install.runner,
@@ -200,3 +200,31 @@ class DryRunWriteSystem:
 
     def remove(self, path: Path) -> None:
         self.removed.append(path)
+
+
+@dataclass
+class PendingWrites:
+    """`base` as it will read once the changes prepared so far are written.
+
+    Clients are prepared one after another and written afterwards. Two can edit
+    one file, by a shared path or a link between their configs, so each has to
+    render on top of the ones before it (#1048). Nothing reaches disk here.
+    """
+
+    base: WriteSystem
+    changes: dict[str, str] = field(default_factory=dict)
+
+    def read_text(self, path: Path) -> str | None:
+        key = os.path.realpath(path)
+        return self.changes[key] if key in self.changes else self.base.read_text(path)
+
+    def exists(self, path: Path) -> bool:
+        return self.read_text(path) is not None
+
+    def write_text(self, path: Path, content: str) -> None:
+        self.changes[os.path.realpath(path)] = content
+
+    def remove(self, path: Path) -> None:
+        # Not hidden from later clients: one that reaches the file through its
+        # own link has to find it, and decide to delete, or the link stays behind.
+        return
