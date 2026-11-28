@@ -98,6 +98,7 @@ archy:owns        create_server
 from __future__ import annotations
 
 import types
+from functools import wraps
 
 from pydantic import ConfigDict, TypeAdapter, create_model
 
@@ -238,8 +239,6 @@ def _with_expected_refusal_as_tool_error(fn):
     them `ValueError`s would also change every `except ValueError` elsewhere (#793).
     """
 
-    from functools import wraps
-
     @wraps(fn)
     def wrapped(*args, **kwargs):
         try:
@@ -263,6 +262,8 @@ def _register_tools(server: Server) -> None:
 
         return decorate
 
+    # Replaced on this instance, so each `register_archy_*` call below goes through
+    # the wrapper without knowing it exists.
     server.tool = tool  # ty: ignore[invalid-assignment]
 
     register_archy_score(server)

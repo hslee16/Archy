@@ -388,8 +388,7 @@ def _unverified_forbid_rules(
     """
     if not contracts_unverified(config, coverage, violations):
         return None
-    n = len(config.forbid)
-    return f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
+    return config.forbid_declared()
 
 
 def _contracts_handoff_to_text(

@@ -171,6 +171,11 @@ class LayerConfig(BaseModel):
     # override it in either direction. Named after import-linter's key.
     exclude_type_checking_imports: bool | None = None
 
+    def forbid_declared(self) -> str:
+        """`"3 forbid rules declared"`, the phrase CLI and MCP both open with."""
+        n = len(self.forbid)
+        return f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
+
 
 class Violation(BaseModel):
     model_config = ConfigDict(frozen=True)
