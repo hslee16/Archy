@@ -130,3 +130,6 @@ include = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "mcp_sdk: touches the MCP surface, so CI also runs it on mcp 2.x (set by tests/conftest.py)",
+]

@@ -389,7 +389,8 @@ def test_render_out_writes_only_the_named_file(sandbox):
 def _mcp_args(tool, proj: Path) -> dict:
     """Minimal arguments that make each archy MCP tool answer for the fixture project."""
     args: dict = {}
-    if "path" in tool.inputSchema.get("properties", {}):
+    # By alias, so the same key works on both SDK majors (2.x renamed the attribute).
+    if "path" in tool.model_dump(by_alias=True)["inputSchema"].get("properties", {}):
         args["path"] = str(proj)
     if tool.name in {"archy_impact", "archy_affected"}:
         args["files"] = ["pkg/b.py"]
@@ -433,7 +434,8 @@ def test_mcp_tools_write_only_cache_and_baseline(sandbox):
     # The page says every tool but archy_snapshot is annotated read-only.
     for name, tool in tools.items():
         assert tool.annotations is not None, name
-        assert (tool.annotations.readOnlyHint is False) == (name == "archy_snapshot"), name
+        read_only = tool.annotations.model_dump(by_alias=True)["readOnlyHint"]
+        assert (read_only is False) == (name == "archy_snapshot"), name
 
     written: set[str] = set()
     for name, tool in tools.items():

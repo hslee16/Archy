@@ -107,9 +107,10 @@ agents on both majors. Pin the exact message on the direct `mcp_runs.run_*` call
 and through `_call_tool`. Reproduce the `mcp 2.x compatibility` job locally with
 its own install (`uv venv`, then
 `uv pip install -e ".[contracts]" "mcp>=2,<3" pytest pytest-snapshot`) before
-pushing a change to a tool's error path. That job runs a fixed list of test files
-(`ci.yml`), so a new test file that asserts a tool error must be added to the list
-or it never runs on 2.x; #843's MCP test failed there unseen for exactly that reason.
+pushing a change to a tool's error path, and run `pytest -m mcp_sdk` there. The job
+runs that marker, which `tests/conftest.py` puts on every test file that touches the
+MCP surface (`tests/mcp_selection.py`), so nobody has to list a new file; the
+hand-written list it replaced let #843's MCP test fail on 2.x unseen.
 
 ## Tests that cannot fail
 
