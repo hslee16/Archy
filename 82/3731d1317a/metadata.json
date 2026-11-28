@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "823731d1317a",
+  "strategy": "manual-commit",
+  "branch": "alee/722-share-renderer-bits",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/82/3731d1317a/0/metadata.json",
+      "transcript": "/82/3731d1317a/0/full.jsonl",
+      "content_hash": "/82/3731d1317a/0/content_hash.txt",
+      "prompt": "/82/3731d1317a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1254,
+    "cache_creation_tokens": 1748289,
+    "cache_read_tokens": 292335235,
+    "output_tokens": 446515,
+    "api_call_count": 514
+  }
+}
