@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e55e0113e749",
+  "strategy": "manual-commit",
+  "branch": "alee/847-mcp2-marker",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/e5/5e0113e749/0/metadata.json",
+      "transcript": "/e5/5e0113e749/0/full.jsonl",
+      "content_hash": "/e5/5e0113e749/0/content_hash.txt",
+      "prompt": "/e5/5e0113e749/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1486,
+    "cache_creation_tokens": 1939694,
+    "cache_read_tokens": 312246431,
+    "output_tokens": 514827,
+    "api_call_count": 612
+  }
+}
