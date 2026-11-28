@@ -23,6 +23,7 @@ gate itself. A kill-rate threshold would need pre-registering rather than
 fitting to whatever today's number happens to be.
 
 archy:owns        candidates, main, run
+archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
@@ -153,6 +154,23 @@ def _kill_group(proc: subprocess.Popen) -> None:
         os.killpg(proc.pid, signal.SIGKILL)
 
 
+def _exit_on_termination() -> None:
+    """Turn SIGTERM and SIGHUP into `SystemExit`, so the `finally` blocks run.
+
+    The suite is in its own process group, which a signal sent to this one does
+    not reach; dying on the spot would leave it running with no timeout. An
+    ignored signal stays ignored, so `nohup` keeps working.
+    """
+
+    def leave(number: int, _frame: object) -> None:
+        raise SystemExit(128 + number)
+
+    for name in ("SIGTERM", "SIGHUP"):  # Windows has no SIGHUP
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, leave)
+
+
 def _drop_bytecode() -> None:
     """Remove every cached bytecode directory under `SRC`.
 
@@ -210,6 +228,7 @@ def _verdict(path: Path) -> str:
 
 
 def main() -> int:
+    _exit_on_termination()
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 

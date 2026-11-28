@@ -7,6 +7,7 @@ recorded is the state each test run would have seen.
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -42,8 +43,6 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
     class FakeSuite:
         """A pytest run that passes, noting what it would have imported."""
 
-        pid = 0
-
         def __init__(self, cmd, **kwargs):
             env = kwargs.get("env") or {}
             assert env.get("ARCHY_SENTINEL") == "kept"
@@ -63,11 +62,14 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
     def clean_git(cmd, **kwargs):
         return subprocess.CompletedProcess(cmd, 0)
 
+    installed = []
+    monkeypatch.setattr(mutate, "_exit_on_termination", lambda: installed.append(True))
     monkeypatch.setattr(mutate, "_kill_group", lambda proc: None)
     monkeypatch.setattr(mutate.subprocess, "Popen", FakeSuite)
     monkeypatch.setattr(mutate.subprocess, "run", clean_git)
 
     assert mutate.main() == 0
+    assert installed == [True]
 
     baseline, mutated = seen
     assert baseline == (SOURCE, False, "1")
@@ -81,11 +83,22 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX")
 
 # A stand-in for `uv run pytest`: a child that starts its own child, then hangs.
+# The grandchild must far outlast the child and `_gone`, or it dies on its own
+# and a broken kill still passes.
 PARENT = """
 import pathlib, subprocess, sys, time
-sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
 pathlib.Path(sys.argv[1]).write_text(str(sleeper.pid))
-time.sleep(60)
+time.sleep(30)
+"""
+
+# The harness itself, as far as signals go.
+DRIVER = """
+import sys
+sys.path.append(sys.argv[1])
+import mutate
+mutate._exit_on_termination()
+mutate.run([sys.executable, "-c", sys.argv[2], sys.argv[3]], 60)
 """
 
 
@@ -113,7 +126,7 @@ def _started(pid_file: Path) -> int:
 def test_a_timeout_kills_the_grandchild_too(tmp_path):
     pid_file = tmp_path / "pid"
 
-    verdict = mutate.run([sys.executable, "-c", PARENT, str(pid_file)], 3)
+    verdict = mutate.run([sys.executable, "-c", PARENT, str(pid_file)], 5)
 
     assert verdict == "timeout"
     assert _gone(_started(pid_file))
@@ -137,6 +150,39 @@ def test_an_interrupt_kills_the_grandchild_too(tmp_path, monkeypatch):
         mutate.run([sys.executable, "-c", PARENT, str(pid_file)], 30)
 
     assert _gone(interrupted[0])
+
+
+@posix_only
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_terminating_the_harness_kills_the_grandchild_too(tmp_path, name):
+    number = getattr(signal, name)
+    pid_file = tmp_path / "pid"
+    bench = str(Path(mutate.__file__).parent)
+    driver = subprocess.Popen(
+        [sys.executable, "-B", "-c", DRIVER, bench, PARENT, str(pid_file)],
+        # Whatever launched the tests may ignore SIGHUP, and the child inherits that.
+        preexec_fn=lambda: signal.signal(number, signal.SIG_DFL),
+    )
+    try:
+        grandchild = _started(pid_file)
+        driver.send_signal(number)
+
+        assert driver.wait(timeout=10) == 128 + number
+        assert _gone(grandchild)
+    finally:
+        driver.kill()
+
+
+@posix_only
+def test_an_ignored_hangup_stays_ignored():
+    before = {n: signal.getsignal(n) for n in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        mutate._exit_on_termination()
+        assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 @pytest.mark.parametrize(("code", "verdict"), [(0, "pass"), (1, "fail")])
