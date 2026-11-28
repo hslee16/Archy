@@ -33,9 +33,11 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tokenize
+from contextlib import suppress
 from pathlib import Path
 
 SRC = Path("src/archy")
@@ -123,11 +125,32 @@ def run(cmd: list[str], timeout: int) -> str:
     """
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
-    try:
-        code = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env).returncode
-    except subprocess.TimeoutExpired:
-        return "timeout"
+    # Its own process group: `uv run` has pytest as a child, and killing only
+    # `uv` would leave that running against the next mutant (#1059).
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        start_new_session=True,
+    ) as proc:
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        finally:
+            # Also reached by Ctrl-C, which a separate group does not receive.
+            _kill_group(proc)
     return "pass" if code == 0 else "fail"
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the child and everything it started. Harmless once they have all exited."""
+    if sys.platform == "win32":
+        proc.kill()  # no process groups to signal; descendants may outlive it
+        return
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
 
 
 def _drop_bytecode() -> None:
