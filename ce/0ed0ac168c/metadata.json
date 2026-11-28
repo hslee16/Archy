@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "ce0ed0ac168c",
+  "strategy": "manual-commit",
+  "branch": "alee/738-test-cycles-cleanup",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/ce/0ed0ac168c/0/metadata.json",
+      "transcript": "/ce/0ed0ac168c/0/full.jsonl",
+      "content_hash": "/ce/0ed0ac168c/0/content_hash.txt",
+      "prompt": "/ce/0ed0ac168c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1050,
+    "cache_creation_tokens": 1602067,
+    "cache_read_tokens": 227217578,
+    "output_tokens": 396696,
+    "api_call_count": 431
+  }
+}
