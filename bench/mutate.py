@@ -159,16 +159,23 @@ def _exit_on_termination() -> None:
 
     The suite is in its own process group, which a signal sent to this one does
     not reach; dying on the spot would leave it running with no timeout. An
-    ignored signal stays ignored, so `nohup` keeps working.
+    ignored signal stays ignored, so `nohup` keeps working. After the first
+    one, further ones are ignored: a second would cut the cleanup short.
     """
+    numbers = [  # Windows has no SIGHUP
+        number
+        for name in ("SIGTERM", "SIGHUP")
+        if (number := getattr(signal, name, None)) is not None
+        and signal.getsignal(number) != signal.SIG_IGN
+    ]
 
     def leave(number: int, _frame: object) -> None:
+        for other in numbers:
+            signal.signal(other, signal.SIG_IGN)
         raise SystemExit(128 + number)
 
-    for name in ("SIGTERM", "SIGHUP"):  # Windows has no SIGHUP
-        number = getattr(signal, name, None)
-        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
-            signal.signal(number, leave)
+    for number in numbers:
+        signal.signal(number, leave)
 
 
 def _drop_bytecode() -> None:

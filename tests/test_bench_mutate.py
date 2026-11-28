@@ -11,6 +11,8 @@ import signal
 import subprocess
 import sys
 import time
+import types
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -163,6 +165,7 @@ def test_terminating_the_harness_kills_the_grandchild_too(tmp_path, name):
         # Whatever launched the tests may ignore SIGHUP, and the child inherits that.
         preexec_fn=lambda: signal.signal(number, signal.SIG_DFL),
     )
+    grandchild = None
     try:
         grandchild = _started(pid_file)
         driver.send_signal(number)
@@ -171,6 +174,29 @@ def test_terminating_the_harness_kills_the_grandchild_too(tmp_path, name):
         assert _gone(grandchild)
     finally:
         driver.kill()
+        # It has its own process group, so killing the driver does not reach it.
+        if grandchild is not None:
+            with suppress(ProcessLookupError):
+                os.kill(grandchild, signal.SIGKILL)
+
+
+@posix_only
+def test_a_second_termination_cannot_cut_the_cleanup_short():
+    before = {n: signal.getsignal(n) for n in (signal.SIGHUP, signal.SIGTERM)}
+    try:
+        for number in before:
+            signal.signal(number, signal.SIG_DFL)
+        mutate._exit_on_termination()
+        leave = signal.getsignal(signal.SIGTERM)
+        assert isinstance(leave, types.FunctionType)  # armed, so the check below can fail
+
+        with pytest.raises(SystemExit):
+            leave(signal.SIGTERM, None)
+
+        assert [signal.getsignal(n) for n in before] == [signal.SIG_IGN, signal.SIG_IGN]
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 @posix_only
