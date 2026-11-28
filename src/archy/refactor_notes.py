@@ -1,9 +1,7 @@
 """Shared wording for fused refactor-priority notes.
 
 archy:owns        FusedNoteInputs, empty_window_note, fused_refactor_note
-archy:mirrored-by FusedNoteInputs -> archy.cli_render_git, archy.mcp_runs_git,
-                  empty_window_note -> archy.cli_render_git, archy.mcp_runs_git,
-                  fused_refactor_note -> archy.cli_render_git, archy.mcp_runs_git
+archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations

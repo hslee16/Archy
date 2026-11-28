@@ -23,10 +23,11 @@ from archy.duplicates import (
     with_truncation,
 )
 from archy.hotspots import Hotspot
+from archy.mcp_runs_git import _refactor_note, _RefactorNoteInputs
 from archy.refactor import (
     RefactorPriority,
 )
-from archy.refactor_notes import FusedNoteInputs, empty_window_note, fused_refactor_note
+from archy.refactor_notes import empty_window_note
 
 
 def _hotspots_note(rows: list[Hotspot], *, since: str | None, empty_window: bool) -> str | None:
@@ -299,7 +300,9 @@ def _refactor_to_dict(
     top_n: int,
     since: str | None,
     min_risk: float,
-    git_available: bool,
+    git_available: bool | None,
+    lens: str = "fused",
+    missing_git: str = "",
     no_commits: bool = False,
     empty_window: bool = False,
 ) -> dict:
@@ -309,14 +312,20 @@ def _refactor_to_dict(
         "git_available": git_available,
         "total": len(rows),
         "shown": min(top_n, len(rows)),
-        "priorities": [r.model_dump() for r in rows[:top_n]],
-        "note": fused_refactor_note(
-            FusedNoteInputs(
+        "priorities": [
+            r.model_dump()
+            | (dict.fromkeys(("cc_sum", "churn", "hotspot_score")) if lens == "structural" else {})
+            for r in rows[:top_n]
+        ],
+        "note": _refactor_note(
+            _RefactorNoteInputs(
+                lens=lens,
+                missing_git=missing_git,
                 has_rows=bool(rows),
                 min_risk=min_risk,
                 git_available=git_available,
                 no_commits=no_commits,
-                window_since=since if empty_window else None,
+                empty_window_since=since if empty_window else None,
             )
         ),
     }
@@ -327,32 +336,53 @@ def _refactor_to_text(
     *,
     top_n: int,
     min_risk: float,
-    git_available: bool,
+    git_available: bool | None,
+    lens: str = "fused",
+    missing_git: str = "",
     no_commits: bool = False,
     empty_window: bool = False,
     since: str | None = None,
 ) -> str:
     if not rows:
-        note = fused_refactor_note(
-            FusedNoteInputs(
+        note = _refactor_note(
+            _RefactorNoteInputs(
+                lens=lens,
+                missing_git=missing_git,
                 has_rows=False,
                 min_risk=min_risk,
                 git_available=git_available,
                 no_commits=no_commits,
-                window_since=since if empty_window else None,
+                empty_window_since=since if empty_window else None,
             )
         )
         return f"# {note}"
     shown = rows[:top_n]
     header = f"# {len(rows)} refactor candidate(s); showing top {len(shown)}"
-    if not git_available:
+    if lens == "structural":
+        header += " (structural lens)"
+    elif not git_available:
         if no_commits:
             header += " (structural-only: no commits yet)"
         else:
             header += " (structural-only: not a git repo or git is unavailable)"
     lines = [header, ""]
     for i, r in enumerate(shown, 1):
-        lenses = "+".join(r.lenses)
-        lines.append(f"{i}. {r.module}  [{lenses}]  priority={r.priority:.3f}")
-        lines.append(f"   {r.rationale}")
+        lines.extend(_refactor_row_lines(i, r, lens))
     return "\n".join(lines)
+
+
+def _refactor_row_lines(i: int, r: RefactorPriority, lens: str) -> list[str]:
+    """One text row: under a single lens, the score it is ranked by and that lens's inputs."""
+    lenses = "+".join(r.lenses)
+    if lens == "behavioral":
+        return [
+            f"{i}. {r.module}  [{lenses}]  hotspot_score={r.hotspot_score}",
+            f"   Behavioral CC x churn: cc_sum={r.cc_sum}, churn={r.churn}.",
+        ]
+    if lens == "structural":
+        return [
+            f"{i}. {r.module}  [{lenses}]  priority={r.priority:.3f}",
+            f"   Structural edit-risk={r.edit_risk:.3f}; propagation_cost="
+            f"{r.propagation_cost:.3f}, fan_in={r.fan_in}, instability={r.instability:.3f}.",
+        ]
+    return [f"{i}. {r.module}  [{lenses}]  priority={r.priority:.3f}", f"   {r.rationale}"]
