@@ -29,8 +29,10 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tokenize
@@ -117,11 +119,24 @@ def run(cmd: list[str], timeout: int) -> str:
     was busy would silently suppress a real survivor. It gets its own bucket so
     an inconclusive run looks inconclusive.
     """
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     try:
-        code = subprocess.run(cmd, capture_output=True, timeout=timeout).returncode
+        code = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env).returncode
     except subprocess.TimeoutExpired:
         return "timeout"
     return "pass" if code == 0 else "fail"
+
+
+def _write_source(path: Path, text: str) -> None:
+    """Write a source file under `SRC` and drop every cached bytecode there.
+
+    Python trusts a `.pyc` whose source has the same size and the same mtime to
+    the second. A `==` -> `!=` mutant keeps the size, so bytecode compiled from
+    one version could be imported for the next while `git diff` reads clean.
+    """
+    path.write_text(text, encoding="utf-8")
+    for cache in SRC.rglob("__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
 
 
 def _clean_tree() -> bool:
@@ -168,7 +183,7 @@ def main() -> int:
             # a Ctrl-C in that window left the tree corrupted.
             lines = original.splitlines(keepends=True)
             lines[i] = re.sub(pat, repl, lines[i], count=1)
-            path.write_text("".join(lines), encoding="utf-8")
+            _write_source(path, "".join(lines))
 
             own = TESTS / f"test_{path.stem}.py"
             verdict = run([*FULL_SUITE, str(own)], 180) if own.exists() else "pass"
@@ -182,7 +197,7 @@ def main() -> int:
                 survivors.append((path, i + 1, label, lines[i].strip()[:88]))
                 print(f"SURVIVED  {path}:{i + 1}  [{label}]\n          {lines[i].strip()[:88]}")
         finally:
-            path.write_text(original, encoding="utf-8")
+            _write_source(path, original)
         if k % 10 == 0:
             print(f"# ... {k}/{len(picks)} done, {len(survivors)} survivors", flush=True)
 
