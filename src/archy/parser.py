@@ -17,13 +17,16 @@ import io
 import tokenize
 from pathlib import Path
 
-import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
-from tree_sitter import Language, Parser, Query, QueryCursor
+from tree_sitter import Query, QueryCursor
 
-from archy.complexity import FunctionComplexity, walk_functions
-
-PY_LANGUAGE = Language(tsp.language())
+from archy.complexity import (
+    PY_LANGUAGE,
+    FunctionComplexity,
+    _node_text,
+    _parse,
+    walk_functions,
+)
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -192,8 +195,7 @@ def parse_file(path: Path) -> ParseResult:
 
 
 def parse_source(source: bytes) -> ParseResult:
-    parser = Parser(PY_LANGUAGE)
-    tree = parser.parse(source)
+    tree = _parse(source)
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)
 
@@ -399,10 +401,6 @@ def _extract_module_name(node, source: bytes) -> str:
             return _node_text(inner, source)
         return ""
     return _node_text(node, source)
-
-
-def _node_text(node, source: bytes) -> str:
-    return source[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
 
 def _handle_call(node, source: bytes) -> CallRef | None:
