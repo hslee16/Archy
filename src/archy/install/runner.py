@@ -78,8 +78,7 @@ class InstallResult(BaseModel):
         """Each file touched, once, in order.
 
         Clients can share a file (Codex and OpenCode both use a project's
-        `AGENTS.md`), and every adapter's changes are rendered before any is
-        written, so each of them reports it (#1041).
+        `AGENTS.md`), and more than one of them can report it (#1041).
         """
         return list(dict.fromkeys(p for r in self.results for p in r.written))
 
