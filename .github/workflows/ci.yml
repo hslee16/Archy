@@ -113,4 +113,4 @@ jobs:
           "
 
       - name: MCP suites (in-process + real stdio protocol)
-        run: .venv-mcp2/bin/python -m pytest tests/test_mcp_*.py tests/test_qualname_collision.py tests/test_config_unknown_keys.py -q
+        run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q

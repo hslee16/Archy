@@ -7,6 +7,17 @@ from pathlib import Path
 import pytest
 
 from archy.layers import ForbidRule, LayerConfig, LayerSpec
+from tests.mcp_selection import uses_mcp_sdk
+
+
+@pytest.hookimpl(tryfirst=True)  # before `-m` deselects
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    selected: dict[Path, bool] = {}
+    for item in items:
+        if item.path not in selected:
+            selected[item.path] = uses_mcp_sdk(item.path)
+        if selected[item.path]:
+            item.add_marker(pytest.mark.mcp_sdk)
 
 
 @pytest.fixture
