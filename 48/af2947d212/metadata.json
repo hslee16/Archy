@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "48af2947d212",
+  "strategy": "manual-commit",
+  "branch": "alee/1059-mutate-kill-group",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/48/af2947d212/0/metadata.json",
+      "transcript": "/48/af2947d212/0/full.jsonl",
+      "content_hash": "/48/af2947d212/0/content_hash.txt",
+      "prompt": "/48/af2947d212/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1450,
+    "cache_creation_tokens": 1916075,
+    "cache_read_tokens": 308139059,
+    "output_tokens": 503506,
+    "api_call_count": 597
+  }
+}
