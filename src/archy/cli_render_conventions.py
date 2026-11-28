@@ -7,7 +7,7 @@ archy:mirrored-by _conventions_to_dict -> archy.cli_conventions, archy.cli_rende
 
 from __future__ import annotations
 
-from archy.cli_render_common import _gate_row, _shown
+from archy.cli_render_common import _distribution, _gate_row, _name_is_the_rule, _shown
 from archy.conventions import (
     ConventionsReport,
     ModuleView,
@@ -187,16 +187,15 @@ def _kinds_lines(report: ConventionsReport, top_n: int) -> list[str]:
     if not report.bases:
         lines.append("  (none: no base defined in this project has enough subclasses)")
     for b in report.bases[:top_n]:
-        agree = f"{b.suffix_agreement:.0%}"
         note = (
             ""
-            if b.suffix_agreement >= 0.8
-            else f"  <- name is NOT the rule ({agree} share a suffix)"
+            if _name_is_the_rule(b)
+            else f"  <- name is NOT the rule ({b.suffix_agreement:.0%} share a suffix)"
         )
         lines.append(f"  {b.base:<28} {b.count:>3} @ {b.home_module}{note}")
         lines.append(f"  {'':<28}     e.g. {', '.join(b.members[:5])}")
         for c in b.shared_constants[:3]:
-            dist = ", ".join(f"{v}x{n}" for v, n in c.distribution)
+            dist = _distribution(c)
             lines.append(f"  {'':<28}     {c.name} = {dist}  ({c.setters} of {b.count} set it)")
     return lines
 
@@ -217,7 +216,7 @@ def _registry_lines(report: ConventionsReport, top_n: int) -> list[str]:
             more = f" (+{hidden})" if hidden > 0 else ""
             lines.append(f"  {'':<28}     names: {shown}{more}")
         for c in r.keyword_defaults[:3]:
-            dist = ", ".join(f"{v}x{n}" for v, n in c.distribution)
+            dist = _distribution(c)
             # "13 of 80 pass it" is the fact; a bare distribution reads as if the
             # whole family were declared that way, which inverts the meaning of
             # an argument that is usually left at its default.

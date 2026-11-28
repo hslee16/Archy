@@ -115,6 +115,25 @@ def test_kinds_say_when_the_name_is_not_the_rule():
     ]
 
 
+def test_kinds_a_name_just_under_the_bar_is_still_not_the_rule():
+    """3 of 4 members end in "Error": 75%, under the 80% bar."""
+    mostly = BaseFamily(
+        base="Mostly",
+        count=4,
+        home_module="pkg.m",
+        home_count=4,
+        members=("AError", "BError", "CError", "Mostly"),
+        suffixes=("Error", "Mostly"),
+    )
+    assert mostly.suffix_agreement == 0.75
+
+    text = _conventions_to_text(_report(bases=(mostly,)), top_n=8)
+
+    assert _section(text, "kinds")[1] == (
+        f"  {'Mostly':<28}   4 @ pkg.m  <- name is NOT the rule (75% share a suffix)"
+    )
+
+
 def test_registries_count_who_passes_an_argument():
     text = _conventions_to_text(_report(registries=(REGISTRY,)), top_n=8)
 
