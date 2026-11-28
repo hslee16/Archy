@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "ee57213720cc",
+  "strategy": "manual-commit",
+  "branch": "alee/701-complexity-helpers",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/ee/57213720cc/0/metadata.json",
+      "transcript": "/ee/57213720cc/0/full.jsonl",
+      "content_hash": "/ee/57213720cc/0/content_hash.txt",
+      "prompt": "/ee/57213720cc/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1120,
+    "cache_creation_tokens": 1643752,
+    "cache_read_tokens": 253380765,
+    "output_tokens": 417805,
+    "api_call_count": 460
+  }
+}
