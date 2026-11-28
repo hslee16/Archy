@@ -23,6 +23,7 @@ gate itself. A kill-rate threshold would need pre-registering rather than
 fitting to whatever today's number happens to be.
 
 archy:owns        candidates, main, run
+archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
@@ -33,9 +34,11 @@ import os
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tokenize
+from contextlib import suppress
 from pathlib import Path
 
 SRC = Path("src/archy")
@@ -123,11 +126,56 @@ def run(cmd: list[str], timeout: int) -> str:
     """
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
     env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
-    try:
-        code = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env).returncode
-    except subprocess.TimeoutExpired:
-        return "timeout"
+    # Its own process group: `uv run` has pytest as a child, and killing only
+    # `uv` would leave that running against the next mutant (#1059).
+    with subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        env=env,
+        start_new_session=True,
+    ) as proc:
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return "timeout"
+        finally:
+            # Also reached by Ctrl-C, which a separate group does not receive.
+            _kill_group(proc)
     return "pass" if code == 0 else "fail"
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    """Kill the child and everything it started. Harmless once they have all exited."""
+    if sys.platform == "win32":
+        proc.kill()  # no process groups to signal; descendants may outlive it
+        return
+    with suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def _exit_on_termination() -> None:
+    """Turn SIGTERM and SIGHUP into `SystemExit`, so the `finally` blocks run.
+
+    The suite is in its own process group, which a signal sent to this one does
+    not reach; dying on the spot would leave it running with no timeout. An
+    ignored signal stays ignored, so `nohup` keeps working. After the first
+    one, further ones are ignored: a second would cut the cleanup short.
+    """
+    numbers = [  # Windows has no SIGHUP
+        number
+        for name in ("SIGTERM", "SIGHUP")
+        if (number := getattr(signal, name, None)) is not None
+        and signal.getsignal(number) != signal.SIG_IGN
+    ]
+
+    def leave(number: int, _frame: object) -> None:
+        for other in numbers:
+            signal.signal(other, signal.SIG_IGN)
+        raise SystemExit(128 + number)
+
+    for number in numbers:
+        signal.signal(number, leave)
 
 
 def _drop_bytecode() -> None:
@@ -187,6 +235,7 @@ def _verdict(path: Path) -> str:
 
 
 def main() -> int:
+    _exit_on_termination()
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 
