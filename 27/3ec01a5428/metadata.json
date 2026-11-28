@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "273ec01a5428",
+  "strategy": "manual-commit",
+  "branch": "alee/1041-dry-run-overlay",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/27/3ec01a5428/0/metadata.json",
+      "transcript": "/27/3ec01a5428/0/full.jsonl",
+      "content_hash": "/27/3ec01a5428/0/content_hash.txt",
+      "prompt": "/27/3ec01a5428/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1006,
+    "cache_creation_tokens": 1573196,
+    "cache_read_tokens": 210719877,
+    "output_tokens": 382720,
+    "api_call_count": 412
+  }
+}
