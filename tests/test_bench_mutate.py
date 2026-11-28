@@ -22,10 +22,14 @@ MUTANT = "def same(a, b):\n    return a != b\n"
 
 def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch):
     src = tmp_path / "src"
-    cache = src / "__pycache__"
-    src.mkdir()
-    module = src / "thing.py"
+    package = src / "pkg" / "sub"
+    package.mkdir(parents=True)
+    cache = package / "__pycache__"
+    cache.mkdir()  # left by an earlier run, before the baseline
+    module = package / "thing.py"
     module.write_text(SOURCE)
+    monkeypatch.setenv("PYTHONPYCACHEPREFIX", str(tmp_path / "prefix"))
+    monkeypatch.setenv("ARCHY_SENTINEL", "kept")
     monkeypatch.setattr(mutate, "SRC", src)
     monkeypatch.setattr(mutate, "TESTS", tmp_path / "tests")
     monkeypatch.setattr(sys, "argv", ["mutate.py", "1"])
@@ -35,6 +39,8 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
         if cmd[0] == "git":
             return subprocess.CompletedProcess(cmd, 0)
         env = kwargs.get("env") or {}
+        assert env.get("ARCHY_SENTINEL") == "kept"
+        assert "PYTHONPYCACHEPREFIX" not in env
         seen.append((module.read_text(), cache.exists(), env.get("PYTHONDONTWRITEBYTECODE")))
         cache.mkdir(exist_ok=True)  # something compiled the module meanwhile
         return subprocess.CompletedProcess(cmd, 0)

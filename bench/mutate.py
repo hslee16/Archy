@@ -120,6 +120,7 @@ def run(cmd: list[str], timeout: int) -> str:
     an inconclusive run looks inconclusive.
     """
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
     try:
         code = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env).returncode
     except subprocess.TimeoutExpired:
@@ -127,16 +128,20 @@ def run(cmd: list[str], timeout: int) -> str:
     return "pass" if code == 0 else "fail"
 
 
-def _write_source(path: Path, text: str) -> None:
-    """Write a source file under `SRC` and drop every cached bytecode there.
+def _drop_bytecode() -> None:
+    """Remove every cached bytecode directory under `SRC`.
 
     Python trusts a `.pyc` whose source has the same size and the same mtime to
     the second. A `==` -> `!=` mutant keeps the size, so bytecode compiled from
     one version could be imported for the next while `git diff` reads clean.
     """
-    path.write_text(text, encoding="utf-8")
     for cache in SRC.rglob("__pycache__"):
         shutil.rmtree(cache, ignore_errors=True)
+
+
+def _write_source(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    _drop_bytecode()
 
 
 def _clean_tree() -> bool:
@@ -164,6 +169,7 @@ def main() -> int:
     # every mutation in reach as caught and the kill rate would read high for
     # the worst possible reason.
     print("# baseline: running the suite unmutated ...", flush=True)
+    _drop_bytecode()
     if run(FULL_SUITE, FULL_SUITE_TIMEOUT) != "pass":
         print("# refusing to run: the suite is not green before any mutation.")
         return 2
