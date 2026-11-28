@@ -381,15 +381,14 @@ def _unverified_forbid_rules(
 ) -> str | None:
     """`"3 forbid rules declared"`, or None when nothing is left unverified.
 
-    The guard and the pluralisation are what the text handoff and the JSON
+    The guard and the opening phrase are what the text handoff and the JSON
     reason have to agree on; their tails differ because one is a `#` block for a
     reader and the other a sentence for a parser. Keeping only the tails apart
     is what stops the two disagreeing about whether there is anything to say.
     """
     if not contracts_unverified(config, coverage, violations):
         return None
-    n = len(config.forbid)
-    return f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
+    return config.forbid_declared()
 
 
 def _contracts_handoff_to_text(

@@ -180,8 +180,7 @@ def _unverified_forbid_reason(
 ) -> str | None:
     if not contracts_unverified(config, coverage, []):
         return None
-    n = len(config.forbid)
-    stem = f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
+    stem = config.forbid_declared()
     if contracts is not None:
         return (
             f"{stem} and still unverified: archy_brief(contracts=True) "
@@ -348,8 +347,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         transitive_checked=False,
         transitive_unverified_reason=(
             (
-                f"{len(config.forbid)} forbid "
-                f"{'rule' if len(config.forbid) == 1 else 'rules'} declared, but this check "
+                f"{config.forbid_declared()}, but this check "
                 "governs too little of the graph to verify them; it sees DIRECT edges only. "
                 "Call archy_check(contracts=True) to evaluate them transitively via "
                 "import-linter, which sees paths a direct-edge check cannot."

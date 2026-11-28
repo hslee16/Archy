@@ -49,6 +49,11 @@ from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _SNAPSHOT_ANNOTATIONS
 from archy.simulate import EdgeSpec, SimulateReport
 
 
+def _resolve_optional(root: Path, value: str | None) -> Path | None:
+    """A caller's path argument resolved against the project, or None when not given."""
+    return resolve_against(root, [Path(value)])[0] if value else None
+
+
 def register_archy_score(server: Server) -> None:
     @server.tool(
         name="archy_score",
@@ -114,18 +119,10 @@ def register_archy_check(server: Server) -> None:
         contracts_config_path: str | None = None,
     ) -> CheckPayload | CheckErrorPayload:
         root = _project_dir(path)
-        result = run_check(
-            root,
-            config_path=resolve_against(root, [Path(config_path)])[0] if config_path else None,
-        )
+        result = run_check(root, config_path=_resolve_optional(root, config_path))
         if contracts and isinstance(result, CheckPayload):
             payload = run_contracts(
-                root,
-                config_filename=(
-                    resolve_against(root, [Path(contracts_config_path)])[0]
-                    if contracts_config_path
-                    else None
-                ),
+                root, config_filename=_resolve_optional(root, contracts_config_path)
             )
             # Only a verdict counts as "checked". Requesting contracts and having
             # import-linter turn out to be missing leaves the rules exactly as
