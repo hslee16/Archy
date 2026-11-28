@@ -245,6 +245,12 @@ class BaseFamily(BaseModel):
         )
 
 
+# How many of a registry's literal names a report or payload shows. A project can
+# declare dozens (mypy has 79 error codes), and a few are enough to see the shape.
+# Shared so the CLI and MCP cannot drift apart (#614).
+REGISTRY_LITERAL_NAMES_SHOWN = 6
+
+
 class RegistryEntry(BaseModel):
     """A constructor called repeatedly at module level to declare values.
 
