@@ -29,8 +29,10 @@ from __future__ import annotations
 
 import ast
 import io
+import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tokenize
@@ -93,19 +95,21 @@ def _prose_lines(source: str) -> set[int]:
     return covered
 
 
+def _first_mutation(line: str) -> tuple[str, str, str] | None:
+    """The first of `MUTATIONS` that applies to `line`, if the line is code worth mutating."""
+    if SKIP.search(line) or not line.strip():
+        return None
+    return next((m for m in MUTATIONS if re.search(m[0], line)), None)
+
+
 def candidates() -> list[tuple[Path, int, str, str, str]]:
     out = []
     for path in sorted(SRC.rglob("*.py")):
         source = path.read_text(encoding="utf-8")
         prose = _prose_lines(source)
-        lines = source.splitlines()
-        for i, line in enumerate(lines):
-            if i in prose or SKIP.search(line) or not line.strip():
-                continue
-            for pat, repl, label in MUTATIONS:
-                if re.search(pat, line):
-                    out.append((path, i, pat, repl, label))
-                    break
+        for i, line in enumerate(source.splitlines()):
+            if i not in prose and (mutation := _first_mutation(line)):
+                out.append((path, i, *mutation))
     return out
 
 
@@ -117,11 +121,29 @@ def run(cmd: list[str], timeout: int) -> str:
     was busy would silently suppress a real survivor. It gets its own bucket so
     an inconclusive run looks inconclusive.
     """
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
     try:
-        code = subprocess.run(cmd, capture_output=True, timeout=timeout).returncode
+        code = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env).returncode
     except subprocess.TimeoutExpired:
         return "timeout"
     return "pass" if code == 0 else "fail"
+
+
+def _drop_bytecode() -> None:
+    """Remove every cached bytecode directory under `SRC`.
+
+    Python trusts a `.pyc` whose source has the same size and the same mtime to
+    the second. A `==` -> `!=` mutant keeps the size, so bytecode compiled from
+    one version could be imported for the next while `git diff` reads clean.
+    """
+    for cache in SRC.rglob("__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+def _write_source(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    _drop_bytecode()
 
 
 def _clean_tree() -> bool:
@@ -135,22 +157,41 @@ def _clean_tree() -> bool:
     return subprocess.run(["git", "diff", "--quiet", "--", str(SRC)]).returncode == 0
 
 
+def _refusal() -> str | None:
+    """Why no mutation result could be trusted, or `None` when one could.
+
+    🔴 BASELINE FIRST, OR EVERY NUMBER IS FLATTERING. `run` reports a failing
+    suite as "the mutation was caught", so one pre-existing failure would mark
+    every mutation in reach as caught and the kill rate would read high for
+    the worst possible reason.
+    """
+    if not _clean_tree():
+        return (
+            f"# refusing to run: {SRC} has uncommitted changes.\n"
+            "# a mutation left by a crashed run would be restored AS the original."
+        )
+    print("# baseline: running the suite unmutated ...", flush=True)
+    _drop_bytecode()
+    if run(FULL_SUITE, FULL_SUITE_TIMEOUT) != "pass":
+        return "# refusing to run: the suite is not green before any mutation."
+    return None
+
+
+def _verdict(path: Path) -> str:
+    """The mutated module's own test file first, then the whole suite if that passes."""
+    own = TESTS / f"test_{path.stem}.py"
+    verdict = run([*FULL_SUITE, str(own)], 180) if own.exists() else "pass"
+    if verdict == "pass":
+        verdict = run(FULL_SUITE, FULL_SUITE_TIMEOUT)
+    return verdict
+
+
 def main() -> int:
     n = int(sys.argv[1]) if len(sys.argv) > 1 else 60
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
 
-    if not _clean_tree():
-        print(f"# refusing to run: {SRC} has uncommitted changes.")
-        print("# a mutation left by a crashed run would be restored AS the original.")
-        return 2
-
-    # 🔴 BASELINE FIRST, OR EVERY NUMBER IS FLATTERING. `run` reports a failing
-    # suite as "the mutation was caught", so one pre-existing failure would mark
-    # every mutation in reach as caught and the kill rate would read high for
-    # the worst possible reason.
-    print("# baseline: running the suite unmutated ...", flush=True)
-    if run(FULL_SUITE, FULL_SUITE_TIMEOUT) != "pass":
-        print("# refusing to run: the suite is not green before any mutation.")
+    if (refusal := _refusal()) is not None:
+        print(refusal)
         return 2
 
     picks = candidates()
@@ -168,12 +209,9 @@ def main() -> int:
             # a Ctrl-C in that window left the tree corrupted.
             lines = original.splitlines(keepends=True)
             lines[i] = re.sub(pat, repl, lines[i], count=1)
-            path.write_text("".join(lines), encoding="utf-8")
+            _write_source(path, "".join(lines))
 
-            own = TESTS / f"test_{path.stem}.py"
-            verdict = run([*FULL_SUITE, str(own)], 180) if own.exists() else "pass"
-            if verdict == "pass":
-                verdict = run(FULL_SUITE, FULL_SUITE_TIMEOUT)
+            verdict = _verdict(path)
 
             if verdict == "timeout":
                 inconclusive.append((path, i + 1, label))
@@ -182,7 +220,7 @@ def main() -> int:
                 survivors.append((path, i + 1, label, lines[i].strip()[:88]))
                 print(f"SURVIVED  {path}:{i + 1}  [{label}]\n          {lines[i].strip()[:88]}")
         finally:
-            path.write_text(original, encoding="utf-8")
+            _write_source(path, original)
         if k % 10 == 0:
             print(f"# ... {k}/{len(picks)} done, {len(survivors)} survivors", flush=True)
 
