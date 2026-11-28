@@ -172,6 +172,7 @@ def test_terminating_the_harness_kills_the_grandchild_too(tmp_path, name):
 
         assert driver.wait(timeout=10) == 128 + number
         assert _gone(grandchild)
+        grandchild = None  # confirmed dead; its number may be reused
     finally:
         driver.kill()
         # It has its own process group, so killing the driver does not reach it.
