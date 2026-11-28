@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "4942ec8ef0ca",
+  "strategy": "manual-commit",
+  "branch": "alee/810-mutate-bytecode",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/49/42ec8ef0ca/0/metadata.json",
+      "transcript": "/49/42ec8ef0ca/0/full.jsonl",
+      "content_hash": "/49/42ec8ef0ca/0/content_hash.txt",
+      "prompt": "/49/42ec8ef0ca/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1312,
+    "cache_creation_tokens": 1814121,
+    "cache_read_tokens": 295650123,
+    "output_tokens": 460400,
+    "api_call_count": 539
+  }
+}
