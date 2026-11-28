@@ -20,6 +20,9 @@ def test_bytes_that_are_not_utf8_are_replaced_not_raised():
     assert list(features) == [1]
     assert features[1].concrete_hash
     assert list(extract_token_bags(UNDECODABLE)) == [1]
+    # Replaced, not dropped: the bad byte still tells two literals apart.
+    without = extract_function_features(b"def f():\n    return 'caf'\n")
+    assert features[1].concrete_hash != without[1].concrete_hash
 
 
 @pytest.mark.parametrize(
