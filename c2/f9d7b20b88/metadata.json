@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "c2f9d7b20b88",
+  "strategy": "manual-commit",
+  "branch": "alee/1053-parser-reuse",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/c2/f9d7b20b88/0/metadata.json",
+      "transcript": "/c2/f9d7b20b88/0/full.jsonl",
+      "content_hash": "/c2/f9d7b20b88/0/content_hash.txt",
+      "prompt": "/c2/f9d7b20b88/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1160,
+    "cache_creation_tokens": 1659095,
+    "cache_read_tokens": 268280174,
+    "output_tokens": 425845,
+    "api_call_count": 476
+  }
+}
