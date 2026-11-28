@@ -9,7 +9,8 @@ archy:mirrored-by _distribution -> archy.cli_render_check,
                   archy.cli_render, _location -> archy.cli_render,
                   archy.cli_render_check, archy.cli_render_history,
                   _name_is_the_rule -> archy.cli_render_check,
-                  archy.cli_render_conventions
+                  archy.cli_render_conventions, _rule_of -> archy.cli_render_check,
+                  archy.cli_render_history
 """
 
 from __future__ import annotations

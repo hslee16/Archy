@@ -36,6 +36,7 @@ from archy.cli_render_common import (
     _indent_block,
     _location,
     _name_is_the_rule,
+    _rule_of,
 )
 from archy.contracts import (
     ContractsResult,
@@ -140,7 +141,7 @@ def _violations_to_text(
     for v in violations:
         rule_pair = (v.rule.from_layer, v.rule.to_layer)
         if rule_pair != current_rule:
-            lines.append(f"\n{v.rule.from_layer} -> {v.rule.to_layer} (forbidden):")
+            lines.append(f"\n{_rule_of(v)} (forbidden):")
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"
