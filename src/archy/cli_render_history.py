@@ -15,8 +15,10 @@ from __future__ import annotations
 
 from archy.cli_render_common import (
     _added_block,
+    _edge_under_rule,
     _format_lines,
     _location,
+    _rule_of,
     _score_delta_lines,
     _summary_to_text,
 )
@@ -200,13 +202,9 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
         f"# violations: +{len(violations.added)} added, -{len(violations.resolved)} resolved",
     ]
     for v in violations.added:
-        lines.append(
-            f"  + {_location(v.path, v.lines)}{v.source} -> {v.target}  "
-            f"({v.rule.from_layer} -> {v.rule.to_layer})"
-        )
+        lines.append(f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}")
     for v in violations.resolved:
-        rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-        lines.append(f"  - {v.source} -> {v.target}  resolved ({rule})")
+        lines.append(f"  - {v.source} -> {v.target}  resolved ({_rule_of(v)})")
     return lines
 
 
@@ -298,10 +296,7 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
         ),
         *_added_block(
             f"# new layer violations (+{len(violations)}):",
-            [
-                f"  + {v.source} -> {v.target}  ({v.rule.from_layer} -> {v.rule.to_layer})"
-                for v in violations
-            ],
+            [f"  + {_edge_under_rule(v)}" for v in violations],
         ),
         *_added_block(
             f"# new required-reach violations (+{len(required)}):",

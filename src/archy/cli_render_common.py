@@ -1,11 +1,15 @@
 """Text and JSON helpers several command renderers share: locations, gates, deltas, summaries.
 
-archy:mirrored-by _format_lines -> archy.cli_render_check, archy.cli_render_graph,
+archy:mirrored-by _distribution -> archy.cli_render_check,
+                  archy.cli_render_conventions,
+                  _format_lines -> archy.cli_render_check, archy.cli_render_graph,
                   archy.cli_render_history, _gate_row -> archy.cli_render_check,
                   archy.cli_render_conventions, _gate_to_dict -> archy.cli_history,
                   archy.cli_render, _gate_to_text -> archy.cli_history,
                   archy.cli_render, _location -> archy.cli_render,
-                  archy.cli_render_check, archy.cli_render_history
+                  archy.cli_render_check, archy.cli_render_history,
+                  _name_is_the_rule -> archy.cli_render_check,
+                  archy.cli_render_conventions
 """
 
 from __future__ import annotations
@@ -13,16 +17,37 @@ from __future__ import annotations
 from archy.conventions import (
     Gate,
 )
+from archy.conventions_models import BaseFamily, SharedConstant
 from archy.diff import (
     DiffSummary,
     ScoreDelta,
 )
+from archy.layers_models import Violation
 
 
 def _format_lines(lines: tuple[int, ...]) -> str:
     label = "lines" if len(lines) > 1 else "line"
     text = ", ".join(str(n) for n in lines) or "?"
     return f"({label}: {text})"
+
+
+def _name_is_the_rule(family: BaseFamily) -> bool:
+    """Whether enough members share a suffix for the name to be the convention."""
+    return family.suffix_agreement >= 0.8
+
+
+def _distribution(constant: SharedConstant) -> str:
+    """`1x2, 2x1`: each value and how many sites set it."""
+    return ", ".join(f"{value}x{count}" for value, count in constant.distribution)
+
+
+def _rule_of(violation: Violation) -> str:
+    return f"{violation.rule.from_layer} -> {violation.rule.to_layer}"
+
+
+def _edge_under_rule(violation: Violation) -> str:
+    """The offending edge, then the rule it breaks in brackets."""
+    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)})"
 
 
 def _location(path: str, lines: tuple[int, ...]) -> str:

@@ -29,7 +29,14 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_render_common import _format_lines, _gate_row, _indent_block, _location
+from archy.cli_render_common import (
+    _distribution,
+    _format_lines,
+    _gate_row,
+    _indent_block,
+    _location,
+    _name_is_the_rule,
+)
 from archy.contracts import (
     ContractsResult,
 )
@@ -294,13 +301,11 @@ def _brief_kind_lines(report: ConventionsReport, top_n: int) -> list[str]:
         lines.append("  (no base class in this project has enough subclasses to be a convention)")
     for b in kinds:
         note = (
-            ""
-            if b.suffix_agreement >= 0.8
-            else f"  <- name is NOT the rule ({b.suffix_agreement:.0%})"
+            "" if _name_is_the_rule(b) else f"  <- name is NOT the rule ({b.suffix_agreement:.0%})"
         )
         lines.append(f"  {b.base:<26} {b.count:>3} @ {b.home_module}{note}")
         for c in b.shared_constants[:2]:
-            dist = ", ".join(f"{v}x{n}" for v, n in c.distribution)
+            dist = _distribution(c)
             lines.append(f"  {'':<26}     {c.name} = {dist}  ({c.setters} of {b.count} set it)")
     return lines
 

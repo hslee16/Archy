@@ -263,3 +263,19 @@ def test_a_finding_without_a_recorded_path_degrades_to_the_old_output():
     graph.graph["relative_paths"] = {"a": "src/a.py"}  # `b` has no entry
     [partial] = find_cycles(graph)
     assert {(e.source, e.path) for e in partial.edges} == {("a", "src/a.py"), ("b", "")}
+
+
+def test_a_resolved_violation_is_listed_with_its_rule(project: Path):
+    """The text line names the edge, then the rule it no longer breaks."""
+    baseline = project / "baseline.json"
+    assert _run("snapshot", str(project), "--out", str(baseline)).exit_code == 0
+    (project / "src" / "pkg" / "core" / "api.py").write_text("import os\n")
+    out = _run("diff", str(project), "--baseline", str(baseline)).output
+    assert "  - pkg.core.api -> pkg.cli.runner  resolved (core -> cli)" in out.splitlines()
+
+
+def test_simulate_lists_an_added_violation_without_a_location(project: Path):
+    """A proposed edge has no import line yet, so the row starts at the module."""
+    (project / "src" / "pkg" / "core" / "api.py").write_text("import os\n")
+    out = _run("simulate", str(project), "--add", "pkg.core.api:pkg.cli.runner").output
+    assert "  + pkg.core.api -> pkg.cli.runner  (core -> cli)" in out.splitlines()
