@@ -76,7 +76,8 @@ def test_the_preview_names_what_the_real_run_deletes_and_rewrites(
     preview = _run("uninstall", project, *options, "--dry-run").splitlines()
 
     assert _tree(home, project) == installed, "a dry run changed the disk"
-    # Sets: a file two clients share is listed once for each (#1041).
+    # A file two clients share is listed once, not once for each (#1041).
+    assert len(preview) == len(set(preview)), preview
     deleted = _listed(preview, "delete ")
     stripped = _listed(preview, "strip  ")
     assert all(line.startswith(("delete ", "strip  ")) for line in preview), preview
@@ -115,3 +116,23 @@ def test_a_dry_run_with_nothing_installed_says_so(simulate_os, tmp_path: Path):
 
     assert output == "Nothing to remove; archy is not installed for these targets.\n"
     assert not _tree(home)
+
+
+@pytest.mark.parametrize(("command", "verb"), [("install", "Wrote"), ("uninstall", "Cleaned up")])
+def test_the_real_run_lists_and_counts_a_shared_file_once(
+    command: str, verb: str, simulate_os, tmp_path: Path
+):
+    """Codex and OpenCode both use the project's `AGENTS.md`."""
+    simulate_os("linux")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "AGENTS.md").write_text("# Mine\n", encoding="utf-8")
+    if command == "uninstall":
+        _run("install", project, "--target", "codex,opencode", "--location", "local", "--yes")
+
+    output = _run(command, project, "--target", "codex,opencode", "--location", "local", "--yes")
+
+    listed = [line.strip() for line in output.splitlines() if line.startswith("  ")]
+    assert listed.count(str(project / "AGENTS.md")) == 1, output
+    assert len(listed) == len(set(listed))
+    assert f"{verb} {len(listed)} file(s):" in output

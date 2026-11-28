@@ -357,10 +357,11 @@ def uninstall(
                 seed_permissions=seed_permissions,
                 write_system=ws,
             )
-            for path in ws.removed:
+            # Once per file, not once per client that shares it (#1041).
+            for path in dict.fromkeys(ws.removed):
                 click.echo(f"delete {path}")
-            for record in ws.records:
-                click.echo(f"strip  {record.path}")
+            for path in dict.fromkeys(record.path for record in ws.records):
+                click.echo(f"strip  {path}")
             if not ws.removed and not ws.records:
                 click.echo("Nothing to remove; archy is not installed for these targets.")
             return
