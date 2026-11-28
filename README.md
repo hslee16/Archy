@@ -107,9 +107,9 @@ $ uvx archy check .
 # 1 layer violation(s) (config: /path/to/archy/archy.yaml)
 
 graph -> cli (forbidden):
-  src/archy/graph.py:40: archy.graph -> archy.cli  (line: 40)
-#   layer coverage: 10 of 48 modules (21%), 21 of 137 internal edges (15%); 38 module(s) match no layer (`archy check --show-unlayered`)
-#   116 scanned module(s) sit outside every declared root package and are not counted above
+  src/archy/graph.py:17: archy.graph -> archy.cli  (line: 17)
+#   layer coverage: 98 of 99 modules (99%), 332 of 335 internal edges (99%); 1 module(s) match no layer (`archy check --show-unlayered`)
+#   245 scanned module(s) sit outside every declared root package and are not counted above
 
 $ echo $?
 1
@@ -117,71 +117,40 @@ $ echo $?
 $ uvx archy cycles .
 # 1 cycle(s) found
 
-Cycle of 12 module(s):
+Cycle of 44 module(s):
   - archy.affected
   - archy.cli
-  - archy.conventions
-  - archy.duplicates
-  - archy.graph
-  - archy.headers
-  - archy.impact
-  - archy.index
-  - archy.mcp
-  - archy.scan_config
-  - archy.simulate
-  - archy.watcher
+  ...                                  (42 more modules)
 Edges:
-  src/archy/affected.py:29: archy.affected -> archy.impact  (line: 29)
-  src/archy/cli.py:27: archy.cli -> archy.affected  (line: 27)
-  src/archy/cli.py:34: archy.cli -> archy.conventions  (line: 34)
-  src/archy/cli.py:66: archy.cli -> archy.duplicates  (line: 66)
-  src/archy/cli.py:74: archy.cli -> archy.graph  (line: 74)
-  src/archy/cli.py:82: archy.cli -> archy.headers  (line: 82)
-  src/archy/cli.py:87: archy.cli -> archy.impact  (line: 87)
-  src/archy/cli.py:1537: archy.cli -> archy.index  (lines: 1537, 1538, 1566, 1591)
-  src/archy/cli.py:1511: archy.cli -> archy.mcp  (line: 1511)
-  src/archy/cli.py:111: archy.cli -> archy.scan_config  (line: 111)
-  src/archy/cli.py:113: archy.cli -> archy.simulate  (line: 113)
-  src/archy/conventions.py:72: archy.conventions -> archy.graph  (line: 72)
-  src/archy/duplicates.py:84: archy.duplicates -> archy.graph  (line: 84)
-  src/archy/graph.py:40: archy.graph -> archy.cli  (line: 40)
-  src/archy/headers.py:44: archy.headers -> archy.conventions  (line: 44)
-  src/archy/headers.py:45: archy.headers -> archy.graph  (line: 45)
-  src/archy/impact.py:28: archy.impact -> archy.graph  (line: 28)
-  src/archy/index.py:31: archy.index -> archy.graph  (line: 31)
-  src/archy/mcp.py:117: archy.mcp -> archy.affected  (line: 117)
-  src/archy/mcp.py:119: archy.mcp -> archy.conventions  (line: 119)
-  src/archy/mcp.py:157: archy.mcp -> archy.duplicates  (line: 157)
-  src/archy/mcp.py:166: archy.mcp -> archy.graph  (line: 166)
-  src/archy/mcp.py:182: archy.mcp -> archy.impact  (line: 182)
-  src/archy/mcp.py:202: archy.mcp -> archy.scan_config  (line: 202)
-  src/archy/mcp.py:204: archy.mcp -> archy.simulate  (line: 204)
-  src/archy/mcp.py:205: archy.mcp -> archy.watcher  (line: 205)
-  src/archy/scan_config.py:25: archy.scan_config -> archy.graph  (line: 25)
-  src/archy/simulate.py:46: archy.simulate -> archy.graph  (line: 46)
-  src/archy/watcher.py:35: archy.watcher -> archy.graph  (line: 35)
-  src/archy/watcher.py:36: archy.watcher -> archy.index  (line: 36)
+  src/archy/affected.py:30: archy.affected -> archy.graph  (line: 30)
+  ...
+  src/archy/cli.py:13: archy.cli -> archy.cli_graph  (line: 13)
+  ...
+  src/archy/cli_graph.py:16: archy.cli_graph -> archy.affected  (line: 16)
+  ...
+  src/archy/graph.py:17: archy.graph -> archy.cli  (line: 17)
+  ...
 
 $ uvx archy score .
-# archy score: 0.636          (0.639 before the edit)
-modularity:  0.670  (48 communities, raw Q=0.505)
-  call-weighted Q=0.699  (calls amplify community structure)
-acyclicity:  0.927  (1 cycles, tangle=0.073)
-depth:       0.533  (max depth 7)
-equality:    0.411  (Gini=0.589)
-complexity:  0.767  (2888 functions, cc_mean=2.86, cc_max=46)
-# graph: 164 modules, 319 edges     (318 before the edit)
-# propagation_cost: 0.1089  (diagnostic, not in score; MacCormack reverse-reach fraction)
-# calls: 1842 resolved across 262 edge(s), 7.03/edge  (diagnostic, not in score)
+# archy score: 0.629                   (0.604 before the edit)
+modularity:  0.683  (97 communities, raw Q=0.524)
+  call-weighted Q=0.759  (calls amplify community structure)
+acyclicity:  0.872  (1 cycles, tangle=0.128)
+depth:       0.471  (max depth 9)
+equality:    0.445  (Gini=0.555)
+complexity:  0.791  (4683 functions, cc_mean=2.67, cc_max=42)
+# graph: 344 modules, 789 edges        (788 before the edit)
+# propagation_cost: 0.1335  (diagnostic, not in score; MacCormack reverse-reach fraction)
+# calls: 3712 resolved across 582 edge(s), 6.38/edge  (diagnostic, not in score)
 ```
 
-One import, one edge. A forbidden layer edge, a twelve-module cycle, and the score down 0.003. Nothing in the diff itself says any of that, and no amount of reading the file reveals it, because the rule that makes it a violation is not in the source. You supplied it.
+One import, one edge. A forbidden layer edge, a 44-module cycle, and a score that went **up** by 0.025. Nothing in the diff itself says any of that, and no amount of reading the file reveals it, because the rule that makes it a violation is not in the source. You supplied it.
 
-Note the size of the score move. 0.003 is small, and that is the honest shape of this problem: no single edit looks alarming on the number. The cycle count going 0 to 1 and `check` exiting 1 are the signals that matter here, and the score is what catches the version of this that happens forty times over six weeks. Read [`docs/SCORING.md`](docs/SCORING.md) before treating the composite as a quality gate.
+Do not read the composite as the verdict here. Acyclicity fell (1.000 to 0.872), but depth is measured after each cycle is collapsed into one node, so the longest chain shrank from 16 to 9 and that gain was larger ([#1057](https://github.com/hslee16/archy/issues/1057)). The cycle count going 0 to 1 and `check` exiting 1 are the signals that matter. Read [`docs/SCORING.md`](docs/SCORING.md) before treating the composite as a quality gate.
 
 That example is a *direct* forbidden import, which is the easy case: an agent that reads `archy.yaml` first can catch it without archy. The harder and more honest case is a **transitive** violation, where the edit adds no forbidden import at all and reading the config tells you nothing. [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md) is a one-command reproduction of that, and it states plainly which archy surfaces catch it (one) and which miss it (three).
 
-Reproduce the example above on a checkout: add that import to `src/archy/graph.py`, then run the three commands **with the `uvx` prefix**. It has to be a separate archy, because that one import is a genuine runtime import cycle, and an editable-installed archy can no longer start to report on itself. `archy check` exits 1, which is what it does in CI and what the MCP server reports to an agent before it commits.
+The output above is from archy 0.56.0 on commit `dde901e6`, with `...` marking lines left out; the line numbers and counts move as the tree grows. Reproduce the example above on a checkout: add that import to `src/archy/graph.py`, then run the three commands **with the `uvx` prefix**. It has to be a separate archy, because that one import is a genuine runtime import cycle, and an editable-installed archy can no longer start to report on itself. `archy check` exits 1, which is what it does in CI and what the MCP server reports to an agent before it commits.
 
 ![archy demo](docs/demo.gif)
 
@@ -735,7 +704,7 @@ Unset by default, so existing configs keep their exit codes. The shape is taken 
 
 **Discovery.** `archy check` walks PATH upward to find `archy.yaml` unless `--config` is given. Exits 1 on violation.
 
-**Coverage.** Every `check` reports how much of your code the rules actually reach, on a pass as well as a failure. The example is archy's own config before every module was layered (#686); `archy check .` on this repository now reports 47 of 48 modules (98%):
+**Coverage.** Every `check` reports how much of your code the rules actually reach, on a pass as well as a failure. The example is archy's own config before every module was layered (#686); every module but the root package is layered now:
 
 ```console
 $ archy check .
