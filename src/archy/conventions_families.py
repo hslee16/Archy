@@ -382,8 +382,7 @@ def _definition_homes(facts: list[_ModuleFacts]) -> dict[str, set[str]]:
     the bare name and taking the first definition is a WRONG ANSWER, not a
     missing one: with `foo` defined in both `pkg.a` and `pkg.b`, an importer
     of `pkg.b.foo` was reported as consuming `pkg.a`, pointing an agent at a
-    module it must not edit. This repository carries five such collisions
-    (`_load_graph`, `_load_graph_pair` and `_score_to_dict` among them).
+    module it must not edit. Private helpers often share a name across modules.
     """
     defined_in: dict[str, set[str]] = defaultdict(set)
     for f in facts:
