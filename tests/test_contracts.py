@@ -8,6 +8,8 @@ on import-linter version upgrades.
 
 from __future__ import annotations
 
+import re
+
 import sys
 import textwrap
 from pathlib import Path
@@ -501,19 +503,26 @@ def test_importlinter_use_case_entry_points_present() -> None:
         assert hasattr(use_cases, name), f"import-linter missing expected entry point: {name}"
 
 
-def test_importlinter_pinned_to_supported_minor() -> None:
-    """pyproject.toml pins import-linter to >=2.11,<2.12. Assert the
-    installed version stays inside that window so a CI environment that
-    overrides the pin (and breaks the wrap) is caught here instead of
-    in production."""
+def _declared_importlinter_ranges() -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """Every `import-linter>=a.b,<c.d` in pyproject.toml, as ((a, b), (c, d))."""
+    text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+    found = re.findall(r'"import-linter>=(\d+)\.(\d+),<(\d+)\.(\d+)"', text)
+    return [((int(a), int(b)), (int(c), int(d))) for a, b, c, d in found]
+
+
+def test_the_installed_importlinter_is_inside_the_declared_range() -> None:
+    """The range users resolve is the one tested: the lockfile run holds its
+    low end and the `import-linter range top` CI job its high end (#765)."""
     from importlib.metadata import version
 
+    declared = _declared_importlinter_ranges()
+    # The `contracts` extra and the dev group, saying the same thing.
+    assert len(declared) == 2 and declared[0] == declared[1], declared
+    low, high = declared[0]
+
     installed = version("import-linter")
-    major_minor = ".".join(installed.split(".")[:2])
-    assert major_minor == "2.11", (
-        f"import-linter {installed} is outside the supported pin (2.11.x). "
-        "Update pyproject.toml and re-verify the wrap before bumping the pin."
-    )
+    major, minor = (int(part) for part in installed.split(".")[:2])
+    assert low <= (major, minor) < high, f"import-linter {installed} is outside {low}..{high}"
 
 
 def test_a_floating_layer_pattern_in_a_forbid_rule_is_refused_clearly(tmp_path: Path) -> None:

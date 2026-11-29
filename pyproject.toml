@@ -58,10 +58,12 @@ dependencies = [
 [project.optional-dependencies]
 contracts = [
     # Wraps import-linter for `archy contracts` and the `archy_contracts`
-    # MCP tool. Pinned to a single minor: the wrap depends on a non-public
+    # MCP tool. The upper bound matters: the wrap depends on a non-public
     # entry point (`_register_contract_types`) and on the `UserOptions`
-    # constructor shape, both of which can shift across minors. The
-    # contract test in tests/test_contracts.py is the canary.
+    # constructor shape, both of which can shift across minors. The lockfile
+    # holds the oldest tested minor and the `import-linter range top` CI job
+    # runs the suite on the newest one this range admits, so widening the
+    # range tests what it adds.
     "import-linter>=2.11,<2.16",
 ]
 
