@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "02c9a16f5e10",
+  "strategy": "manual-commit",
+  "branch": "alee/1071-watcher-flake",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/02/c9a16f5e10/0/metadata.json",
+      "transcript": "/02/c9a16f5e10/0/full.jsonl",
+      "content_hash": "/02/c9a16f5e10/0/content_hash.txt",
+      "prompt": "/02/c9a16f5e10/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1970,
+    "cache_creation_tokens": 2287721,
+    "cache_read_tokens": 361553704,
+    "output_tokens": 641516,
+    "api_call_count": 812
+  }
+}
