@@ -37,6 +37,12 @@ uv run archy contracts .      # transitive forbid rules, derived from archy.yaml
 uv run archy conventions . --emit-headers --check   # derived headers still true
 ```
 
+**Run `cs delta main` too, where you have it.** It is the CodeScene CLI, and
+CodeScene's check on a PR fails on findings it reports. It failed two PRs of six
+in one code-health pass only after the push (#865, #868). It needs `cs auth` and
+the network, so it is not a gate and is not in CI. Read the findings: it exits 0
+even when it has some.
+
 **`ruff check` with no path.** Running `ruff check some/file.py` is not the same
 command and will pass while CI fails: a fixture directory with deliberately
 unused imports broke the build twice in one session because it was only ever
