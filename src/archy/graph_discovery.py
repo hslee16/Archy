@@ -272,7 +272,10 @@ def _naming_root(abs_path: Path, package_roots: list[Path]) -> Path | None:
     dominated discovery on a tree with many packages (#814).
     """
     above = set(abs_path.parents)
-    owner = next((r for r in package_roots if r in above), None)
+    # A path can be a root itself: `rglob("*.py")` also yields a package
+    # directory named `x.py`.
+    holding = above | {abs_path}
+    owner = next((r for r in package_roots if r in holding), None)
     if owner is not None:
         return owner
     return next((r for r in package_roots if r.parent in above), None)

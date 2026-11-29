@@ -334,6 +334,9 @@ def test_a_soft_ignored_name_is_skipped_when_the_path_is_outside_the_scan_root(t
         # None contains it: the first listed whose parent holds it.
         (["repo/bench", "repo/src/other"], "src.app.a"),
         (["repo/src/other", "repo/bench"], "app.a"),
+        # The path is a root itself (a package directory named like a module).
+        (["repo/src", "repo/src/app/a.py"], "src.app.a"),
+        (["repo/src/app/a.py", "repo/src"], "a"),
         # Nothing holds it at all.
         (["elsewhere/pkg"], None),
     ],
