@@ -75,10 +75,11 @@ from pydantic import BaseModel, ConfigDict
 # generous headroom so healthy-but-slow work is never killed. A legitimate long
 # tool call (a full test suite) can exceed 5 minutes of quiet, so the window is
 # deliberately wider than any tool call seen in the prior benches.
-DEFAULT_STALL_AFTER = 600.0  # 10 min with no mtime advance AND no CPU
+DEFAULT_STALL_AFTER = 600.0
 DEFAULT_MAX_WALL = 3600.0  # hard ceiling regardless of liveness
 DEFAULT_POLL = 5.0
-DEFAULT_CPU_EPSILON = 2.0  # CPU-seconds within the window that still counts as idle
+# CPU-seconds. The stalled run in #282 had used 2 of them in 19 minutes.
+DEFAULT_CPU_EPSILON = 2.0
 
 
 class StallTimeout(RuntimeError):
@@ -250,7 +251,7 @@ def run_supervised(
     while True:
         try:
             proc.wait(timeout=poll)
-            break  # exited on its own
+            break
         except subprocess.TimeoutExpired:
             pass
 
