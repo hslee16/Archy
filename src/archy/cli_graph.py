@@ -22,6 +22,7 @@ from archy.cli_render import (
     _graph_to_text,
     _impact_to_dict,
     _impact_to_text,
+    _opaque_lines,
 )
 from archy.gitlog import (
     resolve_changed_paths,
@@ -227,7 +228,10 @@ def affected(
     elif quiet:
         for test_path in _affected_test_paths(g, result):
             click.echo(test_path)
-        for line in _deleted_lines(result.deleted):
+        for line in (
+            *_deleted_lines(result.deleted),
+            *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
+        ):
             click.echo(line, err=True)
     else:
         click.echo(_affected_to_text(result))

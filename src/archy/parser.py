@@ -3,7 +3,8 @@
 Robust to syntax errors: tree-sitter produces a partial tree with ERROR nodes,
 and we still recover whatever imports parsed cleanly.
 
-archy:owns        CallRef, ImportRef, ParseResult, parse_file, parse_source
+archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
+                  parse_source
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
                   ImportRef -> archy.graph_assemble, archy.graph_resolve,
                   ParseResult -> archy.duplicates, archy.graph, archy.graph_assemble,
@@ -155,6 +156,19 @@ class CallRef(BaseModel):
     line: int
 
 
+class OpaqueImport(BaseModel):
+    """A runtime import call whose target is not written out, so no edge exists.
+
+    `function` is the dotted name of the enclosing classes and functions, or
+    None at module level.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    line: int  # 1-indexed
+    function: str | None = None
+
+
 class ParseResult(BaseModel):
     """Everything archy reads from one file in a single parse.
 
@@ -173,6 +187,7 @@ class ParseResult(BaseModel):
     # Apart from `imports` because they bind no name in the module, so alias and
     # re-export resolution must not read them.
     dynamic_imports: tuple[ImportRef, ...] = ()
+    opaque_imports: tuple[OpaqueImport, ...] = ()
     calls: tuple[CallRef, ...] = ()
     functions: tuple[FunctionComplexity, ...] = ()
     has_main_guard: bool = False
@@ -222,9 +237,12 @@ def parse_source(source: bytes) -> ParseResult:
 
     functions = walk_functions(tree.root_node, source)
 
+    dynamic, opaque = _runtime_imports(call_captures.get("call", []), imports, source)
+
     return ParseResult(
         imports=tuple(imports),
-        dynamic_imports=_dynamic_imports(call_captures.get("call", []), imports, source),
+        dynamic_imports=dynamic,
+        opaque_imports=opaque,
         has_errors=tree.root_node.has_error,
         calls=tuple(calls),
         functions=functions,
@@ -404,21 +422,43 @@ def _extract_module_name(node, source: bytes) -> str:
     return _node_text(node, source)
 
 
-def _dynamic_imports(
+def _runtime_imports(
     call_nodes: list, imports: list[ImportRef], source: bytes
-) -> tuple[ImportRef, ...]:
-    """The runtime import calls whose target is written out as a literal."""
+) -> tuple[tuple[ImportRef, ...], tuple[OpaqueImport, ...]]:
+    """The runtime import calls, split by whether the target can be read."""
     importers = _importer_spellings(imports)
-    found = (_dynamic_import(node, importers, source) for node in call_nodes)
-    refs = [ref for ref in found if ref is not None]
-    return tuple(sorted(refs, key=lambda ref: (ref.line, ref.module)))
+    calls = [node for node in call_nodes if _is_import_call(node, importers, source)]
+    read = [(node, _dynamic_import(node, source)) for node in calls]
+    refs = [ref for _, ref in read if ref is not None]
+    opaque = [_opaque_import(node, source) for node, ref in read if ref is None]
+    return (
+        tuple(sorted(refs, key=lambda ref: (ref.line, ref.module))),
+        tuple(sorted(opaque, key=lambda site: site.line)),
+    )
 
 
-def _dynamic_import(node, importers: set[str], source: bytes) -> ImportRef | None:
-    if not _imports_absolutely(node, importers, source):
+def _opaque_import(node, source: bytes) -> OpaqueImport:
+    return OpaqueImport(line=node.start_point[0] + 1, function=_enclosing_scope(node, source))
+
+
+def _is_import_call(node, importers: set[str], source: bytes) -> bool:
+    function = node.child_by_field_name("function")
+    if function is None or _node_text(function, source) not in importers:
+        return False
+    return bool(_arguments(node))
+
+
+def _dynamic_import(node, source: bytes) -> ImportRef | None:
+    """The module an import call names, or None when it cannot be read.
+
+    A relative name, written with leading dots or through `__import__`'s
+    `level`, cannot.
+    """
+    function = _node_text(node.child_by_field_name("function"), source)
+    if function == "__import__" and _passes_level(node, source):
         return None
     module = _literal_module_name(node, source)
-    if module is None:
+    if module is None or module.startswith("."):
         return None
     ref = ImportRef(
         module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
@@ -427,15 +467,20 @@ def _dynamic_import(node, importers: set[str], source: bytes) -> ImportRef | Non
     return marked
 
 
-def _imports_absolutely(node, importers: set[str], source: bytes) -> bool:
-    """Whether a call is one of `importers` and nothing makes its name relative."""
-    function = node.child_by_field_name("function")
-    if function is None:
-        return False
-    spelled = _node_text(function, source)
-    if spelled not in importers:
-        return False
-    return spelled != "__import__" or not _passes_level(node, source)
+def _enclosing_scope(node, source: bytes) -> str | None:
+    named = (
+        parent.child_by_field_name("name")
+        for parent in _parents(node)
+        if parent.type in ("function_definition", "class_definition")
+    )
+    names = [_node_text(name, source) for name in named if name is not None]
+    return ".".join(reversed(names)) or None
+
+
+def _parents(node):
+    while node.parent is not None:
+        node = node.parent
+        yield node
 
 
 def _importer_spellings(imports: list[ImportRef]) -> set[str]:

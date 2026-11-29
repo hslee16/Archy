@@ -91,7 +91,8 @@ def _add_module_nodes(
     graph: nx.DiGraph, modules: list[Module], parse_results: dict[str, ParseResult]
 ) -> None:
     for m in modules:
-        cc_aggregates = _cc_aggregates(parse_results[m.qualname].functions)
+        result = parse_results[m.qualname]
+        cc_aggregates = _cc_aggregates(result.functions)
         graph.add_node(
             m.qualname,
             path=str(m.path),
@@ -99,6 +100,11 @@ def _add_module_nodes(
             external=False,
             **cc_aggregates,
         )
+        # Plain dicts, and only where there are any: node attributes are
+        # serialized as they stand by `graph --format json`.
+        if result.opaque_imports:
+            sites = [site.model_dump() for site in result.opaque_imports]
+            graph.nodes[m.qualname]["opaque_imports"] = sites
 
 
 class _Resolver(BaseModel):
