@@ -11,6 +11,7 @@ import json
 import pytest
 
 from archy.install import InstallError, Scope, resolve_targets, run_install, run_uninstall
+from archy.install.writer import PendingWrites, RealWriteSystem
 
 USERS = {"keep": True}
 
@@ -68,3 +69,93 @@ def test_nothing_is_written_when_a_later_client_refuses(project):
         _install(project, "claude,opencode")
 
     assert (project / ".mcp.json").read_text() == before
+
+
+@pytest.fixture
+def linked_settings(tmp_path):
+    """Claude's own two files are one: `.claude/settings.json` links to `.mcp.json`."""
+    (tmp_path / ".mcp.json").write_text(json.dumps(USERS))
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").symlink_to(tmp_path / ".mcp.json")
+    return tmp_path
+
+
+def test_two_actions_of_one_client_both_land_in_a_shared_file(linked_settings):
+    _install(linked_settings, "claude")
+
+    config = _config(linked_settings)
+    assert "archy" in config["mcpServers"]
+    assert config["permissions"]["allow"]
+    assert config["keep"] is True
+
+
+def test_both_actions_of_one_client_are_uninstalled_from_a_shared_file(linked_settings):
+    _install(linked_settings, "claude")
+    installed = _config(linked_settings)
+    assert installed["mcpServers"] and installed["permissions"]["allow"]
+
+    _uninstall(linked_settings, "claude")
+
+    config = _config(linked_settings)
+    assert "archy" not in json.dumps(config)
+    assert config["keep"] is True
+
+
+def test_a_link_that_differs_only_in_case_is_the_same_file(tmp_path):
+    """macOS and Windows resolve `Settings.json` to `settings.json`."""
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".gemini").mkdir()
+    shared = tmp_path / ".claude" / "settings.json"
+    shared.write_text(json.dumps(USERS))
+    spelled = tmp_path / ".claude" / "Settings.json"
+    if not spelled.exists():
+        pytest.skip("case-sensitive filesystem: these are two names")
+    (tmp_path / ".gemini" / "settings.json").symlink_to(spelled)
+
+    _install(tmp_path, "claude,gemini")
+
+    config = json.loads(shared.read_text())
+    assert config["permissions"]["allow"]
+    assert "archy" in config["mcpServers"]
+    assert config["keep"] is True
+
+
+@pytest.mark.parametrize("target", ["claude,gemini", "gemini,claude"])
+def test_a_file_not_yet_there_is_shared_through_a_folder_link_differing_in_case(tmp_path, target):
+    (tmp_path / ".claude").mkdir()
+    if not (tmp_path / ".Claude").exists():
+        pytest.skip("case-sensitive filesystem: these are two names")
+    (tmp_path / ".gemini").symlink_to(".Claude")
+    shared = tmp_path / ".claude" / "settings.json"
+    assert not shared.exists()
+
+    _install(tmp_path, target)
+
+    config = json.loads(shared.read_text())
+    assert config["permissions"]["allow"]
+    assert "archy" in config["mcpServers"]
+
+
+def test_two_files_differing_only_in_case_stay_apart(tmp_path):
+    """Names that differ only in case share a change only if they are one file.
+
+    Neither exists here, so there is nothing to prove they are, on any disk.
+    """
+    pending = PendingWrites(RealWriteSystem())
+
+    pending.write_text(tmp_path / "a.json", "changed")
+
+    assert pending.read_text(tmp_path / "A.json") is None
+
+
+def test_the_latest_change_is_read_whichever_case_wrote_it(tmp_path):
+    lower, upper = tmp_path / "a.json", tmp_path / "A.json"
+    lower.write_text("on disk")
+    if not upper.exists():
+        pytest.skip("case-sensitive filesystem: these are two names")
+    pending = PendingWrites(RealWriteSystem())
+
+    pending.write_text(lower, "first")
+    pending.write_text(upper, "second")
+
+    assert pending.read_text(lower) == "second"

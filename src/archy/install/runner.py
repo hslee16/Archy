@@ -153,10 +153,11 @@ def _render_uninstall(
     errors: list[str],
 ) -> list[tuple[Path, str | None]]:
     """Prepare uninstall changes without writing, recording refusals for all actions."""
+    pending = PendingWrites(write_system)
     rendered: list[tuple[Path, str | None]] = []
     for action in plan:
         try:
-            existing = write_system.read_text(action.path)
+            existing = pending.read_text(action.path)
         except InstallError as exc:
             errors.append(str(exc))
             continue
@@ -168,6 +169,7 @@ def _render_uninstall(
             message = str(exc)
             errors.append(message if str(action.path) in message else f"{action.path}: {message}")
             continue
+        write_rendered([(action.path, content)], pending)
         rendered.append((action.path, content))
     return rendered
 

@@ -18,6 +18,7 @@ archy:owns        DryRunWriteSystem, InstallError, PendingWrites, RealWriteSyste
 archy:mirrored-by DryRunWriteSystem -> archy.cli_install, archy.install.runner,
                   InstallError -> archy.cli_install, archy.install, archy.install.base,
                   archy.install.merge, archy.install.runner,
+                  PendingWrites -> archy.install.base, archy.install.runner,
                   WriteSystem -> archy.install.base, archy.install.runner
 """
 
@@ -202,27 +203,56 @@ class DryRunWriteSystem:
         self.removed.append(path)
 
 
+def _same_file(first: str, second: str) -> bool:
+    """Whether two paths are provably one file, which need not exist yet.
+
+    A missing file is the same one when its name is spelled alike and its
+    folders are the same folder.
+    """
+    if first == second:
+        return True
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        folder, name = os.path.split(first)
+        other_folder, other_name = os.path.split(second)
+        return bool(name) and name == other_name and _same_file(folder, other_folder)
+
+
 @dataclass
 class PendingWrites:
     """`base` as it will read once the changes prepared so far are written.
 
-    Clients are prepared one after another and written afterwards. Two can edit
-    one file, by a shared path or a link between their configs, so each has to
-    render on top of the ones before it (#1048). Nothing reaches disk here.
+    Changes are all prepared first and written afterwards. Two can edit one
+    file, by a shared path or a link between configs, whether they belong to two
+    clients (#1048) or to one client's plan (#1062), so each has to render on top
+    of the ones before it. Nothing reaches disk here.
     """
 
     base: WriteSystem
     changes: dict[str, str] = field(default_factory=dict)
 
     def read_text(self, path: Path) -> str | None:
-        key = os.path.realpath(path)
+        key = self._key(path)
         return self.changes[key] if key in self.changes else self.base.read_text(path)
 
     def exists(self, path: Path) -> bool:
         return self.read_text(path) is not None
 
     def write_text(self, path: Path, content: str) -> None:
-        self.changes[os.path.realpath(path)] = content
+        self.changes[self._key(path)] = content
+
+    def _key(self, path: Path) -> str:
+        """One key per file. `realpath` keeps the case a link was spelled with,
+        so on a case-insensitive disk one file can arrive under two spellings.
+        Hard links under other names stay apart: a write replaces one of them.
+        """
+        real = os.path.realpath(path)
+        folded = real.casefold()
+        for known in self.changes:
+            if known.casefold() == folded and _same_file(known, real):
+                return known
+        return real
 
     def remove(self, path: Path) -> None:
         # Not hidden from later clients: one that reaches the file through its
