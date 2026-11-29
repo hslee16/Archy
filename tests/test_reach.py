@@ -151,3 +151,17 @@ def test_cycle_diamond_self_import_and_disconnected_module():
     reach = {"a": 1, "b": 3, "c": 3, "d": 5, "e": 2, "s": 1, "z": 1}
     assert per_module == {name: size / 7 for name, size in reach.items()}
     assert pc == 16 / 49
+
+
+def test_a_path_through_an_external_node_still_counts():
+    """a -> ext -> b: `a` reaches `b`, so `b` is reached by both internal modules.
+
+    archy's builder gives externals no outgoing edges; this holds the function
+    to what it did before for a hand-built graph (#813).
+    """
+    g = _g(("a", "ext"), ("ext", "b"), external=("ext",))
+
+    pc, per_module = compute_propagation_cost(g)
+
+    assert per_module == {"a": 0.5, "b": 1.0}
+    assert pc == 0.75
