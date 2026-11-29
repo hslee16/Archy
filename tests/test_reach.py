@@ -118,3 +118,36 @@ def test_dag_with_branching():
     pc, per_module = compute_propagation_cost(g)
     assert per_module == {"a": 0.25, "b": 0.5, "c": 0.5, "d": 1.0}
     assert pc == pytest.approx(9.0 / 16.0)
+
+
+def test_cycle_diamond_self_import_and_disconnected_module():
+    """Hand-worked, so a faster algorithm is held to the same answers (#813).
+
+    Edges: a->b, b<->c, c->d, a->e, e->d, s->s; z is isolated; d also imports
+    an external. Seven internal modules, reverse closure including itself:
+
+        a: {a}              1      d: {a, b, c, d, e}   5
+        b: {a, b, c}        3      e: {a, e}            2
+        c: {a, b, c}        3      s: {s}, z: {z}       1 each
+
+    Project = (1+3+3+5+2+1+1) / 7^2 = 16/49. `d` is reached from `a` along two
+    paths and counts it once; the cycle and the self-import count no module twice.
+    """
+    g = _g(
+        ("a", "b"),
+        ("b", "c"),
+        ("c", "b"),
+        ("c", "d"),
+        ("a", "e"),
+        ("e", "d"),
+        ("s", "s"),
+        ("d", "ext"),
+        external=("ext",),
+    )
+    g.add_node("z", external=False)
+
+    pc, per_module = compute_propagation_cost(g)
+
+    reach = {"a": 1, "b": 3, "c": 3, "d": 5, "e": 2, "s": 1, "z": 1}
+    assert per_module == {name: size / 7 for name, size in reach.items()}
+    assert pc == 16 / 49

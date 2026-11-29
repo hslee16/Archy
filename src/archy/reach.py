@@ -51,16 +51,34 @@ def compute_propagation_cost(graph: nx.DiGraph) -> tuple[float, dict[str, float]
     if n == 0:
         return 0.0, {}
 
-    per_module: dict[str, float] = {}
-    total = 0
-    for node in internal:
-        ancestors = nx.ancestors(graph, node) & internal
-        # Reverse closure includes the node itself, so an isolated module
-        # contributes 1/N rather than 0 to propagation cost.
-        reach = len(ancestors) + 1
-        per_module[node] = reach / n
-        total += reach
+    reach = _reverse_reach_sizes(graph, internal)
+    per_module = {node: reach[node] / n for node in internal}
+    total = sum(reach.values())
     return total / (n * n), per_module
+
+
+def _reverse_reach_sizes(graph: nx.DiGraph, internal: set[str]) -> dict[str, int]:
+    """How many internal modules import each one transitively, itself included.
+
+    One pass over the condensation, importers first, with each closure held as
+    an integer bitmask. A search per module instead is quadratic and dominated
+    `score` on large trees.
+    """
+    bit = {node: 1 << index for index, node in enumerate(internal)}
+    condensed = nx.condensation(graph)
+    closure: dict[int, int] = {}
+    sizes: dict[str, int] = {}
+    for component in nx.topological_sort(condensed):
+        members = condensed.nodes[component]["members"]
+        mask = 0
+        for member in members:
+            mask |= bit.get(member, 0)
+        for importer in condensed.predecessors(component):
+            mask |= closure[importer]
+        closure[component] = mask
+        size = mask.bit_count()
+        sizes.update((member, size) for member in members if member in bit)
+    return sizes
 
 
 def package_init_edges(graph: nx.DiGraph) -> list[tuple[str, str]]:
