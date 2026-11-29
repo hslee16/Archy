@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "21952bb1a6d5",
+  "strategy": "manual-commit",
+  "branch": "alee/1084-uninstall-permission",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/21/952bb1a6d5/0/metadata.json",
+      "transcript": "/21/952bb1a6d5/0/full.jsonl",
+      "content_hash": "/21/952bb1a6d5/0/content_hash.txt",
+      "prompt": "/21/952bb1a6d5/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1920,
+    "cache_creation_tokens": 2261025,
+    "cache_read_tokens": 354469031,
+    "output_tokens": 627963,
+    "api_call_count": 791
+  }
+}
