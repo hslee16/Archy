@@ -169,6 +169,10 @@ class ParseResult(BaseModel):
 
     imports: tuple[ImportRef, ...]
     has_errors: bool
+    # `import_module("a.b")` / `__import__("a.b")` with a literal name (#831).
+    # Apart from `imports` because they bind no name in the module, so alias and
+    # re-export resolution must not read them.
+    dynamic_imports: tuple[ImportRef, ...] = ()
     calls: tuple[CallRef, ...] = ()
     functions: tuple[FunctionComplexity, ...] = ()
     has_main_guard: bool = False
@@ -220,6 +224,7 @@ def parse_source(source: bytes) -> ParseResult:
 
     return ParseResult(
         imports=tuple(imports),
+        dynamic_imports=_dynamic_imports(call_captures.get("call", []), imports, source),
         has_errors=tree.root_node.has_error,
         calls=tuple(calls),
         functions=functions,
@@ -401,6 +406,81 @@ def _extract_module_name(node, source: bytes) -> str:
             return _node_text(inner, source)
         return ""
     return _node_text(node, source)
+
+
+def _dynamic_imports(
+    call_nodes: list, imports: list[ImportRef], source: bytes
+) -> tuple[ImportRef, ...]:
+    """The runtime import calls whose target is written out as a literal."""
+    importers = _importer_spellings(imports)
+    refs: list[ImportRef] = []
+    for node in call_nodes:
+        function = node.child_by_field_name("function")
+        if function is None or _node_text(function, source) not in importers:
+            continue
+        if _node_text(function, source) == "__import__" and _passes_level(node, source):
+            continue
+        module = _literal_module_name(node, source)
+        if module is None:
+            continue
+        ref = ImportRef(
+            module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
+        )
+        refs.extend(_mark_guarded([ref], node, source))
+    return tuple(sorted(refs, key=lambda ref: (ref.line, ref.module)))
+
+
+def _importer_spellings(imports: list[ImportRef]) -> set[str]:
+    """How this file can write `importlib.import_module`, plus `__import__`."""
+    spellings = {"__import__"}
+    for ref in imports:
+        aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
+        # A relative `.importlib` keeps its dot, so neither branch takes it.
+        if ref.module == "importlib" and ref.imported_names:
+            spellings.update(
+                alias or name
+                for name, alias in zip(ref.imported_names, aliases, strict=True)
+                if name == "import_module"
+            )
+        elif not ref.imported_names and ref.module.split(".")[0] == "importlib":
+            # `import importlib.util as x` binds the submodule, not `importlib`.
+            [alias] = ref.imported_aliases or (None,)
+            if alias is None:
+                spellings.add("importlib.import_module")
+            elif ref.module == "importlib":
+                spellings.add(f"{alias}.import_module")
+    return spellings
+
+
+def _passes_level(node, source: bytes) -> bool:
+    """Whether an `__import__` call gives `level`, which can make the name relative."""
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None:
+        return False
+    values = arguments.named_children
+    return len(values) >= 5 or any(
+        value.type == "keyword_argument"
+        and _node_text(value.child_by_field_name("name"), source) == "level"
+        for value in values
+    )
+
+
+def _literal_module_name(node, source: bytes) -> str | None:
+    """The absolute module a call names in a plain string first argument, if it does.
+
+    An f-string, a concatenation and a variable are left alone: only what is
+    written out can be resolved. A relative name matches no module as written.
+    """
+    arguments = node.child_by_field_name("arguments")
+    if arguments is None or not arguments.named_children:
+        return None
+    first = arguments.named_children[0]
+    if first.type != "string":
+        return None
+    parts = [child for child in first.named_children if child.type != "string_start"]
+    if [part.type for part in parts] != ["string_content", "string_end"]:
+        return None
+    return _node_text(parts[0], source)
 
 
 def _handle_call(node, source: bytes) -> CallRef | None:

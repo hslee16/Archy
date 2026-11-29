@@ -133,6 +133,11 @@ def _add_module_import_edges(
             if target not in graph:
                 graph.add_node(target, external=True)
             _add_or_extend_edge(graph, m.qualname, target, ref)
+    # A literal runtime import is an edge only to a module that is really here:
+    # no parent fallback and no external node from a string.
+    for ref in result.dynamic_imports:
+        if ref.module in resolver.qualname_set:
+            _add_or_extend_edge(graph, m.qualname, ref.module, ref)
 
 
 def _add_call_edges(

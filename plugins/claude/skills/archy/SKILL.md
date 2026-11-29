@@ -71,7 +71,7 @@ Discovery, navigation, verification. **Discovery** is `rg` / `find`: you do not 
 
 ### What an empty result means
 
-"Is this safe to remove" is the trigger where a zero is most dangerous. An empty `impacted` (or an empty `imported_by`, or no `impacted_tests`) means no *statically resolvable* import or call edge reaches the module. It does not see `importlib.import_module` / `__import__`, entry points and plugin registries, Django `INSTALLED_APPS`, pytest plugins, config-driven dispatch, module `__getattr__` hooks or string-keyed factories. Run `rg` for the module's name as a string before deleting anything; the payload's `empty_caveat` field repeats this whenever it applies.
+"Is this safe to remove" is the trigger where a zero is most dangerous. An empty `impacted` (or an empty `imported_by`, or no `impacted_tests`) means no *statically resolvable* import or call edge reaches the module. It sees `importlib.import_module` / `__import__` only when the module name is a string literal naming a module in the project, and not entry points and plugin registries, Django `INSTALLED_APPS`, pytest plugins, config-driven dispatch, module `__getattr__` hooks or string-keyed factories. Run `rg` for the module's name as a string before deleting anything; the payload's `empty_caveat` field repeats this whenever it applies.
 
 ## The loop
 
