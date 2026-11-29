@@ -19,7 +19,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.contracts import ContractsConfigError, run_contracts
+from archy.contracts import ContractsConfigError, _archy_yaml_to_user_options, run_contracts
 from archy.graph import build_graph
 from archy.layers import LayerConfigError, compute_coverage, find_violations, load_config
 from archy.mcp_payloads import CheckPayload
@@ -242,3 +242,16 @@ def test_a_required_rule_below_an_external_name_is_refused_not_called_dead(
     assert f"{EXTERNAL}.orm" in result.output
     assert "can never match" in result.output
     assert "no module imports it" not in result.output
+
+
+def test_include_external_packages_is_asked_for_only_by_an_external_forbid_target(tmp_path: Path):
+    """An external layer that no `forbid` points at leaves the option off (#921)."""
+    root = _project(tmp_path, domain_imports_orm=False)
+    yaml = root / "archy.yaml"
+    assert _archy_yaml_to_user_options(yaml).session_options["include_external_packages"] == "True"
+
+    yaml.write_text(yaml.read_text().replace("to: orm}", "to: service}"))
+
+    options = _archy_yaml_to_user_options(yaml).session_options
+    assert options["root_packages"] == ["myapp"]
+    assert "include_external_packages" not in options

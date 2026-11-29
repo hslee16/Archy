@@ -42,7 +42,7 @@ import os
 import re
 import sys
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -462,12 +462,7 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path) -> UserOptions:
 
     config: LayerConfig = load_config(archy_yaml_path)
     _reject_floating_forbidden_layers(config)
-    pattern_roots = {
-        pattern.split(".", 1)[0]
-        for layer in config.layers
-        for pattern in layer.patterns
-        if not is_floating_pattern(pattern)
-    }
+    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     internal_roots, external_graph = _scanned_roots(archy_yaml_path.parent, config)
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
@@ -498,6 +493,11 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path) -> UserOptions:
     )
 
 
+def _pattern_roots(patterns: Iterable[str]) -> Iterator[str]:
+    """The root package of each pattern that has one; a floating pattern has none."""
+    return (p.split(".", 1)[0] for p in patterns if not is_floating_pattern(p))
+
+
 def _reject_floating_forbidden_layers(config: LayerConfig) -> None:
     forbidden_layers = {name for rule in config.forbid for name in (rule.from_layer, rule.to_layer)}
     for layer in config.layers:
@@ -513,10 +513,7 @@ def _reject_floating_forbidden_layers(config: LayerConfig) -> None:
 def _reject_external_sources(config: LayerConfig, external_roots: set[str]) -> None:
     for rule in config.forbid:
         source = next(layer for layer in config.layers if layer.name == rule.from_layer)
-        named = sorted(
-            {p.split(".", 1)[0] for p in source.patterns if not is_floating_pattern(p)}
-            & external_roots
-        )
+        named = sorted(set(_pattern_roots(source.patterns)) & external_roots)
         if named:
             raise LayerConfigError(
                 f"layer {rule.from_layer!r} is the source of a forbid rule but names the "
@@ -527,12 +524,11 @@ def _reject_external_sources(config: LayerConfig, external_roots: set[str]) -> N
 
 def _forbids_external_package(config: LayerConfig, external_roots: set[str]) -> bool:
     return any(
-        p.split(".", 1)[0] in external_roots
+        root in external_roots
         for rule in config.forbid
         for layer in config.layers
         if layer.name == rule.to_layer
-        for p in layer.patterns
-        if not is_floating_pattern(p)
+        for root in _pattern_roots(layer.patterns)
     )
 
 
