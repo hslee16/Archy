@@ -188,8 +188,14 @@ def find_simulate(
     hypo = _apply(graph)
     hypo_reach = None if reach_graph is None else _apply(reach_graph)
 
-    before = take_snapshot(graph, config_path=config_path, reach_graph=reach_graph)
-    after = take_snapshot(hypo, config_path=config_path, reach_graph=hypo_reach)
+    # Neither snapshot leaves this function and `score_delta` has no
+    # call-weighted field, so that diagnostic is not computed (#813).
+    before = take_snapshot(
+        graph, config_path=config_path, reach_graph=reach_graph, call_weighted=False
+    )
+    after = take_snapshot(
+        hypo, config_path=config_path, reach_graph=hypo_reach, call_weighted=False
+    )
     report = compute_diff(before, after)
     summary = summarize_diff(report, hypo, hypothetical=True)
 

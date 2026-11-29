@@ -191,7 +191,9 @@ class DiffReport(BaseModel):
     summary: DiffSummary | None = None
 
 
-def take_snapshot(graph, config_path: Path | None = None, *, reach_graph=None) -> CapturedSnapshot:
+def take_snapshot(
+    graph, config_path: Path | None = None, *, reach_graph=None, call_weighted: bool = True
+) -> CapturedSnapshot:
     """Capture score, cycles, layer, SDP, and required-reach violations from a graph.
 
     `graph` is expected to be internal-only: that is what `compute_score` and
@@ -206,8 +208,11 @@ def take_snapshot(graph, config_path: Path | None = None, *, reach_graph=None) -
     diff, deleting the bootstrap import could never surface as a regression.
     Pass the graph that still has external nodes; defaults to `graph`, which
     keeps the old behavior for callers that have no externals to give.
+
+    Pass `call_weighted=False` only for a snapshot that is never written or
+    reported (see `compute_score`).
     """
-    score = compute_score(graph)
+    score = compute_score(graph, call_weighted=call_weighted)
     cycles = tuple(find_cycles(graph, min_size=2))
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()

@@ -257,6 +257,26 @@ def test_modularity_weighted_trivial_graph_is_vacuously_perfect():
     assert raw_q == 1.0
 
 
+def test_skipping_the_call_weighted_diagnostic_changes_only_its_two_inputs():
+    """The score and every other input are the same with or without it (#813)."""
+    g = _g(("a", "b"), ("b", "c"), ("c", "a"), ("x", "y"), ("y", "z"), ("z", "x"))
+    full = compute_score(g)
+    assert full.inputs.raw_modularity_weighted != 0.0
+    assert full.inputs.modularity_weighted_community_count == 2
+
+    lean = compute_score(g, call_weighted=False)
+
+    assert lean.inputs.raw_modularity_weighted == 0.0
+    assert lean.inputs.modularity_weighted_community_count == 0
+    restored = lean.inputs.model_copy(
+        update={
+            "raw_modularity_weighted": full.inputs.raw_modularity_weighted,
+            "modularity_weighted_community_count": 2,
+        }
+    )
+    assert lean.model_copy(update={"inputs": restored}) == full
+
+
 # --- complexity ---------------------------------------------------------------
 
 

@@ -118,7 +118,13 @@ class Score(BaseModel):
     inputs: ScoreInputs
 
 
-def compute_score(graph: nx.DiGraph) -> Score:
+def compute_score(graph: nx.DiGraph, *, call_weighted: bool = True) -> Score:
+    """Score `graph`.
+
+    `call_weighted=False` skips the call-weighted modularity diagnostic and
+    leaves its two inputs at 0. It is a second community detection that costs as
+    much as the first, so a caller that never reports it can leave it out (#813).
+    """
     mod, communities, raw_q = compute_modularity(graph)
     acy, cycle_count, tangle_ratio = compute_acyclicity(graph)
     dep, max_depth = compute_depth(graph)
@@ -127,7 +133,9 @@ def compute_score(graph: nx.DiGraph) -> Score:
     call_edge_count, total_calls, calls_per_edge = _call_stats(graph)
     function_count, cc_total, cc_max, cc_mean = _cc_stats(graph)
     cpx = compute_complexity(cc_mean, function_count)
-    _, communities_weighted, raw_q_weighted = compute_modularity_weighted(graph)
+    _, communities_weighted, raw_q_weighted = (
+        compute_modularity_weighted(graph) if call_weighted else (0.0, 0, 0.0)
+    )
     overall = (mod * acy * dep * eq * cpx) ** 0.2
     return Score(
         overall=overall,
