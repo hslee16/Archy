@@ -413,43 +413,66 @@ def _dynamic_imports(
 ) -> tuple[ImportRef, ...]:
     """The runtime import calls whose target is written out as a literal."""
     importers = _importer_spellings(imports)
-    refs: list[ImportRef] = []
-    for node in call_nodes:
-        function = node.child_by_field_name("function")
-        if function is None or _node_text(function, source) not in importers:
-            continue
-        if _node_text(function, source) == "__import__" and _passes_level(node, source):
-            continue
-        module = _literal_module_name(node, source)
-        if module is None:
-            continue
-        ref = ImportRef(
-            module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
-        )
-        refs.extend(_mark_guarded([ref], node, source))
+    found = (_dynamic_import(node, importers, source) for node in call_nodes)
+    refs = [ref for ref in found if ref is not None]
     return tuple(sorted(refs, key=lambda ref: (ref.line, ref.module)))
+
+
+def _dynamic_import(node, importers: set[str], source: bytes) -> ImportRef | None:
+    if not _imports_absolutely(node, importers, source):
+        return None
+    module = _literal_module_name(node, source)
+    if module is None:
+        return None
+    ref = ImportRef(
+        module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
+    )
+    [marked] = _mark_guarded([ref], node, source)
+    return marked
+
+
+def _imports_absolutely(node, importers: set[str], source: bytes) -> bool:
+    """Whether a call is one of `importers` and nothing makes its name relative."""
+    function = node.child_by_field_name("function")
+    if function is None:
+        return False
+    spelled = _node_text(function, source)
+    if spelled not in importers:
+        return False
+    return spelled != "__import__" or not _passes_level(node, source)
 
 
 def _importer_spellings(imports: list[ImportRef]) -> set[str]:
     """How this file can write `importlib.import_module`, plus `__import__`."""
     spellings = {"__import__"}
     for ref in imports:
-        aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
-        # A relative `.importlib` keeps its dot, so neither branch takes it.
-        if ref.module == "importlib" and ref.imported_names:
-            spellings.update(
-                alias or name
-                for name, alias in zip(ref.imported_names, aliases, strict=True)
-                if name == "import_module"
-            )
-        elif not ref.imported_names and ref.module.split(".")[0] == "importlib":
-            # `import importlib.util as x` binds the submodule, not `importlib`.
-            [alias] = ref.imported_aliases or (None,)
-            if alias is None:
-                spellings.add("importlib.import_module")
-            elif ref.module == "importlib":
-                spellings.add(f"{alias}.import_module")
+        spellings.update(_spellings_bound_by(ref))
     return spellings
+
+
+def _spellings_bound_by(ref: ImportRef) -> list[str]:
+    """What one import statement lets the file call `import_module` by.
+
+    A relative `.importlib` keeps its dot, so nothing here takes it.
+    """
+    if ref.imported_names:
+        return _imported_by_name(ref) if ref.module == "importlib" else []
+    if ref.module.split(".")[0] != "importlib":
+        return []
+    [alias] = ref.imported_aliases or (None,)
+    if alias is None:
+        return ["importlib.import_module"]
+    # `import importlib.util as x` binds the submodule, not `importlib`.
+    return [f"{alias}.import_module"] if ref.module == "importlib" else []
+
+
+def _imported_by_name(ref: ImportRef) -> list[str]:
+    aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
+    return [
+        alias or name
+        for name, alias in zip(ref.imported_names, aliases, strict=True)
+        if name == "import_module"
+    ]
 
 
 def _passes_level(node, source: bytes) -> bool:

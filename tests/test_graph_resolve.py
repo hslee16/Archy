@@ -475,6 +475,8 @@ def test_a_literal_runtime_import_is_an_edge(tmp_path: Path, caller: str):
         # Another function, and another package's `importlib`.
         'from importlib import reload\nreload("pkg.target")\n',
         'from .importlib import import_module\nimport_module("pkg.target")\n',
+        # Some other thing called `importlib`, beside an unrelated plain import.
+        'import os\nfrom mine import importlib\nimportlib.import_module("pkg.target")\n',
         # Relative.
         'import importlib\nimportlib.import_module(".target", "pkg")\n',
         # Someone else's `import_module`.

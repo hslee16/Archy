@@ -133,11 +133,18 @@ def _add_module_import_edges(
             if target not in graph:
                 graph.add_node(target, external=True)
             _add_or_extend_edge(graph, m.qualname, target, ref)
-    # A literal runtime import is an edge only to a module that is really here:
-    # no parent fallback and no external node from a string.
-    for ref in result.dynamic_imports:
-        if ref.module in resolver.qualname_set:
-            _add_or_extend_edge(graph, m.qualname, ref.module, ref)
+    _add_literal_import_edges(graph, m, result, resolver)
+
+
+def _add_literal_import_edges(
+    graph: nx.DiGraph, m: Module, result: ParseResult, resolver: _Resolver
+) -> None:
+    """A literal runtime import is an edge only to a module that is really here:
+    no parent fallback and no external node from a string.
+    """
+    internal = (ref for ref in result.dynamic_imports if ref.module in resolver.qualname_set)
+    for ref in internal:
+        _add_or_extend_edge(graph, m.qualname, ref.module, ref)
 
 
 def _add_call_edges(
