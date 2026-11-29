@@ -36,7 +36,7 @@ Code plugin. Per client it writes up to three things:
    install writes **no** block: a client-wide file such as `~/.claude/CLAUDE.md`
    is loaded in every project, Python or not. Running a global install on a
    machine where an earlier version wrote that block removes it, leaving the text
-   around it as it was (an archy-owned rules file is deleted).
+   around it as it was (a rules file holding only that block is deleted).
 3. **A permission allowlist (Claude Code only)** so you are not prompted to
    approve each of the 14 `mcp__archy__*` tools on first use.
 
@@ -60,8 +60,10 @@ when it is alone on its line. Quoted with text on both sides (in backticks, say)
 it is your text and is ignored; with text on one side only the file is refused,
 since it could be either. Install writes nothing
 when it refuses; uninstall has already done the steps before the refusal, and the
-re-run finishes the rest. Cursor's and Continue's rules files are archy's own:
-install refuses the same way, and uninstall deletes them whatever they hold.
+re-run finishes the rest. Cursor's and Continue's rules files are archy's own,
+but are treated the same way: uninstall removes archy's block and deletes the file
+only when nothing else is in it, so text you added there, or reach through a link
+to it, is kept.
 
 ```bash
 uvx archy install                              # detect, confirm, wire all

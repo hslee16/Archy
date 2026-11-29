@@ -15,8 +15,6 @@ archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
                   delete_file, instructions_action, instructions_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
                   upsert_instructions, write_rendered
-archy:mirrored-by delete_file -> archy.install.adapters.continue_,
-                  archy.install.adapters.cursor
 """
 
 from __future__ import annotations
@@ -246,26 +244,21 @@ def delete_file(_existing: str | None) -> None:
     return None
 
 
-def instructions_action(
-    path: Path,
-    scope: Scope,
-    *,
-    for_uninstall: bool,
-    unrender: Callable[[str | None], str | None] = remove_instructions,
-) -> FileAction:
+def instructions_action(path: Path, scope: Scope, *, for_uninstall: bool) -> FileAction:
     """The instruction-block action for ``path``, scoped to where the user opted in.
 
     A local install writes the block into the project's own rules file, so the
     guidance appears only where archy was chosen. A global install writes
     nothing: a client-wide file is loaded in every project, Python or not, and
     an install that once wrote the block there is cleaned up by ``retire`` (#560).
-    Uninstall always gets the adapter's own ``unrender``, so install and uninstall stay inverse.
+    Uninstall strips the block and deletes the file only when nothing else is in it,
+    for a rules file archy owns as much as for a shared one (#1061).
     """
     return FileAction(
         path=path,
         kind="instructions",
         render=upsert_instructions,
-        unrender=unrender,
+        unrender=remove_instructions,
         retire=scope is Scope.GLOBAL and not for_uninstall,
     )
 

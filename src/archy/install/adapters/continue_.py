@@ -70,10 +70,5 @@ class ContinueAdapter(AgentAdapter):
                 render=render_continue_yaml,
                 unrender=delete_file,
             ),
-            instructions_action(
-                root / "rules" / "archy.md",
-                scope,
-                for_uninstall=for_uninstall,
-                unrender=delete_file,
-            ),
+            instructions_action(root / "rules" / "archy.md", scope, for_uninstall=for_uninstall),
         ]

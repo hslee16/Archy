@@ -145,7 +145,6 @@ def test_a_local_install_and_uninstall_leaves_the_project_file_as_it_was(adapter
     path = project / LOCAL_FILES[adapter_id]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("mine\n", encoding="utf-8", newline="")
-    owned = adapter_id in {"cursor", "continue"}
 
     _install(adapter_id, Scope.LOCAL, project)
     run_uninstall(
@@ -155,7 +154,5 @@ def test_a_local_install_and_uninstall_leaves_the_project_file_as_it_was(adapter
         write_system=RealWriteSystem(),
     )
 
-    # An archy-owned rules file is deleted on uninstall, user text and all (existing behaviour).
-    assert path.exists() is not owned
-    if not owned:
-        assert path.read_bytes() == b"mine\n"
+    # An archy-owned rules file keeps the user's text like any other (#1061).
+    assert path.read_bytes() == b"mine\n"
