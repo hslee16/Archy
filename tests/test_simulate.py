@@ -24,6 +24,25 @@ def _make_pkg(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
+def test_simulate_does_not_pay_for_the_call_weighted_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """`score_delta` has no such field. A snapshot that is kept still records it."""
+    g = _internal(_make_pkg(tmp_path, {"a.py": "from app import b\n", "b.py": ""}))
+    assert take_snapshot(g).score.inputs.modularity_weighted_community_count > 0
+
+    def _unwanted(graph):
+        raise AssertionError("call-weighted modularity was computed")
+
+    monkeypatch.setattr("archy.score.compute_modularity_weighted", _unwanted)
+
+    report = find_simulate(g, add=[("app.b", "app.a")], remove=[])
+
+    assert report.applied.added_edges
+    with pytest.raises(AssertionError, match="call-weighted"):
+        take_snapshot(g)
+
+
 # --- delta classification -----------------------------------------------------
 
 
