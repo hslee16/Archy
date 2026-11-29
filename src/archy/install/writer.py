@@ -112,7 +112,9 @@ def _read_text(path: Path) -> str | None:
             "archy will not edit it"
         ) from error
     except PermissionError as error:
-        if path.is_dir():
+        # Not `path.is_dir()`: before Python 3.12 that raises the same error
+        # again when the folder above cannot be entered (#1084).
+        if os.path.isdir(path):
             raise InstallError(f"{path}: is a directory; archy will not edit it") from error
         raise InstallError(f"{path}: cannot read ({error})") from error
     if text.startswith("\ufeff"):
