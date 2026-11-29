@@ -46,7 +46,7 @@ from archy.graph import (
     suggest_modules,
 )
 from archy.impact import DEFAULT_MAX_CHAINS, Impact, find_impact
-from archy.instability import compute_instability
+from archy.instability import compute_instability, without_self_imports
 from archy.mcp_payloads import (
     DSMErrorPayload,
     DSMTooLargePayload,
@@ -216,17 +216,18 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
     internal_set = set(internal)
 
     internal_view = graph.subgraph(internal)
-    instability = compute_instability(internal_view)
+    coupling_view = without_self_imports(internal_view)
+    instability = compute_instability(coupling_view)
     _, propagation_cost = compute_propagation_cost(internal_view)
-    edit_risk = compute_edit_risk(internal_view)
+    edit_risk = compute_edit_risk(coupling_view)
 
     internal_edge_count = internal_view.number_of_edges()
     external_edge_count = sum(
         1 for u, v in graph.edges() if u in internal_set and v not in internal_set
     )
 
-    fan_in = _rank_desc((n, internal_view.in_degree(n)) for n in internal)
-    fan_out = _rank_desc((n, internal_view.out_degree(n)) for n in internal)
+    fan_in = _rank_desc((n, coupling_view.in_degree(n)) for n in internal)
+    fan_out = _rank_desc((n, coupling_view.out_degree(n)) for n in internal)
 
     pagerank = _pagerank(internal_view)
     pr_sorted = _rank_desc(pagerank.items())

@@ -17,9 +17,17 @@ Modules with no incoming or outgoing internal edges are reported as
 `I = 0.0` (vacuous; no information to compute) rather than left out so
 callers can rely on a complete map.
 
-archy:owns        compute_instability
+A self-import edge (`u -> u`, from `from . import box as box` inside
+`pkg/box.py`) is not a dependency: CPython binds the name to the module
+object already in `sys.modules`, so no other module runs. `without_self_imports`
+reads those edges out of the graph for every coupling axis that counts
+importers, which keeps an unimported module at `I = 0.0` and at fan-in 0.
+
+archy:owns        compute_instability, without_self_imports
 archy:mirrored-by compute_instability -> archy.graph_assemble, archy.layers_check,
-                  archy.mcp_runs_graph, archy.refactor, archy.risk
+                  archy.mcp_runs_graph, archy.refactor, archy.risk,
+                  without_self_imports -> archy.mcp_runs_graph, archy.refactor,
+                  archy.risk, archy.score
 """
 
 from __future__ import annotations
@@ -27,13 +35,31 @@ from __future__ import annotations
 import networkx as nx
 
 
+def without_self_imports(graph: nx.DiGraph) -> nx.DiGraph:
+    """Return a view of `graph` with every self-import edge (`u -> u`) removed.
+
+    `from . import box as box` inside `pkg/box.py` rebinds a name CPython has
+    already put in `sys.modules`: no other module executes, so the module
+    depends on nothing and nothing depends on it. Counting that loop as one
+    afferent *and* one efferent edge made an unimported module read as half
+    unstable and as its own importer.
+
+    The loop stays in the graph itself: `cycles` reports a one-module cycle
+    for it on purpose (that is a real, if trivial, cycle to close). Views, not
+    copies, so narrowing a large graph costs nothing.
+    """
+    return nx.subgraph_view(graph, filter_edge=lambda u, v: u != v)
+
+
 def compute_instability(graph: nx.DiGraph) -> dict[str, float]:
     """Return Martin's `I` for every internal module in `graph`.
 
     Edges to external nodes (`external=True`) are excluded from both Ce
     and Ca counts so the metric is intrinsic to the project's own
-    architecture.
+    architecture, and self-import edges are read out first so a module
+    that only imports itself is not its own dependency.
     """
+    graph = without_self_imports(graph)
     internal = {n for n, d in graph.nodes(data=True) if not d.get("external")}
     out: dict[str, float] = {}
     for node in internal:

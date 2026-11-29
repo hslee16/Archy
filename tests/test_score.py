@@ -434,3 +434,18 @@ def test_two_connected_nodes_are_partitioned_not_waved_through(compute):
 
     assert (communities, raw_q) == (1, pytest.approx(0.0))
     assert score == pytest.approx(1 / 3)
+
+
+def test_equality_ignores_self_import_out_degree():
+    # #752: `pkg.box` does `from . import box as box`, which the graph builder
+    # records as an edge. That is not an efferent edge (nothing executes), so
+    # the dispersion must match the same graph without the loop. Hand-worked:
+    # `a` has out-degree 1 and `b` has 0, so gini([0, 1]) = 1 / (2 * 1) = 0.5
+    # and equality = 0.5. Counting the loop gives [1, 2], gini = 1/6 and
+    # equality = 5/6.
+    with_loop = _g(("a", "b"), ("b", "b"))
+    without_loop = _g(("a", "b"))
+    assert with_loop.has_edge("b", "b")  # the fixture reaches the branch
+
+    assert compute_equality(with_loop) == compute_equality(without_loop)
+    assert compute_equality(with_loop) == (0.5, 0.5)

@@ -661,3 +661,24 @@ def test_known_tool_arguments_still_run(acyclic_project: Path):
         {"path": str(acyclic_project), "focus": ["pkg.a"]},
     )
     assert structured is not None
+
+
+def test_graph_summary_fan_in_ignores_a_self_import(tmp_path: Path):
+    """#752: `from . import box as box` is not an importer on the MCP surface.
+
+    `pkg.box` only imports itself, so it has no fan-in and no fan-out; left in,
+    the loop reported 1 for both and made a module nobody imports look coupled.
+    """
+    proj = tmp_path / "proj"
+    pkg = proj / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "box.py").write_text("from pkg import box as box\n")
+    (pkg / "app.py").write_text("")
+
+    summary = run_graph_summary(proj, top_n=20)
+
+    fan_in = {e.module: e.value for e in summary.top_fan_in}
+    fan_out = {e.module: e.value for e in summary.top_fan_out}
+    assert fan_in["pkg.box"] == 0
+    assert fan_out["pkg.box"] == 0

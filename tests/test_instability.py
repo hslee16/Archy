@@ -3,6 +3,7 @@ from __future__ import annotations
 import networkx as nx
 import pytest
 
+from archy.cycles import find_cycles
 from archy.instability import compute_instability
 from archy.layers import find_sdp_violations
 
@@ -92,3 +93,37 @@ def test_find_sdp_violations_ignores_external_targets():
     # and the edge is skipped.
     g = _g(("a", "ext"), external=("ext",))
     assert find_sdp_violations(g) == []
+
+
+# --- Self-import edges (#752) -------------------------------------------------
+
+
+def test_self_import_alone_leaves_a_module_stable():
+    # `pkg.box` does `from . import box as box`, which the graph builder records
+    # as `pkg.box -> pkg.box`. No other module executes, so there is nothing to
+    # depend on and nothing that depends on it: I = 0. Counting the loop as one
+    # Ce and one Ca made a module nobody imports read as 1/2.
+    g = _g(("pkg.box", "pkg.box"))
+    assert g.has_edge("pkg.box", "pkg.box")  # the fixture reaches the branch
+
+    assert compute_instability(g)["pkg.box"] == 0.0
+
+
+def test_self_import_does_not_count_as_afferent_coupling():
+    # Hand-worked: `pkg.box` imports `pkg.util` (Ce = 1) and nobody imports
+    # `pkg.box` (Ca = 0), so I = 1/1 = 1.0. Counting the self-edge as Ca = 1
+    # would report 2/3 instead.
+    g = _g(("pkg.box", "pkg.util"), ("pkg.box", "pkg.box"))
+    assert g.has_edge("pkg.box", "pkg.box")
+
+    assert compute_instability(g)["pkg.box"] == 1.0
+
+
+def test_self_import_is_still_a_one_module_cycle():
+    # The exclusion is about coupling, not about what the graph says: `cycles`
+    # reports the trivial cycle on purpose (#752 keeps that).
+    g = _g(("pkg.box", "pkg.box"))
+
+    [cycle] = find_cycles(g)
+
+    assert cycle.modules == ("pkg.box",)

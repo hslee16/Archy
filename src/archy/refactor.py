@@ -63,7 +63,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.hotspots import compute_hotspots
-from archy.instability import compute_instability
+from archy.instability import compute_instability, without_self_imports
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 
@@ -179,10 +179,13 @@ def compute_refactor_priorities(
     hotspot_by_module = {h.module: h for h in hotspots}
 
     # Structural lens. Compute the composite plus its three terms so each row
-    # can show *why* it ranks.
-    edit_risk = compute_edit_risk(graph)
-    instability = compute_instability(graph)
-    _, propagation_cost = compute_propagation_cost(graph)
+    # can show *why* it ranks. Self-import edges are read out first so a module
+    # that only imports itself is not its own importer.
+    coupling = without_self_imports(graph)
+    coupling_external = {n for n, d in coupling.nodes(data=True) if d.get("external")}
+    edit_risk = compute_edit_risk(coupling)
+    instability = compute_instability(coupling)
+    _, propagation_cost = compute_propagation_cost(coupling)
 
     # Candidate set stays independent of the hotspot labeling floor so low
     # behavioral scores keep their position in the fused ranking.
@@ -227,9 +230,7 @@ def compute_refactor_priorities(
                 edit_risk=risk,
                 propagation_cost=propagation_cost.get(module, 0.0),
                 instability=instability.get(module, 0.0),
-                fan_in=sum(
-                    1 for p in graph.predecessors(module) if not graph.nodes[p].get("external")
-                ),
+                fan_in=sum(1 for p in coupling.predecessors(module) if p not in coupling_external),
                 rationale=_rationale(tuple(lenses), cc_sum=cc_sum, churn=churn_n, edit_risk=risk),
             )
         )

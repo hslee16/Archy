@@ -354,3 +354,21 @@ def test_cli_validates_top_and_min_risk(tmp_path: Path):
     )
     assert bad_risk.exit_code != 0
     assert "--min-risk" in bad_risk.output
+
+
+def test_self_import_does_not_inflate_fan_in():
+    """#752: a module's own `from . import box as box` is not an importer.
+
+    `pkg.box` imports `pkg.dep` (Ce = 1), is imported by `pkg.app` (Ca = 1)
+    and imports itself. Hand-worked: I = 1/2, fan_in = 1 (from `pkg.app`
+    only), so `pkg.box` clears the 0.15 risk floor through `pkg.app`, not
+    through its own loop. Counting the loop reports fan_in = 2.
+    """
+    graph = _g(("pkg.box", "pkg.box"), ("pkg.app", "pkg.box"), ("pkg.box", "pkg.dep"))
+    assert graph.has_edge("pkg.box", "pkg.box")  # the fixture reaches the branch
+
+    rows = compute_refactor_priorities(graph, churn=None)
+
+    row = next(r for r in rows if r.module == "pkg.box")
+    assert row.fan_in == 1
+    assert row.instability == pytest.approx(0.5)
