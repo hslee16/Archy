@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "339c3aaee83b",
+  "strategy": "manual-commit",
+  "branch": "alee/1077-dangling-folder-link",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/33/9c3aaee83b/0/metadata.json",
+      "transcript": "/33/9c3aaee83b/0/full.jsonl",
+      "content_hash": "/33/9c3aaee83b/0/content_hash.txt",
+      "prompt": "/33/9c3aaee83b/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1908,
+    "cache_creation_tokens": 2255380,
+    "cache_read_tokens": 352874038,
+    "output_tokens": 624711,
+    "api_call_count": 786
+  }
+}
