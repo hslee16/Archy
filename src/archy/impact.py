@@ -149,24 +149,8 @@ def find_impact(
     all); `chains_omitted` reports how many impacted modules were left out
     so the cap is never silent.
     """
-    path_to_qualname = _index_by_path(graph)
-
-    changed: set[str] = set()
-    unresolved: list[str] = []
-    for f in files:
-        resolved = f.resolve()
-        qualname = path_to_qualname.get(resolved)
-        if qualname is None:
-            unresolved.append(str(f))
-        else:
-            changed.add(qualname)
-
-    impacted: set[str] = set()
-    for q in changed:
-        if q in graph:
-            impacted |= nx.ancestors(graph, q)
-    impacted -= changed
-    impacted = {q for q in impacted if not graph.nodes[q].get("external")}
+    changed, unresolved = _resolve_files(graph, files)
+    impacted = _internal_dependents(graph, changed)
 
     internal_count = sum(1 for _, d in graph.nodes(data=True) if not d.get("external"))
     reachable = len(changed) + len(impacted)
@@ -186,6 +170,20 @@ def find_impact(
         chains=chains,
         chains_omitted=chains_omitted,
     )
+
+
+def _resolve_files(graph: nx.DiGraph, files: list[Path]) -> tuple[set[str], list[str]]:
+    """The modules `files` name, and the ones that name none."""
+    path_to_qualname = _index_by_path(graph)
+    found = [(f, path_to_qualname.get(f.resolve())) for f in files]
+    changed = {qualname for _, qualname in found if qualname is not None}
+    return changed, [str(f) for f, qualname in found if qualname is None]
+
+
+def _internal_dependents(graph: nx.DiGraph, changed: set[str]) -> set[str]:
+    """Every internal module with a path to one of `changed`, not counting them."""
+    ancestors = set().union(*(nx.ancestors(graph, q) for q in changed if q in graph))
+    return {q for q in ancestors - changed if not graph.nodes[q].get("external")}
 
 
 def opaque_sites_in(graph: nx.DiGraph, modules: set[str]) -> tuple[tuple[OpaqueSite, ...], int]:
