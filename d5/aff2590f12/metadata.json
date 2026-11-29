@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "d5aff2590f12",
+  "strategy": "manual-commit",
+  "branch": "alee/956-supervise-comments",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/d5/aff2590f12/0/metadata.json",
+      "transcript": "/d5/aff2590f12/0/full.jsonl",
+      "content_hash": "/d5/aff2590f12/0/content_hash.txt",
+      "prompt": "/d5/aff2590f12/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1824,
+    "cache_creation_tokens": 2207119,
+    "cache_read_tokens": 342721454,
+    "output_tokens": 600994,
+    "api_call_count": 751
+  }
+}
