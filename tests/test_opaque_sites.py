@@ -146,3 +146,15 @@ def test_graph_json_serializes_the_node_attribute(tmp_path: Path):
     nodes = {node["id"]: node for node in json.loads(result.output)["nodes"]}
     assert nodes["pkg.elsewhere"]["opaque_imports"] == [{"line": 1, "function": None}]
     assert "opaque_imports" not in nodes["pkg.target"]
+
+
+def test_a_changed_module_is_not_also_listed_as_impacted(tmp_path: Path):
+    """`loader` imports `target`; with both changed it is not a dependent of itself."""
+    root = _project(tmp_path)
+    files = [root / "pkg" / "target.py", root / "pkg" / "loader.py"]
+
+    result = find_impact(build_graph(root), files)
+
+    assert result.changed == ("pkg.loader", "pkg.target")
+    assert result.impacted == ("tests.test_loader",)
+    assert _rows([s.model_dump() for s in result.opaque_sites]) == _FOUND

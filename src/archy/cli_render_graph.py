@@ -73,16 +73,17 @@ def _unresolved_and_changed_lines(
 def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
     if not sites:
         return []
-    lines = [
+    return [
         "",
         f"# {len(sites) + omitted} runtime import(s) here have a target archy cannot read:",
+        *(f"  ? {_site_text(site)}" for site in sites),
+        *([f"  # {omitted} more not shown"] if omitted else []),
     ]
-    for site in sites:
-        where = f" in {site.function}" if site.function else ""
-        lines.append(f"  ? {site.path}:{site.line}{where}")
-    if omitted:
-        lines.append(f"  # {omitted} more not shown")
-    return lines
+
+
+def _site_text(site: OpaqueSite) -> str:
+    where = f" in {site.function}" if site.function else ""
+    return f"{site.path}:{site.line}{where}"
 
 
 def _affected_to_text(result: Affected) -> str:

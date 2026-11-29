@@ -427,22 +427,18 @@ def _runtime_imports(
 ) -> tuple[tuple[ImportRef, ...], tuple[OpaqueImport, ...]]:
     """The runtime import calls, split by whether the target can be read."""
     importers = _importer_spellings(imports)
-    refs: list[ImportRef] = []
-    opaque: list[OpaqueImport] = []
-    for node in call_nodes:
-        if not _is_import_call(node, importers, source):
-            continue
-        ref = _dynamic_import(node, source)
-        if ref is None:
-            opaque.append(
-                OpaqueImport(line=node.start_point[0] + 1, function=_enclosing_scope(node, source))
-            )
-        else:
-            refs.append(ref)
+    calls = [node for node in call_nodes if _is_import_call(node, importers, source)]
+    read = [(node, _dynamic_import(node, source)) for node in calls]
+    refs = [ref for _, ref in read if ref is not None]
+    opaque = [_opaque_import(node, source) for node, ref in read if ref is None]
     return (
         tuple(sorted(refs, key=lambda ref: (ref.line, ref.module))),
         tuple(sorted(opaque, key=lambda site: site.line)),
     )
+
+
+def _opaque_import(node, source: bytes) -> OpaqueImport:
+    return OpaqueImport(line=node.start_point[0] + 1, function=_enclosing_scope(node, source))
 
 
 def _is_import_call(node, importers: set[str], source: bytes) -> bool:
@@ -472,15 +468,19 @@ def _dynamic_import(node, source: bytes) -> ImportRef | None:
 
 
 def _enclosing_scope(node, source: bytes) -> str | None:
-    names: list[str] = []
-    parent = node.parent
-    while parent is not None:
-        if parent.type in ("function_definition", "class_definition"):
-            name = parent.child_by_field_name("name")
-            if name is not None:
-                names.append(_node_text(name, source))
-        parent = parent.parent
+    named = (
+        parent.child_by_field_name("name")
+        for parent in _parents(node)
+        if parent.type in ("function_definition", "class_definition")
+    )
+    names = [_node_text(name, source) for name in named if name is not None]
     return ".".join(reversed(names)) or None
+
+
+def _parents(node):
+    while node.parent is not None:
+        node = node.parent
+        yield node
 
 
 def _importer_spellings(imports: list[ImportRef]) -> set[str]:
