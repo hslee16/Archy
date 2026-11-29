@@ -13,6 +13,7 @@ from archy.graph import (
     build_graph,
     effective_max_modules,
 )
+from archy.graph_discovery import _qualname_under_roots
 from archy.reach import package_init_edges, with_package_init_edges
 from tests.graph_helpers import _internal_nodes, _tiny_pkg_project
 
@@ -320,3 +321,30 @@ def test_a_soft_ignored_name_is_skipped_when_the_path_is_outside_the_scan_root(t
     outside = tmp_path / "elsewhere" / "venv" / "mod.py"
 
     assert is_ignored_path(outside, DEFAULT_IGNORED_DIRS, root) is True
+
+
+@pytest.mark.parametrize(
+    ("roots", "name"),
+    [
+        # A root that contains the file wins over one merely beside it.
+        (["repo/bench", "repo/src/app"], "app.a"),
+        # Two that contain it: the first listed.
+        (["repo/src/app", "repo/src"], "app.a"),
+        (["repo/src", "repo/src/app"], "src.app.a"),
+        # None contains it: the first listed whose parent holds it.
+        (["repo/bench", "repo/src/other"], "src.app.a"),
+        (["repo/src/other", "repo/bench"], "app.a"),
+        # Nothing holds it at all.
+        (["elsewhere/pkg"], None),
+    ],
+)
+def test_the_naming_root_is_chosen_in_list_order(
+    tmp_path: Path, roots: list[str], name: str | None
+):
+    """Names are worked from the file `repo/src/app/a.py`: the dotted path from
+    the chosen root's parent down to it."""
+    file = tmp_path / "repo" / "src" / "app" / "a.py"
+
+    got = _qualname_under_roots(file, ["a"], [tmp_path.resolve() / r for r in roots])
+
+    assert got == name

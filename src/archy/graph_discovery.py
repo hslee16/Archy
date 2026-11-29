@@ -255,18 +255,27 @@ def _qualname_under_roots(
     fall back to the first root whose parent holds them.
     """
     abs_path = path.resolve()
-    owners = [r for r in package_roots if abs_path.is_relative_to(r)]
-    for pkg_root in owners or package_roots:
-        try:
-            rel_parent = abs_path.parent.relative_to(pkg_root.parent)
-        except ValueError:
-            continue
-        # leaf_parts already carries the module stem (or is empty for
-        # __init__.py → package), so a bare `".".join` is enough; the old
-        # `else pkg_root.name` branch was dead when a stem was present.
-        parts = [*rel_parent.parts, *leaf_parts]
-        return ".".join(parts) if parts else pkg_root.name
-    return None
+    pkg_root = _naming_root(abs_path, package_roots)
+    if pkg_root is None:
+        return None
+    # leaf_parts already carries the module stem (or is empty for
+    # __init__.py → package), so a bare `".".join` is enough.
+    parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaf_parts]
+    return ".".join(parts) if parts else pkg_root.name
+
+
+def _naming_root(abs_path: Path, package_roots: list[Path]) -> Path | None:
+    """The first root containing the file, else the first whose parent does.
+
+    Matched against the file's own ancestors: asking each root in turn whether
+    it holds the file builds paths for every file and root pair, which
+    dominated discovery on a tree with many packages (#814).
+    """
+    above = set(abs_path.parents)
+    owner = next((r for r in package_roots if r in above), None)
+    if owner is not None:
+        return owner
+    return next((r for r in package_roots if r.parent in above), None)
 
 
 def _scan_root_qualname(py_file: Path, root: Path) -> str | None:
