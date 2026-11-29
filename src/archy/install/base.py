@@ -32,7 +32,7 @@ from typing import NamedTuple
 from pydantic import BaseModel, ConfigDict
 
 from archy.install import paths
-from archy.install.writer import InstallError, WriteSystem, check_writable
+from archy.install.writer import InstallError, PendingWrites, WriteSystem, check_writable
 
 # The MCP server every adapter wires in. `uvx archy mcp` runs the server over
 # stdio without a global install, matching the manual snippet in the README and
@@ -391,28 +391,34 @@ def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple
     Content ``None`` means delete the file. A ``retire`` action contributes a pair
     only when it would change something: an absent file, or one holding none of
     archy's text, yields nothing.
+
+    Each action reads what the ones before it will write: two paths of one plan
+    can be one file (#1062).
     """
     _check_targets(plan)
+    pending = PendingWrites(write_system)
     rendered: list[tuple[Path, str | None]] = []
     for action in plan:
-        existing = write_system.read_text(action.path)
-        try:
-            if action.retire:
-                if existing is None:
-                    continue
-                content = action.unrender(existing)
-                if content == existing:
-                    continue
-                rendered.append((action.path, content))
-                continue
-            content = action.render(existing)
-        except InstallError as exc:
-            msg = str(exc)
-            if str(action.path) not in msg:
-                raise InstallError(f"{action.path}: {msg}") from exc
-            raise
-        rendered.append((action.path, content))
+        pairs = _render_action(action, pending.read_text(action.path))
+        write_rendered(pairs, pending)
+        rendered.extend(pairs)
     return rendered
+
+
+def _render_action(action: FileAction, existing: str | None) -> list[tuple[Path, str | None]]:
+    """The pair `action` contributes over `existing`, or none for a no-op retire."""
+    try:
+        if not action.retire:
+            return [(action.path, action.render(existing))]
+        if existing is None:
+            return []
+        content = action.unrender(existing)
+        return [] if content == existing else [(action.path, content)]
+    except InstallError as exc:
+        msg = str(exc)
+        if str(action.path) not in msg:
+            raise InstallError(f"{action.path}: {msg}") from exc
+        raise
 
 
 def write_rendered(pairs: list[tuple[Path, str | None]], write_system: WriteSystem) -> list[Path]:
