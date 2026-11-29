@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "95ad5bb094b0",
+  "strategy": "manual-commit",
+  "branch": "alee/1061-keep-user-text",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/95/ad5bb094b0/0/metadata.json",
+      "transcript": "/95/ad5bb094b0/0/full.jsonl",
+      "content_hash": "/95/ad5bb094b0/0/content_hash.txt",
+      "prompt": "/95/ad5bb094b0/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2218,
+    "cache_creation_tokens": 3236155,
+    "cache_read_tokens": 403745521,
+    "output_tokens": 720666,
+    "api_call_count": 915
+  }
+}
