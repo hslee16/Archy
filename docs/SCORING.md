@@ -276,8 +276,14 @@ metric saturates near 1.0; above ~16 it asymptotes to 0.
   graph with no community structure at all. That's the point - these
   axes catch different pathologies.
 - Condensing first means a single giant SCC reads as `depth = 0` (one
-  node, no edges) even though it's pathological. Acyclicity already
-  penalizes that case, so we don't double-count.
+  node, no edges) even though it's pathological. Acyclicity penalizes the
+  cycle, but not always by more than depth rewards it: **adding a cycle can
+  raise the overall score** (#1057). Measured on archy 0.56.0, one forbidden
+  import closing a 44-module cycle took depth from 0.333 to 0.471 and
+  acyclicity from 1.000 to 0.872, and `overall` rose from 0.604 to 0.629. So
+  read a score delta beside `cycles` and `check`, never alone; a diff or
+  simulation that adds a cycle while depth rises says so in its summary. The
+  score itself is unchanged by this note.
 
 ### Equality
 

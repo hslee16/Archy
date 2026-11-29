@@ -181,6 +181,33 @@ def _sdp_resolved_prompt(source: str, target: str, hypothetical: bool) -> str:
     )
 
 
+# Depth is the longest path through the graph with each cycle collapsed to one
+# node, so a new cycle can shorten it and even raise the overall score (#1057).
+_CYCLE_DEPTH_NOTE = "a new cycle can raise depth by collapsing its modules, so not a real gain"
+
+
+def _may_be_the_new_cycle(diff: DiffReport) -> bool:
+    return bool(diff.cycles.added) and diff.score_delta is not None and diff.score_delta.depth > 0
+
+
+def _score_gain_item(
+    name: str, delta: float, diff: DiffReport, hypothetical: bool
+) -> DiffSummaryItem:
+    description = f"{name} improved {delta:+.3f}"
+    prompt = _score_gain_prompt(name, delta, hypothetical)
+    if name == "depth" and _may_be_the_new_cycle(diff):
+        verb = "would rise" if hypothetical else "rose"
+        description = f"depth rose {delta:+.3f}: {_CYCLE_DEPTH_NOTE}"
+        prompt = f"depth {verb} {delta:+.3f}, but {_CYCLE_DEPTH_NOTE}. Look at the new cycle."
+    return DiffSummaryItem(
+        kind="score_component_gain",
+        risk=_score_risk(delta),
+        modules=(),
+        description=description,
+        prompt=prompt,
+    )
+
+
 def _score_gain_prompt(name: str, delta: float, hypothetical: bool) -> str:
     verb = "would improve" if hypothetical else "improved"
     return f"{name} {verb} {delta:+.3f}. No action needed; noted for context."
@@ -325,15 +352,7 @@ def _collect_improvements(
     for name in _COMPONENT_NAMES if diff.score_delta is not None else ():
         delta = getattr(diff.score_delta, name)
         if delta > 0:
-            items.append(
-                DiffSummaryItem(
-                    kind="score_component_gain",
-                    risk=_score_risk(delta),
-                    modules=(),
-                    description=f"{name} improved {delta:+.3f}",
-                    prompt=_score_gain_prompt(name, delta, hypothetical),
-                )
-            )
+            items.append(_score_gain_item(name, delta, diff, hypothetical))
     return items
 
 
@@ -390,4 +409,6 @@ def _make_headline(diff: DiffReport) -> str:
         parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
     if violations_added or violations_resolved:
         parts.append(f"violations +{violations_added}/-{violations_resolved}")
+    if _may_be_the_new_cycle(diff):
+        parts.append(f"depth: {_CYCLE_DEPTH_NOTE}")
     return "; ".join(parts)
