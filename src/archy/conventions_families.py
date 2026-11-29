@@ -109,7 +109,7 @@ def _rooted_families(
 def _parents(index: ClassIndex, facts: Iterable[_ModuleFacts]) -> dict[ClassKey, set[ClassKey]]:
     parents: dict[ClassKey, set[ClassKey]] = defaultdict(set)
     for f in facts:
-        for cls in f.classes:
+        for cls in f.all_classes:
             found = (index.base_of(f.qualname, cls, base) for base in cls.bases)
             parents[f.qualname, cls.name] |= {key for key in found if key is not None}
     return parents
@@ -358,7 +358,7 @@ def _helper_families(facts: list[_ModuleFacts], min_count: int) -> list[SurfaceF
     out: list[SurfaceFamily] = []
     for f in facts:
         variants: dict[str, set[str]] = defaultdict(set)
-        for fn in f.functions:
+        for fn in f.all_functions:
             stem, sep, tail = fn.name.rpartition("_")
             if sep and stem and tail:
                 variants[stem].add(tail)
@@ -519,7 +519,7 @@ def _model_census(facts: Iterable[_ModuleFacts]) -> ModelCensus:
     lists = 0
 
     for f in facts:
-        for cls in f.classes:
+        for cls in f.all_classes:
             total += 1
             declared = _declared_bases(cls)
             bases.update(declared)

@@ -76,6 +76,29 @@ def test_naming_singletons_are_below_the_family_floor(tmp_path: Path):
     assert "Alone" not in suffixes
 
 
+def test_model_census_keeps_nested_value_classes(tmp_path: Path):
+    root = _project(
+        tmp_path,
+        {
+            "models.py": (
+                "from pydantic import BaseModel, ConfigDict\n"
+                "class Public(BaseModel):\n"
+                "    values: list[str]\n"
+                "def factory():\n"
+                "    class Local(BaseModel):\n"
+                "        model_config = ConfigDict(frozen=True)\n"
+                "        values: tuple[str, ...]\n"
+                "    return Local\n"
+            )
+        },
+    )
+    census = compute_conventions(root).models
+    assert census.total_classes == 2
+    assert census.value_classes == 2
+    assert census.frozen_classes == 1
+    assert (census.tuple_fields, census.list_fields) == (1, 1)
+
+
 def test_min_family_raises_the_floor(tmp_path: Path):
     project = _project(tmp_path, {"m.py": "class OnePayload: pass\nclass TwoPayload: pass\n"})
     assert any(f.suffix == "Payload" for f in _families(compute_conventions(project)))
