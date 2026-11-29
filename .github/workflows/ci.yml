@@ -78,6 +78,44 @@ jobs:
       - name: Derived headers are current (archy conventions --emit-headers --check)
         run: uv run archy conventions . --emit-headers --check
 
+  # The lockfile holds import-linter at the bottom of its declared range, while a
+  # fresh `pip install "archy[contracts]"` resolves the top. This runs the suite
+  # on the top, so a range widened to a minor that moves the wrapped entry points
+  # fails here (#765).
+  import-linter-top:
+    name: import-linter range top
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install the locked environment, then the newest declared minor
+        run: |
+          uv sync --extra contracts
+          top=$(python3 -c '
+          import re
+          text = open("pyproject.toml").read()
+          (major, minor), = set(re.findall(r"import-linter>=[\d.]+,<(\d+)\.(\d+)", text))
+          print(f"{major}.{int(minor) - 1}")
+          ')
+          uv pip install "import-linter==${top}.*"
+          uv run --no-sync python -c "
+          import importlib.metadata as m
+          got = m.version('import-linter')
+          print('import-linter', got)
+          assert got == '${top}' or got.startswith('${top}.'), f'expected ${top}.x, got {got}'
+          "
+
+      - name: Run the suite
+        run: uv run --no-sync pytest -q
+
   # The lockfile pins ONE mcp major, so every job above proves archy works on
   # exactly the version a user installing from PyPI probably does not get. That
   # gap shipped a broken MCP server in v0.42.0 (#391): `archy mcp` died on import
