@@ -460,6 +460,8 @@ def test_reexport_chain_two_node_cycle_stops_at_the_first_repeat():
         'import importlib\nimportlib.import_module(\n    # why\n    "pkg.target"\n)\n',
         '__import__(\n    "pkg.target",  # why\n    None, None, [])\n',
         '__import__(r"pkg.target")\n',
+        # Nor is a line continuation.
+        '__import__("pkg.target", None, None, \\\n [])\n',
     ],
 )
 def test_a_literal_runtime_import_is_an_edge(tmp_path: Path, caller: str):

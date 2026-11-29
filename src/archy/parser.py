@@ -472,11 +472,11 @@ def _imported_by_name(ref: ImportRef) -> list[str]:
 
 
 def _arguments(node) -> list:
-    """A call's argument nodes. A comment inside the parentheses is not one."""
+    """A call's argument nodes, without the comments and line continuations."""
     arguments = node.child_by_field_name("arguments")
     if arguments is None:
         return []
-    return [child for child in arguments.named_children if child.type != "comment"]
+    return [child for child in arguments.named_children if not child.is_extra]
 
 
 def _passes_level(node, source: bytes) -> bool:
