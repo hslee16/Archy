@@ -444,3 +444,27 @@ def test_uninstall_skips_a_link_to_a_missing_folder(tmp_path):
     run_uninstall(resolve_targets("gemini"), Scope.LOCAL, project_root=tmp_path)
 
     assert list(tmp_path.iterdir()) == [link]
+
+
+def test_a_live_folder_link_is_written_through(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "config").symlink_to("real")
+
+    path = tmp_path / "config" / "client" / "mcp.json"
+
+    assert write_target(path) == path
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_a_folder_that_cannot_be_looked_into_is_an_install_error(tmp_path):
+    """Looking for dangling links must not turn a permission error into a traceback."""
+    locked = tmp_path / ".cursor"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.X_OK):
+            pytest.skip("permissions are not enforced for this user")
+        with pytest.raises(InstallError):
+            write_target(locked / "rules" / "archy.mdc")
+    finally:
+        locked.chmod(0o755)

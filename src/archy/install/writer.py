@@ -72,8 +72,8 @@ def write_target(path: Path) -> Path:
     Refuses a dangling link, to the file or to a folder above it, and a target
     that is not a regular file.
     """
-    _refuse_dangling_folder(path)
     try:
+        _refuse_dangling_folder(path)
         target = path.resolve(strict=True) if path.is_symlink() else path
     except (OSError, RuntimeError) as error:
         raise InstallError(f"{path}: cannot resolve write target ({error})") from error
