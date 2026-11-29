@@ -29,6 +29,7 @@ from archy.graph_resolve import (
     _build_reexport_maps,
     _resolve_call_target,
     _resolve_targets,
+    _src_layout_base,
 )
 from archy.instability import compute_instability
 from archy.parser import CallRef, ImportRef, ParseResult
@@ -132,6 +133,21 @@ def _add_module_import_edges(
         for target in _resolve_targets(ref, m, resolver.qualname_set, resolver.reexport_maps):
             if target not in graph:
                 graph.add_node(target, external=True)
+            _add_or_extend_edge(graph, m.qualname, target, ref)
+    _add_literal_import_edges(graph, m, result, resolver)
+
+
+def _add_literal_import_edges(
+    graph: nx.DiGraph, m: Module, result: ParseResult, resolver: _Resolver
+) -> None:
+    """A literal runtime import is an edge only to a module that is really here:
+    no parent fallback and no external node from a string.
+    """
+    named = (
+        (_src_layout_base(ref.module, resolver.qualname_set), ref) for ref in result.dynamic_imports
+    )
+    for target, ref in named:
+        if target in resolver.qualname_set:
             _add_or_extend_edge(graph, m.qualname, target, ref)
 
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from archy.graph import (
     _add_kind,
     _follow_reexport_chains,
@@ -11,6 +13,7 @@ from archy.graph import (
     graph_to_dict,
     resolve_relative_import,
 )
+from archy.parser import parse_file
 from tests.graph_helpers import _edge, _internal_nodes, _mkpkg, _src_layout
 
 
@@ -437,3 +440,132 @@ def test_reexport_chain_two_node_cycle_stops_at_the_first_repeat():
     _follow_reexport_chains(maps)
 
     assert maps["p"] == {"X": "r"}
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        'import importlib\nimportlib.import_module("pkg.target")\n',
+        'import importlib.util\nimportlib.import_module("pkg.target")\n',
+        'import importlib as il\nil.import_module("pkg.target")\n',
+        'from importlib import import_module\nimport_module("pkg.target")\n',
+        'from importlib import import_module as load\nload("pkg.target")\n',
+        '__import__("pkg.target")\n',
+        'def later():\n    __import__("pkg.target")\n',
+        '__import__("pkg.target", fromlist=["run"])\n',
+        # Fewer than five arguments leave `level` at 0.
+        '__import__("pkg.target", None, None)\n',
+        '__import__("pkg.target", None, None, ["run"])\n',
+        # Comments are not arguments.
+        'import importlib\nimportlib.import_module(\n    # why\n    "pkg.target"\n)\n',
+        '__import__(\n    "pkg.target",  # why\n    None, None, [])\n',
+        '__import__(r"pkg.target")\n',
+        # Nor is a line continuation.
+        '__import__("pkg.target", None, None, \\\n [])\n',
+    ],
+)
+def test_a_literal_runtime_import_is_an_edge(tmp_path: Path, caller: str):
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert graph.has_edge("pkg.caller", "pkg.target")
+    assert graph["pkg.caller"]["pkg.target"]["kinds"] == ("import",)
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        # Not written out.
+        'import importlib\nname = "pkg.target"\nimportlib.import_module(name)\n',
+        'import importlib\nx = "target"\nimportlib.import_module(f"pkg.{x}")\n',
+        'import importlib\nimportlib.import_module("pkg." "target")\n',
+        'import importlib\nimportlib.import_module("pkg." + "target")\n',
+        # A literal prefix that happens to be a module.
+        'import importlib\nx = "s"\nimportlib.import_module(f"pkg.target{x}")\n',
+        # Another function, and another package's `importlib`.
+        'from importlib import reload\nreload("pkg.target")\n',
+        'from .importlib import import_module\nimport_module("pkg.target")\n',
+        # Some other thing called `importlib`, beside an unrelated plain import.
+        'import os\nfrom mine import importlib\nimportlib.import_module("pkg.target")\n',
+        # Relative.
+        'import importlib\nimportlib.import_module(".target", "pkg")\n',
+        # Someone else's `import_module`.
+        'def import_module(name):\n    pass\nimport_module("pkg.target")\n',
+        'from other import import_module\nimport_module("pkg.target")\n',
+        'import importlib.util as util\nutil.import_module("pkg.target")\n',
+        'loader.import_module("pkg.target")\n',
+        # Not a `str` at runtime.
+        '__import__(b"pkg.target")\n',
+        '__import__(rb"pkg.target")\n',
+        '__import__(t"pkg.target")\n',
+        # A plain `import importlib` binds no bare `import_module`.
+        'import importlib\nimport_module("pkg.target")\n',
+        # `level` may be splatted in.
+        'args = ()\n__import__("pkg.target", *args)\n',
+        'kw = {}\n__import__("pkg.target", **kw)\n',
+        # `level` can make the name relative.
+        '__import__("pkg.target", level=1)\n',
+        '__import__("pkg.target", globals(), locals(), [], 1)\n',
+    ],
+)
+def test_a_runtime_import_that_cannot_be_read_is_not_an_edge(tmp_path: Path, caller: str):
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert not graph.has_edge("pkg.caller", "pkg.target")
+
+
+def test_a_literal_name_outside_the_project_adds_nothing(tmp_path: Path):
+    """No external node and no fallback to the parent package from a string."""
+    caller = '__import__("numpy")\n__import__("pkg.gone")\n'
+
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert "numpy" not in graph
+    assert list(graph.successors("pkg.caller")) == []
+
+
+def test_a_literal_runtime_import_binds_no_name(tmp_path: Path):
+    """`import_module("pkg.target")` is not `import pkg.target`: a later `pkg.x()`
+    is no call edge."""
+    caller = '__import__("pkg.target")\npkg.target.run()\n'
+
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert graph["pkg.caller"]["pkg.target"].get("call_count", 0) == 0
+
+
+def test_a_guarded_literal_runtime_import_is_marked_type_checking(tmp_path: Path):
+    caller = 'TYPE_CHECKING = False\nif TYPE_CHECKING:\n    __import__("pkg.target")\n'
+
+    parsed = parse_file(_runtime_import_project(tmp_path, caller) / "pkg" / "caller.py")
+
+    assert [(ref.module, ref.type_checking) for ref in parsed.dynamic_imports] == [
+        ("pkg.target", True)
+    ]
+
+
+def test_a_literal_runtime_import_follows_the_src_import_root(tmp_path: Path):
+    """With `src/__init__.py` modules are `src.*` but imported without it (#853)."""
+    _mkpkg(_mkpkg(tmp_path, "src"), "app")
+    (tmp_path / "src" / "app" / "target.py").write_text("")
+    (tmp_path / "src" / "app" / "caller.py").write_text('__import__("app.target")\n')
+
+    graph = build_graph(tmp_path)
+
+    assert graph.has_edge("src.app.caller", "src.app.target")
+
+
+def test_a_guarded_literal_runtime_import_edge_is_type_checking_only(tmp_path: Path):
+    caller = 'TYPE_CHECKING = False\nif TYPE_CHECKING:\n    __import__("pkg.target")\n'
+
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert graph["pkg.caller"]["pkg.target"]["type_checking_only"] is True
+
+
+def _runtime_import_project(tmp_path: Path, caller: str) -> Path:
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "target.py").write_text("def run():\n    pass\n")
+    (pkg / "caller.py").write_text(caller)
+    return tmp_path
