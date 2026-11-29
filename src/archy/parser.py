@@ -327,11 +327,7 @@ def _is_main_literal(node, source: bytes) -> bool:
     """
     if node.type != "string":
         return False
-    parts = node.children
-    if len(parts) != 3 or parts[1].type != "string_content":
-        return False
-    prefix = _node_text(parts[0], source).rstrip("'\"").lower()
-    return set(prefix) <= {"r", "u"} and _node_text(parts[1], source) == "__main__"
+    return _str_value(node, source) == "__main__"
 
 
 def _handle_import(node, source: bytes) -> list[ImportRef]:
@@ -475,12 +471,19 @@ def _imported_by_name(ref: ImportRef) -> list[str]:
     ]
 
 
-def _passes_level(node, source: bytes) -> bool:
-    """Whether an `__import__` call gives `level`, which can make the name relative."""
+def _arguments(node) -> list:
+    """A call's argument nodes. A comment inside the parentheses is not one."""
     arguments = node.child_by_field_name("arguments")
     if arguments is None:
-        return False
-    values = arguments.named_children
+        return []
+    return [child for child in arguments.named_children if child.type != "comment"]
+
+
+def _passes_level(node, source: bytes) -> bool:
+    """Whether an `__import__` call gives, or may splat in, a `level`."""
+    values = _arguments(node)
+    if any(value.type in ("list_splat", "dictionary_splat") for value in values):
+        return True
     return len(values) >= 5 or any(
         value.type == "keyword_argument"
         and _node_text(value.child_by_field_name("name"), source) == "level"
@@ -494,16 +497,22 @@ def _literal_module_name(node, source: bytes) -> str | None:
     An f-string, a concatenation and a variable are left alone: only what is
     written out can be resolved. A relative name matches no module as written.
     """
-    arguments = node.child_by_field_name("arguments")
-    if arguments is None or not arguments.named_children:
+    values = _arguments(node)
+    return _str_value(values[0], source) if values else None
+
+
+def _str_value(node, source: bytes) -> str | None:
+    """The text of a literal that is a `str` at runtime and has nothing computed in it.
+
+    Bytes, f- and t-strings are not, so only no prefix, `r` or `u` qualifies.
+    """
+    if node.type != "string":
         return None
-    first = arguments.named_children[0]
-    if first.type != "string":
+    parts = node.children
+    if len(parts) != 3 or parts[1].type != "string_content":
         return None
-    parts = [child for child in first.named_children if child.type != "string_start"]
-    if [part.type for part in parts] != ["string_content", "string_end"]:
-        return None
-    return _node_text(parts[0], source)
+    prefix = _node_text(parts[0], source).rstrip("'\"").lower()
+    return _node_text(parts[1], source) if set(prefix) <= {"r", "u"} else None
 
 
 def _handle_call(node, source: bytes) -> CallRef | None:

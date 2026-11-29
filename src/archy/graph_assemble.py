@@ -29,6 +29,7 @@ from archy.graph_resolve import (
     _build_reexport_maps,
     _resolve_call_target,
     _resolve_targets,
+    _src_layout_base,
 )
 from archy.instability import compute_instability
 from archy.parser import CallRef, ImportRef, ParseResult
@@ -142,9 +143,12 @@ def _add_literal_import_edges(
     """A literal runtime import is an edge only to a module that is really here:
     no parent fallback and no external node from a string.
     """
-    internal = (ref for ref in result.dynamic_imports if ref.module in resolver.qualname_set)
-    for ref in internal:
-        _add_or_extend_edge(graph, m.qualname, ref.module, ref)
+    named = (
+        (_src_layout_base(ref.module, resolver.qualname_set), ref) for ref in result.dynamic_imports
+    )
+    for target, ref in named:
+        if target in resolver.qualname_set:
+            _add_or_extend_edge(graph, m.qualname, target, ref)
 
 
 def _add_call_edges(

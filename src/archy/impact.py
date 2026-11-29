@@ -38,7 +38,7 @@ STATIC_ONLY_CAVEAT = (
     "Empty means no statically resolvable import or call edge reaches the "
     "changed module(s); it does not mean safe to remove. archy cannot see "
     "edges built at runtime: importlib.import_module / __import__ given a "
-    "name that is not a string literal, entry points and plugin registries, "
+    "computed or relative name, entry points and plugin registries, "
     "Django INSTALLED_APPS, pytest plugins, config-driven dispatch, module "
     "__getattr__ hooks, string-keyed factories. Search for those with rg "
     "before deleting."

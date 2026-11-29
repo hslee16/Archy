@@ -453,6 +453,13 @@ def test_reexport_chain_two_node_cycle_stops_at_the_first_repeat():
         '__import__("pkg.target")\n',
         'def later():\n    __import__("pkg.target")\n',
         '__import__("pkg.target", fromlist=["run"])\n',
+        # Fewer than five arguments leave `level` at 0.
+        '__import__("pkg.target", None, None)\n',
+        '__import__("pkg.target", None, None, ["run"])\n',
+        # Comments are not arguments.
+        'import importlib\nimportlib.import_module(\n    # why\n    "pkg.target"\n)\n',
+        '__import__(\n    "pkg.target",  # why\n    None, None, [])\n',
+        '__import__(r"pkg.target")\n',
     ],
 )
 def test_a_literal_runtime_import_is_an_edge(tmp_path: Path, caller: str):
@@ -484,6 +491,15 @@ def test_a_literal_runtime_import_is_an_edge(tmp_path: Path, caller: str):
         'from other import import_module\nimport_module("pkg.target")\n',
         'import importlib.util as util\nutil.import_module("pkg.target")\n',
         'loader.import_module("pkg.target")\n',
+        # Not a `str` at runtime.
+        '__import__(b"pkg.target")\n',
+        '__import__(rb"pkg.target")\n',
+        '__import__(t"pkg.target")\n',
+        # A plain `import importlib` binds no bare `import_module`.
+        'import importlib\nimport_module("pkg.target")\n',
+        # `level` may be splatted in.
+        'args = ()\n__import__("pkg.target", *args)\n',
+        'kw = {}\n__import__("pkg.target", **kw)\n',
         # `level` can make the name relative.
         '__import__("pkg.target", level=1)\n',
         '__import__("pkg.target", globals(), locals(), [], 1)\n',
@@ -523,6 +539,25 @@ def test_a_guarded_literal_runtime_import_is_marked_type_checking(tmp_path: Path
     assert [(ref.module, ref.type_checking) for ref in parsed.dynamic_imports] == [
         ("pkg.target", True)
     ]
+
+
+def test_a_literal_runtime_import_follows_the_src_import_root(tmp_path: Path):
+    """With `src/__init__.py` modules are `src.*` but imported without it (#853)."""
+    _mkpkg(_mkpkg(tmp_path, "src"), "app")
+    (tmp_path / "src" / "app" / "target.py").write_text("")
+    (tmp_path / "src" / "app" / "caller.py").write_text('__import__("app.target")\n')
+
+    graph = build_graph(tmp_path)
+
+    assert graph.has_edge("src.app.caller", "src.app.target")
+
+
+def test_a_guarded_literal_runtime_import_edge_is_type_checking_only(tmp_path: Path):
+    caller = 'TYPE_CHECKING = False\nif TYPE_CHECKING:\n    __import__("pkg.target")\n'
+
+    graph = build_graph(_runtime_import_project(tmp_path, caller))
+
+    assert graph["pkg.caller"]["pkg.target"]["type_checking_only"] is True
 
 
 def _runtime_import_project(tmp_path: Path, caller: str) -> Path:
