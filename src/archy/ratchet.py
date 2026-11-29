@@ -54,7 +54,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
-from archy.layers import ENTRYPOINTS_SOURCE, Violation
+from archy.layers_models import ENTRYPOINTS_SOURCE, Violation
 
 # A new tangle can carry many edges; the reason lists this many, then a count.
 _MAX_EDGES_SHOWN = 10
