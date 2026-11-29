@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "d9364b72f5a9",
+  "strategy": "manual-commit",
+  "branch": "alee/851-ratchet-models",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/d9/364b72f5a9/0/metadata.json",
+      "transcript": "/d9/364b72f5a9/0/full.jsonl",
+      "content_hash": "/d9/364b72f5a9/0/content_hash.txt",
+      "prompt": "/d9/364b72f5a9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1782,
+    "cache_creation_tokens": 2178189,
+    "cache_read_tokens": 337901760,
+    "output_tokens": 585254,
+    "api_call_count": 732
+  }
+}
