@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "28a2e7415122",
+  "strategy": "manual-commit",
+  "branch": "alee/765-import-linter-top",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/28/a2e7415122/0/metadata.json",
+      "transcript": "/28/a2e7415122/0/full.jsonl",
+      "content_hash": "/28/a2e7415122/0/content_hash.txt",
+      "prompt": "/28/a2e7415122/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1808,
+    "cache_creation_tokens": 2199113,
+    "cache_read_tokens": 340871576,
+    "output_tokens": 596185,
+    "api_call_count": 744
+  }
+}
