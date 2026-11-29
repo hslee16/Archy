@@ -251,6 +251,7 @@ def test_members_and_edges_are_listed_up_to_ten(size: int, listed: bool):
 
     assert head.endswith(f": {', '.join(members) if listed else '11 modules'}. ")
     assert edges.count(" -> ") == 10
+    assert ("more" in edges) is not listed
     assert edges.endswith("; +1 more") is not listed
 
 
@@ -291,6 +292,9 @@ _ENTRY_GONE = ("required @entrypoints must reach app.registry removed since B",)
         (_layer("app"), _layer("app.**"), ()),
         (_layer("app.x.**"), _layer("app.**"), ()),
         (_layer("app.x.y"), _layer("app.**"), ()),
+        (_layer("app.x"), _layer("app.**"), ()),
+        # Zero segments in the middle, where no trailing `**` can absorb it.
+        (_layer("app.x"), _layer("app.**.x"), ()),
         (_layer("app.**"), _layer("app.*"), ("app.**",)),
     ],
 )
@@ -310,7 +314,7 @@ def test_which_layer_pattern_changes_are_a_narrowing(before, after, notes):
         (_required("@entrypoints", "app.cli.**"), _required("@entrypoints"), ()),
         # A glob source widened still obliges the original module.
         (_required("app.cmd.x"), _required("app.cmd.**"), ()),
-        # `@entrypoints` and a glob never cover each other.
+        # `@entrypoints` and a glob do not stand in for each other.
         (_required("@entrypoints"), _required("app.**"), _ENTRY_GONE),
         (
             _required("app.cmd.x"),
