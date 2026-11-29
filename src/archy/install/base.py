@@ -240,7 +240,7 @@ def remove_instructions(existing: str | None) -> str | None:
 
 
 def delete_file(_existing: str | None) -> None:
-    """Unrender for files archy owns outright: always remove them on uninstall."""
+    """Unrender for a config file archy owns outright: always removed on uninstall."""
     return None
 
 
