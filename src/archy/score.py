@@ -56,6 +56,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cycles import find_cycles
+from archy.instability import without_self_imports
 from archy.reach import compute_propagation_cost
 
 VACUOUS_SCORE_NOTE = (
@@ -327,6 +328,15 @@ def compute_complexity(cc_mean: float, function_count: int) -> float:
 
 
 def compute_equality(graph: nx.DiGraph) -> tuple[float, float]:
+    """Return ``(1 - gini, gini)`` over per-module out-degrees.
+
+    A self-import edge is not an efferent edge (see
+    ``archy.instability.without_self_imports``), so it is read out first:
+    otherwise a module that only imports itself would count as one module
+    wider than an identical module next to it, and the dispersion would move
+    for a line that changes no behaviour.
+    """
+    graph = without_self_imports(graph)
     out_degrees = [graph.out_degree(n) for n in graph.nodes()]
     if not out_degrees or sum(out_degrees) == 0:
         return 1.0, 0.0

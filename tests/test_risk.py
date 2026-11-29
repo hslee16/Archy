@@ -148,3 +148,23 @@ def test_edit_risk_matches_hand_worked_values():
 
     assert out["b"] == pytest.approx(0.405480, abs=5e-7)
     assert out["e"] == pytest.approx(0.421716, abs=5e-7)
+
+
+def test_self_import_is_not_a_source_of_edit_risk():
+    """#752: the self-loop must not add to fan-in.
+
+    Hand-worked, N_internal = 3 so the fan-in denominator is 2.
+      `pkg.box` imports `pkg.dep` (Ce = 1) and is imported by `pkg.app`
+      (Ca = 1) -> I = 1/2 whether or not it also imports itself.
+      propagation_cost = |{pkg.box, pkg.app}| / 3 = 2/3.
+      fan_in = 1 -> fan_in_norm = 1/2.
+      risk = (2/3 * 1/2 * 1/2) ** (1/3) = (1/6) ** (1/3) = 0.550321.
+
+    Counting the loop as one more importer gives fan_in = 2 -> fan_in_norm 1
+    and (1/3) ** (1/3) = 0.693361 instead, which is the bug: a module whose
+    only "importer" is itself read as locally coupled.
+    """
+    g = _g(("pkg.box", "pkg.box"), ("pkg.app", "pkg.box"), ("pkg.box", "pkg.dep"))
+    assert g.has_edge("pkg.box", "pkg.box")  # the fixture reaches the branch
+
+    assert compute_edit_risk(g)["pkg.box"] == pytest.approx(0.550321, abs=5e-7)

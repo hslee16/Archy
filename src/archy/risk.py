@@ -8,6 +8,8 @@ The composite combines three already-computed structural signals into a single
 * ``fan_in_norm[n] = in_degree(n) / max(1, N_internal - 1)`` - direct importer
   count, normalized to [0, 1]. Captures *local coupling pressure* (how many
   call sites would have to be touched if the public surface changes).
+  Self-import edges are read out first (``without_self_imports``): a module
+  that only imports itself has no importer and no local coupling pressure.
 * ``instability[n]`` - Martin's ``I = Ce / (Ce + Ca)``. Captures *volatility*
   (how exposed ``n`` is to upstream churn it does not control).
 
@@ -38,7 +40,7 @@ from __future__ import annotations
 
 import networkx as nx
 
-from archy.instability import compute_instability
+from archy.instability import compute_instability, without_self_imports
 from archy.reach import compute_propagation_cost
 
 
@@ -47,22 +49,24 @@ def compute_edit_risk(graph: nx.DiGraph) -> dict[str, float]:
 
     Operates only on internal nodes (``external=True`` nodes are excluded
     from both the per-module map and the fan-in normalization denominator).
-    A graph with fewer than two internal nodes returns an empty dict: the
-    composite has no meaningful values when there are no peers to import
-    from or be imported by.
+    Self-import edges are excluded from the fan-in count for the same reason
+    ``compute_instability`` ignores them. A graph with fewer than two internal
+    nodes returns an empty dict: the composite has no meaningful values when
+    there are no peers to import from or be imported by.
     """
-    internal = {n for n, d in graph.nodes(data=True) if not d.get("external")}
+    coupling = without_self_imports(graph)
+    internal = {n for n, d in coupling.nodes(data=True) if not d.get("external")}
     n_internal = len(internal)
     if n_internal < 2:
         return {}
 
-    instability = compute_instability(graph)
-    _, propagation_cost = compute_propagation_cost(graph)
+    instability = compute_instability(coupling)
+    _, propagation_cost = compute_propagation_cost(coupling)
     denom = n_internal - 1
 
     out: dict[str, float] = {}
     for node in internal:
-        fan_in = sum(1 for pred in graph.predecessors(node) if pred in internal)
+        fan_in = sum(1 for pred in coupling.predecessors(node) if pred in internal)
         fan_in_norm = fan_in / denom
         prop = propagation_cost.get(node, 0.0)
         inst = instability.get(node, 0.0)
