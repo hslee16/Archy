@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "ebb9908e3a17",
+  "strategy": "manual-commit",
+  "branch": "alee/831-opaque-sites",
+  "checkpoints_count": 6,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/eb/b9908e3a17/0/metadata.json",
+      "transcript": "/eb/b9908e3a17/0/full.jsonl",
+      "content_hash": "/eb/b9908e3a17/0/content_hash.txt",
+      "prompt": "/eb/b9908e3a17/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2150,
+    "cache_creation_tokens": 2758609,
+    "cache_read_tokens": 391542102,
+    "output_tokens": 697939,
+    "api_call_count": 888
+  }
+}
