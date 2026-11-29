@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "c04ca34b2ded",
+  "strategy": "manual-commit",
+  "branch": "alee/1062-install-layering",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/c0/4ca34b2ded/0/metadata.json",
+      "transcript": "/c0/4ca34b2ded/0/full.jsonl",
+      "content_hash": "/c0/4ca34b2ded/0/content_hash.txt",
+      "prompt": "/c0/4ca34b2ded/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1696,
+    "cache_creation_tokens": 2132961,
+    "cache_read_tokens": 330594815,
+    "output_tokens": 565408,
+    "api_call_count": 698
+  }
+}
