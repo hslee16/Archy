@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import subprocess
 from pathlib import Path
 from typing import Annotated, cast, get_args, get_origin, get_type_hints
 
@@ -22,6 +21,8 @@ from archy.mcp_runs import (
     run_dsm,
     run_snapshot,
 )
+from tests.git_helpers import git as _git
+from tests.git_helpers import init_git_repo as _init_git_repo
 
 
 def call_tool(server, name: str, args: dict) -> tuple[list, dict | None]:
@@ -46,10 +47,7 @@ def call_tool(server, name: str, args: dict) -> tuple[list, dict | None]:
 def _internal_graph(root: Path):
     # Build the same internal-only graph the MCP layer hands to callers,
     # for parity assertions against graph_to_dict.
-    g = build_graph(root)
-    external = {n for n, d in g.nodes(data=True) if d.get("external")}
-    g.remove_nodes_from(external)
-    return g
+    return internal_subgraph(build_graph(root))
 
 
 def _list_tools(server):
@@ -310,26 +308,6 @@ def _project_with_a_test_of_a(root: Path) -> dict:
     (root / "pkg" / "lone.py").write_text("")
     (root / "tests" / "test_a.py").write_text("from pkg.a import thing\n")
     return {"path": str(root), "files": ["pkg/a.py"], "mode": "affected"}
-
-
-def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:
-    """Run one git command in `repo`.
-
-    `env` exists for the tests that need to backdate a commit; passing None
-    inherits, which is what every other caller wants.
-    """
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, env=env)
-
-
-def _init_git_repo(repo: Path) -> None:
-    # Bare git init + the three configs every hotspot test needs (identity
-    # so commits don't fail, and gpgsign=false so the CI runner without a
-    # signing key still completes). Shared by every test module that
-    # touches git history.
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.email", "t@t.t")
-    _git(repo, "config", "user.name", "t")
-    _git(repo, "config", "commit.gpgsign", "false")
 
 
 def _init_hotspot_repo(repo: Path) -> None:

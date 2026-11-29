@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,16 @@ from archy.diff import (
     ScoreDelta,
 )
 from archy.duplicates import DuplicateGroup, DuplicateMember
+from tests.git_helpers import git as _git
+from tests.git_helpers import init_git_repo as _init_git_repo
+
+
+def _make_pkg(parent: Path, name: str = "pkg") -> Path:
+    """`parent/name/` with an empty `__init__.py`."""
+    pkg = parent / name
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    return pkg
 
 
 def _make_two_module_project(tmp_path: Path, *, cyclic: bool) -> Path:
@@ -24,9 +33,7 @@ def _make_two_module_project(tmp_path: Path, *, cyclic: bool) -> Path:
     Underlies both `_make_cyclic_project` and `_make_acyclic_project`,
     which keep descriptive call-site names while sharing the layout.
     """
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     (pkg / "a.py").write_text("from pkg.b import thing\n")
     (pkg / "b.py").write_text("from pkg.a import other\n" if cyclic else "")
     return tmp_path
@@ -41,23 +48,15 @@ def _make_acyclic_project(tmp_path: Path) -> Path:
 
 
 def _make_empty_package_project(tmp_path: Path) -> Path:
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    _make_pkg(tmp_path)
     return tmp_path
 
 
 def _make_layered_project(tmp_path: Path, *, with_violation: bool) -> Path:
     """Two-layer project. core imports from cli iff with_violation=True."""
-    pkg = tmp_path / "myapp"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    core = pkg / "core"
-    core.mkdir()
-    (core / "__init__.py").write_text("")
-    cli = pkg / "cli"
-    cli.mkdir()
-    (cli / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "myapp")
+    core = _make_pkg(pkg, "core")
+    cli = _make_pkg(pkg, "cli")
     (cli / "runner.py").write_text("from myapp.core import api\n")
     if with_violation:
         (core / "api.py").write_text("from myapp.cli.runner import go\n")
@@ -155,9 +154,7 @@ def _make_external_target_project(tmp_path: Path, *, bootstrap: str) -> Path:
 def _make_sdp_violating_project(tmp_path: Path) -> Path:
     # See test_run_check_reports_sdp_violations_when_enabled in test_mcp_check.py
     # for the I calculation; the a -> b edge is the SDP violation.
-    pkg = tmp_path / "myapp"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "myapp")
     (pkg / "a.py").write_text("from myapp.b import thing\n")
     (pkg / "b.py").write_text("from myapp import y1, y2, y3\n")
     for name in ("y1", "y2", "y3"):
@@ -199,9 +196,7 @@ def _seed_history(project: Path, overall: float) -> None:
 
 
 def _make_project_with_generated_dir(tmp_path: Path) -> Path:
-    pkg = tmp_path / "myapp"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "myapp")
     (pkg / "real.py").write_text("import os\n")
     gen = pkg / "baml_client"
     gen.mkdir()
@@ -216,16 +211,10 @@ def _make_libs_to_routers_chain(tmp_path: Path) -> None:
     Shared by `archy impact` and `archy affected` CLI tests that need a
     two-module chain to exercise reverse-dependency traversal.
     """
-    pkg = tmp_path / "app"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    libs = pkg / "libs"
-    libs.mkdir()
-    (libs / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "app")
+    libs = _make_pkg(pkg, "libs")
     (libs / "db.py").write_text("")
-    routers = pkg / "routers"
-    routers.mkdir()
-    (routers / "__init__.py").write_text("")
+    routers = _make_pkg(pkg, "routers")
     (routers / "user.py").write_text("from app.libs.db import x\n")
 
 
@@ -236,9 +225,7 @@ def _make_two_cycle_project(tmp_path: Path) -> Path:
     so a `-1` that means "all but the last" cannot pass as "all", and a `0`
     that hides every regression cannot pass as "none found".
     """
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     for name in ("a", "b", "c", "d", "e"):
         (pkg / f"{name}.py").write_text("")
     snap = _snapshot_findings_only(tmp_path)
@@ -271,50 +258,28 @@ def _make_app_with_test_module(tmp_path: Path) -> None:
     Shared between the `archy affected` CLI tests that need a single
     test module mapped to a single source module.
     """
-    pkg = tmp_path / "app"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "app")
     (pkg / "core.py").write_text("")
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "__init__.py").write_text("")
+    tests = _make_pkg(tmp_path, "tests")
     (tests / "test_core.py").write_text("from app.core import x\n")
 
 
 def _make_app_with_core_module(tmp_path: Path) -> Path:
-    pkg = tmp_path / "app"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "app")
     (pkg / "core.py").write_text("")
     return pkg
-
-
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
 
 
 def _repo_with_deleted_module(tmp_path: Path, *, subdir: str = ".") -> Path:
     """A committed `pkg/a.py` imported by a test, then removed from the worktree."""
     repo = tmp_path / "repo"
     repo.mkdir()
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "config", "user.email", "t@t.t")
-    _git(repo, "config", "user.name", "t")
-    _git(repo, "config", "commit.gpgsign", "false")
+    _init_git_repo(repo)
     project = repo / subdir
     project.mkdir(parents=True, exist_ok=True)
-    pkg = project / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(project)
     (pkg / "a.py").write_text("x = 1\n")
-    tests = project / "tests"
-    tests.mkdir()
-    (tests / "__init__.py").write_text("")
+    tests = _make_pkg(project, "tests")
     (tests / "test_a.py").write_text("from pkg.a import x\n")
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "init")
@@ -340,9 +305,7 @@ def _write_transitive_violation_project(tmp_path: Path, *, store_pattern: str) -
 
     No direct store -> api edge, so only the transitive checker can see it.
     """
-    pkg = tmp_path / "top"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "top")
     (pkg / "api.py").write_text("VALUE = 1\n")
     (pkg / "service.py").write_text("from top import api\n")
     (pkg / "store.py").write_text("from top import service\n")
@@ -356,9 +319,7 @@ def _write_transitive_violation_project(tmp_path: Path, *, store_pattern: str) -
 
 
 def _make_three_module_project(tmp_path: Path) -> Path:
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     (pkg / "a.py").write_text("from pkg.b import thing\n")
     (pkg / "b.py").write_text("from pkg.c import other\n")
     (pkg / "c.py").write_text("")
@@ -375,9 +336,7 @@ def _dsm_json(project: Path, *args: str) -> dict:
 
 
 def _make_many_module_project(tmp_path: Path, n: int) -> Path:
-    pkg = tmp_path / "myapp"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path, "myapp")
     for i in range(n):
         (pkg / f"mod{i}.py").write_text("x = 1\n")
     return tmp_path
@@ -385,9 +344,7 @@ def _make_many_module_project(tmp_path: Path, n: int) -> Path:
 
 def _make_conventions_project(tmp_path: Path) -> Path:
     """A project with one of each thing `archy conventions` reports."""
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     (pkg / "layers.py").write_text(
         "class Violation: pass\nclass ReachViolation: pass\nclass SdpViolation: pass\n"
     )
@@ -515,9 +472,7 @@ _DELTA_LINES = [
 def _make_ratchet_project(tmp_path: Path) -> Path:
     """`pkg.a -> pkg.b -> pkg.c -> pkg.a` (one 3-cycle), plus acyclic d and e,
     with a committed findings-only baseline taken at that state."""
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     for name, body in [("a", "import pkg.b\n"), ("b", "import pkg.c\n"), ("c", "import pkg.a\n")]:
         (pkg / f"{name}.py").write_text(body)
     (pkg / "d.py").write_text("")
@@ -558,23 +513,8 @@ def _make_sdp_ratchet_project(tmp_path: Path) -> Path:
 
 def _fresh_git_repo_without_commits(repo: Path) -> None:
     repo.mkdir()
-    subprocess.run(
-        ["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True, capture_output=True
-    )
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "user.email", "t@t.t"], check=True, capture_output=True
-    )
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "user.name", "t"], check=True, capture_output=True
-    )
-    subprocess.run(
-        ["git", "-C", str(repo), "config", "commit.gpgsign", "false"],
-        check=True,
-        capture_output=True,
-    )
-    pkg = repo / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    _init_git_repo(repo)
+    pkg = _make_pkg(repo)
     (pkg / "app.py").write_text("def f(x):\n    if x: return 1\n    return 0\n")
 
 
@@ -611,9 +551,7 @@ _GUARDED_B = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg 
 
 def _make_guarded_project(tmp_path: Path, b_source: str = _GUARDED_B) -> Path:
     """`pkg.a` imports `pkg.b`; `pkg.b` imports `pkg.a` however `b_source` says."""
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
+    pkg = _make_pkg(tmp_path)
     (pkg / "a.py").write_text("from pkg import b\n")
     (pkg / "b.py").write_text(b_source)
     return tmp_path
