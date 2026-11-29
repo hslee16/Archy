@@ -15,7 +15,7 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.install.base import Scope
 from archy.install.runner import resolve_targets, run_install, run_uninstall
-from archy.install.writer import DryRunWriteSystem, InstallError, RealWriteSystem
+from archy.install.writer import DryRunWriteSystem, InstallError, RealWriteSystem, write_target
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX symlinks and modes")
 
@@ -411,3 +411,60 @@ def test_symlink_loop_is_an_install_error(simulate_os, operation):
 
     assert path.is_symlink()
     assert ws.written == []
+
+
+@pytest.mark.parametrize("target", ["claude,gemini", "gemini,claude"])
+@pytest.mark.parametrize("spelled", [".claude", ".Claude"])
+def test_install_refuses_a_link_to_a_missing_folder_before_any_write(
+    tmp_path, target: str, spelled: str
+):
+    """`.gemini` links to a folder nothing has made yet (#1077)."""
+    link = tmp_path / ".gemini"
+    link.symlink_to(spelled)
+    assert not link.exists()
+
+    with pytest.raises(InstallError, match="link to a missing folder"):
+        run_install(resolve_targets(target), Scope.LOCAL, project_root=tmp_path)
+
+    assert list(tmp_path.iterdir()) == [link]
+
+
+def test_a_missing_folder_link_higher_up_is_refused_too(tmp_path):
+    link = tmp_path / "config"
+    link.symlink_to("gone")
+
+    with pytest.raises(InstallError, match="link to a missing folder"):
+        write_target(link / "client" / "mcp.json")
+
+
+def test_uninstall_skips_a_link_to_a_missing_folder(tmp_path):
+    link = tmp_path / ".gemini"
+    link.symlink_to("gone")
+
+    run_uninstall(resolve_targets("gemini"), Scope.LOCAL, project_root=tmp_path)
+
+    assert list(tmp_path.iterdir()) == [link]
+
+
+def test_a_live_folder_link_is_written_through(tmp_path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "config").symlink_to("real")
+
+    path = tmp_path / "config" / "client" / "mcp.json"
+
+    assert write_target(path) == path
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_a_folder_that_cannot_be_looked_into_is_an_install_error(tmp_path):
+    """Looking for dangling links must not turn a permission error into a traceback."""
+    locked = tmp_path / ".cursor"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.X_OK):
+            pytest.skip("permissions are not enforced for this user")
+        with pytest.raises(InstallError):
+            write_target(locked / "rules" / "archy.mdc")
+    finally:
+        locked.chmod(0o755)
