@@ -409,6 +409,8 @@ def _make_headline(diff: DiffReport) -> str:
         parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
     if violations_added or violations_resolved:
         parts.append(f"violations +{violations_added}/-{violations_resolved}")
-    if _may_be_the_new_cycle(diff):
-        parts.append(f"depth: {_CYCLE_DEPTH_NOTE}")
-    return "; ".join(parts)
+    return "; ".join([*parts, *_headline_notes(diff)])
+
+
+def _headline_notes(diff: DiffReport) -> list[str]:
+    return [f"depth: {_CYCLE_DEPTH_NOTE}"] if _may_be_the_new_cycle(diff) else []
