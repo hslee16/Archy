@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 from archy.conventions import (
@@ -112,3 +113,133 @@ def test_literal_exit_codes_are_reported_and_computed_ones_are_not(tmp_path: Pat
     codes = {g.function: g.code for g in report.gates}
     assert codes == {"fixed": 1, "computed": None, "framework": 3}
     assert report.gate_codes == (1, 3)
+
+
+_MATCH_ELSE_ZERO_CLI = (
+    "import sys\n"
+    "import click\n"
+    "def run():\n"
+    "    return [1]\n"
+    "@click.command()\n"
+    '@click.option("--strict", is_flag=True)\n'
+    "def check(strict):\n"
+    "    match run():\n"
+    "        case []:\n"
+    "            return\n"
+    "        case _:\n"
+    "            sys.exit(3)\n"
+    "@click.command()\n"
+    '@click.option("--strict", is_flag=True)\n'
+    "def lint(strict):\n"
+    "    if not strict:\n"
+    '        print("warn")\n'
+    "    else:\n"
+    "        sys.exit(1)\n"
+    "@click.command()\n"
+    '@click.option("--strict", is_flag=True)\n'
+    "def lint2(strict):\n"
+    "    if strict:\n"
+    "        sys.exit(2)\n"
+    "@click.command()\n"
+    "def version():\n"
+    '    print("1.0")\n'
+    "    sys.exit(0)\n"
+)
+
+
+def test_fixture_reaches_match_else_and_exit_zero():
+    # Guards the fixture itself: each fix below needs its own shape present.
+    tree = ast.parse(_MATCH_ELSE_ZERO_CLI)
+    kinds = {type(n).__name__ for n in ast.walk(tree)}
+    assert "Match" in kinds
+    assert any(isinstance(n, ast.If) and n.orelse for n in ast.walk(tree))
+    assert "sys.exit(0)" in _MATCH_ELSE_ZERO_CLI
+
+
+def test_gates_read_match_cases_else_branches_and_skip_exit_zero(tmp_path: Path):
+    # Archy#757: an exit under `match` was missed, an `else:` exit lost its
+    # guard, and `sys.exit(0)` (success) was counted as a failure gate.
+    project = _project(tmp_path, {"cli.py": _MATCH_ELSE_ZERO_CLI})
+    report = compute_conventions(project)
+    found = {(g.function, g.code, g.control) for g in report.gates}
+    assert found == {
+        ("check", 3, "hardcoded"),
+        ("lint", 1, "flag:--strict"),
+        ("lint2", 2, "flag:--strict"),
+    }
+    assert report.gate_codes == (1, 2, 3)
+
+
+def test_match_guard_names_the_lever(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import sys\n"
+                "def gate(result, strict):\n"
+                "    match result:\n"
+                "        case [_, *_] if strict:\n"
+                "            sys.exit(1)\n"
+            )
+        },
+    )
+    report = compute_conventions(project)
+    assert [(g.function, g.control) for g in report.gates] == [("gate", "param:strict")]
+
+
+def test_match_subject_flag_is_named_under_a_guard(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import sys\n"
+                "import click\n"
+                "@click.command()\n"
+                '@click.option("--mode")\n'
+                "def gate(mode):\n"
+                "    found = [1]\n"
+                "    match mode:\n"
+                '        case "strict" if found:\n'
+                "            sys.exit(1)\n"
+            )
+        },
+    )
+    report = compute_conventions(project)
+    assert [(g.function, g.control) for g in report.gates] == [("gate", "flag:--mode")]
+
+
+def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import sys\n"
+                "def bare():\n"
+                "    sys.exit()\n"
+                "def none():\n"
+                "    sys.exit(None)\n"
+                "def raised():\n"
+                "    raise SystemExit\n"
+                "def raised_zero():\n"
+                "    raise SystemExit(0)\n"
+                "def ctx_default(ctx):\n"
+                "    ctx.exit()\n"
+                "def ctx_keyword(ctx):\n"
+                "    ctx.exit(code=2)\n"
+                "def float_zero():\n"
+                "    sys.exit(0.0)\n"
+                "def two_args():\n"
+                '    raise SystemExit(0, "x")\n'
+                "def message():\n"
+                '    sys.exit("failed")\n'
+            )
+        },
+    )
+    report = compute_conventions(project)
+    # `sys.exit(0.0)` exits 1: only an int sets the status.
+    assert sorted(g.function for g in report.gates) == [
+        "ctx_keyword",
+        "float_zero",
+        "message",
+        "two_args",
+    ]
