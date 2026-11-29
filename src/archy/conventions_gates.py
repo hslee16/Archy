@@ -77,6 +77,30 @@ def _literal_code(call: ast.expr | None) -> int | None:
     return None
 
 
+def _is_success_exit(call: ast.expr | None) -> bool:
+    """True when the exit states status 0: `sys.exit(0)`, `sys.exit()`, a bare `raise SystemExit`.
+
+    A success exit (a `--version` command's) says nothing failed, so it is
+    not a gate. A keyword argument (`ctx.exit(code=2)`) is not read here and
+    counts as not-success.
+    """
+    if call is None:
+        return True
+    if not isinstance(call, ast.Call) or call.keywords:
+        return False
+    if not call.args:
+        return True
+    if len(call.args) > 1:
+        # `SystemExit(0, "x")` carries a tuple, which exits 1.
+        return False
+    first = call.args[0]
+    if not isinstance(first, ast.Constant):
+        return False
+    # Only an int (bool included) sets the status: `sys.exit(0.0)` prints the
+    # float and exits 1.
+    return first.value is None or (isinstance(first.value, int) and first.value == 0)
+
+
 def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
     """`(category, kind, code)` for an exiting statement, else None.
 
@@ -89,6 +113,8 @@ def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
         exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
         name = _dotted(exc).rsplit(".", 1)[-1]
         if name == "SystemExit":
+            if _is_success_exit(call):
+                return None
             return ("gate", name, _literal_code(call))
         if name in _EXIT_RAISES:
             return ("error", name, None)
@@ -97,6 +123,8 @@ def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
         call = node.value
         dotted = _dotted(call.func)
         if dotted in _EXIT_CALLS or dotted.rsplit(".", 1)[-1] == "exit":
+            if _is_success_exit(call):
+                return None
             return ("gate", dotted, _literal_code(call))
     return None
 
@@ -135,7 +163,12 @@ def _scan_gates(
             continue
         if isinstance(node, ast.If):
             _scan_gates(node.body, condition=node.test, out=out)
-            _scan_gates(node.orelse, condition=condition, out=out)
+            # The same test decides the `else:` branch; `_control_for` reads
+            # its names and attributes, not its polarity, so the lever is
+            # named either way.
+            _scan_gates(node.orelse, condition=node.test, out=out)
+        elif isinstance(node, ast.Match):
+            _scan_match(node, out=out)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             # A nested def is scanned as its own function by the caller's
             # `ast.walk`; descending here would double-count it.
@@ -147,6 +180,23 @@ def _scan_gates(
                     _scan_gates(nested, condition=condition, out=out)
             for handler in getattr(node, "handlers", []) or []:
                 _scan_gates(handler.body, condition=condition, out=out)
+
+
+def _scan_match(
+    node: ast.Match,
+    *,
+    out: list[tuple[tuple[str, str, int | None], ast.expr | None]],
+) -> None:
+    """Scan each `case` body; `ast.Match` keeps no `body` the generic walk reads.
+
+    The condition is the case guard and the subject together, guard first, so
+    a lever in either one is named.
+    """
+    for case in node.cases:
+        condition: ast.expr = node.subject
+        if case.guard is not None:
+            condition = ast.BoolOp(op=ast.And(), values=[case.guard, node.subject])
+        _scan_gates(case.body, condition=condition, out=out)
 
 
 def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate, ...]]:

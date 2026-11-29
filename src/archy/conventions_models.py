@@ -122,8 +122,10 @@ class Gate(BaseModel):
     useless:
 
     `gate`   -- a FINDING failed. Written as an explicit exit code
-                (`sys.exit(1)`, `raise SystemExit`, `ctx.exit`), because the
-                code itself is the result being communicated.
+                (`sys.exit(1)`, `raise SystemExit(2)`, `ctx.exit(1)`), because
+                the code itself is the result being communicated. An exit
+                with status 0 (`sys.exit(0)`, `sys.exit()`, a bare `raise
+                SystemExit`) is success, so it is not a gate.
     `error`  -- the USER did something wrong (bad config, missing file,
                 unavailable extra). Written as a raised framework exception
                 (`ClickException`, `UsageError`, `Abort`), which delegates
