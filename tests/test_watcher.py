@@ -246,11 +246,16 @@ def test_real_watcher_syncs_on_change(project: Path, tmp_path: Path, monkeypatch
             pytest.skip("watchdog observer unavailable in this environment")
         m.sync_now()
         before = m.cached_file_count()
-        _write(project / "pkg", "c.py", "from pkg import b\n")
-        # The sync runs on the watcher's background thread, so we must poll for
-        # convergence rather than assert immediately after the write.
-        deadline = time.time() + 5
+        # The sync runs on the watcher's background thread, so poll for it. The
+        # file is rewritten while waiting because a loaded macOS delivers some
+        # events seconds late and never delivers others (#1071); only the
+        # watcher can raise the count, so a deaf one still fails.
+        deadline = time.time() + 60
+        next_write = 0.0
         while time.time() < deadline and m.cached_file_count() <= before:
+            if time.time() >= next_write:
+                _write(project / "pkg", "c.py", "from pkg import b\n")
+                next_write = time.time() + 3
             time.sleep(0.1)
         assert m.cached_file_count() == before + 1
         assert m.last_synced_at is not None
