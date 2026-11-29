@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "9b6a688f7a10",
+  "strategy": "manual-commit",
+  "branch": "alee/831-constant-import-module",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/9b/6a688f7a10/0/metadata.json",
+      "transcript": "/9b/6a688f7a10/0/full.jsonl",
+      "content_hash": "/9b/6a688f7a10/0/content_hash.txt",
+      "prompt": "/9b/6a688f7a10/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2036,
+    "cache_creation_tokens": 2334291,
+    "cache_read_tokens": 372381110,
+    "output_tokens": 666055,
+    "api_call_count": 841
+  }
+}
