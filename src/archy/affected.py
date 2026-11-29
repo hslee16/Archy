@@ -152,7 +152,13 @@ def find_affected(
 
     tests, modules = _expand_impacted_conftests(graph, tests, modules, is_test)
 
-    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed | tests | modules)
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(
+        # `impacted` too: conftest expansion drops the conftest itself, which is
+        # where plugin loading usually sits.
+        graph,
+        changed,
+        impacted | tests | modules,
+    )
 
     return Affected(
         opaque_sites=opaque_sites,

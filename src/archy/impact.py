@@ -103,8 +103,9 @@ class Impact(BaseModel):
     # unless requested and git history is available; `find_impact` never fills
     # it (it is git-free), the MCP layer attaches it.
     co_changed: tuple[CoChangeHint, ...] = ()
-    # Runtime import calls inside `changed` or `impacted`: each can add a
-    # dependency this answer does not know about. Capped, never silently.
+    # Runtime import calls inside `changed` or `impacted`: dependencies of
+    # those modules that archy cannot see. A call elsewhere that loads a changed
+    # module is not here. Capped, never silently.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
 
@@ -157,7 +158,7 @@ def find_impact(
     propagation_cost = (reachable / internal_count) if internal_count else 0.0
 
     chains, chains_omitted = _build_chains(graph, changed, impacted, max_chains)
-    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed | impacted)
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, impacted)
 
     return Impact(
         opaque_sites=opaque_sites,
@@ -186,11 +187,16 @@ def _internal_dependents(graph: nx.DiGraph, changed: set[str]) -> set[str]:
     return {q for q in ancestors - changed if not graph.nodes[q].get("external")}
 
 
-def opaque_sites_in(graph: nx.DiGraph, modules: set[str]) -> tuple[tuple[OpaqueSite, ...], int]:
-    """The unreadable runtime imports in `modules`, and how many past the cap."""
+def opaque_sites_in(
+    graph: nx.DiGraph, changed: set[str], dependents: set[str]
+) -> tuple[tuple[OpaqueSite, ...], int]:
+    """The unreadable runtime imports in these modules, and how many past the cap.
+
+    `changed` is listed first, so the cap cannot push out the edited code's own.
+    """
     sites = [
         OpaqueSite(module=name, path=graph.nodes[name]["path"], **site)
-        for name in sorted(modules)
+        for name in (*sorted(changed), *sorted(dependents - changed))
         if name in graph
         for site in graph.nodes[name].get("opaque_imports", ())
     ]

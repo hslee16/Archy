@@ -5,7 +5,8 @@ archy:mirrored-by _affected_to_dict -> archy.cli_graph, archy.cli_render,
                   _deleted_lines -> archy.cli_graph, archy.cli_render,
                   _graph_to_text -> archy.cli_graph, archy.cli_render,
                   _impact_to_dict -> archy.cli_graph, archy.cli_render,
-                  _impact_to_text -> archy.cli_graph, archy.cli_render
+                  _impact_to_text -> archy.cli_graph, archy.cli_render,
+                  _opaque_lines -> archy.cli_graph, archy.cli_render
 """
 
 from __future__ import annotations
@@ -75,7 +76,7 @@ def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
         return []
     return [
         "",
-        f"# {len(sites) + omitted} runtime import(s) here have a target archy cannot read:",
+        f"# these modules make {len(sites) + omitted} runtime import(s) archy cannot read:",
         *(f"  ? {_site_text(site)}" for site in sites),
         *([f"  # {omitted} more not shown"] if omitted else []),
     ]
