@@ -69,8 +69,10 @@ class WriteSystem(Protocol):
 def write_target(path: Path) -> Path:
     """Return where a write to ``path`` lands: a symlink's target, else ``path``.
 
-    Refuses a dangling link and a target that is not a regular file.
+    Refuses a dangling link, to the file or to a folder above it, and a target
+    that is not a regular file.
     """
+    _refuse_dangling_folder(path)
     try:
         target = path.resolve(strict=True) if path.is_symlink() else path
     except (OSError, RuntimeError) as error:
@@ -88,6 +90,18 @@ def write_target(path: Path) -> Path:
                 f"{path}: target {target} {kind}not a regular file; archy will not edit it"
             )
     return target
+
+
+def _refuse_dangling_folder(path: Path) -> None:
+    """A folder link with nothing behind it cannot be written through. Left to
+    the write, it fails with a bare "File exists", or, once another client has
+    made the folder under another case, silently drops that client's change (#1077).
+    """
+    for folder in path.parents:
+        if folder.is_symlink() and not folder.exists():
+            raise InstallError(
+                f"{path}: cannot resolve write target ({folder} is a link to a missing folder)"
+            )
 
 
 def check_writable(path: Path) -> None:
