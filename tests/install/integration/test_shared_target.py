@@ -120,6 +120,22 @@ def test_a_link_that_differs_only_in_case_is_the_same_file(tmp_path):
     assert config["keep"] is True
 
 
+@pytest.mark.parametrize("target", ["claude,gemini", "gemini,claude"])
+def test_a_file_not_yet_there_is_shared_through_a_folder_link_differing_in_case(tmp_path, target):
+    (tmp_path / ".claude").mkdir()
+    if not (tmp_path / ".Claude").exists():
+        pytest.skip("case-sensitive filesystem: these are two names")
+    (tmp_path / ".gemini").symlink_to(".Claude")
+    shared = tmp_path / ".claude" / "settings.json"
+    assert not shared.exists()
+
+    _install(tmp_path, target)
+
+    config = json.loads(shared.read_text())
+    assert config["permissions"]["allow"]
+    assert "archy" in config["mcpServers"]
+
+
 def test_two_files_differing_only_in_case_stay_apart(tmp_path):
     """Names that differ only in case share a change only if they are one file.
 

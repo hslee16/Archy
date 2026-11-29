@@ -204,10 +204,19 @@ class DryRunWriteSystem:
 
 
 def _same_file(first: str, second: str) -> bool:
+    """Whether two paths are provably one file, which need not exist yet.
+
+    A missing file is the same one when its name is spelled alike and its
+    folders are the same folder.
+    """
+    if first == second:
+        return True
     try:
         return os.path.samefile(first, second)
     except OSError:
-        return first == second
+        folder, name = os.path.split(first)
+        other_folder, other_name = os.path.split(second)
+        return bool(name) and name == other_name and _same_file(folder, other_folder)
 
 
 @dataclass
