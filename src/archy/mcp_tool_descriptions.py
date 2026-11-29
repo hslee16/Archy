@@ -42,7 +42,9 @@ ARCHY_CHECK_DESCRIPTION = (
     "declared in archy.yaml under `violations`, plus Stable Dependencies "
     "Principle violations (when `sdp.enabled: true` in archy.yaml) under "
     "`sdp_violations`. Empty lists on both mean no direct boundary "
-    "crossings. `required_violations` reports the INVERSE constraint: "
+    'crossings. `sdp_mode` is "error" (default) or "warn"; in "warn" '
+    "mode SDP violations are listed but do not fail the check. "
+    "`required_violations` reports the INVERSE constraint: "
     "`required:` rules in archy.yaml declare that every module matching "
     "`source` must TRANSITIVELY reach `must_reach` (e.g. every standalone "
     "entrypoint must reach a model registry that has to be imported "
