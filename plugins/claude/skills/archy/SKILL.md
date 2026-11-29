@@ -40,7 +40,7 @@ If the `archy_*` tools are not visible (a directory install such as `npx skills 
 | `archy_impact` | `archy impact . --file F --format json` | `mode="affected"`: `archy affected . F --json` |
 | `archy_simulate` | `archy simulate . --add SRC:DST --format json` | `--remove SRC:DST` |
 | `archy_graph` | `archy graph . --format json` | no `focus`; for a neighborhood use `archy dsm . --focus M --format json` |
-| `archy_what_to_refactor_next` | `archy what-to-refactor-next . --format json` | `lens="behavioral"`: `archy hotspots . --format json` (the CLI lists every positive score; the MCP lens keeps only rows at or above 5% of the maximum) |
+| `archy_what_to_refactor_next` | `archy what-to-refactor-next . --format json` | `--lens fused` (default), `--lens behavioral`, `--lens structural`; `--top`, `--since`, `--min-risk` |
 | `archy_check` | `archy check . --format json` | `contracts=True`: add `--contracts` |
 | `archy_cycles` | `archy cycles . --format json` | `--min-size N`, `--strict` |
 | `archy_score` | `archy score . --format json` | `view="history"`: `archy trend . --format json` |

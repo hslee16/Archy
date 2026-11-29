@@ -47,6 +47,12 @@ from archy.graph import (
     parse_project,
 )
 from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
+from archy.mcp_runs_git import (
+    _missing_git_phrase,
+    _refactor_churn,
+    _rows_for_lens,
+    _validate_since,
+)
 from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,
@@ -358,6 +364,13 @@ def duplicates(
     default=".",
 )
 @click.option(
+    "--lens",
+    type=click.Choice(["fused", "behavioral", "structural"]),
+    default="fused",
+    show_default=True,
+    help="Rank by both signals, CC x churn hotspots, or git-free edit-risk.",
+)
+@click.option(
     "--top",
     "top_n",
     type=int,
@@ -389,41 +402,54 @@ def duplicates(
     help="Output format.",
 )
 def what_to_refactor_next(
-    path: Path, top_n: int, since: str | None, min_risk: float, fmt: str
+    path: Path, lens: str, top_n: int, since: str | None, min_risk: float, fmt: str
 ) -> None:
-    """Fused refactor-priority list: CC x churn hotspots + edit-risk.
+    """Refactor priorities through fused, behavioral or structural lenses.
 
-    Merges the behavioral lens (`archy hotspots`) and the structural lens
+    By default, merges the behavioral lens (`archy hotspots`) and the structural lens
     (edit-risk) into a summed priority, so a module flagged by both generally
     outranks a comparable single-lens module (a dominant single-lens signal
     can still rank first). Without git the behavioral lens is skipped and the
-    ranking is structural-only. An empty list is a real answer: nothing is
-    both complex+churned and nothing is central+fragile above --min-risk.
+    fused ranking is structural-only. An empty list means the selected lens
+    found nothing above its floor, or the --since window held no commits; the
+    note says which.
+
+    --lens behavioral keeps hotspot-labeled rows ranked by CC x churn, and
+    exits 1 without git history, as `archy hotspots` does.
+    --lens structural skips churn and ranks by edit-risk; inside a git
+    repository --since is still validated.
+    The default fused lens preserves the combined ranking.
 
     The hotspot label requires at least 5% of the project's maximum CC x
-    churn score. Lower scores keep their rank but lose the hotspot label
-    and rationale; a row below both labeling floors has no lenses.
+    churn score. In the fused ranking lower scores keep their rank but lose
+    the hotspot label and rationale, and a row below both labeling floors has
+    no lenses; --lens behavioral leaves those rows out.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(0.0 <= min_risk <= 1.0, "min-risk", "in [0, 1]", min_risk)
     g = _load_graph(path, internal_only=True)
-    no_commits = False
     try:
-        churn = git_churn(path, since=since)
+        _validate_since(path, since)
+        churn, no_commits = _refactor_churn(path, lens, since)
     except InvalidSinceError as exc:
         raise click.ClickException(str(exc)) from exc
-    except NoCommitsError:
-        churn = None
-        no_commits = True
-    rows = compute_refactor_priorities(g, churn=churn, min_risk=min_risk)
-    empty_window = churn is not None and _empty_since_window(path, since, rows)
+    if lens == "behavioral" and churn is None:
+        raise click.ClickException(
+            f"{_missing_git_phrase(path, no_commits)}; the behavioral lens needs git "
+            "history. Use --lens structural for a git-free signal."
+        )
+    rows = _rows_for_lens(compute_refactor_priorities(g, churn=churn, min_risk=min_risk), lens)
+    git_available = None if lens == "structural" else churn is not None
+    empty_window = bool(git_available) and _empty_since_window(path, since, rows)
     if fmt == "json":
         payload = _refactor_to_dict(
             rows,
             top_n=top_n,
             since=since,
             min_risk=min_risk,
-            git_available=churn is not None,
+            git_available=git_available,
+            lens=lens,
+            missing_git=_missing_git_phrase(path, no_commits),
             no_commits=no_commits,
             empty_window=empty_window,
         )
@@ -434,7 +460,9 @@ def what_to_refactor_next(
                 rows,
                 top_n=top_n,
                 min_risk=min_risk,
-                git_available=churn is not None,
+                git_available=git_available,
+                lens=lens,
+                missing_git=_missing_git_phrase(path, no_commits),
                 no_commits=no_commits,
                 empty_window=empty_window,
                 since=since,
