@@ -51,8 +51,9 @@ from archy.parser import ParseResult, parse_file
 # `ImportRef.type_checking`: a v3 row would validate with
 # False and report every TYPE_CHECKING-guarded import as a runtime dependency
 # until the file happened to change. v5 added `ParseResult.dynamic_imports`: a
-# v4 row would validate with none and miss literal `import_module` edges.
-SCHEMA_VERSION = 5
+# v4 row would validate with none and miss literal `import_module` edges. v6
+# added `ParseResult.opaque_imports`, which a v5 row would report as none.
+SCHEMA_VERSION = 6
 
 # A parser behaviour fix changes no shape, so no hand bump would catch it (#740).
 # Stamped on each row, not once per DB: a server still running the old version

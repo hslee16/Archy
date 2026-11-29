@@ -16,7 +16,7 @@ import networkx as nx
 
 from archy.affected import DELETED_OR_RENAMED_REASON, Affected
 from archy.cli_render_common import _format_lines
-from archy.impact import Impact
+from archy.impact import Impact, OpaqueSite
 
 
 def _affected_to_dict(result: Affected) -> dict:
@@ -29,6 +29,8 @@ def _affected_to_dict(result: Affected) -> dict:
         "impacted_tests": list(result.impacted_tests),
         "depth": result.depth,
         "test_filter": result.test_filter,
+        "opaque_sites": [site.model_dump() for site in result.opaque_sites],
+        "opaque_sites_omitted": result.opaque_sites_omitted,
         "empty_caveat": result.empty_caveat,
     }
 
@@ -68,6 +70,21 @@ def _unresolved_and_changed_lines(
     return lines
 
 
+def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
+    if not sites:
+        return []
+    lines = [
+        "",
+        f"# {len(sites) + omitted} runtime import(s) here have a target archy cannot read:",
+    ]
+    for site in sites:
+        where = f" in {site.function}" if site.function else ""
+        lines.append(f"  ? {site.path}:{site.line}{where}")
+    if omitted:
+        lines.append(f"  # {omitted} more not shown")
+    return lines
+
+
 def _affected_to_text(result: Affected) -> str:
     lines = [
         f"# depth={result.depth}, "
@@ -89,6 +106,7 @@ def _affected_to_text(result: Affected) -> str:
         lines.append("Other modules touched:")
         for q in result.impacted_modules:
             lines.append(f"  - {q}")
+    lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
     if result.empty_caveat:
         lines.append("")
         lines.append(f"# {result.empty_caveat}")
@@ -116,6 +134,8 @@ def _impact_to_dict(result: Impact) -> dict:
             for c in result.chains
         ],
         "chains_omitted": result.chains_omitted,
+        "opaque_sites": [site.model_dump() for site in result.opaque_sites],
+        "opaque_sites_omitted": result.opaque_sites_omitted,
         "empty_caveat": result.empty_caveat,
     }
 
@@ -145,6 +165,7 @@ def _impact_to_text(result: Impact) -> str:
         lines.append("Impacted (transitive dependents):")
         for q in result.impacted:
             lines.append(f"  - {q}")
+    lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
     if result.empty_caveat:
         lines.append("")
         lines.append(f"# {result.empty_caveat}")

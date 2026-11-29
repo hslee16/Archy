@@ -28,7 +28,12 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph import suggest_modules
-from archy.impact import STATIC_ONLY_CAVEAT, _index_by_path
+from archy.impact import (
+    STATIC_ONLY_CAVEAT,
+    OpaqueSite,
+    _index_by_path,
+    opaque_sites_in,
+)
 
 DEFAULT_DEPTH = 5
 
@@ -65,6 +70,9 @@ class Affected(BaseModel):
     impacted_tests: tuple[str, ...]
     depth: int
     test_filter: str | None = None
+    # As `Impact.opaque_sites`, over `changed` and everything impacted.
+    opaque_sites: tuple[OpaqueSite, ...] = ()
+    opaque_sites_omitted: int = 0
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.
@@ -144,7 +152,11 @@ def find_affected(
 
     tests, modules = _expand_impacted_conftests(graph, tests, modules, is_test)
 
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed | tests | modules)
+
     return Affected(
+        opaque_sites=opaque_sites,
+        opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
         deleted=tuple(sorted(deleted)),

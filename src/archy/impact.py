@@ -12,9 +12,11 @@ that file participates in the discovered graph. Files outside the graph
 in any package) are reported as `unresolved` rather than silently
 dropped, so callers can tell why a file produced no impact.
 
-archy:owns        CausalChain, CausalHop, Impact, find_impact
+archy:owns        CausalChain, CausalHop, Impact, OpaqueSite, find_impact,
+                  opaque_sites_in
 archy:mirrored-by Impact -> archy.cli_render_graph, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, find_impact -> archy.cli_graph,
+                  archy.mcp_tools_graph, OpaqueSite -> archy.affected,
+                  archy.cli_render_graph, find_impact -> archy.cli_graph,
                   archy.mcp_runs_graph
 """
 
@@ -30,6 +32,7 @@ from archy.coupling import CoChangeHint
 from archy.graph import UnresolvedHint, suggest_files
 
 DEFAULT_MAX_CHAINS = 20
+MAX_OPAQUE_SITES = 20
 
 # What an empty result does and does not license. Names the constructs the
 # graph cannot see so the sentence is falsifiable: a reader can check the
@@ -43,6 +46,17 @@ STATIC_ONLY_CAVEAT = (
     "__getattr__ hooks, string-keyed factories. Search for those with rg "
     "before deleting."
 )
+
+
+class OpaqueSite(BaseModel):
+    """An `import_module` / `__import__` call whose target archy cannot read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    module: str
+    path: str
+    line: int
+    function: str | None = None
 
 
 class CausalHop(BaseModel):
@@ -89,6 +103,10 @@ class Impact(BaseModel):
     # unless requested and git history is available; `find_impact` never fills
     # it (it is git-free), the MCP layer attaches it.
     co_changed: tuple[CoChangeHint, ...] = ()
+    # Runtime import calls inside `changed` or `impacted`: each can add a
+    # dependency this answer does not know about. Capped, never silently.
+    opaque_sites: tuple[OpaqueSite, ...] = ()
+    opaque_sites_omitted: int = 0
 
     # `computed_field`, not a bare property: FastMCP sends `model_dump()`, which
     # drops a plain property, so the qualifier would reach the CLI and not the
@@ -155,8 +173,11 @@ def find_impact(
     propagation_cost = (reachable / internal_count) if internal_count else 0.0
 
     chains, chains_omitted = _build_chains(graph, changed, impacted, max_chains)
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed | impacted)
 
     return Impact(
+        opaque_sites=opaque_sites,
+        opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
         unresolved_hints=suggest_files(graph, sorted(unresolved)),
@@ -165,6 +186,17 @@ def find_impact(
         chains=chains,
         chains_omitted=chains_omitted,
     )
+
+
+def opaque_sites_in(graph: nx.DiGraph, modules: set[str]) -> tuple[tuple[OpaqueSite, ...], int]:
+    """The unreadable runtime imports in `modules`, and how many past the cap."""
+    sites = [
+        OpaqueSite(module=name, path=graph.nodes[name]["path"], **site)
+        for name in sorted(modules)
+        if name in graph
+        for site in graph.nodes[name].get("opaque_imports", ())
+    ]
+    return tuple(sites[:MAX_OPAQUE_SITES]), max(0, len(sites) - MAX_OPAQUE_SITES)
 
 
 def _build_chains(
