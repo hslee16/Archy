@@ -6,9 +6,13 @@ verdict is worked out here rather than produced by the code under test.
 
 from __future__ import annotations
 
+import itertools
+
+import pytest
+
 from archy.cycles import Cycle, CycleEdge
 from archy.layers import ForbidRule, Violation
-from archy.ratchet import evaluate_strict
+from archy.ratchet import RulesFingerprint, evaluate_strict, weakened_rules
 
 
 def _cycle(*edges: tuple[str, str]) -> Cycle:
@@ -221,3 +225,110 @@ def test_a_baseline_violation_the_rules_no_longer_cover_refuses():
     assert "no longer cover 1 baseline violation(s)" in dead.reason
     assert "a -> b, core -> cli" in dead.reason
     assert "archy snapshot app --findings-only --out b.json" in dead.reason
+
+
+def _ring(size: int) -> tuple[list[str], Cycle]:
+    members = [f"m{i:02d}" for i in range(size)]
+    return members, _cycle(*zip(members, members[1:] + members[:1], strict=True))
+
+
+def test_an_edge_between_two_formerly_acyclic_modules_is_named_as_closing():
+    """`c` and `d` were both in no cycle, so `c -> d` is part of what closed
+    this one; "neither end had a cycle" must not read as "the same cycle"."""
+    grown = _cycle(("a", "b"), ("b", "a"), ("a", "c"), ("c", "d"), ("d", "a"))
+
+    [finding] = _verdict([_cycle(("a", "b"), ("b", "a"))], [grown]).findings
+
+    assert [(e.source, e.target) for e in finding.edges] == [("a", "c"), ("c", "d"), ("d", "a")]
+
+
+@pytest.mark.parametrize(("size", "listed"), [(10, True), (11, False)])
+def test_members_and_edges_are_listed_up_to_ten(size: int, listed: bool):
+    members, ring = _ring(size)
+
+    [finding] = _verdict([], [ring], modules=tuple(members)).findings
+    head, edges = finding.detail.split("Closing edge(s): ")
+
+    assert head.endswith(f": {', '.join(members) if listed else '11 modules'}. ")
+    assert edges.count(" -> ") == 10
+    assert edges.endswith("; +1 more") is not listed
+
+
+@pytest.mark.parametrize(("pulled", "listed"), [(10, True), (11, False)])
+def test_pulled_modules_are_named_up_to_ten(pulled: int, listed: bool):
+    """Baseline `a <-> b`; the path `a -> m00 -> ... -> a` pulls the rest in."""
+    outside = [f"m{i:02d}" for i in range(pulled)]
+    path = ["a", *outside, "a"]
+    grown = _cycle(("a", "b"), ("b", "a"), *itertools.pairwise(path))
+
+    [finding] = _verdict(
+        [_cycle(("a", "b"), ("b", "a"))], [grown], modules=("a", "b", *outside)
+    ).findings
+
+    named = ", ".join(outside) if listed else "11 acyclic modules"
+    assert f"(it pulls {named} into a cycle)" in finding.detail
+
+
+def _layer(pattern: str) -> dict:
+    return {"layers": (("ui", (pattern,)),)}
+
+
+def _required(source: str, within: str | None = None) -> dict:
+    return {"required": ((source, "app.registry", within),)}
+
+
+_NARROWED = ("layer ui pattern {} narrowed since B",)
+_ENTRY_GONE = ("required @entrypoints must reach app.registry removed since B",)
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "notes"),
+    [
+        # `*` is one segment of any name, so a concrete segment is narrower.
+        (_layer("app.*"), _layer("app.x"), ("app.*",)),
+        (_layer("app.x"), _layer("app.*"), ()),
+        # `**` is zero or more segments.
+        (_layer("app"), _layer("app.**"), ()),
+        (_layer("app.x.**"), _layer("app.**"), ()),
+        (_layer("app.x.y"), _layer("app.**"), ()),
+        (_layer("app.**"), _layer("app.*"), ("app.**",)),
+    ],
+)
+def test_which_layer_pattern_changes_are_a_narrowing(before, after, notes):
+    expected = tuple(_NARROWED[0].format(pattern) for pattern in notes)
+
+    assert weakened_rules(RulesFingerprint(**before), RulesFingerprint(**after), since="B") == (
+        expected
+    )
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "notes"),
+    [
+        # No `within` means every entrypoint; writing one covers fewer.
+        (_required("@entrypoints"), _required("@entrypoints", "app.cli.**"), _ENTRY_GONE),
+        (_required("@entrypoints", "app.cli.**"), _required("@entrypoints"), ()),
+        # A glob source widened still obliges the original module.
+        (_required("app.cmd.x"), _required("app.cmd.**"), ()),
+        # `@entrypoints` and a glob never cover each other.
+        (_required("@entrypoints"), _required("app.**"), _ENTRY_GONE),
+        (
+            _required("app.cmd.x"),
+            _required("@entrypoints"),
+            ("required app.cmd.x must reach app.registry removed since B",),
+        ),
+    ],
+)
+def test_which_required_changes_are_a_weakening(before, after, notes):
+    assert weakened_rules(RulesFingerprint(**before), RulesFingerprint(**after), since="B") == notes
+
+
+def test_weakening_notes_are_sorted():
+    """Forbid notes are gathered before exclude notes, so sorting reorders these."""
+    before = RulesFingerprint(forbid=(("ui", "core"),))
+    after = RulesFingerprint(exclude=("gen",))
+
+    assert weakened_rules(before, after, since="B") == (
+        "exclude gen added since B",
+        "forbid ui -> core removed since B",
+    )

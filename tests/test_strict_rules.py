@@ -204,6 +204,41 @@ def test_a_recorded_violation_the_forbid_no_longer_covers_still_refuses(tmp_path
     _assert_failed(root, "no longer cover")
 
 
+def test_a_carried_violation_passes_while_its_rule_still_covers_it(tmp_path: Path):
+    """The ratchet's main use: a grandfathered violation, nothing changed."""
+    root = _project(tmp_path, _ISSUE_YAML, service=_IMPORT)
+    _snapshot(root)
+
+    _assert_passed(root)
+    _, cli, mcp = _surfaces(root)
+    assert "1 violation(s) carried" in cli["reason"]
+    assert "1 violation(s) carried" in mcp["reason"]
+
+
+def test_narrowing_only_the_target_layer_refuses(tmp_path: Path):
+    """On a baseline without `rules`, so only the violation check can see it."""
+    root = _project(tmp_path, _ISSUE_YAML, service=_IMPORT)
+    _snapshot(root)
+    _strip_rules(root)
+    (root / "archy.yaml").write_text(
+        _ISSUE_YAML.replace("modules: [myapp.infra.**]", "modules: [myapp.infra.other]")
+    )
+
+    _assert_failed(root, "no longer cover 1 baseline violation(s)")
+
+
+@pytest.mark.parametrize("gone", ["domain/service.py", "infra/db.py"])
+def test_a_violation_whose_module_was_deleted_does_not_refuse(tmp_path: Path, gone: str):
+    """Either end gone means the import is gone, so removing the forbid is fine."""
+    root = _project(tmp_path, _ISSUE_YAML, service=_IMPORT)
+    _snapshot(root)
+    _strip_rules(root)
+    (root / "myapp" / gone).unlink()
+    (root / "archy.yaml").write_text(_OPEN_YAML)
+
+    _assert_passed(root)
+
+
 def test_deleting_the_config_file_names_the_removed_forbid(tmp_path: Path):
     root = _project(tmp_path, _ISSUE_YAML)
     _snapshot(root)
