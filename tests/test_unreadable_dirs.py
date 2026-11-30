@@ -265,3 +265,23 @@ def test_a_looping_init_does_not_make_a_soft_ignored_directory_a_package(tmp_pat
     (tmp_path / "__init__.py").symlink_to("__init__.py")
 
     assert _holds_no_package(tmp_path) is True
+
+
+@pytest.mark.parametrize("command", ["check", "cycles", "score", "graph"])
+def test_a_root_that_cannot_be_entered_is_one_line_not_a_traceback(tmp_path: Path, command: str):
+    root = tmp_path / "r"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "__init__.py").write_text("")
+    (root / "archy.yaml").write_text("layers:\n  app: {modules: ['app.**']}\n")
+    root.chmod(0o444)
+    try:
+        if os.access(root, os.X_OK):
+            pytest.skip("permissions are not enforced for this user")
+        result = CliRunner().invoke(main, [command, str(root)])
+    finally:
+        root.chmod(0o755)
+
+    assert result.exit_code == 1, result.output
+    assert isinstance(result.exception, SystemExit), result.exception
+    assert "Error: permission denied: " in result.stderr
+    assert str(root.resolve()) in result.stderr or str(root) in result.stderr
