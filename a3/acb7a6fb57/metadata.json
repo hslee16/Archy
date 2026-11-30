@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "a3acb7a6fb57",
+  "strategy": "manual-commit",
+  "branch": "alee/1102-supervise-flake",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/a3/acb7a6fb57/0/metadata.json",
+      "transcript": "/a3/acb7a6fb57/0/full.jsonl",
+      "content_hash": "/a3/acb7a6fb57/0/content_hash.txt",
+      "prompt": "/a3/acb7a6fb57/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2404,
+    "cache_creation_tokens": 3357547,
+    "cache_read_tokens": 448654698,
+    "output_tokens": 787438,
+    "api_call_count": 995
+  }
+}
