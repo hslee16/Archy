@@ -37,7 +37,6 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from pathlib import Path
 
 from _supervise import (  # ty: ignore[unresolved-import]  (bench/ is sys.path[0])
@@ -46,6 +45,7 @@ from _supervise import (  # ty: ignore[unresolved-import]  (bench/ is sys.path[0
     with_retries,
 )
 from diff_duplicates_pr import CLONES  # ty: ignore[unresolved-import]
+from pydantic import BaseModel, ConfigDict
 from q1b_run import (  # ty: ignore[unresolved-import]
     RateLimited,
     agent_env,
@@ -192,9 +192,10 @@ def _wait_out(exc: RateLimited, attempt: int) -> None:
     time.sleep(wait)
 
 
-@dataclass(frozen=True)
-class LabelOptions:
+class LabelOptions(BaseModel):
     """Per-invocation knobs, bundled so `label_all` stays narrow."""
+
+    model_config = ConfigDict(frozen=True)
 
     workers: int = 3
     limit: int | None = None

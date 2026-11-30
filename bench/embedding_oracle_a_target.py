@@ -31,9 +31,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 from diff_duplicates_precision import MIN_NODES  # ty: ignore[unresolved-import]
 from embedding_oracle_pairs import K, Member, Pair, PrRef, cap_pairs, expand_a_firing
@@ -46,9 +44,13 @@ ROOT = Path(__file__).resolve().parent.parent / "bench" / "cache" / "emb587"
 DATA = Path(__file__).resolve().parent.parent / "bench" / "diff_duplicates_data"
 
 
-@dataclass(frozen=True)
-class FileInfo:
-    """One file at one side: `{qualified name: (nodes, shape, line)}` plus token bags by line."""
+class FileInfo(BaseModel):
+    """One file at one side: `{qualified name: (nodes, shape, line)}` plus token bags by line.
+
+    The two maps stay dicts: every reader looks a name or a line up in them.
+    """
+
+    model_config = ConfigDict(frozen=True)
 
     funcs: dict[str, tuple[int, str, int]]
     bags: dict[int, Counter[str]]
@@ -60,8 +62,9 @@ class FileInfo:
 InfoAt = Callable[[str, str], "FileInfo | None"]  # (side, path) -> the file, or None if absent
 
 
-@dataclass(frozen=True)
-class PrRecount:
+class PrRecount(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     pr: str
     new_per_firing: int
     pairs: int
@@ -95,8 +98,10 @@ def ledger_count(row: dict[str, object]) -> int:
     return min(K, new_members(row))
 
 
-class Expansion(NamedTuple):
-    pairs: list[Pair]
+class Expansion(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    pairs: tuple[Pair, ...]
     dropped: int
     ambiguous: int
     unresolved: int
@@ -146,7 +151,9 @@ def _firing_pairs(ref: PrRef, firing: dict[str, object], info_at: InfoAt) -> Exp
     pairs, dropped = expand_a_firing(
         ref, members, overlap=lambda a, b: _jaccard(bag(a), bag(b)), exists_at_both=exists_at_both
     )
-    return Expansion(pairs, dropped, len(raw) - len(keep), unresolved)
+    return Expansion(
+        pairs=tuple(pairs), dropped=dropped, ambiguous=len(raw) - len(keep), unresolved=unresolved
+    )
 
 
 class PrPairs(BaseModel):
@@ -188,14 +195,14 @@ def recount_pr(row: dict[str, object], info_at: InfoAt) -> PrRecount:
     ex = expand_pr(row, info_at)
     nodes = tuple(sorted(p.new_nodes for p in ex.kept))
     return PrRecount(
-        row["key"],
-        new_members(row),
-        ex.pooled,
-        ex.dropped,
-        len(ex.kept),
-        nodes,
-        ex.ambiguous,
-        ex.unresolved,
+        pr=row["key"],
+        new_per_firing=new_members(row),
+        pairs=ex.pooled,
+        dropped_no_partner=ex.dropped,
+        kept=len(ex.kept),
+        kept_nodes=nodes,
+        ambiguous=ex.ambiguous,
+        unresolved_members=ex.unresolved,
     )
 
 
@@ -257,7 +264,7 @@ def _summary(
         "provisional_per_pr": provisional / len(rows),
         f"{label}_capped_pairs": total,
         f"{label}_per_pr": total / len(rows),
-        "reparsed": [rc.__dict__ for rc in recounts],
+        "reparsed": [rc.model_dump() for rc in recounts],
         "unresolved": unresolved,
         "frozen": False,
     }
