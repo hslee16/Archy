@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "88223b3c6f37",
+  "strategy": "manual-commit",
+  "branch": "alee/1032-unreadable-dirs",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/88/223b3c6f37/0/metadata.json",
+      "transcript": "/88/223b3c6f37/0/full.jsonl",
+      "content_hash": "/88/223b3c6f37/0/content_hash.txt",
+      "prompt": "/88/223b3c6f37/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2316,
+    "cache_creation_tokens": 3322771,
+    "cache_read_tokens": 427256019,
+    "output_tokens": 765196,
+    "api_call_count": 959
+  }
+}
