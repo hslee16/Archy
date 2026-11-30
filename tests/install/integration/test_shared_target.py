@@ -159,3 +159,50 @@ def test_the_latest_change_is_read_whichever_case_wrote_it(tmp_path):
     pending.write_text(upper, "second")
 
     assert pending.read_text(lower) == "second"
+
+
+_OWNED = {"cursor": ".cursor/rules/archy.mdc", "continue": ".continue/rules/archy.md"}
+
+
+def _link_agents_to(project, owned: str):
+    """`AGENTS.md` (codex's file) is a link to a rules file archy owns."""
+    target = project / _OWNED[owned]
+    target.parent.mkdir(parents=True)
+    target.write_text("mine\n")
+    (project / "AGENTS.md").symlink_to(target)
+    return target
+
+
+@pytest.mark.parametrize("owned", ["cursor", "continue"])
+@pytest.mark.parametrize("order", ["{},codex", "codex,{}"])
+def test_uninstall_keeps_text_reached_through_a_link_to_an_owned_file(tmp_path, owned, order):
+    target = _link_agents_to(tmp_path, owned)
+    _install(tmp_path, order.format(owned))
+    assert "archy:begin" in target.read_text()
+
+    _uninstall(tmp_path, order.format(owned))
+
+    assert target.read_text() == "mine\n"
+    assert (tmp_path / "AGENTS.md").read_text() == "mine\n"
+
+
+@pytest.mark.parametrize("owned", ["cursor", "continue"])
+def test_an_owned_file_holding_only_the_block_is_still_deleted(tmp_path, owned):
+    _install(tmp_path, owned)
+    target = tmp_path / _OWNED[owned]
+    assert target.is_file()
+
+    _uninstall(tmp_path, owned)
+
+    assert not target.exists()
+
+
+@pytest.mark.parametrize("owned", ["cursor", "continue"])
+def test_an_owned_file_the_user_rewrote_is_left_alone(tmp_path, owned):
+    _install(tmp_path, owned)
+    target = tmp_path / _OWNED[owned]
+    target.write_text("all mine now\n")
+
+    _uninstall(tmp_path, owned)
+
+    assert target.read_text() == "all mine now\n"

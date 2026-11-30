@@ -19,7 +19,6 @@ from archy.install.base import (
     AgentAdapter,
     FileAction,
     Scope,
-    delete_file,
     instructions_action,
     local_root,
 )
@@ -70,10 +69,5 @@ class CursorAdapter(AgentAdapter):
                 render=render_json_mcp,
                 unrender=strip_json_mcp,
             ),
-            instructions_action(
-                root / "rules" / "archy.mdc",
-                scope,
-                for_uninstall=for_uninstall,
-                unrender=delete_file,
-            ),
+            instructions_action(root / "rules" / "archy.mdc", scope, for_uninstall=for_uninstall),
         ]

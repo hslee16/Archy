@@ -152,8 +152,8 @@ def test_stripped_opencode_config_parses_without_archy(simulate_os):
 
 
 def test_continue_owned_files_are_deleted_not_stripped(simulate_os):
-    # Continue's files are archy-owned: uninstall deletes them, so unrender
-    # returns None for every action (nothing left to parse).
+    # As installed, Continue's yaml is archy-owned and its rules file holds only
+    # the block, so unrender returns None for every action (nothing left to parse).
     fake = simulate_os("linux")
     adapter = get_adapter("continue")
     plan = adapter.plan(Scope.GLOBAL, project_root=fake.home / "proj")
