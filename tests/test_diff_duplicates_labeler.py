@@ -38,8 +38,8 @@ def _ok(packet: dict, head: str) -> dict:
     return {"label": "TRUE", "reason": None, "note": "n"}
 
 
-def _rows(out: Path) -> list[dict]:
-    return [json.loads(x) for x in (out / "labels_B.jsonl").read_text().splitlines()]
+def _rows(out: Path, name: str = "B") -> list[dict]:
+    return [json.loads(x) for x in (out / f"labels_{name}.jsonl").read_text().splitlines()]
 
 
 def test_resume_skips_ok_rows_and_retries_errors(tmp_path: Path) -> None:
@@ -178,7 +178,7 @@ def test_a_second_labeler_has_its_own_ledger_and_never_reads_the_first(tmp_path:
 
     lb.label_all(out, label=label, options=lb.LabelOptions(workers=1, name="A"))
     assert sorted(seen) == ["1:0", "2:0"]  # B's rows did not mark A's work as done
-    rows_a = [json.loads(x) for x in (out / "labels_A.jsonl").read_text().splitlines()]
+    rows_a = _rows(out, "A")
     assert sorted(r["id"] for r in rows_a) == ["1:0", "2:0"]
     assert len((out / "labels_B.jsonl").read_text().splitlines()) == 2  # B untouched
 

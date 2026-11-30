@@ -45,7 +45,8 @@ def row(key: str, firings: list[list[dict[str, object]]]) -> dict[str, object]:
 
 def info(funcs: dict[str, int], bags: dict[int, Counter[str]] | None = None) -> FileInfo:
     return FileInfo(
-        {q: (n, f"shape-{q}", i + 1) for i, (q, n) in enumerate(funcs.items())}, bags or {}
+        funcs={q: (n, f"shape-{q}", i + 1) for i, (q, n) in enumerate(funcs.items())},
+        bags=bags or {},
     )
 
 
@@ -105,7 +106,7 @@ def test_the_partner_is_the_existing_member_with_the_highest_token_overlap() -> 
         2: Counter("xyz"),
         3: Counter("aab"),
     }  # n and near identical (Jaccard 1), far disjoint (0)
-    fi = FileInfo({"n": (40, "s", 1), "far": (40, "s", 2), "near": (40, "s", 3)}, bags)
+    fi = FileInfo(funcs={"n": (40, "s", 1), "far": (40, "s", 2), "near": (40, "s", 3)}, bags=bags)
     ex = _firing_pairs(
         PrRef(pr="1", repo="o/r"), {"members": members}, world({"a.py": fi}, {"a.py": fi})
     )
@@ -256,9 +257,9 @@ def test_a_new_member_whose_name_is_duplicated_is_ambiguous_as_in_b() -> None:
         member("a.py", "old", False, 3),
     ]
     dup = FileInfo(
-        {"prop": (40, "s", 1), "other": (40, "s", 2), "old": (40, "s", 3)},
-        {},
-        frozenset({"prop", "old"}),
+        funcs={"prop": (40, "s", 1), "other": (40, "s", 2), "old": (40, "s", 3)},
+        bags={},
+        dups=frozenset({"prop", "old"}),
     )
     files = {"a.py": dup}
     ex = _firing_pairs(PrRef(pr="1", repo="o/r"), {"members": members}, world(files, files))
