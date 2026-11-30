@@ -275,3 +275,21 @@ def test_removal_takes_the_marker_and_not_the_users_indentation_before_it():
     existing = f"mine\n  {INSTRUCTIONS_BEGIN}\nold\n{INSTRUCTIONS_END}\n"
 
     assert remove_instructions(existing) == "mine\n  "
+
+
+def test_remove_instructions_takes_every_block_and_keeps_the_text_around_them():
+    """A hand edit or a bad merge can leave two (#1094)."""
+    block = instructions_block()
+    existing = f"above\n\n{block}between\n\n{block}below\n"
+
+    assert remove_instructions(existing) == "above\nbetween\nbelow\n"
+
+
+def test_remove_instructions_returns_none_when_only_blocks_remain():
+    block = instructions_block()
+
+    assert remove_instructions(f"{block}\n{block}\n{block}") is None
+
+
+def test_remove_instructions_leaves_a_blank_file_with_no_block_alone():
+    assert remove_instructions("\n\n") == "\n\n"
