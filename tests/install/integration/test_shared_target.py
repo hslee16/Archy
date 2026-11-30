@@ -9,8 +9,11 @@ from __future__ import annotations
 import json
 
 import pytest
+from click.testing import CliRunner
 
+from archy.cli import main
 from archy.install import InstallError, Scope, resolve_targets, run_install, run_uninstall
+from archy.install.runner import preview_config
 from archy.install.writer import PendingWrites, RealWriteSystem
 
 USERS = {"keep": True}
@@ -206,3 +209,38 @@ def test_an_owned_file_the_user_rewrote_is_left_alone(tmp_path, owned):
     _uninstall(tmp_path, owned)
 
     assert target.read_text() == "all mine now\n"
+
+
+def test_print_config_previews_a_shared_file_with_both_changes(linked_settings):
+    """`--print-config` used to render each action against the disk alone (#1075)."""
+    previews = preview_config("claude", Scope.LOCAL, project_root=linked_settings)
+    shared = [p for p in previews if p.path.name in (".mcp.json", "settings.json")]
+    assert len(shared) == 2
+
+    _install(linked_settings, "claude")
+
+    final = json.loads(shared[-1].rendered)
+    assert final == _config(linked_settings)
+    assert final["mcpServers"] and final["permissions"]["allow"]
+
+
+def test_print_config_still_hides_the_users_lines_in_a_shared_file(linked_settings):
+    """What an earlier action added counts as already there, and so do the user's keys."""
+    result = CliRunner().invoke(
+        main,
+        [
+            "install",
+            "--print-config",
+            "claude",
+            "--location",
+            "local",
+            "--project-root",
+            str(linked_settings),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "keep" not in result.output
+    assert result.output.count('"command": "uvx"') == 1
+    assert "mcp__archy__archy_score" in result.output
+    assert _config(linked_settings) == USERS  # nothing written
