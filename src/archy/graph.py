@@ -23,6 +23,7 @@ from archy.graph_assemble import (
     zero_modules_reason,
 )
 from archy.graph_discovery import (
+    UnreadableDirectoryWarning,
     _discover_modules,
     _find_package_roots,
     _is_conventional_test_file,
@@ -32,6 +33,7 @@ from archy.graph_discovery import (
     _relative_paths,
     discover_modules,
     is_ignored_path,
+    unreadable_directories,
 )
 from archy.graph_hints import (
     _SUGGEST_MIN_SIMILARITY,
@@ -85,7 +87,8 @@ def build_graph(
         extra_roots=extra_roots,
         max_modules=max_modules,
     )
-    return assemble_graph(root, modules, parse_results)
+    unreadable = unreadable_directories(root, frozenset(ignored_dirs), tuple(extra_roots))
+    return assemble_graph(root, modules, parse_results, unreadable_dirs=unreadable)
 
 
 def parse_project(
@@ -147,6 +150,7 @@ __all__ = [
     "Module",
     "QualnameCollisionError",
     "ScanTooLargeError",
+    "UnreadableDirectoryWarning",
     "UnresolvedHint",
     "_add_kind",
     "_find_package_roots",
@@ -170,5 +174,6 @@ __all__ = [
     "resolve_relative_import",
     "suggest_files",
     "suggest_modules",
+    "unreadable_directories",
     "zero_modules_reason",
 ]

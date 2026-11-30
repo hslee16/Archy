@@ -73,6 +73,7 @@ class Affected(BaseModel):
     # As `Impact.opaque_sites`, over `changed` and everything impacted.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
+    unreadable_dirs: tuple[str, ...] = ()
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.
@@ -141,16 +142,9 @@ def find_affected(
     is_test = _test_classifier(project_root, test_filter)
     if test_filter is not None:
         _refuse_unmatched_filter(graph, test_filter, project_root, is_test)
-    tests: set[str] = set()
-    modules: set[str] = set()
-    for q in impacted:
-        node_path = graph.nodes[q].get("path")
-        if node_path and is_test(Path(node_path)):
-            tests.add(q)
-        else:
-            modules.add(q)
-
-    tests, modules = _expand_impacted_conftests(graph, tests, modules, is_test)
+    tests, modules = _expand_impacted_conftests(
+        graph, *_split_tests(graph, impacted, is_test), is_test
+    )
 
     opaque_sites, opaque_sites_omitted = opaque_sites_in(
         # `impacted` too: conftest expansion drops the conftest itself, which is
@@ -161,6 +155,7 @@ def find_affected(
     )
 
     return Affected(
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
@@ -171,6 +166,12 @@ def find_affected(
         depth=depth,
         test_filter=test_filter,
     )
+
+
+def _split_tests(graph: nx.DiGraph, impacted: set[str], is_test) -> tuple[set[str], set[str]]:
+    """`impacted` as (tests, other modules)."""
+    tests = {q for q in impacted if (path := graph.nodes[q].get("path")) and is_test(Path(path))}
+    return tests, impacted - tests
 
 
 def _refuse_unmatched_filter(

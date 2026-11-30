@@ -266,6 +266,9 @@ def score_row(project: Path) -> str:
     out = run("archy", "score", str(project), "--record")
     if out.returncode not in (0, 1):  # 1 is a failed --strict gate, not a failed run
         raise HistoryError(f"archy score failed: {out.stderr.strip() or out.stdout.strip()}")
+    # Pass on warnings, such as a directory archy could not read: the row then
+    # covers less than it looks.
+    print(out.stderr, end="", file=sys.stderr)
     lines = history.read_text().splitlines() if history.exists() else []
     if len(lines) <= before:
         raise HistoryError("archy score --record did not append a row")

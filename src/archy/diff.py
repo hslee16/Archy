@@ -189,6 +189,8 @@ class DiffReport(BaseModel):
     # left None for the pure `compute_diff` path so the function stays
     # graph-free.
     summary: DiffSummary | None = None
+    # Directories the current scan could not list (#1032), filled by the callers.
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 def take_snapshot(

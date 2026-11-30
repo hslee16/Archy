@@ -38,6 +38,7 @@ from archy.graph import (
     Module,
     assemble_graph,
     discover_modules,
+    unreadable_directories,
 )
 from archy.parser import ParseResult, parse_file
 
@@ -278,4 +279,5 @@ def build_graph_cached(
             conn.close()
     # A module whose file vanished mid-sync is absent from parse_results;
     # assemble_graph drops such modules, so passing the full list is safe.
-    return assemble_graph(root, modules, parse_results)
+    unreadable = unreadable_directories(root, frozenset(ignored_dirs), tuple(extra_roots))
+    return assemble_graph(root, modules, parse_results, unreadable_dirs=unreadable)

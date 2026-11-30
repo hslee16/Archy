@@ -1,12 +1,19 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        discover_modules, is_ignored_path
-archy:mirrored-by _relative_paths -> archy.graph, archy.graph_assemble,
-                  is_ignored_path -> archy.graph, archy.watcher
+archy:owns        UnreadableDirectoryWarning, discover_modules, is_ignored_path,
+                  unreadable_directories
+archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
+                  _relative_paths -> archy.graph, archy.graph_assemble,
+                  is_ignored_path -> archy.graph, archy.watcher,
+                  unreadable_directories -> archy.graph, archy.index, archy.watcher
 """
 
 from __future__ import annotations
 
+import errno
+import os
+import stat
+import warnings
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -61,6 +68,52 @@ def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
     return paths
 
 
+class UnreadableDirectoryWarning(UserWarning):
+    """A directory the scan could not list, so whatever is in it is missing."""
+
+
+def unreadable_directories(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
+) -> tuple[str, ...]:
+    """Directories the scan would read but cannot list or enter, relative to `root` (#1032).
+
+    `rglob` skips them, or their files fail to open, without a word, so a clean
+    verdict would otherwise cover a smaller project than the one asked about.
+    Directories the scan ignores are not entered, let alone reported.
+    """
+    root = root.resolve()
+    unreadable: set[str] = set()
+
+    def refused(folder: str) -> None:
+        unreadable.add(Path(folder).relative_to(root).as_posix())
+
+    def failed(error: OSError) -> None:
+        # A directory that vanished mid-walk, or a `root` that is a file, is not
+        # a directory that was refused.
+        if error.filename and not isinstance(error, (FileNotFoundError, NotADirectoryError)):
+            refused(error.filename)
+
+    for folder, subfolders, files in os.walk(root, onerror=failed):
+        if _hides_entries(folder, subfolders, files):
+            refused(folder)
+            subfolders.clear()
+            continue
+        subfolders[:] = [
+            name
+            for name in subfolders
+            if not is_ignored_path(
+                Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
+            )
+        ]
+    return tuple(sorted(unreadable))
+
+
+def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool:
+    """Listable but not searchable: the names are there and nothing opens."""
+    listed = bool(subfolders or files)
+    return listed and not os.access(folder, os.X_OK)
+
+
 def _discover_modules(
     root: Path,
     ignored: frozenset[str],
@@ -77,6 +130,13 @@ def _discover_modules(
     ``.py`` twin are recorded as internal leaf modules so imports of them
     resolve to the leaf rather than collapsing onto the package (#665).
     """
+    for name in unreadable_directories(root, ignored, extra_roots):
+        warnings.warn(
+            f"cannot read directory {name!r}, so no result covers what is in it; "
+            "make it readable or add it to `exclude:`",
+            UnreadableDirectoryWarning,
+            stacklevel=2,
+        )
     package_roots = _find_package_roots(root, ignored, extra_roots)
     modules, outside = _package_modules(root, ignored, package_roots, extra_roots)
 
@@ -428,8 +488,22 @@ def _leads_to_declared_root(
 
 
 def _holds_no_package(directory: Path | None) -> bool:
-    """True when `directory` is unknown (no probe possible) or has no `__init__.py`."""
-    return directory is None or not (directory / "__init__.py").is_file()
+    """True when `directory` is unknown (no probe possible) or has no `__init__.py`.
+
+    A directory that refuses the probe may hold one, so it is not skipped: the
+    walk then reports it as unreadable (#1032). `os.stat` rather than
+    `is_file`, which raises there up to Python 3.13 and answers False after.
+    """
+    if directory is None:
+        return True
+    try:
+        mode = os.stat(directory / "__init__.py").st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError as error:
+        # A looping link is no package; anything else may be one we cannot see.
+        return error.errno == errno.ELOOP
+    return not stat.S_ISREG(mode)
 
 
 def _qualname_for(py_file: Path, package_roots: list[Path]) -> str | None:

@@ -286,7 +286,7 @@ def analyze(root: Path, corpus: str, name: str, label: str) -> RepoResult | None
     real = {q for q in ext if not any(p in TEST_PARTS for p in q.split("."))}
     ext = {q: v for q, v in ext.items() if q in real}
 
-    graph = assemble_graph(root, modules, parse_results)
+    graph = assemble_graph(root, modules, parse_results, unreadable_dirs=())
     internal_graph = nx.DiGraph()
     internal_graph.add_nodes_from(real)
     for src, dst in graph.edges():

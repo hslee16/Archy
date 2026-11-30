@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import click
@@ -136,7 +137,7 @@ def score(
         gate,
         fmt=fmt,
         strict_tolerance=strict_tolerance,
-        namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
+        scan=g.graph,
     )
     if record:
         _record_score(path, s, history_path, internal_only=internal_only)
@@ -154,11 +155,11 @@ def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:
         )
 
 
-def _echo_score(
-    s, gate: dict | None, *, fmt: str, strict_tolerance: float, namespace_gaps: tuple = ()
-) -> None:
+def _echo_score(s, gate: dict | None, *, fmt: str, strict_tolerance: float, scan: Mapping) -> None:
+    """`scan` is the graph's attributes, for what the scan itself has to report."""
+    namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
-        payload = _score_to_dict(s, namespace_gaps)
+        payload = _score_to_dict(s, namespace_gaps, tuple(scan.get("unreadable_dirs", ())))
         if gate is not None:
             payload["gate"] = _gate_to_dict(gate, strict_tolerance)
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -347,7 +348,10 @@ def diff(path: Path, baseline_path: Path | None, fmt: str, top_n: int, strict: b
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
     result = compute_diff(baseline, current)
-    update: dict[str, object] = {"summary": summarize_diff(result, g, top_n=top_n)}
+    update: dict[str, object] = {
+        "summary": summarize_diff(result, g, top_n=top_n),
+        "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
+    }
     if strict:
         update["strict"] = strict_verdict(
             baseline,
@@ -434,7 +438,7 @@ def cycles(
         # The object shape carries a flag's trace (#520) or a namespace gap (#586),
         # since a bare `[]` would leave neither visible; otherwise the list stays.
         payload = (
-            _cycle_scan_to_dict(scan) if exclude or scan.namespace_gaps else _cycles_to_json(found)
+            _cycle_scan_to_dict(scan) if exclude or scan.has_scan_notes else _cycles_to_json(found)
         )
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         if no_modules is not None and not strict:
