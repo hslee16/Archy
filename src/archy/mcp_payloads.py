@@ -130,6 +130,7 @@ class CheckPayload(BaseModel):
     config_path: str
     violations: tuple[Violation, ...]
     sdp_violations: tuple[SdpViolation, ...] = ()
+    sdp_mode: str = "error"
     # Unsatisfied `required:` rules: a module that must transitively reach
     # another and does not. Each carries its own `detail`, because the agent
     # receiving this cannot see the config and "passed=false" with an empty

@@ -18,8 +18,10 @@ from archy.mcp_runs import (
     run_simulate,
 )
 from tests.mcp_helpers import (
+    _list_tools,
     _make_sdp_violating_project,
     _myapp_core_cli,
+    _output_schema,
     _transitive_project,
     _write_core_cli_forbid_config,
     _write_registry_project,
@@ -197,6 +199,7 @@ def test_run_check_reports_sdp_violations_when_enabled(tmp_path: Path):
     assert result.violations == ()
     [violation] = [v for v in result.sdp_violations if v.source == "myapp.a"]
     assert violation.target == "myapp.b"
+    assert result.model_dump()["sdp_mode"] == "error"
 
 
 def test_run_check_skips_sdp_when_disabled(tmp_path: Path):
@@ -206,6 +209,7 @@ def test_run_check_skips_sdp_when_disabled(tmp_path: Path):
     assert isinstance(result, CheckPayload)
     assert result.passed is True
     assert result.sdp_violations == ()
+    assert result.model_dump()["sdp_mode"] == "error"
 
 
 def test_run_check_warn_mode_reports_violations_but_passes(tmp_path: Path):
@@ -219,6 +223,43 @@ def test_run_check_warn_mode_reports_violations_but_passes(tmp_path: Path):
     # without it being a hard gate yet.
     assert result.passed is True
     assert any(v.source == "myapp.a" for v in result.sdp_violations)
+    assert result.model_dump()["sdp_mode"] == "warn"
+
+
+@pytest.mark.parametrize(
+    ("enabled", "mode", "passed"),
+    [(True, "warn", True), (True, "error", False), (False, "warn", True)],
+)
+def test_check_sdp_mode_reaches_the_wire(tmp_path: Path, enabled: bool, mode: str, passed: bool):
+    """Dropping or hard-coding the mode leaves a verdict without its config intent."""
+    project = _make_sdp_violating_project(tmp_path)
+    (project / "archy.yaml").write_text(
+        f"layers: {{}}\nforbid: []\nsdp:\n  enabled: {str(enabled).lower()}\n  mode: {mode}\n",
+        encoding="utf-8",
+    )
+
+    _content, wire = _call_tool(create_server(), "archy_check", {"path": str(project)})
+
+    assert isinstance(wire, dict)
+    result = wire["result"]
+    assert result["passed"] is passed
+    assert result["violations"] == []
+    assert [(v["source"], v["target"]) for v in result["sdp_violations"]] == (
+        [("myapp.a", "myapp.b")] if enabled else []
+    )
+    assert result["sdp_mode"] == mode
+
+
+def test_check_advertises_sdp_mode_and_warn_semantics():
+    """Removing the field from outputSchema or its guidance must be visible."""
+    tool = next(t for t in _list_tools(create_server()) if t.name == "archy_check")
+    schema = _output_schema(tool)
+    assert schema is not None
+    assert schema["$defs"]["CheckPayload"]["properties"]["sdp_mode"]["type"] == "string"
+    assert tool.description is not None
+    assert "`sdp_mode`" in tool.description
+    assert '"warn"' in tool.description
+    assert "SDP violations are listed but do not fail" in tool.description
 
 
 def test_archy_simulate_refuses_an_empty_delta_on_the_wire(acyclic_project: Path):
