@@ -44,6 +44,23 @@ def _new_project(files: dict[str, str]) -> Path:
     return _project(Path(tempfile.mkdtemp()), files)
 
 
+def _nested_model_project(tmp_path: Path) -> Path:
+    """Two model modules whose inner Meta classes are not module definitions (#759)."""
+    return _project(
+        tmp_path,
+        {
+            f"{name.lower()}.py": (
+                f"class {name}Model:\n"
+                "    class Meta:\n"
+                f'        table = "{name.lower()}"\n\n'
+                "    def save(self):\n"
+                "        pass\n"
+            )
+            for name in ("Users", "Orders")
+        },
+    )
+
+
 _TIED_FAMILY = {
     "base.py": "class Widget:\n    pass\n",
     "zeta.py": (

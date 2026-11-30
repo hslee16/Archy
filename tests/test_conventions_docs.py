@@ -7,7 +7,36 @@ from pathlib import Path
 from archy.conventions import (
     compute_conventions,
 )
-from tests.conventions_helpers import _documented_project, _new_project, _project
+from tests.conventions_helpers import (
+    _documented_project,
+    _families,
+    _nested_model_project,
+    _new_project,
+    _project,
+)
+
+
+def test_nested_model_names_do_not_form_naming_or_mirrored_surfaces(tmp_path: Path):
+    report = compute_conventions(_nested_model_project(tmp_path))
+    assert [(f.suffix, f.count) for f in _families(report)] == [("Model", 2)]
+    assert report.surfaces == ()
+    assert report.models.total_classes == 4
+
+
+def test_helper_surfaces_still_count_nested_definitions(tmp_path: Path):
+    # Tools registered as nested defs (as archy.mcp_tools_check does) stay a family.
+    root = _project(
+        tmp_path,
+        {
+            "tools.py": (
+                "def register(mcp):\n    def archy_score(): pass\n    def archy_check(): pass\n"
+            )
+        },
+    )
+    report = compute_conventions(root)
+    assert ("helper", "archy", ("check", "score")) in [
+        (s.kind, s.stem, s.surfaces) for s in report.surfaces
+    ]
 
 
 def test_mirrored_names_report_every_module_defining_them(tmp_path: Path):

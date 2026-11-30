@@ -211,7 +211,7 @@ def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate,
     found_gates: list[Gate] = []
     found_errors: list[Gate] = []
     for f in facts:
-        for fn in f.functions:
+        for fn in f.all_functions:
             found: list[tuple[tuple[str, str, int | None], ast.expr | None]] = []
             _scan_gates(fn.body, condition=None, out=found)
             if not found:

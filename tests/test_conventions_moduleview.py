@@ -2,15 +2,84 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
+from textwrap import indent
 
 import pytest
+from click.testing import CliRunner
 
+from archy.cli import main
 from archy.cli_render import _module_view_to_text
 from archy.conventions import (
     compute_module_view,
 )
-from tests.conventions_helpers import _new_project, _project
+from tests.conventions_helpers import _nested_model_project, _new_project, _project
+
+
+def test_nested_model_module_view_lists_only_module_definitions(tmp_path: Path):
+    root = _nested_model_project(tmp_path)
+    # The fixture itself must hold a nested class and a method, or this proves nothing.
+    model = ast.parse((root / "pkg" / "users.py").read_text()).body[0]
+    assert isinstance(model, ast.ClassDef)
+    assert any(isinstance(node, ast.ClassDef) for node in model.body)
+    assert any(isinstance(node, ast.FunctionDef) for node in model.body)
+    view = compute_module_view(root, "pkg.users")
+    assert view.classes == ("UsersModel",)
+    assert view.functions == ()
+    assert view.suffix_families == ("Model",)
+    result = CliRunner().invoke(main, ["conventions", str(root), "--module", "pkg.users"])
+    assert result.exit_code == 0
+    assert "COMPLETE" in result.output
+    assert "UsersModel" in result.output
+    assert "Meta" not in result.output
+    assert "save" not in result.output
+
+
+def test_nested_model_headers_do_not_claim_a_meta_mirror(tmp_path: Path):
+    root = _nested_model_project(tmp_path)
+    result = CliRunner().invoke(main, ["conventions", str(root), "--emit-headers"])
+    assert result.exit_code == 0
+    assert "UsersModel" in result.output
+    assert "OrdersModel" in result.output
+    assert "Meta" not in result.output
+    assert "archy:mirrored-by" not in result.output
+
+
+@pytest.mark.parametrize(
+    ("block", "depth"),
+    [
+        ("{body}", 0),
+        ("if TYPE_CHECKING:\n{body}", 1),
+        ("if enabled:\n    pass\nelse:\n{body}", 1),
+        ("try:\n{body}except ImportError:\n    pass\n", 1),
+        ("try:\n    pass\nexcept ImportError:\n{body}", 1),
+        ("try:\n    pass\nexcept ImportError:\n    pass\nelse:\n{body}", 1),
+        ("try:\n    pass\nfinally:\n{body}", 1),
+        ("with context():\n{body}", 1),
+        ("for item in items:\n{body}", 1),
+        ("while enabled:\n    pass\nelse:\n{body}", 1),
+        ("match value:\n    case 1:\n{body}", 2),
+    ],
+)
+def test_module_scope_definitions_stop_at_class_and_function_bodies(
+    tmp_path: Path, block: str, depth: int
+):
+    body = (
+        "class Public:\n"
+        "    class Hidden: pass\n"
+        "    def method(self): pass\n"
+        "    async def async_method(self): pass\n"
+        "def function():\n"
+        "    class Local: pass\n"
+        "    def nested(): pass\n"
+        "async def coroutine():\n"
+        "    async def nested_async(): pass\n"
+    )
+    root = _project(tmp_path, {"scope.py": block.format(body=indent(body, "    " * depth))})
+    view = compute_module_view(root, "pkg.scope")
+    assert view.classes == ("Public",)
+    assert view.functions == ("coroutine", "function")
 
 
 def test_module_view_refusal_suggests_modules_containing_the_name():

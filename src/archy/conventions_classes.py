@@ -44,7 +44,7 @@ class _Facts(Protocol):
     qualname: str
     is_package: bool
     body: list[ast.stmt]
-    classes: list[ast.ClassDef]
+    all_classes: list[ast.ClassDef]
 
 
 def _relative(module: str | None, level: int, package: str) -> str:
@@ -61,7 +61,7 @@ class ClassIndex:
             self._spaces[f.qualname] = module_namespace(
                 f.body, f.qualname, is_package=f.is_package, relative=_relative
             )
-            for cls in f.classes:
+            for cls in f.all_classes:
                 self.nodes.setdefault((f.qualname, cls.name), cls)
 
     def resolve(self, module: str, dotted: str) -> ClassKey | None:

@@ -11,6 +11,30 @@ from archy.conventions import (
 from tests.conventions_helpers import _project
 
 
+def test_nested_gate_functions_and_methods_remain_in_the_gate_inventory(tmp_path: Path):
+    root = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "class Command:\n"
+                "    def check(self, strict):\n"
+                "        if strict:\n"
+                "            raise SystemExit(2)\n"
+                "def main():\n"
+                "    async def fallback():\n"
+                "        raise SystemExit(3)\n"
+                "    raise SystemExit(1)\n"
+            )
+        },
+    )
+    report = compute_conventions(root)
+    assert [(g.function, g.code, g.control) for g in report.gates] == [
+        ("check", 2, "param:strict"),
+        ("fallback", 3, "hardcoded"),
+        ("main", 1, "hardcoded"),
+    ]
+
+
 def test_gate_control_names_the_click_flag(tmp_path: Path):
     project = _project(
         tmp_path,

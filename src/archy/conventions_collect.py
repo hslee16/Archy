@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import ast
 import sys
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -25,12 +25,17 @@ from archy.graph import (
 
 
 class _ModuleFacts:
-    """Everything one parsed module contributes, collected in a single pass."""
+    """Everything one parsed module contributes to the conventions report."""
 
     def __init__(self, qualname: str) -> None:
         self.qualname = qualname
+        # Definitions bound at module scope, including control-flow blocks.
         self.classes: list[ast.ClassDef] = []
         self.functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+        # Inheritance families, model styles, helper surfaces and exit gates
+        # also need nested definitions.
+        self.all_classes: list[ast.ClassDef] = []
+        self.all_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
         # Module-level assignments only, not `ast.walk`: a registry is a
         # top-level declaration, and a same-shaped call inside a function
         # body is a local variable that means nothing about house style.
@@ -89,11 +94,31 @@ def _collect(tree: ast.Module, qualname: str, *, is_package: bool = False) -> _M
 
 
 def _collect_definitions(tree: ast.Module, facts: _ModuleFacts) -> None:
+    _collect_all_definitions(tree, facts)
+    _collect_module_definitions(tree, facts)
+
+
+def _collect_all_definitions(tree: ast.Module, facts: _ModuleFacts) -> None:
     for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            facts.all_classes.append(node)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            facts.all_functions.append(node)
+
+
+def _collect_module_definitions(tree: ast.Module, facts: _ModuleFacts) -> None:
+    # Control-flow blocks (including match cases) do not introduce a scope.
+    # Stop at definitions so methods and local definitions cannot become
+    # module names, while keeping the full tree in the all_* lists.
+    pending: deque[ast.AST] = deque([tree])
+    while pending:
+        node = pending.popleft()
         if isinstance(node, ast.ClassDef):
             facts.classes.append(node)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             facts.functions.append(node)
+        else:
+            pending.extend(ast.iter_child_nodes(node))
 
 
 def _collect_imports(
