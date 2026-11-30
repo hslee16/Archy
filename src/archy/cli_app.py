@@ -76,6 +76,10 @@ class _ArchyGroup(click.Group):
                 return super().invoke(ctx)
         except QualnameCollisionError as exc:
             raise click.ClickException(str(exc)) from exc
+        except PermissionError as exc:
+            # Such as a scan root that can be listed but not entered (#1099).
+            # A traceback exits 1 too, but reads as a crash in archy.
+            raise click.ClickException(f"permission denied: {exc.filename or exc}") from exc
         except OSError as exc:
             if exc.errno != errno.EPIPE:
                 raise
