@@ -228,3 +228,41 @@ def _locked(folder: Path) -> Iterator[None]:
         yield
     finally:
         folder.chmod(0o755)
+
+
+@pytest.mark.parametrize("name", ["other", "build"])
+@pytest.mark.parametrize("mode", [0o444, 0o600])
+def test_a_directory_that_can_be_listed_but_not_entered_is_reported_once(
+    tmp_path: Path, name: str, mode: int
+):
+    """Its files cannot be opened, so they were dropped without a word (#1097)."""
+    folder = tmp_path / name
+    (folder / "sub").mkdir(parents=True)
+    (folder / "__init__.py").write_text("")
+    (folder / "m.py").write_text("")
+    folder.chmod(mode)
+    try:
+        if os.access(folder, os.X_OK):
+            pytest.skip("permissions are not enforced for this user")
+        assert unreadable_directories(tmp_path, frozenset()) == (name,)
+    finally:
+        folder.chmod(0o755)
+
+
+def test_an_empty_directory_that_cannot_be_entered_hides_nothing(tmp_path: Path):
+    folder = tmp_path / "empty"
+    folder.mkdir()
+    folder.chmod(0o444)
+    try:
+        assert unreadable_directories(tmp_path, frozenset()) == ()
+    finally:
+        folder.chmod(0o755)
+
+
+@pytest.mark.skipif(sys.version_info < (3, 13), reason="older pathlib raises on a loop")
+def test_a_looping_init_does_not_make_a_soft_ignored_directory_a_package(tmp_path: Path):
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "m.py").write_text("")
+    (tmp_path / "build" / "__init__.py").symlink_to("__init__.py")
+
+    assert "build.m" not in build_graph(tmp_path)

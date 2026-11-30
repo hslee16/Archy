@@ -10,6 +10,7 @@ archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import warnings
@@ -74,22 +75,30 @@ class UnreadableDirectoryWarning(UserWarning):
 def unreadable_directories(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
 ) -> tuple[str, ...]:
-    """Directories the scan would read but cannot list, relative to `root` (#1032).
+    """Directories the scan would read but cannot list or enter, relative to `root` (#1032).
 
-    `rglob` skips them without a word, so a clean verdict would otherwise cover
-    a smaller project than the one asked about. Directories the scan ignores are
-    not entered, let alone reported.
+    `rglob` skips them, or their files fail to open, without a word, so a clean
+    verdict would otherwise cover a smaller project than the one asked about.
+    Directories the scan ignores are not entered, let alone reported.
     """
     root = root.resolve()
     unreadable: set[str] = set()
+
+    def refused(folder: str) -> None:
+        unreadable.add(Path(folder).relative_to(root).as_posix())
 
     def failed(error: OSError) -> None:
         # A directory that vanished mid-walk, or a `root` that is a file, is not
         # a directory that was refused.
         if error.filename and not isinstance(error, (FileNotFoundError, NotADirectoryError)):
-            unreadable.add(Path(error.filename).relative_to(root).as_posix())
+            refused(error.filename)
 
-    for folder, subfolders, _ in os.walk(root, onerror=failed):
+    for folder, subfolders, files in os.walk(root, onerror=failed):
+        # Listable but not searchable: the names are there and nothing opens.
+        if (subfolders or files) and not os.access(folder, os.X_OK):
+            refused(folder)
+            subfolders.clear()
+            continue
         subfolders[:] = [
             name
             for name in subfolders
@@ -486,8 +495,9 @@ def _holds_no_package(directory: Path | None) -> bool:
         mode = os.stat(directory / "__init__.py").st_mode
     except (FileNotFoundError, NotADirectoryError):
         return True
-    except OSError:
-        return False
+    except OSError as error:
+        # A looping link is no package; anything else may be one we cannot see.
+        return error.errno == errno.ELOOP
     return not stat.S_ISREG(mode)
 
 
