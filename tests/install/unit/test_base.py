@@ -293,3 +293,9 @@ def test_remove_instructions_returns_none_when_only_blocks_remain():
 
 def test_remove_instructions_leaves_a_blank_file_with_no_block_alone():
     assert remove_instructions("\n\n") == "\n\n"
+
+
+def test_remove_instructions_leaves_an_empty_file_alone():
+    """Nothing of archy's is in it, so it is not archy's to delete (#1106)."""
+    assert remove_instructions("") == ""
+    assert remove_instructions(None) is None

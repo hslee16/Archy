@@ -221,10 +221,11 @@ def remove_instructions(existing: str | None) -> str | None:
     can leave two, #1094), preserving everything the user wrote around them.
     Returns ``None`` (signalling "delete the file") when nothing but archy's
     blocks remains, since in that case archy is the only reason the file exists.
-    Idempotent and a no-op if no block present. A block
+    Idempotent and a no-op if no block present, so a user's empty file stays
+    (#1106). A block
     :func:`_marker_block_range` refuses raises :class:`InstallError`.
     """
-    if not existing:
+    if existing is None:
         return None
     remainder = existing
     while (span := _marker_block_range(remainder)) is not None:

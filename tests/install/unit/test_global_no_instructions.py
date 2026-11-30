@@ -156,3 +156,20 @@ def test_a_local_install_and_uninstall_leaves_the_project_file_as_it_was(adapter
 
     # An archy-owned rules file keeps the user's text like any other (#1061).
     assert path.read_bytes() == b"mine\n"
+
+
+@pytest.mark.parametrize("adapter_id", ADAPTERS)
+@pytest.mark.parametrize("verb", ["install", "uninstall"])
+def test_an_empty_rules_file_survives_a_global_run(adapter_id, verb, simulate_os):
+    """A global install retires old blocks; an empty file holds none (#1106)."""
+    fake = simulate_os("linux")
+    project = fake.home / "proj"
+    project.mkdir()
+    path = fake.home / GLOBAL_FILES[adapter_id][0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("")
+
+    run = run_install if verb == "install" else run_uninstall
+    run(resolve_targets(adapter_id), Scope.GLOBAL, write_system=RealWriteSystem())
+
+    assert path.read_bytes() == b""
