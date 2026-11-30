@@ -94,8 +94,7 @@ def unreadable_directories(
             refused(error.filename)
 
     for folder, subfolders, files in os.walk(root, onerror=failed):
-        # Listable but not searchable: the names are there and nothing opens.
-        if (subfolders or files) and not os.access(folder, os.X_OK):
+        if _hides_entries(folder, subfolders, files):
             refused(folder)
             subfolders.clear()
             continue
@@ -107,6 +106,12 @@ def unreadable_directories(
             )
         ]
     return tuple(sorted(unreadable))
+
+
+def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool:
+    """Listable but not searchable: the names are there and nothing opens."""
+    listed = bool(subfolders or files)
+    return listed and not os.access(folder, os.X_OK)
 
 
 def _discover_modules(

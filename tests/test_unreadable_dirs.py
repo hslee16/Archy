@@ -22,6 +22,7 @@ from archy.graph import (
     build_graph,
     unreadable_directories,
 )
+from archy.graph_discovery import _holds_no_package
 from archy.index import build_graph_cached
 from archy.mcp_runs import run_affected, run_check, run_cycles, run_diff, run_impact, run_score
 
@@ -259,10 +260,8 @@ def test_an_empty_directory_that_cannot_be_entered_hides_nothing(tmp_path: Path)
         folder.chmod(0o755)
 
 
-@pytest.mark.skipif(sys.version_info < (3, 13), reason="older pathlib raises on a loop")
 def test_a_looping_init_does_not_make_a_soft_ignored_directory_a_package(tmp_path: Path):
-    (tmp_path / "build").mkdir()
-    (tmp_path / "build" / "m.py").write_text("")
-    (tmp_path / "build" / "__init__.py").symlink_to("__init__.py")
+    """Asked directly: before Python 3.13 the scan itself raises on the loop."""
+    (tmp_path / "__init__.py").symlink_to("__init__.py")
 
-    assert "build.m" not in build_graph(tmp_path)
+    assert _holds_no_package(tmp_path) is True
