@@ -155,6 +155,7 @@ class _CheckRun(BaseModel):
     # Namespace directories imports point at that no root names (#586): a clean
     # verdict beside one is a graph that was never joined.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
@@ -201,6 +202,7 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         sdp_violations=sdp_violations,
         presence_fails=presence_fails,
         namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
+        unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
     )
 
 
@@ -215,6 +217,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "min_layers_present": run.config.min_layers_present,
         "presence_fails": run.presence_fails,
         "namespace_gaps": _namespace_gaps_to_json(run.namespace_gaps),
+        "unreadable_dirs": list(run.unreadable_dirs),
         # A clean verdict has to say what it looked at. The text output has
         # carried this since v0.46 and the JSON did not, so a machine reader
         # could not tell "checked transitively and clean" from "never

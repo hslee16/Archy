@@ -15,7 +15,9 @@ import errno
 import functools
 import os
 import sys
-from collections.abc import Callable
+import warnings
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
@@ -25,6 +27,7 @@ from archy import __version__
 from archy.graph import (
     QualnameCollisionError,
     ScanTooLargeError,
+    UnreadableDirectoryWarning,
     build_graph,
     internal_subgraph,
 )
@@ -37,6 +40,29 @@ from archy.scan_config import (
 )
 
 
+@contextmanager
+def _unreadable_directories_on_stderr() -> Iterator[None]:
+    """Print each `UnreadableDirectoryWarning` once, as a plain line on stderr.
+
+    Here rather than per command for the same reason as the collision error
+    below: every command that scans warns from discovery (#1032).
+    """
+    said: set[str] = set()
+    with warnings.catch_warnings():
+        original = warnings.showwarning
+        warnings.simplefilter("always", UnreadableDirectoryWarning)
+
+        def show(message, category, filename, lineno, file=None, line=None) -> None:
+            if not issubclass(category, UnreadableDirectoryWarning):
+                original(message, category, filename, lineno, file, line)
+            elif str(message) not in said:
+                said.add(str(message))
+                click.echo(f"[archy] warning: {message}", err=True)
+
+        warnings.showwarning = show  # ty: ignore[invalid-assignment]
+        yield
+
+
 class _ArchyGroup(click.Group):
     """Render a module-name collision as the usual one-line `Error:` (#531).
 
@@ -46,7 +72,8 @@ class _ArchyGroup(click.Group):
 
     def invoke(self, ctx: click.Context) -> object:
         try:
-            return super().invoke(ctx)
+            with _unreadable_directories_on_stderr():
+                return super().invoke(ctx)
         except QualnameCollisionError as exc:
             raise click.ClickException(str(exc)) from exc
         except OSError as exc:

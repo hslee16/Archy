@@ -1,12 +1,17 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        discover_modules, is_ignored_path
-archy:mirrored-by _relative_paths -> archy.graph, archy.graph_assemble,
-                  is_ignored_path -> archy.graph, archy.watcher
+archy:owns        UnreadableDirectoryWarning, discover_modules, is_ignored_path,
+                  unreadable_directories
+archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
+                  _relative_paths -> archy.graph, archy.graph_assemble,
+                  is_ignored_path -> archy.graph, archy.watcher,
+                  unreadable_directories -> archy.graph, archy.index, archy.watcher
 """
 
 from __future__ import annotations
 
+import os
+import warnings
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -61,6 +66,38 @@ def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
     return paths
 
 
+class UnreadableDirectoryWarning(UserWarning):
+    """A directory the scan could not list, so whatever is in it is missing."""
+
+
+def unreadable_directories(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
+) -> tuple[str, ...]:
+    """Directories the scan would read but cannot list, relative to `root` (#1032).
+
+    `rglob` skips them without a word, so a clean verdict would otherwise cover
+    a smaller project than the one asked about. Directories the scan ignores are
+    not entered, let alone reported.
+    """
+    root = root.resolve()
+    unreadable: set[str] = set()
+
+    def failed(error: OSError) -> None:
+        # A directory that vanished mid-walk is not one that was refused.
+        if error.filename and not isinstance(error, FileNotFoundError):
+            unreadable.add(Path(error.filename).relative_to(root).as_posix())
+
+    for folder, subfolders, _ in os.walk(root, onerror=failed):
+        subfolders[:] = [
+            name
+            for name in subfolders
+            if not is_ignored_path(
+                Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
+            )
+        ]
+    return tuple(sorted(unreadable))
+
+
 def _discover_modules(
     root: Path,
     ignored: frozenset[str],
@@ -77,6 +114,13 @@ def _discover_modules(
     ``.py`` twin are recorded as internal leaf modules so imports of them
     resolve to the leaf rather than collapsing onto the package (#665).
     """
+    for name in unreadable_directories(root, ignored, extra_roots):
+        warnings.warn(
+            f"cannot read directory {name!r}, so no result covers what is in it; "
+            "make it readable or add it to `exclude:`",
+            UnreadableDirectoryWarning,
+            stacklevel=2,
+        )
     package_roots = _find_package_roots(root, ignored, extra_roots)
     modules, outside = _package_modules(root, ignored, package_roots, extra_roots)
 

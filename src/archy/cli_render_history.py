@@ -56,13 +56,21 @@ def _namespace_gap_lines(gaps: tuple[NamespaceGap, ...]) -> list[str]:
     return [f"# warning: {namespace_gap_reason(g)}" for g in gaps]
 
 
-def _score_to_dict(s: Score, namespace_gaps: tuple[NamespaceGap, ...] | None = None) -> dict:
-    """`namespace_gaps` is None where the graph was not consulted, so the key is left out."""
+def _score_to_dict(
+    s: Score,
+    namespace_gaps: tuple[NamespaceGap, ...] | None = None,
+    unreadable_dirs: tuple[str, ...] = (),
+) -> dict:
+    """`namespace_gaps` is None where the graph was not consulted, so neither scan
+    note is written."""
     return {
         **(
             {}
             if namespace_gaps is None
-            else {"namespace_gaps": _namespace_gaps_to_json(namespace_gaps)}
+            else {
+                "namespace_gaps": _namespace_gaps_to_json(namespace_gaps),
+                "unreadable_dirs": list(unreadable_dirs),
+            }
         ),
         "overall": s.overall,
         "modules_scanned": s.inputs.module_count,
@@ -147,6 +155,7 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
         "cycles": _cycles_to_json(list(scan.cycles)),
         "excluded_type_checking_edges": scan.excluded_type_checking_edges,
         "namespace_gaps": _namespace_gaps_to_json(scan.namespace_gaps),
+        "unreadable_dirs": list(scan.unreadable_dirs),
     }
 
 

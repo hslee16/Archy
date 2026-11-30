@@ -266,6 +266,7 @@ def run_score(
         inputs=score.inputs,
         gate=gate,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
     )
 
 
@@ -299,7 +300,7 @@ def run_cycles(
         raise ValueError(zero_modules_reason(path, "checked"))
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
     scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
-    return scan if exclude or scan.namespace_gaps else list(scan.cycles)
+    return scan if exclude or scan.has_scan_notes else list(scan.cycles)
 
 
 def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckErrorPayload:
@@ -344,6 +345,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         presence_fails=presence_fails,
         min_layers_present=config.min_layers_present,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         transitive_checked=False,
         transitive_unverified_reason=(
             (
@@ -525,7 +527,10 @@ def run_diff(
     config_path = discover_config(path)
     current = take_snapshot(graph, config_path=config_path, reach_graph=full)
     report = compute_diff(snapshot, current)
-    update: dict[str, object] = {"summary": summarize_diff(report, graph)}
+    update: dict[str, object] = {
+        "summary": summarize_diff(report, graph),
+        "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
+    }
     if strict:
         update["strict"] = strict_verdict(
             snapshot,

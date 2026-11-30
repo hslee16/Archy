@@ -41,6 +41,8 @@ def assemble_graph(
     root: Path,
     modules: list[Module],
     parse_results: dict[str, ParseResult],
+    *,
+    unreadable_dirs: tuple[str, ...],
 ) -> nx.DiGraph:
     """Build the import + call graph from already-parsed modules.
 
@@ -53,6 +55,9 @@ def assemble_graph(
     no entry (its file vanished between discovery and parse) is dropped here, so
     every caller -- build_graph, build_graph_cached, the mcp watcher -- is safe
     without repeating the guard.
+
+    `unreadable_dirs` is what the scan could not list (#1032). Required, so a new
+    builder cannot leave a partial graph reading as a whole one.
     """
     modules = [m for m in modules if m.qualname in parse_results]
     qualname_set = {m.qualname for m in modules}
@@ -84,6 +89,7 @@ def assemble_graph(
     graph.graph["entrypoints"] = entrypoints
     graph.graph["entrypoint_errors"] = entrypoint_errors
     graph.graph["namespace_gaps"] = find_namespace_gaps(graph)
+    graph.graph["unreadable_dirs"] = unreadable_dirs
     return graph
 
 

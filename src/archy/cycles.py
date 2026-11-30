@@ -54,6 +54,13 @@ class CycleScan(BaseModel):
     # (#586). A clean result next to a non-empty tuple is a graph that was never
     # joined, so it is carried on the scan rather than printed by one caller.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # Directories the scan could not list (#1032); a clean result does not cover them.
+    unreadable_dirs: tuple[str, ...] = ()
+
+    @property
+    def has_scan_notes(self) -> bool:
+        """Something about the scan itself must travel with the cycle list."""
+        return bool(self.namespace_gaps or self.unreadable_dirs)
 
 
 def scan_cycles(
@@ -68,8 +75,9 @@ def scan_cycles(
     """
     full = find_cycles(graph, min_size=min_size)
     gaps = tuple(graph.graph.get("namespace_gaps", ()))
+    unreadable = tuple(graph.graph.get("unreadable_dirs", ()))
     if not exclude_type_checking:
-        return CycleScan(cycles=tuple(full), namespace_gaps=gaps)
+        return CycleScan(cycles=tuple(full), namespace_gaps=gaps, unreadable_dirs=unreadable)
     kept = graph.copy()
     kept.remove_edges_from(
         [(u, v) for u, v, only in graph.edges(data="type_checking_only", default=False) if only]
@@ -78,6 +86,7 @@ def scan_cycles(
         cycles=tuple(find_cycles(kept, min_size=min_size)),
         excluded_type_checking_edges=sum(c.type_checking_edges for c in full),
         namespace_gaps=gaps,
+        unreadable_dirs=unreadable,
     )
 
 

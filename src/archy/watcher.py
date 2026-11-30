@@ -32,7 +32,13 @@ from typing import Protocol
 
 import networkx as nx
 
-from archy.graph import DEFAULT_IGNORED_DIRS, assemble_graph, discover_modules, is_ignored_path
+from archy.graph import (
+    DEFAULT_IGNORED_DIRS,
+    assemble_graph,
+    discover_modules,
+    is_ignored_path,
+    unreadable_directories,
+)
 from archy.index import SyncStats, default_db_path, open_index, sync
 
 DEBOUNCE_SECONDS = 2.0
@@ -84,7 +90,8 @@ class IndexManager:
             modules, results, _ = self._sync_locked()
             # assemble_graph drops any module whose file vanished mid-sync (absent
             # from results), so passing the full list is safe.
-            return assemble_graph(self.root, modules, results)
+            unreadable = unreadable_directories(self.root, self._ignored_dirs, self._extra_roots)
+            return assemble_graph(self.root, modules, results, unreadable_dirs=unreadable)
 
     def parse_map(self) -> tuple[list, dict]:
         """Sync the cache and return `(modules, parse_results)` without assembling.

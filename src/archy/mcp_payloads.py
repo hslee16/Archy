@@ -84,6 +84,8 @@ class ScorePayload(BaseModel):
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # Directories the scan could not list (#1032); a pass does not cover them.
+    unreadable_dirs: tuple[str, ...] = ()
 
     # computed_field, not @property: FastMCP sends model_dump(), which drops a
     # plain property, so a consumer would never see the reason (#523).
@@ -147,6 +149,8 @@ class CheckPayload(BaseModel):
     # Namespace directories imports point at that no root names (#586); passed=true
     # next to one is a verdict over a graph that was never joined.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # Directories the scan could not list (#1032); a pass does not cover them.
+    unreadable_dirs: tuple[str, ...] = ()
     # Nested only when archy_check(contracts=True) additionally runs
     # import-linter (#268): the transitive contract results that used to be the
     # separate archy_contracts tool. None when contracts were not requested.

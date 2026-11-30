@@ -108,6 +108,8 @@ class Impact(BaseModel):
     # module is not here. Capped, never silently.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
+    # Directories the scan could not list (#1032): dependents there are unseen.
+    unreadable_dirs: tuple[str, ...] = ()
 
     # `computed_field`, not a bare property: FastMCP sends `model_dump()`, which
     # drops a plain property, so the qualifier would reach the CLI and not the
@@ -161,6 +163,7 @@ def find_impact(
     opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, impacted)
 
     return Impact(
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
