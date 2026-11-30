@@ -215,28 +215,34 @@ def upsert_instructions(existing: str | None) -> str:
 
 
 def remove_instructions(existing: str | None) -> str | None:
-    """Inverse of :func:`upsert_instructions`: drop only the archy block.
+    """Inverse of :func:`upsert_instructions`: drop only the archy blocks.
 
-    Returns the file content with the marker-fenced block removed, preserving
-    everything the user wrote around it. Returns ``None`` (signalling "delete the
-    file") when nothing but the archy block remains, since in that case archy is
-    the only reason the file exists. Idempotent and a no-op if no block present. A block
+    Returns the file content with every marker-fenced block removed (a bad merge
+    can leave two, #1094), preserving everything the user wrote around them.
+    Returns ``None`` (signalling "delete the file") when nothing but archy's
+    blocks remains, since in that case archy is the only reason the file exists.
+    Idempotent and a no-op if no block present. A block
     :func:`_marker_block_range` refuses raises :class:`InstallError`.
     """
     if not existing:
         return None
-    span = _marker_block_range(existing)
-    if span is None:
+    remainder = existing
+    while (span := _marker_block_range(remainder)) is not None:
+        remainder = _without_span(remainder, span)
+    if remainder == existing:
         return existing
+    return None if not remainder.strip() else remainder
+
+
+def _without_span(text: str, span: tuple[int, int]) -> str:
     start, end = span
-    before = existing[:start]
+    before = text[:start]
     # upsert_instructions put one blank line between the user's text and the
     # block; take it back out so a file that ended in a newline round-trips
     # exactly. One that did not gains a newline, which upsert added too (#560).
     if before.endswith("\n\n"):
         before = before[:-1]
-    remainder = before + _drop_leading_newline(existing[end:])
-    return None if not remainder.strip() else remainder
+    return before + _drop_leading_newline(text[end:])
 
 
 def delete_file(_existing: str | None) -> None:
