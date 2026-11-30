@@ -110,7 +110,9 @@ def test_completed_run_reports_nonzero_cpu(tmp_path: Path):
     every completed run logged 0.0s CPU and a `cpu_ratio` of 0.00. The value is
     now the peak observed while the group was alive.
     """
-    script = "x = 0\nfor i in range(30_000_000):\n    x += i\nprint(x)\n"
+    # A set amount of CPU, not of loop iterations: `ps` counts whole seconds on
+    # Linux, so a fast runner finished the old loop while it still read 0 (#1102).
+    script = "import time\nwhile time.process_time() < 3:\n    pass\nprint('done')\n"
     res = run_supervised(
         [PY, "-c", script],
         cwd=tmp_path,
