@@ -253,14 +253,16 @@ def internal_module_count(graph: nx.DiGraph) -> int:
     return sum(1 for _, d in graph.nodes(data=True) if not d.get("external"))
 
 
-def zero_modules_reason(path: Path, verdict: str) -> str:
+def zero_modules_reason(path: Path, verdict: str, unreadable: tuple[str, ...] = ()) -> str:
     """Why a scan that found no internal modules cannot support a verdict (#523).
 
     A pass over nothing reads exactly like a pass over a clean codebase, so every
     surface that would say "no cycles" or score 1.000 says this instead. `verdict`
-    completes "nothing was ...", for example "checked" or "scored".
+    completes "nothing was ...", for example "checked" or "scored". `unreadable`
+    is named, since it may be why: an MCP caller sees no stderr warning (#1032).
     """
-    return f"0 internal modules scanned under {path}; nothing was {verdict}"
+    reason = f"0 internal modules scanned under {path}; nothing was {verdict}"
+    return f"{reason} (could not read: {', '.join(unreadable)})" if unreadable else reason
 
 
 def _add_kind(data: dict, kind: str) -> None:

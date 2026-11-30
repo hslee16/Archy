@@ -11,6 +11,7 @@ archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
 from __future__ import annotations
 
 import os
+import stat
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
@@ -83,8 +84,9 @@ def unreadable_directories(
     unreadable: set[str] = set()
 
     def failed(error: OSError) -> None:
-        # A directory that vanished mid-walk is not one that was refused.
-        if error.filename and not isinstance(error, FileNotFoundError):
+        # A directory that vanished mid-walk, or a `root` that is a file, is not
+        # a directory that was refused.
+        if error.filename and not isinstance(error, (FileNotFoundError, NotADirectoryError)):
             unreadable.add(Path(error.filename).relative_to(root).as_posix())
 
     for folder, subfolders, _ in os.walk(root, onerror=failed):
@@ -472,8 +474,21 @@ def _leads_to_declared_root(
 
 
 def _holds_no_package(directory: Path | None) -> bool:
-    """True when `directory` is unknown (no probe possible) or has no `__init__.py`."""
-    return directory is None or not (directory / "__init__.py").is_file()
+    """True when `directory` is unknown (no probe possible) or has no `__init__.py`.
+
+    A directory that refuses the probe may hold one, so it is not skipped: the
+    walk then reports it as unreadable (#1032). `os.stat` rather than
+    `is_file`, which raises there up to Python 3.13 and answers False after.
+    """
+    if directory is None:
+        return True
+    try:
+        mode = os.stat(directory / "__init__.py").st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return not stat.S_ISREG(mode)
 
 
 def _qualname_for(py_file: Path, package_roots: list[Path]) -> str | None:

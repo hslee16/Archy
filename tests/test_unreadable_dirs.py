@@ -22,6 +22,7 @@ from archy.graph import (
     build_graph,
     unreadable_directories,
 )
+from archy.index import build_graph_cached
 from archy.mcp_runs import run_affected, run_check, run_cycles, run_diff, run_impact, run_score
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
@@ -166,3 +167,64 @@ def test_the_hook_says_a_repeat_once_and_speaks_again_in_the_next_command(capsys
                 warnings.warn("cannot read X", UnreadableDirectoryWarning, stacklevel=1)
 
     assert capsys.readouterr().err.count("[archy] warning: cannot read X") == 2
+
+
+@pytest.mark.parametrize("name", ["build", "dist", "venv", "site-packages"])
+def test_an_unreadable_soft_ignored_directory_is_reported_not_a_crash(tmp_path: Path, name: str):
+    """archy skips these only when they hold no package, which it cannot ask here."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("")
+    with _locked(tmp_path / name):
+        result = CliRunner().invoke(main, ["cycles", str(tmp_path), "--format", "json"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["unreadable_dirs"] == [name]
+
+
+def test_a_file_given_as_the_root_is_not_an_unreadable_directory(tmp_path: Path):
+    path = tmp_path / "a.py"
+    path.write_text("")
+
+    assert unreadable_directories(path, frozenset()) == ()
+
+
+def test_a_directory_that_vanishes_during_the_walk_is_not_reported(tmp_path: Path):
+    assert unreadable_directories(tmp_path / "gone", frozenset()) == ()
+
+
+def test_a_root_reached_through_a_link_names_paths_under_it(tmp_path: Path):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").symlink_to("real")
+    with _locked(tmp_path / "real" / "secret"):
+        assert unreadable_directories(tmp_path / "link", frozenset()) == ("secret",)
+
+
+def test_the_cached_build_carries_them_too(project: Path, tmp_path_factory):
+    db = tmp_path_factory.mktemp("db") / "index.db"
+    with pytest.warns(UnreadableDirectoryWarning):
+        graph = build_graph_cached(project, db_path=db)
+
+    assert list(graph.graph["unreadable_dirs"]) == _NAMED
+
+
+def test_a_refusal_over_nothing_scanned_names_what_could_not_be_read(tmp_path: Path):
+    with _locked(tmp_path / "app"), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(ValueError, match=r"could not read: app\)"):
+            run_cycles(tmp_path, min_size=2, internal_only=True)
+        with pytest.raises(ValueError, match=r"could not read: app\); refusing"):
+            run_score(
+                tmp_path, internal_only=True, record=True, strict=False, strict_tolerance=0.02
+            )
+
+
+@contextmanager
+def _locked(folder: Path) -> Iterator[None]:
+    folder.mkdir()
+    folder.chmod(0)
+    try:
+        if os.access(folder, os.R_OK):
+            pytest.skip("permissions are not enforced for this user")
+        yield
+    finally:
+        folder.chmod(0o755)

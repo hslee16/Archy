@@ -236,7 +236,8 @@ def run_score(
     score = compute_score(graph)
     if score.inputs.module_count == 0 and (record or strict):
         raise ValueError(
-            f"{zero_modules_reason(path, 'scored')}; refusing to "
+            f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
+            "refusing to "
             f"{'record' if record else 'gate against history'}"
         )
     history_path = path / ".archy" / "history.jsonl"
@@ -297,7 +298,9 @@ def run_cycles(
     if internal_module_count(graph) == 0:
         # A bare `[]` here would read as "no cycles"; an agent cannot tell it from
         # a clean project, so refuse with the reason (#523).
-        raise ValueError(zero_modules_reason(path, "checked"))
+        raise ValueError(
+            zero_modules_reason(path, "checked", graph.graph.get("unreadable_dirs", ()))
+        )
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
     scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
     return scan if exclude or scan.has_scan_notes else list(scan.cycles)
