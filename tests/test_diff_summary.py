@@ -6,6 +6,7 @@ from archy.diff import compute_diff, take_snapshot
 from archy.diff_summary import summarize_diff
 from archy.graph import build_graph
 from archy.layers import ReachViolation, RequiredRule
+from archy.simulate import find_simulate
 
 
 def _make_clean(tmp_path: Path) -> Path:
@@ -204,3 +205,67 @@ def test_headline_without_a_baseline_score_says_so(tmp_path: Path):
 
     assert summary.headline.startswith("score not in baseline")
     assert not any(i.kind.startswith("score_component") for i in summary.top_regressions)
+
+
+_NOT_A_GAIN = "a new cycle can raise depth by collapsing its modules, so not a real gain"
+
+
+def _summary_after(tmp_path: Path, before: dict[str, str], after: dict[str, str]):
+    """Diff a four-module chain-or-not against the same package after `after` edits."""
+    pkg = tmp_path / "app"
+    pkg.mkdir()
+    for name, body in {"__init__": "", **before}.items():
+        (pkg / f"{name}.py").write_text(body)
+    baseline = take_snapshot(build_graph(tmp_path))
+    for name, body in after.items():
+        (pkg / f"{name}.py").write_text(body)
+    graph = build_graph(tmp_path)
+    report = compute_diff(baseline, take_snapshot(graph))
+    return report, summarize_diff(report, graph, top_n=20)
+
+
+_CHAIN = {"a": "from app import b\n", "b": "from app import c\n", "c": "from app import d\n"}
+
+
+def test_a_depth_rise_beside_a_new_cycle_is_not_presented_as_a_gain(tmp_path: Path):
+    """`d -> a` closes the chain into one cycle, so the longest path vanishes (#1057)."""
+    report, summary = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {"d": "from app import a\n"})
+    assert report.cycles.added and report.score_delta.depth > 0  # the fixture reaches the case
+
+    assert f"depth: {_NOT_A_GAIN}" in summary.headline
+    [item] = [i for i in summary.top_improvements if i.description.startswith("depth")]
+    assert item.description.endswith(_NOT_A_GAIN)
+    assert item.prompt.startswith("depth rose +") and item.prompt.endswith("Look at the new cycle.")
+
+
+def test_a_depth_rise_without_a_new_cycle_is_reported_as_before(tmp_path: Path):
+    report, summary = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {"c": ""})
+    assert not report.cycles.added and report.score_delta.depth > 0
+
+    assert _NOT_A_GAIN not in summary.headline
+    [item] = [i for i in summary.top_improvements if i.description.startswith("depth")]
+    assert item.description == f"depth improved {report.score_delta.depth:+.3f}"
+
+
+def test_a_new_cycle_that_does_not_raise_depth_adds_no_note(tmp_path: Path):
+    """`x <-> y` sits beside the chain, which stays the longest path."""
+    report, summary = _summary_after(
+        tmp_path,
+        {**_CHAIN, "d": "", "x": "from app import y\n", "y": ""},
+        {"y": "from app import x\n"},
+    )
+    assert report.cycles.added and report.score_delta.depth <= 0
+
+    assert _NOT_A_GAIN not in summary.headline
+
+
+def test_simulating_such_an_edge_says_would(tmp_path: Path):
+    report, _ = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {})
+    assert not report.cycles.added
+    graph = build_graph(tmp_path)
+
+    simulated = find_simulate(graph, add=[("app.d", "app.a")], remove=[])
+
+    assert _NOT_A_GAIN in simulated.summary.headline
+    [item] = [i for i in simulated.summary.top_improvements if i.description.startswith("depth")]
+    assert item.prompt.startswith("depth would rise +")
