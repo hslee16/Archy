@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "aed84bed09b6",
+  "strategy": "manual-commit",
+  "branch": "alee/1106-keep-empty-file",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/ae/d84bed09b6/0/metadata.json",
+      "transcript": "/ae/d84bed09b6/0/full.jsonl",
+      "content_hash": "/ae/d84bed09b6/0/content_hash.txt",
+      "prompt": "/ae/d84bed09b6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2464,
+    "cache_creation_tokens": 3972266,
+    "cache_read_tokens": 463091501,
+    "output_tokens": 803239,
+    "api_call_count": 1019
+  }
+}
