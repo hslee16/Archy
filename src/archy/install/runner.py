@@ -378,7 +378,8 @@ def preview_config(
 ) -> list[ConfigPreview]:
     """Dry-run a single adapter and pair each rendered file with its baselines."""
     adapter = _known_adapter(adapter_id)
-    ws = DryRunWriteSystem()
+    # Layered as install is, so two paths that are one file preview as one (#1075).
+    pending = PendingWrites(DryRunWriteSystem())
     plan = plan_for(
         adapter,
         scope,
@@ -389,7 +390,7 @@ def preview_config(
     for action in plan:
         if not action.retire:
             write_target(action.path)
-        existing_text = ws.read_text(action.path)
+        existing_text = pending.read_text(action.path)
         if action.retire:
             _refuse_if_install_would(action, existing_text)
             continue
@@ -400,6 +401,7 @@ def preview_config(
             if str(action.path) not in msg:
                 raise InstallError(f"{action.path}: {msg}") from exc
             raise
+        pending.write_text(action.path, rendered)
         # Bytes, not read_text: universal newlines would hide a CRLF rewrite.
         existing = action.path.read_bytes().decode("utf-8") if action.path.exists() else None
         previews.append(
