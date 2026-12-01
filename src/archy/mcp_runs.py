@@ -1,9 +1,9 @@
 """The work behind each MCP tool, independent of the MCP framework.
 
 This module is a facade. The ``run_*`` functions live in ``archy.mcp_runs_check``,
-``archy.mcp_runs_git`` and ``archy.mcp_runs_graph``, and the warm-index plumbing
-(``_manager_for`` and friends) in ``archy.mcp_runs_core``; importing from here keeps
-working. Every ``run_*`` function takes plain arguments and returns a payload from
+``archy.mcp_runs_git``, ``archy.mcp_runs_graph`` and ``archy.mcp_runs_health``, and the
+warm-index plumbing (``_manager_for`` and friends) in ``archy.mcp_runs_core``; importing
+from here keeps working. Every ``run_*`` function takes plain arguments and returns a payload from
 ``archy.mcp_payloads``; ``archy.mcp`` only registers them as tools and maps
 expected refusals onto ``ToolError``.
 

@@ -186,6 +186,14 @@ def test_report_counts_agree_with_the_findings_on_a_real_project(tmp_path: Path)
     assert dumped["findings_per_kloc"] == 250.0
 
 
+def test_a_files_code_lines_leave_out_blank_and_comment_lines(tmp_path: Path):
+    """The density denominator counts code only: 2 code lines of 6 physical lines."""
+    (tmp_path / "m.py").write_text("# header\n\ndef f(a, b, c, d, e):\n    # why\n\n    return a\n")
+    report = compute_health(tmp_path)
+    assert [(f.path, f.code_lines) for f in report.files] == [("m.py", 2)]
+    assert report.findings_per_kloc == 500.0  # 1 finding in 2 code lines
+
+
 def test_no_code_gives_no_density_rather_than_zero(tmp_path: Path):
     (tmp_path / "empty.py").write_text("")
     report = compute_health(tmp_path)

@@ -30,7 +30,10 @@ from archy.health import compute_health
 @click.option(
     "--include-tests",
     is_flag=True,
-    help="Also scan test files, which are left out by default.",
+    help=(
+        "Also scan test files in a whole-project run (left out by default; "
+        "a path given with --file is always scanned)."
+    ),
 )
 @click.option(
     "--format",

@@ -58,7 +58,7 @@ COMPLEX_METHOD_NOTE = (
     "(Jaccard 0.673 against the 0.80 bar, #870), because the two tools count "
     "different constructs (#886). Cyclomatic complexity is an `archy score` axis."
 )
-TESTS_NOTE = "Test files are left out; pass include_tests to scan them too."
+TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
 _Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
@@ -185,10 +185,16 @@ def _parameter_count(fn: _Func, *, is_method: bool) -> int:
     return len(positional) + len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
 
 
+def _is_code_line(line: str) -> bool:
+    """Not blank and not comment-only: the one definition both line counts use."""
+    text = line.strip()
+    return bool(text) and not text.startswith("#")
+
+
 def _code_lines(fn: _Func, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
-    return sum(1 for ln in span if ln.strip() and not ln.strip().startswith("#"))
+    return sum(1 for ln in span if _is_code_line(ln))
 
 
 def _is_elif(parent: ast.If, child: ast.AST) -> bool:
@@ -272,7 +278,7 @@ def function_findings(
 
 
 def _code_line_count(source: str) -> int:
-    return sum(1 for ln in source.splitlines() if ln.strip() and not ln.strip().startswith("#"))
+    return sum(1 for ln in source.splitlines() if _is_code_line(ln))
 
 
 def _relative(path: Path, root: Path) -> str:
