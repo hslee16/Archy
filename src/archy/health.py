@@ -1,0 +1,355 @@
+"""Per-function smells over a project's Python files: `archy health` (#871).
+
+A diagnostic, not a score axis: it is never folded into `archy score`. Each
+finding names the function, the line, the smell, the measured value and the
+value it is flagged from, so a verdict always carries its reason.
+
+Only the four detectors that reproduced CodeScene's `cs review` in the
+pre-registered check (#870, `bench/health_repro_results.md`, pooled Jaccard of at
+least 0.918 against the 0.80 bar) are reported. Complex Method missed it (0.673,
+the two tools count different constructs, #886) and is left out on purpose;
+cyclomatic complexity is already an `archy score` axis. A report says so in
+``notes``, so its absence is never read as "no complex methods".
+
+What a report claims: "these functions are over these thresholds". It does not
+claim healthier code, fewer defects or better agent runs. The one project number,
+``findings_per_kloc``, is the LoC-weighted mean of every file's findings per 1,000
+code lines (equivalently total findings over total code lines), so a large file
+cannot hide behind small clean ones. It is not CodeScene's 1 to 10 score, whose
+formula #870 did not validate.
+
+Files are read with Python's ``ast``. A file that cannot be read or parsed is
+listed in ``skipped`` with the reason and is left out of every total; it is never
+counted as clean.
+
+archy:owns        FileHealth, Finding, HealthReport, SkippedFile, Thresholds,
+                  compute_health, function_findings
+archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
+                  compute_health -> archy.cli_health, archy.mcp_runs_health
+"""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, computed_field
+
+from archy.duplicates import is_test_path
+from archy.graph_discovery import is_ignored_path
+from archy.graph_hints import suggest_modules
+from archy.graph_models import DEFAULT_IGNORED_DIRS
+
+# Thresholds as `cs rules-config list-thresholds --language python` reports them
+# for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
+# values here are the smallest value flagged, so "more than 4 arguments" is 5.
+DEFAULT_MIN_ARGUMENTS = 5  # cs: Excess Number of Function Arguments, more than 4
+DEFAULT_MIN_CODE_LINES = 71  # cs: Large Method, more than 70 lines of code
+DEFAULT_MIN_NESTING = 4  # cs: Deep, Nested Complexity, depth of 4 or more
+DEFAULT_MIN_BOOL_OPS = 2  # cs: Complex Conditional, 2 or more boolean operators
+
+SMELL_ARGUMENTS = "Excess Number of Function Arguments"
+SMELL_LARGE = "Large Method"
+SMELL_NESTING = "Deep, Nested Complexity"
+SMELL_CONDITIONAL = "Complex Conditional"
+
+COMPLEX_METHOD_NOTE = (
+    "Complex Method is not reported: it did not reproduce CodeScene's count "
+    "(Jaccard 0.673 against the 0.80 bar, #870), because the two tools count "
+    "different constructs (#886). Cyclomatic complexity is an `archy score` axis."
+)
+TESTS_NOTE = "Test files are left out; pass include_tests to scan them too."
+
+_Func = ast.FunctionDef | ast.AsyncFunctionDef
+_RECEIVERS = frozenset({"self", "cls"})
+_NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+
+class Thresholds(BaseModel):
+    """The smallest value each detector flags; the defaults are `cs`'s Python thresholds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    min_arguments: int = DEFAULT_MIN_ARGUMENTS
+    min_code_lines: int = DEFAULT_MIN_CODE_LINES
+    min_nesting: int = DEFAULT_MIN_NESTING
+    min_bool_ops: int = DEFAULT_MIN_BOOL_OPS
+
+
+class Finding(BaseModel):
+    """One function over one threshold."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    function: str
+    line: int
+    smell: str
+    value: int
+    threshold: int
+    unit: str
+
+    @computed_field  # a plain property would be dropped by `model_dump()`
+    @property
+    def reason(self) -> str:
+        return f"{self.smell} ({self.value} {self.unit}, flagged at {self.threshold} or more)"
+
+
+class FileHealth(BaseModel):
+    """One scanned file: its code lines and how many findings it holds."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    code_lines: int
+    findings: int
+
+
+class SkippedFile(BaseModel):
+    """A file that could not be measured, and why. Never counted as clean."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    reason: str
+
+
+class HealthReport(BaseModel):
+    """Findings, per-file counts and the LoC-weighted project number."""
+
+    model_config = ConfigDict(frozen=True)
+
+    files: tuple[FileHealth, ...]
+    findings: tuple[Finding, ...]
+    skipped: tuple[SkippedFile, ...] = ()
+    notes: tuple[str, ...] = ()
+
+    @computed_field
+    @property
+    def files_scanned(self) -> int:
+        return len(self.files)
+
+    @computed_field
+    @property
+    def code_lines(self) -> int:
+        return sum(f.code_lines for f in self.files)
+
+    @computed_field
+    @property
+    def findings_total(self) -> int:
+        return len(self.findings)
+
+    @computed_field
+    @property
+    def files_with_findings(self) -> int:
+        return sum(1 for f in self.files if f.findings)
+
+    @computed_field
+    @property
+    def findings_per_kloc(self) -> float | None:
+        """Findings per 1,000 code lines over every scanned file; None with no code."""
+        if self.code_lines == 0:
+            return None
+        return round(1000 * self.findings_total / self.code_lines, 2)
+
+
+def _functions(tree: ast.Module) -> list[tuple[str, _Func, bool]]:
+    """Top-level functions and methods of top-level classes, with a qualified name.
+
+    Functions nested in other functions are skipped, as in the #870 check, where
+    `cs` did not flag a five-parameter nested function.
+    """
+    found: list[tuple[str, _Func, bool]] = []
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            found.append((node.name, node, False))
+        elif isinstance(node, ast.ClassDef):
+            found.extend(
+                (f"{node.name}.{m.name}", m, True)
+                for m in node.body
+                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
+            )
+    return found
+
+
+def _starts_with_receiver(positional: list[ast.arg]) -> bool:
+    return bool(positional) and positional[0].arg in _RECEIVERS
+
+
+def _parameter_count(fn: _Func, *, is_method: bool) -> int:
+    a = fn.args
+    positional = [*a.posonlyargs, *a.args]
+    if is_method and _starts_with_receiver(positional):
+        positional = positional[1:]
+    return len(positional) + len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+
+
+def _code_lines(fn: _Func, lines: list[str]) -> int:
+    """Lines from the `def` to the end that hold code: not blank, not comment-only."""
+    span = lines[fn.lineno - 1 : fn.end_lineno]
+    return sum(1 for ln in span if ln.strip() and not ln.strip().startswith("#"))
+
+
+def _is_elif(parent: ast.If, child: ast.AST) -> bool:
+    # An `elif` is an `If` that is the sole `orelse` entry and sits at the same
+    # column as its parent `if`; `else:` then a nested `if` sits deeper.
+    return (
+        isinstance(child, ast.If)
+        and parent.orelse == [child]
+        and child.col_offset == parent.col_offset
+    )
+
+
+def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
+    if not isinstance(child, _NESTING):
+        return False
+    return not (isinstance(parent, ast.If) and _is_elif(parent, child))
+
+
+def _nesting_depth(node: ast.AST, current: int = 0) -> int:
+    """Deepest nesting of `if`, `for`, `while`; `with`, `try` and `elif` add none."""
+    deepest = current
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, _SCOPES):
+            continue
+        step = 1 if _adds_depth(node, child) else 0
+        deepest = max(deepest, _nesting_depth(child, current + step))
+    return deepest
+
+
+def _bool_ops(expr: ast.AST) -> int:
+    return sum(len(n.values) - 1 for n in ast.walk(expr) if isinstance(n, ast.BoolOp))
+
+
+def _max_condition_bool_ops(fn: _Func) -> int:
+    """The most boolean operators in any one `if` or `while` condition."""
+    return max(
+        (_bool_ops(n.test) for n in ast.walk(fn) if isinstance(n, ast.If | ast.While)),
+        default=0,
+    )
+
+
+def function_findings(
+    source: str, path: str = "<source>", thresholds: Thresholds | None = None
+) -> list[Finding]:
+    """Every smell the four detectors find in `source`; raises SyntaxError if it won't parse."""
+    limits = thresholds or Thresholds()
+    tree = ast.parse(source)
+    lines = source.splitlines()
+    out: list[Finding] = []
+    for name, fn, is_method in _functions(tree):
+        measures = (
+            (
+                SMELL_ARGUMENTS,
+                _parameter_count(fn, is_method=is_method),
+                limits.min_arguments,
+                "parameters",
+            ),
+            (SMELL_LARGE, _code_lines(fn, lines), limits.min_code_lines, "code lines"),
+            (SMELL_NESTING, _nesting_depth(fn), limits.min_nesting, "levels of nesting"),
+            (
+                SMELL_CONDITIONAL,
+                _max_condition_bool_ops(fn),
+                limits.min_bool_ops,
+                "boolean operators",
+            ),
+        )
+        out.extend(
+            Finding(
+                path=path,
+                function=name,
+                line=fn.lineno,
+                smell=smell,
+                value=value,
+                threshold=threshold,
+                unit=unit,
+            )
+            for smell, value, threshold, unit in measures
+            if value >= threshold
+        )
+    return out
+
+
+def _code_line_count(source: str) -> int:
+    return sum(1 for ln in source.splitlines() if ln.strip() and not ln.strip().startswith("#"))
+
+
+def _relative(path: Path, root: Path) -> str:
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
+    """Every `.py` file under `root` the scan may read, by project-relative path.
+
+    Walks the tree rather than asking for the import graph's modules: a file in a
+    directory with no `__init__.py` is not a module, and a project of loose
+    scripts would otherwise report zero files, which a clean project also does.
+    """
+    ignored = frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS))
+    extra_roots = tuple(scan_kwargs.get("extra_roots", ()))
+    return {
+        _relative(path, root): path
+        for path in sorted(root.rglob("*.py"))
+        if not is_ignored_path(path, ignored, root, extra_roots=extra_roots)
+    }
+
+
+def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
+    """The scanned files a `files` request names; a name that matches none is refused."""
+    chosen: dict[str, Path] = {}
+    for ref in files:
+        wanted = ref.strip().removeprefix("./").rstrip("/")
+        hits = [p for p in known if p == wanted or p.startswith(wanted + "/")]
+        if not hits:
+            near = suggest_modules(known, wanted)
+            hint = f" Did you mean: {', '.join(near)}?" if near else ""
+            raise ValueError(f"No scanned Python file matches {ref!r}.{hint}")
+        chosen.update({p: known[p] for p in hits})
+    return chosen
+
+
+def compute_health(
+    root: Path,
+    *,
+    files: tuple[str, ...] = (),
+    include_tests: bool = False,
+    **scan_kwargs,
+) -> HealthReport:
+    """Findings for the project at `root`, or for the files (or directories) in `files`.
+
+    `files` are project-relative. One that matches no scanned file raises
+    ValueError naming near misses, rather than returning an empty report that a
+    clean project also returns. `scan_kwargs` are the `archy.yaml` scan options
+    (`ignored_dirs`, `extra_roots`).
+    """
+    known = _python_files(root, scan_kwargs)
+    if files:
+        known = _select(known, files)
+    notes = [COMPLEX_METHOD_NOTE]
+    if not include_tests and not files:
+        known = {p: f for p, f in known.items() if not is_test_path(p)}
+        notes.append(TESTS_NOTE)
+    scanned: list[FileHealth] = []
+    findings: list[Finding] = []
+    skipped: list[SkippedFile] = []
+    for rel in sorted(known):
+        try:
+            source = known[rel].read_text(encoding="utf-8")
+            found = function_findings(source, rel)
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
+            continue
+        findings.extend(found)
+        scanned.append(
+            FileHealth(path=rel, code_lines=_code_line_count(source), findings=len(found))
+        )
+    return HealthReport(
+        files=tuple(scanned),
+        findings=tuple(findings),
+        skipped=tuple(skipped),
+        notes=tuple(notes),
+    )

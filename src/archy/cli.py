@@ -15,6 +15,7 @@ from archy import (  # noqa: F401 - importing each module registers its commands
     cli_conventions,
     cli_git,
     cli_graph,
+    cli_health,
     cli_history,
     cli_install,
 )

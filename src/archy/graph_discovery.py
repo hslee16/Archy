@@ -4,7 +4,7 @@ archy:owns        UnreadableDirectoryWarning, discover_modules, is_ignored_path,
                   unreadable_directories
 archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
                   _relative_paths -> archy.graph, archy.graph_assemble,
-                  is_ignored_path -> archy.graph, archy.watcher,
+                  is_ignored_path -> archy.graph, archy.health, archy.watcher,
                   unreadable_directories -> archy.graph, archy.index, archy.watcher
 """
 

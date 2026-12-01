@@ -51,6 +51,7 @@ from archy.mcp_runs_graph import (
     run_graph_summary,
     run_impact,
 )
+from archy.mcp_runs_health import run_health
 
 __all__ = [
     "DEFAULT_MAX_DSM_CELLS",
@@ -75,6 +76,7 @@ __all__ = [
     "run_graph_dump",
     "run_graph_focus",
     "run_graph_summary",
+    "run_health",
     "run_impact",
     "run_module_view",
     "run_score",

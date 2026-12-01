@@ -1,7 +1,7 @@
 """What every MCP tool registration shares: the tool annotations and the project-path check.
 
 archy:mirrored-by _project_dir -> archy.mcp_tools_check, archy.mcp_tools_conventions,
-                  archy.mcp_tools_git, archy.mcp_tools_graph
+                  archy.mcp_tools_git, archy.mcp_tools_graph, archy.mcp_tools_health
 """
 
 from __future__ import annotations
