@@ -24,6 +24,7 @@ from archy.graph_models import (
     SOFT_IGNORED_DIRS,
     Module,
     QualnameCollisionError,
+    ScanTooLargeError,
 )
 
 
@@ -32,13 +33,17 @@ def discover_modules(
     *,
     ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
     extra_roots: Iterable[str] = (),
+    max_modules: int | None = None,
 ) -> list[Module]:
     """Discover internal modules under `root` (the FS-walk half of `build_graph`).
 
     Exposed so the persistent index (`archy.index`) can enumerate the module set
     and decide which files to (re)parse without committing to a parse up front.
     """
-    return _discover_modules(root, frozenset(ignored_dirs), tuple(extra_roots))
+    modules = _discover_modules(root, frozenset(ignored_dirs), tuple(extra_roots))
+    if max_modules is not None and max_modules > 0 and len(modules) > max_modules:
+        raise ScanTooLargeError(len(modules), root, max_modules)
+    return modules
 
 
 def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
