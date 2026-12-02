@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "fb634d4b8ad1",
+  "strategy": "manual-commit",
+  "branch": "alee/install-e2e-cursor-flags",
+  "checkpoints_count": 20,
+  "files_touched": [
+    ".github/workflows/install-e2e.yml",
+    "tests/test_workflow_pins.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/fb/634d4b8ad1/0/metadata.json",
+      "transcript": "/fb/634d4b8ad1/0/full.jsonl",
+      "content_hash": "/fb/634d4b8ad1/0/content_hash.txt",
+      "prompt": "/fb/634d4b8ad1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4000,
+    "cache_creation_tokens": 2162043,
+    "cache_read_tokens": 348248168,
+    "output_tokens": 787477,
+    "api_call_count": 1623
+  }
+}
