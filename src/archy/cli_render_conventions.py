@@ -8,11 +8,7 @@ archy:mirrored-by _conventions_to_dict -> archy.cli_conventions,
 from __future__ import annotations
 
 from archy.cli_render_common import _distribution, _gate_row, _name_is_the_rule, _shown
-from archy.conventions import (
-    ConventionsReport,
-    ModuleView,
-)
-from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN
+from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN, ConventionsReport, ModuleView
 
 
 def _conventions_to_dict(report: ConventionsReport, *, top_n: int) -> dict:

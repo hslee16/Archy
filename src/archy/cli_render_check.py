@@ -24,9 +24,7 @@ from archy.cli_render_common import (
 from archy.contracts import (
     ContractsResult,
 )
-from archy.conventions import (
-    ConventionsReport,
-)
+from archy.conventions_models import ConventionsReport
 from archy.layers import (
     LayerConfig,
     LayerCoverage,

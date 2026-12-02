@@ -28,11 +28,8 @@ from archy.cli_render_conventions import (
     _conventions_to_text,
     _module_view_to_text,
 )
-from archy.conventions import (
-    ConventionsReport,
-    compute_conventions,
-    compute_module_view,
-)
+from archy.conventions import compute_conventions, compute_module_view
+from archy.conventions_models import ConventionsReport
 from archy.graph import (
     build_graph,
     discover_modules,

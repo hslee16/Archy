@@ -11,11 +11,8 @@ import pytest
 from pydantic import ValidationError
 
 from archy.cli_render_conventions import _conventions_to_text
-from archy.conventions import (
-    camel_suffix,
-    compute_conventions,
-    compute_module_view,
-)
+from archy.conventions import compute_conventions, compute_module_view
+from archy.conventions_models import camel_suffix
 from archy.graph import build_graph
 from tests.conventions_helpers import (
     _HOME_UNDER_SEED,
