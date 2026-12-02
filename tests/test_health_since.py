@@ -188,3 +188,22 @@ def test_mcp_payload_and_tool_carry_since(branch: Path):
 def test_mcp_refuses_a_bad_ref_with_the_reason(branch: Path):
     with pytest.raises(ToolError, match="'no-such-ref' is not a git ref"):
         call_tool(create_server(), "archy_health", {"path": str(branch), "since": "no-such-ref"})
+
+
+def test_a_window_where_only_test_files_changed_is_empty_and_says_so(tmp_path: Path):
+    repo = tmp_path / "repo"
+    (repo / "tests").mkdir(parents=True)
+    init_git_repo(repo)
+    (repo / "tests" / "test_a.py").write_text(SMELLY)
+    (repo / "m.py").write_text(SMELLY)
+    _commit(repo, "base")
+    git(repo, "tag", "base")
+    (repo / "tests" / "test_a.py").write_text(SECOND_SMELLY)
+    # The window holds one Python file, and it is a test file the default scan drops.
+    assert changed_python_since(repo, "base").present == ("tests/test_a.py",)
+
+    report = compute_health(repo, since="base")
+
+    assert report.files_scanned == 0
+    assert any("it is not a clean result" in note for note in report.notes)
+    assert not any("Limited to the" in note for note in report.notes)

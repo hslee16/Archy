@@ -365,10 +365,13 @@ def compute_health(
         changed = changed_python_since(root, since)
         removed = changed.removed
         known = {p: f for p, f in known.items() if p in set(changed.present)}
-        notes.append(_since_note(since, found=len(known)))
     if not include_tests and not files:
         known = {p: f for p, f in known.items() if not is_test_path(p)}
         notes.append(TESTS_NOTE)
+    if since is not None:
+        # After the test filter: if only test files changed the report is empty, and
+        # the note must say so rather than describe files that were then dropped.
+        notes.insert(1, _since_note(since, found=len(known)))
     scanned: list[FileHealth] = []
     findings: list[Finding] = []
     skipped: list[SkippedFile] = []

@@ -101,6 +101,17 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     return resolved
 
 
+def _resolves_to_commit(repo: Path, ref: str) -> bool:
+    """True when `ref` names a commit (tag, branch, SHA, `HEAD~N`), False for a date or a typo."""
+    verify = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+    )
+    return verify.returncode == 0
+
+
 def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
     """Translate a ``--since`` value into ``git log`` argv fragments.
 
@@ -112,21 +123,7 @@ def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
       instead of silently matching 0 commits the way bare ``--since=garbage``
       does (git treats unparseable dates as "now").
     """
-    verify = subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo_root),
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            f"{since}^{{commit}}",
-        ],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-    )
-    if verify.returncode == 0:
+    if _resolves_to_commit(repo_root, since):
         return (f"{since}..HEAD",)
 
     try:
@@ -228,13 +225,7 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
             f"{root} is not inside a git repository (or git is unavailable); "
             "--since compares against a git ref."
         )
-    verify = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-    )
-    if verify.returncode != 0:
+    if not _resolves_to_commit(repo, ref):
         raise ValueError(f"{ref!r} is not a git ref that resolves to a commit.")
     diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
     untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
