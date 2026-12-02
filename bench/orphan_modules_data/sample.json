@@ -1,0 +1,1635 @@
+[
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode10-0-0",
+  "path": "rich/_unicode_data/unicode10-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode11-0-0",
+  "path": "rich/_unicode_data/unicode11-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode12-0-0",
+  "path": "rich/_unicode_data/unicode12-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode12-1-0",
+  "path": "rich/_unicode_data/unicode12-1-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode13-0-0",
+  "path": "rich/_unicode_data/unicode13-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode17-0-0",
+  "path": "rich/_unicode_data/unicode17-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode4-1-0",
+  "path": "rich/_unicode_data/unicode4-1-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode5-0-0",
+  "path": "rich/_unicode_data/unicode5-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode5-1-0",
+  "path": "rich/_unicode_data/unicode5-1-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode5-2-0",
+  "path": "rich/_unicode_data/unicode5-2-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode6-0-0",
+  "path": "rich/_unicode_data/unicode6-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode6-2-0",
+  "path": "rich/_unicode_data/unicode6-2-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode6-3-0",
+  "path": "rich/_unicode_data/unicode6-3-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode8-0-0",
+  "path": "rich/_unicode_data/unicode8-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "rich",
+  "module": "rich._unicode_data.unicode9-0-0",
+  "path": "rich/_unicode_data/unicode9-0-0.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytest",
+  "module": "_pytest.pastebin",
+  "path": "src/_pytest/pastebin.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "src/_pytest/config/__init__.py",
+   "src/_pytest/terminal.py",
+   "testing/test_pastebin.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytest",
+  "module": "_pytest.setuponly",
+  "path": "src/_pytest/setuponly.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "src/_pytest/config/__init__.py",
+   "src/_pytest/runner.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytest",
+  "module": "_pytest.setupplan",
+  "path": "src/_pytest/setupplan.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "src/_pytest/config/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytest",
+  "module": "_pytest.terminalprogress",
+  "path": "src/_pytest/terminalprogress.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "src/_pytest/config/__init__.py",
+   "src/_pytest/terminal.py",
+   "testing/test_terminal.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytest",
+  "module": "_pytest.threadexception",
+  "path": "src/_pytest/threadexception.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "src/_pytest/config/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pydantic",
+  "module": "pydantic.env_settings",
+  "path": "pydantic/env_settings.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pydantic",
+  "module": "pydantic.schema",
+  "path": "pydantic/schema.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "docs/internals/resolving_annotations.md",
+   "pydantic-core/README.md",
+   "pydantic-core/benches/main.rs",
+   "pydantic-core/src/self_schema.py",
+   "pydantic-core/src/serializers/type_serializers/dataclass.rs"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pydantic",
+  "module": "pydantic.v1._hypothesis_plugin",
+  "path": "pydantic/v1/_hypothesis_plugin.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pydantic",
+  "module": "pydantic.v1.generics",
+  "path": "pydantic/v1/generics.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pydantic",
+  "module": "pydantic.validators",
+  "path": "pydantic/validators.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "pydantic/v1/fields.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.cs.formats",
+  "path": "django/conf/locale/cs/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.el.formats",
+  "path": "django/conf/locale/el/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.en_IE.formats",
+  "path": "django/conf/locale/en_IE/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.es_MX.formats",
+  "path": "django/conf/locale/es_MX/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.fa.formats",
+  "path": "django/conf/locale/fa/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.fr_CA.formats",
+  "path": "django/conf/locale/fr_CA/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.fy.formats",
+  "path": "django/conf/locale/fy/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.gd.formats",
+  "path": "django/conf/locale/gd/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.km.formats",
+  "path": "django/conf/locale/km/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.sq.formats",
+  "path": "django/conf/locale/sq/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.conf.locale.uk.formats",
+  "path": "django/conf/locale/uk/formats.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/views/i18n.py",
+   "docs/ref/settings.txt",
+   "docs/topics/i18n/formatting.txt",
+   "docs/topics/i18n/translation.txt",
+   "tests/i18n/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "django",
+  "module": "django.contrib.admin.migrations.0001_initial",
+  "path": "django/contrib/admin/migrations/0001_initial.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/contrib/admin/migrations/0002_logentry_remove_auto_add.py",
+   "django/contrib/auth/migrations/0002_alter_permission_name_max_length.py",
+   "django/contrib/contenttypes/management/__init__.py",
+   "django/contrib/contenttypes/migrations/0002_remove_content_type_name.py",
+   "django/contrib/flatpages/migrations/0001_initial.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "django",
+  "module": "django.contrib.auth.apps",
+  "path": "django/contrib/auth/apps.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "django/apps/__init__.py",
+   "django/apps/config.py",
+   "django/apps/registry.py",
+   "django/db/backends/sqlite3/schema.py",
+   "django/db/migrations/executor.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "django",
+  "module": "django.contrib.gis.management.commands.inspectdb",
+  "path": "django/contrib/gis/management/commands/inspectdb.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "tests/admin_scripts/tests.py",
+   "tests/gis_tests/inspectapp/tests.py",
+   "tests/inspectdb/tests.py",
+   "tests/postgres_tests/test_introspection.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "django",
+  "module": "django.core.management.commands.startapp",
+  "path": "django/core/management/commands/startapp.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "tests/admin_scripts/tests.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.dialects.mssql.provision",
+  "path": "lib/sqlalchemy/dialects/mssql/provision.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/sqlalchemy/engine/default.py",
+   "lib/sqlalchemy/engine/interfaces.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.dialects.mysql.provision",
+  "path": "lib/sqlalchemy/dialects/mysql/provision.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/sqlalchemy/engine/default.py",
+   "lib/sqlalchemy/engine/interfaces.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.dialects.oracle.provision",
+  "path": "lib/sqlalchemy/dialects/oracle/provision.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/sqlalchemy/engine/default.py",
+   "lib/sqlalchemy/engine/interfaces.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.dialects.postgresql.provision",
+  "path": "lib/sqlalchemy/dialects/postgresql/provision.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/sqlalchemy/engine/default.py",
+   "lib/sqlalchemy/engine/interfaces.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.dialects.sqlite.provision",
+  "path": "lib/sqlalchemy/dialects/sqlite/provision.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/sqlalchemy/engine/default.py",
+   "lib/sqlalchemy/engine/interfaces.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "sqlalchemy",
+  "module": "sqlalchemy.engine.strategies",
+  "path": "lib/sqlalchemy/engine/strategies.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "doc/build/changelog/changelog_03.rst",
+   "lib/sqlalchemy/orm/properties.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.bench",
+  "path": "scrapy/commands/bench.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "tests/test_commands.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.crawl",
+  "path": "scrapy/commands/crawl.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "docs/topics/commands.rst",
+   "scrapy/utils/conf.py",
+   "tests/test_cmdline_crawl_with_pipeline/__init__.py",
+   "tests/test_command_crawl.py",
+   "tests/test_command_genspider.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.edit",
+  "path": "scrapy/commands/edit.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "scrapy/commands/genspider.py",
+   "tests/test_commands.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.genspider",
+  "path": "scrapy/commands/genspider.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "tests/test_command_genspider.py",
+   "tests/test_commands.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.parse",
+  "path": "scrapy/commands/parse.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "scrapy/spiders/sitemap.py",
+   "tests/spiders.py",
+   "tests/test_command_parse.py",
+   "tests/test_commands.py",
+   "tests/test_spider_sitemap.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.runspider",
+  "path": "scrapy/commands/runspider.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "docs/topics/debug.rst",
+   "scrapy/utils/conf.py",
+   "tests/test_command_runspider.py",
+   "tests/test_commands.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.settings",
+  "path": "scrapy/commands/settings.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "scrapy/crawler.py",
+   "scrapy/extensions/telnet.py",
+   "scrapy/shell.py",
+   "scrapy/utils/conf.py",
+   "tests/test_cmdline/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.version",
+  "path": "scrapy/commands/version.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "docs/topics/debug.rst",
+   "pyproject.toml",
+   "scrapy/utils/log.py",
+   "tests/test_cmdline/__init__.py",
+   "tests/test_command_version.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scrapy",
+  "module": "scrapy.commands.view",
+  "path": "scrapy/commands/view.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "scrapy/shell.py",
+   "tests/test_commands.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": true
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.cupy.fft",
+  "path": "sklearn/externals/array_api_compat/cupy/fft.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/common/_fft.py",
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/fft.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.cupy.linalg",
+  "path": "sklearn/externals/array_api_compat/cupy/linalg.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/linalg.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/linalg.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.dask.array.fft",
+  "path": "sklearn/externals/array_api_compat/dask/array/fft.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/common/_fft.py",
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/fft.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.dask.array.linalg",
+  "path": "sklearn/externals/array_api_compat/dask/array/linalg.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/linalg.py",
+   "sklearn/externals/array_api_compat/torch/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.numpy.fft",
+  "path": "sklearn/externals/array_api_compat/numpy/fft.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/common/_fft.py",
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/fft.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.torch.fft",
+  "path": "sklearn/externals/array_api_compat/torch/fft.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/common/_fft.py",
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/fft.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_compat.torch.linalg",
+  "path": "sklearn/externals/array_api_compat/torch/linalg.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/externals/array_api_compat/cupy/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/__init__.py",
+   "sklearn/externals/array_api_compat/dask/array/linalg.py",
+   "sklearn/externals/array_api_compat/numpy/__init__.py",
+   "sklearn/externals/array_api_compat/numpy/linalg.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_extra._lib._backends",
+  "path": "sklearn/externals/array_api_extra/_lib/_backends.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "scikit-learn",
+  "module": "sklearn.externals.array_api_extra._lib._testing",
+  "path": "sklearn/externals/array_api_extra/_lib/_testing.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "sklearn/utils/estimator_checks.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._dynamo.polyfills.fx",
+  "path": "torch/_dynamo/polyfills/fx.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   ".claude/skills/triaging-issues/labels.json",
+   "scripts/release_notes/commitlist.py",
+   "scripts/release_notes/common.py",
+   "test/allowlist_for_publicAPI.json",
+   "test/quantization/ao_migration/test_quantization_fx.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._dynamo.polyfills.tensor",
+  "path": "torch/_dynamo/polyfills/tensor.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "benchmarks/dynamo/microbenchmarks/optree_tree_map.py",
+   "benchmarks/operator_benchmark/pt/index_add__test.py",
+   "c10/core/DispatchKey.h",
+   "docs/source/notes/extending.md",
+   "test/autograd/test_functional.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._export.db.examples.constrain_as_size_example",
+  "path": "torch/_export/db/examples/constrain_as_size_example.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "torch/_dynamo/utils.py",
+   "torch/_dynamo/variables/tensor.py",
+   "torch/export/_trace.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._export.db.examples.unsupported_operator",
+  "path": "torch/_export/db/examples/unsupported_operator.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._export.db.examples.user_input_mutation",
+  "path": "torch/_export/db/examples/user_input_mutation.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "torch/_export/serde/serialize.py",
+   "torch/csrc/utils/generated_serialization_types.h"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._export.passes.remove_runtime_assertions",
+  "path": "torch/_export/passes/remove_runtime_assertions.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._functorch.pytree_hacks",
+  "path": "torch/_functorch/pytree_hacks.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._inductor.fx_passes.serialized_patterns._sfdp_pattern_10",
+  "path": "torch/_inductor/fx_passes/serialized_patterns/_sfdp_pattern_10.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._inductor.fx_passes.serialized_patterns._sfdp_pattern_23",
+  "path": "torch/_inductor/fx_passes/serialized_patterns/_sfdp_pattern_23.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "test/inductor/test_fused_attention.py",
+   "torch/_inductor/fx_passes/fuse_attention.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._inductor.fx_passes.serialized_patterns._sfdp_pattern_28",
+  "path": "torch/_inductor/fx_passes/serialized_patterns/_sfdp_pattern_28.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._inductor.fx_passes.serialized_patterns._sfdp_pattern_5",
+  "path": "torch/_inductor/fx_passes/serialized_patterns/_sfdp_pattern_5.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch._inductor.fx_passes.serialized_patterns._sfdp_pattern_7",
+  "path": "torch/_inductor/fx_passes/serialized_patterns/_sfdp_pattern_7.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch.distributed._checkpointable",
+  "path": "torch/distributed/_checkpointable.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch.distributed.tensor.examples.visualize_sharding_example",
+  "path": "torch/distributed/tensor/examples/visualize_sharding_example.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "test/test_public_bindings.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pytorch",
+  "module": "torch.onnx._internal.torchscript_exporter.verification",
+  "path": "torch/onnx/_internal/torchscript_exporter/verification.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "torch/onnx/verification.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "anyio",
+  "module": "anyio._backends._trio",
+  "path": "src/anyio/_backends/_trio.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "mkdocs",
+  "module": "mkdocs.utils.cache",
+  "path": "mkdocs/utils/cache.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "mkdocs",
+  "module": "mkdocs.utils.filters",
+  "path": "mkdocs/utils/filters.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible._internal.ansible_collections.ansible._protomatter.plugins.filter.tag_names",
+  "path": "lib/ansible/_internal/ansible_collections/ansible/_protomatter/plugins/filter/tag_names.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.compat.importlib_resources",
+  "path": "lib/ansible/compat/importlib_resources.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.module_utils._internal._json._profiles._module_modern_c2m",
+  "path": "lib/ansible/module_utils/_internal/_json/_profiles/_module_modern_c2m.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.module_utils._internal._testing",
+  "path": "lib/ansible/module_utils/_internal/_testing.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.module_utils.splitter",
+  "path": "lib/ansible/module_utils/splitter.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.modules.fetch",
+  "path": "lib/ansible/modules/fetch.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "bin/ansible-pull",
+   "lib/ansible/cli/pull.py",
+   "lib/ansible/modules/git.py",
+   "packaging/release.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.modules.import_role",
+  "path": "lib/ansible/modules/import_role.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/constants.py",
+   "lib/ansible/parsing/mod_args.py",
+   "lib/ansible/playbook/helpers.py",
+   "test/integration/targets/include_import/role/test_import_role.yml",
+   "test/integration/targets/roles_arg_spec/test.yml"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.modules.include_role",
+  "path": "lib/ansible/modules/include_role.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/constants.py",
+   "lib/ansible/parsing/mod_args.py",
+   "lib/ansible/playbook/helpers.py",
+   "test/integration/targets/handlers/runme.sh",
+   "test/integration/targets/include_import/role/test_include_role.yml"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.modules.include_vars",
+  "path": "lib/ansible/modules/include_vars.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/constants.py",
+   "lib/ansible/parsing/mod_args.py",
+   "lib/ansible/vars/manager.py",
+   "test/integration/targets/var_precedence/ansible-var-precedence-check.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.parsing.ajson",
+  "path": "lib/ansible/parsing/ajson.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.plugins.action.validate_argument_spec",
+  "path": "lib/ansible/plugins/action/validate_argument_spec.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/executor/play_iterator.py",
+   "lib/ansible/playbook/role/__init__.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.plugins.doc_fragments.action_common_attributes",
+  "path": "lib/ansible/plugins/doc_fragments/action_common_attributes.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.plugins.doc_fragments.constructed",
+  "path": "lib/ansible/plugins/doc_fragments/constructed.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/plugins/inventory/constructed.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.plugins.doc_fragments.result_format_callback",
+  "path": "lib/ansible/plugins/doc_fragments/result_format_callback.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "ansible",
+  "module": "ansible.plugins.lookup.first_found",
+  "path": "lib/ansible/plugins/lookup/first_found.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "lib/ansible/modules/include_vars.py",
+   "test/integration/targets/cron/tasks/main.yml",
+   "test/integration/targets/fetch/roles/fetch_tests/tasks/setup.yml",
+   "test/integration/targets/hostname/tasks/main.yml",
+   "test/integration/targets/include_import/parent_templating/roles/test/tasks/main.yml"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.001_initial_1",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/001_initial_1.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.002_cascade_run_deletion_postgres",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/002_cascade_run_deletion_postgres.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.002_cascade_run_deletion_sqlite",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/002_cascade_run_deletion_sqlite.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.005_add_asset_key_sqlite",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/005_add_asset_key_sqlite.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.007_create_run_id_idx_postgres",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/007_create_run_id_idx_postgres.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.007_create_run_id_idx_sqlite",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/007_create_run_id_idx_sqlite.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.008_add_run_tags_index_postgres",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/008_add_run_tags_index_postgres.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.011_wipe_schedules_table_for_0_10_0_sqlite_1",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/011_wipe_schedules_table_for_0_10_0_sqlite_1.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.016_add_bulk_actions_table_postgres",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/016_add_bulk_actions_table_postgres.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.018_add_asset_tags_mysql",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/018_add_asset_tags_mysql.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.020_add_column_asset_body_mysql",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/020_add_column_asset_body_mysql.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.024_add_columns_start_time_and_end_time_mysql",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/024_add_columns_start_time_and_end_time_mysql.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.033_add_asset_event_tags_table",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/033_add_asset_event_tags_table.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.040_add_in_progress_step_table",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/040_add_in_progress_step_table.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "dagster",
+  "module": "dagster._core.storage.alembic.versions.29b539ebc72a_use_longtext_on_bulk_actions_body_in_",
+  "path": "python_modules/dagster/dagster/_core/storage/alembic/versions/29b539ebc72a_use_longtext_on_bulk_actions_body_in_.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pygments",
+  "module": "pygments.lexers.functional",
+  "path": "pygments/lexers/functional.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "tests/examplefiles/rst/functional.rst.output"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "pygments",
+  "module": "pygments.lexers.other",
+  "path": "pygments/lexers/other.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "pygments/formatters/_mapping.py",
+   "pygments/lexers/typoscript.py",
+   "tests/examplefiles/cel/example.cel.output",
+   "tests/examplefiles/ceylon/example.ceylon.output",
+   "tests/examplefiles/coffee-script/underscore.coffee.output"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.bdist_dumb",
+  "path": "setuptools/_distutils/command/bdist_dumb.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/bdist.py",
+   "setuptools/_distutils/tests/test_bdist.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.bdist_rpm",
+  "path": "setuptools/_distutils/command/bdist_rpm.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/bdist.py",
+   "setuptools/_distutils/tests/test_bdist_rpm.py",
+   "setuptools/tests/test_bdist_deprecations.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.build",
+  "path": "setuptools/_distutils/command/build.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "NEWS.rst",
+   "docs/conf.py",
+   "docs/deprecated/commands.rst",
+   "docs/deprecated/distutils/sourcedist.rst",
+   "docs/userguide/distribution.rst"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.build_clib",
+  "path": "setuptools/_distutils/command/build_clib.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/build.py",
+   "setuptools/_distutils/command/build_ext.py",
+   "setuptools/_distutils/command/sdist.py",
+   "setuptools/_distutils/compilers/C/base.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.build_ext",
+  "path": "setuptools/_distutils/command/build_ext.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "docs/deprecated/distutils/configfile.rst",
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/build.py",
+   "setuptools/_distutils/command/install_lib.py",
+   "setuptools/_distutils/command/sdist.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.build_scripts",
+  "path": "setuptools/_distutils/command/build_scripts.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/build.py",
+   "setuptools/_distutils/command/clean.py",
+   "setuptools/_distutils/command/install_scripts.py",
+   "setuptools/_distutils/command/sdist.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.check",
+  "path": "setuptools/_distutils/command/check.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/sdist.py",
+   "setuptools/_vendor/importlib_metadata-8.7.1.dist-info/METADATA",
+   "setuptools/_vendor/jaraco_context-6.1.0.dist-info/METADATA",
+   "setuptools/_vendor/jaraco_functools-4.4.0.dist-info/METADATA"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.command.clean",
+  "path": "setuptools/_distutils/command/clean.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/__init__.py",
+   "setuptools/_distutils/command/bdist_rpm.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.unixccompiler",
+  "path": "setuptools/_distutils/unixccompiler.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/compilers/C/base.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._distutils.versionpredicate",
+  "path": "setuptools/_distutils/versionpredicate.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._vendor.jaraco.text.to-dvorak",
+  "path": "setuptools/_vendor/jaraco/text/to-dvorak.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._vendor.packaging.metadata",
+  "path": "setuptools/_vendor/packaging/metadata.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/command/check.py",
+   "setuptools/_distutils/dist.py",
+   "setuptools/_vendor/importlib_metadata/__init__.py",
+   "setuptools/_vendor/packaging/markers.py",
+   "setuptools/_vendor/wheel/_bdist_wheel.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._vendor.platformdirs.android",
+  "path": "setuptools/_vendor/platformdirs/android.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._vendor.platformdirs.unix",
+  "path": "setuptools/_vendor/platformdirs/unix.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [
+   "setuptools/_distutils/compilers/C/base.py",
+   "setuptools/_distutils/compilers/C/unix.py",
+   "setuptools/_distutils/sysconfig.py",
+   "setuptools/_distutils/tests/test_build_ext.py",
+   "setuptools/_distutils/tests/test_sysconfig.py"
+  ],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "setuptools",
+  "module": "setuptools._vendor.platformdirs.windows",
+  "path": "setuptools/_vendor/platformdirs/windows.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ },
+ {
+  "project": "mypy",
+  "module": "mypy.gclogger",
+  "path": "mypy/gclogger.py",
+  "rule_r": true,
+  "named_in": [],
+  "last_segment_strings": [],
+  "parent_dynamic": [],
+  "conventional": false
+ }
+]

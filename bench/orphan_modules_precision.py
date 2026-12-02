@@ -11,15 +11,15 @@ Three stages, each resumable:
     uv run python bench/orphan_modules_precision.py report    # precision and verdict
 
 `scan` writes one row per project to `bench/orphan_modules_data/projects.jsonl` as
-it finishes (a crash loses only the project in flight; a project recorded as `ok` is
-skipped on the next run, and a failed one is retried). `report` reads hand labels from
+it finishes (a crash loses only the project in flight; a project recorded as `ok` or
+`skipped` is not scanned again, and a failed one is retried). `report` reads hand labels from
 `bench/orphan_modules_data/labels.jsonl`, rows of `{"project", "module", "label"}`
 where `label` is `dead` or `live` and `oracle_rule` (1 to 5) names the route that made
 a live module live; `report` prints the count of false positives per rule.
 
 archy:owns        OrphanFinding, OrphanVerdict, ProjectRow, cmd_report, cmd_sample,
-                  cmd_scan, is_finding, main, sample_findings, scan_project,
-                  text_references, verdict, wilson_lower
+                  cmd_scan, is_finding, main, parent_dynamic, sample_findings,
+                  scan_project, text_references, verdict, wilson_lower
 """
 
 from __future__ import annotations
@@ -46,8 +46,10 @@ DATA = REPO_ROOT / "bench" / "orphan_modules_data"
 SAMPLE_PER_PROJECT = 15
 SEED = 599
 MAX_MODULES = 20_000
+SKIP_REASON = "scan exceeded 60 minutes of CPU and was killed (amendment 2026-12-02)"
 MAX_TEXT_BYTES = 2_000_000
 TEST_SEGMENTS = {"test", "tests", "testing", "conftest"}
+VENDORED_STUBS = "typeshed"  # amendment 2: a vendored stub tree is data, not modules to import
 CONVENTIONAL = {
     "settings", "urls", "admin", "apps", "models", "wsgi", "asgi", "conftest", "setup", "noxfile",
 }  # fmt: skip
@@ -74,7 +76,7 @@ class ProjectRow(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     project: str
-    status: str  # "ok", "clone_failed", "scan_refused", "error"
+    status: str  # "ok", "skipped", "clone_failed", "scan_refused", "error"
     detail: str = ""
     modules: int = 0
     findings: tuple[OrphanFinding, ...] = ()
@@ -102,7 +104,8 @@ def wilson_lower(successes: int, n: int, z: float = 1.96) -> float:
 
 
 def is_finding(graph: nx.DiGraph, module: str) -> bool:
-    """Conditions 1 to 4 of rule R0: fan-in 0 and not a package init, main, entry point or test."""
+    """Conditions 1 to 4 of rule R0 (and amendment 2): fan-in 0, and not a package init, main,
+    entry point, test or vendored typeshed stub."""
     data = graph.nodes[module]
     segments = module.split(".")
     leaf = segments[-1]
@@ -113,6 +116,7 @@ def is_finding(graph: nx.DiGraph, module: str) -> bool:
         and leaf not in {"__init__", "__main__"}
         and module not in graph.graph.get("entrypoints", {})
         and not (TEST_SEGMENTS & set(segments))
+        and VENDORED_STUBS not in segments
         and not leaf.startswith("test_")
     )
 
@@ -152,14 +156,22 @@ def _quoted_last(files: dict[str, str], leaf: str, own: str) -> tuple[str, ...]:
     return tuple(sorted(rel for rel, text in files.items() if rel != own and pattern.search(text)))
 
 
-def _parent_dynamic(files: dict[str, str], repo: Path, path: Path) -> tuple[str, ...]:
-    parent = path.parent
-    rels = [
-        rel
-        for rel in files
-        if (repo / rel).parent == parent and rel.endswith(".py") and DYNAMIC.search(files[rel])
-    ]
-    return tuple(sorted(rels))
+def parent_dynamic(files: dict[str, str], rel: str) -> tuple[str, ...]:
+    """Python files in the same directory as `rel` that import modules dynamically (route 2).
+
+    Compared by repo-relative path: the graph reports resolved absolute paths, which differ
+    from the checkout path wherever a directory is a symlink (`/tmp` on macOS).
+    """
+    directory = str(Path(rel).parent)
+    return tuple(
+        sorted(
+            other
+            for other, text in files.items()
+            if other.endswith(".py")
+            and str(Path(other).parent) == directory
+            and DYNAMIC.search(text)
+        )
+    )
 
 
 def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFinding, ...]:
@@ -179,7 +191,7 @@ def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFi
                 rule_r=not named,
                 named_in=named[:5],
                 last_segment_strings=_quoted_last(files, leaf, rel)[:5],
-                parent_dynamic=_parent_dynamic(files, repo, path)[:5],
+                parent_dynamic=parent_dynamic(files, rel)[:5],
                 conventional=leaf in CONVENTIONAL
                 or bool(CONVENTIONAL_PARENTS & set(segments[:-1])),
             )
@@ -215,23 +227,32 @@ def _read_rows(path: Path) -> list[dict]:
 
 
 def _projects() -> list[ProjectRow]:
-    return [ProjectRow(**r) for r in _read_rows(DATA / "projects.jsonl")]
+    """The recorded rows, the latest one per project (a rescan appends, never rewrites)."""
+    latest = {r["project"]: ProjectRow(**r) for r in _read_rows(DATA / "projects.jsonl")}
+    return list(latest.values())
 
 
-def cmd_scan() -> int:
+def _record(row: ProjectRow) -> None:
+    """Append one row, with its newline, in a single write."""
+    with (DATA / "projects.jsonl").open("a") as fh:
+        fh.write(row.model_dump_json() + "\n")
+    r_count = sum(f.rule_r for f in row.findings)
+    print(f"{row.project}: {row.status} {row.modules} modules, R0={len(row.findings)} R={r_count}")
+
+
+def _scan_or_skip(proj: dict, skip: tuple[str, ...]) -> ProjectRow:
+    if proj["name"] in skip:
+        return ProjectRow(project=proj["name"], status="skipped", detail=SKIP_REASON)
+    return scan_project(proj)
+
+
+def cmd_scan(skip: tuple[str, ...] = ()) -> int:
+    """Scan every manifest project not yet recorded; `skip` names projects to record as
+    `skipped` (a scan that exceeded the time budget and was killed), never as findings."""
     DATA.mkdir(exist_ok=True)
-    done = {r.project for r in _projects() if r.status == "ok"}
-    for proj in load_manifest():
-        if proj["name"] in done:
-            continue
-        row = scan_project(proj)
-        line = row.model_dump_json() + "\n"
-        with (DATA / "projects.jsonl").open("a") as fh:
-            fh.write(line)
-        r_count = sum(f.rule_r for f in row.findings)
-        print(
-            f"{row.project}: {row.status} {row.modules} modules, R0={len(row.findings)} R={r_count}"
-        )
+    done = {r.project for r in _projects() if r.status in {"ok", "skipped"}}
+    for proj in (p for p in load_manifest() if p["name"] not in done):
+        _record(_scan_or_skip(proj, skip))
     return 0
 
 
@@ -343,8 +364,11 @@ def cmd_report() -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("stage", choices=["scan", "sample", "report"])
+    ap.add_argument("--skip", nargs="*", default=[], help="projects to record as skipped (scan)")
     ns = ap.parse_args(argv)
-    return {"scan": cmd_scan, "sample": cmd_sample, "report": cmd_report}[ns.stage]()
+    if ns.stage == "scan":
+        return cmd_scan(tuple(ns.skip))
+    return {"sample": cmd_sample, "report": cmd_report}[ns.stage]()
 
 
 if __name__ == "__main__":
