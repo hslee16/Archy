@@ -25,9 +25,9 @@ def _resolve_targets(
 
     Why "one or more": `from pkg import a, b` may pull in two separate
     submodules (pkg.a, pkg.b) or two names from pkg's namespace. We can't
-    tell statically without semantic analysis, so when the parent module
-    is internal we emit edges to every imported name that resolves to
-    a known internal module, and otherwise emit one edge to the parent.
+    tell statically without semantic analysis, so we emit edges to every
+    imported name that resolves to a known internal module, and otherwise
+    fall back to the base's longest internal prefix or top-level package.
     """
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, source_module)
@@ -90,8 +90,8 @@ def _resolve_imported_name(
     import edge and a call edge for the same name that disagreed would put two
     different targets in front of every downstream metric. The None case is
     deliberately left to the caller, since the edge path drops the name and
-    only falls back to `base` when NO name resolved, while the alias path binds
-    the local name to `base` immediately.
+    only falls back when NO name resolved, while the alias path assigns a
+    fallback to each unresolved local name.
     """
     submodule = f"{base}.{name}"
     if submodule in known:
@@ -131,20 +131,18 @@ def _expand_with_imported_names(
     reexport_maps: dict[str, dict[str, str]],
 ) -> list[str]:
     # `from X import a, b` is statically ambiguous (a, b may be submodules or
-    # symbols in X's namespace). When X is internal we prefer submodule edges
-    # where they exist; otherwise we consult X's __init__.py re-export map
+    # symbols in X's namespace). Prefer known submodules even when X is an
+    # init-less directory with no graph node; also consult X's re-export map
     # so that `from pkg import Foo` resolves to the file where Foo actually
     # lives rather than the package node (which would manufacture a cycle).
-    # For external X we collapse to a single edge to the top-level package.
-    base_internal = base in internal_qualnames
+    # For external X we fall back to the longest internal prefix, else the
+    # top-level package (see below).
+    if imported_names:
+        targets = resolve_from_import(base, imported_names, internal_qualnames, reexport_maps)
+        if targets:
+            return targets
 
-    if base_internal and imported_names:
-        return resolve_from_import(base, imported_names, internal_qualnames, reexport_maps)
-
-    if base_internal:
-        return [base]
-
-    # External path. Try the longest internal prefix first (e.g. an external
+    # Fallback: try the longest internal prefix first (e.g. an external
     # path that happens to share a prefix with an internal package). If no
     # internal prefix matches, attribute the edge to the top-level package.
     return [_external_target(base, internal_qualnames)]
@@ -303,16 +301,14 @@ def _from_import_bindings(
     reexport_maps: dict[str, dict[str, str]],
 ) -> dict[str, str]:
     """One entry per name `from base import ...` binds, in source order."""
-    base_internal = base in internal_qualnames
-    pkg_map = reexport_maps.get(base, {}) if base_internal else {}
+    pkg_map = reexport_maps.get(base, {})
     bindings: dict[str, str] = {}
     named = [(name, local) for name, local in _local_bindings(ref) if local]
     for name, local in named:
-        if base_internal:
-            resolved = _resolve_imported_name(base, name, internal_qualnames, pkg_map)
-            bindings[local] = base if resolved is None else resolved
-        else:
-            bindings[local] = _external_target(base, internal_qualnames)
+        resolved = _resolve_imported_name(base, name, internal_qualnames, pkg_map)
+        bindings[local] = (
+            _external_target(base, internal_qualnames) if resolved is None else resolved
+        )
     return bindings
 
 

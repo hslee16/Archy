@@ -18,6 +18,77 @@ from archy.parser import parse_file
 from tests.graph_helpers import _edge, _internal_nodes, _mkpkg, _src_layout
 
 
+@pytest.fixture
+def initless_project(tmp_path: Path, pkg: Path) -> Path:
+    (pkg / "plugins").mkdir()
+    (pkg / "plugins" / "a.py").write_text("X = 1\ndef f(): return X\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "helper.py").write_text("Y = 1\ndef f(): return Y\n")
+    return tmp_path
+
+
+def test_from_initless_base_reaches_submodules(initless_project: Path):
+    """CPython binds a and helper to pkg.plugins.a and tests.helper (#741)."""
+    root = initless_project
+    (root / "pkg" / "user.py").write_text("from pkg.plugins import a\nfrom tests import helper\n")
+
+    g = build_graph(root)
+
+    assert "pkg.plugins" not in g
+    assert "pkg.plugins.a" in _internal_nodes(g)
+    assert set(g.edges) == {("pkg.user", "pkg.plugins.a"), ("pkg.user", "tests.helper")}
+    assert "tests" not in g
+    for path in (root / "pkg" / "plugins" / "a.py", root / "tests" / "helper.py"):
+        assert find_impact(g, [path]).impacted == ("pkg.user",)
+
+
+def test_relative_from_initless_base_reaches_submodule(initless_project: Path):
+    root = initless_project
+    (root / "tests" / "test_a.py").write_text("from . import helper\n")
+
+    g = build_graph(root)
+
+    assert "tests.helper" in _internal_nodes(g)
+    assert set(g.edges) == {("tests.test_a", "tests.helper")}
+    assert "tests" not in g
+    assert find_impact(g, [root / "tests" / "helper.py"]).impacted == ("tests.test_a",)
+
+
+@pytest.mark.parametrize(
+    ("source", "statement", "target"),
+    [
+        ("pkg/user.py", "from pkg.plugins import a as local", "pkg.plugins.a"),
+        ("pkg/user.py", "from tests import helper as local", "tests.helper"),
+        ("tests/test_a.py", "from . import helper as local", "tests.helper"),
+    ],
+)
+def test_calls_through_initless_base_reach_submodule(
+    initless_project: Path, source: str, statement: str, target: str
+):
+    (initless_project / source).write_text(f"{statement}\nlocal.f()\n")
+
+    g = build_graph(initless_project)
+
+    assert "pkg.plugins" not in g
+    assert target in _internal_nodes(g)
+    caller = source.removesuffix(".py").replace("/", ".")
+    assert set(g.edges) == {(caller, target)}
+    assert g[caller][target]["kinds"] == ("import", "call")
+    assert g[caller][target]["call_count"] == 1
+    assert g[caller][target]["call_lines"] == (2,)
+
+
+def test_from_external_base_still_collapses_to_top_level(tmp_path: Path, pkg: Path):
+    (pkg / "user.py").write_text("from os import path\npath.exists('file')\n")
+
+    g = build_graph(tmp_path)
+
+    assert set(g.nodes) == {"pkg", "pkg.user", "os"}
+    assert set(g.edges) == {("pkg.user", "os")}
+    assert g.nodes["os"]["external"] is True
+    assert g["pkg.user"]["os"]["kinds"] == ("import", "call")
+
+
 def test_mixed_relative_and_absolute_pair_reports_relative(tmp_path: Path, pkg: Path):
     """`is_relative` is `any`, not first-seen (#450).
 
