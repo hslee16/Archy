@@ -296,7 +296,7 @@ def _reexport_maps(
     agree, because a lookup that contradicts the dependency graph is worse
     than no lookup.
     """
-    maps: dict[str, dict[str, str]] = {}
+    maps: dict[str, dict[str, tuple[str, str]]] = {}
     for qualname, f in facts.items():
         if not f.is_package:
             continue
@@ -306,13 +306,14 @@ def _reexport_maps(
     # The graph's own walker, not a copy of it. The two resolvers have to agree
     # about where a re-exported name lives, and a second hand-synchronized
     # implementation is exactly the drift this module already had to fix.
-    _follow_reexport_chains(maps)
-    return maps
+    return _follow_reexport_chains(maps)
 
 
-def _package_reexports(qualname: str, f: _ModuleFacts, known: frozenset[str]) -> dict[str, str]:
-    """The names one package re-exports, each mapped to the submodule it came from."""
-    pkg_map: dict[str, str] = {}
+def _package_reexports(
+    qualname: str, f: _ModuleFacts, known: frozenset[str]
+) -> dict[str, tuple[str, str]]:
+    """Each local re-export binding mapped to its source module and source name."""
+    pkg_map: dict[str, tuple[str, str]] = {}
     for base, names in f.import_froms:
         # Only a SELF-referential import re-exports. `graph._reexport_source`
         # skips anything else, on the grounds that re-exporting a module from
@@ -329,7 +330,7 @@ def _package_reexports(qualname: str, f: _ModuleFacts, known: frozenset[str]) ->
         # sibling `x/y.py`, and mapping to `x.y` would invent an import
         # the program never makes (#436). `x` is an edge in both cases.
         if base in known and base != qualname:
-            pkg_map.update({local: base for _name, local in names})
+            pkg_map.update({local: (base, name) for name, local in names})
     return pkg_map
 
 

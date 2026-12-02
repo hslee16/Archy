@@ -198,6 +198,31 @@ def test_module_view_follows_a_package_reexport_to_the_defining_module(tmp_path:
     assert compute_module_view(root, "pkg.sub.impl").imported_by == ("pkg.a", "pkg.sub")
 
 
+@pytest.mark.parametrize("collision", [False, True], ids=["plain", "collision"])
+def test_module_view_renamed_reexport_chain_follows_the_source_name(
+    tmp_path: Path, collision: bool
+):
+    """The local Helper alias must still follow Impl through pkg.sub (#742)."""
+    init = "from .impl import Impl\n"
+    if collision:
+        init += "from .other import Helper\n"
+    root = _project(
+        tmp_path,
+        {
+            "__init__.py": "from .sub import Impl as Helper\n",
+            "sub/__init__.py": init,
+            "sub/impl.py": "class Impl: pass\n",
+            "sub/other.py": "class Helper: pass\n",
+            "user.py": "from pkg import Helper\n",
+        },
+    )
+
+    # Hand-written from CPython's pkg.Helper.__module__, not the graph resolver.
+    assert compute_module_view(root, "pkg.user").imports_internal == ("pkg.sub.impl",)
+    assert "pkg.user" in compute_module_view(root, "pkg.sub.impl").imported_by
+    assert "pkg.user" not in compute_module_view(root, "pkg.sub.other").imported_by
+
+
 def test_module_view_reports_a_name_defined_in_the_package_init(tmp_path: Path):
     """`from . import NAME` where NAME lives in the `__init__.py` itself imports
     the PACKAGE. Suppressing the package fallback for every bare relative import

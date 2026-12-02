@@ -13,6 +13,7 @@ from archy.graph import (
     graph_to_dict,
     resolve_relative_import,
 )
+from archy.impact import find_impact
 from archy.parser import parse_file
 from tests.graph_helpers import _edge, _internal_nodes, _mkpkg, _src_layout
 
@@ -183,6 +184,25 @@ def test_reexport_chain_three_hops(tmp_path: Path, pkg: Path):
     (pkg / "consumer.py").write_text("from pkg import Foo\n")
     g = build_graph(tmp_path)
     assert g.has_edge("pkg.consumer", "pkg.sub.deep.impl")
+
+
+@pytest.mark.parametrize("collision", [False, True], ids=["plain", "collision"])
+def test_renamed_reexport_chain_follows_the_source_name(tmp_path: Path, pkg: Path, collision: bool):
+    """CPython's pkg.Helper.__module__ is pkg.sub.impl in both cases (#742)."""
+    init = "from .impl import Impl\n"
+    if collision:
+        init += "from .other import Helper\n"
+    sub = _mkpkg(pkg, "sub", init)
+    (pkg / "__init__.py").write_text("from .sub import Impl as Helper\n")
+    (sub / "impl.py").write_text("class Impl: pass\n")
+    (sub / "other.py").write_text("class Helper: pass\n")
+    (pkg / "user.py").write_text("from pkg import Helper\n")
+
+    g = build_graph(tmp_path)
+
+    assert set(g.successors("pkg.user")) == {"pkg.sub.impl"}
+    assert "pkg.user" in find_impact(g, [sub / "impl.py"]).impacted
+    assert "pkg.user" not in find_impact(g, [sub / "other.py"]).impacted
 
 
 def test_reexport_chain_circular_does_not_loop(tmp_path: Path, pkg: Path):
@@ -383,9 +403,9 @@ def test_a_reexport_cycle_stops_at_the_first_repeat_not_after_a_fixed_number_of_
     """a -> b -> c -> a for one name: following hops blindly for 8 steps would land on `a`."""
     from archy.graph import _follow_reexport_chains
 
-    maps = {"a": {"X": "b"}, "b": {"X": "c"}, "c": {"X": "a"}}
+    bindings = {"a": {"X": ("b", "X")}, "b": {"X": ("c", "X")}, "c": {"X": ("a", "X")}}
 
-    _follow_reexport_chains(maps)
+    maps = _follow_reexport_chains(bindings)
 
     assert maps["a"]["X"] == "c"
 
@@ -432,12 +452,12 @@ def test_reexport_chain_two_node_cycle_stops_at_the_first_repeat():
     visited, so it stops and p lands on r. Bouncing between q and r until
     the depth cap would land on q or r depending on the cap's parity.
     """
-    maps = {"p": {"X": "q"}, "q": {"X": "r"}, "r": {"X": "q"}}
+    bindings = {"p": {"X": ("q", "X")}, "q": {"X": ("r", "X")}, "r": {"X": ("q", "X")}}
     # The fixture really is circular, so a later edit cannot quietly make
     # this an acyclic chain that any walker would answer the same way.
-    assert maps["r"]["X"] == "q" and maps["q"]["X"] == "r"
+    assert bindings["r"]["X"] == ("q", "X") and bindings["q"]["X"] == ("r", "X")
 
-    _follow_reexport_chains(maps)
+    maps = _follow_reexport_chains(bindings)
 
     assert maps["p"] == {"X": "r"}
 
