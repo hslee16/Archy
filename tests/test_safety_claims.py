@@ -59,7 +59,7 @@ NETWORK_MODULES = frozenset(
 SUBPROCESS_MODULES = frozenset(
     {"coupling.py", "gitcheckout.py", "gitlog.py", "hotspots.py", "history.py"}
 )
-GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive"})
+GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive", "blame", "diff", "ls-files"})
 # `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.
 GIT_ARCHIVE_ARGS = frozenset({"--format=tar", "HEAD"})
 # Flags/operands after the subcommand. A write flag such as --output= must not
@@ -74,6 +74,10 @@ GIT_REV_PARSE_ARGS = frozenset(
     }
 )
 GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1"})
+# `blame` reads line history, `diff` and `ls-files` list paths: none can write.
+GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
+GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
+GIT_LS_FILES_ARGS = frozenset({"--others", "--exclude-standard", "-z", "--", "*.py"})
 
 
 def _snapshot(root: Path) -> dict[str, str]:
@@ -146,6 +150,8 @@ READ_ONLY_COMMANDS: list[list[str]] = [
     ["trend", "."],
     ["diff", "."],
     ["diff", ".", "--since", "HEAD"],
+    ["hotspots", ".", "--functions", "pkg/a.py"],
+    ["health", ".", "--since", "HEAD"],
     ["render", "."],
     ["impact", ".", "--file", "pkg/b.py"],
     ["affected", ".", "pkg/b.py"],
@@ -311,6 +317,13 @@ def test_runtime_subprocesses_are_read_only_git(sandbox, monkeypatch):
             ]
         elif argv[3] == "archive":
             bad = [a for a in rest if a not in GIT_ARCHIVE_ARGS]
+        elif argv[3] in {"blame", "diff", "ls-files"}:
+            allowed = {
+                "blame": GIT_BLAME_ARGS,
+                "diff": GIT_DIFF_ARGS,
+                "ls-files": GIT_LS_FILES_ARGS,
+            }[argv[3]]
+            bad = [a for a in rest if a not in allowed]
         else:
             bad = [
                 a
