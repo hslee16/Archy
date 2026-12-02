@@ -364,7 +364,8 @@ def compute_health(
     if since is not None:
         changed = changed_python_since(root, since)
         removed = changed.removed
-        known = {p: f for p, f in known.items() if p in set(changed.present)}
+        changed_now = set(changed.present)
+        known = {p: f for p, f in known.items() if p in changed_now}
     if not include_tests and not files:
         known = {p: f for p, f in known.items() if not is_test_path(p)}
         notes.append(TESTS_NOTE)
