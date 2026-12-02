@@ -1,0 +1,84 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "aa6a46ed7ff2",
+  "session_id": "f4d5be0b-35d5-467a-9a39-b71fa078e045",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T02:06:49.720909Z",
+  "branch": "alee/health-since-1114",
+  "checkpoints_count": 2,
+  "save_step_count": 1,
+  "files_touched": [
+    "src/archy/health.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "a3e159751924",
+  "token_usage": {
+    "input_tokens": 534,
+    "cache_creation_tokens": 543765,
+    "cache_read_tokens": 47066783,
+    "output_tokens": 206932,
+    "api_call_count": 247
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_012LF2tit8XrXULBAXAhhDna",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "a3e159751924",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 494,
+        "end": 495,
+        "entry_ids": [
+          "bccf0f97-cc54-444e-91ac-31686686838b"
+        ],
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 18
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-02T02:06:49.562695Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 350,
+    "human_modified": 2,
+    "human_removed": 0,
+    "total_committed": 350,
+    "total_lines_changed": 363,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 87,
+      "user_lines_removed": 0,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        "bench/diff_duplicates_precision.jsonl": 87
+      }
+    }
+  ]
+}
