@@ -1,14 +1,167 @@
 [
-  {"name": "check clean", "corpus": "bench/fixtures/conduit_clean/compliant", "args": ["check", "{corpus}"]},
-  {"name": "check violating", "corpus": "bench/fixtures/conduit_clean/violating", "args": ["check", "{corpus}"]},
-  {"name": "check degenerate", "corpus": "bench/fixtures/conduit_clean/degenerate", "args": ["check", "{corpus}"]},
-  {"name": "cycles own src", "corpus": "src", "args": ["cycles", "{corpus}"]},
-  {"name": "score own src", "corpus": "src", "args": ["score", "{corpus}"]},
-  {"name": "graph own src json", "corpus": "src", "args": ["graph", "{corpus}", "--format", "json"]},
-  {"name": "dsm own src", "corpus": "src", "args": ["dsm", "{corpus}"]},
-  {"name": "conventions own src", "corpus": "src", "args": ["conventions", "{corpus}"]},
-  {"name": "duplicates own src", "corpus": "src", "args": ["duplicates", "{corpus}"]},
-  {"name": "health own src", "corpus": "src", "args": ["health", "{corpus}"]},
-  {"name": "impact one module", "corpus": "src", "args": ["impact", "{corpus}", "--file", "archy/reach.py", "--format", "json"]},
-  {"name": "impact a file that matches nothing", "corpus": "src", "args": ["impact", "{corpus}", "--file", "archy/nope.py"]}
+  {
+    "name": "check clean",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "check",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "check violating",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "args": [
+      "check",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "check degenerate",
+    "corpus": "bench/fixtures/conduit_clean/degenerate",
+    "args": [
+      "check",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "cycles own src",
+    "corpus": "src",
+    "args": [
+      "cycles",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "score own src",
+    "corpus": "src",
+    "args": [
+      "score",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "graph own src json",
+    "corpus": "src",
+    "args": [
+      "graph",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "dsm own src",
+    "corpus": "src",
+    "args": [
+      "dsm",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "conventions own src",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "duplicates own src",
+    "corpus": "src",
+    "args": [
+      "duplicates",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "health own src",
+    "corpus": "src",
+    "args": [
+      "health",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "impact one module",
+    "corpus": "src",
+    "args": [
+      "impact",
+      "{corpus}",
+      "--file",
+      "archy/reach.py",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "impact a file that matches nothing",
+    "corpus": "src",
+    "args": [
+      "impact",
+      "{corpus}",
+      "--file",
+      "archy/nope.py"
+    ]
+  },
+  {
+    "name": "affected text",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py"
+    ]
+  },
+  {
+    "name": "affected text depth 1",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py",
+      "--depth",
+      "1"
+    ]
+  },
+  {
+    "name": "affected a file that matches nothing",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/nope.py"
+    ]
+  },
+  {
+    "name": "impact text",
+    "corpus": "src",
+    "args": [
+      "impact",
+      "{corpus}",
+      "--file",
+      "archy/reach.py"
+    ]
+  },
+  {
+    "name": "impact text few chains",
+    "corpus": "src",
+    "args": [
+      "impact",
+      "{corpus}",
+      "--file",
+      "archy/reach.py",
+      "--max-chains",
+      "2"
+    ]
+  },
+  {
+    "name": "impact text a file that matches nothing",
+    "corpus": "src",
+    "args": [
+      "impact",
+      "{corpus}",
+      "--file",
+      "archy/nope.py"
+    ]
+  }
 ]
