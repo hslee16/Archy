@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -293,14 +294,37 @@ def test_plugin_launcher_probe_really_imports_archy(posix_bin_dir: Path):
     assert "could not start" in result.stderr
 
 
-def _assert_exits(pid: int, *, within: float) -> None:
+def _wait_until(predicate: Callable[[], bool], *, within: float) -> bool:
     deadline = time.monotonic() + within
     while time.monotonic() < deadline:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return
+        if predicate():
+            return True
         time.sleep(0.02)
+    return False
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _read_pid(path: Path, *, within: float = 10) -> int:
+    """The pid a fake executable wrote, once the whole line is there: a bare
+    `exists()` can see a half-written number."""
+
+    def written() -> bool:
+        return path.exists() and path.read_text(encoding="utf-8").endswith("\n")
+
+    assert _wait_until(written, within=within), f"{path.name} was never written"
+    return int(path.read_text(encoding="utf-8"))
+
+
+def _assert_exits(pid: int, *, within: float) -> None:
+    if _wait_until(lambda: not _alive(pid), within=within):
+        return
     os.kill(pid, signal.SIGKILL)
     pytest.fail(f"process {pid} was orphaned")
 
@@ -312,14 +336,11 @@ def test_plugin_launcher_dies_on_a_signal_during_the_probe(posix_bin_dir: Path, 
     _fake_exe(posix_bin_dir / "python3", f'echo $$ > "{started}"\nexec /bin/sleep 12')
     shim = subprocess.Popen(LAUNCHER_ARGV, env=_launcher_env(posix_bin_dir))
     try:
-        deadline = time.monotonic() + 10
-        while not (started.exists() and started.read_text(encoding="utf-8").endswith("\n")):
-            assert time.monotonic() < deadline, "probe never started"
-            time.sleep(0.02)
+        child_pid = _read_pid(started)
         shim.send_signal(signal.SIGTERM)
         # Well under the stub's sleep: a blocked shim would sit it out.
         assert shim.wait(timeout=5) == -signal.SIGTERM
-        _assert_exits(int(started.read_text(encoding="utf-8")), within=5)
+        _assert_exits(child_pid, within=5)
     finally:
         shim.kill()
         shim.wait()
@@ -432,28 +453,12 @@ def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Pat
         env=_launcher_env(posix_bin_dir),
     )
 
-    def _alive(pid: int) -> bool:
-        try:
-            os.kill(pid, 0)
-        except OSError:
-            return False
-        return True
-
-    def _wait(predicate, timeout: float) -> bool:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if predicate():
-                return True
-            time.sleep(0.05)
-        return False
-
     try:
-        assert _wait(lambda: pidfile.exists(), 5.0), "child never started"
-        child_pid = int(pidfile.read_text().strip())
+        child_pid = _read_pid(pidfile)
         assert _alive(child_pid)
         proc.terminate()  # SIGTERM to the shim, exactly like Claude Code
         proc.wait(timeout=5)
-        assert _wait(lambda: not _alive(child_pid), 5.0), (
+        assert _wait_until(lambda: not _alive(child_pid), within=5), (
             "MCP child was orphaned after the shim received SIGTERM"
         )
         # The shim must die BY the signal (returncode -SIGTERM), not exit 0: its
