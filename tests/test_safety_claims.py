@@ -83,9 +83,9 @@ GIT_LS_FILES_ARGS = frozenset({"--others", "--exclude-standard", "-z", "--", "*.
 def _snapshot(root: Path) -> dict[str, str]:
     """Relative path to content hash for every file under `root`, including `.git`.
 
-    Read-only commands may run `git rev-parse` / `git log`, which only read
-    history; neither writes under `.git`. Including the tree means a write such
-    as `.git/leak` turns a before/after assert red (issue #696).
+    Read-only commands may run the git subcommands listed in docs/SAFETY.md, which
+    only read history or list files; none writes under `.git`. Including the tree
+    means a write such as `.git/leak` turns a before/after assert red (issue #696).
     """
     out: dict[str, str] = {}
     for p in sorted(root.rglob("*")):
