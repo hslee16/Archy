@@ -1,0 +1,40 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "b93954c90c5f",
+  "strategy": "manual-commit",
+  "branch": "alee/drop-conventions-facade-913",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "src/archy/cli_conventions.py",
+    "src/archy/cli_render_check.py",
+    "src/archy/cli_render_common.py",
+    "src/archy/cli_render_conventions.py",
+    "src/archy/conventions.py",
+    "src/archy/conventions_collect.py",
+    "src/archy/conventions_models.py",
+    "src/archy/headers.py",
+    "src/archy/mcp_payloads.py",
+    "src/archy/mcp_runs_check.py",
+    "src/archy/mcp_tools_conventions.py",
+    "tests/conventions_helpers.py",
+    "tests/test_conventions_docs.py",
+    "tests/test_conventions_families.py",
+    "tests/test_conventions_gates.py",
+    "tests/test_conventions_moduleview.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/b9/3954c90c5f/0/metadata.json",
+      "transcript": "/b9/3954c90c5f/0/full.jsonl",
+      "content_hash": "/b9/3954c90c5f/0/content_hash.txt",
+      "prompt": "/b9/3954c90c5f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1582,
+    "cache_creation_tokens": 1204230,
+    "cache_read_tokens": 133866223,
+    "output_tokens": 437902,
+    "api_call_count": 692
+  }
+}
