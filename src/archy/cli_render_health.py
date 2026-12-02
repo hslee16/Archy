@@ -19,6 +19,7 @@ def _health_to_dict(report: HealthReport) -> dict:
 def _health_to_text(report: HealthReport) -> str:
     lines = [f"warn: {f.path}:{f.line}: {f.function}: {f.reason}" for f in report.findings]
     lines.extend(f"skipped: {s.path}: {s.reason}" for s in report.skipped)
+    lines.extend(f"removed since {report.since}: {path}" for path in report.since_removed)
     density = report.findings_per_kloc
     per_kloc = "n/a" if density is None else f"{density}"
     summary = (

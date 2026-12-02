@@ -36,6 +36,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.duplicates import is_test_path
+from archy.gitlog import changed_python_since
 from archy.graph_discovery import is_ignored_path
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
@@ -124,6 +125,11 @@ class HealthReport(BaseModel):
     findings: tuple[Finding, ...]
     skipped: tuple[SkippedFile, ...] = ()
     notes: tuple[str, ...] = ()
+    # `--since REF` (#1114): the ref the report was limited to, and the `.py` files
+    # that were deleted or renamed away since it. Those cannot be read, so they are
+    # named here rather than silently absent.
+    since: str | None = None
+    since_removed: tuple[str, ...] = ()
 
     @computed_field
     @property
@@ -281,6 +287,20 @@ def _code_line_count(source: str) -> int:
     return sum(1 for ln in source.splitlines() if _is_code_line(ln))
 
 
+def _since_note(since: str, *, found: int) -> str:
+    """What a `--since` report covers, or why it is empty, so empty is not read as clean."""
+    if found == 0:
+        return (
+            f"No Python file in scope changed since {since}, so there is nothing to report. "
+            "That says nothing about the rest of the project; it is not a clean result."
+        )
+    return (
+        f"Limited to the {found} Python file(s) that differ from {since} (committed, "
+        "uncommitted and untracked). Files deleted or renamed away since then are listed "
+        "in `since_removed` and not scanned; the totals cover only these files."
+    )
+
+
 def _relative(path: Path, root: Path) -> str:
     try:
         return path.resolve().relative_to(root.resolve()).as_posix()
@@ -323,19 +343,29 @@ def compute_health(
     *,
     files: tuple[str, ...] = (),
     include_tests: bool = False,
+    since: str | None = None,
     **scan_kwargs,
 ) -> HealthReport:
     """Findings for the project at `root`, or for the files (or directories) in `files`.
 
     `files` are project-relative. One that matches no scanned file raises
     ValueError naming near misses, rather than returning an empty report that a
-    clean project also returns. `scan_kwargs` are the `archy.yaml` scan options
-    (`ignored_dirs`, `extra_roots`).
+    clean project also returns. `since` limits the report to the files that differ
+    from that git ref (see `changed_python_since`); a ref that is not a commit is
+    refused, and a ref with no changed Python file gives an empty report that says
+    so. `scan_kwargs` are the `archy.yaml` scan options (`ignored_dirs`,
+    `extra_roots`).
     """
     known = _python_files(root, scan_kwargs)
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]
+    removed: tuple[str, ...] = ()
+    if since is not None:
+        changed = changed_python_since(root, since)
+        removed = changed.removed
+        known = {p: f for p, f in known.items() if p in set(changed.present)}
+        notes.append(_since_note(since, found=len(known)))
     if not include_tests and not files:
         known = {p: f for p, f in known.items() if not is_test_path(p)}
         notes.append(TESTS_NOTE)
@@ -358,4 +388,6 @@ def compute_health(
         findings=tuple(findings),
         skipped=tuple(skipped),
         notes=tuple(notes),
+        since=since,
+        since_removed=removed,
     )

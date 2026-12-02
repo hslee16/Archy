@@ -16,9 +16,9 @@ what "the same file" is, so their outputs line up module-for-module.
 "now" (matching 0 commits). :func:`resolve_since_log_args` turns a real ref into
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
-archy:owns        InvalidSinceError, fold_rename, normalize_py_path,
-                  resolve_changed_paths, resolve_repo_root, resolve_since_log_args,
-                  since_window_empty
+archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
+                  normalize_py_path, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
@@ -33,6 +33,7 @@ from __future__ import annotations
 import subprocess
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -201,3 +202,80 @@ def normalize_py_path(repo_root: Path, path: str) -> str | None:
     if not path.endswith(".py"):
         return None
     return str((repo_root / path).resolve())
+
+
+class ChangedPython(NamedTuple):
+    """The `.py` files that differ from a ref: still present, and gone from their old path."""
+
+    present: tuple[str, ...]
+    removed: tuple[str, ...]
+
+
+def changed_python_since(root: Path, ref: str) -> ChangedPython:
+    """`.py` paths (relative to `root`) that differ between `ref` and the working tree.
+
+    The working tree is compared, not `HEAD`, so a commit since `ref`, an
+    uncommitted edit and a new untracked file all count: it answers "what would a
+    reviewer of my branch see". A file that was renamed is `present` under its new
+    name and `removed` under the old one; a deleted file is only `removed`. `ref`
+    must resolve to a commit: a date is not a ref here and a typo is refused
+    naming it, never answered with an empty list. Raises ValueError when `root`
+    is not in a git repository or `ref` is not a commit.
+    """
+    repo = resolve_repo_root(root)
+    if repo is None:
+        raise ValueError(
+            f"{root} is not inside a git repository (or git is unavailable); "
+            "--since compares against a git ref."
+        )
+    verify = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+    )
+    if verify.returncode != 0:
+        raise ValueError(f"{ref!r} is not a git ref that resolves to a commit.")
+    diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
+    untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    present: set[str] = set(untracked)
+    removed: set[str] = set()
+    fields = iter(diff)
+    for status in fields:
+        # `R100\0old\0new\0` carries two paths; the other statuses carry one.
+        if status[:1] == "R":
+            old, new = next(fields), next(fields)
+            present.add(new)
+            removed.add(old)
+            continue
+        path = next(fields)
+        (removed if status == "D" else present).add(path)
+    return ChangedPython(
+        present=_project_relative_py(repo, root, present),
+        removed=_project_relative_py(repo, root, removed),
+    )
+
+
+def _git_z(repo: Path, *args: str) -> list[str]:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=True,
+    )
+    return [part for part in proc.stdout.split("\0") if part]
+
+
+def _project_relative_py(repo: Path, root: Path, paths: set[str]) -> tuple[str, ...]:
+    """Repo-relative `.py` paths as paths relative to `root`, dropping any outside it."""
+    base = root.resolve()
+    kept: set[str] = set()
+    for rel in paths:
+        if not rel.endswith(".py"):
+            continue
+        try:
+            kept.add((repo / rel).resolve().relative_to(base).as_posix())
+        except ValueError:
+            continue
+    return tuple(sorted(kept))
