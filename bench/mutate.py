@@ -284,7 +284,12 @@ def _verdict(path: Path) -> str:
 
 def _arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="mutate.py", description=__doc__.splitlines()[0])
-    parser.add_argument("n", nargs="?", type=int, help="mutations to sample (default 60)")
+    parser.add_argument(
+        "n",
+        nargs="?",
+        type=int,
+        help="mutations to sample (default 60; with --since or --files, all unless given)",
+    )
     parser.add_argument("seed", nargs="?", type=int, default=1)
     parser.add_argument("--since", metavar="REF", help="only lines changed relative to REF")
     parser.add_argument("--files", nargs="+", type=Path, help="only these files")
