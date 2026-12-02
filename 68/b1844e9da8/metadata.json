@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "68b1844e9da8",
+  "strategy": "manual-commit",
+  "branch": "alee/pr-smells-block-1119",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/68/b1844e9da8/0/metadata.json",
+      "transcript": "/68/b1844e9da8/0/full.jsonl",
+      "content_hash": "/68/b1844e9da8/0/content_hash.txt",
+      "prompt": "/68/b1844e9da8/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 610,
+    "cache_creation_tokens": 607586,
+    "cache_read_tokens": 55361727,
+    "output_tokens": 236637,
+    "api_call_count": 279
+  }
+}

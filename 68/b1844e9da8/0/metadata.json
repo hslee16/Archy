@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "68b1844e9da8",
+  "session_id": "f4d5be0b-35d5-467a-9a39-b71fa078e045",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T02:41:05.870595Z",
+  "branch": "alee/pr-smells-block-1119",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "68a2c7dcb8d2",
+  "token_usage": {
+    "input_tokens": 610,
+    "cache_creation_tokens": 607586,
+    "cache_read_tokens": 55361727,
+    "output_tokens": 236637,
+    "api_call_count": 279
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_012LF2tit8XrXULBAXAhhDna",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "68a2c7dcb8d2",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 494,
+        "end": 495,
+        "entry_ids": [
+          "bccf0f97-cc54-444e-91ac-31686686838b"
+        ],
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 23
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 0,
+      "user_lines_removed": 0,
+      "agent_lines_added": 87,
+      "agent_lines_removed": 0
+    }
+  ]
+}
