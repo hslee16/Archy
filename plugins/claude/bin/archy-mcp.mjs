@@ -42,6 +42,10 @@ const isWindows = process.platform === "win32";
 // project directory, where "." or "bin" on PATH would hand us, or `uvx` or
 // archy after us, the project's own `python3`, `bash` or `git`.
 process.env.PATH = (process.env.PATH || "").split(delimiter).filter(isAbsolute).join(delimiter);
+// A `.cmd`/`.bat` shim that runs a bare `python` or `node` has cmd.exe look in the
+// working directory first, the user's project, whatever PATH says. This variable
+// turns that lookup off for cmd.exe and every child. Harmless off Windows.
+process.env.NoDefaultCurrentDirectoryInExePath = "1";
 // By full path: a bare `cmd` is also searched for in the working directory.
 const CMD_EXE =
   process.env.ComSpec || join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
