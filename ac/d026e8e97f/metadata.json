@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "acd026e8e97f",
+  "strategy": "manual-commit",
+  "branch": "alee/agents-md-cleanup-915",
+  "checkpoints_count": 5,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/ac/d026e8e97f/0/metadata.json",
+      "transcript": "/ac/d026e8e97f/0/full.jsonl",
+      "content_hash": "/ac/d026e8e97f/0/content_hash.txt",
+      "prompt": "/ac/d026e8e97f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 826,
+    "cache_creation_tokens": 782967,
+    "cache_read_tokens": 73918869,
+    "output_tokens": 291209,
+    "api_call_count": 371
+  }
+}
