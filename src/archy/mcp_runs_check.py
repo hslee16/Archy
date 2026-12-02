@@ -527,6 +527,30 @@ def _compare(path: Path, baseline: Snapshot):
     return report, current, graph, config_path
 
 
+def _with_strict(
+    report: DiffReport,
+    snapshot: Snapshot,
+    compared: tuple,
+    *,
+    path: Path,
+    target: Path | None,
+    label: str,
+) -> DiffReport:
+    """`report` with the `--strict` verdict for `compared` (what `_compare` returned)."""
+    _, current, graph, config_path = compared
+    verdict = strict_verdict(
+        snapshot,
+        current,
+        graph=graph,
+        root=path,
+        target=target,
+        label=label,
+        config_path=config_path,
+        location_root=path,
+    )
+    return report.model_copy(update={"strict": verdict})
+
+
 def _diff_at_ref(
     path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
@@ -538,20 +562,10 @@ def _diff_at_ref(
         snapshot = baseline_at_ref(path, since, _load_graph_pair)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    report, current, graph, config_path = _compare(path, snapshot)
+    compared = _compare(path, snapshot)
     if not strict:
-        return report
-    verdict = strict_verdict(
-        snapshot,
-        current,
-        graph=graph,
-        root=path,
-        target=None,
-        label=since,
-        config_path=config_path,
-        location_root=path,
-    )
-    return report.model_copy(update={"strict": verdict})
+        return compared[0]
+    return _with_strict(compared[0], snapshot, compared, path=path, target=None, label=since)
 
 
 def _baseline_file(
@@ -600,20 +614,12 @@ def run_diff(
     if isinstance(stored, DiffErrorPayload):
         return stored
     snapshot, target = stored
-    report, current, graph, config_path = _compare(path, snapshot)
+    compared = _compare(path, snapshot)
     if not strict:
-        return report
-    verdict = strict_verdict(
-        snapshot,
-        current,
-        graph=graph,
-        root=path,
-        target=target,
-        label=baseline or str(target),
-        config_path=config_path,
-        location_root=path,
+        return compared[0]
+    return _with_strict(
+        compared[0], snapshot, compared, path=path, target=target, label=baseline or str(target)
     )
-    return report.model_copy(update={"strict": verdict})
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
