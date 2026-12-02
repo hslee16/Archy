@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+import archy.hotspots as hotspots_module
 from archy.cli import main
 from archy.hotspots import compute_function_hotspots
 from archy.mcp import create_server
@@ -322,7 +323,6 @@ def test_cli_text_top_shows_only_that_many_rows(busy_vs_stable: Path):
 def test_a_function_tree_sitter_did_not_see_is_left_out_not_given_a_guessed_value(
     busy_vs_stable: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    import archy.hotspots as hotspots_module
 
     monkeypatch.setattr(hotspots_module, "compute_function_complexity", lambda source: ())
     assert compute_function_hotspots(busy_vs_stable, "m.py") == []
