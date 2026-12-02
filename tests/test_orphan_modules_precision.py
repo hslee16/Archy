@@ -134,21 +134,26 @@ def test_verdict_treats_an_always_zero_or_huge_firing_rate_as_an_artifact() -> N
 def test_report_counts_false_positives_by_oracle_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Four labelled findings: one dead, two live by rule 1, one live by rule 3."""
+    """Six findings: five pass rule R (m5 is baseline R0 only), four of those are labelled.
+
+    The labelled four are one dead, two live by rule 1 and one live by rule 3, so the row
+    reads 10 modules, R0 = 6, R = 5, labelled = 4, dead = 1. The project fires on 5 of its
+    10 modules, which is above the 25% ceiling, so the verdict is an artifact.
+    """
     rows = [
         om.OrphanFinding(
             project="p",
             module=f"p.m{i}",
             path=f"p/m{i}.py",
-            rule_r=True,
+            rule_r=i != 5,
             named_in=(),
             last_segment_strings=(),
             parent_dynamic=(),
             conventional=False,
         )
-        for i in range(4)
+        for i in range(6)
     ]
-    project = om.ProjectRow(project="p", status="ok", modules=100, findings=tuple(rows))
+    project = om.ProjectRow(project="p", status="ok", modules=10, findings=tuple(rows))
     (tmp_path / "projects.jsonl").write_text(project.model_dump_json() + "\n")
     labels = [
         {"project": "p", "module": "p.m0", "label": "dead"},
@@ -161,5 +166,14 @@ def test_report_counts_false_positives_by_oracle_rule(
 
     assert om.cmd_report() == 0
     out = capsys.readouterr().out
+    assert "p                   10     6    5      4     1" in out
     assert "false positives by oracle rule: rule 1: 2, rule 3: 1" in out
-    assert "VERDICT: underpowered" in out  # one project, four labels: far below the minimum
+    assert "VERDICT: artifact" in out
+
+
+def test_decide_closes_when_the_wilson_bound_is_below_its_bar() -> None:
+    """A point estimate over 0.80 with a lower bound under 0.70 closes (not reachable at
+    the 100 labelled the run requires, so it is exercised directly)."""
+    assert om._decide(0.81, 0.65)[0] == "closes"
+    assert om._decide(0.81, 0.72)[0] == "ships"
+    assert om._decide(0.79, 0.75)[0] == "closes"

@@ -248,62 +248,62 @@ def cmd_sample() -> int:
     return 0
 
 
+def _artifact_reasons(
+    per_project: dict[str, tuple[int, int, int]], modules: dict[str, int]
+) -> list[str]:
+    """Artifacts: no module fires anywhere, or one project fires above the ceiling."""
+    rates = [v[0] / modules[p] for p, v in per_project.items() if modules.get(p)]
+    reasons = []
+    if rates and all(r == 0 for r in rates):
+        reasons.append("rule R fires on no module in any project (artifact until explained)")
+    if any(r > FIRING_CEILING for r in rates):
+        reasons.append(f"a project's firing rate exceeds {FIRING_CEILING:.0%} (audit the oracle)")
+    return reasons
+
+
+def _power_reason(powered: int, labelled: int) -> str | None:
+    if powered >= MIN_PROJECTS and labelled >= MIN_LABELLED:
+        return None
+    return (
+        f"underpowered: {powered} projects with >= {MIN_PER_PROJECT} findings "
+        f"(need {MIN_PROJECTS}), {labelled} labelled (need {MIN_LABELLED}); no verdict"
+    )
+
+
+def _decide(precision: float, lower: float) -> tuple[str, str]:
+    """The outcome and its reason once the run is powered and free of artifacts."""
+    if precision < PRECISION_BAR:
+        return "closes", f"precision {precision:.3f} < {PRECISION_BAR}"
+    if lower < WILSON_BAR:
+        return "closes", (
+            f"precision {precision:.3f} clears {PRECISION_BAR} but "
+            f"Wilson lower {lower:.3f} < {WILSON_BAR}"
+        )
+    return "ships", f"precision {precision:.3f}, Wilson lower {lower:.3f}"
+
+
 def verdict(per_project: dict[str, tuple[int, int, int]], modules: dict[str, int]) -> OrphanVerdict:
     """The pre-registered decision. `per_project[p] = (r_findings, labelled, dead)`."""
     labelled = sum(v[1] for v in per_project.values())
     dead = sum(v[2] for v in per_project.values())
     powered = sum(1 for v in per_project.values() if v[0] >= MIN_PER_PROJECT)
     make = partial(OrphanVerdict, labelled=labelled, projects_powered=powered)
-    reasons: list[str] = []
-    rates = [v[0] / modules[p] for p, v in per_project.items() if modules.get(p)]
-    if rates and all(r == 0 for r in rates):
-        reasons.append("rule R fires on no module in any project (artifact until explained)")
-    if any(r > FIRING_CEILING for r in rates):
-        reasons.append(f"a project's firing rate exceeds {FIRING_CEILING:.0%} (audit the oracle)")
-    if reasons:
-        return make(outcome="artifact", reasons=tuple(reasons), precision=None, lower=None)
-    if powered < MIN_PROJECTS or labelled < MIN_LABELLED:
-        reasons.append(
-            f"underpowered: {powered} projects with >= {MIN_PER_PROJECT} findings "
-            f"(need {MIN_PROJECTS}), {labelled} labelled (need {MIN_LABELLED}); no verdict"
-        )
-        return make(outcome="underpowered", reasons=tuple(reasons), precision=None, lower=None)
+    artifact = _artifact_reasons(per_project, modules)
+    if artifact:
+        return make(outcome="artifact", reasons=tuple(artifact), precision=None, lower=None)
+    weak = _power_reason(powered, labelled)
+    if weak:
+        return make(outcome="underpowered", reasons=(weak,), precision=None, lower=None)
     precision, lower = dead / labelled, wilson_lower(dead, labelled)
-    if precision < PRECISION_BAR:
-        reasons.append(f"precision {precision:.3f} < {PRECISION_BAR}")
-        outcome = "closes"
-    elif lower < WILSON_BAR:
-        reasons.append(
-            f"precision {precision:.3f} clears {PRECISION_BAR} but "
-            f"Wilson lower {lower:.3f} < {WILSON_BAR}"
-        )
-        outcome = "closes"
-    else:
-        reasons.append(f"precision {precision:.3f}, Wilson lower {lower:.3f}")
-        outcome = "ships"
-    return make(outcome=outcome, reasons=tuple(reasons), precision=precision, lower=lower)
+    outcome, reason = _decide(precision, lower)
+    return make(outcome=outcome, reasons=(reason,), precision=precision, lower=lower)
 
 
-def cmd_report() -> int:
-    rows = [r for r in _projects() if r.status == "ok"]
-    labels = {(r["project"], r["module"]): r for r in _read_rows(DATA / "labels.jsonl")}
-    per_project: dict[str, tuple[int, int, int]] = {}
-    live_rules: Counter[str] = Counter()
-    modules = {r.project: r.modules for r in rows}
-    print(f"{'project':14}{'modules':>8}{'R0':>6}{'R':>5}{'label':>7}{'dead':>6}")
-    for row in rows:
-        r_mods = [f.module for f in row.findings if f.rule_r]
-        mine = [labels[(row.project, m)] for m in r_mods if (row.project, m) in labels]
-        dead = sum(1 for lab in mine if lab["label"] == "dead")
-        per_project[row.project] = (len(r_mods), len(mine), dead)
-        print(
-            f"{row.project:14}{row.modules:8}{len(row.findings):6}"
-            f"{len(r_mods):5}{len(mine):7}{dead:6}"
-        )
-        live_rules.update(
-            str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
-        )
-    v = verdict(per_project, modules)
+def _project_line(row: ProjectRow, mine: list[dict], r_count: int, dead: int) -> str:
+    return f"{row.project:14}{row.modules:8}{len(row.findings):6}{r_count:5}{len(mine):7}{dead:6}"
+
+
+def _print_footer(v: OrphanVerdict, live_rules: Counter[str]) -> None:
     print(
         f"\nlabelled {v.labelled}, projects with >= {MIN_PER_PROJECT} findings: "
         f"{v.projects_powered}"
@@ -312,9 +312,31 @@ def cmd_report() -> int:
         shares = ", ".join(f"rule {k}: {n}" for k, n in sorted(live_rules.items()))
         print(f"false positives by oracle rule: {shares}")
     print(f"VERDICT: {v.outcome}: " + "; ".join(v.reasons))
-    skipped = [r for r in _projects() if r.status != "ok"]
-    for r in skipped:
+    for r in (r for r in _projects() if r.status != "ok"):
         print(f"not scanned: {r.project} ({r.status}) {r.detail}")
+
+
+def _row_labels(row: ProjectRow, labels: dict[tuple[str, str], dict]) -> tuple[int, list[dict]]:
+    """How many rule R findings the project has, and the labels recorded for them."""
+    r_mods = [f.module for f in row.findings if f.rule_r]
+    return len(r_mods), [labels[(row.project, m)] for m in r_mods if (row.project, m) in labels]
+
+
+def cmd_report() -> int:
+    rows = [r for r in _projects() if r.status == "ok"]
+    labels = {(r["project"], r["module"]): r for r in _read_rows(DATA / "labels.jsonl")}
+    per_project: dict[str, tuple[int, int, int]] = {}
+    live_rules: Counter[str] = Counter()
+    print(f"{'project':14}{'modules':>8}{'R0':>6}{'R':>5}{'label':>7}{'dead':>6}")
+    for row in rows:
+        r_count, mine = _row_labels(row, labels)
+        dead = sum(1 for lab in mine if lab["label"] == "dead")
+        per_project[row.project] = (r_count, len(mine), dead)
+        print(_project_line(row, mine, r_count, dead))
+        live_rules.update(
+            str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
+        )
+    _print_footer(verdict(per_project, {r.project: r.modules for r in rows}), live_rules)
     return 0
 
 
