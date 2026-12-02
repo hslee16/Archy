@@ -18,6 +18,7 @@ import networkx as nx
 
 from archy.affected import DELETED_OR_RENAMED_REASON, Affected
 from archy.cli_render_common import _format_lines
+from archy.graph import UnresolvedHint
 from archy.impact import Impact, OpaqueSite
 
 
@@ -25,9 +26,7 @@ def _affected_to_dict(result: Affected) -> dict:
     return {
         "changed": list(result.changed),
         "unresolved": list(result.unresolved),
-        "unresolved_hints": [
-            {"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in result.unresolved_hints
-        ],
+        "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
         "deleted": list(result.deleted),
         "deleted_reason": result.deleted_reason,
@@ -77,13 +76,19 @@ def _unresolved_and_changed_lines(
     return lines
 
 
+def _hints_to_dicts(hints: Sequence[UnresolvedHint]) -> list[dict]:
+    return [{"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in hints]
+
+
+def _hint_map(hints: Sequence[UnresolvedHint]) -> dict[str, tuple[str, ...]]:
+    return {h.ref: h.did_you_mean for h in hints}
+
+
 def _nothing_resolved_lines(result: Affected) -> list[str]:
     """For `--quiet`: stdout is what xargs reads, so an empty list needs its reason on stderr."""
     if not result.nothing_resolved:
         return []
-    return _unresolved_and_changed_lines(
-        result.unresolved, (), {h.ref: h.did_you_mean for h in result.unresolved_hints}
-    )
+    return _unresolved_and_changed_lines(result.unresolved, (), _hint_map(result.unresolved_hints))
 
 
 def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
@@ -124,7 +129,7 @@ def _affected_to_text(result: Affected) -> str:
         _unresolved_and_changed_lines(
             result.unresolved,
             result.changed,
-            {h.ref: h.did_you_mean for h in result.unresolved_hints},
+            _hint_map(result.unresolved_hints),
         )
     )
     if result.impacted_tests:
@@ -148,9 +153,7 @@ def _impact_to_dict(result: Impact) -> dict:
     return {
         "changed": list(result.changed),
         "unresolved": list(result.unresolved),
-        "unresolved_hints": [
-            {"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in result.unresolved_hints
-        ],
+        "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
         "impacted": list(result.impacted),
         "chains": [
@@ -189,7 +192,7 @@ def _impact_to_text(result: Impact) -> str:
         _unresolved_and_changed_lines(
             result.unresolved,
             result.changed,
-            {h.ref: h.did_you_mean for h in result.unresolved_hints},
+            _hint_map(result.unresolved_hints),
         )
     )
     if result.impacted:
