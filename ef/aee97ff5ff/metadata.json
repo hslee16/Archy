@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "efaee97ff5ff",
+  "strategy": "manual-commit",
+  "branch": "alee/gitlog-run-git-1134",
+  "checkpoints_count": 10,
+  "files_touched": [
+    "src/archy/gitlog.py",
+    "tests/test_gitlog_run_git.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/ef/aee97ff5ff/0/metadata.json",
+      "transcript": "/ef/aee97ff5ff/0/full.jsonl",
+      "content_hash": "/ef/aee97ff5ff/0/content_hash.txt",
+      "prompt": "/ef/aee97ff5ff/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1778,
+    "cache_creation_tokens": 1277918,
+    "cache_read_tokens": 152187575,
+    "output_tokens": 467299,
+    "api_call_count": 770
+  }
+}
