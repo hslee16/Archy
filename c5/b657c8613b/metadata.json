@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "c5b657c8613b",
+  "strategy": "manual-commit",
+  "branch": "alee/equivalence-harness-895",
+  "checkpoints_count": 2,
+  "files_touched": [
+    "bench/equivalence.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/c5/b657c8613b/0/metadata.json",
+      "transcript": "/c5/b657c8613b/0/full.jsonl",
+      "content_hash": "/c5/b657c8613b/0/content_hash.txt",
+      "prompt": "/c5/b657c8613b/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2390,
+    "cache_creation_tokens": 1577000,
+    "cache_read_tokens": 201740115,
+    "output_tokens": 570043,
+    "api_call_count": 1011
+  }
+}
