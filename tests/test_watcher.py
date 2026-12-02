@@ -10,6 +10,7 @@ break building.
 from __future__ import annotations
 
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -238,12 +239,45 @@ def test_start_watching_falls_back_when_missing(project: Path, tmp_path: Path, m
         m.stop()
 
 
+def _machine_delivers_events(folder: Path, within: float = 5.0) -> bool:
+    """Whether a bare watchdog observer, with none of archy's code, hears a write.
+
+    A loaded macOS has delivered events over a minute late or never (#1110), which
+    says nothing about archy. When even this probe hears nothing the machine
+    cannot answer; when it hears and archy's watcher does not, the test still fails.
+    """
+    from watchdog.events import FileSystemEventHandler
+    from watchdog.observers import Observer
+
+    heard = threading.Event()
+
+    class _Heard(FileSystemEventHandler):
+        def on_any_event(self, event) -> None:
+            heard.set()
+
+    folder.mkdir(exist_ok=True)
+    observer = Observer()
+    observer.schedule(_Heard(), str(folder), recursive=False)
+    observer.start()
+    try:
+        deadline = time.time() + within
+        while time.time() < deadline and not heard.is_set():
+            (folder / "probe.txt").write_text(str(time.time()), encoding="utf-8")
+            heard.wait(1.0)
+        return heard.is_set()
+    finally:
+        observer.stop()
+        observer.join(timeout=5)
+
+
 def test_real_watcher_syncs_on_change(project: Path, tmp_path: Path, monkeypatch):
     monkeypatch.setattr(watcher_mod, "DEBOUNCE_SECONDS", 0.2)
     m = _manager(project, tmp_path)
     try:
         if not m.start_watching():
             pytest.skip("watchdog observer unavailable in this environment")
+        if not _machine_delivers_events(tmp_path / "probe"):
+            pytest.skip("this machine delivers no file events within 5 s (#1110)")
         m.sync_now()
         before = m.cached_file_count()
         # The sync runs on the watcher's background thread, so poll for it. The
