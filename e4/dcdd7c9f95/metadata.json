@@ -1,0 +1,31 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e4dcdd7c9f95",
+  "strategy": "manual-commit",
+  "branch": "alee/install-adapter-helpers-707",
+  "checkpoints_count": 11,
+  "files_touched": [
+    "src/archy/install/adapters/claude.py",
+    "src/archy/install/adapters/codex.py",
+    "src/archy/install/adapters/continue_.py",
+    "src/archy/install/adapters/cursor.py",
+    "src/archy/install/adapters/gemini.py",
+    "src/archy/install/base.py",
+    "tests/install/unit/test_adapter_dirs.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/e4/dcdd7c9f95/0/metadata.json",
+      "transcript": "/e4/dcdd7c9f95/0/full.jsonl",
+      "content_hash": "/e4/dcdd7c9f95/0/content_hash.txt",
+      "prompt": "/e4/dcdd7c9f95/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2736,
+    "cache_creation_tokens": 1676009,
+    "cache_read_tokens": 236806542,
+    "output_tokens": 609682,
+    "api_call_count": 1139
+  }
+}
