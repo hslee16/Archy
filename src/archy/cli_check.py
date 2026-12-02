@@ -35,6 +35,7 @@ from archy.cli_render import (
     _violations_to_json,
     _violations_to_text,
 )
+from archy.cli_render_github import check_annotations, github_lines
 from archy.contracts import (
     ContractsConfigError,
     ContractsNotAvailable,
@@ -80,9 +81,13 @@ from archy.scan_config import (
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["text", "json"]),
+    type=click.Choice(["text", "json", "github"]),
     default="text",
-    help="Output format.",
+    help=(
+        "Output format. `github` prints the text report after one GitHub workflow "
+        "error per violation, which GitHub shows as an annotation on the pull request's "
+        "diff."
+    ),
 )
 @click.option(
     "--show-unlayered",
@@ -134,6 +139,11 @@ def check(
     if fmt == "json":
         click.echo(json.dumps(_check_payload(run), indent=2, sort_keys=True))
     else:
+        if fmt == "github":
+            for line in github_lines(
+                check_annotations(run.violations, run.reach_violations, root=path)
+            ):
+                click.echo(line)
         _echo_check_text(run, show_unlayered=show_unlayered)
     if _check_fails(run):
         sys.exit(1)

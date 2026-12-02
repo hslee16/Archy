@@ -217,3 +217,20 @@ def test_the_trend_artifact_step_is_pinned_and_history_only():
     step = STEPS["Upload the score trend"]
     assert step["if"] == "inputs.command == 'history'"
     assert re.fullmatch(r"actions/upload-artifact@[0-9a-f]{40}", step["uses"]), step["uses"]
+
+
+@pytest.mark.parametrize(
+    ("command", "annotates"),
+    [("check", True), ("diff", True), ("score", False), ("cycles", False)],
+)
+def test_check_and_diff_ask_for_pr_annotations_and_the_others_do_not(
+    tmp_path: Path, command: str, annotates: bool
+):
+    result = _run(RUN_STEP, tmp_path, {**DEFAULTS, "INPUT_COMMAND": command})
+
+    assert result.returncode == 0, result.stderr
+    argv = _argv(tmp_path, "archy")
+    assert argv[0] == command
+    # `--format github` goes last, after every user-controlled value, as one flag and one value.
+    assert (argv[-2:] == ["--format", "github"]) is annotates
+    assert ("github" in argv) is annotates
