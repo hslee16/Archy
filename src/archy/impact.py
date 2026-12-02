@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.coupling import CoChangeHint
 from archy.graph import UnresolvedHint, suggest_files
+from archy.reach import with_package_init_edges
 
 DEFAULT_MAX_CHAINS = 20
 MAX_OPAQUE_SITES = 20
@@ -60,13 +61,14 @@ class OpaqueSite(BaseModel):
 
 
 class CausalHop(BaseModel):
-    """One import edge on a causal chain, with the source-file line(s)."""
+    """One dependency edge, with source-file lines or an implicit-edge label."""
 
     model_config = ConfigDict(frozen=True)
 
     source: str
     target: str
     lines: tuple[int, ...]
+    implicit: str | None = None
 
 
 class CausalChain(BaseModel):
@@ -74,9 +76,10 @@ class CausalChain(BaseModel):
 
     `via` is the shortest import path from the impacted module to the
     changed module it depends on (`[impacted, ..., changed]`); `hops`
-    carries the same path one edge at a time, each with the line numbers
-    where that import appears. This is the "because" an agent should cite
-    when it edits the changed module: the specific edges to preserve.
+    carries the same path one edge at a time, with line numbers for written
+    imports and an `implicit` label for package initialization. This is the
+    "because" an agent should cite when it edits the changed module: the
+    specific edges to preserve.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -137,7 +140,8 @@ def find_impact(
     """Resolve `files` to qualnames and return everything that depends on them.
 
     `impacted` is the set of internal modules with a directed path to any
-    changed module (via `nx.ancestors`), minus the changed set itself.
+    changed module (via `nx.ancestors`, including implicit package
+    initialization), minus the changed set itself.
     `propagation_cost` is `(|changed| + |impacted|) / N_internal`: the
     fraction of the project's internal module count that this edit set
     can reach (the two sets are disjoint by construction), a MacCormack-
@@ -145,13 +149,14 @@ def find_impact(
     JSON.
 
     `chains` answers *why* each impacted module is in the blast radius: the
-    shortest import path from it back to a changed module, with per-edge
-    line numbers (the data already lives on the graph edges). The closest
+    shortest import path from it back to a changed module, with source-line
+    citations or implicit-edge labels from the graph edges. The closest
     dependents (shortest paths) are the most directly coupled, so chains
     are ranked shortest-first and capped at `max_chains` (set negative for
     all); `chains_omitted` reports how many impacted modules were left out
     so the cap is never silent.
     """
+    graph = with_package_init_edges(graph)
     changed, unresolved = _resolve_files(graph, files)
     impacted = _internal_dependents(graph, changed)
 
@@ -237,7 +242,12 @@ def _build_chains(
     for m in selected:
         forward = tuple(reversed(rev_paths[m]))  # [impacted, ..., changed]
         hops = tuple(
-            CausalHop(source=u, target=v, lines=_edge_lines(graph, u, v))
+            CausalHop(
+                source=u,
+                target=v,
+                lines=_edge_lines(graph, u, v),
+                implicit=graph[u][v].get("implicit"),
+            )
             for u, v in pairwise(forward)
         )
         chains.append(CausalChain(impacted=m, changed=forward[-1], via=forward, hops=hops))
@@ -249,7 +259,7 @@ def _edge_lines(graph: nx.DiGraph, src: str, dst: str) -> tuple[int, ...]:
 
     Pure call edges (e.g. `import pkg; pkg.sub.foo()`) carry no import
     `lines` but do carry `call_lines`; surface those so every hop has a
-    citation rather than an empty `()`.
+    citation. Implicit package-initialization edges have no source lines.
     """
     data = graph[src][dst]
     lines = data.get("lines") or data.get("call_lines") or ()

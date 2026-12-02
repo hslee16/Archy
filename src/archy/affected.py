@@ -34,6 +34,7 @@ from archy.impact import (
     _index_by_path,
     opaque_sites_in,
 )
+from archy.reach import with_package_init_edges
 
 DEFAULT_DEPTH = 5
 
@@ -128,6 +129,7 @@ def find_affected(
     `impacted_tests` and `impacted_modules` are disjoint by construction:
     every impacted module is in exactly one of them. The changed set
     itself is excluded from both (consistent with `find_impact`).
+    Implicit package-initialization edges count as one hop each.
     """
     if depth < 1:
         raise ValueError(f"depth must be >= 1, got {depth}")
@@ -152,7 +154,7 @@ def find_affected(
         graph, deleted, unresolved, project_root
     )
 
-    impacted = _bounded_ancestors(graph, changed, depth=depth)
+    impacted = _bounded_ancestors(with_package_init_edges(graph), changed, depth=depth)
     impacted -= changed
     impacted = {q for q in impacted if not graph.nodes[q].get("external")}
 

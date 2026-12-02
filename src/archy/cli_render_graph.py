@@ -9,7 +9,7 @@ import networkx as nx
 from archy.affected import DELETED_OR_RENAMED_REASON, Affected
 from archy.cli_render_common import _format_lines
 from archy.graph import UnresolvedHint
-from archy.impact import Impact, OpaqueSite
+from archy.impact import CausalHop, Impact, OpaqueSite
 
 
 def _affected_to_dict(result: Affected) -> dict:
@@ -151,9 +151,7 @@ def _impact_to_dict(result: Impact) -> dict:
                 "impacted": c.impacted,
                 "changed": c.changed,
                 "via": list(c.via),
-                "hops": [
-                    {"source": h.source, "target": h.target, "lines": list(h.lines)} for h in c.hops
-                ],
+                "hops": [h.model_dump(mode="json") for h in c.hops],
             }
             for c in result.chains
         ],
@@ -163,6 +161,12 @@ def _impact_to_dict(result: Impact) -> dict:
         "unreadable_dirs": list(result.unreadable_dirs),
         "empty_caveat": result.empty_caveat,
     }
+
+
+def _hop_to_text(hop: CausalHop) -> str:
+    if hop.implicit:
+        return f"      {hop.source} -> {hop.target} (implicit: {hop.implicit})"
+    return f"      {hop.source} imports {hop.target}  {_format_lines(hop.lines)}"
 
 
 def _impact_to_text(result: Impact) -> str:
@@ -199,8 +203,7 @@ def _impact_to_text(result: Impact) -> str:
         lines.append("Why (shortest import path to a changed module):")
         for c in result.chains:
             lines.append(f"  - {' -> '.join(c.via)}")
-            for h in c.hops:
-                lines.append(f"      {h.source} imports {h.target}  {_format_lines(h.lines)}")
+            lines.extend(_hop_to_text(h) for h in c.hops)
         if result.chains_omitted:
             lines.append(
                 f"  # {result.chains_omitted} more impacted module(s) not shown "
