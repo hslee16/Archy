@@ -2,8 +2,7 @@
 
 archy:owns        censused_modules
 archy:mirrored-by _ModuleFacts -> archy.conventions, archy.conventions_docs,
-                  archy.conventions_families, archy.conventions_gates,
-                  censused_modules -> archy.conventions, archy.headers
+                  archy.conventions_families, archy.conventions_gates
 """
 
 from __future__ import annotations

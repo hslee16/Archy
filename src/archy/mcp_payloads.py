@@ -39,7 +39,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.contracts import ContractCheck
-from archy.conventions import ConventionsReport
+from archy.conventions_models import ConventionsReport
 from archy.cycles import Cycle
 from archy.duplicates import DuplicateGroup
 from archy.graph import UnresolvedHint

@@ -43,7 +43,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.conventions import ConventionsReport, censused_modules
+from archy.conventions_collect import censused_modules
+from archy.conventions_models import ConventionsReport
 from archy.graph import Module
 
 MARKER = "archy:"

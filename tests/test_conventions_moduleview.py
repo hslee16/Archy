@@ -11,9 +11,7 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.cli_render_conventions import _module_view_to_text
-from archy.conventions import (
-    compute_module_view,
-)
+from archy.conventions import compute_module_view
 from tests.conventions_helpers import _nested_model_project, _new_project, _project
 
 

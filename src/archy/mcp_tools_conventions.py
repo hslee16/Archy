@@ -5,10 +5,7 @@ archy:owns        register_archy_conventions, register_archy_module_view
 
 from __future__ import annotations
 
-from archy.conventions import (
-    ConventionsReport,
-    ModuleView,
-)
+from archy.conventions_models import ConventionsReport, ModuleView
 from archy.mcp_compat import Server
 from archy.mcp_runs import (
     run_conventions,

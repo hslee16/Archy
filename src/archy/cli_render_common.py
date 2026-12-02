@@ -13,10 +13,7 @@ archy:mirrored-by _distribution -> archy.cli_render_check,
 
 from __future__ import annotations
 
-from archy.conventions import (
-    Gate,
-)
-from archy.conventions_models import BaseFamily, SharedConstant
+from archy.conventions_models import BaseFamily, Gate, SharedConstant
 from archy.diff import (
     DiffSummary,
     ScoreDelta,
