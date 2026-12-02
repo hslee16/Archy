@@ -1,0 +1,32 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e529989e7d5f",
+  "strategy": "manual-commit",
+  "branch": "alee/header-stale-mirror-1138",
+  "checkpoints_count": 10,
+  "files_touched": [
+    "src/archy/cli_conventions.py",
+    "src/archy/cli_render_conventions.py",
+    "src/archy/cli_render_graph.py",
+    "src/archy/cli_render_health.py",
+    "src/archy/headers.py",
+    "src/archy/layers.py",
+    "src/archy/mcp_runs.py",
+    "tests/test_headers_orphan.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/e5/29989e7d5f/0/metadata.json",
+      "transcript": "/e5/29989e7d5f/0/full.jsonl",
+      "content_hash": "/e5/29989e7d5f/0/content_hash.txt",
+      "prompt": "/e5/29989e7d5f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1686,
+    "cache_creation_tokens": 1246316,
+    "cache_read_tokens": 142994532,
+    "output_tokens": 454286,
+    "api_call_count": 734
+  }
+}
