@@ -738,6 +738,35 @@ gate fired on a halved batch; the shipped vectors are from the clean rerun.
 Full results, including the departures and the arms, are in
 [`../bench/embedding_oracle_recall_results.md`](../bench/embedding_oracle_recall_results.md).
 
+## Study 12: would a project-wide "nothing imports this module" list be right?
+
+`archy_module_view` says whether one named module is imported; nothing lists the modules
+nothing imports. The proposal ([#599](https://github.com/hslee16/archy/issues/599)) was a
+project-wide list, with the rule written down and the threshold fixed first: fan-in 0,
+minus entry points, tests, package inits and modules a registry or config names, and
+**precision below 0.80 closes it**
+([`research/ORPHAN_MODULES_PRECISION.md`](research/ORPHAN_MODULES_PRECISION.md), two
+amendments dated before any label).
+
+**Precision kill.** Of 130 findings labelled across 11 projects, **30 were dead, 0.231**,
+interval 0.167 to 0.310. Modules that nothing imports are very often loaded some
+other way: a plugin registry names them as strings, a package init imports its children by
+computed name, a framework loads a directory by convention. Whether the list is right
+depends on how a project loads its code, not on the rule: `rich` and `django` scored 0 of
+15 dead, `dagster` 15 of 15 (alembic migrations).
+
+Hold next to it: the first labelling said 0.400, and auditing it found the check for
+"the parent package imports its children dynamically" had never fired, because a resolved
+`/private/tmp` path was compared with a `/tmp` one on all 1,250 findings. That error ran
+toward the feature. The corrected number is still an **upper bound**, since the remaining
+"dead" labels include modules that other files name (one is named in 77), and no label
+was changed by hand. The author labelled their own detector, `numpy` and `home-assistant` were not
+scanned, and an artifact check (vendored typeshed stubs in `mypy`) had to be resolved by
+an amendment before labelling.
+
+Full results are in
+[`research/ORPHAN_MODULES_PRECISION.md`](research/ORPHAN_MODULES_PRECISION.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the

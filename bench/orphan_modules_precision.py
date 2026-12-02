@@ -18,8 +18,8 @@ where `label` is `dead` or `live` and `oracle_rule` (1 to 5) names the route tha
 a live module live; `report` prints the count of false positives per rule.
 
 archy:owns        OrphanFinding, OrphanVerdict, ProjectRow, cmd_report, cmd_sample,
-                  cmd_scan, is_finding, main, sample_findings, scan_project,
-                  text_references, verdict, wilson_lower
+                  cmd_scan, is_finding, main, parent_dynamic, sample_findings,
+                  scan_project, text_references, verdict, wilson_lower
 """
 
 from __future__ import annotations
@@ -156,14 +156,22 @@ def _quoted_last(files: dict[str, str], leaf: str, own: str) -> tuple[str, ...]:
     return tuple(sorted(rel for rel, text in files.items() if rel != own and pattern.search(text)))
 
 
-def _parent_dynamic(files: dict[str, str], repo: Path, path: Path) -> tuple[str, ...]:
-    parent = path.parent
-    rels = [
-        rel
-        for rel in files
-        if (repo / rel).parent == parent and rel.endswith(".py") and DYNAMIC.search(files[rel])
-    ]
-    return tuple(sorted(rels))
+def parent_dynamic(files: dict[str, str], rel: str) -> tuple[str, ...]:
+    """Python files in the same directory as `rel` that import modules dynamically (route 2).
+
+    Compared by repo-relative path: the graph reports resolved absolute paths, which differ
+    from the checkout path wherever a directory is a symlink (`/tmp` on macOS).
+    """
+    directory = str(Path(rel).parent)
+    return tuple(
+        sorted(
+            other
+            for other, text in files.items()
+            if other.endswith(".py")
+            and str(Path(other).parent) == directory
+            and DYNAMIC.search(text)
+        )
+    )
 
 
 def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFinding, ...]:
@@ -183,7 +191,7 @@ def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFi
                 rule_r=not named,
                 named_in=named[:5],
                 last_segment_strings=_quoted_last(files, leaf, rel)[:5],
-                parent_dynamic=_parent_dynamic(files, repo, path)[:5],
+                parent_dynamic=parent_dynamic(files, rel)[:5],
                 conventional=leaf in CONVENTIONAL
                 or bool(CONVENTIONAL_PARENTS & set(segments[:-1])),
             )

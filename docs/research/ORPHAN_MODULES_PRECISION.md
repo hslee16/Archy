@@ -198,3 +198,87 @@ other project exceeded the ceiling (the next highest is `ansible` at 23%, then
   687). The scanner now keeps the latest recorded row per project, so a rescan
   replaces a row and does not duplicate it.
 - **Unchanged:** every threshold, the oracle, the sample size and seed.
+
+
+---
+
+# Result (amendment, 2026-12-02)
+
+**Everything above this line is unchanged from the commits that pre-registered it,
+plus the two amendments dated before any label existed.** This section is appended.
+
+## Headline
+
+| | |
+|---|---|
+| projects scanned | 27 of 29 (`numpy` refused: `QualnameCollisionError`; `home-assistant` skipped, Amendment 1) |
+| projects with at least 5 rule R findings | 11 (power requirement: 10) |
+| labelled findings | 130 (power requirement: 100) |
+| dead | **30** |
+| pooled precision | **0.231** (threshold 0.80), 95% Wilson interval 0.167 to 0.310 |
+| artifact checks | one fired (`mypy`, Amendment 2) and was resolved before labelling; no other project exceeded 25% |
+| **verdict** | **CLOSES. The project-wide unimported-module list does not ship.** |
+
+## By project
+
+Rule R fired on no module in 12 of the 27 scanned projects. Where it fired, the
+labelled share dead ranged from 0 to 1, which is the finding: the rule is not
+imprecise at random, it is imprecise in a way that depends on how the project loads
+its code.
+
+| project | labelled | dead | what the rule found |
+|---|---|---|---|
+| dagster | 15 | 15 | alembic migration scripts under `_core/storage/alembic/versions` (see audit) |
+| pytorch | 15 | 6 | generated `_sfdp_pattern_N` files and internal helpers |
+| ansible | 15 | 6 | plugin doc fragments and internal helpers |
+| rich | 15 | 0 | `_unicode_data/unicodeNN-N-N`, loaded by `import_module` in the package init |
+| django | 15 | 0 | locale format files, settings and framework-conventional names |
+| setuptools | 15 | 1 | vendored libraries |
+| scrapy, sqlalchemy, pytest, pygments | 9, 6, 5, 2 | 0 | registries, plugin names and documented shims |
+| scikit-learn, anyio | 9, 1 | 1, 1 | small samples |
+| pydantic, mkdocs, mypy | 5, 2, 1 | 0, 0, 0 | small samples |
+
+False positives by oracle route: **route 1 (last segment named as a string or in docs)
+72, route 2 (parent package imports children dynamically) 26, route 5 (imported from
+outside the scanned tree) 2.**
+
+## Two harness defects found by auditing the number, both biased toward the feature
+
+1. **The route 2 check never fired.** The first labelling gave 0.400 (52 dead of 130).
+   Auditing the 15 `rich` findings that scored dead showed that `rich/_unicode_data/__init__.py`
+   loads them with `import_module`. The cause was a path comparison: the graph reports
+   resolved paths (`/private/tmp/...`), the checkout is `/tmp/...`, so no directory ever
+   matched, and `parent_dynamic` was empty on all 1,250 recorded findings. It is now
+   compared by repo-relative path and has a test (the hand-worked fixture is a package
+   init that calls `import_module` beside a module, a file elsewhere, a non-Python file
+   and a plain sibling). The labels were regenerated; the sample did not change, because
+   rule R does not use that field. The defect pushed precision up (toward the feature),
+   so fixing it moved the number from 0.400 to 0.231.
+2. **0.231 is still an upper bound.** After the fix I looked for any reference to each of
+   the remaining 15 non-dagster "dead" leaf names in any tracked file. Ten of the 15 appear in other files, and the clearest cases are:
+   `action_common_attributes` is named in 77 ansible files, the torch `_sfdp_pattern_N`
+   files are named in `fuse_attention.py`, and `anyio._backends._trio` is loaded by a
+   computed name outside its own directory. The procedure cannot see loading by a
+   computed name from elsewhere, and it misses framework conventions that the written
+   list does not name (alembic's `versions` directory, which is why all 15 dagster
+   findings scored dead). Every such miss makes a live module look dead, so true
+   precision is at most 0.231. **No label was edited by hand after the fact**; the
+   procedure's output stands and the limit is stated.
+
+## What the null means, and what it does not
+
+It closes the project-wide list: even the generous reading is far under 0.80 and the
+interval's top (0.310) is under it too. It does not retract `archy_module_view`'s
+per-module fan-in, which answers a question about one named module and carries its own
+dynamic-import warning, and it does not say anything about dead functions (already
+rejected in `docs/ROADMAP.md`).
+
+Not measured, stated so it is not mistaken for a result: rule R0's precision (the
+baseline without the registry exclusion) was counted but not labelled; `numpy` and
+`home-assistant` are absent; the labeller was the author of the detector (ambiguous
+evidence scored live, which biases against the feature, the safe direction).
+
+Data: `bench/orphan_modules_data/` (`projects.jsonl` the scan ledger, `sample.json` the
+sample with its evidence fields, `labels.jsonl` the labels with the evidence behind each).
+Code: `bench/orphan_modules_precision.py` (scan, sample, report) and
+`bench/orphan_modules_label.py` (the oracle procedure).

@@ -222,3 +222,19 @@ def test_projects_keeps_the_latest_row_per_project(
     assert len(om._projects()) == 2
     assert rows["p"].status == "ok"
     assert rows["p"].modules == 7
+
+
+def test_parent_dynamic_finds_siblings_that_import_by_computed_name() -> None:
+    """`pkg/data/__init__.py` calls `import_module(...)`, so a module beside it is loaded
+    by name. A file in another directory with the same call does not count, and neither
+    does a sibling that never imports dynamically."""
+    files = {
+        "pkg/data/__init__.py": "from importlib import import_module\nimport_module(name)",
+        "pkg/data/u10.py": "VALUE = 1",
+        "pkg/data/plain.py": "x = 1",
+        "pkg/data/notes.md": "call import_module(name) to load",
+        "pkg/other/__init__.py": "import_module(name)",
+    }
+    assert om.parent_dynamic(files, "pkg/data/u10.py") == ("pkg/data/__init__.py",)
+    assert om.parent_dynamic(files, "pkg/other/leaf.py") == ("pkg/other/__init__.py",)
+    assert om.parent_dynamic(files, "pkg/data/sub/leaf.py") == ()
