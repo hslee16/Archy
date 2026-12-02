@@ -22,8 +22,8 @@ Files are read with Python's ``ast``. A file that cannot be read or parsed is
 listed in ``skipped`` with the reason and is left out of every total; it is never
 counted as clean.
 
-archy:owns        FileHealth, Finding, HealthReport, SkippedFile, Thresholds,
-                  compute_health, function_findings
+archy:owns        FileFindings, FileHealth, Finding, HealthReport, SkippedFile,
+                  Thresholds, compute_health, file_findings, function_findings
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health
 """
@@ -40,6 +40,7 @@ from archy.gitlog import changed_python_since
 from archy.graph_discovery import is_ignored_path
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
+from archy.health_directives import DirectiveError, directives_above, stray_directives
 
 # Thresholds as `cs rules-config list-thresholds --language python` reports them
 # for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
@@ -53,6 +54,7 @@ SMELL_ARGUMENTS = "Excess Number of Function Arguments"
 SMELL_LARGE = "Large Method"
 SMELL_NESTING = "Deep, Nested Complexity"
 SMELL_CONDITIONAL = "Complex Conditional"
+SMELLS = (SMELL_ARGUMENTS, SMELL_LARGE, SMELL_NESTING, SMELL_CONDITIONAL)
 
 COMPLEX_METHOD_NOTE = (
     "Complex Method is not reported: it did not reproduce CodeScene's count "
@@ -125,6 +127,9 @@ class HealthReport(BaseModel):
     findings: tuple[Finding, ...]
     skipped: tuple[SkippedFile, ...] = ()
     notes: tuple[str, ...] = ()
+    # Findings a `# archy: disable=<smell>` comment turned off (#873): listed in
+    # full, never dropped, and left out of every total above.
+    suppressed: tuple[Finding, ...] = ()
     # `--since REF` (#1114): the ref the report was limited to, and the `.py` files
     # that were deleted or renamed away since it. Those cannot be read, so they are
     # named here rather than silently absent.
@@ -145,6 +150,11 @@ class HealthReport(BaseModel):
     @property
     def findings_total(self) -> int:
         return len(self.findings)
+
+    @computed_field
+    @property
+    def suppressed_total(self) -> int:
+        return len(self.suppressed)
 
     @computed_field
     @property
@@ -242,33 +252,61 @@ def _max_condition_bool_ops(fn: _Func) -> int:
     )
 
 
-def function_findings(
+class FileFindings(BaseModel):
+    """What one file holds: findings that stand, ones a directive suppressed, and notes."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kept: tuple[Finding, ...]
+    suppressed: tuple[Finding, ...] = ()
+    notes: tuple[str, ...] = ()
+
+
+def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
+    return (
+        (
+            SMELL_ARGUMENTS,
+            _parameter_count(fn, is_method=is_method),
+            limits.min_arguments,
+            "parameters",
+        ),
+        (SMELL_LARGE, _code_lines(fn, lines), limits.min_code_lines, "code lines"),
+        (SMELL_NESTING, _nesting_depth(fn), limits.min_nesting, "levels of nesting"),
+        (
+            SMELL_CONDITIONAL,
+            _max_condition_bool_ops(fn),
+            limits.min_bool_ops,
+            "boolean operators",
+        ),
+    )
+
+
+def file_findings(
     source: str, path: str = "<source>", thresholds: Thresholds | None = None
-) -> list[Finding]:
-    """Every smell the four detectors find in `source`; raises SyntaxError if it won't parse."""
+) -> FileFindings:
+    """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
+
+    Raises SyntaxError if it won't parse, and DirectiveError (a ValueError) for a
+    directive naming no smell. A directive that suppresses nothing, or sits above no
+    function, is named in `notes`.
+    """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
     lines = source.splitlines()
-    out: list[Finding] = []
+    kept: list[Finding] = []
+    suppressed: list[Finding] = []
+    notes: list[str] = []
+    used: set[int] = set()
     for name, fn, is_method in _functions(tree):
-        measures = (
-            (
-                SMELL_ARGUMENTS,
-                _parameter_count(fn, is_method=is_method),
-                limits.min_arguments,
-                "parameters",
-            ),
-            (SMELL_LARGE, _code_lines(fn, lines), limits.min_code_lines, "code lines"),
-            (SMELL_NESTING, _nesting_depth(fn), limits.min_nesting, "levels of nesting"),
-            (
-                SMELL_CONDITIONAL,
-                _max_condition_bool_ops(fn),
-                limits.min_bool_ops,
-                "boolean operators",
-            ),
-        )
-        out.extend(
-            Finding(
+        start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
+        directives = directives_above(start, lines, SMELLS, path)
+        used.update(d.line for d in directives)
+        off = {d.smell for d in directives}
+        flagged: set[str] = set()
+        for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
+            if value < threshold:
+                continue
+            finding = Finding(
                 path=path,
                 function=name,
                 line=fn.lineno,
@@ -277,10 +315,25 @@ def function_findings(
                 threshold=threshold,
                 unit=unit,
             )
-            for smell, value, threshold, unit in measures
-            if value >= threshold
+            flagged.add(smell)
+            (suppressed if smell in off else kept).append(finding)
+        notes.extend(
+            f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
+            for d in directives
+            if d.smell not in flagged
         )
-    return out
+    notes.extend(
+        f"{path}:{n}: an archy directive above no function does nothing"
+        for n in stray_directives(lines, used)
+    )
+    return FileFindings(kept=tuple(kept), suppressed=tuple(suppressed), notes=tuple(notes))
+
+
+def function_findings(
+    source: str, path: str = "<source>", thresholds: Thresholds | None = None
+) -> list[Finding]:
+    """The findings that stand in `source`; see `file_findings` for the suppressed ones."""
+    return list(file_findings(source, path, thresholds).kept)
 
 
 def _code_line_count(source: str) -> int:
@@ -375,23 +428,29 @@ def compute_health(
         notes.insert(1, _since_note(since, found=len(known)))
     scanned: list[FileHealth] = []
     findings: list[Finding] = []
+    suppressed: list[Finding] = []
     skipped: list[SkippedFile] = []
     for rel in sorted(known):
         try:
             source = known[rel].read_text(encoding="utf-8")
-            found = function_findings(source, rel)
+            found = file_findings(source, rel)
+        except DirectiveError:
+            raise
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
             skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
             continue
-        findings.extend(found)
+        findings.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
         scanned.append(
-            FileHealth(path=rel, code_lines=_code_line_count(source), findings=len(found))
+            FileHealth(path=rel, code_lines=_code_line_count(source), findings=len(found.kept))
         )
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),
         skipped=tuple(skipped),
         notes=tuple(notes),
+        suppressed=tuple(suppressed),
         since=since,
         since_removed=removed,
     )

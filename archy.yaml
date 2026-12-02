@@ -71,6 +71,7 @@ layers:
       - "archy.duplicates"
       - "archy.header_files"
       - "archy.health"
+      - "archy.health_directives"
       - "archy.headers"
       - "archy.hotspots"
       - "archy.impact"

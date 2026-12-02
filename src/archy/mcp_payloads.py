@@ -537,6 +537,8 @@ class HealthPayload(HealthReport):
     holds each scanned file's code lines and finding count; `findings_per_kloc` is
     the LoC-weighted project number. `skipped` names files that could not be read
     or parsed, which are left out of every total and never counted as clean.
-    `notes` says what the report leaves out (Complex Method, test files). Advisory
-    only, never a score axis.
+    `notes` says what the report leaves out (Complex Method, test files) and names
+    any `# archy: disable=<smell>` comment that suppresses nothing. `suppressed`
+    lists the findings such a comment turned off, in full, and `suppressed_total`
+    counts them; neither is in any other total. Advisory only, never a score axis.
     """
