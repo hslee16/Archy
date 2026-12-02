@@ -92,7 +92,10 @@ from archy.trend import render_text as render_trend
     is_flag=True,
     help=(
         "Compare against the most recent same-scope score (legacy fallback); exit 1 "
-        "on a scope mismatch (unless --record) or a drop beyond --strict-tolerance."
+        "on a scope mismatch (unless --record) or a drop beyond --strict-tolerance. "
+        "The score comes from .archy/history.jsonl (written by --record), not from "
+        ".archy/baseline.json (written by archy snapshot, read by archy diff), so "
+        "re-recording one does not move the other."
     ),
 )
 @click.option(
