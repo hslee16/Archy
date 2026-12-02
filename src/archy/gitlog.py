@@ -59,23 +59,32 @@ class InvalidSinceError(ValueError):
         )
 
 
+def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """Run `git -C repo args`, capturing text output.
+
+    ``surrogateescape`` round-trips non-UTF8 path bytes instead of crashing the
+    decode: git's default ``core.quotePath`` already ASCII-escapes them, but a
+    repo with ``core.quotePath=false`` would otherwise break the "no git here"
+    contract every caller degrades on. ``check=False`` is for the callers that
+    read the exit code themselves.
+    """
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=check,
+    )
+
+
 def resolve_repo_root(root: Path) -> Path | None:
     """The git top-level for ``root``, or ``None`` if it is not in a repo.
 
     ``None`` (rather than a raise) is the shared "no git here" contract every
-    caller degrades on. ``surrogateescape`` round-trips non-UTF8 path bytes
-    instead of crashing the decode: git's default ``core.quotePath`` already
-    ASCII-escapes them, but a repo with ``core.quotePath=false`` would otherwise
-    break the contract.
+    caller degrades on.
     """
     try:
-        proc = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-        )
+        proc = _run_git(root, "rev-parse", "--show-toplevel")
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None
     return Path(proc.stdout.strip())
@@ -103,12 +112,7 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
 
 def _resolves_to_commit(repo: Path, ref: str) -> bool:
     """True when `ref` names a commit (tag, branch, SHA, `HEAD~N`), False for a date or a typo."""
-    verify = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-    )
+    verify = _run_git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
     return verify.returncode == 0
 
 
@@ -146,13 +150,7 @@ def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
         return (f"{since}..HEAD",)
 
     try:
-        parsed = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", f"--since={since}"],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-        )
+        parsed = _run_git(repo_root, "rev-parse", f"--since={since}")
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         raise InvalidSinceError(since) from exc
 
@@ -180,13 +178,7 @@ def since_window_empty(repo_root: Path, since: str) -> bool:
     """
     args = resolve_since_log_args(repo_root, since)
     try:
-        proc = subprocess.run(
-            ["git", "-C", str(repo_root), "log", "--format=%H", "-1", *args],
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-        )
+        proc = _run_git(repo_root, "log", "--format=%H", "-1", *args)
     except (FileNotFoundError, subprocess.CalledProcessError):
         return True
     return not proc.stdout.strip()
@@ -260,14 +252,7 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
 
 
 def _git_z(repo: Path, *args: str) -> list[str]:
-    proc = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=True,
-    )
-    return [part for part in proc.stdout.split("\0") if part]
+    return [part for part in _run_git(repo, *args).stdout.split("\0") if part]
 
 
 def _project_relative_py(repo: Path, root: Path, paths: set[str]) -> tuple[str, ...]:
