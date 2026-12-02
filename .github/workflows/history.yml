@@ -1,0 +1,28 @@
+name: Record score history
+
+# Records archy's own score on every merge to main, on the `archy-history` branch,
+# using the local action (#612, docs/CI_HISTORY.md). This is observability, not a gate:
+# a failed or refused write is a warning and never turns main red.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # to write the history branch, nothing else
+
+concurrency:
+  group: archy-history # one writer at a time; never cancel a run mid-write
+  cancel-in-progress: false
+
+jobs:
+  history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./
+        with:
+          command: history
+          record: "true"
