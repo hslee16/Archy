@@ -224,26 +224,27 @@ def _projects() -> list[ProjectRow]:
     return list(latest.values())
 
 
+def _record(row: ProjectRow) -> None:
+    """Append one row, with its newline, in a single write."""
+    with (DATA / "projects.jsonl").open("a") as fh:
+        fh.write(row.model_dump_json() + "\n")
+    r_count = sum(f.rule_r for f in row.findings)
+    print(f"{row.project}: {row.status} {row.modules} modules, R0={len(row.findings)} R={r_count}")
+
+
+def _scan_or_skip(proj: dict, skip: tuple[str, ...]) -> ProjectRow:
+    if proj["name"] in skip:
+        return ProjectRow(project=proj["name"], status="skipped", detail=SKIP_REASON)
+    return scan_project(proj)
+
+
 def cmd_scan(skip: tuple[str, ...] = ()) -> int:
     """Scan every manifest project not yet recorded; `skip` names projects to record as
     `skipped` (a scan that exceeded the time budget and was killed), never as findings."""
     DATA.mkdir(exist_ok=True)
     done = {r.project for r in _projects() if r.status in {"ok", "skipped"}}
-    for proj in load_manifest():
-        if proj["name"] in done:
-            continue
-        row = (
-            ProjectRow(project=proj["name"], status="skipped", detail=SKIP_REASON)
-            if proj["name"] in skip
-            else scan_project(proj)
-        )
-        line = row.model_dump_json() + "\n"
-        with (DATA / "projects.jsonl").open("a") as fh:
-            fh.write(line)
-        r_count = sum(f.rule_r for f in row.findings)
-        print(
-            f"{row.project}: {row.status} {row.modules} modules, R0={len(row.findings)} R={r_count}"
-        )
+    for proj in (p for p in load_manifest() if p["name"] not in done):
+        _record(_scan_or_skip(proj, skip))
     return 0
 
 
