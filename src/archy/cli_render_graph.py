@@ -66,6 +66,24 @@ def _unresolved_and_changed_lines(
     return lines
 
 
+def _section(header: str, items: Sequence[str]) -> list[str]:
+    """A blank line, `header`, then one `  - item` per entry; nothing when there are none."""
+    if not items:
+        return []
+    return ["", header, *(f"  - {item}" for item in items)]
+
+
+def _caveat_lines(caveat: str | None) -> list[str]:
+    return ["", f"# {caveat}"] if caveat else []
+
+
+def _resolution_lines(result: Affected | Impact) -> list[str]:
+    """What did not resolve (with did-you-mean) and what changed, for either result."""
+    return _unresolved_and_changed_lines(
+        result.unresolved, result.changed, _hint_map(result.unresolved_hints)
+    )
+
+
 def _hints_to_dicts(hints: Sequence[UnresolvedHint]) -> list[dict]:
     return [{"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in hints]
 
@@ -115,27 +133,11 @@ def _affected_to_text(result: Affected) -> str:
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
     lines.extend(_deleted_lines(result.deleted))
-    lines.extend(
-        _unresolved_and_changed_lines(
-            result.unresolved,
-            result.changed,
-            _hint_map(result.unresolved_hints),
-        )
-    )
-    if result.impacted_tests:
-        lines.append("")
-        lines.append("Tests to run:")
-        for q in result.impacted_tests:
-            lines.append(f"  - {q}")
-    if result.impacted_modules:
-        lines.append("")
-        lines.append("Other modules touched:")
-        for q in result.impacted_modules:
-            lines.append(f"  - {q}")
+    lines.extend(_resolution_lines(result))
+    lines.extend(_section("Tests to run:", result.impacted_tests))
+    lines.extend(_section("Other modules touched:", result.impacted_modules))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
-    if result.empty_caveat:
-        lines.append("")
-        lines.append(f"# {result.empty_caveat}")
+    lines.extend(_caveat_lines(result.empty_caveat))
     return "\n".join(lines)
 
 
@@ -182,22 +184,10 @@ def _impact_to_text(result: Impact) -> str:
             f"# {len(result.impacted)} module(s) depend on {len(result.changed)} changed module(s)"
         )
     lines = [headline]
-    lines.extend(
-        _unresolved_and_changed_lines(
-            result.unresolved,
-            result.changed,
-            _hint_map(result.unresolved_hints),
-        )
-    )
-    if result.impacted:
-        lines.append("")
-        lines.append("Impacted (transitive dependents):")
-        for q in result.impacted:
-            lines.append(f"  - {q}")
+    lines.extend(_resolution_lines(result))
+    lines.extend(_section("Impacted (transitive dependents):", result.impacted))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
-    if result.empty_caveat:
-        lines.append("")
-        lines.append(f"# {result.empty_caveat}")
+    lines.extend(_caveat_lines(result.empty_caveat))
     if result.chains:
         lines.append("")
         lines.append("Why (shortest import path to a changed module):")
@@ -216,7 +206,7 @@ def _graph_to_text(g: nx.DiGraph) -> str:
     internal = sorted(n for n, d in g.nodes(data=True) if not d.get("external"))
     lines = [f"# {len(internal)} internal module(s), {g.number_of_edges()} import edge(s)"]
     for n in internal:
-        lines.append(f"{n}")
+        lines.append(n)
         for t in sorted(g.successors(n)):
             marker = "ext" if g.nodes[t].get("external") else "int"
             lines.append(f"  -> [{marker}] {t}")
