@@ -1,0 +1,130 @@
+"""`bench/orphan_modules_precision.py` (#599): the rule, the sample and the verdict.
+
+The numbers are worked by hand in each docstring, because an expected value the code
+produced would pass whatever the code did.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import networkx as nx
+import pytest
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
+
+import orphan_modules_precision as om  # ty: ignore[unresolved-import]  (added to sys.path above)
+
+
+def _graph() -> nx.DiGraph:
+    """`a` imports `b`; `pkg` is a package; `main` is an entry point; the rest are traps."""
+    g = nx.DiGraph()
+    for name in ("a", "b", "main", "tests.helpers", "x.test_y", "x.leaf", "x.__main__"):
+        g.add_node(name, external=False, is_package=False)
+    g.add_node("pkg", external=False, is_package=True)
+    g.add_node("requests", external=True)
+    g.add_edge("a", "b")
+    g.graph["entrypoints"] = {"main": "console script"}
+    return g
+
+
+@pytest.mark.parametrize(
+    ("module", "expected"),
+    [
+        ("a", True),  # nothing imports it
+        ("x.leaf", True),
+        ("b", False),  # `a` imports it
+        ("pkg", False),  # a package init
+        ("main", False),  # an entry point
+        ("tests.helpers", False),  # a `tests` segment
+        ("x.test_y", False),  # a `test_` prefix
+        ("x.__main__", False),
+        ("requests", False),  # external
+    ],
+)
+def test_is_finding_applies_each_condition(module: str, expected: bool) -> None:
+    graph = _graph()
+    assert graph.in_degree("a") == 0  # the fixture reaches the fan-in-0 branch
+    assert om.is_finding(graph, module) is expected
+
+
+def test_wilson_lower_matches_the_hand_worked_interval() -> None:
+    """85 of 100: p = 0.85, z^2 = 3.8416.
+
+    centre = 0.85 + 3.8416 / 200 = 0.869208
+    spread = 1.96 * sqrt(0.85 * 0.15 / 100 + 3.8416 / 40000) = 1.96 * 0.037027 = 0.072573
+    lower  = (0.869208 - 0.072573) / (1 + 0.038416) = 0.76716
+    """
+    assert om.wilson_lower(85, 100) == pytest.approx(0.76716, abs=1e-4)
+    assert om.wilson_lower(0, 0) == 0.0
+    assert om.wilson_lower(0, 10) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_sample_keeps_every_module_up_to_the_cap_and_is_seeded() -> None:
+    few = [f"m{i}" for i in range(10)]
+    assert om.sample_findings(few[::-1]) == sorted(few)
+
+    many = [f"m{i:02d}" for i in range(40)]
+    first = om.sample_findings(many)
+    assert len(first) == om.SAMPLE_PER_PROJECT == 15
+    assert first == sorted(first)
+    assert set(first) <= set(many)
+    assert om.sample_findings(list(reversed(many))) == first  # order of input is irrelevant
+    assert om.sample_findings(many, seed=1) != first  # the seed is what fixes it
+
+
+def test_text_references_excludes_the_module_itself() -> None:
+    files = {
+        "pkg/mod.py": "# pkg.mod documents itself",
+        "setup.cfg": "plugins = pkg.mod",
+        "docs/a.md": "nothing here",
+    }
+    assert om.text_references(files, ("pkg.mod", "pkg/mod.py"), "pkg/mod.py") == ("setup.cfg",)
+
+
+def _per_project(dead_each: int, projects: int = 10, findings: int = 6, labelled: int = 10):
+    per = {f"p{i}": (findings, labelled, dead_each) for i in range(projects)}
+    return per, {name: 100 for name in per}
+
+
+@pytest.mark.parametrize(
+    ("dead_each", "outcome"),
+    [
+        (8, "ships"),  # 80 of 100 is exactly the bar (0.80 is not below it); Wilson lower 0.711
+        (9, "ships"),  # 90 of 100
+        (7, "closes"),  # 70 of 100 < 0.80
+    ],
+)
+def test_verdict_applies_the_precision_bar(dead_each: int, outcome: str) -> None:
+    per, modules = _per_project(dead_each)
+    v = om.verdict(per, modules)
+    assert v.labelled == 100
+    assert v.projects_powered == 10
+    assert v.outcome == outcome
+
+
+def test_verdict_is_underpowered_without_enough_projects_or_labels() -> None:
+    per, modules = _per_project(12, projects=9, labelled=12)  # 108 labelled, only 9 projects
+    v = om.verdict(per, modules)
+    assert v.labelled >= om.MIN_LABELLED  # so the project count is what makes it underpowered
+    assert v.outcome == "underpowered"
+    per, modules = _per_project(10, labelled=9)  # 10 projects but 90 labelled: below 100
+    v = om.verdict(per, modules)
+    assert v.labelled == 90
+    assert v.outcome == "underpowered"
+    per, modules = _per_project(5, findings=4)  # no project has the 5 findings needed
+    v = om.verdict(per, modules)
+    assert v.projects_powered == 0
+    assert v.outcome == "underpowered"
+
+
+def test_verdict_treats_an_always_zero_or_huge_firing_rate_as_an_artifact() -> None:
+    per, modules = _per_project(10, findings=0, labelled=0)
+    assert om.verdict(per, modules).outcome == "artifact"
+
+    per, modules = _per_project(10)
+    per["p0"] = (30, 10, 10)  # 30 of its 100 modules fire: above the 25% ceiling
+    v = om.verdict(per, modules)
+    assert v.outcome == "artifact"
+    assert v.precision is None
