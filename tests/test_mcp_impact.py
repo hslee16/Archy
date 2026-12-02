@@ -326,3 +326,25 @@ def test_impact_affected_expands_conftest(tmp_path: Path):
     payload = structured["result"]
     assert "tests.conftest" not in payload["impacted_tests"]
     assert "tests.test_x" in payload["impacted_tests"]
+
+
+def test_impact_mode_affected_carries_the_hint_and_nothing_resolved_on_the_wire(tmp_path: Path):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "registry.py").write_text("x = 1\n")
+    assert not (pkg / "registy.py").exists()
+
+    _content, wire = _call_tool(
+        create_server(),
+        "archy_impact",
+        {"path": str(tmp_path), "files": ["pkg/registy.py"], "mode": "affected"},
+    )
+
+    assert wire is not None
+    wire = wire["result"]
+    assert wire["nothing_resolved"] is True
+    assert wire["deleted"] == []
+    [hint] = wire["unresolved_hints"]
+    assert hint["ref"].endswith("pkg/registy.py")
+    assert hint["did_you_mean"][0].endswith("pkg/registry.py")

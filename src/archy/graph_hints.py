@@ -1,9 +1,10 @@
 """Did-you-mean hints and name resolution for a module or file the caller mistyped.
 
 archy:owns        hint_unresolved, resolve_modules, suggest_files, suggest_modules
-archy:mirrored-by hint_unresolved -> archy.graph, archy.mcp_runs_graph, archy.simulate,
-                  resolve_modules -> archy.graph, archy.mcp_runs_graph, archy.simulate,
-                  suggest_files -> archy.conventions, archy.graph, archy.impact
+archy:mirrored-by hint_unresolved -> archy.affected, archy.graph, archy.mcp_runs_graph,
+                  archy.simulate, resolve_modules -> archy.graph, archy.mcp_runs_graph,
+                  archy.simulate, suggest_files -> archy.conventions, archy.graph,
+                  archy.impact
 """
 
 from __future__ import annotations

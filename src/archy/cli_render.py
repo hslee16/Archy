@@ -54,6 +54,7 @@ from archy.cli_render_graph import (
     _graph_to_text,
     _impact_to_dict,
     _impact_to_text,
+    _nothing_resolved_lines,
     _opaque_lines,
 )
 from archy.cli_render_health import _health_to_dict, _health_to_text
@@ -108,6 +109,7 @@ __all__ = [
     "_module_view_to_text",
     "_namespace_gap_lines",
     "_namespace_gaps_to_json",
+    "_nothing_resolved_lines",
     "_opaque_lines",
     "_pattern_hints_to_text",
     "_presence_to_text",
