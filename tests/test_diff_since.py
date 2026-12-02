@@ -131,14 +131,64 @@ def test_a_project_outside_git_is_refused(tmp_path: Path):
     assert "is not inside a git repository" in result.output
 
 
-@pytest.mark.parametrize("extra", [["--strict"], ["--baseline", "b.json"]])
-def test_since_cannot_be_combined_with_a_stored_baseline_or_the_ratchet(
-    repo: Path, extra: list[str]
-):
-    result = CliRunner().invoke(main, ["diff", str(repo), "--since", "HEAD", *extra])
+def test_since_cannot_be_combined_with_a_stored_baseline(repo: Path):
+    result = CliRunner().invoke(
+        main, ["diff", str(repo), "--since", "HEAD", "--baseline", "b.json"]
+    )
 
     assert result.exit_code != 0
     assert "--since reads the baseline from git" in result.output
+
+
+def _strict(repo: Path, *extra: str):
+    return CliRunner().invoke(main, ["diff", str(repo), "--since", "HEAD", "--strict", *extra])
+
+
+def test_strict_against_a_ref_fails_on_a_cycle_the_ref_does_not_have(repo: Path):
+    """The fixture's `b -> a` edge is uncommitted, so HEAD has no cycle and it is new."""
+    result = _strict(repo, "--format", "json")
+
+    assert result.exit_code == 1, result.output
+    strict = json.loads(result.output)["strict"]
+    assert strict["passed"] is False
+    assert strict["baseline"] == "HEAD"  # the ref, not a file
+    assert [sorted(f["modules"]) for f in strict["findings"]] == [["pkg.a", "pkg.b"]]
+
+
+def test_strict_against_a_ref_carries_what_the_ref_already_has(repo: Path):
+    """Commit the cycle, change nothing: HEAD records it, so it is carried, not new."""
+    _commit(repo, "introduce the cycle")
+
+    result = _strict(repo, "--format", "json")
+
+    assert result.exit_code == 0, result.output
+    strict = json.loads(result.output)["strict"]
+    assert strict["passed"] is True
+    assert strict["findings"] == []
+    assert strict["carried_cycles"] == 1  # the fixture reaches the carried branch
+
+
+def test_a_refused_ratchet_against_a_ref_says_to_pick_another_ref(tmp_path: Path):
+    """A recorded layer violation whose rules are then deleted cannot be judged; the
+    remedy must name a ref, not the baseline-file command that cannot help here."""
+    root = tmp_path / "repo"
+    for rel in ("app/__init__.py", "app/domain.py", "app/infra.py"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("from app import infra\n" if rel.endswith("domain.py") else "")
+    (root / "archy.yaml").write_text(
+        "layers:\n  domain:\n    modules: [app.domain]\n  infra:\n    modules: [app.infra]\n"
+        "forbid:\n  - {from: domain, to: infra}\n"
+    )
+    init_git_repo(root)
+    _commit(root, "base with a recorded violation")
+    (root / "archy.yaml").unlink()
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD", "--strict"])
+
+    assert result.exit_code == 1, result.output
+    assert "no archy.yaml was found" in result.output
+    assert "--since <another ref> --strict" in result.output
+    assert "archy snapshot" not in result.output
 
 
 def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(repo: Path):
@@ -200,6 +250,19 @@ def test_mcp_reports_the_same_diff_and_refuses_with_error(repo: Path):
     assert "'no-such-ref' is not a git ref" in _union_payload(bad)["error"]
 
     _content, mixed = call_tool(
-        create_server(), "archy_diff", {"path": str(repo), "since": "HEAD", "strict": True}
+        create_server(),
+        "archy_diff",
+        {"path": str(repo), "since": "HEAD", "baseline": "b.json"},
     )
     assert "cannot be combined" in _union_payload(mixed)["error"]
+
+
+def test_mcp_strict_against_a_ref_reports_the_new_cycle(repo: Path):
+    _content, wire = call_tool(
+        create_server(), "archy_diff", {"path": str(repo), "since": "HEAD", "strict": True}
+    )
+    strict = _union_payload(wire)["strict"]
+
+    assert strict["passed"] is False
+    assert strict["baseline"] == "HEAD"
+    assert [sorted(f["modules"]) for f in strict["findings"]] == [["pkg.a", "pkg.b"]]

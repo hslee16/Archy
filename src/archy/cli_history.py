@@ -271,16 +271,20 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     click.echo(_snapshot_to_text(snap))
 
 
-def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None, *, strict: bool):
-    if baseline_path is not None or strict:
+def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
+    if baseline_path is not None:
         raise click.UsageError(
-            "--since reads the baseline from git, so it cannot be combined with "
-            "--baseline or --strict (the ratchet needs a committed baseline file)."
+            "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
         return baseline_at_ref(path, ref, _load_graph_pair)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
+
+
+def _ratchet_baseline(since: str | None, target: Path) -> tuple[Path | None, str]:
+    """`(file, label)` the ratchet is told about: no file and the ref, or the committed file."""
+    return (None, since) if since else (target, str(target))
 
 
 def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None, *, strict: bool):
@@ -319,8 +323,8 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
     help=(
         "Compare against the project as it was at this git ref (`HEAD` for the "
         "uncommitted work), read from git into a temporary directory: no snapshot "
-        "needed, and your working tree and index are not touched. Not with "
-        "--baseline or --strict."
+        "needed, and your working tree and index are not touched. With --strict "
+        "the ref is the ratchet's baseline. Not with --baseline."
     ),
 )
 @click.option(
@@ -349,8 +353,8 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
         "Exit 1 on a cycle, layer violation or required-reach violation the baseline "
         "does not carry, or when "
         "archy.yaml removes or narrows a rule the baseline fingerprint records. "
-        "Never on score. Requires --baseline: a committed file, never "
-        ".archy/baseline.json."
+        "Never on score. Requires --baseline (a committed file, never "
+        ".archy/baseline.json) or --since (a git ref)."
     ),
 )
 @_layer_config_errors
@@ -387,7 +391,7 @@ def diff(
         )
     target = baseline_path or default_baseline_path(path)
     if since is not None:
-        baseline = _baseline_at_ref_or_exit(path, since, baseline_path, strict=strict)
+        baseline = _baseline_at_ref_or_exit(path, since, baseline_path)
     else:
         baseline = _read_baseline_or_exit(path, target, baseline_path, strict=strict)
     g, full = _load_graph_pair(path)
@@ -399,13 +403,14 @@ def diff(
         "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
     }
     if strict:
+        ratchet_file, label = _ratchet_baseline(since, target)
         update["strict"] = strict_verdict(
             baseline,
             current,
             graph=g,
             root=path,
-            target=target,
-            label=str(target),
+            target=ratchet_file,
+            label=label,
             config_path=config_path,
             location_root=Path.cwd(),
         )

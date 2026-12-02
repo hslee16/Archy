@@ -512,7 +512,7 @@ def _compare(path: Path, baseline: Snapshot):
 
     The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
     baseline from a file and one from a git ref cannot drift apart on them.
-    `run_diff` adds `strict` itself, since only a stored baseline can be ratcheted.
+    `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
@@ -530,18 +530,28 @@ def _compare(path: Path, baseline: Snapshot):
 def _diff_at_ref(
     path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
-    if baseline is not None or strict:
+    if baseline is not None:
         return DiffErrorPayload(
-            error=(
-                "`since` reads the baseline from git, so it cannot be combined with "
-                "`baseline` or `strict` (the ratchet needs a committed baseline file)."
-            )
+            error="`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    return _compare(path, snapshot)[0]
+    report, current, graph, config_path = _compare(path, snapshot)
+    if not strict:
+        return report
+    verdict = strict_verdict(
+        snapshot,
+        current,
+        graph=graph,
+        root=path,
+        target=None,
+        label=since,
+        config_path=config_path,
+        location_root=path,
+    )
+    return report.model_copy(update={"strict": verdict})
 
 
 def _baseline_file(
