@@ -75,7 +75,7 @@ class ProjectRow(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     project: str
-    status: str  # "ok", "clone_failed", "scan_refused", "error"
+    status: str  # "ok", "skipped", "clone_failed", "scan_refused", "error"
     detail: str = ""
     modules: int = 0
     findings: tuple[OrphanFinding, ...] = ()
