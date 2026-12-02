@@ -255,7 +255,7 @@ def _missing_module_view(
     """The answer for a module the census did not collect.
 
     Split out of `compute_module_view`: the collected path there is a
-    straight line, and this detour is where the branching lives — a view
+    straight line, and this detour is where the branching lives: a view
     for a module that exists but did not parse, a refusal for one that
     does not exist.
     """
