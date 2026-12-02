@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "ddfc26210ce9",
+  "strategy": "manual-commit",
+  "branch": "alee/orphan-modules-harness",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/orphan_modules_precision.py",
+    "tests/test_orphan_modules_precision.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/dd/fc26210ce9/0/metadata.json",
+      "transcript": "/dd/fc26210ce9/0/full.jsonl",
+      "content_hash": "/dd/fc26210ce9/0/content_hash.txt",
+      "prompt": "/dd/fc26210ce9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3216,
+    "cache_creation_tokens": 1885700,
+    "cache_read_tokens": 271779130,
+    "output_tokens": 671320,
+    "api_call_count": 1319
+  }
+}
