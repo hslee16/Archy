@@ -16,18 +16,28 @@ that passes run the whole suite to confirm nothing else catches it.
 
     uv run python bench/mutate.py 60          # sample 60 mutations
     uv run python bench/mutate.py 60 7        # ... with seed 7
+    uv run python bench/mutate.py --since origin/main   # only lines this branch changed
+    uv run python bench/mutate.py --files src/archy/headers.py   # only these files
+
+`--since REF` and `--files` mutate every candidate line they reach, with no
+sampling unless `N` is also given, so a refactor's tests can be checked in one
+command (#894). `--since` reaches only lines the working tree changed relative to
+REF (`git diff -U0`); a file added since REF counts whole (untracked files are not
+in that diff), a deleted line counts for nothing. Each surviving mutation prints
+the line before and after, so a no-op that survives is visible.
 
 Not wired into CI. Each surviving mutation costs a full suite run, so this is a
 tool to reach for when auditing a test file or before trusting a gate, not a
 gate itself. A kill-rate threshold would need pre-registering rather than
 fitting to whatever today's number happens to be.
 
-archy:owns        candidates, main, run
+archy:owns        candidates, changed_lines, main, run
 archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
 
+import argparse
 import ast
 import io
 import os
@@ -105,15 +115,58 @@ def _first_mutation(line: str) -> tuple[str, str, str] | None:
     return next((m for m in MUTATIONS if re.search(m[0], line)), None)
 
 
-def candidates() -> list[tuple[Path, int, str, str, str]]:
-    out = []
-    for path in sorted(SRC.rglob("*.py")):
-        source = path.read_text(encoding="utf-8")
-        prose = _prose_lines(source)
-        for i, line in enumerate(source.splitlines()):
-            if i not in prose and (mutation := _first_mutation(line)):
-                out.append((path, i, *mutation))
-    return out
+_HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+
+
+def changed_lines(ref: str) -> dict[Path, set[int]]:
+    """0-based line numbers under `SRC` the working tree changed relative to `ref`.
+
+    Read from `git diff -U0`, so only added or rewritten lines are named: a deleted
+    line leaves nothing to mutate, and a new file is named whole. Raises ValueError
+    when git cannot compare with `ref`, never an empty answer a clean branch would
+    also give.
+    """
+    proc = subprocess.run(
+        ["git", "diff", "-U0", "--no-color", ref, "--", str(SRC)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"git cannot compare with {ref!r}: {proc.stderr.strip()}")
+    found: dict[Path, set[int]] = {}
+    current: set[int] = set()
+    for line in proc.stdout.splitlines():
+        if line.startswith("+++ "):
+            # A deleted file is `+++ /dev/null` with `+0,0` hunks: it adds no lines.
+            current = found.setdefault(Path(line[6:]), set())
+        elif hunk := _HUNK.match(line):
+            start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
+            current.update(range(start - 1, start - 1 + count))
+    return {path: lines for path, lines in found.items() if lines}
+
+
+def _file_candidates(path: Path, wanted: set[int] | None) -> list[tuple[Path, int, str, str, str]]:
+    """The mutable lines of one file, or only those of `wanted` (0-based) when given."""
+    source = path.read_text(encoding="utf-8")
+    prose = _prose_lines(source)
+    lines = enumerate(source.splitlines())
+    reach = [(i, line) for i, line in lines if wanted is None or i in wanted]
+    return [
+        (path, i, *mutation)
+        for i, line in reach
+        if i not in prose and (mutation := _first_mutation(line))
+    ]
+
+
+def candidates(
+    only: dict[Path, set[int]] | None = None,
+) -> list[tuple[Path, int, str, str, str]]:
+    """Every mutable line under `SRC`, or only the lines `only` names (path -> 0-based lines)."""
+    paths = [p for p in sorted(SRC.rglob("*.py")) if only is None or p in only]
+    return [
+        c for path in paths for c in _file_candidates(path, None if only is None else only[path])
+    ]
 
 
 def run(cmd: list[str], timeout: int) -> str:
@@ -234,19 +287,56 @@ def _verdict(path: Path) -> str:
     return verdict
 
 
+def _arguments(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="mutate.py", description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "n",
+        nargs="?",
+        type=int,
+        help="mutations to sample (default 60; with --since or --files, all unless given)",
+    )
+    parser.add_argument("seed", nargs="?", type=int, default=1)
+    parser.add_argument("--since", metavar="REF", help="only lines changed relative to REF")
+    parser.add_argument("--files", nargs="+", type=Path, help="only these files")
+    return parser.parse_args(argv)
+
+
+def _reach(args: argparse.Namespace) -> dict[Path, set[int]] | None:
+    """The lines to mutate, or None for the whole of `SRC`."""
+    if args.since is None and args.files is None:
+        return None
+    named = {Path(f) for f in args.files or ()}
+    if args.since is not None:
+        changed = changed_lines(args.since)
+        return {p: ls for p, ls in changed.items() if p in named} if named else changed
+    reach: dict[Path, set[int]] = {}
+    for path in named:
+        if not path.is_file() or not path.is_relative_to(SRC):
+            raise ValueError(f"{path} is not a file under {SRC}")
+        reach[path] = set(range(len(path.read_text(encoding="utf-8").splitlines())))
+    return reach
+
+
 def main() -> int:
     _exit_on_termination()
-    n = int(sys.argv[1]) if len(sys.argv) > 1 else 60
-    seed = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    args = _arguments(sys.argv[1:])
+    try:
+        reach = _reach(args)
+    except ValueError as exc:
+        print(f"# refusing to run: {exc}")
+        return 2
 
     if (refusal := _refusal()) is not None:
         print(refusal)
         return 2
 
-    picks = candidates()
-    random.Random(seed).shuffle(picks)
-    picks = picks[:n]
-    print(f"# {len(picks)} mutations sampled from {len(candidates())} candidate lines\n")
+    pool = candidates(reach)
+    picks = list(pool)
+    random.Random(args.seed).shuffle(picks)
+    if reach is None or args.n is not None:
+        picks = picks[: 60 if args.n is None else args.n]
+    scope = "the whole of src" if reach is None else f"{len(reach)} file(s) in reach"
+    print(f"# {len(picks)} mutations from {len(pool)} candidate lines in {scope}\n")
 
     survivors: list[tuple[Path, int, str, str]] = []
     inconclusive: list[tuple[Path, int, str]] = []
@@ -257,6 +347,7 @@ def main() -> int:
             # writing and testing still reaches the restore below. Outside it,
             # a Ctrl-C in that window left the tree corrupted.
             lines = original.splitlines(keepends=True)
+            before = lines[i]
             lines[i] = re.sub(pat, repl, lines[i], count=1)
             _write_source(path, "".join(lines))
 
@@ -267,7 +358,10 @@ def main() -> int:
                 print(f"TIMEOUT   {path}:{i + 1}  [{label}]  (not counted either way)")
             elif verdict == "pass":
                 survivors.append((path, i + 1, label, lines[i].strip()[:88]))
-                print(f"SURVIVED  {path}:{i + 1}  [{label}]\n          {lines[i].strip()[:88]}")
+                print(
+                    f"SURVIVED  {path}:{i + 1}  [{label}]\n"
+                    f"          - {before.strip()[:84]}\n          + {lines[i].strip()[:84]}"
+                )
         finally:
             _write_source(path, original)
         if k % 10 == 0:

@@ -132,7 +132,8 @@ predicate could both be changed with all 1,218 tests passing (#438).
 Nothing else settles it. Reading is not enough, and this is not a counsel of
 perfection: five consecutive review rounds each found a test the previous round
 had just declared sound, including tests written specifically to close this
-class of gap. `bench/mutate.py` does it in bulk; by hand is fine for one test.
+class of gap. `bench/mutate.py` does it in bulk, and `--since origin/main` limits it to the lines
+a branch changed; by hand is fine for one test.
 
 The three shapes, each of which shipped here:
 
