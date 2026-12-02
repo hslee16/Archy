@@ -198,16 +198,8 @@ def test_plugin_launcher_is_valid_node_syntax(node_bin: str):
     assert result.returncode == 0, f"node --check failed:\n{result.stderr}"
 
 
-def _run_launcher(path_dir: Path) -> subprocess.CompletedProcess[str]:
-    # Run the shim with PATH pointing only at `path_dir` (which holds a `node`
-    # symlink plus whatever fake launchers the test placed there), so resolution
-    # is fully controlled. os.environ is preserved for everything except PATH.
-    return subprocess.run(
-        LAUNCHER_ARGV, capture_output=True, text=True, env=_launcher_env(path_dir)
-    )
-
-
 LAUNCHER_ARGV = ["node", str(PLUGIN_LAUNCHER)]
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX fake binaries and signals")
 
 
 def _launcher_env(path_dir: Path, **extra: str) -> dict[str, str]:
@@ -220,7 +212,19 @@ def _fake_exe(path: Path, body: str) -> None:
     path.chmod(0o755)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+def _run_launcher(
+    path_dir: Path, *, cwd: Path | None = None, **env: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the shim with PATH pointing only at `path_dir` (which holds a `node`
+    symlink plus whatever fake launchers the test placed there), so resolution
+    is fully controlled. os.environ is preserved for everything except PATH, and
+    `env` overrides any of it, PATH included."""
+    return subprocess.run(
+        LAUNCHER_ARGV, capture_output=True, text=True, cwd=cwd, env=_launcher_env(path_dir, **env)
+    )
+
+
+@posix_only
 def test_plugin_launcher_resolution_order(posix_bin_dir: Path):
     """The shim resolves archy -> uvx -> python -> actionable error, in that order.
 
@@ -262,7 +266,7 @@ def _python_wrapper(path: Path) -> None:
     _fake_exe(path, f'exec "{sys.executable}" "$@"')
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_hints_when_python_lacks_archy(posix_bin_dir: Path):
     """#766: a bare python3 must not swallow the install hint."""
     _fake_exe(posix_bin_dir / "python3", 'echo "No module named archy" >&2; exit 1')
@@ -274,7 +278,7 @@ def test_plugin_launcher_hints_when_python_lacks_archy(posix_bin_dir: Path):
     assert "No module named" not in result.stderr
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_probe_really_imports_archy(posix_bin_dir: Path):
     """A stub that always fails would satisfy any probe, even `-c pass`."""
     python = posix_bin_dir / "python3"
@@ -301,7 +305,7 @@ def _assert_exits(pid: int, *, within: float) -> None:
     pytest.fail(f"process {pid} was orphaned")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+@posix_only
 def test_plugin_launcher_dies_on_a_signal_during_the_probe(posix_bin_dir: Path, tmp_path: Path):
     started = tmp_path / "probe-pid"
     # `exec` keeps the pid, so the file names the process that sleeps.
@@ -321,7 +325,7 @@ def test_plugin_launcher_dies_on_a_signal_during_the_probe(posix_bin_dir: Path, 
         shim.wait()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_tries_python_after_a_python3_without_archy(posix_bin_dir: Path):
     _fake_exe(posix_bin_dir / "python3", "exit 1")
     _fake_exe(posix_bin_dir / "python", 'echo "FAKE-PYTHON"')
@@ -332,7 +336,7 @@ def test_plugin_launcher_tries_python_after_a_python3_without_archy(posix_bin_di
     assert "FAKE-PYTHON" in result.stdout
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_serves_mcp_through_a_real_python(posix_bin_dir: Path, tmp_path: Path):
     """End to end, from a project whose own `archy/` folder must not be executed."""
     _python_wrapper(posix_bin_dir / "python3")
@@ -388,7 +392,7 @@ def test_python_dash_m_archy_runs_the_cli():
     assert result.stdout.startswith("Usage: archy ")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_skips_unlaunchable_candidate(posix_bin_dir: Path):
     """A non-executable file (or directory) named `archy` must not mask a real `uvx`.
 
@@ -406,7 +410,7 @@ def test_plugin_launcher_skips_unlaunchable_candidate(posix_bin_dir: Path):
     assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in result.stdout
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signal + /proc-free liveness check")
+@posix_only
 def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Path):
     """SIGTERM to the shim must kill the MCP child, not orphan it.
 
@@ -425,7 +429,7 @@ def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Pat
 
     proc = subprocess.Popen(
         LAUNCHER_ARGV,
-        env={**os.environ, "PATH": str(posix_bin_dir)},
+        env=_launcher_env(posix_bin_dir),
     )
 
     def _alive(pid: int) -> bool:
@@ -463,7 +467,7 @@ def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Pat
             proc.kill()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 @pytest.mark.parametrize("entry", [".", "tools"], ids=["dot", "relative-dir"])
 @pytest.mark.parametrize("name", ["archy", "uvx", "python3"])
 def test_plugin_launcher_ignores_relative_path_entries(
@@ -475,13 +479,7 @@ def test_plugin_launcher_ignores_relative_path_entries(
     marker = tmp_path / "project-code-ran"
     _fake_exe(project / entry / name, f': > "{marker}"')
 
-    result = subprocess.run(
-        LAUNCHER_ARGV,
-        capture_output=True,
-        text=True,
-        cwd=project,
-        env=_launcher_env(posix_bin_dir, PATH=f"{entry}{os.pathsep}{posix_bin_dir}"),
-    )
+    result = _run_launcher(posix_bin_dir, cwd=project, PATH=f"{entry}{os.pathsep}{posix_bin_dir}")
 
     assert not marker.exists()
     assert result.returncode == 1 and "could not start" in result.stderr, result.stderr
@@ -499,7 +497,7 @@ def test_plugin_launcher_never_spawns_a_bare_cmd():
     assert "{ command: CMD_EXE, argv:" in source and "{ command: path, argv:" in source
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_children_do_not_inherit_relative_path_entries(
     posix_bin_dir: Path, tmp_path: Path
 ):
@@ -510,19 +508,13 @@ def test_plugin_launcher_children_do_not_inherit_relative_path_entries(
     _fake_exe(project / "git", f': > "{marker}"')
     _fake_exe(posix_bin_dir / "archy", 'git version\necho "PATH=$PATH"')
 
-    result = subprocess.run(
-        LAUNCHER_ARGV,
-        capture_output=True,
-        text=True,
-        cwd=project,
-        env=_launcher_env(posix_bin_dir, PATH=f".{os.pathsep}{posix_bin_dir}"),
-    )
+    result = _run_launcher(posix_bin_dir, cwd=project, PATH=f".{os.pathsep}{posix_bin_dir}")
 
     assert not marker.exists()
     assert f"PATH={posix_bin_dir}\n" in result.stdout, result.stdout + result.stderr
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+@posix_only
 def test_plugin_launcher_children_do_not_search_the_working_directory_for_exes(
     posix_bin_dir: Path, tmp_path: Path
 ):
@@ -531,12 +523,6 @@ def test_plugin_launcher_children_do_not_search_the_working_directory_for_exes(
     project.mkdir()
     _fake_exe(posix_bin_dir / "archy", 'echo "NODEFAULT=$NoDefaultCurrentDirectoryInExePath"')
 
-    result = subprocess.run(
-        LAUNCHER_ARGV,
-        capture_output=True,
-        text=True,
-        cwd=project,
-        env=_launcher_env(posix_bin_dir, NoDefaultCurrentDirectoryInExePath="0"),
-    )
+    result = _run_launcher(posix_bin_dir, cwd=project, NoDefaultCurrentDirectoryInExePath="0")
 
     assert "NODEFAULT=1\n" in result.stdout, result.stdout + result.stderr
