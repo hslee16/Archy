@@ -208,7 +208,8 @@ def test_deleted_in_project_py_is_not_unresolved(tmp_path: Path):
 
 def test_renamed_py_old_path_is_deleted_not_unresolved(tmp_path: Path):
     repo, module = _repo_with_imported_module(tmp_path)
-    renamed = module.with_name("b.py")
+    # A name nothing in the tree resembles, so no near miss reclassifies it (#631).
+    renamed = module.with_name("zzz_moved_far_away.py")
     module.rename(renamed)
     assert not module.exists()
     assert renamed.is_file()
@@ -512,3 +513,62 @@ def test_conftest_expansion_respects_filter(tmp_path: Path):
     )
     assert "tests.unit.test_x" in result.impacted_tests
     assert "tests.conftest" not in result.impacted_tests
+
+
+def _typo_project(tmp_path: Path) -> tuple[Path, Path]:
+    """`pkg/registry.py` exists; the returned `pkg/registy.py` is a typo of it."""
+    repo = tmp_path / "repo"
+    pkg = repo / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "registry.py").write_text("x = 1\n")
+    tests = repo / "tests"
+    tests.mkdir()
+    (tests / "__init__.py").write_text("")
+    (tests / "test_registry.py").write_text("from pkg.registry import x\n")
+    typo = pkg / "registy.py"
+    assert not typo.exists()  # absent, so it is classed deleted before the hint runs
+    return repo, typo
+
+
+def test_a_mistyped_py_path_is_unresolved_with_a_suggestion_not_deleted(tmp_path: Path):
+    repo, typo = _typo_project(tmp_path)
+
+    result = find_affected(build_graph(repo), [typo], project_root=repo)
+
+    assert result.unresolved == (str(typo),)
+    assert result.deleted == ()
+    assert result.deleted_reason is None
+    assert [(h.ref, h.did_you_mean) for h in result.unresolved_hints] == [
+        (str(typo), (str(typo.with_name("registry.py")),))
+    ]
+    assert result.nothing_resolved is True
+    dumped = result.model_dump()
+    assert dumped["nothing_resolved"] is True
+    assert dumped["unresolved_hints"][0]["ref"] == str(typo)
+
+
+def test_a_deleted_path_with_no_near_miss_keeps_the_deleted_output(tmp_path: Path):
+    repo, _typo = _typo_project(tmp_path)
+    gone = repo / "pkg" / "zzz_long_gone.py"
+
+    result = find_affected(build_graph(repo), [gone], project_root=repo)
+
+    assert result.deleted == (str(gone),)
+    assert result.unresolved == ()
+    assert result.unresolved_hints == ()
+    assert result.deleted_reason == DELETED_OR_RENAMED_REASON
+    # Only deleted files: that has its own explanation, so it is not "nothing resolved".
+    assert result.nothing_resolved is False
+
+
+def test_nothing_resolved_is_false_once_any_file_resolves(tmp_path: Path):
+    repo, typo = _typo_project(tmp_path)
+    good = repo / "pkg" / "registry.py"
+
+    result = find_affected(build_graph(repo), [typo, good], project_root=repo)
+
+    assert result.changed == ("pkg.registry",)
+    assert result.unresolved == (str(typo),)
+    assert result.nothing_resolved is False
+    assert result.impacted_tests == ("tests.test_registry",)

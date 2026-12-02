@@ -27,7 +27,7 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.graph import suggest_modules
+from archy.graph import UnresolvedHint, hint_unresolved, suggest_modules
 from archy.impact import (
     STATIC_ONLY_CAVEAT,
     OpaqueSite,
@@ -74,6 +74,8 @@ class Affected(BaseModel):
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
     unreadable_dirs: tuple[str, ...] = ()
+    # Near misses for `unresolved` (#631), as `Impact.unresolved_hints`.
+    unresolved_hints: tuple[UnresolvedHint, ...] = ()
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.
@@ -83,6 +85,17 @@ class Affected(BaseModel):
         if self.changed and not self.impacted_tests:
             return STATIC_ONLY_CAVEAT
         return None
+
+    @computed_field
+    @property
+    def nothing_resolved(self) -> bool:
+        """No file resolved to a module, so "0 tests affected" answers nothing.
+
+        Deleted or renamed files do not count as unresolved here: they have their
+        own explanation (`deleted_reason`), and a run of only those is not a
+        lookup that failed.
+        """
+        return bool(self.unresolved) and not self.changed
 
     @computed_field
     @property
@@ -135,6 +148,10 @@ def find_affected(
         else:
             changed.add(qualname)
 
+    deleted, unresolved, unresolved_hints = _reclassify_typos(
+        graph, deleted, unresolved, project_root
+    )
+
     impacted = _bounded_ancestors(graph, changed, depth=depth)
     impacted -= changed
     impacted = {q for q in impacted if not graph.nodes[q].get("external")}
@@ -160,11 +177,33 @@ def find_affected(
         opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
+        unresolved_hints=unresolved_hints,
         deleted=tuple(sorted(deleted)),
         impacted_modules=tuple(sorted(modules)),
         impacted_tests=tuple(sorted(tests)),
         depth=depth,
         test_filter=test_filter,
+    )
+
+
+def _reclassify_typos(
+    graph: nx.DiGraph, deleted: list[str], unresolved: list[str], project_root: Path
+) -> tuple[list[str], list[str], tuple[UnresolvedHint, ...]]:
+    """Move a "deleted" path with a close match to `unresolved`, and hint every near miss.
+
+    A mistyped `.py` path does not exist, so it is first classed as deleted, which
+    reads as a typo of nothing (#631). A path that is close to a current module is
+    far more likely a typo or a rename than a deletion, so it is reported with the
+    suggestion instead. A path with no near miss stays deleted and its output is
+    unchanged.
+    """
+    hints = hint_unresolved(graph, [*unresolved, *deleted], base=project_root)
+    near = {h.ref for h in hints}
+    typos = [d for d in deleted if d in near]
+    return (
+        [d for d in deleted if d not in near],
+        [*unresolved, *typos],
+        hints,
     )
 
 

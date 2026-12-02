@@ -6,6 +6,7 @@ archy:mirrored-by _affected_to_dict -> archy.cli_graph, archy.cli_render,
                   _graph_to_text -> archy.cli_graph, archy.cli_render,
                   _impact_to_dict -> archy.cli_graph, archy.cli_render,
                   _impact_to_text -> archy.cli_graph, archy.cli_render,
+                  _nothing_resolved_lines -> archy.cli_graph, archy.cli_render,
                   _opaque_lines -> archy.cli_graph, archy.cli_render
 """
 
@@ -24,6 +25,10 @@ def _affected_to_dict(result: Affected) -> dict:
     return {
         "changed": list(result.changed),
         "unresolved": list(result.unresolved),
+        "unresolved_hints": [
+            {"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in result.unresolved_hints
+        ],
+        "nothing_resolved": result.nothing_resolved,
         "deleted": list(result.deleted),
         "deleted_reason": result.deleted_reason,
         "impacted_modules": list(result.impacted_modules),
@@ -72,6 +77,15 @@ def _unresolved_and_changed_lines(
     return lines
 
 
+def _nothing_resolved_lines(result: Affected) -> list[str]:
+    """For `--quiet`: stdout is what xargs reads, so an empty list needs its reason on stderr."""
+    if not result.nothing_resolved:
+        return []
+    return _unresolved_and_changed_lines(
+        result.unresolved, (), {h.ref: h.did_you_mean for h in result.unresolved_hints}
+    )
+
+
 def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
     if not sites:
         return []
@@ -89,16 +103,30 @@ def _site_text(site: OpaqueSite) -> str:
 
 
 def _affected_to_text(result: Affected) -> str:
-    lines = [
-        f"# depth={result.depth}, "
-        f"{len(result.impacted_tests)} test(s), "
-        f"{len(result.impacted_modules)} module(s) "
-        f"affected by {len(result.changed)} changed module(s)"
-    ]
+    if result.nothing_resolved:
+        # "0 test(s) affected" reads as "no tests needed"; no file was looked up.
+        headline = (
+            f"# nothing analysed: none of {len(result.unresolved)} file(s) resolved to a module, "
+            "so no tests were selected"
+        )
+    else:
+        headline = (
+            f"# depth={result.depth}, "
+            f"{len(result.impacted_tests)} test(s), "
+            f"{len(result.impacted_modules)} module(s) "
+            f"affected by {len(result.changed)} changed module(s)"
+        )
+    lines = [headline]
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
     lines.extend(_deleted_lines(result.deleted))
-    lines.extend(_unresolved_and_changed_lines(result.unresolved, result.changed))
+    lines.extend(
+        _unresolved_and_changed_lines(
+            result.unresolved,
+            result.changed,
+            {h.ref: h.did_you_mean for h in result.unresolved_hints},
+        )
+    )
     if result.impacted_tests:
         lines.append("")
         lines.append("Tests to run:")
