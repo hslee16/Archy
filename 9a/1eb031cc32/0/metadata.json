@@ -1,0 +1,102 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "9a1eb031cc32",
+  "session_id": "f4d5be0b-35d5-467a-9a39-b71fa078e045",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-02T08:05:31.156624Z",
+  "branch": "alee/safety-claim-git-subcommands",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "381e087fa751",
+  "token_usage": {
+    "input_tokens": 1836,
+    "cache_creation_tokens": 1310058,
+    "cache_read_tokens": 159316317,
+    "output_tokens": 477652,
+    "api_call_count": 795
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-02T02:42:34.959898Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "be8caacd2bf8",
+      "timestamp": "2026-12-02T02:42:34.959898Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-02T03:06:45.17605Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "b6d549dd38e2",
+      "timestamp": "2026-12-02T03:06:45.17605Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_012LF2tit8XrXULBAXAhhDna",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "381e087fa751",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 494,
+        "end": 495,
+        "entry_ids": [
+          "bccf0f97-cc54-444e-91ac-31686686838b"
+        ],
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_012LF2tit8XrXULBAXAhhDna"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 118
+  }
+}
