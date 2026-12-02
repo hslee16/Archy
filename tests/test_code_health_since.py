@@ -4,11 +4,11 @@ A real git repository is built here and a stub `cs` stands in for the vendor too
 reads `# score: X` from the first line of each file it is asked about (no marker, no
 score). Every number is worked by hand.
 
-    at REF         big.py   score 4.0, 6 code lines   gone.py   score 8.0, 2 lines
-    working tree   big.py   score 6.0, 6 code lines   new.py    score 10.0, 2 lines
+    at REF         big.py   score 4.0, 5 code lines   gone.py   score 8.0, 5 code lines
+    working tree   big.py   score 6.0, 5 code lines   new.py    score 10.0, 5 code lines
 
-Weighted before = (4*6 + 8*2) / 8 = 40 / 8 = 5.0. Weighted after = (6*6 + 10*2) / 8 =
-56 / 8 = 7.0. Delta +2.0. Unweighted before (4 + 8) / 2 = 6.0, after (6 + 10) / 2 = 8.0.
+Weighted before = (4*5 + 8*5) / 10 = 60 / 10 = 6.0. Weighted after = (6*5 + 10*5) / 10 =
+80 / 10 = 8.0. Delta +2.0. Unweighted before (4 + 8) / 2 = 6.0, after (6 + 10) / 2 = 8.0.
 """
 
 from __future__ import annotations
@@ -44,8 +44,15 @@ BODY = "a = 1\nb = 2\nc = 3\nd = 4\ne = 5\n"  # five code lines after the marker
 
 def _file(root: Path, name: str, score: float | None) -> None:
     marker = "# archy: unscored\n" if score is None else f"# score: {score}\n"
-    # The marker is a comment, so only BODY counts; `gone`/`new` get one code line less.
+    # The marker is a comment, so only BODY's five lines count.
     (root / "src" / "archy" / name).write_text(marker + BODY)
+
+
+def _worktree_count(repo: Path) -> int:
+    listing = subprocess.run(
+        ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
+    )
+    return listing.stdout.count("\n")
 
 
 @pytest.fixture
@@ -127,29 +134,18 @@ def test_a_ref_that_is_not_a_commit_is_refused_and_leaves_no_worktree(repo: Path
     assert ch.main(["--since", "no-such-ref"], root=repo) == 2
 
     assert "'no-such-ref' is not a commit" in capsys.readouterr().err
-    assert (
-        subprocess.run(
-            ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
-        ).stdout.count("\n")
-        == 1
-    )
+    assert _worktree_count(repo) == 1
 
 
 @posix_only
 def test_the_worktree_is_removed_after_success_and_after_a_failure(repo: Path):
-    def worktrees() -> int:
-        out = subprocess.run(
-            ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
-        ).stdout
-        return out.count("\n")
-
     ch.measure_at(repo, "HEAD")
-    assert worktrees() == 1
+    assert _worktree_count(repo) == 1
 
     with pytest.raises(RuntimeError), ch._worktree_at(repo, "HEAD"):
-        assert worktrees() == 2  # it exists while measuring
+        assert _worktree_count(repo) == 2  # it exists while measuring
         raise RuntimeError("boom")
-    assert worktrees() == 1
+    assert _worktree_count(repo) == 1
 
 
 def test_a_missing_cs_is_refused_naming_it(repo: Path, monkeypatch, capsys):
