@@ -12,7 +12,8 @@ package archy names its modules without.
 
 A base is read as its name stood at the `class` statement: a later rebinding
 does not move it, and a star import after an explicit import of the name wins,
-as it does at runtime (#1027). Still read from the final namespace, so possibly
+as it does at runtime (#1027). A nested `class Error(Error)` takes the base
+from its enclosing scope, not from itself. Still read from the final namespace, so possibly
 wrong: a star source whose `__all__` hides the name, or a name shadowed inside a
 class body.
 
@@ -107,6 +108,11 @@ class ClassIndex:
             return self.resolve(module, dotted, view, nested=dotted != cls.name)
         if dotted != cls.name:
             return self.resolve(module, dotted)
+        if cls.name not in space.replaced and (module, cls.name) in self.nodes:
+            # A nested `class Error(Error)` names what the enclosing scope calls
+            # `Error`, never itself.
+            found = self.resolve(module, dotted, nested=False)
+            return None if found == (module, cls.name) else found
         if dotted in space.replaced:
             target = space.replaced[dotted]
             return None if target is None else self._follow(target, set())
