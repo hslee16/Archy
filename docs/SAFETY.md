@@ -13,7 +13,7 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 | | |
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
-| Subprocesses | `git` only, and only `git -C <project> rev-parse` and `git -C <project> log`. Both read history; neither changes it. |
+| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
 | Your analysed code | Parsed with tree-sitter, never imported or executed. |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
@@ -45,11 +45,15 @@ Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
 (`test_only_git_modules_use_subprocess`)
 
 Running the command matrix records every subprocess call: each is
-`git -C <project> rev-parse ...`, `git -C <project> log ...` or
-`git -C <project> archive --format=tar <ref>`, and all three subcommands are
-actually exercised. `archive` is what `archy diff --since REF` uses: it writes
-the tree at the ref to a temporary directory, which is removed afterwards, and
-never touches your working tree, index or `.git`.
+`git -C <project> rev-parse ...`, `log ...`, `blame -w -p -- <file>`,
+`diff --name-status -z -M <ref> --`, `ls-files --others --exclude-standard -z`
+or `archive --format=tar <ref>`, with the arguments the test allows for each, and
+all six subcommands are actually exercised. `blame` is what
+`archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
+that differ from a ref (`archy health --since REF`). `archive` is what
+`archy diff --since REF` uses: it writes the tree at the ref to a temporary
+directory, which is removed afterwards, and never touches your working tree,
+index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
 
 `archy contracts` and `archy check --contracts` run import-linter inside the
