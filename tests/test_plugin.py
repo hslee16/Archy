@@ -177,6 +177,7 @@ def test_plugin_floor_covers_every_skill_table_tool():
     """
     skill_tools = _skill_table_tools(PLUGIN_SKILL.read_text())
     assert skill_tools, "skill table parsed no tools"
+    # Extra (historical) entries in the map are fine; only tools the table names need one.
     missing = sorted(skill_tools - TOOL_FIRST_VERSION.keys())
     assert missing == [], f"add first-version entries for {missing}"
     required = max(TOOL_FIRST_VERSION[name] for name in skill_tools)
@@ -185,8 +186,6 @@ def test_plugin_floor_covers_every_skill_table_tool():
         f"EXPECTED_SPEC floor {floor} is below newest skill-table tool {required}; "
         "raise the shim / README / EXPECTED_SPEC together"
     )
-    # Extra tools in the map (historical) are fine; every current MCP registration
-    # that the skill table names must be covered above.
 
 
 def test_plugin_launcher_is_valid_node_syntax(node_bin: str):
@@ -231,15 +230,14 @@ def test_plugin_launcher_resolution_order(posix_bin_dir: Path):
 
     The whole point of #150: with a real `archy` it uses that; else `uvx` with the
     pinned spec; else a Python with archy; with none it exits non-zero with a hint
-    instead of failing silently.
+    instead of failing silently. Python is the last resort, and with nothing
+    resolvable the shim exits non-zero with a hint rather than hanging.
     """
-    # 1. A real `archy` wins and is called as `archy mcp`.
     archy = posix_bin_dir / "archy"
     _fake_exe(archy, 'echo "FAKE-ARCHY [$*]"')
     r1 = _run_launcher(posix_bin_dir)
     assert r1.returncode == 0 and "FAKE-ARCHY [mcp]" in r1.stdout, r1.stderr
 
-    # 2. No archy, only uvx -> `uvx <spec> mcp`.
     archy.unlink()
     uvx = posix_bin_dir / "uvx"
     _fake_exe(uvx, 'echo "FAKE-UVX [$*]"')
@@ -247,7 +245,6 @@ def test_plugin_launcher_resolution_order(posix_bin_dir: Path):
     assert r2.returncode == 0, r2.stderr
     assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in r2.stdout
 
-    # 3. Only python3, and its probe passes -> it runs `mcp` (the last resort).
     uvx.unlink()
     py = posix_bin_dir / "python3"
     _fake_exe(py, 'echo "FAKE-PY [$*]"')
@@ -255,7 +252,6 @@ def test_plugin_launcher_resolution_order(posix_bin_dir: Path):
     assert r3.returncode == 0, r3.stderr
     assert "FAKE-PY [-E -c " in r3.stdout and r3.stdout.rstrip().endswith("main() mcp]")
 
-    # 4. Nothing resolvable -> actionable error, non-zero exit (not a silent hang).
     py.unlink()
     r4 = _run_launcher(posix_bin_dir)
     assert r4.returncode == 1
@@ -421,7 +417,6 @@ def test_plugin_launcher_skips_unlaunchable_candidate(posix_bin_dir: Path):
     stray `archy` directory or 0644 file on PATH is skipped rather than resolved
     and then dying at spawn with no fallthrough.
     """
-    # A non-executable file literally named `archy` sitting earlier in resolution.
     (posix_bin_dir / "archy").write_text("not an executable")
     (posix_bin_dir / "archy").chmod(0o644)
     _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
