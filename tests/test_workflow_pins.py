@@ -59,7 +59,9 @@ def test_the_cursor_download_is_verified_before_it_is_unpacked():
 
 
 def test_neither_client_updates_itself_past_the_pin():
-    assert "cursor-agent --disable-auto-update -p" in STEPS["Headless reachability (Cursor)"]["run"]
+    run = STEPS["Headless reachability (Cursor)"]["run"]
+    assert "cursor-agent --disable-auto-update " in run
+    assert run.index("--disable-auto-update") < run.index(" -p ")
     assert STEPS["Headless reachability (Claude Code)"]["env"]["DISABLE_AUTOUPDATER"] == "1"
 
 
@@ -163,3 +165,10 @@ def test_claude_cannot_get_the_number_around_the_server():
     run = STEPS["Headless reachability (Claude Code)"]["run"]
 
     assert '--disallowedTools "Bash,Read,Glob,Grep"' in run
+
+
+def test_the_headless_cursor_step_loads_the_mcp_server():
+    """Without both flags `cursor-agent -p` does not load archy's MCP server (#1034)."""
+    run = STEPS["Headless reachability (Cursor)"]["run"]
+    assert "--approve-mcps" in run
+    assert "--trust" in run
