@@ -39,7 +39,12 @@ from archy.mcp_runs_core import (
     resolve_against,
     validate_impact_mode,
 )
-from archy.mcp_runs_git import _duplicates_note, run_duplicates, run_what_to_refactor_next
+from archy.mcp_runs_git import (
+    _duplicates_note,
+    run_duplicates,
+    run_function_hotspots,
+    run_what_to_refactor_next,
+)
 from archy.mcp_runs_graph import (
     DEFAULT_MAX_DSM_CELLS,
     _pagerank,
@@ -72,6 +77,7 @@ __all__ = [
     "run_diff",
     "run_dsm",
     "run_duplicates",
+    "run_function_hotspots",
     "run_graph",
     "run_graph_dump",
     "run_graph_focus",

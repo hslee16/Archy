@@ -45,6 +45,7 @@ from archy.duplicates import DuplicateGroup
 from archy.graph import UnresolvedHint
 from archy.graph_namespace import NamespaceGap
 from archy.health import HealthReport
+from archy.hotspots import FunctionHotspot
 from archy.layers import (
     LayerCoverage,
     ReachViolation,
@@ -442,7 +443,12 @@ class WhatToRefactorPayload(BaseModel):
     lens is then skipped and the ranking is structural-only. It is None for
     lens='structural': git history was not consulted, and each entry's
     `cc_sum`, `churn` and `hotspot_score` are None rather than measured
-    zeros."""
+    zeros.
+
+    With `function_file` set (#902) the ranking is of that file's functions:
+    `functions` holds them, `priorities` is empty, `total` and `shown` count
+    functions, and `note` states the basis (cyclomatic x blame commits). `since`,
+    `lens` and `min_risk` do not apply to it."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -453,6 +459,8 @@ class WhatToRefactorPayload(BaseModel):
     shown: int
     priorities: tuple[RefactorPriorityEntry, ...]
     note: str | None = None
+    function_file: str | None = None
+    functions: tuple[FunctionHotspot, ...] = ()
 
 
 class DSMErrorPayload(BaseModel):

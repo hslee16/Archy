@@ -1,7 +1,10 @@
 """Shared wording for fused refactor-priority notes.
 
-archy:owns        FusedNoteInputs, empty_window_note, fused_refactor_note
-archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.mcp_runs_git
+archy:owns        FusedNoteInputs, empty_window_note, function_hotspots_note,
+                  function_hotspots_since_refusal, fused_refactor_note
+archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.mcp_runs_git,
+                  function_hotspots_note -> archy.cli_render_git, archy.mcp_runs_git,
+                  function_hotspots_since_refusal -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -15,6 +18,28 @@ def empty_window_note(since: str) -> str:
         f"No commits in the --since window ({since}). "
         "Widen the window or omit --since to use full history."
     )
+
+
+FUNCTION_HOTSPOT_BASIS = (
+    "Ranked by cyclomatic complexity x the number of commits behind the function's "
+    "current lines (git blame; a commit whose lines were later overwritten is not "
+    "counted). It orders functions to look at first; it is not a quality verdict."
+)
+
+
+def function_hotspots_since_refusal(name: str) -> str:
+    """Why a per-function ranking refuses a commit window, named as the caller spelled it."""
+    return (
+        f"{name} does not apply to a per-function ranking: the churn behind a function "
+        f"is read from `git blame`, which has no commit window. Drop {name}."
+    )
+
+
+def function_hotspots_note(file: str, found: int) -> str:
+    """The basis of a per-function ranking, or why it is empty, for every surface."""
+    if found == 0:
+        return f"No functions found in {file}. {FUNCTION_HOTSPOT_BASIS}"
+    return FUNCTION_HOTSPOT_BASIS
 
 
 class FusedNoteInputs(BaseModel):
