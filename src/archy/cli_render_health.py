@@ -4,8 +4,8 @@ Findings a `# archy: disable=<smell>` comment turned off print as `suppressed:` 
 The text form is `warn: path:line: function: Smell (value unit, flagged at N or more)`,
 the shape `cs check` prints, so editors and CI problem matchers can read it.
 
-archy:mirrored-by _health_to_dict -> archy.cli_health, archy.cli_render,
-                  _health_to_text -> archy.cli_health, archy.cli_render
+archy:mirrored-by _health_to_dict -> archy.cli_health,
+                  _health_to_text -> archy.cli_health
 """
 
 from __future__ import annotations

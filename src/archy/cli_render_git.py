@@ -1,17 +1,8 @@
 """Renderers for the git-history commands: hotspots, coupling, duplicates, what-to-refactor-next.
 
-archy:mirrored-by _coupling_to_dict -> archy.cli_git, archy.cli_render,
-                  _coupling_to_text -> archy.cli, archy.cli_git, archy.cli_render,
-                  _duplicates_to_dict -> archy.cli_git, archy.cli_render,
-                  _duplicates_to_text -> archy.cli, archy.cli_git, archy.cli_render,
-                  _function_hotspots_to_dict -> archy.cli_git, archy.cli_render,
-                  _function_hotspots_to_text -> archy.cli_git, archy.cli_render,
-                  _hotspots_to_dict -> archy.cli_git, archy.cli_render,
-                  _hotspots_to_text -> archy.cli, archy.cli_git, archy.cli_render,
-                  _refactor_to_dict -> archy.cli_git, archy.cli_render,
-                  _refactor_to_text -> archy.cli_git, archy.cli_render,
-                  _text_with_truncation -> archy.cli_git, archy.cli_render,
-                  _truncation_marked -> archy.cli_git, archy.cli_render
+archy:mirrored-by _coupling_to_text -> archy.cli, archy.cli_git,
+                  _duplicates_to_text -> archy.cli, archy.cli_git,
+                  _hotspots_to_text -> archy.cli, archy.cli_git
 """
 
 from __future__ import annotations

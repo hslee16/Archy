@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 
 from archy.cli_app import _graph_kwargs_or_exit, _load_graph, _require, main
-from archy.cli_render import (
+from archy.cli_render_git import (
     _coupling_to_dict,
     _coupling_to_text,
     _duplicates_to_dict,

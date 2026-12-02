@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 
 from archy.cli_app import _graph_kwargs_or_exit, main
-from archy.cli_render import _health_to_dict, _health_to_text
+from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
 
 

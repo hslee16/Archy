@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from archy import mcp_runs, mcp_runs_git
 from archy.cli import main
-from archy.cli_render import _refactor_to_dict, _refactor_to_text
+from archy.cli_render_git import _refactor_to_dict, _refactor_to_text
 from archy.hotspots import compute_hotspots
 from archy.refactor import DEFAULT_MIN_RISK, HOTSPOT_LABEL_FLOOR, compute_refactor_priorities
 

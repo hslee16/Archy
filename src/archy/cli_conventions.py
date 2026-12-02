@@ -22,12 +22,10 @@ from archy.cli_check import (
     _transitive_unverified_reason,
     _unverifiable_contracts,
 )
-from archy.cli_render import (
-    _brief_to_text,
-    _contracts_outcome_to_dict,
+from archy.cli_render_check import _brief_to_text, _contracts_outcome_to_dict, _coverage_to_json
+from archy.cli_render_conventions import (
     _conventions_to_dict,
     _conventions_to_text,
-    _coverage_to_json,
     _module_view_to_text,
 )
 from archy.conventions import (
