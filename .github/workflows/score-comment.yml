@@ -48,4 +48,6 @@ jobs:
           python3 scripts/archy_score_delta.py \
             "$RUNNER_TEMP/score/base.json" "$RUNNER_TEMP/score/head.json" \
             "$(head -c 64 "$RUNNER_TEMP/score/base_sha.txt")" \
+            --health-base "$RUNNER_TEMP/score/health_base.json" \
+            --health-head "$RUNNER_TEMP/score/health_head.json" \
             --head "$HEAD_OWNER:$HEAD_BRANCH" --head-sha "$HEAD_SHA"

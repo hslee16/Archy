@@ -23,7 +23,14 @@ Usage:
     python archy_score_delta.py BASE.json HEAD.json BASE_SHA --pr 123
     python archy_score_delta.py BASE.json HEAD.json BASE_SHA --head OWNER:BRANCH --head-sha SHA
 
-archy:owns        Client, Unavailable, find_comment, find_pr, load, main, render, upsert
+A second, optional block reports smells in the files the PR changed (#1119), from two
+`archy health --format json` runs (head with `--since BASE`, and the base on the same
+files). It is a count of findings, never a score: `archy health` has no validated 1 to 10
+number. Both files are untrusted: every field is type-checked, text is sanitized and
+size-capped, and a finding is rebuilt from its fields rather than echoed.
+
+archy:owns        Client, Unavailable, find_comment, find_pr, load, load_health, main,
+                  render, render_smells, upsert
 archy:mirrored-by Client also in scripts.archy_history
 """
 
@@ -50,6 +57,11 @@ API_DEFAULT = "https://api.github.com"
 NO_CHANGE = "\N{HEAVY MINUS SIGN}"
 # A real score file is a few hundred bytes; anything near this is not one.
 MAX_SCORE_BYTES = 1_000_000
+# A health report lists every finding in the changed files, so it can be larger.
+MAX_HEALTH_BYTES = 5_000_000
+# Findings listed in the comment; the rest are counted, never silently dropped.
+MAX_LISTED = 20
+MAX_TEXT = 120
 
 
 def load(path: str) -> dict[str, object] | None:
@@ -137,6 +149,136 @@ def render(base: dict[str, object] | None, head: dict[str, object] | None, base_
         "_Both scored by this PR's archy, so the delta is the code and not the scorer. "
         f"Non-blocking; a drop of {TOLERANCE:g} or more overall is flagged. Higher is better._",
     ]
+    return "\n".join(lines) + "\n"
+
+
+Finding = tuple[str, str, str]  # (path, function, smell): a finding's identity
+
+
+def _text(value: object) -> str:
+    """Untrusted text made safe to put in a comment: one line, no backticks, capped."""
+    cleaned = re.sub(r"[`\r\n\t]+", " ", str(value)).strip()
+    return cleaned[:MAX_TEXT]
+
+
+def load_health(path: str) -> dict[str, object] | None:
+    """A health report, or None for a missing, oversized, malformed or failed run (`{}`).
+
+    Every finding is rebuilt as `{path, line, function, smell, value, threshold, unit}`
+    with each field checked, so nothing the PR's code wrote is passed on unchecked.
+    """
+    try:
+        if Path(path).stat().st_size > MAX_HEALTH_BYTES:
+            return None
+        data = json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        return None
+    findings = []
+    for raw in data["findings"]:
+        if not isinstance(raw, dict):
+            return None
+        fields = (raw.get("path"), raw.get("function"), raw.get("smell"), raw.get("unit"))
+        numbers = (raw.get("line"), raw.get("value"), raw.get("threshold"))
+        if not all(isinstance(f, str) for f in fields):
+            return None
+        if not all(isinstance(n, int) and not isinstance(n, bool) for n in numbers):
+            return None
+        findings.append(
+            {
+                "path": _text(raw["path"]),
+                "function": _text(raw["function"]),
+                "smell": _text(raw["smell"]),
+                "unit": _text(raw["unit"]),
+                "line": raw["line"],
+                "value": raw["value"],
+                "threshold": raw["threshold"],
+            }
+        )
+    files = data.get("files")
+    skipped = data.get("skipped")
+    removed = data.get("since_removed")
+    return {
+        "findings": findings,
+        "files_scanned": len(files) if isinstance(files, list) else 0,
+        "skipped": len(skipped) if isinstance(skipped, list) else 0,
+        "removed": len(removed) if isinstance(removed, list) else 0,
+    }
+
+
+def _identity(f: dict[str, object]) -> Finding:
+    return (str(f["path"]), str(f["function"]), str(f["smell"]))
+
+
+def _finding_line(f: dict[str, object]) -> str:
+    return (
+        f"- `{f['path']}:{f['line']}` `{f['function']}`: {f['smell']} "
+        f"({f['value']} {f['unit']}, flagged at {f['threshold']} or more)"
+    )
+
+
+def _listed(heading: str, items: list[dict[str, object]]) -> list[str]:
+    if not items:
+        return []
+    shown = sorted(items, key=lambda f: (str(f["path"]), int(str(f["line"]))))[:MAX_LISTED]
+    lines = ["", f"**{heading} ({len(items)}):**", *(_finding_line(f) for f in shown)]
+    if len(items) > len(shown):
+        lines.append(f"- ... and {len(items) - len(shown)} more not shown")
+    return lines
+
+
+def render_smells(base: dict[str, object] | None, head: dict[str, object] | None) -> str:
+    """The smells block, or "" when no health file was handed over at all.
+
+    Says in words when a number could not be computed or when nothing was in scope: an
+    empty block must never read as a clean result.
+    """
+    if head is None and base is None:
+        return ""
+    lines = ["", "### Smells in changed files (archy health)", ""]
+    if head is None:
+        lines.append("⚠️ Could not run `archy health` on this PR's head. See the job log.")
+        return "\n".join(lines) + "\n"
+    findings = head["findings"]
+    assert isinstance(findings, list)
+    scanned = int(str(head["files_scanned"]))
+    if scanned == 0:
+        lines.append(
+            "No Python file in scope changed in this PR, so there is nothing to compare. "
+            "That says nothing about the rest of the project."
+        )
+        return "\n".join(lines) + "\n"
+    if base is None:
+        lines.append(
+            f"**{len(findings)} finding(s)** in {scanned} changed file(s) "
+            "(no comparable report on the base)."
+        )
+        lines += _listed("Findings", findings)
+        return "\n".join(lines) + "\n"
+    base_findings = base["findings"]
+    assert isinstance(base_findings, list)
+    base_ids = {_identity(f) for f in base_findings}
+    head_ids = {_identity(f) for f in findings}
+    new = [f for f in findings if _identity(f) not in base_ids]
+    fixed = [f for f in base_findings if _identity(f) not in head_ids]
+    change = len(findings) - len(base_findings)
+    lines.append(
+        f"**Findings: {len(base_findings)} → {len(findings)} ({change:+d})** "
+        f"in {scanned} changed file(s)"
+    )
+    lines += _listed("New", new)
+    lines += _listed("Fixed", fixed)
+    notes = [
+        "Counts only the files this PR changed, by (file, function, smell). A moved or "
+        "renamed function shows as one fixed and one new finding.",
+        "Complex Method is not reported (it did not reproduce CodeScene's count, #870), "
+        "so its absence is not a clean result.",
+        "Non-blocking.",
+    ]
+    if int(str(head["skipped"])):
+        notes.insert(1, f"{head['skipped']} file(s) could not be parsed and are left out.")
+    lines += ["", "_" + " ".join(notes) + "_"]
     return "\n".join(lines) + "\n"
 
 
@@ -231,12 +373,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pr", type=int, default=None)
     parser.add_argument("--head", help="OWNER:BRANCH of the PR head, to find the PR")
     parser.add_argument("--head-sha", help="the head SHA that was scored, with --head")
+    parser.add_argument("--health-base", help="`archy health --format json` for the base")
+    parser.add_argument("--health-head", help="`archy health --format json` for the PR head")
     args = parser.parse_args(argv)
 
     base_sha = args.base_sha.strip()
     # Cosmetic, but it lands in a comment, so only a hex SHA is echoed.
     base_sha = base_sha[:7] if re.fullmatch(r"[0-9a-f]{7,40}", base_sha) else "unknown"
     body = render(load(args.base_json), load(args.head_json), base_sha)
+    if args.health_base or args.health_head:
+        body += render_smells(
+            load_health(args.health_base) if args.health_base else None,
+            load_health(args.health_head) if args.health_head else None,
+        )
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
