@@ -16,8 +16,9 @@ archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
                   DiffSummaryItem, ReachViolationSetDiff, ScoreDelta,
                   SdpViolationSetDiff, Snapshot, ViolationSetDiff, compute_diff,
                   create_baseline_command, default_baseline_path,
-                  missing_baseline_hint, read_snapshot, score_delta, snapshot_to_dict,
-                  strict_baseline_problem, strict_verdict, take_snapshot, write_snapshot
+                  missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
+                  snapshot_to_dict, strict_baseline_problem, strict_verdict,
+                  take_snapshot, write_snapshot
 archy:mirrored-by DiffReport -> archy.cli_render_github, archy.cli_render_history,
                   archy.diff_summary, archy.mcp_runs_check, archy.mcp_tools_check,
                   DiffSummary -> archy.cli_render_common, archy.diff_summary,
@@ -393,6 +394,15 @@ def create_baseline_command(root: Path, target: Path) -> str:
     )
 
 
+def ref_remedy(root: Path) -> str:
+    """What a refused ratchet against a git ref tells the reader to run: pick another ref.
+
+    A baseline read from git has no file to regenerate, so the committed-baseline
+    command the file-based ratchet names would send the reader somewhere that cannot help.
+    """
+    return f"archy diff {shlex.quote(str(root))} --since <another ref> --strict"
+
+
 def missing_baseline_hint(root: Path, target: Path, *, committed: bool) -> str:
     """The fix for a missing baseline. A committed one is created with
     `--findings-only --out`; a bare `archy snapshot` would write elsewhere."""
@@ -407,7 +417,7 @@ def strict_verdict(
     *,
     graph,
     root: Path,
-    target: Path,
+    target: Path | None,
     label: str,
     config_path: Path | None,
     location_root: Path,
@@ -418,7 +428,12 @@ def strict_verdict(
     one `current` was taken from; `location_root` is what `path:line`
     locations are relative to (the CLI's working directory, so they paste
     straight into `git blame`; MCP's `path`).
+
+    `target` is the committed baseline file, or None for a baseline read from a git ref
+    (`--since`, `label` is then the ref). A refusal tells the reader what to run; with
+    no file to write, that is "pick another ref", not the command that writes one.
     """
+    regenerate = ref_remedy(root) if target is None else create_baseline_command(root, target)
     config = _load_config_if_present(config_path)
     ungoverned = _ungoverned_violations(baseline, graph, config) if config is not None else None
     verdict = evaluate_strict(
@@ -430,7 +445,7 @@ def strict_verdict(
         current_violations=current.violations,
         module_paths=module_paths_for(graph, location_root),
         ungoverned=ungoverned,
-        regenerate=create_baseline_command(root, target),
+        regenerate=regenerate,
     )
     # A refused verdict already fails, and its reason is the module list or
     # the ungoverned-violation check. The fingerprint is the other hole: a
@@ -459,7 +474,7 @@ def strict_verdict(
             update={
                 "rules_hint": (
                     "baseline has no rules fingerprint; regenerate with "
-                    f"`{create_baseline_command(root, target)}` to catch a weakened archy.yaml"
+                    f"`{regenerate}` to catch a weakened archy.yaml"
                 )
             }
         )

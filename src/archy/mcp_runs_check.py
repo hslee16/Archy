@@ -512,7 +512,7 @@ def _compare(path: Path, baseline: Snapshot):
 
     The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
     baseline from a file and one from a git ref cannot drift apart on them.
-    `run_diff` adds `strict` itself, since only a stored baseline can be ratcheted.
+    `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
@@ -527,21 +527,45 @@ def _compare(path: Path, baseline: Snapshot):
     return report, current, graph, config_path
 
 
+def _with_strict(
+    report: DiffReport,
+    snapshot: Snapshot,
+    compared: tuple,
+    *,
+    path: Path,
+    target: Path | None,
+    label: str,
+) -> DiffReport:
+    """`report` with the `--strict` verdict for `compared` (what `_compare` returned)."""
+    _, current, graph, config_path = compared
+    verdict = strict_verdict(
+        snapshot,
+        current,
+        graph=graph,
+        root=path,
+        target=target,
+        label=label,
+        config_path=config_path,
+        location_root=path,
+    )
+    return report.model_copy(update={"strict": verdict})
+
+
 def _diff_at_ref(
     path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
-    if baseline is not None or strict:
+    if baseline is not None:
         return DiffErrorPayload(
-            error=(
-                "`since` reads the baseline from git, so it cannot be combined with "
-                "`baseline` or `strict` (the ratchet needs a committed baseline file)."
-            )
+            error="`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    return _compare(path, snapshot)[0]
+    compared = _compare(path, snapshot)
+    if not strict:
+        return compared[0]
+    return _with_strict(compared[0], snapshot, compared, path=path, target=None, label=since)
 
 
 def _baseline_file(
@@ -590,20 +614,12 @@ def run_diff(
     if isinstance(stored, DiffErrorPayload):
         return stored
     snapshot, target = stored
-    report, current, graph, config_path = _compare(path, snapshot)
+    compared = _compare(path, snapshot)
     if not strict:
-        return report
-    verdict = strict_verdict(
-        snapshot,
-        current,
-        graph=graph,
-        root=path,
-        target=target,
-        label=baseline or str(target),
-        config_path=config_path,
-        location_root=path,
+        return compared[0]
+    return _with_strict(
+        compared[0], snapshot, compared, path=path, target=target, label=baseline or str(target)
     )
-    return report.model_copy(update={"strict": verdict})
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
