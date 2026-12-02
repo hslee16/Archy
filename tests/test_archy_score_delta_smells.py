@@ -24,13 +24,13 @@ _spec.loader.exec_module(asd)
 ARGS = "Excess Number of Function Arguments"
 
 
-def finding(path: str, function: str, *, smell: str = ARGS, line: int = 1, value: int = 5) -> dict:
+def finding(path: str, function: str, *, smell: str = ARGS, line: int = 1) -> dict:
     return {
         "path": path,
         "function": function,
         "smell": smell,
         "line": line,
-        "value": value,
+        "value": 5,
         "threshold": 5,
         "unit": "parameters",
     }
