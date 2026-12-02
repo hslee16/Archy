@@ -6,6 +6,7 @@ produced would pass whatever the code did.
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -128,3 +129,37 @@ def test_verdict_treats_an_always_zero_or_huge_firing_rate_as_an_artifact() -> N
     v = om.verdict(per, modules)
     assert v.outcome == "artifact"
     assert v.precision is None
+
+
+def test_report_counts_false_positives_by_oracle_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Four labelled findings: one dead, two live by rule 1, one live by rule 3."""
+    rows = [
+        om.OrphanFinding(
+            project="p",
+            module=f"p.m{i}",
+            path=f"p/m{i}.py",
+            rule_r=True,
+            named_in=(),
+            last_segment_strings=(),
+            parent_dynamic=(),
+            conventional=False,
+        )
+        for i in range(4)
+    ]
+    project = om.ProjectRow(project="p", status="ok", modules=100, findings=tuple(rows))
+    (tmp_path / "projects.jsonl").write_text(project.model_dump_json() + "\n")
+    labels = [
+        {"project": "p", "module": "p.m0", "label": "dead"},
+        {"project": "p", "module": "p.m1", "label": "live", "oracle_rule": 1},
+        {"project": "p", "module": "p.m2", "label": "live", "oracle_rule": 1},
+        {"project": "p", "module": "p.m3", "label": "live", "oracle_rule": 3},
+    ]
+    (tmp_path / "labels.jsonl").write_text("\n".join(json.dumps(r) for r in labels) + "\n")
+    monkeypatch.setattr(om, "DATA", tmp_path)
+
+    assert om.cmd_report() == 0
+    out = capsys.readouterr().out
+    assert "false positives by oracle rule: rule 1: 2, rule 3: 1" in out
+    assert "VERDICT: underpowered" in out  # one project, four labels: far below the minimum

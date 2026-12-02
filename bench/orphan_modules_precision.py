@@ -6,16 +6,16 @@ The thresholds, definitions and labelling procedure are in
 
 Three stages, each resumable:
 
-    uv run python bench/orphan_modules_precision.py scan      # findings + packets
+    uv run python bench/orphan_modules_precision.py scan      # findings with their evidence fields
     uv run python bench/orphan_modules_precision.py sample    # the labelling sheet
     uv run python bench/orphan_modules_precision.py report    # precision and verdict
 
 `scan` writes one row per project to `bench/orphan_modules_data/projects.jsonl` as
-it finishes (a crash loses only the project in flight; a recorded project is skipped
-on the next run). `report` reads hand labels from
+it finishes (a crash loses only the project in flight; a project recorded as `ok` is
+skipped on the next run, and a failed one is retried). `report` reads hand labels from
 `bench/orphan_modules_data/labels.jsonl`, rows of `{"project", "module", "label"}`
 where `label` is `dead` or `live` and `oracle_rule` (1 to 5) names the route that made
-a live module live.
+a live module live; `report` prints the count of false positives per rule.
 
 archy:owns        OrphanFinding, OrphanVerdict, ProjectRow, cmd_report, cmd_sample,
                   cmd_scan, is_finding, main, sample_findings, scan_project,
@@ -31,6 +31,8 @@ import random
 import re
 import subprocess
 import sys
+from collections import Counter
+from functools import partial
 from pathlib import Path
 
 import networkx as nx
@@ -166,7 +168,8 @@ def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFi
     for module in sorted(n for n in graph.nodes if is_finding(graph, n)):
         path = Path(graph.nodes[module]["path"])
         rel = str(path.resolve().relative_to(repo.resolve()))
-        leaf = module.split(".")[-1]
+        segments = module.split(".")
+        leaf = segments[-1]
         named = text_references(files, (module, rel), rel)
         out.append(
             OrphanFinding(
@@ -178,7 +181,7 @@ def _findings_for(project: str, repo: Path, graph: nx.DiGraph) -> tuple[OrphanFi
                 last_segment_strings=_quoted_last(files, leaf, rel)[:5],
                 parent_dynamic=_parent_dynamic(files, repo, path)[:5],
                 conventional=leaf in CONVENTIONAL
-                or bool(CONVENTIONAL_PARENTS & set(module.split(".")[:-1])),
+                or bool(CONVENTIONAL_PARENTS & set(segments[:-1])),
             )
         )
     return tuple(out)
@@ -250,6 +253,7 @@ def verdict(per_project: dict[str, tuple[int, int, int]], modules: dict[str, int
     labelled = sum(v[1] for v in per_project.values())
     dead = sum(v[2] for v in per_project.values())
     powered = sum(1 for v in per_project.values() if v[0] >= MIN_PER_PROJECT)
+    make = partial(OrphanVerdict, labelled=labelled, projects_powered=powered)
     reasons: list[str] = []
     rates = [v[0] / modules[p] for p, v in per_project.items() if modules.get(p)]
     if rates and all(r == 0 for r in rates):
@@ -257,15 +261,13 @@ def verdict(per_project: dict[str, tuple[int, int, int]], modules: dict[str, int
     if any(r > FIRING_CEILING for r in rates):
         reasons.append(f"a project's firing rate exceeds {FIRING_CEILING:.0%} (audit the oracle)")
     if reasons:
-        return OrphanVerdict(outcome="artifact", reasons=tuple(reasons), precision=None, lower=None,
-                       labelled=labelled, projects_powered=powered)  # fmt: skip
+        return make(outcome="artifact", reasons=tuple(reasons), precision=None, lower=None)
     if powered < MIN_PROJECTS or labelled < MIN_LABELLED:
         reasons.append(
             f"underpowered: {powered} projects with >= {MIN_PER_PROJECT} findings "
             f"(need {MIN_PROJECTS}), {labelled} labelled (need {MIN_LABELLED}); no verdict"
         )
-        return OrphanVerdict(outcome="underpowered", reasons=tuple(reasons), precision=None,
-                       lower=None, labelled=labelled, projects_powered=powered)  # fmt: skip
+        return make(outcome="underpowered", reasons=tuple(reasons), precision=None, lower=None)
     precision, lower = dead / labelled, wilson_lower(dead, labelled)
     if precision < PRECISION_BAR:
         reasons.append(f"precision {precision:.3f} < {PRECISION_BAR}")
@@ -279,14 +281,14 @@ def verdict(per_project: dict[str, tuple[int, int, int]], modules: dict[str, int
     else:
         reasons.append(f"precision {precision:.3f}, Wilson lower {lower:.3f}")
         outcome = "ships"
-    return OrphanVerdict(outcome=outcome, reasons=tuple(reasons), precision=precision, lower=lower,
-                   labelled=labelled, projects_powered=powered)  # fmt: skip
+    return make(outcome=outcome, reasons=tuple(reasons), precision=precision, lower=lower)
 
 
 def cmd_report() -> int:
     rows = [r for r in _projects() if r.status == "ok"]
     labels = {(r["project"], r["module"]): r for r in _read_rows(DATA / "labels.jsonl")}
     per_project: dict[str, tuple[int, int, int]] = {}
+    live_rules: Counter[str] = Counter()
     modules = {r.project: r.modules for r in rows}
     print(f"{'project':14}{'modules':>8}{'R0':>6}{'R':>5}{'label':>7}{'dead':>6}")
     for row in rows:
@@ -295,13 +297,20 @@ def cmd_report() -> int:
         dead = sum(1 for lab in mine if lab["label"] == "dead")
         per_project[row.project] = (len(r_mods), len(mine), dead)
         print(
-            f"{row.project:14}{row.modules:8}{len(row.findings):6}{len(r_mods):5}{len(mine):7}{dead:6}"
+            f"{row.project:14}{row.modules:8}{len(row.findings):6}"
+            f"{len(r_mods):5}{len(mine):7}{dead:6}"
+        )
+        live_rules.update(
+            str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
         )
     v = verdict(per_project, modules)
     print(
         f"\nlabelled {v.labelled}, projects with >= {MIN_PER_PROJECT} findings: "
         f"{v.projects_powered}"
     )
+    if live_rules:
+        shares = ", ".join(f"rule {k}: {n}" for k, n in sorted(live_rules.items()))
+        print(f"false positives by oracle rule: {shares}")
     print(f"VERDICT: {v.outcome}: " + "; ".join(v.reasons))
     skipped = [r for r in _projects() if r.status != "ok"]
     for r in skipped:
