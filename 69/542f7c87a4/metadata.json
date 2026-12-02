@@ -1,0 +1,27 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "69542f7c87a4",
+  "strategy": "manual-commit",
+  "branch": "alee/render-graph-dry-1147",
+  "checkpoints_count": 8,
+  "files_touched": [
+    "bench/equivalence_scenarios.json",
+    "src/archy/cli_render_graph.py",
+    "tests/test_cli_render_graph_text.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/69/542f7c87a4/0/metadata.json",
+      "transcript": "/69/542f7c87a4/0/full.jsonl",
+      "content_hash": "/69/542f7c87a4/0/content_hash.txt",
+      "prompt": "/69/542f7c87a4/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2472,
+    "cache_creation_tokens": 1602707,
+    "cache_read_tokens": 209528412,
+    "output_tokens": 582896,
+    "api_call_count": 1044
+  }
+}
