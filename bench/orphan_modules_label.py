@@ -21,16 +21,10 @@ import sys
 from pathlib import Path
 
 from _common import WORKDIR, load_manifest
-from orphan_modules_precision import parent_dynamic
+from orphan_modules_precision import _tracked_text, parent_dynamic
 
 DATA = Path(__file__).resolve().parent / "orphan_modules_data"
 TEXT_SUFFIXES = {".md", ".rst", ".txt", ".toml", ".cfg", ".ini", ".yaml", ".yml", ".json"}
-
-
-def _repo_files(repo: Path) -> dict[str, str]:
-    from orphan_modules_precision import _tracked_text  # the scanner's own file reader
-
-    return _tracked_text(repo)
 
 
 def _script_mentions(files: dict[str, str], own: str, leaf: str) -> list[str]:
@@ -82,7 +76,7 @@ def main() -> int:
     for row in sample:
         name = row["project"]
         repo = repos[name] if name != "archy" else Path(__file__).resolve().parent.parent
-        files = cache.setdefault(name, _repo_files(repo))
+        files = cache.setdefault(name, _tracked_text(repo))
         out.append(label_finding(row, files))
     (DATA / "labels.jsonl").write_text("".join(json.dumps(r) + "\n" for r in out))
     dead = sum(r["label"] == "dead" for r in out)
