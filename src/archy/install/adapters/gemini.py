@@ -24,6 +24,7 @@ from archy.install.base import (
     Scope,
     instructions_action,
     local_root,
+    scoped_dot_dir,
 )
 from archy.install.merge import render_json_mcp, strip_json_mcp
 
@@ -34,9 +35,7 @@ class GeminiAdapter(AgentAdapter):
     cli_name = "gemini"
 
     def _config_dir(self, scope: Scope, project_root: Path | None) -> Path:
-        if scope is Scope.LOCAL:
-            return local_root(project_root) / ".gemini"
-        return paths.home() / ".gemini"
+        return scoped_dot_dir(scope, project_root, ".gemini")
 
     def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
         return [self._config_dir(scope, project_root) / "settings.json"]

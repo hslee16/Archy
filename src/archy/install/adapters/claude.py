@@ -27,6 +27,7 @@ from archy.install.base import (
     Scope,
     instructions_action,
     local_root,
+    windows_dirs,
 )
 from archy.install.merge import (
     render_claude_permissions,
@@ -57,10 +58,7 @@ class ClaudeAdapter(AgentAdapter):
         ]
 
     def windows_install_dirs(self) -> list[Path]:
-        local = paths.local_appdata()
-        if local is None:
-            return []
-        return [local / "AnthropicClaude", local / "Programs" / "Claude"]
+        return windows_dirs(("AnthropicClaude",), ("Programs", "Claude"))
 
     def _permissions_path(self, scope: Scope, project_root: Path | None) -> Path:
         if scope is Scope.LOCAL:

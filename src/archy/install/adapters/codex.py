@@ -23,6 +23,7 @@ from archy.install.base import (
     Scope,
     instructions_action,
     local_root,
+    windows_dirs,
 )
 from archy.install.merge import render_toml_mcp, strip_toml_mcp
 
@@ -50,10 +51,7 @@ class CodexAdapter(AgentAdapter):
         return [paths.codex_home()]
 
     def windows_install_dirs(self) -> list[Path]:
-        local = paths.local_appdata()
-        if local is None:
-            return []
-        return [local / "Programs" / "codex"]
+        return windows_dirs(("Programs", "codex"))
 
     def plan(
         self,
