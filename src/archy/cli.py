@@ -21,13 +21,8 @@ from archy import (  # noqa: F401 - importing each module registers its commands
 )
 from archy.cli_app import main
 from archy.cli_history import _parse_edge_spec
-from archy.cli_render import (
-    _coupling_to_text,
-    _diff_to_text,
-    _duplicates_to_text,
-    _hotspots_to_text,
-    _simulate_to_text,
-)
+from archy.cli_render_git import _coupling_to_text, _duplicates_to_text, _hotspots_to_text
+from archy.cli_render_history import _diff_to_text, _simulate_to_text
 
 __all__ = [
     "_coupling_to_text",

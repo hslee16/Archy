@@ -15,7 +15,7 @@ import networkx as nx
 
 from archy.affected import DEFAULT_DEPTH, Affected, find_affected
 from archy.cli_app import _load_graph, _require, main
-from archy.cli_render import (
+from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
     _deleted_lines,

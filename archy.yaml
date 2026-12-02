@@ -92,7 +92,6 @@ layers:
       - "archy.cli_health"
       - "archy.cli_history"
       - "archy.cli_install"
-      - "archy.cli_render"
       - "archy.cli_render_check"
       - "archy.cli_render_common"
       - "archy.cli_render_conventions"

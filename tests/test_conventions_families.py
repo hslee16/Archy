@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from archy.cli_render import _conventions_to_text
+from archy.cli_render_conventions import _conventions_to_text
 from archy.conventions import (
     camel_suffix,
     compute_conventions,

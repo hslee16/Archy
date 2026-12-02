@@ -20,7 +20,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.cli_render import _location
+from archy.cli_render_common import _location
 from archy.cycles import find_cycles
 from archy.graph import Module, _relative_paths, build_graph
 from archy.mcp_runs import run_check, run_cycles

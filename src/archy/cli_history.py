@@ -20,19 +20,18 @@ from archy.cli_app import (
     _require,
     main,
 )
-from archy.cli_render import (
+from archy.cli_render_common import _gate_to_dict, _gate_to_text
+from archy.cli_render_github import diff_annotations, github_lines
+from archy.cli_render_history import (
     _cycle_scan_to_dict,
     _cycles_to_json,
     _cycles_to_text,
     _diff_to_text,
-    _gate_to_dict,
-    _gate_to_text,
     _score_to_dict,
     _score_to_text,
     _simulate_to_text,
     _snapshot_to_text,
 )
-from archy.cli_render_github import diff_annotations, github_lines
 from archy.cycles import scan_cycles
 from archy.diff import (
     compute_diff,
