@@ -178,16 +178,20 @@ def compute_headers(
         source = _read_for_census(path)
         if source is None:
             continue  # the caller names it; a header cannot be derived unread
-        headers.append(
-            ModuleHeader(
-                module=module,
-                path=str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
-                owns=_public_top_level(source),
-                mirrored_by=tuple(sorted(set(by_module.get(module, ())))),
-                gates=tuple(sorted(set(gates_by_module.get(module, ())))),
-            )
+        header = ModuleHeader(
+            module=module,
+            path=str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
+            owns=_public_top_level(source),
+            mirrored_by=tuple(sorted(set(by_module.get(module, ())))),
+            gates=tuple(sorted(set(gates_by_module.get(module, ())))),
         )
-    return tuple(h for h in headers if not h.is_empty())
+        # An empty header is kept when the file still carries a block: nothing is
+        # derived for it any more, so the block is stale, and dropping it here let
+        # `--check` pass a block naming a module that no longer exists (#1138).
+        # `render_header` gives "" for it, which `--write` takes as "remove".
+        if not header.is_empty() or existing_block(source) is not None:
+            headers.append(header)
+    return tuple(headers)
 
 
 def render_header(header: ModuleHeader, *, width: int = 88) -> str:
@@ -321,10 +325,13 @@ def apply_header(source: str, block: str) -> str:
     generator that deletes it would be trading the fact it can compute for one
     it cannot.
 
-    Raises ValueError when the docstring is not a single string literal that
-    can hold the block without discarding source text.
+    An empty `block` removes the block and keeps the prose. Raises ValueError when
+    the docstring is not a single string literal that can hold the block without
+    discarding source text, and when removing the block would leave no docstring.
     """
     span = _docstring_span(source)
+    if span is None and not block:
+        return source  # nothing to say and nowhere it was said
     if span is None:
         # A shebang and encoding cookie depend on their physical line numbers.
         offset = 0
@@ -379,6 +386,8 @@ def apply_header(source: str, block: str) -> str:
     prose = "\n".join(prose_lines)
     # With no prose, the shape the no-docstring branch writes, so the next run
     # finds nothing to change.
-    body = f"{prose}\n\n{block}" if prose else block
+    if not prose and not block:
+        raise ValueError("the docstring holds only a stale archy block; delete it by hand")
+    body = f"{prose}\n\n{block}" if prose and block else prose or block
     rebuilt = f"{before}{prefix}{quote}{body}\n{quote}{after}"
     return source[: span[0]] + rebuilt + source[span[1] :]

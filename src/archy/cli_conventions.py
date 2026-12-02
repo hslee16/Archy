@@ -422,7 +422,11 @@ def _write_planned(
 
 def _headers_payload(run: _HeaderRun) -> dict:
     return {
-        "headers": [{**h.model_dump(), "rendered": render_header(h)} for h in run.headers],
+        "headers": [
+            {**h.model_dump(), "rendered": render_header(h)}
+            for h in run.headers
+            if not h.is_empty()
+        ],
         "stale": list(run.stale),
         "written": list(run.written),
         "errors": run.errors,
@@ -450,7 +454,7 @@ def _echo_headers_text(run: _HeaderRun, *, write: bool, check: bool) -> None:
         )
         _echo_header_errors(run)
     else:
-        for header in run.headers:
+        for header in (h for h in run.headers if not h.is_empty()):
             click.echo(f"# {header.path}")
             click.echo(render_header(header))
             click.echo("")
