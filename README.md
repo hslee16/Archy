@@ -2,6 +2,7 @@
 
 <p align="center"><img src="docs/assets/logo-wordmark.png" alt="archy" width="420"></p>
 
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/archy?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/archy)
 [![PyPI](https://img.shields.io/pypi/v/archy.svg)](https://pypi.org/project/archy/)
 [![Python](https://img.shields.io/pypi/pyversions/archy.svg)](https://pypi.org/project/archy/)
 [![CI](https://github.com/hslee16/archy/actions/workflows/ci.yml/badge.svg)](https://github.com/hslee16/archy/actions/workflows/ci.yml)
