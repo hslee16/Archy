@@ -44,6 +44,12 @@ class Namespace(BaseModel):
     replaced: dict[str, str | None] = Field(default_factory=dict)
     # Modules taken `*` from, in order.
     stars: list[str] = Field(default_factory=list)
+    # How many stars had been taken when a name was last bound: any later star
+    # that provides the name rebinds it.
+    bound_at: dict[str, int] = Field(default_factory=dict)
+    # What each module-level class's base names meant at its `class` statement,
+    # keyed `(class name, line)`. A name rebound further down does not count.
+    views: dict[tuple[str, int], Namespace] = Field(default_factory=dict)
 
 
 class _Scope(BaseModel):
@@ -62,10 +68,13 @@ class _Scope(BaseModel):
         if self.conditional and name in names:
             kept, other = (names[name], target) if self.fill_only else (target, names[name])
             names[name] = kept
+            if kept == target:
+                self.space.bound_at[name] = len(self.space.stars)
             if other is not None and other != kept:
                 self.space.alternates.setdefault(name, []).append(other)
             return
         names[name] = target
+        self.space.bound_at[name] = len(self.space.stars)
         self.space.alternates.pop(name, None)
 
     def branch(self, *, fill_only: bool) -> _Scope:
@@ -95,9 +104,22 @@ def _bind(node: ast.AST, scope: _Scope) -> None:
 
 @_bind.register(ast.ClassDef)
 def _bind_class(node: ast.ClassDef, scope: _Scope) -> None:
+    scope.space.views[(node.name, node.lineno)] = _view(node, scope.space)
     if node.name in scope.space.names:
         scope.space.replaced.setdefault(node.name, scope.space.names[node.name])
     scope.bind(node.name, f"{scope.module}.{node.name}")
+
+
+def _view(node: ast.ClassDef, space: Namespace) -> Namespace:
+    """The namespace as the bases of `node` see it: only the names they start with."""
+    heads = {_dotted(base).partition(".")[0] for base in node.bases} - {""}
+    held = [h for h in heads if h in space.names]
+    return Namespace(
+        names={h: space.names[h] for h in held},
+        alternates={h: list(space.alternates[h]) for h in held if h in space.alternates},
+        bound_at={h: space.bound_at.get(h, 0) for h in held},
+        stars=list(space.stars),
+    )
 
 
 @_bind.register(ast.Import)
