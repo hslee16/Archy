@@ -16,13 +16,14 @@ These are not situational. Follow them every time, whatever the task.
    `uv run archy conventions . --emit-headers --write`.
 5. **When CI fails, open the failing step's log, never the tally.**
 
-All five are equally binding. The first two lead because they go wrong
-quietly: a push to `main` skips review without any error, and a GraphQL call can
-exit 0 having changed nothing. The reasons for each are in the sections below.
+All five are equally binding, and their order carries no priority. The first
+two come first because they go wrong quietly: a push to `main` skips review
+without any error, and a GraphQL call can exit 0 having changed nothing. The
+reasons for each are in the sections below.
 
-Everything else here was learned by getting it wrong. Each rule names the
-failure it came from, so you can judge whether it applies to what you are doing
-rather than following it blindly.
+Only the rules outside this list are judgment calls. They were learned by
+getting it wrong, and each names the failure it came from, so you can judge
+whether it applies to what you are doing rather than following it blindly.
 
 ## Before you push: run what CI runs
 
@@ -70,11 +71,20 @@ Fetch the job's failing *step*, then its log.
 
 ![One change fans out to three surfaces: the CLI text output, the CLI JSON output and the MCP payload. Reaching only some of them is the defect that three consecutive review rounds of #371 each found again.](docs/assets/diagrams/three-surfaces.png)
 
-**Wire it to every surface in one change.** Three at the time of writing.
+**Wire it to every surface in one change.** Three at the time of writing:
+
+- **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`
+  (re-exported by `src/archy/cli_render.py`). The command wiring stays in the
+  `src/archy/cli_*.py` command modules, which `src/archy/cli.py` imports to
+  register on `main`.
+- **CLI JSON:** the `_<cmd>_to_dict` payload, in the same `cli_render_*.py` files.
+- **MCP payload:** the tool's return model in `src/archy/mcp_payloads.py`. The
+  tool wiring stays in `src/archy/mcp.py` and the work behind each tool in
+  `src/archy/mcp_runs.py`.
+
 Confirm that is still current by picking an existing gate and grepping for
-every site that renders it: its `_<cmd>_to_text` helper and `_<cmd>_to_dict` payload in
-`src/archy/cli_render_*.py` (re-exported by `src/archy/cli_render.py`; the command wiring stays in the `src/archy/cli_*.py` command modules, which `src/archy/cli.py` imports to register on `main`), and its tool's return model in `src/archy/mcp_payloads.py` (the tool wiring stays in `src/archy/mcp.py` and the work behind each tool in `src/archy/mcp_runs.py`). A fourth
-surface would show up as a site that none of those three patterns match. A presence check shipped to the CLI alone
+every site that renders it. A fourth surface would show up as a site that none
+of those three patterns match. A presence check shipped to the CLI alone
 left the MCP surface, the one agents actually call, reporting `passed=true` for
 the exact case the check existed to catch. Three consecutive review rounds each
 found one more surface it had been omitted from.
@@ -143,18 +153,21 @@ The three shapes, each of which shipped here:
   structurally zero. **Assert the fixture exercises the thing before asserting
   the outcome**, or the test quietly stops testing when the fixture drifts.
 
-Two traps worth knowing before you mutate anything. **An inert mutation proves
-nothing in either direction**: reversing a topological sort on a 3-cycle changes
-nothing, because one SCC orders its members alphabetically, and a test that
-"survives" it has not been shown to be blind. And **clear `__pycache__`**: a
-reordering mutation keeps the file's byte length, so a stale `.pyc` can survive
-the restore and make a clean tree report the mutated behaviour. A third: **a
-mutation that did not apply is inert too.** A helper whose replacement string
-fails to match leaves the tree unmutated and the suite "survives"; make the
-helper exit non-zero when the match is missing, and read its "applied" line. That
-happened once in #633. In the same PR one test could never fail, though its
-mutation applied, because it named `os.path` as an external node when external
-nodes are top-level names (`os`, `requests`).
+Three traps worth knowing before you mutate anything:
+
+- **An inert mutation proves nothing in either direction.** Reversing a
+  topological sort on a 3-cycle changes nothing, because one SCC orders its
+  members alphabetically, and a test that "survives" it has not been shown to be
+  blind.
+- **Clear `__pycache__`.** A reordering mutation keeps the file's byte length, so
+  a stale `.pyc` can survive the restore and make a clean tree report the
+  mutated behaviour.
+- **A mutation that did not apply is inert too.** A helper whose replacement
+  string fails to match leaves the tree unmutated and the suite "survives"; make
+  the helper exit non-zero when the match is missing, and read its "applied"
+  line. That happened once in #633. In the same PR one test could never fail,
+  though its mutation applied, because it named `os.path` as an external node
+  when external nodes are top-level names (`os`, `requests`).
 
 Remaining known cases are filed as #440, #441 and #442.
 
@@ -275,8 +288,7 @@ does this for the bench configs.
 
 ## Git and GitHub
 
-- Branch and open a PR. Never push to `main`.
-- Use `gh api` REST. `gh pr edit` and `--json` flags go through GraphQL, which
-  can fail while still exiting 0.
+- Hard rules 1 and 2 above apply here: branch and open a PR, and use `gh api`
+  REST.
 - Merging a stacked PR with `--delete-branch` auto-closes its child, and a
   closed PR's base cannot be retargeted.
