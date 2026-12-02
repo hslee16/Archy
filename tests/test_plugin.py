@@ -520,3 +520,23 @@ def test_plugin_launcher_children_do_not_inherit_relative_path_entries(
 
     assert not marker.exists()
     assert f"PATH={posix_bin_dir}\n" in result.stdout, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+def test_plugin_launcher_children_do_not_search_the_working_directory_for_exes(
+    posix_bin_dir: Path, tmp_path: Path
+):
+    """cmd.exe reads this variable; it is set for every child, and replaces a looser value."""
+    project = tmp_path / "project"
+    project.mkdir()
+    _fake_exe(posix_bin_dir / "archy", 'echo "NODEFAULT=$NoDefaultCurrentDirectoryInExePath"')
+
+    result = subprocess.run(
+        LAUNCHER_ARGV,
+        capture_output=True,
+        text=True,
+        cwd=project,
+        env=_launcher_env(posix_bin_dir, NoDefaultCurrentDirectoryInExePath="0"),
+    )
+
+    assert "NODEFAULT=1\n" in result.stdout, result.stdout + result.stderr
