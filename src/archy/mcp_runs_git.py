@@ -1,7 +1,8 @@
 """The work behind the duplicates and what-to-refactor-next tools.
 
-archy:owns        run_duplicates, run_what_to_refactor_next
-archy:mirrored-by run_what_to_refactor_next -> archy.mcp_runs, archy.mcp_tools_git
+archy:owns        run_duplicates, run_function_hotspots, run_what_to_refactor_next
+archy:mirrored-by run_function_hotspots -> archy.mcp_runs, archy.mcp_tools_git,
+                  run_what_to_refactor_next -> archy.mcp_runs, archy.mcp_tools_git
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ from archy.gitlog import (
     resolve_since_log_args,
     since_window_empty,
 )
-from archy.hotspots import NoCommitsError, git_churn
+from archy.hotspots import NoCommitsError, compute_function_hotspots, git_churn
 from archy.mcp_payloads import (
     DuplicateGroupSummary,
     DuplicatesPayload,
@@ -41,7 +42,13 @@ from archy.mcp_runs_core import (
     _validate_response_format,
 )
 from archy.refactor import compute_refactor_priorities
-from archy.refactor_notes import FusedNoteInputs, empty_window_note, fused_refactor_note
+from archy.refactor_notes import (
+    FusedNoteInputs,
+    empty_window_note,
+    function_hotspots_note,
+    function_hotspots_since_refusal,
+    fused_refactor_note,
+)
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
@@ -271,8 +278,35 @@ def _rows_for_lens(rows: list, lens: str) -> list:
     )
 
 
+def run_function_hotspots(
+    path: Path, function_file: str, *, top_n: int, since: str | None, min_risk: float
+) -> WhatToRefactorPayload:
+    """The per-function ranking of one file (#902), in the what-to-refactor-next payload."""
+    if top_n <= 0:
+        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    if since is not None:
+        raise ValueError(function_hotspots_since_refusal("since"))
+    rows = compute_function_hotspots(path, function_file)
+    return WhatToRefactorPayload(
+        since=None,
+        min_risk=min_risk,
+        git_available=True,
+        total=len(rows),
+        shown=min(top_n, len(rows)),
+        priorities=(),
+        note=function_hotspots_note(function_file, len(rows)),
+        function_file=function_file,
+        functions=tuple(rows[:top_n]),
+    )
+
+
 def run_what_to_refactor_next(
-    path: Path, *, lens: str = "fused", top_n: int, since: str | None, min_risk: float
+    path: Path,
+    *,
+    lens: str = "fused",
+    top_n: int,
+    since: str | None,
+    min_risk: float,
 ) -> WhatToRefactorPayload:
     _validate_refactor_bounds(lens, top_n, min_risk)
     _validate_since(path, since)

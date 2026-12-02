@@ -35,14 +35,19 @@ result set to fewer than 20 items. Use ``--since`` (a date or git ref; see
 :func:`archy.gitlog.resolve_since_log_args`) when you want the "what
 should I refactor right now" lens instead of the historical view.
 
-archy:owns        Hotspot, NoCommitsError, compute_hotspots, git_churn
-archy:mirrored-by NoCommitsError -> archy.cli_git, archy.mcp_runs_git,
+archy:owns        FunctionHotspot, Hotspot, NoCommitsError, compute_function_hotspots,
+                  compute_hotspots, git_churn
+archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
+                  NoCommitsError -> archy.cli_git, archy.mcp_runs_git,
+                  compute_function_hotspots -> archy.cli_git, archy.mcp_runs_git,
                   compute_hotspots -> archy.cli_git, archy.refactor,
                   git_churn -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
 
+import ast
+import re
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -50,12 +55,14 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy.complexity import compute_function_complexity
 from archy.gitlog import (
     fold_rename,
     normalize_py_path,
     resolve_repo_root,
     resolve_since_log_args,
 )
+from archy.graph_hints import suggest_modules
 
 
 class Hotspot(BaseModel):
@@ -68,6 +75,25 @@ class Hotspot(BaseModel):
     path: str
     cc_sum: int
     churn: int
+    score: int
+
+
+class FunctionHotspot(BaseModel):
+    """One function inside a file: its cyclomatic complexity, the distinct commits behind
+    its current lines, and their product (#902).
+
+    `commits` is read from `git blame`, so it counts a commit only while some line it
+    wrote is still in the function. A commit whose lines were later overwritten is not
+    counted, which makes it a lower bound on `git log -L`, not the same number.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    function: str
+    line: int
+    end_line: int
+    cyclomatic: int
+    commits: int
     score: int
 
 
@@ -183,3 +209,116 @@ def compute_hotspots(graph: nx.DiGraph, *, churn: dict[str, int]) -> list[Hotspo
         )
     out.sort(key=lambda h: (-h.score, -h.churn, h.module))
     return out
+
+
+_BLAME_LINE = re.compile(r"^([0-9a-f]{40}) \d+ (\d+)")
+
+
+def _function_spans(source: str) -> list[tuple[str, int, int]]:
+    """Top-level functions and methods of top-level classes, as (name, start, end).
+
+    Functions nested in other functions are left out, as in the #902 measurement.
+    """
+    spans: list[tuple[str, int, int]] = []
+    for node in ast.parse(source).body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            spans.append((node.name, node.lineno, node.end_lineno or node.lineno))
+        elif isinstance(node, ast.ClassDef):
+            spans.extend(
+                (f"{node.name}.{m.name}", m.lineno, m.end_lineno or m.lineno)
+                for m in node.body
+                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
+            )
+    return spans
+
+
+def _blame_commits(root: Path, file: str) -> dict[int, str]:
+    """The commit behind each line of `file` (1-based line number to sha)."""
+    try:
+        out = subprocess.run(
+            ["git", "-C", str(root), "blame", "-w", "-p", "--", file],
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(
+            f"`git blame` could not read {file}: it is not tracked by git, or the "
+            "repository has no commits yet."
+        ) from exc
+    by_line: dict[int, str] = {}
+    for text in out.split("\n"):
+        found = _BLAME_LINE.match(text)
+        if found:
+            by_line[int(found.group(2))] = found.group(1)
+    return by_line
+
+
+def _tracked_python_files(root: Path) -> list[str]:
+    out = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "--", "*.py"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return out.stdout.split("\n") if out.returncode == 0 else []
+
+
+def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]:
+    """`file`'s source and function spans, refusing a missing, unreadable or unparseable file."""
+    if resolve_repo_root(root) is None:
+        raise ValueError(
+            f"{root} is not inside a git repository (or git is unavailable); "
+            "function hotspots need git history."
+        )
+    target = root / file
+    if not target.is_file():
+        near = suggest_modules(_tracked_python_files(root), file)
+        hint = f" Did you mean: {', '.join(near)}?" if near else ""
+        raise ValueError(f"No file {file!r} under {root}.{hint}")
+    source = target.read_text(encoding="utf-8")
+    try:
+        return source, _function_spans(source)
+    except SyntaxError as exc:
+        raise ValueError(
+            f"{file} does not parse, so its functions cannot be ranked: {exc}"
+        ) from exc
+
+
+def _hotspot_row(
+    span: tuple[str, int, int], complexity: dict[tuple[str, int], int], by_line: dict[int, str]
+) -> FunctionHotspot | None:
+    """One function's row, or None when tree-sitter did not see it (never a guessed value)."""
+    name, start, end = span
+    cyclomatic = complexity.get((name.rsplit(".", 1)[-1], start))
+    if cyclomatic is None:
+        return None
+    commits = len({by_line[ln] for ln in range(start, end + 1) if ln in by_line})
+    return FunctionHotspot(
+        function=name,
+        line=start,
+        end_line=end,
+        cyclomatic=cyclomatic,
+        commits=commits,
+        score=cyclomatic * commits,
+    )
+
+
+def compute_function_hotspots(root: Path, file: str) -> list[FunctionHotspot]:
+    """The functions of `file`, ranked by cyclomatic complexity x blame commits.
+
+    Highest score first; ties go to the more complex function, then the name, so the
+    order does not depend on iteration order. Every refusal raises ValueError with its
+    reason: not in a git repository, `file` missing (with near misses), not tracked,
+    or not parseable. A file with no functions returns `[]`, a real answer.
+    """
+    source, spans = _read_spans(root, file)
+    by_line = _blame_commits(root, file)
+    # Keyed by the `def` line, which tree-sitter and `ast` agree on, decorated or not.
+    complexity = {
+        (f.name, f.line): f.cyclomatic for f in compute_function_complexity(source.encode("utf-8"))
+    }
+    rows = [_hotspot_row(span, complexity, by_line) for span in spans]
+    ranked = [r for r in rows if r is not None]
+    return sorted(ranked, key=lambda r: (-r.score, -r.cyclomatic, r.function))

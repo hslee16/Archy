@@ -15,6 +15,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs import (
     run_duplicates,
+    run_function_hotspots,
     run_what_to_refactor_next,
 )
 from archy.mcp_tool_descriptions import (
@@ -38,7 +39,12 @@ def register_archy_what_to_refactor_next(server: Server) -> None:
         top_n: int = 10,
         since: str | None = None,
         min_risk: float = DEFAULT_MIN_RISK,
+        function_file: str | None = None,
     ) -> WhatToRefactorPayload:
+        if function_file is not None:
+            return run_function_hotspots(
+                _project_dir(path), function_file, top_n=top_n, since=since, min_risk=min_risk
+            )
         return run_what_to_refactor_next(
             _project_dir(path), lens=lens, top_n=top_n, since=since, min_risk=min_risk
         )

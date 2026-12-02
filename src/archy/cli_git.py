@@ -16,6 +16,8 @@ from archy.cli_render import (
     _coupling_to_text,
     _duplicates_to_dict,
     _duplicates_to_text,
+    _function_hotspots_to_dict,
+    _function_hotspots_to_text,
     _hotspots_to_dict,
     _hotspots_to_text,
     _refactor_to_dict,
@@ -46,7 +48,12 @@ from archy.graph import (
     ScanTooLargeError,
     parse_project,
 )
-from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
+from archy.hotspots import (
+    NoCommitsError,
+    compute_function_hotspots,
+    compute_hotspots,
+    git_churn,
+)
 from archy.mcp_runs_git import (
     _missing_git_phrase,
     _refactor_churn,
@@ -57,6 +64,7 @@ from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,
 )
+from archy.refactor_notes import function_hotspots_since_refusal
 from archy.scan_config import (
     resolve_max_modules,
 )
@@ -86,24 +94,44 @@ from archy.scan_config import (
     ),
 )
 @click.option(
+    "--functions",
+    "functions_file",
+    default=None,
+    metavar="FILE",
+    help=(
+        "Rank the functions inside this project-relative file by cyclomatic "
+        "complexity x commits behind their lines (git blame), instead of ranking files."
+    ),
+)
+@click.option(
     "--format",
     "fmt",
     type=click.Choice(["text", "json"]),
     default="text",
     help="Output format.",
 )
-def hotspots(path: Path, top_n: int, since: str | None, fmt: str) -> None:
+def hotspots(
+    path: Path, top_n: int, since: str | None, functions_file: str | None, fmt: str
+) -> None:
     """Rank files by cyclomatic complexity x git churn.
 
     Produces a "refactor these first" priority list. CC comes from the
     v0.17 tree-sitter walker (per-module `cc_sum`); churn is per-file
     commit count from a one-pass `git log --name-only`. Files that score
     zero on either axis are dropped.
+
+    With `--functions FILE`, ranks the functions inside one file instead, so a
+    large module says which function to look at first. `--since` does not apply
+    to it and is refused.
     """
     # Validate before any graph/git work so a bad --top fails fast and
     # consistently (a non-positive value otherwise silently truncated the
     # list: --top 0 showed nothing, --top -1 dropped the lowest-score row).
     _require(top_n >= 1, "top", ">= 1", top_n)
+    if functions_file is not None:
+        _refuse_since_with_functions(since)
+        _hotspots_in_file(path, functions_file, top_n, fmt)
+        return
     g = _load_graph(path, internal_only=True)
     try:
         churn = git_churn(path, since=since)
@@ -126,6 +154,24 @@ def hotspots(path: Path, top_n: int, since: str | None, fmt: str) -> None:
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     else:
         click.echo(_hotspots_to_text(rows, top_n=top_n, since=since, empty_window=empty_window))
+
+
+def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
+    """`archy hotspots --functions FILE`: rank the functions of one file."""
+    try:
+        rows = compute_function_hotspots(path, file)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if fmt == "json":
+        payload = _function_hotspots_to_dict(file, rows, top_n=top_n)
+        click.echo(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        click.echo(_function_hotspots_to_text(file, rows, top_n=top_n))
+
+
+def _refuse_since_with_functions(since: str | None) -> None:
+    if since is not None:
+        raise click.ClickException(function_hotspots_since_refusal("--since"))
 
 
 @main.command()

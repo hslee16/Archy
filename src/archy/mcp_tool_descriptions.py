@@ -228,7 +228,15 @@ ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
     "(e.g. 2024-01-01, 2 weeks ago) or a git ref (tag/branch/SHA); a "
     "value that is neither is refused. An empty "
     "`priorities` with a `note` is a real answer: there is genuinely "
-    "nothing to prioritize."
+    "nothing to prioritize. `function_file` (a project-relative path) "
+    "switches to a per-function ranking of that one file: its functions "
+    "come back in `functions`, each with `cyclomatic`, `commits` (the "
+    "distinct commits behind its current lines, from git blame) and their "
+    "product as `score`, so a large module says which function to look at "
+    "first. `priorities` is then empty, `total` and `shown` count functions, "
+    "and `lens`, `min_risk` and `since` do not apply (`since` is refused). A "
+    "missing, untracked or unparseable file is refused with the reason and "
+    "near misses. It orders functions to look at; it is not a quality verdict."
 )
 
 ARCHY_DUPLICATES_DESCRIPTION = (

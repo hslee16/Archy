@@ -4,6 +4,8 @@ archy:mirrored-by _coupling_to_dict -> archy.cli_git, archy.cli_render,
                   _coupling_to_text -> archy.cli, archy.cli_git, archy.cli_render,
                   _duplicates_to_dict -> archy.cli_git, archy.cli_render,
                   _duplicates_to_text -> archy.cli, archy.cli_git, archy.cli_render,
+                  _function_hotspots_to_dict -> archy.cli_git, archy.cli_render,
+                  _function_hotspots_to_text -> archy.cli_git, archy.cli_render,
                   _hotspots_to_dict -> archy.cli_git, archy.cli_render,
                   _hotspots_to_text -> archy.cli, archy.cli_git, archy.cli_render,
                   _refactor_to_dict -> archy.cli_git, archy.cli_render,
@@ -22,12 +24,12 @@ from archy.duplicates import (
     DuplicateGroup,
     with_truncation,
 )
-from archy.hotspots import Hotspot
+from archy.hotspots import FunctionHotspot, Hotspot
 from archy.mcp_runs_git import _refactor_note, _RefactorNoteInputs
 from archy.refactor import (
     RefactorPriority,
 )
-from archy.refactor_notes import empty_window_note
+from archy.refactor_notes import empty_window_note, function_hotspots_note
 
 
 def _hotspots_note(rows: list[Hotspot], *, since: str | None, empty_window: bool) -> str | None:
@@ -53,6 +55,35 @@ def _hotspots_to_dict(
         "hotspots": [r.model_dump() for r in rows[:top_n]],
         "note": _hotspots_note(rows, since=since, empty_window=empty_window),
     }
+
+
+def _function_hotspots_to_dict(file: str, rows: list[FunctionHotspot], *, top_n: int) -> dict:
+    return {
+        "function_file": file,
+        "total": len(rows),
+        "shown": min(top_n, len(rows)),
+        "functions": [r.model_dump() for r in rows[:top_n]],
+        "note": function_hotspots_note(file, len(rows)),
+    }
+
+
+def _function_hotspots_to_text(file: str, rows: list[FunctionHotspot], *, top_n: int) -> str:
+    note = function_hotspots_note(file, len(rows))
+    if not rows:
+        return f"# {note}"
+    shown = rows[:top_n]
+    lines = [
+        f"# {len(rows)} function(s) in {file}; showing top {len(shown)}",
+        "",
+        "  score  commits  cyclomatic  lines        function",
+    ]
+    for r in shown:
+        span = f"{r.line}-{r.end_line}"
+        lines.append(
+            f"  {r.score:>5}  {r.commits:>7}  {r.cyclomatic:>10}  {span:<11}  {r.function}"
+        )
+    lines.extend(["", f"# {note}"])
+    return "\n".join(lines)
 
 
 def _count_header(count: int, noun: str, shown: int, since: str | None) -> str:
@@ -328,6 +359,10 @@ def _refactor_to_dict(
                 empty_window_since=since if empty_window else None,
             )
         ),
+        # The per-function mode (`archy hotspots --functions`, #902) shares the MCP
+        # payload, so these two keys exist here, empty, to keep the surfaces identical.
+        "function_file": None,
+        "functions": [],
     }
 
 
