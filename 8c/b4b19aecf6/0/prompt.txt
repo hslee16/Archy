@@ -1,0 +1,37 @@
+<task-notification>
+<task-id>afbaeb7541d2eeed0</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/afbaeb7541d2eeed0.output</output-file>
+<status>completed</status>
+<summary>Agent "Review structural" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No structural regressions; blast radius verified via archy. I marked the review as passed.
+
+**Blast radius** (from `uv run archy impact .` and `affected .` on each changed module)
+
+| Module | Transitive dependents |
+|---|---|
+| `archy.gitlog` | 113 |
+| `archy.health` | 100 |
+| `archy.mcp_runs_health` | 83 |
+| `archy.mcp_tool_descriptions` | 77 |
+| `archy.mcp_tools_health` | 72 |
+| `archy.cli_render_health` | 67 |
+| `archy.cli_health` | 59 |
+
+The dependents are mostly `archy.cli`, `archy.mcp` and their test modules. For `archy.health`, `archy affected` returned depth 5, 75 tests and 25 modules.
+
+**Structural checks**
+- `uv run archy cycles .` found no cycles.
+- `uv run archy check .` found no layer violations. The new `health` → `gitlog` import is allowed.
+- `uv run archy what-to-refactor-next . --top 10` did not list any of the seven changed modules in its top 10.
+
+**Code checks**
+- `HealthPayload` in `src/archy/mcp_payloads.py` subclasses `HealthReport`, so the new `since` and `since_removed` fields reach the MCP surface. `run_health` also sets them explicitly.
+- The ref check is now shared through `_resolves_to_commit` in `src/archy/gitlog.py`, and `resolve_since_log_args` behaves as before.
+
+**Non-blocking nit.** In `src/archy/health.py`, `compute_health` rebuilds `set(changed.present)` for every file in its filter comprehension. Build the set once before the loop.
+
+**Working-tree note.** `git status` shows `gitlog.py` and `health.py` modified but uncommitted. They hold the `_resolves_to_commit` refactor on top of the committed diff, and I reviewed that working tree.</result>
+<usage><subagent_tokens>31329</subagent_tokens><tool_uses>7</tool_uses><duration_ms>164704</duration_ms></usage>
+</task-notification>

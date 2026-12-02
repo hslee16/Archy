@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "8cb4b19aecf6",
+  "strategy": "manual-commit",
+  "branch": "alee/health-since-1114",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/archy/health.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/8c/b4b19aecf6/0/metadata.json",
+      "transcript": "/8c/b4b19aecf6/0/full.jsonl",
+      "content_hash": "/8c/b4b19aecf6/0/content_hash.txt",
+      "prompt": "/8c/b4b19aecf6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2,
+    "cache_creation_tokens": 1893,
+    "cache_read_tokens": 243085,
+    "output_tokens": 665,
+    "api_call_count": 1
+  }
+}
