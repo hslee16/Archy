@@ -19,15 +19,21 @@ def run_health(
     files: tuple[str, ...] = (),
     include_tests: bool = False,
     since: str | None = None,
+    churn: bool = False,
 ) -> HealthPayload:
     """Per-function smells for archy_health.
 
     A `files` entry matching nothing, a `since` that is not a git commit, and a
-    `since` outside a git repository all raise ValueError with the reason, as does a
-    `# archy: disable=` comment naming no smell.
+    `since` outside a git repository all raise ValueError with the reason, as does `churn`
+    outside git history and a `# archy: disable=` comment naming no smell.
     """
     report = compute_health(
-        path, files=files, include_tests=include_tests, since=since, **graph_kwargs(path)
+        path,
+        files=files,
+        include_tests=include_tests,
+        since=since,
+        churn=churn,
+        **graph_kwargs(path),
     )
     return HealthPayload(
         files=report.files,
