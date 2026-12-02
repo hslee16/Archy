@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "5fa5a9df04ef",
+  "strategy": "manual-commit",
+  "branch": "alee/install-adapter-helpers-707",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/5f/a5a9df04ef/0/metadata.json",
+      "transcript": "/5f/a5a9df04ef/0/full.jsonl",
+      "content_hash": "/5f/a5a9df04ef/0/content_hash.txt",
+      "prompt": "/5f/a5a9df04ef/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2750,
+    "cache_creation_tokens": 1695572,
+    "cache_read_tokens": 238806257,
+    "output_tokens": 613919,
+    "api_call_count": 1145
+  }
+}
