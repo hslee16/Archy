@@ -20,7 +20,8 @@ from archy.install.base import (
     FileAction,
     Scope,
     instructions_action,
-    local_root,
+    scoped_dot_dir,
+    windows_dirs,
 )
 from archy.install.merge import render_json_mcp, strip_json_mcp
 
@@ -31,9 +32,7 @@ class CursorAdapter(AgentAdapter):
     cli_name = "cursor"
 
     def _root(self, scope: Scope, project_root: Path | None) -> Path:
-        if scope is Scope.LOCAL:
-            return local_root(project_root) / ".cursor"
-        return paths.home() / ".cursor"
+        return scoped_dot_dir(scope, project_root, ".cursor")
 
     def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
         return [self._root(scope, project_root) / "mcp.json"]
@@ -48,10 +47,7 @@ class CursorAdapter(AgentAdapter):
         ]
 
     def windows_install_dirs(self) -> list[Path]:
-        local = paths.local_appdata()
-        if local is None:
-            return []
-        return [local / "Programs" / "cursor" / "Cursor.exe"]
+        return windows_dirs(("Programs", "cursor", "Cursor.exe"))
 
     def plan(
         self,

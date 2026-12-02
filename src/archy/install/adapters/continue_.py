@@ -25,7 +25,8 @@ from archy.install.base import (
     Scope,
     delete_file,
     instructions_action,
-    local_root,
+    scoped_dot_dir,
+    windows_dirs,
 )
 from archy.install.merge import render_continue_yaml
 
@@ -36,9 +37,7 @@ class ContinueAdapter(AgentAdapter):
     cli_name = "cn"
 
     def _root(self, scope: Scope, project_root: Path | None) -> Path:
-        if scope is Scope.LOCAL:
-            return local_root(project_root) / ".continue"
-        return paths.home() / ".continue"
+        return scoped_dot_dir(scope, project_root, ".continue")
 
     def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
         return [self._root(scope, project_root) / "mcpServers" / "archy.yaml"]
@@ -47,12 +46,9 @@ class ContinueAdapter(AgentAdapter):
         return [paths.home() / ".continue"]
 
     def windows_install_dirs(self) -> list[Path]:
-        local = paths.local_appdata()
-        if local is None:
-            return []
         # Continue ships inside VS Code; treat a per-user VS Code install as a
         # weak presence signal when nothing stronger matched.
-        return [local / "Programs" / "Microsoft VS Code"]
+        return windows_dirs(("Programs", "Microsoft VS Code"))
 
     def plan(
         self,

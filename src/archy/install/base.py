@@ -14,7 +14,15 @@ contract tests (layer 4) parse back; the filesystem only enters when
 archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
                   delete_file, instructions_action, instructions_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  upsert_instructions, write_rendered
+                  scoped_dot_dir, upsert_instructions, windows_dirs, write_rendered
+archy:mirrored-by local_root -> archy.install.adapters.claude,
+                  archy.install.adapters.codex, archy.install.adapters.copilot,
+                  archy.install.adapters.gemini, archy.install.adapters.opencode,
+                  scoped_dot_dir -> archy.install.adapters.continue_,
+                  archy.install.adapters.cursor, archy.install.adapters.gemini,
+                  windows_dirs -> archy.install.adapters.claude,
+                  archy.install.adapters.codex, archy.install.adapters.continue_,
+                  archy.install.adapters.cursor
 """
 
 from __future__ import annotations
@@ -281,6 +289,21 @@ class Scope(str, Enum):
 
     GLOBAL = "global"
     LOCAL = "local"
+
+
+def scoped_dot_dir(scope: Scope, project_root: Path | None, name: str) -> Path:
+    """`<project>/<name>` for local scope, `~/<name>` for global: the client's config home."""
+    if scope is Scope.LOCAL:
+        return local_root(project_root) / name
+    return paths.home() / name
+
+
+def windows_dirs(*relative: tuple[str, ...]) -> list[Path]:
+    """Each `relative` path under %LOCALAPPDATA%, or none when that is not set (not Windows)."""
+    local = paths.local_appdata()
+    if local is None:
+        return []
+    return [local.joinpath(*parts) for parts in relative]
 
 
 class FileAction(BaseModel):
