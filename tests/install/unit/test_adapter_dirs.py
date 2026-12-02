@@ -3,6 +3,8 @@ its per-user install directories on Windows. Every expected path is written out 
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from archy.install.adapters.claude import ClaudeAdapter
@@ -45,22 +47,20 @@ def test_windows_dirs_keeps_every_path_in_the_order_given(simulate_os):
 
 
 @pytest.mark.parametrize(
-    ("adapter", "dot_dir", "file"),
+    ("adapter", "config_file"),
     [
-        (ContinueAdapter(), ".continue", "mcpServers/archy.yaml"),
-        (CursorAdapter(), ".cursor", "mcp.json"),
-        (GeminiAdapter(), ".gemini", "settings.json"),
+        (ContinueAdapter(), Path(".continue") / "mcpServers" / "archy.yaml"),
+        (CursorAdapter(), Path(".cursor") / "mcp.json"),
+        (GeminiAdapter(), Path(".gemini") / "settings.json"),
     ],
     ids=lambda x: type(x).__name__,
 )
-def test_config_lives_under_the_dot_dir_of_each_scope(
-    simulate_os, tmp_path, adapter, dot_dir, file
-):
+def test_config_lives_under_the_dot_dir_of_each_scope(simulate_os, tmp_path, adapter, config_file):
     fake = simulate_os("linux")
     proj = tmp_path / "proj"
 
-    assert adapter.config_paths(Scope.GLOBAL) == [fake.home / dot_dir / file]
-    assert adapter.config_paths(Scope.LOCAL, project_root=proj) == [proj / dot_dir / file]
+    assert adapter.config_paths(Scope.GLOBAL) == [fake.home / config_file]
+    assert adapter.config_paths(Scope.LOCAL, project_root=proj) == [proj / config_file]
 
 
 def test_a_local_dot_dir_with_no_project_root_is_under_the_working_directory(
