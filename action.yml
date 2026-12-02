@@ -144,7 +144,7 @@ runs:
             if [[ -n "$INPUT_CONFIG" ]]; then
               args+=(--config "$INPUT_CONFIG")
             fi
-            archy check "${args[@]}"
+            archy check "${args[@]}" --format github
             ;;
           cycles)
             args=("$INPUT_PATH")
@@ -158,7 +158,7 @@ runs:
             if [[ "$INPUT_STRICT" == "true" ]]; then
               args+=(--strict)
             fi
-            archy diff "${args[@]}"
+            archy diff "${args[@]}" --format github
             ;;
           history)
             args=(--project "$INPUT_PATH" --branch "$INPUT_HISTORY_BRANCH"

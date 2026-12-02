@@ -1,0 +1,251 @@
+"""`--format github` on `archy diff` and `archy check` (#884): annotations on a PR's diff.
+
+Expected text is worked out by hand from GitHub's workflow-command syntax: a message
+escapes `%`, CR and LF; a property also escapes `,` and `:`. The cap is GitHub's 10
+annotations per level per step, and a run past it must say how many were not shown.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.cli_render_github import (
+    MAX_PER_LEVEL,
+    Annotation,
+    check_annotations,
+    diff_annotations,
+    escape_data,
+    escape_property,
+    github_lines,
+)
+from archy.cycles import Cycle, CycleEdge
+from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ViolationSetDiff
+from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, Violation
+from tests.cli_helpers import _make_layered_project, _make_two_cycle_project, _strict
+
+RULE = ForbidRule(from_layer="core", to_layer="cli")
+
+
+def violation(path: str = "pkg/a.py", lines: tuple[int, ...] = (3,)) -> Violation:
+    return Violation(rule=RULE, source="pkg.a", target="pkg.b", lines=lines, path=path)
+
+
+def error(n: int) -> Annotation:
+    return Annotation(level="error", title="t", message=f"m{n}", path="a.py", line=n)
+
+
+def test_escaping_follows_githubs_rules_and_escapes_percent_first():
+    assert escape_data("50%\r\nx") == "50%25%0D%0Ax"
+    # A literal `%0A` in the input must stay literal, not become a newline.
+    assert escape_data("%0A") == "%250A"
+    assert escape_property("a,b:c\n") == "a%2Cb%3Ac%0A"
+    # `:` and `,` are fine in a message, which GitHub reads to the end of the line.
+    assert escape_data("a,b:c") == "a,b:c"
+
+
+def test_a_command_has_file_line_title_and_message():
+    note = Annotation(level="warning", title="T", message="M", path="src/x.py", line=7)
+
+    assert github_lines([note]) == ["::warning file=src/x.py,line=7,title=T::M"]
+
+
+def test_a_finding_with_no_file_is_still_emitted_without_one():
+    note = Annotation(level="error", title="T", message="M")
+
+    assert github_lines([note]) == ["::error title=T::M"]
+
+
+def test_a_newline_in_a_message_cannot_inject_a_second_command():
+    hostile = Annotation(
+        level="error", title="t,file=evil.py", message="ok\n::error::pwned", path="a:b,c.py"
+    )
+
+    [line] = github_lines([hostile])
+
+    assert "\n" not in line
+    assert line == "::error file=a%3Ab%2Cc.py,title=t%2Cfile=evil.py::ok%0A::error::pwned"
+
+
+def test_exactly_the_cap_is_all_annotated_with_no_overflow_notice():
+    lines = github_lines([error(n) for n in range(1, MAX_PER_LEVEL + 1)])
+
+    assert len(lines) == MAX_PER_LEVEL
+    assert all(line.startswith("::error ") for line in lines)
+
+
+def test_past_the_cap_a_notice_counts_what_was_not_shown_and_the_rest_are_listed():
+    lines = github_lines([error(n) for n in range(1, 13)])  # 12 errors
+
+    annotated = [line for line in lines if line.startswith("::")]
+    plain = [line for line in lines if not line.startswith("::")]
+    # The notice is its own level, so all 10 error slots are used and 2 are not shown.
+    assert sum(line.startswith("::error ") for line in annotated) == MAX_PER_LEVEL
+    assert annotated[-1].startswith("::notice ")
+    assert "2 more error(s) not annotated (GitHub shows 10 per level)" in annotated[-1]
+    assert plain == ["archy: a.py:11: t: m11", "archy: a.py:12: t: m12"]
+
+
+def test_the_cap_is_per_level_so_warnings_are_not_crowded_out_by_errors():
+    warnings = [Annotation(level="warning", title="t", message=f"w{n}") for n in range(3)]
+
+    lines = github_lines([*[error(n) for n in range(1, 13)], *warnings])
+
+    assert sum(line.startswith("::warning ") for line in lines) == 3
+
+
+def test_a_diff_reports_each_added_finding_and_none_that_were_resolved():
+    cycle = Cycle(
+        modules=("pkg.a", "pkg.b"),
+        edges=(CycleEdge(source="pkg.a", target="pkg.b", lines=(2,), path="pkg/a.py"),),
+    )
+    result = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(added=(cycle,), resolved=(cycle,)),
+        violations=ViolationSetDiff(added=(violation(),), resolved=(violation("pkg/old.py"),)),
+        required_violations=ReachViolationSetDiff(
+            added=(
+                ReachViolation(
+                    rule=RequiredRule(source="pkg.**", must_reach="pkg.reg"),
+                    module="pkg.a",
+                    detail="pkg.a does not reach pkg.reg",
+                ),
+            )
+        ),
+    )
+
+    lines = github_lines(diff_annotations(result, strict=True, root=Path.cwd()))
+
+    assert lines == [
+        "::error file=pkg/a.py,line=3,title=archy layer violation::pkg.a imports pkg.b, "
+        "which breaks core -> cli; the baseline has no such edge",
+        "::error title=archy required-reach violation::pkg.a does not reach pkg.reg"
+        "; the baseline did not have it",
+        "::error file=pkg/a.py,line=2,title=archy new cycle::new import cycle of 2 module(s): "
+        "pkg.a -> pkg.b -> pkg.a",
+    ]
+
+
+def test_without_strict_a_diff_finding_is_a_warning_because_the_exit_code_is_zero():
+    result = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(),
+        violations=ViolationSetDiff(added=(violation(),)),
+    )
+
+    [line] = github_lines(diff_annotations(result, strict=False, root=Path.cwd()))
+
+    assert line.startswith("::warning file=pkg/a.py,line=3,")
+
+
+def test_a_violation_with_no_recorded_path_is_emitted_without_a_file():
+    [note] = check_annotations([violation(path="", lines=())], [], root=Path.cwd())
+
+    assert note.path == ""
+    assert note.line is None
+
+
+def test_check_annotates_a_layer_violation_at_its_import_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = _make_layered_project(tmp_path, with_violation=True)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "github"])
+
+    assert result.exit_code == 1
+    assert result.stdout.splitlines()[0] == (
+        "::error file=myapp/core/api.py,line=1,title=archy layer violation::myapp.core.api "
+        "imports myapp.cli.runner, which breaks core -> cli"
+    )
+    assert "layer violation(s)" in result.stdout  # the text report still follows
+
+
+def test_a_project_in_a_subdirectory_is_annotated_relative_to_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    (tmp_path / "services").mkdir()
+    project = _make_layered_project(tmp_path / "services", with_violation=True)
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "github"])
+
+    first = result.stdout.splitlines()[0]
+    # The file is repo-relative (`services/myapp/...`), or GitHub puts it on no file at all.
+    assert first.startswith("::error file=services/myapp/core/api.py,line=1,")
+
+
+def test_a_clean_check_prints_no_annotation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project = _make_layered_project(tmp_path, with_violation=False)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "github"])
+
+    assert result.exit_code == 0
+    assert "::" not in result.stdout
+
+
+def test_strict_diff_annotates_each_new_cycle_as_an_error_and_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = _make_two_cycle_project(tmp_path)
+    monkeypatch.chdir(project)
+
+    result = _strict(project, "--format", "github")
+
+    assert result.exit_code == 1
+    errors = [ln for ln in result.stdout.splitlines() if ln.startswith("::error ")]
+    assert len(errors) == 2  # a<->b and c<->d are the two new cycles
+    assert all("title=archy new cycle" in ln and "file=pkg/" in ln for ln in errors)
+    assert "# strict: FAIL" in result.stdout
+
+
+def test_diff_without_strict_annotates_warnings_and_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = _make_two_cycle_project(tmp_path)
+    monkeypatch.chdir(project)
+
+    result = CliRunner().invoke(
+        main,
+        ["diff", str(project), "--baseline", str(project / "base.json"), "--format", "github"],
+    )
+
+    assert result.exit_code == 0
+    assert sum(ln.startswith("::warning ") for ln in result.stdout.splitlines()) == 2
+    assert "::error" not in result.stdout
+
+
+def test_diff_json_and_text_formats_carry_no_workflow_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = _make_two_cycle_project(tmp_path)
+    monkeypatch.chdir(project)
+    base = ["diff", str(project), "--baseline", str(project / "base.json")]
+
+    for fmt in ("text", "json"):
+        result = CliRunner().invoke(main, [*base, "--format", fmt])
+        assert "::warning" not in result.stdout
+        assert "::error" not in result.stdout
+
+
+def test_the_annotation_goes_on_the_first_import_line_when_an_edge_is_imported_twice():
+    [note] = check_annotations([violation(lines=(3, 9))], [], root=Path.cwd())
+
+    assert note.line == 3
+
+
+def test_check_annotates_an_unsatisfied_required_reach_rule_without_a_file():
+    unsatisfied = ReachViolation(
+        rule=RequiredRule(source="pkg.**", must_reach="pkg.reg"),
+        module="pkg.a",
+        detail="pkg.a does not reach pkg.reg",
+    )
+
+    [note] = check_annotations([], [unsatisfied], root=Path.cwd())
+
+    assert (note.level, note.path, note.line) == ("error", "", None)
+    assert note.message == "pkg.a does not reach pkg.reg"

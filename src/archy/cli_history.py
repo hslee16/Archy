@@ -32,6 +32,7 @@ from archy.cli_render import (
     _simulate_to_text,
     _snapshot_to_text,
 )
+from archy.cli_render_github import diff_annotations, github_lines
 from archy.cycles import scan_cycles
 from archy.diff import (
     compute_diff,
@@ -283,9 +284,13 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["text", "json"]),
+    type=click.Choice(["text", "json", "github"]),
     default="text",
-    help="Output format.",
+    help=(
+        "Output format. `github` prints the text report after one GitHub workflow "
+        "command per added finding, which GitHub shows as an annotation on the pull "
+        "request's diff (errors under --strict, otherwise warnings)."
+    ),
 )
 @click.option(
     "--top",
@@ -367,6 +372,9 @@ def diff(path: Path, baseline_path: Path | None, fmt: str, top_n: int, strict: b
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
+        if fmt == "github":
+            for line in github_lines(diff_annotations(result, strict=strict, root=path)):
+                click.echo(line)
         click.echo(_diff_to_text(result))
     if result.strict is not None and not result.strict.passed:
         sys.exit(1)

@@ -95,6 +95,7 @@ layers:
       - "archy.cli_render_common"
       - "archy.cli_render_conventions"
       - "archy.cli_render_git"
+      - "archy.cli_render_github"
       - "archy.cli_render_graph"
       - "archy.cli_render_health"
       - "archy.cli_render_history"
