@@ -28,7 +28,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 // Keep in sync with plugins/claude/README.md and tests/test_plugin.py. The lower
 // bound guarantees the full current tool set; the `<1.0` cap stops a breaking
 // 1.0 from being auto-pulled into the stanza.
-const SPEC = "archy>=0.51,<1.0";
+const SPEC = "archy>=0.60,<1.0";
 
 // `-c` and `-m` both put the working directory, here the user's project, first on
 // sys.path, so a project with its own `archy/` folder would be executed; the

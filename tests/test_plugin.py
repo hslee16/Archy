@@ -38,7 +38,7 @@ PLUGIN_README = REPO_ROOT / "plugins" / "claude" / "README.md"
 # The version specifier the launcher hands to `uvx`. Pinned in one place so the
 # launcher/README cannot silently disagree (issue #150 moved the spec out of the
 # manifest and into the launcher).
-EXPECTED_SPEC = "archy>=0.51,<1.0"
+EXPECTED_SPEC = "archy>=0.60,<1.0"
 
 # First archy release that registers each tool the bundled skill still names as a
 # callable. The plugin floor must be at least the newest of these; when the skill
@@ -58,6 +58,7 @@ TOOL_FIRST_VERSION: dict[str, tuple[int, int, int]] = {
     "archy_conventions": (0, 44, 0),
     "archy_module_view": (0, 45, 0),
     "archy_brief": (0, 51, 0),
+    "archy_health": (0, 60, 0),
 }
 
 
