@@ -146,22 +146,27 @@ def changed_lines(ref: str) -> dict[Path, set[int]]:
     return {path: lines for path, lines in found.items() if lines}
 
 
+def _file_candidates(path: Path, wanted: set[int] | None) -> list[tuple[Path, int, str, str, str]]:
+    """The mutable lines of one file, or only those of `wanted` (0-based) when given."""
+    source = path.read_text(encoding="utf-8")
+    prose = _prose_lines(source)
+    lines = enumerate(source.splitlines())
+    reach = [(i, line) for i, line in lines if wanted is None or i in wanted]
+    return [
+        (path, i, *mutation)
+        for i, line in reach
+        if i not in prose and (mutation := _first_mutation(line))
+    ]
+
+
 def candidates(
     only: dict[Path, set[int]] | None = None,
 ) -> list[tuple[Path, int, str, str, str]]:
     """Every mutable line under `SRC`, or only the lines `only` names (path -> 0-based lines)."""
-    out = []
-    for path in sorted(SRC.rglob("*.py")):
-        if only is not None and path not in only:
-            continue
-        source = path.read_text(encoding="utf-8")
-        prose = _prose_lines(source)
-        for i, line in enumerate(source.splitlines()):
-            if only is not None and i not in only[path]:
-                continue
-            if i not in prose and (mutation := _first_mutation(line)):
-                out.append((path, i, *mutation))
-    return out
+    paths = [p for p in sorted(SRC.rglob("*.py")) if only is None or p in only]
+    return [
+        c for path in paths for c in _file_candidates(path, None if only is None else only[path])
+    ]
 
 
 def run(cmd: list[str], timeout: int) -> str:
