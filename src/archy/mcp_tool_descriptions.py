@@ -235,8 +235,9 @@ ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
     "product as `score`, so a large module says which function to look at "
     "first. `priorities` is then empty, `total` and `shown` count functions, "
     "and `lens`, `min_risk` and `since` do not apply (`since` is refused). A "
-    "missing, untracked or unparseable file is refused with the reason and "
-    "near misses. It orders functions to look at; it is not a quality verdict."
+    "missing file is refused with near misses; an untracked, unreadable or "
+    "unparseable file is refused with the reason. It orders functions to look "
+    "at; it is not a quality verdict."
 )
 
 ARCHY_DUPLICATES_DESCRIPTION = (

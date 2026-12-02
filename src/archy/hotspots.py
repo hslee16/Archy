@@ -273,11 +273,16 @@ def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]
             "function hotspots need git history."
         )
     target = root / file
+    if not target.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"{file!r} is outside {root}; give a path relative to the project root.")
     if not target.is_file():
         near = suggest_modules(_tracked_python_files(root), file)
         hint = f" Did you mean: {', '.join(near)}?" if near else ""
         raise ValueError(f"No file {file!r} under {root}.{hint}")
-    source = target.read_text(encoding="utf-8")
+    try:
+        source = target.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"{file} cannot be read as UTF-8 text: {exc}") from exc
     try:
         return source, _function_spans(source)
     except SyntaxError as exc:

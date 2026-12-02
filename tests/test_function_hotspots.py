@@ -346,3 +346,23 @@ def test_the_cli_refactor_json_and_the_mcp_payload_carry_the_same_keys(busy_vs_s
     assert wire is not None
     assert set(cli) == set(wire)
     assert {"function_file", "functions"} <= set(cli)
+
+
+def test_a_non_utf8_file_is_refused_with_the_reason_not_a_bare_decode_error(
+    busy_vs_stable: Path,
+):
+    (busy_vs_stable / "latin.py").write_bytes(b"x = '\xe9'\n")
+    _commit(busy_vs_stable, "add a non-UTF-8 file")
+    with pytest.raises(ValueError, match=r"latin\.py cannot be read as UTF-8 text"):
+        compute_function_hotspots(busy_vs_stable, "latin.py")
+
+
+def test_a_path_outside_the_project_root_is_refused(busy_vs_stable: Path):
+    other = busy_vs_stable.parent / (busy_vs_stable.name + "_other")
+    other.mkdir()
+    outside = other / "elsewhere.py"
+    outside.write_text("def f():\n    return 1\n")
+    assert outside.is_file()  # the file exists, so only the root check can refuse it
+    for bad in (f"../{other.name}/elsewhere.py", str(outside)):
+        with pytest.raises(ValueError, match="is outside"):
+            compute_function_hotspots(busy_vs_stable, bad)
