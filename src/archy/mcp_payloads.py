@@ -540,5 +540,7 @@ class HealthPayload(HealthReport):
     `notes` says what the report leaves out (Complex Method, test files) and names
     any `# archy: disable=<smell>` comment that suppresses nothing. `suppressed`
     lists the findings such a comment turned off, in full, and `suppressed_total`
-    counts them; neither is in any other total. Advisory only, never a score axis.
+    counts them; neither is in any other total. With `churn`, each file carries
+    its `commits` and `findings_per_commit` is the churn-weighted number; both
+    are null without it. Advisory only, never a score axis.
     """

@@ -40,6 +40,7 @@ from archy.gitlog import changed_python_since
 from archy.graph_discovery import is_ignored_path
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
+from archy.health_churn import commits_per_file
 from archy.health_directives import DirectiveError, directives_above, stray_directives
 
 # Thresholds as `cs rules-config list-thresholds --language python` reports them
@@ -107,6 +108,9 @@ class FileHealth(BaseModel):
     path: str
     code_lines: int
     findings: int
+    # Commits that touched the file, when `--churn` asked for them (#1113); None
+    # means not measured, which is not the same as 0 commits.
+    commits: int | None = None
 
 
 class SkippedFile(BaseModel):
@@ -168,6 +172,23 @@ class HealthReport(BaseModel):
         if self.code_lines == 0:
             return None
         return round(1000 * self.findings_total / self.code_lines, 2)
+
+    @computed_field
+    @property
+    def findings_per_commit(self) -> float | None:
+        """Findings a commit lands on, averaged over every commit-touch (#1113).
+
+        Each file counts once per commit that touched it: the sum over files of
+        commits times findings, over the sum of commits. None when churn was not
+        measured or no scanned file has any commit. Hand-worked: files with
+        (commits, findings) of (9, 1), (1, 3) and (10, 0) give (9 + 3 + 0) / 20 =
+        0.6; the unweighted mean of the findings, 4 / 3, would hide that the
+        busy files are the clean ones.
+        """
+        total = sum(f.commits or 0 for f in self.files)
+        if total == 0:
+            return None
+        return round(sum((f.commits or 0) * f.findings for f in self.files) / total, 3)
 
 
 def _functions(tree: ast.Module) -> list[tuple[str, _Func, bool]]:
@@ -397,6 +418,7 @@ def compute_health(
     files: tuple[str, ...] = (),
     include_tests: bool = False,
     since: str | None = None,
+    churn: bool = False,
     **scan_kwargs,
 ) -> HealthReport:
     """Findings for the project at `root`, or for the files (or directories) in `files`.
@@ -406,8 +428,9 @@ def compute_health(
     clean project also returns. `since` limits the report to the files that differ
     from that git ref (see `changed_python_since`); a ref that is not a commit is
     refused, and a ref with no changed Python file gives an empty report that says
-    so. `scan_kwargs` are the `archy.yaml` scan options (`ignored_dirs`,
-    `extra_roots`).
+    so. `churn` adds each file's commit count and the `findings_per_commit` number;
+    it needs git history and raises ValueError without it. `scan_kwargs` are the
+    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
     """
     known = _python_files(root, scan_kwargs)
     if files:
@@ -426,6 +449,7 @@ def compute_health(
         # After the test filter: if only test files changed the report is empty, and
         # the note must say so rather than describe files that were then dropped.
         notes.insert(1, _since_note(since, found=len(known)))
+    commits = commits_per_file(root, known) if churn else {}
     scanned: list[FileHealth] = []
     findings: list[Finding] = []
     suppressed: list[Finding] = []
@@ -443,7 +467,12 @@ def compute_health(
         suppressed.extend(found.suppressed)
         notes.extend(found.notes)
         scanned.append(
-            FileHealth(path=rel, code_lines=_code_line_count(source), findings=len(found.kept))
+            FileHealth(
+                path=rel,
+                code_lines=_code_line_count(source),
+                findings=len(found.kept),
+                commits=commits.get(rel),
+            )
         )
     return HealthReport(
         files=tuple(scanned),

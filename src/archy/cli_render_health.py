@@ -31,6 +31,8 @@ def _health_to_text(report: HealthReport) -> str:
         f"{report.files_scanned} file(s); {report.code_lines} code lines; "
         f"{per_kloc} findings per 1,000 code lines (LoC-weighted)"
     )
+    if report.findings_per_commit is not None:
+        summary += f"; {report.findings_per_commit} findings per commit (churn-weighted)"
     if report.suppressed:
         summary += f"; {report.suppressed_total} suppressed by archy directive(s), listed above"
     if report.skipped:
