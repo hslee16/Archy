@@ -63,7 +63,7 @@ GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive", "blame", "diff", "ls
 # `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.
 GIT_ARCHIVE_ARGS = frozenset({"--format=tar", "HEAD"})
 # Flags/operands after the subcommand. A write flag such as --output= must not
-# survive: docs/SAFETY.md says rev-parse, log and archive only read history.
+# survive: docs/SAFETY.md says every subcommand listed above only reads history or lists files.
 GIT_REV_PARSE_ARGS = frozenset(
     {
         "HEAD",
