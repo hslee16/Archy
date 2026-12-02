@@ -168,7 +168,6 @@ def test_a_project_below_the_repository_root_is_found_in_the_checkout(tmp_path: 
     init_git_repo(root)
     (root / "app" / "pkg" / "__init__.py").write_text("")
     (root / "app" / "pkg" / "a.py").write_text(CLEAN_A)
-    (root / "app" / "pkg" / "b.py").write_text(CLEAN_B)
     (root / "app" / "pkg" / "b.py").write_text(CYCLIC_B)
     # A second project, outside `app/`, with a cycle of its own: a checkout read from
     # the repository root would see it and report it resolved.
@@ -193,8 +192,7 @@ def _union_payload(wire: dict | None) -> dict:
 
 def test_mcp_reports_the_same_diff_and_refuses_with_error(repo: Path):
     _content, wire = call_tool(create_server(), "archy_diff", {"path": str(repo), "since": "HEAD"})
-    added = _union_payload(wire)["cycles"]["added"]
-    assert [sorted(c["modules"]) for c in added] == [["pkg.a", "pkg.b"]]
+    assert _cycle_members(_union_payload(wire), "added") == [["pkg.a", "pkg.b"]]
 
     _content, bad = call_tool(
         create_server(), "archy_diff", {"path": str(repo), "since": "no-such-ref"}

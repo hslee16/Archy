@@ -29,6 +29,7 @@ from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN
 from archy.cycles import Cycle, CycleScan, scan_cycles
 from archy.diff import (
     DiffReport,
+    Snapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -495,20 +496,31 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-def _diff_at_ref(path: Path, since: str) -> DiffReport | DiffErrorPayload:
-    try:
-        snapshot = baseline_at_ref(path, since, _load_graph_pair)
-    except ValueError as exc:
-        return DiffErrorPayload(error=str(exc))
+def _compare(path: Path, baseline: Snapshot):
+    """`(report, current, graph, config_path)`: the current tree against `baseline`.
+
+    The one place that decides which fields a diff report carries, so a baseline
+    from a file and one from a git ref cannot drift apart.
+    """
     graph, full = _load_graph_pair(path)
-    current = take_snapshot(graph, config_path=discover_config(path), reach_graph=full)
-    report = compute_diff(snapshot, current)
-    return report.model_copy(
+    config_path = discover_config(path)
+    current = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    report = compute_diff(baseline, current)
+    report = report.model_copy(
         update={
             "summary": summarize_diff(report, graph),
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
         }
     )
+    return report, current, graph, config_path
+
+
+def _diff_at_ref(path: Path, since: str) -> DiffReport | DiffErrorPayload:
+    try:
+        snapshot = baseline_at_ref(path, since, _load_graph_pair)
+    except ValueError as exc:
+        return DiffErrorPayload(error=str(exc))
+    return _compare(path, snapshot)[0]
 
 
 def run_diff(
@@ -553,26 +565,20 @@ def run_diff(
         return DiffErrorPayload(
             error=f"no baseline at {target}; call archy_snapshot first to capture one."
         )
-    graph, full = _load_graph_pair(path)
-    config_path = discover_config(path)
-    current = take_snapshot(graph, config_path=config_path, reach_graph=full)
-    report = compute_diff(snapshot, current)
-    update: dict[str, object] = {
-        "summary": summarize_diff(report, graph),
-        "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
-    }
-    if strict:
-        update["strict"] = strict_verdict(
-            snapshot,
-            current,
-            graph=graph,
-            root=path,
-            target=target,
-            label=baseline or str(target),
-            config_path=config_path,
-            location_root=path,
-        )
-    return report.model_copy(update=update)
+    report, current, graph, config_path = _compare(path, snapshot)
+    if not strict:
+        return report
+    verdict = strict_verdict(
+        snapshot,
+        current,
+        graph=graph,
+        root=path,
+        target=target,
+        label=baseline or str(target),
+        config_path=config_path,
+        location_root=path,
+    )
+    return report.model_copy(update={"strict": verdict})
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
