@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "cf100458fd97",
+  "strategy": "manual-commit",
+  "branch": "alee/health-directives-873",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "README.md",
+    "archy.yaml",
+    "src/archy/cli_render_health.py",
+    "src/archy/health.py",
+    "src/archy/health_directives.py",
+    "src/archy/mcp_payloads.py",
+    "src/archy/mcp_runs_health.py",
+    "src/archy/mcp_tool_descriptions.py",
+    "tests/test_health_directives.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/cf/100458fd97/0/metadata.json",
+      "transcript": "/cf/100458fd97/0/full.jsonl",
+      "content_hash": "/cf/100458fd97/0/content_hash.txt",
+      "prompt": "/cf/100458fd97/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1138,
+    "cache_creation_tokens": 908630,
+    "cache_read_tokens": 97003092,
+    "output_tokens": 348633,
+    "api_call_count": 502
+  }
+}
