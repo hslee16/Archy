@@ -40,6 +40,28 @@ jobs:
           uv run archy score "$RUNNER_TEMP/base" --format json > "$RUNNER_TEMP/score/base.json" || echo '{}' > "$RUNNER_TEMP/score/base.json"
           echo "$BASE_SHA" > "$RUNNER_TEMP/score/base_sha.txt"
 
+      # Smells in the files this PR changed (#1119): the head with `--since` the base, and
+      # the base on those same files, both by this PR's archy so the delta is the code.
+      # Tests are included on both sides so the two reports cover the same kind of file.
+      # A run that fails leaves `{}`, which the renderer says in words.
+      - name: Report smells in the changed files, head and base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/score"
+          uv run archy health . --since "$BASE_SHA" --include-tests --format json > "$out/health_head.json" || echo '{}' > "$out/health_head.json"
+          # Only files that exist on the base can be read there; a new file has no base findings.
+          files=()
+          while IFS= read -r f; do
+            if [ -f "$RUNNER_TEMP/base/$f" ]; then files+=(--file "$f"); fi
+          done < <(jq -r '((.files // [])[].path), ((.since_removed // [])[])' "$out/health_head.json" | sort -u)
+          if [ "${#files[@]}" -gt 0 ]; then
+            uv run archy health "$RUNNER_TEMP/base" "${files[@]}" --include-tests --format json > "$out/health_base.json" || echo '{}' > "$out/health_base.json"
+          else
+            echo '{"files":[],"findings":[]}' > "$out/health_base.json"
+          fi
+
       # No PR number is passed: the table goes to the job summary, and the comment
       # job finds the PR itself from this run's head branch and SHA.
       - name: Show the table in the job summary
@@ -47,7 +69,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           uv run --no-project python scripts/archy_score_delta.py \
-            "$RUNNER_TEMP/score/base.json" "$RUNNER_TEMP/score/head.json" "$BASE_SHA"
+            "$RUNNER_TEMP/score/base.json" "$RUNNER_TEMP/score/head.json" "$BASE_SHA" \
+            --health-base "$RUNNER_TEMP/score/health_base.json" \
+            --health-head "$RUNNER_TEMP/score/health_head.json"
 
       - name: Hand the scores to the comment workflow
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
