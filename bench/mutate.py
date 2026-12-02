@@ -20,10 +20,11 @@ that passes run the whole suite to confirm nothing else catches it.
     uv run python bench/mutate.py --files src/archy/headers.py   # only these files
 
 `--since REF` and `--files` mutate every candidate line they reach, with no
-sampling, so a refactor's tests can be checked in one command (#894). `--since`
-reaches only lines the working tree changed relative to REF (`git diff -U0`); a
-new file counts whole, a deleted line counts for nothing. Each mutation prints the
-line before and after, so a no-op is visible.
+sampling unless `N` is also given, so a refactor's tests can be checked in one
+command (#894). `--since` reaches only lines the working tree changed relative to
+REF (`git diff -U0`); a file added since REF counts whole (untracked files are not
+in that diff), a deleted line counts for nothing. Each surviving mutation prints
+the line before and after, so a no-op that survives is visible.
 
 Not wired into CI. Each surviving mutation costs a full suite run, so this is a
 tool to reach for when auditing a test file or before trusting a gate, not a
