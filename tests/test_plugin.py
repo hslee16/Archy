@@ -199,7 +199,7 @@ def test_plugin_launcher_is_valid_node_syntax(node_bin: str):
 
 
 LAUNCHER_ARGV = ["node", str(PLUGIN_LAUNCHER)]
-posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX fake-binary harness")
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX fake binaries and signals")
 
 
 def _launcher_env(path_dir: Path, **extra: str) -> dict[str, str]:
@@ -305,7 +305,7 @@ def _assert_exits(pid: int, *, within: float) -> None:
     pytest.fail(f"process {pid} was orphaned")
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
+@posix_only
 def test_plugin_launcher_dies_on_a_signal_during_the_probe(posix_bin_dir: Path, tmp_path: Path):
     started = tmp_path / "probe-pid"
     # `exec` keeps the pid, so the file names the process that sleeps.
@@ -410,7 +410,7 @@ def test_plugin_launcher_skips_unlaunchable_candidate(posix_bin_dir: Path):
     assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in result.stdout
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signal + /proc-free liveness check")
+@posix_only
 def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Path):
     """SIGTERM to the shim must kill the MCP child, not orphan it.
 
@@ -429,7 +429,7 @@ def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Pat
 
     proc = subprocess.Popen(
         LAUNCHER_ARGV,
-        env={**os.environ, "PATH": str(posix_bin_dir)},
+        env=_launcher_env(posix_bin_dir),
     )
 
     def _alive(pid: int) -> bool:
