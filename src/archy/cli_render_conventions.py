@@ -1,8 +1,8 @@
 """Renderers for `conventions` and its module view.
 
-archy:mirrored-by _conventions_to_dict -> archy.cli_conventions, archy.cli_render,
-                  _conventions_to_text -> archy.cli_conventions, archy.cli_render,
-                  _module_view_to_text -> archy.cli_conventions, archy.cli_render
+archy:mirrored-by _conventions_to_dict -> archy.cli_conventions,
+                  _conventions_to_text -> archy.cli_conventions,
+                  _module_view_to_text -> archy.cli_conventions
 """
 
 from __future__ import annotations

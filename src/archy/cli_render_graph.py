@@ -1,13 +1,13 @@
 """Renderers for `impact`, `affected` and `graph`.
 
-archy:mirrored-by _affected_to_dict -> archy.cli_graph, archy.cli_render,
-                  _affected_to_text -> archy.cli_graph, archy.cli_render,
-                  _deleted_lines -> archy.cli_graph, archy.cli_render,
-                  _graph_to_text -> archy.cli_graph, archy.cli_render,
-                  _impact_to_dict -> archy.cli_graph, archy.cli_render,
-                  _impact_to_text -> archy.cli_graph, archy.cli_render,
-                  _nothing_resolved_lines -> archy.cli_graph, archy.cli_render,
-                  _opaque_lines -> archy.cli_graph, archy.cli_render
+archy:mirrored-by _affected_to_dict -> archy.cli_graph,
+                  _affected_to_text -> archy.cli_graph,
+                  _deleted_lines -> archy.cli_graph,
+                  _graph_to_text -> archy.cli_graph,
+                  _impact_to_dict -> archy.cli_graph,
+                  _impact_to_text -> archy.cli_graph,
+                  _nothing_resolved_lines -> archy.cli_graph,
+                  _opaque_lines -> archy.cli_graph
 """
 
 from __future__ import annotations
