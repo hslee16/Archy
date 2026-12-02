@@ -276,6 +276,31 @@ def _cs_version() -> str:
     return (out.stdout or out.stderr).strip().splitlines()[0] if (out.stdout or out.stderr) else ""
 
 
+NULL_SCORE = "null_score"  # `cs review` returned no score: no scorable code
+SYNTAX_ERROR = "syntax_error"  # archy could not parse the file
+DECODE_ERROR = "decode_error"  # the bytes are not UTF-8
+UNREADABLE = "unreadable"  # the file could not be opened
+DROP_REASONS = (NULL_SCORE, SYNTAX_ERROR, DECODE_ERROR, UNREADABLE)
+
+
+def _measure_file(path: str) -> tuple[Flags, list[tuple[str, int, int]]] | str:
+    """archy's flags and function table for one file, or the reason it cannot be measured.
+
+    The reason is one of :data:`DROP_REASONS`. A file that returns a reason is dropped
+    from the comparison and never counted as clean (#888).
+    """
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return DECODE_ERROR
+    except OSError:
+        return UNREADABLE
+    try:
+        return smells_in_source(text), _function_table(text)
+    except SyntaxError:
+        return SYNTAX_ERROR
+
+
 def _serializable(flags: dict[str, Flags]) -> dict[str, dict[str, list[tuple[str, int]]]]:
     """Sets become sorted lists so the ledger row is JSON and diffs cleanly."""
     return {p: {s: sorted(v) for s, v in f.items()} for p, f in flags.items()}
@@ -307,19 +332,17 @@ def run_project(name: str, root: Path) -> dict:
     scores: dict[str, float] = {}
     mine: dict[str, Flags] = {}
     tables: dict[str, list[tuple[str, int, int]]] = {}
-    dropped = 0
+    dropped_files: dict[str, str] = {}  # path -> reason, never counted as clean
     for entry in review:
         path = entry["path"]
         if entry.get("score") is None:
-            dropped += 1  # unscorable: dropped, never counted as clean
+            dropped_files[path] = NULL_SCORE
             continue
-        try:
-            text = Path(path).read_text(encoding="utf-8")
-            mine[path] = smells_in_source(text)
-            tables[path] = _function_table(text)
-        except (SyntaxError, UnicodeDecodeError, OSError):
-            dropped += 1
+        measured = _measure_file(path)
+        if isinstance(measured, str):
+            dropped_files[path] = measured
             continue
+        mine[path], tables[path] = measured
         scores[path] = entry["score"]
     theirs = cs_flags([e for e in review if e["path"] in scores], tables)
     return {
@@ -328,7 +351,8 @@ def run_project(name: str, root: Path) -> dict:
         "cs_version": _cs_version(),
         "seconds": round(time.time() - started, 1),
         "files": len(scores),
-        "dropped": dropped,
+        "dropped": len(dropped_files),
+        "dropped_files": dropped_files,
         "scores": scores,
         "archy": _serializable(mine),
         "cs": _serializable(theirs["flags"]),
@@ -372,6 +396,26 @@ def _agreement_line(smell: str, archy: set, cs: set) -> str:
     )
 
 
+UNRECORDED = "unrecorded"  # rows written before the reason was kept (#888)
+
+
+def _dropped_split(rows: list[dict]) -> dict[str, int]:
+    """How many dropped files each reason accounts for, across the rows.
+
+    A row from before reasons were recorded has a `dropped` count and no file
+    list, so its drops are reported as `unrecorded` rather than guessed.
+    """
+    split = dict.fromkeys(DROP_REASONS, 0)
+    for r in rows:
+        files = r.get("dropped_files")
+        if files is None:
+            split[UNRECORDED] = split.get(UNRECORDED, 0) + r.get("dropped", 0)
+            continue
+        for reason in files.values():
+            split[reason] = split.get(reason, 0) + 1
+    return split
+
+
 def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     """The pooled result. `exclude` drops the pilot projects, which the
     pre-registration keeps out of the result."""
@@ -379,6 +423,9 @@ def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     kept = [r for r in rows if r.get("status") == "ok" and r["project"] not in skip]
     pooled, xs, ys = _pool(kept)
     lines = [f"projects: {len(kept)}   files: {sum(r['files'] for r in kept)}"]
+    split = _dropped_split(kept)
+    dropped = ", ".join(f"{reason} {n}" for reason, n in split.items() if n or reason != UNRECORDED)
+    lines.append(f"dropped: {sum(split.values())} ({dropped})")
     lines += [_agreement_line(s, *pooled[s]) for s in SMELLS]
     lines.append(f"file-level spearman (archy smell count vs cs score): {spearman(xs, ys)}")
     return "\n".join(lines)

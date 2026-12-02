@@ -235,3 +235,76 @@ def test_a_method_finding_titled_class_dot_method_resolves_to_the_method():
     assert result["unresolved"] == []
     assert result["flags"]["a.py"][COMPLEX] == {("edit", 4)}
     assert result["flags"]["a.py"][COND] == {("edit", 4)}
+
+
+def _review(*entries: tuple[str, float | None]) -> str:
+    return json.dumps([{"path": p, "score": s, "review": []} for p, s in entries])
+
+
+def test_every_cause_of_a_dropped_file_is_recorded_and_none_is_scored(tmp_path, monkeypatch):
+    """One file per cause (#888): each gets its own reason, and only the good file scores."""
+    good = tmp_path / "good.py"
+    good.write_text("def f():\n    return 1\n", encoding="utf-8")
+    null = tmp_path / "null.py"
+    null.write_text("", encoding="utf-8")  # cs scores it null: nothing to score
+    broken = tmp_path / "broken.py"
+    broken.write_text("def f(:\n", encoding="utf-8")
+    binary = tmp_path / "binary.py"
+    binary.write_bytes(b"\xff\xfe\x00bad")
+    missing = tmp_path / "missing.py"  # listed by cs, gone from disk
+
+    entries = [
+        (str(good), 10.0),
+        (str(null), None),
+        (str(broken), 5.0),
+        (str(binary), 5.0),
+        (str(missing), 5.0),
+    ]
+
+    class Done:
+        stdout = _review(*entries)
+        stderr = ""
+
+    monkeypatch.setattr(hr, "_source_files", lambda root: [Path(p) for p, _ in entries])
+    monkeypatch.setattr(hr.subprocess, "run", lambda *a, **k: Done())
+    monkeypatch.setattr(hr, "_cs_version", lambda: "test")
+
+    row = hr.run_project("p", tmp_path)
+
+    assert row["dropped_files"] == {
+        str(null): "null_score",
+        str(broken): "syntax_error",
+        str(binary): "decode_error",
+        str(missing): "unreadable",
+    }
+    assert row["dropped"] == 4
+    assert set(row["scores"]) == {str(good)}  # none of the four is counted as scored
+    assert row["files"] == 1
+
+
+def test_the_report_splits_dropped_files_by_reason_and_names_old_rows_unrecorded():
+    new = {
+        "project": "a",
+        "status": "ok",
+        "files": 0,
+        "archy": {},
+        "cs": {},
+        "scores": {},
+        "dropped": 3,
+        "dropped_files": {"x.py": "null_score", "y.py": "null_score", "z.py": "syntax_error"},
+    }
+    old = {
+        "project": "b",
+        "status": "ok",
+        "files": 0,
+        "archy": {},
+        "cs": {},
+        "scores": {},
+        "dropped": 5,  # written before reasons were kept
+    }
+    line = [ln for ln in hr.report([new, old]).splitlines() if ln.startswith("dropped:")]
+    assert line == [
+        "dropped: 8 (null_score 2, syntax_error 1, decode_error 0, unreadable 0, unrecorded 5)"
+    ]
+    # With only new rows there is nothing unrecorded to show.
+    assert "unrecorded" not in hr.report([new])
