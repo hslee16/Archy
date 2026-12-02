@@ -178,10 +178,11 @@ def _build_reexport_maps(
     internal_qualnames: set[str],
 ) -> dict[str, dict[str, str]]:
     # Re-exports live in package __init__.py files. For each `from .x import Foo`
-    # (or absolute self-reference), record `{local_name: source_qualname}` so the
+    # (or absolute self-reference), retain the source module AND symbol name so
+    # an alias at one hop does not change which binding the next hop follows. The
     # consumer-side resolver can route `from pkg import Foo` to `pkg.x` instead
     # of falling back to `pkg`.
-    maps: dict[str, dict[str, str]] = {}
+    maps: dict[str, dict[str, tuple[str, str]]] = {}
     for m in modules:
         if not m.is_package:
             continue
@@ -191,46 +192,54 @@ def _build_reexport_maps(
         pkg_map = _package_reexports(m, result, internal_qualnames)
         if pkg_map:
             maps[m.qualname] = pkg_map
-    _follow_reexport_chains(maps)
-    return maps
+    return _follow_reexport_chains(maps)
 
 
 def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
-) -> dict[str, str]:
-    pkg_map: dict[str, str] = {}
+) -> dict[str, tuple[str, str]]:
+    pkg_map: dict[str, tuple[str, str]] = {}
     for ref in result.imports:
         source = _reexport_source(ref, package, internal_qualnames)
         if source is None:
             continue
-        for _, local in _local_bindings(ref):
-            pkg_map[local] = source
+        for name, local in _local_bindings(ref):
+            pkg_map[local] = (source, name)
     return pkg_map
 
 
-def _follow_reexport_chains(maps: dict[str, dict[str, str]], *, max_depth: int = 8) -> None:
+def _follow_reexport_chains(
+    maps: dict[str, dict[str, tuple[str, str]]], *, max_depth: int = 8
+) -> dict[str, dict[str, str]]:
     # If pkg/__init__.py re-exports name X from pkg.sub, and pkg.sub/__init__.py
-    # re-exports the same name X from pkg.sub.impl, the consumer's `from pkg
-    # import X` should land on pkg.sub.impl. Walk each (pkg, name) -> target
+    # re-exports X from pkg.sub.impl, the consumer's `from pkg import X`
+    # should land on pkg.sub.impl, following source names through any aliases.
+    # Walk each (pkg, name) -> (target, source_name)
     # in place, capped at max_depth so a malicious cycle (A re-exports from B,
     # B re-exports from A) cannot loop forever.
     for pkg, name_map in maps.items():
         for name, target in name_map.items():
-            name_map[name] = _final_reexport_target(maps, (pkg, name), target, max_depth)
+            name_map[name] = _final_reexport_target(maps, pkg, target, max_depth)
+    return {
+        pkg: {name: target for name, (target, _) in names.items()} for pkg, names in maps.items()
+    }
 
 
 def _final_reexport_target(
-    maps: dict[str, dict[str, str]], origin: tuple[str, str], target: str, max_depth: int
-) -> str:
-    pkg, name = origin
+    maps: dict[str, dict[str, tuple[str, str]]],
+    pkg: str,
+    binding: tuple[str, str],
+    max_depth: int,
+) -> tuple[str, str]:
+    target, source_name = binding
     visited: set[str] = {pkg}
     for _ in range(max_depth):
-        deeper = maps.get(target, {}).get(name)
-        if deeper is None or deeper in visited:
+        deeper = maps.get(target, {}).get(source_name)
+        if deeper is None or deeper[0] in visited:
             break
         visited.add(target)
-        target = deeper
-    return target
+        target, source_name = deeper
+    return target, source_name
 
 
 def _reexport_source(
