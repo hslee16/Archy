@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from archy.conventions_collect import _ModuleFacts, _package_reexports
 
-KNOWN = frozenset({"pkg", "pkg.impl", "other", "other.impl"})
+KNOWN = frozenset({"pkg", "pkg.impl", "other", "other.impl", "pkgx.impl"})
 
 
 def _package(*imports: tuple[str, tuple[tuple[str, str], ...]]) -> _ModuleFacts:
@@ -42,4 +42,11 @@ def test_a_submodule_the_project_does_not_have_is_not_a_re_export():
 def test_a_module_outside_the_package_is_not_a_re_export():
     """`from other.impl import Thing`: known, but outside `pkg`."""
     facts = _package(("other.impl", (("Thing", "Thing"),)))
+    assert _package_reexports("pkg", facts, KNOWN) == {}
+
+
+def test_a_package_sharing_the_name_prefix_is_outside_it():
+    """`from pkgx.impl import Thing`: `pkgx` starts with `pkg` but is not under it."""
+    facts = _package(("pkgx.impl", (("Thing", "Thing"),)))
+    assert "pkgx.impl" in KNOWN
     assert _package_reexports("pkg", facts, KNOWN) == {}

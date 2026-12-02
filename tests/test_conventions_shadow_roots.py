@@ -38,6 +38,9 @@ def test_one_restated_name_fewer_is_not_a_shadow():
     restated = [f"pkg.v1.m{i}" for i in range(4)]
     new = [f"pkg.v1.x{i}" for i in range(6)]
     names = ["pkg", "pkg.v1", *PARENT, *restated, *new]
+    inner = _inner_names_by_prefix(names)["pkg.v1"]
+    assert len(inner) == 10
+    assert len(inner & _names_outside_prefix("pkg.v1", names)) == 4
     assert _shadow_roots(names) == frozenset()
 
 
@@ -53,8 +56,8 @@ def test_names_under_the_prefix_do_not_count_as_outside_it():
     """`pkg.sub` holds a..e and a nested `sub` with a..e: inner is 10 names.
 
     Nothing outside `pkg.sub` restates them, so the overlap is 0. Counting the
-    prefix's own names as outside would match `sub.a`..`sub.e` against
-    `pkg.sub.sub.a`..`e` stripped to the root, 5/10, and call it a shadow.
+    prefix's own names as outside would match the nested `sub.a`..`sub.e`
+    against `pkg.sub.a`..`e` stripped to the root, 5/10, and call it a shadow.
     """
     own = [f"pkg.sub.{c}" for c in "abcde"]
     nested = [f"pkg.sub.sub.{c}" for c in "abcde"]
