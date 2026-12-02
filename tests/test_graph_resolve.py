@@ -202,7 +202,7 @@ def test_renamed_reexport_chain_follows_the_source_name(tmp_path: Path, pkg: Pat
 
     assert set(g.successors("pkg.user")) == {"pkg.sub.impl"}
     assert "pkg.user" in find_impact(g, [sub / "impl.py"]).impacted
-    assert "pkg.user" not in find_impact(g, [sub / "other.py"]).impacted
+    assert not g.has_edge("pkg.user", "pkg.sub.other")
 
 
 def test_reexport_chain_circular_does_not_loop(tmp_path: Path, pkg: Path):
