@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "55c5f5df8474",
+  "strategy": "manual-commit",
+  "branch": "alee/hotspots-functions-902",
+  "checkpoints_count": 4,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/55/c5f5df8474/0/metadata.json",
+      "transcript": "/55/c5f5df8474/0/full.jsonl",
+      "content_hash": "/55/c5f5df8474/0/content_hash.txt",
+      "prompt": "/55/c5f5df8474/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 322,
+    "cache_creation_tokens": 338041,
+    "cache_read_tokens": 32207208,
+    "output_tokens": 151396,
+    "api_call_count": 150
+  }
+}
