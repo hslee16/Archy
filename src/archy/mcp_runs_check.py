@@ -499,8 +499,9 @@ def run_snapshot(path: Path) -> SnapshotPayload:
 def _compare(path: Path, baseline: Snapshot):
     """`(report, current, graph, config_path)`: the current tree against `baseline`.
 
-    The one place that decides which fields a diff report carries, so a baseline
-    from a file and one from a git ref cannot drift apart.
+    The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
+    baseline from a file and one from a git ref cannot drift apart on them.
+    `run_diff` adds `strict` itself, since only a stored baseline can be ratcheted.
     """
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
