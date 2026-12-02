@@ -28,6 +28,15 @@ from archy.health import compute_health
     help="Limit the report to this project-relative file or directory (repeatable).",
 )
 @click.option(
+    "--since",
+    default=None,
+    metavar="REF",
+    help=(
+        "Limit the report to Python files that differ from this git ref: committed, "
+        "uncommitted and untracked changes. A ref that is not a commit is refused."
+    ),
+)
+@click.option(
     "--include-tests",
     is_flag=True,
     help=(
@@ -42,7 +51,9 @@ from archy.health import compute_health
     default="text",
     help="Output format.",
 )
-def health(path: Path, files: tuple[str, ...], include_tests: bool, fmt: str) -> None:
+def health(
+    path: Path, files: tuple[str, ...], since: str | None, include_tests: bool, fmt: str
+) -> None:
     """List functions over CodeScene-style smell thresholds, with the reason for each.
 
     Reports excess parameters, large methods, deep nesting and complex
@@ -53,7 +64,11 @@ def health(path: Path, files: tuple[str, ...], include_tests: bool, fmt: str) ->
     """
     try:
         report = compute_health(
-            path, files=files, include_tests=include_tests, **_graph_kwargs_or_exit(path)
+            path,
+            files=files,
+            include_tests=include_tests,
+            since=since,
+            **_graph_kwargs_or_exit(path),
         )
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc

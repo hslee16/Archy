@@ -14,13 +14,25 @@ from archy.scan_config import graph_kwargs
 
 
 def run_health(
-    path: Path, *, files: tuple[str, ...] = (), include_tests: bool = False
+    path: Path,
+    *,
+    files: tuple[str, ...] = (),
+    include_tests: bool = False,
+    since: str | None = None,
 ) -> HealthPayload:
-    """Per-function smells for archy_health; a `files` entry matching nothing raises ValueError."""
-    report = compute_health(path, files=files, include_tests=include_tests, **graph_kwargs(path))
+    """Per-function smells for archy_health.
+
+    A `files` entry matching nothing, a `since` that is not a git commit, and a
+    `since` outside a git repository all raise ValueError with the reason.
+    """
+    report = compute_health(
+        path, files=files, include_tests=include_tests, since=since, **graph_kwargs(path)
+    )
     return HealthPayload(
         files=report.files,
         findings=report.findings,
         skipped=report.skipped,
         notes=report.notes,
+        since=report.since,
+        since_removed=report.since_removed,
     )
