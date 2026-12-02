@@ -21,7 +21,8 @@ import orphan_modules_precision as om  # ty: ignore[unresolved-import]  (added t
 def _graph() -> nx.DiGraph:
     """`a` imports `b`; `pkg` is a package; `main` is an entry point; the rest are traps."""
     g = nx.DiGraph()
-    for name in ("a", "b", "main", "tests.helpers", "x.test_y", "x.leaf", "x.__main__"):
+    names = ("a", "b", "main", "tests.helpers", "x.test_y", "x.leaf", "x.__main__")
+    for name in (*names, "mypy.typeshed.stdlib._ast"):
         g.add_node(name, external=False, is_package=False)
     g.add_node("pkg", external=False, is_package=True)
     g.add_node("requests", external=True)
@@ -41,6 +42,7 @@ def _graph() -> nx.DiGraph:
         ("tests.helpers", False),  # a `tests` segment
         ("x.test_y", False),  # a `test_` prefix
         ("x.__main__", False),
+        ("mypy.typeshed.stdlib._ast", False),  # amendment 2: a vendored stub tree
         ("requests", False),  # external
     ],
 )
@@ -203,3 +205,20 @@ def test_scan_records_a_skipped_project_without_scanning_it(
 
     assert om.cmd_scan() == 0  # both are recorded, so neither is scanned again
     assert scanned == ["small"]
+
+
+def test_projects_keeps_the_latest_row_per_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rescan appends a second row; the report must read the second, once."""
+    monkeypatch.setattr(om, "DATA", tmp_path)
+    first = om.ProjectRow(project="p", status="error", detail="first")
+    second = om.ProjectRow(project="p", status="ok", modules=7)
+    other = om.ProjectRow(project="q", status="ok", modules=1)
+    lines = [r.model_dump_json() for r in (first, other, second)]
+    (tmp_path / "projects.jsonl").write_text("\n".join(lines) + "\n")
+
+    rows = {r.project: r for r in om._projects()}
+    assert len(om._projects()) == 2
+    assert rows["p"].status == "ok"
+    assert rows["p"].modules == 7

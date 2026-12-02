@@ -174,3 +174,27 @@ seen, and none could be, because the scan never returned.
 - **Unchanged:** the rule R definition, the oracle, the sample size and seed,
   every threshold, and the power requirement. A smaller corpus makes the
   power requirement harder to meet, not easier.
+
+# Amendment 2 (2026-12-02, before any label exists)
+
+The pre-registered artifact check fired, and this is the audit it requires.
+
+After the scan, `mypy` fired on 687 of its 897 modules (77%, above the 25%
+ceiling). 686 of those 687 are files under `mypy/typeshed/`, a vendored copy of
+typeshed's stub files. They are type data shipped inside the package, not
+modules anyone imports by name, so a fan-in of 0 says nothing about them. No
+other project exceeded the ceiling (the next highest is `ansible` at 23%, then
+`rich` at 21%). Only counts were looked at, and no finding has been labelled.
+
+- **Change:** rule R condition 4 also excludes a module with a path segment
+  named `typeshed`. Rule R0 inherits it. This is the narrowest rule that
+  removes the audited artifact. Other vendored trees (`setuptools._vendor`,
+  `pytorch/third_party` and similar) are deliberately not excluded: they did
+  not trip the check, and widening the rule to every vendored-looking directory
+  after seeing results is the kind of tuning this file forbids. The labelling
+  procedure covers them: a vendored module reached by path manipulation is live
+  by oracle rule 1 or 2 and counts as a false positive.
+- **Effect on the run:** `mypy` is rescanned (1 finding under rule R instead of
+  687). The scanner now keeps the latest recorded row per project, so a rescan
+  replaces a row and does not duplicate it.
+- **Unchanged:** every threshold, the oracle, the sample size and seed.

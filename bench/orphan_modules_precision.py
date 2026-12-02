@@ -49,6 +49,7 @@ MAX_MODULES = 20_000
 SKIP_REASON = "scan exceeded 60 minutes of CPU and was killed (amendment 2026-12-02)"
 MAX_TEXT_BYTES = 2_000_000
 TEST_SEGMENTS = {"test", "tests", "testing", "conftest"}
+VENDORED_STUBS = "typeshed"  # amendment 2: a vendored stub tree is data, not modules to import
 CONVENTIONAL = {
     "settings", "urls", "admin", "apps", "models", "wsgi", "asgi", "conftest", "setup", "noxfile",
 }  # fmt: skip
@@ -103,7 +104,8 @@ def wilson_lower(successes: int, n: int, z: float = 1.96) -> float:
 
 
 def is_finding(graph: nx.DiGraph, module: str) -> bool:
-    """Conditions 1 to 4 of rule R0: fan-in 0 and not a package init, main, entry point or test."""
+    """Conditions 1 to 4 of rule R0 (and amendment 2): fan-in 0, and not a package init, main,
+    entry point, test or vendored typeshed stub."""
     data = graph.nodes[module]
     segments = module.split(".")
     leaf = segments[-1]
@@ -114,6 +116,7 @@ def is_finding(graph: nx.DiGraph, module: str) -> bool:
         and leaf not in {"__init__", "__main__"}
         and module not in graph.graph.get("entrypoints", {})
         and not (TEST_SEGMENTS & set(segments))
+        and VENDORED_STUBS not in segments
         and not leaf.startswith("test_")
     )
 
@@ -216,7 +219,9 @@ def _read_rows(path: Path) -> list[dict]:
 
 
 def _projects() -> list[ProjectRow]:
-    return [ProjectRow(**r) for r in _read_rows(DATA / "projects.jsonl")]
+    """The recorded rows, the latest one per project (a rescan appends, never rewrites)."""
+    latest = {r["project"]: ProjectRow(**r) for r in _read_rows(DATA / "projects.jsonl")}
+    return list(latest.values())
 
 
 def cmd_scan(skip: tuple[str, ...] = ()) -> int:
