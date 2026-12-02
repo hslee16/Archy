@@ -1,0 +1,36 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "4788b4fc0e48",
+  "strategy": "manual-commit",
+  "branch": "alee/health-churn-1113",
+  "checkpoints_count": 8,
+  "files_touched": [
+    "README.md",
+    "archy.yaml",
+    "src/archy/cli_health.py",
+    "src/archy/cli_render_health.py",
+    "src/archy/health.py",
+    "src/archy/health_churn.py",
+    "src/archy/hotspots.py",
+    "src/archy/mcp_payloads.py",
+    "src/archy/mcp_runs_health.py",
+    "src/archy/mcp_tool_descriptions.py",
+    "src/archy/mcp_tools_health.py",
+    "tests/test_health_churn.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/47/88b4fc0e48/0/metadata.json",
+      "transcript": "/47/88b4fc0e48/0/full.jsonl",
+      "content_hash": "/47/88b4fc0e48/0/content_hash.txt",
+      "prompt": "/47/88b4fc0e48/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1432,
+    "cache_creation_tokens": 1145839,
+    "cache_read_tokens": 123311291,
+    "output_tokens": 418778,
+    "api_call_count": 630
+  }
+}
