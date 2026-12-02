@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "8f2b231184f7",
+  "strategy": "manual-commit",
+  "branch": "alee/diff-since-905",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "tests/test_diff_since.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/8f/2b231184f7/0/metadata.json",
+      "transcript": "/8f/2b231184f7/0/full.jsonl",
+      "content_hash": "/8f/2b231184f7/0/content_hash.txt",
+      "prompt": "/8f/2b231184f7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1278,
+    "cache_creation_tokens": 1022498,
+    "cache_read_tokens": 115643696,
+    "output_tokens": 392973,
+    "api_call_count": 565
+  }
+}
