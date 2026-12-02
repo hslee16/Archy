@@ -23,7 +23,8 @@ def run_health(
     """Per-function smells for archy_health.
 
     A `files` entry matching nothing, a `since` that is not a git commit, and a
-    `since` outside a git repository all raise ValueError with the reason.
+    `since` outside a git repository all raise ValueError with the reason, as does a
+    `# archy: disable=` comment naming no smell.
     """
     report = compute_health(
         path, files=files, include_tests=include_tests, since=since, **graph_kwargs(path)
@@ -33,6 +34,7 @@ def run_health(
         findings=report.findings,
         skipped=report.skipped,
         notes=report.notes,
+        suppressed=report.suppressed,
         since=report.since,
         since_removed=report.since_removed,
     )
