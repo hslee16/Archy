@@ -142,7 +142,7 @@ def test_the_worktree_is_removed_after_success_and_after_a_failure(repo: Path):
     ch.measure_at(repo, "HEAD")
     assert _worktree_count(repo) == 1
 
-    with pytest.raises(RuntimeError), ch._worktree_at(repo, "HEAD"):
+    with pytest.raises(RuntimeError), ch.worktree_at(repo, "HEAD"):
         assert _worktree_count(repo) == 2  # it exists while measuring
         raise RuntimeError("boom")
     assert _worktree_count(repo) == 1

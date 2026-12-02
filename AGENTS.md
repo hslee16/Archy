@@ -135,6 +135,15 @@ had just declared sound, including tests written specifically to close this
 class of gap. `bench/mutate.py` does it in bulk, and `--since origin/main` limits it to the lines
 a branch changed; by hand is fine for one test.
 
+**A refactor's own check is `bench/equivalence.py`.** It runs a catalogue of commands
+(`bench/equivalence_scenarios.json`) on a clean `git worktree` of the base ref and on
+the working tree, with the hash seed pinned and only the checkout paths normalised,
+and diffs stdout, stderr and exit code. It refuses a run where every command errors,
+because two identical usage texts match vacuously, and it lists the scenarios that
+did not reach a result. A match proves identical output on those inputs and nothing
+about branches no scenario reaches, so add the scenario that reaches the branch you
+touched before trusting it.
+
 The three shapes, each of which shipped here:
 
 - **Agreement between two things that share an implementation.** A test
