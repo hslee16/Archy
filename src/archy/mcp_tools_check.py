@@ -181,9 +181,9 @@ def register_archy_diff(server: Server) -> None:
         description=ARCHY_DIFF_DESCRIPTION,
     )
     def archy_diff(
-        path: str, baseline: str | None = None, strict: bool = False
+        path: str, baseline: str | None = None, strict: bool = False, since: str | None = None
     ) -> DiffReport | DiffErrorPayload:
-        return run_diff(_project_dir(path), baseline=baseline, strict=strict)
+        return run_diff(_project_dir(path), baseline=baseline, strict=strict, since=since)
 
 
 def register_archy_simulate(server: Server) -> None:

@@ -30,9 +30,7 @@ archy:mirrored-by DiffReport -> archy.cli_render_github, archy.cli_render_histor
                   archy.mcp_runs_check, read_snapshot -> archy.cli_history,
                   archy.mcp_runs_check, strict_baseline_problem -> archy.cli_history,
                   archy.mcp_runs_check, strict_verdict -> archy.cli_history,
-                  archy.mcp_runs_check, take_snapshot -> archy.cli_history,
-                  archy.mcp_runs_check, archy.simulate, bench.delta_direction,
-                  bench.simulate_oracle, write_snapshot -> archy.cli_history,
+                  archy.mcp_runs_check, write_snapshot -> archy.cli_history,
                   archy.mcp_runs_check
 """
 

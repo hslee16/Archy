@@ -39,6 +39,7 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
     internal_module_count,
@@ -494,9 +495,34 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
+def _diff_at_ref(path: Path, since: str) -> DiffReport | DiffErrorPayload:
+    try:
+        snapshot = baseline_at_ref(path, since, _load_graph_pair)
+    except ValueError as exc:
+        return DiffErrorPayload(error=str(exc))
+    graph, full = _load_graph_pair(path)
+    current = take_snapshot(graph, config_path=discover_config(path), reach_graph=full)
+    report = compute_diff(snapshot, current)
+    return report.model_copy(
+        update={
+            "summary": summarize_diff(report, graph),
+            "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
+        }
+    )
+
+
 def run_diff(
-    path: Path, *, baseline: str | None = None, strict: bool = False
+    path: Path, *, baseline: str | None = None, strict: bool = False, since: str | None = None
 ) -> DiffReport | DiffErrorPayload:
+    if since is not None:
+        if baseline is not None or strict:
+            return DiffErrorPayload(
+                error=(
+                    "`since` reads the baseline from git, so it cannot be combined with "
+                    "`baseline` or `strict` (the ratchet needs a committed baseline file)."
+                )
+            )
+        return _diff_at_ref(path, since)
     if strict and baseline is None:
         # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
         # overwrites, so a strict gate reading it could be grandfathered by the

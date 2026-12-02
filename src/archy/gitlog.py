@@ -17,8 +17,8 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
-                  normalize_py_path, resolve_changed_paths, resolve_repo_root,
-                  resolve_since_log_args, since_window_empty
+                  normalize_py_path, require_commit, resolve_changed_paths,
+                  resolve_repo_root, resolve_since_log_args, since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
@@ -110,6 +110,25 @@ def _resolves_to_commit(repo: Path, ref: str) -> bool:
         errors="surrogateescape",
     )
     return verify.returncode == 0
+
+
+def require_commit(root: Path, ref: str) -> Path:
+    """The git top-level for `root`, once `ref` is known to resolve to a commit.
+
+    Raises ValueError naming the cause: not in a git repository, or `ref` is not a
+    commit (a typo, a date, or a ref a shallow clone does not have).
+    """
+    repo = resolve_repo_root(root)
+    if repo is None:
+        raise ValueError(
+            f"{root} is not inside a git repository (or git is unavailable); "
+            "--since compares against a git ref."
+        )
+    if not _resolves_to_commit(repo, ref):
+        raise ValueError(
+            f"{ref!r} is not a git ref that resolves to a commit (a shallow clone may not have it)."
+        )
+    return repo
 
 
 def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
@@ -219,14 +238,7 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
     naming it, never answered with an empty list. Raises ValueError when `root`
     is not in a git repository or `ref` is not a commit.
     """
-    repo = resolve_repo_root(root)
-    if repo is None:
-        raise ValueError(
-            f"{root} is not inside a git repository (or git is unavailable); "
-            "--since compares against a git ref."
-        )
-    if not _resolves_to_commit(repo, ref):
-        raise ValueError(f"{ref!r} is not a git ref that resolves to a commit.")
+    repo = require_commit(root, ref)
     diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
     untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
     present: set[str] = set(untracked)

@@ -39,13 +39,17 @@ PyPI. That is your package manager, not archy.
 
 ## Subprocesses
 
-Only these modules run a subprocess: `coupling.py`, `gitlog.py`, `hotspots.py`
-and `history.py`. None uses a shell, `os.system`, `os.popen` or `Popen`.
+Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
+`gitlog.py`, `hotspots.py` and `history.py`. None uses a shell, `os.system`,
+`os.popen` or `Popen`.
 (`test_only_git_modules_use_subprocess`)
 
 Running the command matrix records every subprocess call: each is
-`git -C <project> rev-parse ...` or `git -C <project> log ...`, and both
-subcommands are actually exercised.
+`git -C <project> rev-parse ...`, `git -C <project> log ...` or
+`git -C <project> archive --format=tar <ref>`, and all three subcommands are
+actually exercised. `archive` is what `archy diff --since REF` uses: it writes
+the tree at the ref to a temporary directory, which is removed afterwards, and
+never touches your working tree, index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
 
 `archy contracts` and `archy check --contracts` run import-linter inside the

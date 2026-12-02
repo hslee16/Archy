@@ -451,7 +451,10 @@ Capture a baseline at the start of an editing session, then diff after edits to 
 archy snapshot path/to/project   # writes .archy/baseline.json
 # ... edit code ...
 archy diff path/to/project       # risk-weighted summary + score deltas + added/resolved cycles & violations
+archy diff path/to/project --since HEAD   # no snapshot: compare with the project as git has it at HEAD (or any ref)
 ```
+
+`--since REF` reads the baseline from git into a temporary directory, so there is nothing to forget to snapshot and your working tree and index are not touched. A ref that is not a commit, or a path outside git, is refused. It cannot be combined with `--baseline` or `--strict`, whose ratchet needs a committed baseline file. The MCP `archy_diff` takes the same `since`.
 
 ### Run as an MCP server
 
