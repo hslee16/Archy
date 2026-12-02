@@ -7,9 +7,9 @@ put at its import line; one it cannot locate (a required-reach rule) is still
 emitted, without a file, so it is never dropped.
 
 GitHub shows at most 10 annotations of each level per step. A run that hits the cap
-must not look clean because the annotations ran out: the last annotation of a level
-says how many were not shown, and every finding that was not annotated is also
-printed as a plain line after them. A message or property that held a newline, `%`,
+must not look clean because the annotations ran out: a notice after that level's
+annotations says how many were not shown, and every finding that was not annotated is
+also printed as a plain line after them. A message or property that held a newline, `%`,
 `,` or `:` would otherwise end the command early or inject a second one, so both are
 escaped the way GitHub specifies.
 
@@ -97,14 +97,12 @@ def github_lines(annotations: Sequence[Annotation]) -> list[str]:
     for level in ("error", "warning"):
         of_level = [a for a in annotations if a.level == level]
         shown, rest = of_level[:MAX_PER_LEVEL], of_level[MAX_PER_LEVEL:]
-        if rest:
-            # The cap counts the notice, so one finding fewer is annotated.
-            shown, rest = of_level[: MAX_PER_LEVEL - 1], of_level[MAX_PER_LEVEL - 1 :]
         lines.extend(_command(a) for a in shown)
         if rest:
+            # A notice is its own level, so it does not take one of this level's slots.
             note = (
-                f"{len(rest)} more {level}(s) not annotated (GitHub shows 10 per level); "
-                "listed below."
+                f"{len(rest)} more {level}(s) not annotated "
+                f"(GitHub shows {MAX_PER_LEVEL} per level); listed below."
             )
             title = escape_property("archy: findings not annotated")
             lines.append(f"::notice title={title}::{escape_data(note)}")

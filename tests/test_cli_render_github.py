@@ -77,20 +77,16 @@ def test_exactly_the_cap_is_all_annotated_with_no_overflow_notice():
     assert all(line.startswith("::error ") for line in lines)
 
 
-def test_past_the_cap_the_last_annotation_counts_what_was_not_shown_and_the_rest_are_listed():
+def test_past_the_cap_a_notice_counts_what_was_not_shown_and_the_rest_are_listed():
     lines = github_lines([error(n) for n in range(1, 13)])  # 12 errors
 
     annotated = [line for line in lines if line.startswith("::")]
     plain = [line for line in lines if not line.startswith("::")]
-    # GitHub counts the notice at its own level, so 9 errors fit beside it; 3 are not shown.
-    assert sum(line.startswith("::error ") for line in annotated) == 9
+    # The notice is its own level, so all 10 error slots are used and 2 are not shown.
+    assert sum(line.startswith("::error ") for line in annotated) == MAX_PER_LEVEL
     assert annotated[-1].startswith("::notice ")
-    assert "3 more error(s) not annotated" in annotated[-1]
-    assert plain == [
-        "archy: a.py:10: t: m10",
-        "archy: a.py:11: t: m11",
-        "archy: a.py:12: t: m12",
-    ]
+    assert "2 more error(s) not annotated (GitHub shows 10 per level)" in annotated[-1]
+    assert plain == ["archy: a.py:11: t: m11", "archy: a.py:12: t: m12"]
 
 
 def test_the_cap_is_per_level_so_warnings_are_not_crowded_out_by_errors():
