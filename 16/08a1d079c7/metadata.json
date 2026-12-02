@@ -1,0 +1,33 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "1608a1d079c7",
+  "strategy": "manual-commit",
+  "branch": "alee/diff-since-905",
+  "checkpoints_count": 7,
+  "files_touched": [
+    "README.md",
+    "archy.yaml",
+    "src/archy/cli_history.py",
+    "src/archy/diff.py",
+    "src/archy/gitlog.py",
+    "src/archy/mcp_runs_check.py",
+    "src/archy/mcp_tool_descriptions.py",
+    "src/archy/mcp_tools_check.py",
+    "tests/test_diff_since.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/16/08a1d079c7/0/metadata.json",
+      "transcript": "/16/08a1d079c7/0/full.jsonl",
+      "content_hash": "/16/08a1d079c7/0/content_hash.txt",
+      "prompt": "/16/08a1d079c7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1260,
+    "cache_creation_tokens": 987105,
+    "cache_read_tokens": 112547360,
+    "output_tokens": 384363,
+    "api_call_count": 556
+  }
+}
