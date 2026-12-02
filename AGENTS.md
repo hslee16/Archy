@@ -135,7 +135,9 @@ had just declared sound, including tests written specifically to close this
 class of gap. `bench/mutate.py` does it in bulk, and `--since origin/main` limits it to the lines
 a branch changed; by hand is fine for one test.
 
-**A refactor's own check is `bench/equivalence.py`.** It runs a catalogue of commands
+**A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
+refactor that is meant to change no output: `uv run python bench/equivalence.py --base
+origin/main`. It runs a catalogue of commands
 (`bench/equivalence_scenarios.json`) on a clean `git worktree` of the base ref and on
 the working tree, with the hash seed pinned and only the checkout paths normalised,
 and diffs stdout, stderr and exit code. It refuses a run where every command errors,

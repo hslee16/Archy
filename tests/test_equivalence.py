@@ -10,6 +10,8 @@ line. The base commit has VALUE "one"; the working tree can be edited to "two".
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -81,7 +83,8 @@ def test_an_unchanged_tree_matches_and_both_checkouts_are_normalised(repo: Path,
     expected = "one <CORPUS> <SRC>/src/fakecli/__main__.py\n"
     assert outcome.base.stdout == expected
     assert outcome.new.stdout == expected
-    # the fixture really exercised the normaliser: three paths on each side, not zero
+    # two replacements per side (checkout and corpus): a normaliser that did nothing
+    # could not have made the two different checkout paths print the same
     assert outcome.base.replaced == 2
     assert outcome.new.replaced == 2
     assert outcome.equal
@@ -172,8 +175,6 @@ def test_a_module_that_does_not_come_from_the_given_tree_is_refused(
 
 
 def test_the_base_checkout_is_removed_afterwards(repo: Path, tmp_path: Path):
-    import subprocess
-
     eq.compare(repo, "HEAD", [eq.Scenario(**SHOW)], module="fakecli")
 
     listing = subprocess.run(
@@ -245,9 +246,6 @@ def test_a_longer_path_is_replaced_before_the_path_it_contains():
 
 
 def test_the_pinned_seed_reaches_the_command(repo: Path):
-    import os
-    import subprocess
-
     expected = subprocess.run(
         [sys.executable, "-c", 'print(hash("archy"))'],
         capture_output=True,
