@@ -148,3 +148,29 @@ or a payload field"): CLI text, CLI JSON and the MCP payload.
 A null closes the project-wide list. It does not retract `archy_module_view`'s
 per-module fan-in, which answers a question the user asks about one named
 module and carries its own dynamic-import warning.
+
+---
+
+# Amendment 1 (2026-12-02, before any label exists)
+
+**Everything above this line is unchanged from the commit that pre-registered
+it.** This amendment is made after the scan began and before a single finding
+was labelled, and it changes only which projects are in the corpus.
+
+`home-assistant` did not finish scanning. After 60 minutes of CPU on one core
+(about 2 hours of wall time) with no row written, the process was killed. The
+corpus rule said a project is dropped only for a failed clone or a refused scan,
+so a timeout was not anticipated. The decision to skip it was made from
+elapsed time alone: no home-assistant finding, firing count or precision was
+seen, and none could be, because the scan never returned.
+
+- **Rule:** a project whose scan has not finished after 60 minutes of CPU is
+  recorded as `skipped`, with that reason, and listed in the report next to the
+  clone failures and refusals. It is never retried with a changed method, and
+  never counted as zero findings.
+- **Applies to:** `home-assistant` now, and to any later project that reaches
+  the same limit, decided in the same way (by elapsed time, not by what it
+  would have found).
+- **Unchanged:** the rule R definition, the oracle, the sample size and seed,
+  every threshold, and the power requirement. A smaller corpus makes the
+  power requirement harder to meet, not easier.

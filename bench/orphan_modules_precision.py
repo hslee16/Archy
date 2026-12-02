@@ -11,8 +11,8 @@ Three stages, each resumable:
     uv run python bench/orphan_modules_precision.py report    # precision and verdict
 
 `scan` writes one row per project to `bench/orphan_modules_data/projects.jsonl` as
-it finishes (a crash loses only the project in flight; a project recorded as `ok` is
-skipped on the next run, and a failed one is retried). `report` reads hand labels from
+it finishes (a crash loses only the project in flight; a project recorded as `ok` or
+`skipped` is not scanned again, and a failed one is retried). `report` reads hand labels from
 `bench/orphan_modules_data/labels.jsonl`, rows of `{"project", "module", "label"}`
 where `label` is `dead` or `live` and `oracle_rule` (1 to 5) names the route that made
 a live module live; `report` prints the count of false positives per rule.
@@ -46,6 +46,7 @@ DATA = REPO_ROOT / "bench" / "orphan_modules_data"
 SAMPLE_PER_PROJECT = 15
 SEED = 599
 MAX_MODULES = 20_000
+SKIP_REASON = "scan exceeded 60 minutes of CPU and was killed (amendment 2026-12-02)"
 MAX_TEXT_BYTES = 2_000_000
 TEST_SEGMENTS = {"test", "tests", "testing", "conftest"}
 CONVENTIONAL = {
@@ -218,13 +219,19 @@ def _projects() -> list[ProjectRow]:
     return [ProjectRow(**r) for r in _read_rows(DATA / "projects.jsonl")]
 
 
-def cmd_scan() -> int:
+def cmd_scan(skip: tuple[str, ...] = ()) -> int:
+    """Scan every manifest project not yet recorded; `skip` names projects to record as
+    `skipped` (a scan that exceeded the time budget and was killed), never as findings."""
     DATA.mkdir(exist_ok=True)
-    done = {r.project for r in _projects() if r.status == "ok"}
+    done = {r.project for r in _projects() if r.status in {"ok", "skipped"}}
     for proj in load_manifest():
         if proj["name"] in done:
             continue
-        row = scan_project(proj)
+        row = (
+            ProjectRow(project=proj["name"], status="skipped", detail=SKIP_REASON)
+            if proj["name"] in skip
+            else scan_project(proj)
+        )
         line = row.model_dump_json() + "\n"
         with (DATA / "projects.jsonl").open("a") as fh:
             fh.write(line)
@@ -343,8 +350,11 @@ def cmd_report() -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("stage", choices=["scan", "sample", "report"])
+    ap.add_argument("--skip", nargs="*", default=[], help="projects to record as skipped (scan)")
     ns = ap.parse_args(argv)
-    return {"scan": cmd_scan, "sample": cmd_sample, "report": cmd_report}[ns.stage]()
+    if ns.stage == "scan":
+        return cmd_scan(tuple(ns.skip))
+    return {"sample": cmd_sample, "report": cmd_report}[ns.stage]()
 
 
 if __name__ == "__main__":
