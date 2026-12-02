@@ -105,8 +105,11 @@ jobs:
       - name: Headless reachability (Cursor)
         if: matrix.client == 'cursor' && env.HAS_CURSOR_KEY == 'true'
         shell: bash
+        # --approve-mcps and --trust are in `cursor-agent --help` for the pinned
+        # version (checked #1034): without them a headless run does not load the
+        # MCP server, and a correct install would fail the score assertion.
         run: |
-          cursor-agent --disable-auto-update -p "Call the archy_score tool on the current directory and print the overall number, to three decimal places." 2>&1 | tee out.txt
+          cursor-agent --disable-auto-update --approve-mcps --trust -p "Call the archy_score tool on the current directory and print the overall number, to three decimal places." 2>&1 | tee out.txt
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
 
