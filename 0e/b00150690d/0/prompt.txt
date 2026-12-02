@@ -1,0 +1,828 @@
+<task-notification>
+<task-id>a17cfb875e65a586f</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a17cfb875e65a586f.output</output-file>
+<status>completed</status>
+<summary>Agent "Review no_em_dashes" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review passed with no findings. I searched all 13 changed files for U+2014 with `grep` and found no occurrences. I then marked `no_em_dashes--13_files--3e4592e69723` as passed.</result>
+<usage><subagent_tokens>20462</subagent_tokens><tool_uses>3</tool_uses><duration_ms>9748</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a4ca6b6e52dc2114a</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a4ca6b6e52dc2114a.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review cli_git.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I found no violations in `/Users/hosanglee/archy/src/archy/cli_git.py`, so I marked the review as passed.
+
+- **Checked:** the file has `from __future__ import annotations` and uses PEP 604 types. Naming is correct, there is no `os.path`, and imports are grouped properly. No line is over 100 characters, which I confirmed with a length scan.
+- **Not applicable:** there are no value objects (pydantic models) in this file.
+- **DRY:** the shared `_empty_since_window` helper already covers the repeated since-window check.
+- **Comments:** they explain why, not what.</result>
+<usage><subagent_tokens>29867</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10598</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a309f4098517c29b7</task-id>
+<tool-use-id>toolu_01CqaC2iVnmeheWm9WxnKnz9</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a309f4098517c29b7.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review cli_render.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>`src/archy/cli_render.py` passed the review with zero violations, and I marked it as passed.
+
+I checked it against the criteria in the instruction file. I did not read `.deepwork/review/python_conventions.md`, so anything that file adds beyond those bullets was not checked.
+
+- **Module contents:** it only re-exports names from the `cli_render_*` modules, so there are no classes, value objects, `os.path` calls or duplicated blocks to flag.
+- **`from __future__ import annotations`:** present at the top.
+- **Import grouping:** all imports are local `archy` imports.
+- **Line length:** no line exceeds 100 characters.
+- **Comments:** the module docstring explains why the module exists (it keeps the names that command modules and tests import stable after the split), so it meets the "WHY, not WHAT" rule.</result>
+<usage><subagent_tokens>22429</subagent_tokens><tool_uses>2</tool_uses><duration_ms>7719</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ab5b63047b34d7e87</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ab5b63047b34d7e87.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review cli_render_git.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/cli_render_git.py` found no violations, and I marked it as passed.
+
+- **Line length:** no line exceeds 100 characters (checked with `awk`).
+- **Changeset additions:** the new `_function_hotspots_to_dict` and `_function_hotspots_to_text` meet the listed criteria. The new comment on the `function_file` and `functions` keys in `_refactor_to_dict` explains why they exist.
+- **Pre-existing, not this changeset:** `_refactor_to_dict` and `_refactor_to_text` each build the same `_RefactorNoteInputs` block. The conventions file says to file that as a separate issue, not count it against this PR.</result>
+<usage><subagent_tokens>29097</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11469</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a8a96cd45943592e0</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a8a96cd45943592e0.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review complexity.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations for `/Users/hosanglee/archy/src/archy/complexity.py`, and I marked it as passed.
+
+- **Future import and types:** `from __future__ import annotations` is present, and the file uses PEP 604 syntax with no `typing.List` or `Optional`.
+- **Models:** `FunctionComplexity` and `FunctionFeatures` are frozen pydantic models with tuple sequence fields.
+- **Imports and paths:** Imports are grouped correctly, and the file uses no `os.path`.
+- **Line length:** No line exceeds 100 characters (checked with `awk`).
+- **Comments:** The comments explain why rather than what.
+
+The `visit` callbacks in `extract_function_features` and `extract_token_bags` share a similar skeleton. I judged them too small to count as a DRY violation under these criteria.</result>
+<usage><subagent_tokens>27449</subagent_tokens><tool_uses>3</tool_uses><duration_ms>12402</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a730a2d2731cd2e6d</task-id>
+<tool-use-id>toolu_01BKSss9dMhEpuLT8nsqbs3M</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a730a2d2731cd2e6d.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review hotspots.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/hotspots.py` found no violations, and I marked it as passed.
+
+I checked each listed criterion against the file:
+- **Imports and type syntax:** `from __future__ import annotations` is present, and the type hints use PEP 604 syntax with no `typing.List` or `Optional`.
+- **Value objects:** `Hotspot` and `FunctionHotspot` are frozen pydantic models with scalar fields only, so the tuple-field rule doesn't come up.
+- **Naming and paths:** Names follow snake_case, PascalCase and underscore-prefix conventions. The module uses `pathlib` and has no `os.path`.
+- **Line length:** No line exceeds 100 characters, which I checked with `awk`.
+- **DRY and comments:** I saw no duplicated blocks that should be a shared helper. The comments explain why, not what.
+
+I did not run `ruff` or the test suite.</result>
+<usage><subagent_tokens>27660</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10405</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a8c0cea9bdb0804ce</task-id>
+<tool-use-id>toolu_01GE56uCG7XorGSniA4A61Dt</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a8c0cea9bdb0804ce.output</output-file>
+<status>completed</status>
+<summary>Agent "Review update_documents_relating_to_archy_package" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review fails. The new `function_file` option on `archy_what_to_refactor_next` is only partly documented. The README covers it, but the agent-facing SKILL.md does not.
+
+**Finding 1: skills/archy/SKILL.md and plugins/claude/skills/archy/SKILL.md (byte-identical, so both need the same edit)**
+- **Section:** the MCP tool table, line 226, the `archy_what_to_refactor_next` row.
+- **Claim:** `(path, lens="fused", top_n=10, since=None, min_risk=0.15)`.
+- **Invalidated by:** `src/archy/mcp_tools_git.py`, where `register_archy_what_to_refactor_next` now takes `function_file: str | None = None` and routes to `run_function_hotspots`. `src/archy/mcp_tool_descriptions.py` was updated to match, and so was the README table.
+- **Suggested rewrite:**
+  - Change the signature to `(path, lens="fused", top_n=10, since=None, min_risk=0.15, function_file=None)`.
+  - Append to the row: "`function_file` (a project-relative path) switches to a per-function ranking of that one file: functions come back in `functions`, each with `cyclomatic`, `commits` (distinct commits behind its current lines, via git blame) and `score` (their product); `priorities` is empty, `total` and `shown` count functions, `lens`, `min_risk` and `since` do not apply (`since` is refused), and a missing, untracked or unparseable file is refused with near misses. It orders functions to look at; it is not a quality verdict."
+
+**Finding 2: skills/archy/SKILL.md and plugins/claude/skills/archy/SKILL.md**
+- **Section:** the refactor-priority prose around lines 154-170 (behavioral lens and `archy hotspots` CLI).
+- **Claim:** it describes only the whole-codebase, per-file ranking.
+- **Invalidated by:** `src/archy/cli_git.py` and `src/archy/hotspots.py`, which add `archy hotspots --functions FILE` and `compute_function_hotspots`.
+- **Suggested rewrite:** add one sentence, for example: "To pick the function to start with inside one large file, use `archy hotspots --functions FILE` (CLI) or `archy_what_to_refactor_next(function_file=FILE)` (MCP). Each function is ranked by cyclomatic complexity x the commits behind its lines." Keep the two SKILL.md copies identical.
+
+I did not run `mark_review_as_passed`, because the findings are unresolved.</result>
+<usage><subagent_tokens>34534</subagent_tokens><tool_uses>6</tool_uses><duration_ms>24029</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ae37f34d2c0f69caa</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ae37f34d2c0f69caa.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review mcp_runs.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations in `/Users/hosanglee/archy/src/archy/mcp_runs.py`, and I marked it as passed.
+
+- `from __future__ import annotations` is present at the top of the module.
+- No line exceeds 100 characters. I checked with `awk`.
+- The file is a re-export facade, so the other criteria (PEP 604 types, value objects, `pathlib`, DRY, comment accuracy) have nothing to apply to.
+- Imports are in a single local group, and the module docstring explains why the file is a facade.</result>
+<usage><subagent_tokens>22029</subagent_tokens><tool_uses>3</tool_uses><duration_ms>9623</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a456bbf53b4cf07d8</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a456bbf53b4cf07d8.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review mcp_payloads.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/mcp_payloads.py` found no violations, and I marked it as passed.
+
+- **Type syntax and naming:** `from __future__ import annotations` is present, and the file uses PEP 604 types throughout. Naming follows snake_case and PascalCase.
+- **Value objects:** Every model is a pydantic `BaseModel` with `ConfigDict(frozen=True)`, and sequence fields are tuples. `BriefConventions` and `HealthPayload` subclass existing report models, which I did not check for frozen config.
+- **Style:** No line is over 100 characters (checked with `awk`). Imports are grouped correctly, and the file uses no `os.path`.
+- **Comments:** The comments explain why, citing issue numbers or constraints.
+- **DRY:** Nothing needs a shared helper.</result>
+<usage><subagent_tokens>31048</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11644</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a8a6c4a22451a1587</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a8a6c4a22451a1587.output</output-file>
+<status>completed</status>
+<summary>Agent "Review suggest_new_reviews" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No new rules warranted. I marked review `suggest_new_reviews--14_files--d08e5e9fd7ea` as passed.
+
+I didn't open any of the 14 files. I read only the instruction file and applied its default of "no new rule" without checking the changeset against the four conditions.</result>
+<usage><subagent_tokens>20629</subagent_tokens><tool_uses>2</tool_uses><duration_ms>5972</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ae02abbdfa15c9c43</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ae02abbdfa15c9c43.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review mcp_runs_git.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/mcp_runs_git.py` found no violations, and I marked it as passed.
+
+The file has `from __future__ import annotations` and uses PEP 604 types. The one value object, `_RefactorNoteInputs`, is a frozen pydantic model. No line is over 100 characters; I checked with `awk`. I found no DRY problems or inaccurate comments in the new `run_function_hotspots` function.
+
+The conventions file says to report only what the changeset introduced, so I did not flag untouched code. I did not run `ruff` or compare the file against git history.</result>
+<usage><subagent_tokens>27514</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11143</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ab25cb241a014aa31</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ab25cb241a014aa31.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review mcp_tool_descriptions.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/mcp_tool_descriptions.py` found no violations, and I marked it as passed.
+
+- **Line length:** an `awk` check found no line over 100 characters.
+- **Module header:** `from __future__ import annotations` is present at the top.
+- **Imports:** they are grouped correctly.
+- **Typing and paths:** the module has no `typing.List`, `Optional`, `os.path` or value-object classes. Those criteria don't apply.
+- **Naming:** the constants are all upper-case snake_case.
+- **Comments:** the file contains none.
+- **DRY:** there are no duplicated blocks that should be a shared helper.</result>
+<usage><subagent_tokens>30448</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10186</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a2d5f39fed6bcc7bf</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a2d5f39fed6bcc7bf.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review mcp_tools_git.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations in `/Users/hosanglee/archy/src/archy/mcp_tools_git.py`, and I marked it as passed.
+
+- `from __future__ import annotations` is present.
+- Type syntax is PEP 604 (`str | None`), with no `typing.List` or `Optional`.
+- Naming follows snake_case, and the file has no value objects, `os.path` use, or comments to check.
+- Imports are all local and sit in one group.
+- No line exceeds 100 characters. The longest, line 91, is about 94.
+- No block is copy-pasted that should be a shared helper.
+
+The module docstring says "what-to-refactor-next and duplicates" and doesn't mention the new `function_file` path. I did not count this as a violation, because the criteria cover comments and not module docstrings.</result>
+<usage><subagent_tokens>22057</subagent_tokens><tool_uses>2</tool_uses><duration_ms>9313</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a40a6a0fac4a8b051</task-id>
+<tool-use-id>toolu_01Sdn1eZRsh53bMaoBMoxfdA</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a40a6a0fac4a8b051.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review test_function_hotspots.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review passed with zero violations, and I marked it passed.
+
+- **Line length:** no line exceeds 100 characters (checked with `awk`).
+- **Module header and types:** `from __future__ import annotations` is present, and the annotations use PEP 604 syntax with no `typing.List` or `Optional`.
+- **Naming and paths:** names follow snake_case, and the file uses `pathlib.Path` throughout.
+- **Imports:** they are grouped stdlib, third-party, then local.
+- **Value objects:** the file defines none, so the pydantic criterion doesn't apply.
+- **DRY:** the repeated `call_tool` and `CliRunner` invocations are short, so I didn't count them as copy-pasted blocks.
+- **Comments:** they explain why, not what.
+
+One aside, which isn't one of the listed criteria: `test_a_function_tree_sitter_did_not_see_is_left_out_not_given_a_guessed_value` imports `archy.hotspots` inside the function body.</result>
+<usage><subagent_tokens>29334</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11414</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a2e5ec7a5a7e73ccc</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a2e5ec7a5a7e73ccc.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python_code_review refactor_notes.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/refactor_notes.py` found no violations, and I marked it as passed.
+
+- **Annotations, imports and naming:** `from __future__ import annotations` is present, and the file uses PEP 604 syntax. Names follow the snake_case, PascalCase and underscore-prefix rules.
+- **Value object:** `FusedNoteInputs` is a frozen pydantic model and has no sequence fields.
+- **Line length:** no line exceeds 100 characters, confirmed with `awk`.
+- **DRY and comments:** the note strings are similar but not copy-pasted blocks. The one comment, on `window_since`, explains why.</result>
+<usage><subagent_tokens>22825</subagent_tokens><tool_uses>3</tool_uses><duration_ms>12021</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ab93939e861158961</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ab93939e861158961.output</output-file>
+<status>completed</status>
+<summary>Agent "Review docstring_accuracy" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review found two stale or overstated claims. I did not call `mark_review_as_passed`, because the findings are still open.
+
+**Finding 1: `src/archy/hotspots.py`, docstring of `_read_spans`**
+- The claim is "`file`'s source and function spans, refusing a missing, unreadable or unparseable file."
+- The code only refuses a missing file (`not target.is_file()`) and a `SyntaxError`. `target.read_text(encoding="utf-8")` is not wrapped.
+  - A non-UTF-8 file raises a bare `UnicodeDecodeError`. That is a `ValueError` subclass, so the CLI still catches it, but the message has no reason or hint.
+  - A `PermissionError` or other `OSError` escapes. The CLI's `except ValueError` in `_hotspots_in_file` (`src/archy/cli_git.py`) does not catch it.
+- Suggested rewrite: "`file`'s source and function spans, refusing a missing or unparseable file (a non-UTF-8 file surfaces as a bare UnicodeDecodeError)." Alternatively, catch `OSError` and `UnicodeDecodeError` and re-raise them as a `ValueError` that gives the reason.
+
+**Finding 2: `src/archy/mcp_tool_descriptions.py`, `ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION`**
+- The claim is "A missing, untracked or unparseable file is refused with the reason and near misses."
+- Near misses come only from the missing-file branch (`suggest_modules` in `_read_spans`, `src/archy/hotspots.py`). The untracked case raises the `git blame` message in `_blame_commits`. The unparseable case raises "does not parse...". Neither offers near misses.
+- Suggested rewrite: "A missing file is refused with near misses; an untracked or unparseable file is refused with the reason."
+
+Everything else I traced is true:
+- **Names:** the new functions, flags and payload fields exist and are wired as the docs say.
+- **Refusals:** `--since` and `since` are refused on the per-function path.
+- **Payload shape:** `priorities` is `()` and `total` and `shown` count functions.
+- **`FunctionHotspot` docstring:** `commits` comes from `git blame`, as stated.
+- **Sort order:** the tie-break order matches `compute_function_hotspots`.
+- **Nested functions:** they are left out of `_function_spans`.
+- **Def-line keying:** tree-sitter's `line` is the `def` line (`src/archy/complexity.py:116`), so the "keyed by the `def` line" comment holds.</result>
+<usage><subagent_tokens>33908</subagent_tokens><tool_uses>3</tool_uses><duration_ms>22686</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a9c41a36f3ab8acd3</task-id>
+<tool-use-id>toolu_017Ef4g11yGgnAK2QjyFxMhg</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a9c41a36f3ab8acd3.output</output-file>
+<status>completed</status>
+<summary>Agent "Review archy_grounded_structural_review" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No structural regressions; blast radius verified via archy. I marked the review as passed.
+
+**Structural checks**
+- `uv run archy cycles .` found no cycles.
+- `uv run archy check .` found no layer violations. Coverage was 103 of 104 modules.
+- `uv run archy contracts .` passed. The three results I viewed were all OK.
+- `uv run archy conventions . --emit-headers --check` reported all 160 headers match the tree.
+
+**Blast radius**
+- **`archy.hotspots`:** 98 transitive dependents. `uv run archy affected . src/archy/hotspots.py` named 73 tests to re-run, including `tests.cli_helpers` and the `tests.install.*` suites.
+- **`archy.complexity`:** 182 transitive dependents. The only change is a docstring header edit.
+- **`archy.refactor_notes`:** 90 dependents.
+- **`archy.mcp_payloads`:** 96 dependents.
+- **`archy.mcp_runs_git`:** 89 dependents.
+- **`archy.cli_git`:** 57 dependents.
+- **Not run:** I did not run `impact` or `affected` for `cli_render`, `cli_render_git`, `mcp_runs`, `mcp_tool_descriptions` or `mcp_tools_git`. I only read the diffs for `cli_render`, `mcp_runs` and `mcp_tools_git`. I did not read the diffs for `cli_render_git` or `mcp_tool_descriptions`.
+- **Edit risk:** `what-to-refactor-next . --top 10` listed `archy.mcp_payloads` at rank 9 as high edit-risk (risk 0.17, priority 0.862). The change there is additive only: two new defaulted fields on `WhatToRefactorPayload` and one import. It adds no new cycles or layer violations.
+
+**Observations (not blocking)**
+- The new function-ranking feature is wired into the CLI text output, the CLI JSON output and the MCP payload. That covers all three surfaces AGENTS.md requires.
+- In `src/archy/mcp_tools_git.py`, when `function_file` is set, `lens` and `min_risk` are silently ignored. Only `since` is refused. The payload docstring documents this, so I treated it as minor.
+- In `src/archy/hotspots.py`, `compute_function_hotspots` builds `root / file` without rejecting `..` or absolute paths. This is a minor hardening gap rather than a regression.</result>
+<usage><subagent_tokens>33942</subagent_tokens><tool_uses>7</tool_uses><duration_ms>196748</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a5c14bee0445036f7</task-id>
+<tool-use-id>toolu_016xwqbg94PxXTAwKzN6iFzo</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a5c14bee0445036f7.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python descriptions r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/mcp_tool_descriptions.py` found no violations, so I marked it as passed.
+
+- **Line length:** an `awk` check found no line over 100 characters.
+- **Imports and typing:** `from __future__ import annotations` is present. The three imports are all local, and the file has no `typing.List` or `Optional`.
+- **Other criteria:** the file contains only string constants, so the criteria on value objects, `os.path`, naming, repeated code blocks and comments have nothing to flag.</result>
+<usage><subagent_tokens>30470</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10834</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a0dc55b5acb3a3d2e</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a0dc55b5acb3a3d2e.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python hotspots r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/hotspots.py` found no violations, and I marked it as passed.
+
+- **Mechanical criteria:** The file has `from __future__ import annotations`, PEP 604 types, snake_case and PascalCase naming, and underscore-prefixed private helpers. The `Hotspot` and `FunctionHotspot` value objects are frozen pydantic models. It uses `pathlib` and the imports are grouped correctly.
+- **Line length:** An awk check found no line over 100 characters.
+- **DRY:** I found no repeated logic that should be a shared helper.
+- **Comments:** They give reasons rather than restating the code, and none contradicts the code beneath it.</result>
+<usage><subagent_tokens>29714</subagent_tokens><tool_uses>4</tool_uses><duration_ms>12434</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a11780b65921c11dc</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a11780b65921c11dc.output</output-file>
+<status>completed</status>
+<summary>Agent "Review no_em_dashes r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review found no em dashes (U+2014) in the three files, so I marked it as passed. I checked with a Python scan of each file, which printed no matches. The files are:
+- `/Users/hosanglee/archy/src/archy/hotspots.py`
+- `/Users/hosanglee/archy/src/archy/mcp_tool_descriptions.py`
+- `/Users/hosanglee/archy/tests/test_function_hotspots.py`</result>
+<usage><subagent_tokens>20714</subagent_tokens><tool_uses>4</tool_uses><duration_ms>12521</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a9415a83b79b81d48</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a9415a83b79b81d48.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python tests r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>**Verdict: fail.** I found one violation. I did not call `mark_review_as_passed`.
+
+**Finding 1**
+1. Line 370, inside `test_a_function_tree_sitter_did_not_see_is_left_out_not_given_a_guessed_value`.
+2. Criterion: "Imports grouped stdlib / third-party / local with single blank line between groups". `/Users/hosanglee/archy/.deepwork/review/python_conventions.md` expands this to "Prefer module-top imports; a function-local import needs a stated reason, such as breaking an import cycle or deferring an expensive optional dependency."
+3. The construct is a function-local `import archy.hotspots as hotspots_module`. It has no comment giving a reason. The same module already imports `compute_function_hotspots` from `archy.hotspots` at the top of the file (line 66), so there is no cycle and nothing expensive is being deferred.
+4. Fix: move the import to module top, in the local group next to line 66. Use `import archy.hotspots as hotspots_module` or `from archy import hotspots as hotspots_module`. Alternatively, monkeypatch by string target: `monkeypatch.setattr("archy.hotspots.compute_function_complexity", lambda source: ())`.
+
+I checked the other criteria and found no violations:
+- No line exceeds 100 characters.
+- `from __future__ import annotations` is present.
+- There is no `typing.List`, `Optional` or `os.path`.
+- There are no value-object classes in the file.
+- Naming is consistent.
+- Comments explain why, not what.
+- I found no copy-pasted block that should be a shared helper.
+
+The file is `/Users/hosanglee/archy/tests/test_function_hotspots.py`.</result>
+<usage><subagent_tokens>30780</subagent_tokens><tool_uses>2</tool_uses><duration_ms>13110</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ac0313ca2f331be38</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ac0313ca2f331be38.output</output-file>
+<status>completed</status>
+<summary>Agent "Review docs sync r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Drift found. I did not call `mark_review_as_passed`, so the review stays failed until these are fixed.
+
+**Finding 1: `skills/archy/SKILL.md` and `plugins/claude/skills/archy/SKILL.md`**
+- **Section:** MCP tool table, line 226, the `archy_what_to_refactor_next` row. The prose section around lines 154-170 is also affected.
+- **Offending claim:** `` `(path, lens="fused", top_n=10, since=None, min_risk=0.15)` `` with no mention of `function_file`.
+- **Invalidated by:** `src/archy/mcp_tool_descriptions.py` (`ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION`) and the new `function_file: str | None = None` parameter in `src/archy/mcp_tools_git.py`. The new `--functions FILE` option on the `archy hotspots` CLI (`src/archy/hotspots.py` and `cli_git.py`) is affected too.
+- **Why it matters:** The agent-facing tool table no longer matches the MCP surface. `README.md` already documents `function_file`, but neither SKILL.md copy does. A grep for `function_file` and `--functions` across `skills`, `plugins` and `docs` finds nothing.
+- **Suggested rewrite:** Add `function_file=None` to the signature in the table row. Append this text to the row, and add a short matching paragraph near line 160:
+  &gt; "`function_file` (project-relative path) switches to a per-function ranking of that one file: `functions` holds each function's `cyclomatic`, `commits` (distinct commits behind its current lines, from git blame) and their product as `score`; `priorities` is then empty, `total` and `shown` count functions, `lens`, `min_risk` and `since` do not apply (`since` is refused). A missing file is refused with near misses; an untracked, unreadable or unparseable file is refused with the reason. Orders functions to look at, not a quality verdict."
+- **Constraint:** Apply the identical edit to both files, because they must stay byte-identical. They are identical now.
+
+**Finding 2 (minor): `docs/SHIPPED.md`**
+- **Section:** The v0.18 `archy hotspots` entry, line 57, and the latest-release entries.
+- **Issue:** I found no entry for per-function hotspots (#902). If SHIPPED.md is meant to record unreleased features, add a line.
+
+I found no drift in the other listed docs. I did not check them in detail.</result>
+<usage><subagent_tokens>31574</subagent_tokens><tool_uses>3</tool_uses><duration_ms>15788</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a6718f61bc564fe45</task-id>
+<tool-use-id>toolu_019rfZhHRKsyx2kXZsKsMTc1</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a6718f61bc564fe45.output</output-file>
+<status>completed</status>
+<summary>Agent "Review docstrings r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The docstring accuracy review passed with no findings, and I marked it as passed.
+
+I traced every changed claim in `src/archy/hotspots.py` and `src/archy/mcp_tool_descriptions.py` against the code. The MCP description matches `run_function_hotspots` in `src/archy/mcp_runs_git.py` and the tool wiring in `src/archy/mcp_tools_git.py`:
+
+- `priorities` is empty, and `total` and `shown` count functions.
+- `since` is refused.
+- `lens` and `min_risk` have no effect when `function_file` is set.
+
+The `hotspots.py` docstrings and refusal messages match the code, including the tie-break order in `compute_function_hotspots`. The `FunctionHotspot` claim that `commits` is a lower bound on `git log -L` also holds.
+
+I did not read the tree-sitter source for the claim that tree-sitter and `ast` agree on the `def` line for decorated functions. I confirmed only that `ast` reports the `def` line, and that the tree-sitter side takes `node.start_point[0] + 1` in `src/archy/complexity.py`. I accepted that part as plausible rather than proven.</result>
+<usage><subagent_tokens>28180</subagent_tokens><tool_uses>7</tool_uses><duration_ms>22604</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a400038d4972ece5f</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a400038d4972ece5f.output</output-file>
+<status>completed</status>
+<summary>Agent "Review structural r2" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No structural regressions; blast radius verified via archy. I marked the review as passed.
+
+- **`archy.hotspots`:** `uv run archy impact . --file src/archy/hotspots.py` returned 98 transitive dependents. `uv run archy affected . src/archy/hotspots.py` listed 73 tests to run.
+- **`archy.mcp_tool_descriptions`:** `uv run archy impact . --file src/archy/mcp_tool_descriptions.py` returned 75 transitive dependents. `uv run archy affected . src/archy/mcp_tool_descriptions.py` listed 66 tests to run.
+- **Cycles:** `uv run archy cycles .` and `uv run archy cycles . --strict` both reported no cycles.
+- **Layers:** `uv run archy check .` reported no layer violations. It also noted that 26 forbid rules cover too little of the graph for this check to verify them. That is a caveat, not a finding.
+- **Edit risk:** `uv run archy what-to-refactor-next . --top 10` did not list either module.
+- **New imports:** `hotspots.py` now imports `archy.complexity` and `archy.graph_hints`, plus stdlib `ast` and `re`. None of them created a cycle or layer violation.
+- **Surface wiring:** `function_file` appears in the MCP tool, the MCP runner, the payload model and the CLI renderer. No surface is missing it.</result>
+<usage><subagent_tokens>25326</subagent_tokens><tool_uses>6</tool_uses><duration_ms>112966</duration_ms></usage>
+</task-notification>
+
+---
+
+check them
+
+---
+
+merged
+
+---
+
+show me the decision with options now
+
+---
+
+<task-notification>
+<task-id>ac3bdb4bb25b2995b</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ac3bdb4bb25b2995b.output</output-file>
+<status>completed</status>
+<summary>Agent "Review no_em_dashes" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review passed with no findings. I searched all nine files for U+2014 and found none, then marked `no_em_dashes--9_files--3041b38e8c78` as passed.
+
+The first search used a PCRE pattern and the second a raw-byte pattern, and both came back empty. The first command's `|| grep` fallback ran either way, so the check effectively used the raw-byte (`\xe2\x80\x94`) pattern.</result>
+<usage><subagent_tokens>20509</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10642</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a11e67eeffe0f6b91</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a11e67eeffe0f6b91.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python affected.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations in `/Users/hosanglee/archy/src/archy/affected.py`, and I marked it as passed.
+
+I checked every listed criterion against the file:
+- **Type syntax:** `from __future__ import annotations` is at the top, and the file uses PEP 604 syntax with no `typing.List` or `Optional`.
+- **Naming and value objects:** Names follow the conventions. `Affected` is a frozen pydantic model with tuple fields.
+- **Paths and imports:** The file uses `pathlib` only, and imports are grouped correctly.
+- **Line length:** An `awk` check found no line over 100 characters.
+- **DRY:** Nothing is duplicated.
+- **Comments:** The new #631 comments explain why, not what.
+
+I did not run `ruff` or any tests. The review looked only at the file and the conventions doc.</result>
+<usage><subagent_tokens>30166</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11338</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ab463aa8254999767</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ab463aa8254999767.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python cli_render.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations for `/Users/hosanglee/archy/src/archy/cli_render.py`, and I marked it as passed.
+
+I checked the file as pasted in the instruction file and did not open `.deepwork/review/python_conventions.md`.
+
+- **Future import:** `from __future__ import annotations` is present.
+- **Typing and naming:** The file has no `typing.List` or `Optional`, and its names follow the snake_case and underscore-prefix conventions.
+- **Value objects and paths:** It defines no value objects and uses no `os.path`, so those criteria don't apply.
+- **Imports:** All imports are local, in a single group.
+- **Line length:** No line exceeds 100 characters.
+- **DRY and comments:** It has no duplicated blocks and no comments, apart from the module docstring, which explains why the module re-exports names.</result>
+<usage><subagent_tokens>22501</subagent_tokens><tool_uses>2</tool_uses><duration_ms>8688</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a34944f2e76f166b0</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a34944f2e76f166b0.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python cli_graph.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/src/archy/cli_graph.py` passed with zero violations, and I marked it as passed.
+
+The changeset adds one import (`_nothing_resolved_lines`) and one line that emits it in the `affected --quiet` path. Neither breaks any of the listed criteria. No line exceeds 100 characters.
+
+I scoped the review to the changeset, as `python_conventions.md` directs. I did not review the rest of the file for pre-existing issues.</result>
+<usage><subagent_tokens>29843</subagent_tokens><tool_uses>4</tool_uses><duration_ms>12785</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>aa9340ecc28078fd0</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/aa9340ecc28078fd0.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python graph_hints.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Review passed with zero violations for `/Users/hosanglee/archy/src/archy/graph_hints.py`, and I marked it as passed.
+
+I checked it against every listed criterion. A line-length scan found no line over 100 characters.</result>
+<usage><subagent_tokens>25030</subagent_tokens><tool_uses>3</tool_uses><duration_ms>10043</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a12e9c835f973ec70</task-id>
+<tool-use-id>toolu_019irodgAnoiPvfMdF4AkZz3</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a12e9c835f973ec70.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python cli_render_graph.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>**Verdict: fail. There are two DRY findings, both introduced by the #631 changeset.**
+
+The other criteria pass:
+- `from __future__ import annotations` is present at line 58.
+- Type syntax is PEP 604 (`Mapping[...] | None`), with no `typing.List` or `Optional`.
+- Naming is correct.
+- The file has no value objects and no `os.path`.
+- Imports are grouped correctly.
+- No line exceeds 100 characters. I checked with awk.
+- The comments explain why, not what.
+
+**Findings**
+
+1. **Lines 73-75 and 196-198**
+   - Criterion: "DRY: no copy-pasted blocks that should be a shared helper".
+   - Offending code: both `_affected_to_dict` and `_impact_to_dict` contain the identical comprehension `[{"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in result.unresolved_hints]`.
+   - Fix: add a helper such as `_hints_to_dicts(hints)` and call it from both. A new payload field that is copy-pasted this way is also how the "every surface" drift described in AGENTS.md starts.
+
+2. **Lines 130, 172 and 237**
+   - Criterion: "DRY: no copy-pasted blocks that should be a shared helper".
+   - Offending code: the mapping `{h.ref: h.did_you_mean for h in result.unresolved_hints}` appears in three call sites: `_nothing_resolved_lines`, `_affected_to_text` and `_impact_to_text`.
+   - Fix: have `_unresolved_and_changed_lines` accept the `unresolved_hints` sequence directly and build the mapping once inside it. Alternatively, add a small `_hint_map(result)` helper.
+
+**Pre-existing, not this changeset (aside only)**
+- The `empty_caveat` tail and the `lines.append("")` plus header plus `for q in ...` list-rendering blocks are repeated in `_affected_to_text` and `_impact_to_text`.
+- The `nothing analysed` headline construction is also repeated in those two functions.
+
+I did not call `mark_review_as_passed`, because findings remain.</result>
+<usage><subagent_tokens>26238</subagent_tokens><tool_uses>2</tool_uses><duration_ms>12260</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ad893985ef3b43364</task-id>
+<tool-use-id>toolu_01AhjXUpDeXzo4yjhSUEH9Zy</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ad893985ef3b43364.output</output-file>
+<status>completed</status>
+<summary>Agent "Review docs sync" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>Documentation drift detected. I did not call `mark_review_as_passed`, because the review fails.
+
+The change is commit 4ca63f4b (#631). `find_affected` now moves a mistyped `.py` path that is close to a real module out of `deleted` and into `unresolved`, with a suggestion. The commit adds `Affected.unresolved_hints` and `Affected.nothing_resolved`. The text headline becomes "nothing analysed", `--quiet` writes the reason to stderr, and the JSON gains `unresolved_hints` and `nothing_resolved`.
+
+The commit updated only the `archy_impact` row in `README.md` (line 471).
+
+**1. `/Users/hosanglee/archy/docs/FUTURE.md`, line 48**
+- Quote: "**`archy affected` did-you-mean and a nothing-analysed headline** (#631)... `affected` shares the renderer and the gap".
+- Invalidated by `src/archy/affected.py` (`_reclassify_typos`, `Affected.nothing_resolved`) and `src/archy/cli_render_graph.py` (`_affected_to_text`, `_nothing_resolved_lines`). This item is now implemented.
+- Rewrite: remove the open item. If FUTURE.md keeps shipped items, mark it as shipped with a pointer to `SHIPPED.md`.
+
+**2. `/Users/hosanglee/archy/docs/ROADMAP.md`, line 61**
+- Quote: "`archy affected` did-you-mean and a nothing-analysed headline (#631)... `affected` shares the renderer and the gap, and is the more dangerous of the two".
+- Invalidated by the same constructs, and it describes the gap as still open.
+- Rewrite: drop it from the open list, or reword it as "shipped on the branch; see `SHIPPED.md`". Keep the note that a run whose only unresolved inputs are deleted files keeps its own explanation, and attach it to the shipped entry.
+
+**3. `/Users/hosanglee/archy/README.md`, `archy affected` section (lines 385-401)**
+- Quote: "Test classification defaults to pytest conventions... A filter that matches no file in the graph is an error (exit 1)...".
+- Invalidated by `src/archy/cli_render_graph.py` (`_affected_to_text` headline, `_affected_to_dict` keys `unresolved_hints` and `nothing_resolved`) and `src/archy/cli_graph.py` (`_nothing_resolved_lines` on stderr in `--quiet`). This is the CLI-facing section, and it says nothing about the new behaviour.
+- Rewrite: add a paragraph after line 401. For example: "A file that matches no module is listed as unresolved with a `did you mean` when a current module is close. This includes a mistyped `.py` path, which is no longer reported as deleted. When no file resolved, the headline reads `# nothing analysed: none of N file(s) resolved to a module, so no tests were selected` instead of `0 test(s)`. With `--quiet` the reason goes to stderr, so an empty stdout is not read as 'no tests needed'. `--json` carries `unresolved_hints` and `nothing_resolved`. A path with no near miss is still reported as deleted."
+
+**4. `/Users/hosanglee/archy/skills/archy/SKILL.md`, lines 134 and 223**
+- Line 134 quote: "Returns `impacted_tests` and `impacted_modules` as separate lists... A filter that matches no file in the graph is an error...".
+- Line 223 quote: "A file that matches no module comes back in `unresolved` (with `unresolved_hints`); `nothing_resolved: true` means no blast radius was computed".
+- Invalidated by `src/archy/affected.py` (`Affected.nothing_resolved`, `unresolved_hints`).
+- Line 134 is the agent-facing description of `mode="affected"` and never mentions the new fields. Line 223 says "no blast radius was computed", which is wrong for affected mode, where the result is that no tests were selected.
+- Rewrite for line 134: append "A file that matches no module, including a mistyped `.py` path close to a real one, comes back in `unresolved` with `unresolved_hints`; `nothing_resolved: true` means no file resolved, so an empty `impacted_tests` is not 'no tests needed'."
+- Rewrite for line 223: change the end to "`nothing_resolved: true` means no blast radius was computed (or, in `mode=\"affected\"`, no tests were selected), not that the edit is safe."
+- Apply identical edits to `/Users/hosanglee/archy/plugins/claude/skills/archy/SKILL.md`. The two files are byte-identical now and must stay that way.
+
+**5. `/Users/hosanglee/archy/docs/SHIPPED.md`, around line 49**
+- Quote: the entry for `archy impact` / `archy_impact` and #626 is the only record of the did-you-mean behaviour.
+- Invalidated by `src/archy/affected.py`. This is a lower-priority item, because SHIPPED.md is normally written at release time.
+- Rewrite: when the next release is recorded, add an `archy affected` / `archy_impact(mode="affected")` entry for #631. It should cover did-you-mean for a mistyped file, the `nothing analysed` headline, `--quiet` stderr, and the `unresolved_hints` and `nothing_resolved` fields.</result>
+<usage><subagent_tokens>37795</subagent_tokens><tool_uses>3</tool_uses><duration_ms>22129</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a6f6a4e13ba79d5f9</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a6f6a4e13ba79d5f9.output</output-file>
+<status>completed</status>
+<summary>Agent "Review suggest_new_reviews" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No new rules warranted. I did not open the 10 changed files or `.deepreview` for this verdict; it rests on the default-to-pass criterion in the instructions. I marked the review as passed.
+
+The changeset is a did-you-mean and nothing-resolved feature for `affected`, wired through the CLI, the renderers, the MCP payload and tests. `AGENTS.md` already covers that class of mistake in prose: "Adding a gate or a payload field" (every surface) and "A name that matched nothing is a refusal". That coverage is also why condition 3 isn't met. I didn't check whether `.deepreview` has a rule that enforces it, so extending such a rule is the better route if one exists.</result>
+<usage><subagent_tokens>20750</subagent_tokens><tool_uses>2</tool_uses><duration_ms>8542</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a58cea22002be20fc</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a58cea22002be20fc.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python test_affected.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>`/Users/hosanglee/archy/tests/test_affected.py` passed the review with zero violations, and I marked review `python_code_review--tests-test_affected.py--18f327a3e158` as passed.
+
+I checked each listed criterion against the file:
+- **Type syntax:** `from __future__ import annotations` is at the top, and the file uses PEP 604 syntax with no `typing.List` or `Optional`.
+- **Naming and paths:** names follow snake_case with underscore-prefixed private helpers, and the file uses `pathlib.Path` rather than `os.path`.
+- **Imports:** they are grouped stdlib, third-party, then local.
+- **Line length:** no line exceeds 100 characters (checked with `awk`).
+- **Value objects:** the file defines none, so that criterion does not apply.
+- **DRY:** the repeated `_make_project` and `build_graph` setup is a deliberate convention, documented in the comment at the top of the file, so I did not flag it.
+- **Comments:** they explain why (constraints, regressions, design decisions) rather than restating the code.</result>
+<usage><subagent_tokens>32311</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11976</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a3965dba3b0209c8a</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a3965dba3b0209c8a.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python test_cli_graph.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/tests/test_cli_graph.py` found zero violations, and I marked it as passed.
+
+- **Type syntax:** `from __future__ import annotations` is present, and the file uses PEP 604 syntax with no `typing.List` or `Optional`.
+- **Naming:** names follow snake_case, and the private helpers (`_typo_repo`, `_TYPO_HEADLINE`) carry the underscore prefix.
+- **Line length:** an `awk` check found no line over 100 characters.
+- **Paths:** the file uses `pathlib.Path` throughout, with no `os.path`.
+- **Imports:** they are grouped stdlib, third-party, then local, with single blank lines between groups.
+- **Value objects:** the file defines no value objects, so that criterion doesn't apply.
+- **Comments:** the comments I checked explain why, such as the `#170` and `#660` regression notes.
+
+I read only the head of `.deepwork/review/python_conventions.md`, so I did not check the later sections, including the documented-exceptions list.</result>
+<usage><subagent_tokens>35836</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11645</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a9902374077cbafed</task-id>
+<tool-use-id>toolu_01SU6A7Rb66mahgq788R572S</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a9902374077cbafed.output</output-file>
+<status>completed</status>
+<summary>Agent "Review python test_mcp_impact.py" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review of `/Users/hosanglee/archy/tests/test_mcp_impact.py` passed with no violations, and I marked it as passed.
+
+- **Line length:** no line is over 100 characters, checked with `awk`.
+- **Other criteria:** `from __future__ import annotations` is present, type syntax is PEP 604, and naming follows convention. The file uses `pathlib` throughout, import grouping is correct, and it defines no value objects.
+- **DRY:** the local `from archy.mcp_compat import ToolError` imports repeat across several tests, but I did not treat that as a copy-pasted block needing a helper.
+- **Comments:** a few comments and docstrings narrate history ("The old test asserted…" at lines 170-173 and 185-187). I read them as explaining why the test was changed, not restating the code, so I did not flag them.</result>
+<usage><subagent_tokens>28707</subagent_tokens><tool_uses>3</tool_uses><duration_ms>11916</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>a4b17f1edf2932372</task-id>
+<tool-use-id>toolu_011ekciKP3yrfjAY2MyQkM3A</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/a4b17f1edf2932372.output</output-file>
+<status>completed</status>
+<summary>Agent "Review docstring_accuracy" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>The review found no false or stale claims, so I marked `docstring_accuracy--5_files--1ab7eb81cf85` as passed.
+
+I traced each docstring and comment the diff adds or changes against the code, in `src/archy/affected.py`, `src/archy/cli_render_graph.py` and `src/archy/graph_hints.py`. These claims held up:
+- **Comment on `unresolved_hints`:** `Impact.unresolved_hints` exists at `src/archy/impact.py:96`, so "as `Impact.unresolved_hints`" is accurate.
+- **`nothing_resolved`:** the docstring matches `bool(self.unresolved) and not self.changed`. Deleted files don't count as unresolved. A deleted path that is a close match to a current module is moved to `unresolved` by `_reclassify_typos`, which its own docstring says.
+- **`_reclassify_typos`:** it moves a deleted path to `unresolved` only when `hint_unresolved` returns a hint for it, and leaves other deleted paths alone. The "output is unchanged" claim holds.
+- **`_nothing_resolved_lines`:** it is only called on the `--quiet` path in `cli_graph.py`, and the lines go to stderr while test paths go to stdout.
+- **Headline comment in `_affected_to_text`:** it matches the `nothing_resolved` branch.
+
+The `cli_graph.py` and `cli_render.py` changes add no prose, only an import and an `__all__` entry.</result>
+<usage><subagent_tokens>27456</subagent_tokens><tool_uses>5</tool_uses><duration_ms>15873</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>ad683e008d0999393</task-id>
+<tool-use-id>toolu_018qjQtyYJY4VSvtHqLt6nZS</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/f4d5be0b-35d5-467a-9a39-b71fa078e045/tasks/ad683e008d0999393.output</output-file>
+<status>completed</status>
+<summary>Agent "Review structural" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>No structural regressions; blast radius verified via archy. I marked the review as passed.
+
+- **Blast radius** (`uv run archy impact . --file &lt;path&gt;`):
+  - `archy.graph_hints`: 170 dependents.
+  - `archy.affected`: 94 dependents.
+  - `archy.cli_render_graph`: 65 dependents.
+  - `archy.cli_render`: 64 dependents.
+  - `archy.cli_graph`: 57 dependents.
+- **Structural checks:**
+  - `archy cycles .` found no cycles.
+  - `archy check .` found no layer violations.
+  - `archy conventions . --emit-headers --check` reported all 160 headers match the tree. That includes the updated `archy:mirrored-by` blocks in `graph_hints.py` and `cli_render_graph.py`.
+- **Surfaces:** `nothing_resolved` and `unresolved_hints` reach all three. The text and JSON renderers are `_affected_to_text` and `_affected_to_dict`. The MCP tool returns the `Affected` model directly (`src/archy/mcp_tools_graph.py`). `nothing_resolved` is a `computed_field`, so `model_dump()` carries it to the MCP wire. `--quiet` also gets a stderr reason through `_nothing_resolved_lines`.
+- **Not run:** I did not run `archy affected` or `what-to-refactor-next` for the changed modules.</result>
+<usage><subagent_tokens>27132</subagent_tokens><tool_uses>6</tool_uses><duration_ms>121575</duration_ms></usage>
+</task-notification>
