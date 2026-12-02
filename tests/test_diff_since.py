@@ -1,0 +1,205 @@
+"""`archy diff --since REF` (#905): the baseline is the project at a git ref, not a snapshot.
+
+The repository is built here and every expectation is read off it by hand. A test
+that depends on the history first asserts the history holds the case it is about.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.cli_app import _load_graph_pair
+from archy.diff_since import baseline_at_ref
+from archy.gitcheckout import checkout_at
+from archy.mcp import create_server
+from tests.git_helpers import git, init_git_repo
+from tests.mcp_helpers import call_tool
+
+CLEAN_A = "from pkg import b\n"
+CLEAN_B = "X = 1\n"
+CYCLIC_B = "from pkg import a\nX = 1\n"
+
+
+def _commit(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+
+
+def _git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+    ).stdout
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """`pkg` with `a -> b` and no cycle, committed, then `b -> a` added in the working tree."""
+    root = tmp_path / "repo"
+    (root / "pkg").mkdir(parents=True)
+    init_git_repo(root)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "a.py").write_text(CLEAN_A)
+    (root / "pkg" / "b.py").write_text(CLEAN_B)
+    _commit(root, "base")
+    (root / "pkg" / "b.py").write_text(CYCLIC_B)
+    return root
+
+
+def _diff_json(repo: Path, *args: str) -> dict:
+    result = CliRunner().invoke(main, ["diff", str(repo), "--format", "json", *args])
+    assert result.exit_code == 0, result.output
+    return json.loads(result.output)
+
+
+def _cycle_members(payload: dict, side: str) -> list[list[str]]:
+    return [sorted(c["modules"]) for c in payload["cycles"][side]]
+
+
+def _leftover_dirs() -> set[Path]:
+    return set(Path(tempfile.gettempdir()).glob("archy-at-ref-*"))
+
+
+def _tree_listing(repo: Path) -> list[str]:
+    return sorted(str(p.relative_to(repo)) for p in repo.rglob("*") if ".git" not in p.parts)
+
+
+def test_a_cycle_added_since_head_is_reported_with_no_snapshot(repo: Path):
+    assert not (repo / ".archy").exists()  # no snapshot to read, by construction
+
+    payload = _diff_json(repo, "--since", "HEAD")
+
+    assert _cycle_members(payload, "added") == [["pkg.a", "pkg.b"]]
+    assert _cycle_members(payload, "resolved") == []
+
+
+def test_the_baseline_is_the_ref_and_not_the_working_tree(repo: Path):
+    """Committed cycle, then removed in the working tree: against HEAD it is resolved."""
+    _commit(repo, "introduce the cycle")
+    (repo / "pkg" / "b.py").write_text(CLEAN_B)
+
+    payload = _diff_json(repo, "--since", "HEAD")
+
+    assert _cycle_members(payload, "resolved") == [["pkg.a", "pkg.b"]]
+    assert _cycle_members(payload, "added") == []
+
+
+def test_since_names_the_commit_it_compares_against(repo: Path):
+    """The cycle is committed, so the working tree equals HEAD and differs from HEAD~1."""
+    _commit(repo, "introduce the cycle")
+
+    assert _cycle_members(_diff_json(repo, "--since", "HEAD~1"), "added") == [["pkg.a", "pkg.b"]]
+    at_head = _diff_json(repo, "--since", "HEAD")
+    assert _cycle_members(at_head, "added") == []
+    assert _cycle_members(at_head, "resolved") == []
+
+
+def test_since_leaves_the_working_tree_and_index_as_they_were(repo: Path):
+    listing = _tree_listing(repo)
+    assert _git_out(repo, "status", "--porcelain").strip() == "M pkg/b.py"
+
+    result = CliRunner().invoke(main, ["diff", str(repo), "--since", "HEAD"])
+
+    assert result.exit_code == 0, result.output
+    assert _tree_listing(repo) == listing
+    assert (repo / "pkg" / "b.py").read_text() == CYCLIC_B
+    # The edit the fixture made, unstaged, and nothing else.
+    assert _git_out(repo, "status", "--porcelain").strip() == "M pkg/b.py"
+    assert _git_out(repo, "worktree", "list").count("\n") == 1  # no worktree was registered
+
+
+def test_a_ref_that_does_not_exist_is_refused_naming_it(repo: Path):
+    result = CliRunner().invoke(main, ["diff", str(repo), "--since", "no-such-ref"])
+
+    assert result.exit_code != 0
+    assert "'no-such-ref' is not a git ref" in result.output
+
+
+def test_a_project_outside_git_is_refused(tmp_path: Path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--since", "HEAD"])
+
+    assert result.exit_code != 0
+    assert "is not inside a git repository" in result.output
+
+
+@pytest.mark.parametrize("extra", [["--strict"], ["--baseline", "b.json"]])
+def test_since_cannot_be_combined_with_a_stored_baseline_or_the_ratchet(
+    repo: Path, extra: list[str]
+):
+    result = CliRunner().invoke(main, ["diff", str(repo), "--since", "HEAD", *extra])
+
+    assert result.exit_code != 0
+    assert "--since reads the baseline from git" in result.output
+
+
+def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(repo: Path):
+    before = _leftover_dirs()
+
+    with checkout_at(repo, "HEAD") as base:
+        assert (base / "pkg" / "b.py").read_text() == CLEAN_B  # the ref, not the edit
+        assert len(_leftover_dirs() - before) == 1
+    assert _leftover_dirs() == before
+
+    with pytest.raises(ValueError, match="no-such-ref"):
+        baseline_at_ref(repo, "no-such-ref", _load_graph_pair)
+    assert _leftover_dirs() == before
+
+    def interrupted(_path: Path):
+        assert len(_leftover_dirs() - before) == 1  # the checkout exists while scanning
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        baseline_at_ref(repo, "HEAD", interrupted)
+    assert _leftover_dirs() == before
+
+
+def test_a_project_below_the_repository_root_is_found_in_the_checkout(tmp_path: Path):
+    root = tmp_path / "repo"
+    (root / "app" / "pkg").mkdir(parents=True)
+    init_git_repo(root)
+    (root / "app" / "pkg" / "__init__.py").write_text("")
+    (root / "app" / "pkg" / "a.py").write_text(CLEAN_A)
+    (root / "app" / "pkg" / "b.py").write_text(CYCLIC_B)
+    # A second project, outside `app/`, with a cycle of its own: a checkout read from
+    # the repository root would see it and report it resolved.
+    (root / "other").mkdir()
+    (root / "other" / "__init__.py").write_text("")
+    (root / "other" / "x.py").write_text("from other import y\n")
+    (root / "other" / "y.py").write_text("from other import x\n")
+    _commit(root, "base, with the cycles")
+
+    payload = _diff_json(root / "app", "--since", "HEAD")
+
+    # Same project on both sides: found at `app/` in the checkout, so nothing differs.
+    assert _cycle_members(payload, "added") == []
+    assert _cycle_members(payload, "resolved") == []
+
+
+def _union_payload(wire: dict | None) -> dict:
+    """A tool returning a union nests its payload under `result` on the wire."""
+    assert wire is not None
+    return wire["result"] if set(wire) == {"result"} else wire
+
+
+def test_mcp_reports_the_same_diff_and_refuses_with_error(repo: Path):
+    _content, wire = call_tool(create_server(), "archy_diff", {"path": str(repo), "since": "HEAD"})
+    assert _cycle_members(_union_payload(wire), "added") == [["pkg.a", "pkg.b"]]
+
+    _content, bad = call_tool(
+        create_server(), "archy_diff", {"path": str(repo), "since": "no-such-ref"}
+    )
+    assert "'no-such-ref' is not a git ref" in _union_payload(bad)["error"]
+
+    _content, mixed = call_tool(
+        create_server(), "archy_diff", {"path": str(repo), "since": "HEAD", "strict": True}
+    )
+    assert "cannot be combined" in _union_payload(mixed)["error"]

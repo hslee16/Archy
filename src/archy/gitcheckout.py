@@ -1,0 +1,59 @@
+"""A read-only copy of the project as it stood at a git ref (#905).
+
+`git archive` writes the tree at the ref into a temporary directory, so the
+working tree, the index and `.git` are never touched, and there is no worktree
+registration to clean up if the run is interrupted: the one thing to remove is the
+directory, and it is removed on every exit path. Submodules are not in an archive,
+which is the same as not scanning them. The whole repository is extracted, not
+just the project folder, so a config or package above the project still resolves.
+
+archy:owns        checkout_at
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from archy.gitlog import require_commit
+
+
+@contextmanager
+def checkout_at(root: Path, ref: str) -> Iterator[Path]:
+    """The project folder `root` as it was at `ref`, inside a temporary directory.
+
+    Raises ValueError when `root` is not in a git repository, `ref` is not a
+    commit, or git cannot produce the archive; the message names the cause.
+    """
+    repo = require_commit(root, ref)
+    scratch = Path(tempfile.mkdtemp(prefix="archy-at-ref-"))
+    try:
+        _extract(repo, ref, scratch)
+        yield scratch / root.resolve().relative_to(repo.resolve())
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _extract(repo: Path, ref: str, into: Path) -> None:
+    with tempfile.TemporaryFile() as tarball:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), "archive", "--format=tar", ref],
+            stdout=tarball,
+            stderr=subprocess.PIPE,
+            errors="surrogateescape",
+        )
+        if proc.returncode != 0:
+            raise ValueError(f"could not read {ref!r} from git: {proc.stderr.strip()}")
+        tarball.seek(0)
+        with tarfile.open(fileobj=tarball) as archive:
+            # `data` refuses links and paths that leave `into`; older patch releases
+            # of 3.10 and 3.11 have no filter argument.
+            if hasattr(tarfile, "data_filter"):
+                archive.extractall(into, filter="data")
+            else:
+                archive.extractall(into)

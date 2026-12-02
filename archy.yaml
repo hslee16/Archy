@@ -67,6 +67,8 @@ layers:
       - "archy.contracts"
       - "archy.coupling"
       - "archy.diff"
+      - "archy.diff_since"
+      - "archy.gitcheckout"
       - "archy.diff_summary"
       - "archy.duplicates"
       - "archy.header_files"

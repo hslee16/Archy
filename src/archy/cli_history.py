@@ -44,6 +44,7 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
     internal_module_count,
@@ -267,6 +268,34 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     click.echo(_snapshot_to_text(snap))
 
 
+def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None, *, strict: bool):
+    if baseline_path is not None or strict:
+        raise click.UsageError(
+            "--since reads the baseline from git, so it cannot be combined with "
+            "--baseline or --strict (the ratchet needs a committed baseline file)."
+        )
+    try:
+        return baseline_at_ref(path, ref, _load_graph_pair)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None, *, strict: bool):
+    if strict and (
+        problem := strict_baseline_problem(path, target, suggested=Path("archy-baseline.json"))
+    ):
+        raise click.UsageError(problem)
+    try:
+        baseline = read_snapshot(target)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if baseline is None:
+        raise click.ClickException(
+            missing_baseline_hint(path, target, committed=baseline_path is not None)
+        )
+    return baseline
+
+
 @main.command()
 @click.argument(
     "path",
@@ -279,6 +308,17 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
     help="Path to a baseline JSON. Defaults to PATH/.archy/baseline.json.",
+)
+@click.option(
+    "--since",
+    default=None,
+    metavar="REF",
+    help=(
+        "Compare against the project as it was at this git ref (`HEAD` for the "
+        "uncommitted work), read from git into a temporary directory: no snapshot "
+        "needed, and your working tree and index are not touched. Not with "
+        "--baseline or --strict."
+    ),
 )
 @click.option(
     "--format",
@@ -311,8 +351,15 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     ),
 )
 @_layer_config_errors
-def diff(path: Path, baseline_path: Path | None, fmt: str, top_n: int, strict: bool) -> None:
-    """Compare current state against a baseline snapshot.
+def diff(
+    path: Path,
+    baseline_path: Path | None,
+    since: str | None,
+    fmt: str,
+    top_n: int,
+    strict: bool,
+) -> None:
+    """Compare current state against a baseline snapshot, or against a git ref (--since).
 
     Reports a risk-weighted summary (headline + top regressions / improvements),
     per-component score deltas, newly added cycles/violations, and any
@@ -326,7 +373,7 @@ def diff(path: Path, baseline_path: Path | None, fmt: str, top_n: int, strict: b
     # list: --top 0 dropped the whole section, --top -1 the last regression).
     # Every other --top flag refuses values below 1.
     _require(top_n >= 1, "top", ">= 1", top_n)
-    if strict and baseline_path is None:
+    if strict and baseline_path is None and since is None:
         # `.archy/baseline.json` is what `archy snapshot` (and the MCP
         # `archy_snapshot` an agent is told to call per task) overwrites. A
         # gate reading it would let any re-snapshot grandfather a new cycle.
@@ -336,18 +383,10 @@ def diff(path: Path, baseline_path: Path | None, fmt: str, top_n: int, strict: b
             "reads .archy/baseline.json, which `archy snapshot` overwrites."
         )
     target = baseline_path or default_baseline_path(path)
-    if strict and (
-        problem := strict_baseline_problem(path, target, suggested=Path("archy-baseline.json"))
-    ):
-        raise click.UsageError(problem)
-    try:
-        baseline = read_snapshot(target)
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
-    if baseline is None:
-        raise click.ClickException(
-            missing_baseline_hint(path, target, committed=baseline_path is not None)
-        )
+    if since is not None:
+        baseline = _baseline_at_ref_or_exit(path, since, baseline_path, strict=strict)
+    else:
+        baseline = _read_baseline_or_exit(path, target, baseline_path, strict=strict)
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)

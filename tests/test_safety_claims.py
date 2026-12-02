@@ -56,10 +56,14 @@ NETWORK_MODULES = frozenset(
 )
 
 # The only modules allowed to run a subprocess, and the only program they run.
-SUBPROCESS_MODULES = frozenset({"coupling.py", "gitlog.py", "hotspots.py", "history.py"})
-GIT_SUBCOMMANDS = frozenset({"rev-parse", "log"})
+SUBPROCESS_MODULES = frozenset(
+    {"coupling.py", "gitcheckout.py", "gitlog.py", "hotspots.py", "history.py"}
+)
+GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive"})
+# `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.
+GIT_ARCHIVE_ARGS = frozenset({"--format=tar", "HEAD"})
 # Flags/operands after the subcommand. A write flag such as --output= must not
-# survive: docs/SAFETY.md says rev-parse and log only read history.
+# survive: docs/SAFETY.md says rev-parse, log and archive only read history.
 GIT_REV_PARSE_ARGS = frozenset(
     {
         "HEAD",
@@ -141,6 +145,7 @@ READ_ONLY_COMMANDS: list[list[str]] = [
     ["what-to-refactor-next", "."],
     ["trend", "."],
     ["diff", "."],
+    ["diff", ".", "--since", "HEAD"],
     ["render", "."],
     ["impact", ".", "--file", "pkg/b.py"],
     ["affected", ".", "pkg/b.py"],
@@ -304,6 +309,8 @@ def test_runtime_subprocesses_are_read_only_git(sandbox, monkeypatch):
                 and not a.startswith("--since=")
                 and not a.endswith("^{commit}")
             ]
+        elif argv[3] == "archive":
+            bad = [a for a in rest if a not in GIT_ARCHIVE_ARGS]
         else:
             bad = [
                 a

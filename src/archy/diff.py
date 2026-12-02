@@ -22,18 +22,16 @@ archy:mirrored-by DiffReport -> archy.cli_render_github, archy.cli_render_histor
                   archy.diff_summary, archy.mcp_runs_check, archy.mcp_tools_check,
                   DiffSummary -> archy.cli_render_common, archy.diff_summary,
                   archy.simulate, ScoreDelta -> archy.cli_render_common,
-                  archy.simulate, compute_diff -> archy.cli_history,
-                  archy.mcp_runs_check, archy.simulate, bench.delta_direction,
-                  bench.simulate_oracle, create_baseline_command -> archy.cli_history,
-                  archy.mcp_runs_check, default_baseline_path -> archy.cli_history,
-                  archy.mcp_runs_check, missing_baseline_hint -> archy.cli_history,
-                  archy.mcp_runs_check, read_snapshot -> archy.cli_history,
-                  archy.mcp_runs_check, strict_baseline_problem -> archy.cli_history,
-                  archy.mcp_runs_check, strict_verdict -> archy.cli_history,
-                  archy.mcp_runs_check, take_snapshot -> archy.cli_history,
-                  archy.mcp_runs_check, archy.simulate, bench.delta_direction,
-                  bench.simulate_oracle, write_snapshot -> archy.cli_history,
-                  archy.mcp_runs_check
+                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_check,
+                  compute_diff -> archy.cli_history, archy.mcp_runs_check,
+                  archy.simulate, bench.delta_direction, bench.simulate_oracle,
+                  create_baseline_command -> archy.cli_history, archy.mcp_runs_check,
+                  default_baseline_path -> archy.cli_history, archy.mcp_runs_check,
+                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_check,
+                  read_snapshot -> archy.cli_history, archy.mcp_runs_check,
+                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_check,
+                  strict_verdict -> archy.cli_history, archy.mcp_runs_check,
+                  write_snapshot -> archy.cli_history, archy.mcp_runs_check
 """
 
 from __future__ import annotations

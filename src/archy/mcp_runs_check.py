@@ -24,6 +24,7 @@ from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN, ConventionsRe
 from archy.cycles import Cycle, CycleScan, scan_cycles
 from archy.diff import (
     DiffReport,
+    Snapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -34,6 +35,7 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
     internal_module_count,
@@ -489,9 +491,47 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-def run_diff(
-    path: Path, *, baseline: str | None = None, strict: bool = False
+def _compare(path: Path, baseline: Snapshot):
+    """`(report, current, graph, config_path)`: the current tree against `baseline`.
+
+    The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
+    baseline from a file and one from a git ref cannot drift apart on them.
+    `run_diff` adds `strict` itself, since only a stored baseline can be ratcheted.
+    """
+    graph, full = _load_graph_pair(path)
+    config_path = discover_config(path)
+    current = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    report = compute_diff(baseline, current)
+    report = report.model_copy(
+        update={
+            "summary": summarize_diff(report, graph),
+            "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
+        }
+    )
+    return report, current, graph, config_path
+
+
+def _diff_at_ref(
+    path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
+    if baseline is not None or strict:
+        return DiffErrorPayload(
+            error=(
+                "`since` reads the baseline from git, so it cannot be combined with "
+                "`baseline` or `strict` (the ratchet needs a committed baseline file)."
+            )
+        )
+    try:
+        snapshot = baseline_at_ref(path, since, _load_graph_pair)
+    except ValueError as exc:
+        return DiffErrorPayload(error=str(exc))
+    return _compare(path, snapshot)[0]
+
+
+def _baseline_file(
+    path: Path, baseline: str | None, strict: bool
+) -> tuple[Snapshot, Path] | DiffErrorPayload:
+    """The stored baseline a diff reads, with where it was read, or why there is none."""
     if strict and baseline is None:
         # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
         # overwrites, so a strict gate reading it could be grandfathered by the
@@ -513,35 +553,41 @@ def run_diff(
         snapshot = read_snapshot(target)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    if snapshot is None:
-        if baseline is not None:
-            # A relative `baseline` resolves against `path` here, unlike the
-            # CLI's cwd; say so, or the hint creates a second, drifting file.
-            hint = missing_baseline_hint(path, target, committed=True)
-            return DiffErrorPayload(error=f"{hint} (`baseline` is resolved relative to `path`.)")
-        return DiffErrorPayload(
-            error=f"no baseline at {target}; call archy_snapshot first to capture one."
-        )
-    graph, full = _load_graph_pair(path)
-    config_path = discover_config(path)
-    current = take_snapshot(graph, config_path=config_path, reach_graph=full)
-    report = compute_diff(snapshot, current)
-    update: dict[str, object] = {
-        "summary": summarize_diff(report, graph),
-        "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
-    }
-    if strict:
-        update["strict"] = strict_verdict(
-            snapshot,
-            current,
-            graph=graph,
-            root=path,
-            target=target,
-            label=baseline or str(target),
-            config_path=config_path,
-            location_root=path,
-        )
-    return report.model_copy(update=update)
+    if snapshot is not None:
+        return snapshot, target
+    if baseline is not None:
+        # A relative `baseline` resolves against `path` here, unlike the
+        # CLI's cwd; say so, or the hint creates a second, drifting file.
+        hint = missing_baseline_hint(path, target, committed=True)
+        return DiffErrorPayload(error=f"{hint} (`baseline` is resolved relative to `path`.)")
+    return DiffErrorPayload(
+        error=f"no baseline at {target}; call archy_snapshot first to capture one."
+    )
+
+
+def run_diff(
+    path: Path, *, baseline: str | None = None, strict: bool = False, since: str | None = None
+) -> DiffReport | DiffErrorPayload:
+    if since is not None:
+        return _diff_at_ref(path, since, baseline=baseline, strict=strict)
+    stored = _baseline_file(path, baseline, strict)
+    if isinstance(stored, DiffErrorPayload):
+        return stored
+    snapshot, target = stored
+    report, current, graph, config_path = _compare(path, snapshot)
+    if not strict:
+        return report
+    verdict = strict_verdict(
+        snapshot,
+        current,
+        graph=graph,
+        root=path,
+        target=target,
+        label=baseline or str(target),
+        config_path=config_path,
+        location_root=path,
+    )
+    return report.model_copy(update={"strict": verdict})
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
