@@ -31,6 +31,8 @@ from archy.cli_render_conventions import (
 from archy.conventions import compute_conventions, compute_module_view
 from archy.conventions_models import ConventionsReport
 from archy.graph import (
+    DEFAULT_MAX_MODULES,
+    ScanTooLargeError,
     build_graph,
     discover_modules,
 )
@@ -52,7 +54,7 @@ from archy.layers import (
     discover_config,
     load_config,
 )
-from archy.scan_config import graph_kwargs
+from archy.scan_config import graph_kwargs, resolve_max_modules
 
 
 @main.command()
@@ -150,8 +152,9 @@ def conventions(
     as a vendored copy of a previous major version. The header says what
     was set aside and why. Pass `--include-tests` to census them too.
 
-    Advisory, never a gate: it reports and always exits 0. Only `check`,
-    `contracts` and the `--strict` variants fail a build.
+    Advisory on content. A bad `--top`/`--min-family`, a malformed
+    archy.yaml or an oversized scan exits 1; a usage error exits 2;
+    `--emit-headers --check` also exits 1 on stale headers.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(min_family >= 2, "min-family", ">= 2", min_family)
@@ -163,9 +166,13 @@ def conventions(
         # absence from one is an answer rather than an artefact of truncation.
         try:
             view = compute_module_view(
-                path, module, **_graph_kwargs_or_exit(path), include_tests=include_tests
+                path,
+                module,
+                **_graph_kwargs_or_exit(path),
+                max_modules=resolve_max_modules(path),
+                include_tests=include_tests,
             )
-        except LookupError as exc:
+        except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
             raise click.ClickException(str(exc)) from exc
         click.echo(
             json.dumps(view.model_dump(), indent=2, sort_keys=True)
@@ -173,9 +180,16 @@ def conventions(
             else _module_view_to_text(view)
         )
         return
-    report = compute_conventions(
-        path, **_graph_kwargs_or_exit(path), min_family=min_family, include_tests=include_tests
-    )
+    try:
+        report = compute_conventions(
+            path,
+            **_graph_kwargs_or_exit(path),
+            max_modules=resolve_max_modules(path),
+            min_family=min_family,
+            include_tests=include_tests,
+        )
+    except (ScanTooLargeError, LayerConfigError) as exc:
+        raise click.ClickException(str(exc)) from exc
     if emit_headers:
         _emit_headers(
             report, path, write=write, check=check_headers, fmt=fmt, include_tests=include_tests
@@ -224,9 +238,9 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     the briefing arrives without being asked for, which means one invocation a
     hook or a harness can make.
 
-    Advisory on content (always exits 0 when the config parses). A malformed
-    archy.yaml is a one-line Error and exit 1, same as the other graph
-    commands (#524); `check` and `contracts` remain the gates.
+    Advisory on content. An oversized scan exits 1. A malformed archy.yaml
+    leaves coverage absent with its reason; the census still runs on the
+    default scan arguments and the default ceiling (#929).
 
     \b
     The same briefing is the `archy_brief` MCP tool (#427), with the same
@@ -235,13 +249,20 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     _require(top_n >= 1, "top", ">= 1", top_n)
     try:
         kw = graph_kwargs(path)
+        max_modules = resolve_max_modules(path)
     except LayerConfigError:
         # brief tolerates a malformed archy.yaml (#929), unlike the other
         # commands: the census runs on the default scan arguments and the
         # load error surfaces below as the reason coverage is absent, the
         # same shape the MCP payload carries.
         kw = {}
-    report = compute_conventions(path, **kw, include_tests=include_tests)
+        max_modules = DEFAULT_MAX_MODULES
+    try:
+        report = compute_conventions(
+            path, **kw, max_modules=max_modules, include_tests=include_tests
+        )
+    except ScanTooLargeError as exc:
+        raise click.ClickException(str(exc)) from exc
 
     coverage = config = None
     coverage_error: str | None = None
@@ -249,7 +270,9 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     if config_path is not None:
         try:
             config = load_config(config_path)
-            coverage = compute_coverage(build_graph(path, **kw), config)
+            coverage = compute_coverage(build_graph(path, **kw, max_modules=max_modules), config)
+        except ScanTooLargeError as exc:
+            raise click.ClickException(str(exc)) from exc
         except LayerConfigError as exc:
             # Reached for a parse failure now that the scan above tolerates
             # one, and for a coverage validation failure after a clean parse.
@@ -342,12 +365,17 @@ def _emit_headers(
     failure whose only content is "something drifted" costs a reader the same
     investigation the check was supposed to save.
     """
-    headers = compute_headers(
-        report,
-        path,
-        discover_modules(path, **_graph_kwargs_or_exit(path)),
-        include_tests=include_tests,
-    )
+    try:
+        headers = compute_headers(
+            report,
+            path,
+            discover_modules(
+                path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
+            ),
+            include_tests=include_tests,
+        )
+    except (ScanTooLargeError, LayerConfigError) as exc:
+        raise click.ClickException(str(exc)) from exc
     run = _sync_headers(headers, path, write=write, check=check)
     if write or check:
         errors = {**_unreadable(report, path), **run.errors}

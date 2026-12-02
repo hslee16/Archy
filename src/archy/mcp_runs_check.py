@@ -38,6 +38,7 @@ from archy.diff import (
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
+    DEFAULT_MAX_MODULES,
     internal_module_count,
     zero_modules_reason,
 )
@@ -82,6 +83,7 @@ from archy.risk import compute_edit_risk
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
+    resolve_max_modules,
     scan_kwargs,
 )
 from archy.score import Score, compute_score
@@ -103,7 +105,11 @@ def run_conventions(path: Path, *, min_family: int, include_tests: bool) -> Conv
     if min_family < 2:
         raise ValueError(f"min_family must be >= 2; got {min_family}")
     return compute_conventions(
-        path, **graph_kwargs(path), min_family=min_family, include_tests=include_tests
+        path,
+        **graph_kwargs(path),
+        max_modules=resolve_max_modules(path),
+        min_family=min_family,
+        include_tests=include_tests,
     )
 
 
@@ -115,7 +121,13 @@ def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleVi
     `result` key, silently changing the wire format of a released tool for
     consumers that never asked for this feature.
     """
-    return compute_module_view(path, module, **graph_kwargs(path), include_tests=include_tests)
+    return compute_module_view(
+        path,
+        module,
+        **graph_kwargs(path),
+        max_modules=resolve_max_modules(path),
+        include_tests=include_tests,
+    )
 
 
 def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bool) -> BriefPayload:
@@ -124,6 +136,7 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         raise ValueError(f"top_n must be >= 1; got {top_n}")
     try:
         kwargs = graph_kwargs(path)
+        max_modules = resolve_max_modules(path)
     except LayerConfigError:
         # A malformed archy.yaml must not replace the whole briefing with that
         # one error (#929): the conventions census does not need the layer
@@ -132,7 +145,10 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         # coverage is absent. Until this catch existed, that handler was
         # unreachable for exactly the failure it was written for.
         kwargs = {}
-    report = compute_conventions(path, **kwargs, include_tests=include_tests)
+        max_modules = DEFAULT_MAX_MODULES
+    report = compute_conventions(
+        path, **kwargs, max_modules=max_modules, include_tests=include_tests
+    )
 
     config, coverage, coverage_error = _brief_coverage(path)
 

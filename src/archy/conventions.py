@@ -36,9 +36,10 @@ project:
     are pydantic, how many are frozen, and whether collection fields are
     written as tuples or lists.
 
-Read-only and advisory by construction: it parses with stdlib ``ast``,
-writes nothing, and has no failure mode that should stop a build. A file
-that will not parse is counted in ``modules_unparsed`` and skipped, which
+Read-only and advisory on content: it parses with stdlib ``ast`` and writes
+nothing. A `max_modules` ceiling, when passed, refuses oversized trees before
+parsing. A file that will not parse is counted in ``modules_unparsed`` and
+skipped, which
 keeps a syntactically broken work-in-progress from turning a reporting
 command into an error.
 
@@ -104,6 +105,7 @@ def compute_conventions(
     *,
     ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
     extra_roots: Iterable[str] = (),
+    max_modules: int | None = None,
     min_family: int = 2,
     include_tests: bool = False,
 ) -> ConventionsReport:
@@ -113,7 +115,9 @@ def compute_conventions(
     surface set: at 2 a single pair counts, which is the right default for
     a small project and noisy on a large one.
     """
-    modules = list(discover_modules(root, ignored_dirs=ignored_dirs, extra_roots=extra_roots))
+    modules = discover_modules(
+        root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
+    )
     # 🔴 Partition BEFORE parsing, and report what was set aside. A census run
     # over tests and vendored copies answers a different question from the one
     # asked; see ModulePartition for the measured failure that motivated this.
@@ -170,6 +174,7 @@ def compute_module_view(
     *,
     ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
     extra_roots: Iterable[str] = (),
+    max_modules: int | None = None,
     include_tests: bool = False,
 ) -> ModuleView:
     """The complete, unranked picture of one module. See ModuleView.
@@ -180,7 +185,9 @@ def compute_module_view(
     aside would be a false negative of exactly the kind this function exists to
     prevent. `include_tests` decides `status`, not the search.
     """
-    modules = list(discover_modules(root, ignored_dirs=ignored_dirs, extra_roots=extra_roots))
+    modules = discover_modules(
+        root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
+    )
     shadows = _shadow_roots(m.qualname for m in modules)
 
     if _looks_like_path(module) and module not in {m.qualname for m in modules}:
