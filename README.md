@@ -91,9 +91,9 @@ The full write-up, including the six measurement artifacts that nearly turned a 
 
 ## The failure it catches
 
-![archy's layer contract: four stacked layers, cli over policy over graph over parser, with dependencies allowed only downward and one forbidden upward edge from the graph layer into cli marked as the violation.](docs/assets/diagrams/layer-contract.png)
+![A simplified layer contract: four stacked layers, cli over policy over graph over parser, with dependencies allowed only downward and one forbidden upward edge from the graph layer into cli marked as the violation.](docs/assets/diagrams/layer-contract.png)
 
-Nothing in that picture is derived. Which layer a module belongs to, and which direction is forbidden, are facts you write down in `archy.yaml`; archy only checks that the source still agrees with them.
+The picture is simplified to four layers to show the idea; archy's own `archy.yaml` declares seven (`metrics`, `parser`, `graph`, `policy`, `analysis`, `cli`, `install`), and the edge it marks as forbidden is forbidden there too. Nothing in that picture is derived. Which layer a module belongs to, and which direction is forbidden, are facts you write down in `archy.yaml`; archy only checks that the source still agrees with them.
 
 Here is the failure it was built for, compressed into one line. This is archy's own source, under archy's own layer rules, with a single import of the kind an agent adds when it needs a helper and the nearest one is upward:
 
