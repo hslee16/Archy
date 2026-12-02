@@ -159,12 +159,14 @@ def test_a_class_named_like_its_imported_base_derives_from_the_import(tmp_path: 
         },
     )
 
-    # The imported root takes in the local class named after it, which in turn
-    # roots a family of its own, as any intermediate class does.
+    # `Local` is written before the local `Error` exists, so it derives from the
+    # import: the imported root takes in Error, Local and Other, and the local
+    # class roots a family of its own with only Other under it (#1027).
     assert _families(report) == {
         ("Error", "pkg.a", ("Error", "Local", "Other")),
+        ("Error", "pkg.a", ("Error", "Other")),
     }
-    assert sorted(b["count"] for b in report["bases"]) == [3, 3]
+    assert sorted(b["count"] for b in report["bases"]) == [2, 3]
 
 
 def test_a_base_reached_through_a_star_re_export_is_followed(tmp_path: Path):

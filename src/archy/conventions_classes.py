@@ -10,10 +10,11 @@ known misses, each a link left out: a submodule that is a package attribute only
 through a star import (`nx.reportviews.X`), and imports that spell a namespace
 package archy names its modules without.
 
-It reads one final namespace per module, so it can pick the wrong class where
-order or scope decides: a star import after an explicit import of the same name,
-a star source whose `__all__` hides it, a name rebound after the class statement
-that used it, or one shadowed inside a class body.
+A base is read as its name stood at the `class` statement: a later rebinding
+does not move it, and a star import after an explicit import of the name wins,
+as it does at runtime (#1027). Still read from the final namespace, so possibly
+wrong: a star source whose `__all__` hides the name, or a name shadowed inside a
+class body.
 
 archy:owns        ClassIndex
 archy:mirrored-by ClassIndex -> archy.conventions, archy.conventions_docs,
@@ -64,14 +65,22 @@ class ClassIndex:
             for cls in f.all_classes:
                 self.nodes.setdefault((f.qualname, cls.name), cls)
 
-    def resolve(self, module: str, dotted: str) -> ClassKey | None:
+    def resolve(
+        self, module: str, dotted: str, space: Namespace | None = None, *, nested: bool = True
+    ) -> ClassKey | None:
         """The project class `dotted` means inside `module`, or None.
 
-        None for a class from outside the project and for a builtin.
+        None for a class from outside the project and for a builtin. `space` is
+        the namespace to read, the module's final one unless a `class` statement
+        passes the one its bases saw.
         """
         head, _, rest = dotted.partition(".")
-        space = self._spaces.get(module, Namespace())
+        space = space or self._spaces.get(module, Namespace())
         if head in space.names:
+            if not rest:
+                later = self._from_star_list(space.stars[space.bound_at.get(head, 0) :], head)
+                if later is not None:
+                    return later
             targets = (space.names[head], *space.alternates.get(head, ()))
             found = (
                 self._follow(f"{target}.{rest}" if rest else target, set())
@@ -81,17 +90,23 @@ class ClassIndex:
             return next((key for key in found if key is not None), None)
         if rest:
             return None
-        return self._from_stars(module, head, set()) or self._nested(module, head)
+        found = self._from_star_list(space.stars, head)
+        if found is None and nested:
+            return self._nested(module, head)
+        return found
 
     def base_of(self, module: str, cls: ast.ClassDef, base: ast.expr) -> ClassKey | None:
         """The project class a `class` statement's base names."""
         dotted = _dotted(base)
         if not dotted:
             return None
+        space = self._spaces.get(module, Namespace())
+        view = space.views.get((cls.name, cls.lineno))
+        if view is not None:
+            # `class Error(Error)` derives from what the name meant before it.
+            return self.resolve(module, dotted, view, nested=dotted != cls.name)
         if dotted != cls.name:
             return self.resolve(module, dotted)
-        # `class Error(Error)` derives from what the name meant before it.
-        space = self._spaces.get(module, Namespace())
         if dotted in space.replaced:
             target = space.replaced[dotted]
             return None if target is None else self._follow(target, set())
@@ -130,7 +145,12 @@ class ClassIndex:
         self, module: str, name: str, seen: set[str], depth: int = 0
     ) -> ClassKey | None:
         """`name` as a module taken `*` from provides it; the last star wins."""
-        stars = self._spaces.get(module, Namespace()).stars
+        return self._from_star_list(self._spaces.get(module, Namespace()).stars, name, seen, depth)
+
+    def _from_star_list(
+        self, stars: list[str], name: str, seen: set[str] | None = None, depth: int = 0
+    ) -> ClassKey | None:
+        seen = set() if seen is None else seen
         found = (self._follow(f"{source}.{name}", seen, depth + 1) for source in reversed(stars))
         return next((key for key in found if key is not None), None)
 
