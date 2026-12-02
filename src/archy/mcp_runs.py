@@ -6,13 +6,6 @@ warm-index plumbing (``_manager_for`` and friends) in ``archy.mcp_runs_core``; i
 from here keeps working. Every ``run_*`` function takes plain arguments and returns a payload from
 ``archy.mcp_payloads``; ``archy.mcp`` only registers them as tools and maps
 expected refusals onto ``ToolError``.
-
-archy:owns        contracts_verdict, resolve_against, run_affected, run_brief,
-                  run_check, run_contracts, run_conventions, run_cycles, run_diff,
-                  run_dsm, run_duplicates, run_graph, run_graph_dump, run_graph_focus,
-                  run_graph_summary, run_impact, run_module_view, run_score,
-                  run_simulate, run_snapshot, run_trend, run_what_to_refactor_next,
-                  score_components, validate_impact_mode
 """
 
 from __future__ import annotations

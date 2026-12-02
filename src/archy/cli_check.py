@@ -14,7 +14,7 @@ import click
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import _layer_config_errors, main
-from archy.cli_render import (
+from archy.cli_render_check import (
     ContractsOutcome,
     _contracts_handoff_to_text,
     _contracts_outcome_to_dict,
@@ -23,8 +23,6 @@ from archy.cli_render import (
     _contracts_to_text,
     _coverage_to_json,
     _coverage_to_text,
-    _namespace_gap_lines,
-    _namespace_gaps_to_json,
     _pattern_hints_to_text,
     _presence_to_text,
     _reach_violations_to_json,
@@ -36,6 +34,7 @@ from archy.cli_render import (
     _violations_to_text,
 )
 from archy.cli_render_github import check_annotations, github_lines
+from archy.cli_render_history import _namespace_gap_lines, _namespace_gaps_to_json
 from archy.contracts import (
     ContractsConfigError,
     ContractsNotAvailable,

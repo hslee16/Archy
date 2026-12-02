@@ -3,9 +3,6 @@
 Findings a `# archy: disable=<smell>` comment turned off print as `suppressed:` lines.
 The text form is `warn: path:line: function: Smell (value unit, flagged at N or more)`,
 the shape `cs check` prints, so editors and CI problem matchers can read it.
-
-archy:mirrored-by _health_to_dict -> archy.cli_health, archy.cli_render,
-                  _health_to_text -> archy.cli_health, archy.cli_render
 """
 
 from __future__ import annotations
@@ -31,6 +28,8 @@ def _health_to_text(report: HealthReport) -> str:
         f"{report.files_scanned} file(s); {report.code_lines} code lines; "
         f"{per_kloc} findings per 1,000 code lines (LoC-weighted)"
     )
+    if report.findings_per_commit is not None:
+        summary += f"; {report.findings_per_commit} findings per commit (churn-weighted)"
     if report.suppressed:
         summary += f"; {report.suppressed_total} suppressed by archy directive(s), listed above"
     if report.skipped:

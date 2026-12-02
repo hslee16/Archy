@@ -24,10 +24,12 @@ def register_archy_health(server: Server) -> None:
         files: list[str] | None = None,
         include_tests: bool = False,
         since: str | None = None,
+        churn: bool = False,
     ) -> HealthPayload:
         return run_health(
             _project_dir(path),
             files=tuple(files or ()),
             include_tests=include_tests,
             since=since,
+            churn=churn,
         )

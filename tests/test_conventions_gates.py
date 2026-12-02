@@ -5,9 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from archy.conventions import (
-    compute_conventions,
-)
+from archy.conventions import compute_conventions
 from tests.conventions_helpers import _project
 
 

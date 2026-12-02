@@ -22,19 +22,14 @@ from archy.cli_check import (
     _transitive_unverified_reason,
     _unverifiable_contracts,
 )
-from archy.cli_render import (
-    _brief_to_text,
-    _contracts_outcome_to_dict,
+from archy.cli_render_check import _brief_to_text, _contracts_outcome_to_dict, _coverage_to_json
+from archy.cli_render_conventions import (
     _conventions_to_dict,
     _conventions_to_text,
-    _coverage_to_json,
     _module_view_to_text,
 )
-from archy.conventions import (
-    ConventionsReport,
-    compute_conventions,
-    compute_module_view,
-)
+from archy.conventions import compute_conventions, compute_module_view
+from archy.conventions_models import ConventionsReport
 from archy.graph import (
     build_graph,
     discover_modules,
@@ -427,7 +422,11 @@ def _write_planned(
 
 def _headers_payload(run: _HeaderRun) -> dict:
     return {
-        "headers": [{**h.model_dump(), "rendered": render_header(h)} for h in run.headers],
+        "headers": [
+            {**h.model_dump(), "rendered": render_header(h)}
+            for h in run.headers
+            if not h.is_empty()
+        ],
         "stale": list(run.stale),
         "written": list(run.written),
         "errors": run.errors,
@@ -455,7 +454,7 @@ def _echo_headers_text(run: _HeaderRun, *, write: bool, check: bool) -> None:
         )
         _echo_header_errors(run)
     else:
-        for header in run.headers:
+        for header in (h for h in run.headers if not h.is_empty()):
             click.echo(f"# {header.path}")
             click.echo(render_header(header))
             click.echo("")

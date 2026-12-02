@@ -71,7 +71,6 @@ from archy.conventions_collect import (
     _reexport_maps,
     _resolved_imports,
     _shadow_roots,
-    censused_modules,
 )
 from archy.conventions_docs import _doc_gaps, _export_gaps, _harvest_docs
 from archy.conventions_families import (
@@ -84,10 +83,8 @@ from archy.conventions_families import (
 from archy.conventions_gates import _gates
 from archy.conventions_models import (
     ConventionsReport,
-    Gate,
     ModulePartition,
     ModuleView,
-    NamingFamily,
     UnparsedModule,
     camel_suffix,
 )
@@ -99,16 +96,7 @@ from archy.graph import (
     suggest_modules,
 )
 
-__all__ = [
-    "ConventionsReport",
-    "Gate",
-    "ModuleView",
-    "NamingFamily",
-    "camel_suffix",
-    "censused_modules",
-    "compute_conventions",
-    "compute_module_view",
-]
+__all__ = ["compute_conventions", "compute_module_view"]
 
 
 def compute_conventions(
@@ -267,7 +255,7 @@ def _missing_module_view(
     """The answer for a module the census did not collect.
 
     Split out of `compute_module_view`: the collected path there is a
-    straight line, and this detour is where the branching lives — a view
+    straight line, and this detour is where the branching lives: a view
     for a module that exists but did not parse, a refusal for one that
     does not exist.
     """

@@ -5,10 +5,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
-from archy.conventions import (
-    ConventionsReport,
-    NamingFamily,
-)
+from archy.conventions_models import ConventionsReport, NamingFamily
 
 
 def _families(report: ConventionsReport) -> list[NamingFamily]:

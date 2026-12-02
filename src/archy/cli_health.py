@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 
 from archy.cli_app import _graph_kwargs_or_exit, main
-from archy.cli_render import _health_to_dict, _health_to_text
+from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
 
 
@@ -37,6 +37,14 @@ from archy.health import compute_health
     ),
 )
 @click.option(
+    "--churn",
+    is_flag=True,
+    help=(
+        "Add each file's commit count and findings_per_commit, the findings a commit "
+        "lands on. Needs git history; refused outside a repository."
+    ),
+)
+@click.option(
     "--include-tests",
     is_flag=True,
     help=(
@@ -52,7 +60,12 @@ from archy.health import compute_health
     help="Output format.",
 )
 def health(
-    path: Path, files: tuple[str, ...], since: str | None, include_tests: bool, fmt: str
+    path: Path,
+    files: tuple[str, ...],
+    since: str | None,
+    churn: bool,
+    include_tests: bool,
+    fmt: str,
 ) -> None:
     """List functions over CodeScene-style smell thresholds, with the reason for each.
 
@@ -68,6 +81,7 @@ def health(
             files=files,
             include_tests=include_tests,
             since=since,
+            churn=churn,
             **_graph_kwargs_or_exit(path),
         )
     except ValueError as exc:

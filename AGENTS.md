@@ -74,9 +74,8 @@ Fetch the job's failing *step*, then its log.
 **Wire it to every surface in one change.** Three at the time of writing:
 
 - **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`
-  (re-exported by `src/archy/cli_render.py`). The command wiring stays in the
-  `src/archy/cli_*.py` command modules, which `src/archy/cli.py` imports to
-  register on `main`.
+  The command wiring stays in the `src/archy/cli_*.py` command modules, which
+  `src/archy/cli.py` imports to register on `main`.
 - **CLI JSON:** the `_<cmd>_to_dict` payload, in the same `cli_render_*.py` files.
 - **MCP payload:** the tool's return model in `src/archy/mcp_payloads.py`. The
   tool wiring stays in `src/archy/mcp.py` and the work behind each tool in

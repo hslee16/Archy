@@ -19,13 +19,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.conventions import (
-    ConventionsReport,
-    ModuleView,
-    compute_conventions,
-    compute_module_view,
-)
-from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN
+from archy.conventions import compute_conventions, compute_module_view
+from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN, ConventionsReport, ModuleView
 from archy.cycles import Cycle, CycleScan, scan_cycles
 from archy.diff import (
     DiffReport,

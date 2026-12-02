@@ -38,10 +38,11 @@ should I refactor right now" lens instead of the historical view.
 archy:owns        FunctionHotspot, Hotspot, NoCommitsError, compute_function_hotspots,
                   compute_hotspots, git_churn
 archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
-                  NoCommitsError -> archy.cli_git, archy.mcp_runs_git,
-                  compute_function_hotspots -> archy.cli_git, archy.mcp_runs_git,
-                  compute_hotspots -> archy.cli_git, archy.refactor,
-                  git_churn -> archy.cli_git, archy.mcp_runs_git
+                  NoCommitsError -> archy.cli_git, archy.health_churn,
+                  archy.mcp_runs_git, compute_function_hotspots -> archy.cli_git,
+                  archy.mcp_runs_git, compute_hotspots -> archy.cli_git,
+                  archy.refactor, git_churn -> archy.cli_git, archy.health_churn,
+                  archy.mcp_runs_git
 """
 
 from __future__ import annotations

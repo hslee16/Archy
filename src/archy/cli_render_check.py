@@ -1,25 +1,8 @@
 """Renderers for `check`, `contracts` and `brief`: violations, coverage, contracts, the brief.
 
 archy:owns        ContractsOutcome
-archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_render,
-                  _brief_to_text -> archy.cli_conventions, archy.cli_render,
-                  _contracts_handoff_to_text -> archy.cli_check, archy.cli_render,
-                  _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
-                  archy.cli_render, _contracts_outcome_to_text -> archy.cli_check,
-                  archy.cli_render, _contracts_to_dict -> archy.cli_check,
-                  archy.cli_render, _contracts_to_text -> archy.cli_check,
-                  archy.cli_render, _coverage_to_json -> archy.cli_check,
-                  archy.cli_conventions, archy.cli_render,
-                  _coverage_to_text -> archy.cli_check, archy.cli_render,
-                  _pattern_hints_to_text -> archy.cli_check, archy.cli_render,
-                  _presence_to_text -> archy.cli_check, archy.cli_render,
-                  _reach_violations_to_json -> archy.cli_check, archy.cli_render,
-                  _reach_violations_to_text -> archy.cli_check, archy.cli_render,
-                  _sdp_violations_to_json -> archy.cli_check, archy.cli_render,
-                  _sdp_violations_to_text -> archy.cli_check, archy.cli_render,
-                  _unverified_forbid_rules -> archy.cli_check, archy.cli_render,
-                  _violations_to_json -> archy.cli_check, archy.cli_render,
-                  _violations_to_text -> archy.cli_check, archy.cli_render
+archy:mirrored-by _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
+                  _coverage_to_json -> archy.cli_check, archy.cli_conventions
 """
 
 from __future__ import annotations
@@ -41,9 +24,7 @@ from archy.cli_render_common import (
 from archy.contracts import (
     ContractsResult,
 )
-from archy.conventions import (
-    ConventionsReport,
-)
+from archy.conventions_models import ConventionsReport
 from archy.layers import (
     LayerConfig,
     LayerCoverage,
