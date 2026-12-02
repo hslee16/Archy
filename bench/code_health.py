@@ -38,9 +38,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
+
+from _common import worktree_at
 
 Row = tuple[str, float, int]  # path, score, code lines
 
@@ -120,40 +120,9 @@ def _read(entry: dict) -> str:
     return Path(entry["path"]).read_text(encoding="utf-8")
 
 
-@contextmanager
-def _worktree_at(root: Path, ref: str) -> Iterator[Path]:
-    """A detached checkout of `ref`, removed on every exit path, `.archy/` untouched.
-
-    Raises ValueError naming the cause when `root` is not a git repository or `ref`
-    is not a commit, rather than measuring something else.
-    """
-    git = ["git", "-C", str(root)]
-    probe = subprocess.run(
-        [*git, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if probe.returncode != 0:
-        raise ValueError(f"{ref!r} is not a commit in {root} (or {root} is not a git repository)")
-    parent = Path(tempfile.mkdtemp(prefix="archy-health-at-ref-"))
-    tree = parent / "tree"
-    try:
-        subprocess.run(
-            [*git, "worktree", "add", "--detach", str(tree), ref],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        yield tree
-    finally:
-        shutil.rmtree(parent, ignore_errors=True)
-        subprocess.run([*git, "worktree", "prune"], capture_output=True, check=False)
-
-
 def measure_at(root: Path, ref: str) -> list[Row]:
     """`measure` for the tracked sources as they were at `ref`."""
-    with _worktree_at(root, ref) as tree:
+    with worktree_at(root, ref, prefix="archy-health-at-ref-") as tree:
         return measure(tree)
 
 

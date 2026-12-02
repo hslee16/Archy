@@ -5,12 +5,16 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        clone_or_update, load_manifest
+archy:owns        clone_or_update, load_manifest, worktree_at
 """
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
@@ -69,3 +73,34 @@ def clone_or_update(proj: dict) -> Path | None:
     subprocess.run(["git", "-C", str(target), "reset", "--hard", "--quiet", sha], check=False)
     subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=False)
     return target
+
+
+@contextmanager
+def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterator[Path]:
+    """A detached checkout of `ref`, removed on every exit path, `.archy/` untouched.
+
+    Raises ValueError naming the cause when `root` is not a git repository or `ref`
+    is not a commit, rather than letting the caller measure something else.
+    """
+    git = ["git", "-C", str(root)]
+    probe = subprocess.run(
+        [*git, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if probe.returncode != 0:
+        raise ValueError(f"{ref!r} is not a commit in {root} (or {root} is not a git repository)")
+    parent = Path(tempfile.mkdtemp(prefix=prefix))
+    tree = parent / "tree"
+    try:
+        subprocess.run(
+            [*git, "worktree", "add", "--detach", str(tree), ref],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        yield tree
+    finally:
+        shutil.rmtree(parent, ignore_errors=True)
+        subprocess.run([*git, "worktree", "prune"], capture_output=True, check=False)
