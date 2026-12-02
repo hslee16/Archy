@@ -57,6 +57,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "archy_conventions",
     "archy_module_view",
     "archy_brief",
+    "archy_health",
 )
 
 # Server key used both as the MCP stanza key and in the Claude permission

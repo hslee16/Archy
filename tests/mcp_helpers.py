@@ -144,6 +144,7 @@ _PROJECT_PATH_ARGS: dict[str, dict] = {
     "archy_conventions": {},
     "archy_module_view": {"module": "pkg.a"},
     "archy_brief": {},
+    "archy_health": {},
 }
 
 

@@ -54,6 +54,7 @@ from archy.cli_render_graph import (
     _impact_to_text,
     _opaque_lines,
 )
+from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.cli_render_history import (
     _cycle_scan_to_dict,
     _cycles_to_json,
@@ -93,6 +94,8 @@ __all__ = [
     "_gate_to_dict",
     "_gate_to_text",
     "_graph_to_text",
+    "_health_to_dict",
+    "_health_to_text",
     "_hotspots_to_dict",
     "_hotspots_to_text",
     "_impact_to_dict",

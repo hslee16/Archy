@@ -8,10 +8,11 @@ archy:owns        BriefConventions, BriefLayer, BriefPayload, CheckErrorPayload,
                   CheckPayload, ContractsPayload, DSMErrorPayload, DSMTooLargePayload,
                   DiffErrorPayload, DuplicateGroupSummary, DuplicatesPayload,
                   ForbiddenEdge, GraphEdge, GraphNode, GraphPayload, GraphSummaryEntry,
-                  GraphSummaryPayload, GraphTooLargePayload, InvariantBrief,
-                  LoadBearingModule, RefactorPriorityEntry, RequiredReach,
-                  ScoreComponents, ScoreGate, ScorePayload, SnapshotPayload, TrendRow,
-                  TrendRowInputs, TrendRowScore, WhatToRefactorPayload
+                  GraphSummaryPayload, GraphTooLargePayload, HealthPayload,
+                  InvariantBrief, LoadBearingModule, RefactorPriorityEntry,
+                  RequiredReach, ScoreComponents, ScoreGate, ScorePayload,
+                  SnapshotPayload, TrendRow, TrendRowInputs, TrendRowScore,
+                  WhatToRefactorPayload
 archy:mirrored-by BriefPayload -> archy.mcp_runs_check, archy.mcp_tools_check,
                   CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   archy.mcp_tools_check, CheckPayload -> archy.mcp,
@@ -25,7 +26,8 @@ archy:mirrored-by BriefPayload -> archy.mcp_runs_check, archy.mcp_tools_check,
                   archy.mcp_tools_graph, GraphSummaryPayload -> archy.mcp,
                   archy.mcp_runs_graph, archy.mcp_tools_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, ScorePayload -> archy.mcp_runs_check,
+                  archy.mcp_tools_graph, HealthPayload -> archy.mcp_runs_health,
+                  archy.mcp_tools_health, ScorePayload -> archy.mcp_runs_check,
                   archy.mcp_tools_check, SnapshotPayload -> archy.mcp_runs_check,
                   archy.mcp_tools_check, TrendRow -> archy.mcp_runs_check,
                   archy.mcp_tools_check, WhatToRefactorPayload -> archy.mcp_runs_git,
@@ -42,6 +44,7 @@ from archy.cycles import Cycle
 from archy.duplicates import DuplicateGroup
 from archy.graph import UnresolvedHint
 from archy.graph_namespace import NamespaceGap
+from archy.health import HealthReport
 from archy.layers import (
     LayerCoverage,
     ReachViolation,
@@ -516,3 +519,16 @@ class DuplicatesPayload(BaseModel):
     # The near-miss pass stopped at its budget: the near-miss tier is incomplete.
     near_truncated: bool = False
     note: str | None
+
+
+class HealthPayload(HealthReport):
+    """Per-function smells (#871): the `archy health` report, as the tool returns it.
+
+    `findings` lists every function over a threshold, each with the smell, the
+    measured `value`, the `threshold` it is flagged from and a `reason`. `files`
+    holds each scanned file's code lines and finding count; `findings_per_kloc` is
+    the LoC-weighted project number. `skipped` names files that could not be read
+    or parsed, which are left out of every total and never counted as clean.
+    `notes` says what the report leaves out (Complex Method, test files). Advisory
+    only, never a score axis.
+    """

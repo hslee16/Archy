@@ -129,6 +129,7 @@ from archy.mcp_tools_check import (
 from archy.mcp_tools_conventions import register_archy_conventions, register_archy_module_view
 from archy.mcp_tools_git import register_archy_duplicates, register_archy_what_to_refactor_next
 from archy.mcp_tools_graph import register_archy_dsm, register_archy_graph, register_archy_impact
+from archy.mcp_tools_health import register_archy_health
 
 
 def _unknown_arguments_message(unknown: list[str]) -> str:
@@ -280,6 +281,7 @@ def _register_tools(server: Server) -> None:
     register_archy_conventions(server)
     register_archy_module_view(server)
     register_archy_brief(server)
+    register_archy_health(server)
 
     # removed v0.41 (#267): archy_status demoted off the agent surface. Index
     # freshness is diagnostic plumbing, not a mid-task decision (every tool

@@ -1,0 +1,299 @@
+"""`archy health` (#871): per-function smells, the LoC-weighted number, and the three surfaces.
+
+Every threshold is tested on both sides of its boundary, on source whose count is
+worked out by hand. The serialized form is asserted through `model_dump()`, because
+FastMCP sends that and drops a plain `@property`.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.health import (
+    SMELL_ARGUMENTS,
+    SMELL_CONDITIONAL,
+    SMELL_LARGE,
+    SMELL_NESTING,
+    compute_health,
+    function_findings,
+)
+from archy.mcp import create_server
+from archy.mcp_compat import ToolError
+from archy.mcp_runs import run_health
+from tests.mcp_helpers import call_tool
+
+
+def _smells(source: str) -> set[str]:
+    return {f.smell for f in function_findings(source)}
+
+
+def _body(code_lines: int) -> str:
+    """A function with exactly `code_lines` code lines (the `def` plus the statements)."""
+    return "def f():\n" + "    x = 1\n" * (code_lines - 1)
+
+
+def test_arguments_flag_at_five_not_four():
+    four = "def f(a, b, c, d):\n    return a\n"
+    five = "def f(a, b, c, d, e):\n    return a\n"
+    assert SMELL_ARGUMENTS not in _smells(four)
+    flagged = [f for f in function_findings(five) if f.smell == SMELL_ARGUMENTS]
+    assert [(f.value, f.threshold, f.unit) for f in flagged] == [(5, 5, "parameters")]
+
+
+def test_a_methods_self_and_cls_are_not_counted_but_a_plain_functions_first_parameter_is():
+    method_four = "class C:\n    def m(self, a, b, c, d):\n        return a\n"
+    method_five = "class C:\n    def m(self, a, b, c, d, e):\n        return a\n"
+    classmethod_five = "class C:\n    def m(cls, a, b, c, d, e):\n        return a\n"
+    plain_self_named = "def m(self, a, b, c, d):\n    return a\n"
+    assert SMELL_ARGUMENTS not in _smells(method_four)
+    assert SMELL_ARGUMENTS in _smells(method_five)
+    assert SMELL_ARGUMENTS in _smells(classmethod_five)
+    assert SMELL_ARGUMENTS in _smells(plain_self_named)  # 5 parameters, none is a receiver
+
+
+def test_star_and_keyword_only_parameters_count():
+    source = "def f(a, b, *args, c, **kw):\n    return a\n"  # a, b, args, c, kw
+    assert SMELL_ARGUMENTS in _smells(source)
+
+
+def test_large_method_flags_at_71_code_lines_not_70():
+    assert SMELL_LARGE not in _smells(_body(70))
+    flagged = [f for f in function_findings(_body(71)) if f.smell == SMELL_LARGE]
+    assert [(f.value, f.threshold) for f in flagged] == [(71, 71)]
+
+
+def test_blank_and_comment_lines_are_not_code_lines():
+    # 70 code lines (the def plus 69 statements), with a comment and a blank line
+    # between every pair inside the span, so 207 physical lines.
+    padded = "def f():\n" + "    x = 1\n    # note\n\n" * 69
+    assert len(padded.splitlines()) == 1 + 69 * 3
+    assert SMELL_LARGE not in _smells(padded)
+    assert SMELL_LARGE in _smells(padded + "    x = 1\n")  # one more real line flips it
+
+
+def test_nesting_flags_at_four_levels_not_three():
+    three = (
+        "def f(a):\n    if a:\n        for _ in a:\n            while a:\n                pass\n"
+    )
+    four = (
+        "def f(a):\n    if a:\n        for _ in a:\n            while a:\n"
+        "                if a:\n                    pass\n"
+    )
+    assert SMELL_NESTING not in _smells(three)
+    flagged = [f for f in function_findings(four) if f.smell == SMELL_NESTING]
+    assert [(f.value, f.threshold) for f in flagged] == [(4, 4)]
+
+
+def test_elif_with_and_try_add_no_nesting():
+    elifs = "def f(a):\n    if a == 1:\n        pass\n" + "    elif a == 2:\n        pass\n" * 6
+    wrapped = (
+        "def f(a):\n    with a:\n        try:\n            if a:\n                for _ in a:\n"
+        "                    pass\n        except Exception:\n            pass\n"
+    )
+    assert SMELL_NESTING not in _smells(elifs)  # an elif chain is one level, however long
+    assert SMELL_NESTING not in _smells(wrapped)  # with and try add nothing; if + for is 2
+
+
+def test_else_then_nested_if_does_add_a_level():
+    source = (
+        "def f(a):\n    if a:\n        pass\n    else:\n        if a:\n            for _ in a:\n"
+        "                while a:\n                    pass\n"
+    )
+    flagged = [f for f in function_findings(source) if f.smell == SMELL_NESTING]
+    assert [f.value for f in flagged] == [4]
+
+
+def test_complex_conditional_flags_at_two_boolean_operators_in_one_condition():
+    one = "def f(a, b):\n    if a and b:\n        pass\n"
+    two = "def f(a, b, c):\n    if a and b and c:\n        pass\n"
+    mixed = "def f(a, b, c):\n    while a and b or c:\n        pass\n"
+    assert SMELL_CONDITIONAL not in _smells(one)
+    assert SMELL_CONDITIONAL in _smells(two)
+    assert [f.value for f in function_findings(mixed) if f.smell == SMELL_CONDITIONAL] == [2]
+
+
+def test_two_conditions_with_one_operator_each_are_not_a_complex_conditional():
+    source = "def f(a, b):\n    if a and b:\n        pass\n    if a or b:\n        pass\n"
+    assert SMELL_CONDITIONAL not in _smells(source)  # the most in one condition is 1, not 2
+
+
+def test_nested_functions_are_skipped_and_methods_are_qualified():
+    source = (
+        "def outer():\n    def inner(a, b, c, d, e, f):\n        return a\n    return inner\n\n"
+        "class K:\n    def m(self, a, b, c, d, e):\n        return a\n"
+    )
+    found = function_findings(source, "pkg/m.py")
+    assert [(f.path, f.function, f.line) for f in found] == [("pkg/m.py", "K.m", 7)]
+
+
+def test_a_nested_functions_depth_is_not_charged_to_the_function_around_it():
+    source = (
+        "def outer():\n    def inner(a):\n        if a:\n            for _ in a:\n"
+        "                while a:\n                    if a:\n                        pass\n"
+        "    return inner\n"
+    )
+    assert SMELL_NESTING not in _smells(source)  # inner is skipped, and outer is flat
+    lambda_source = "def f(a):\n    return lambda: [1 for _ in a if a]\n"
+    assert SMELL_NESTING not in _smells(lambda_source)
+
+
+def test_a_finding_serializes_its_reason():
+    (finding,) = function_findings("def f(a, b, c, d, e):\n    return a\n", "m.py")
+    dumped = finding.model_dump()
+    assert dumped["reason"] == (
+        "Excess Number of Function Arguments (5 parameters, flagged at 5 or more)"
+    )
+    assert dumped["value"] == 5
+    assert dumped["threshold"] == 5
+
+
+def test_project_number_is_weighted_by_code_lines_not_averaged_across_files(tmp_path: Path):
+    """A 2-line file with 1 finding and a 98-line file with none.
+
+    Weighted: 1000 * 1 finding / 100 code lines = 10.0. A mean of per-file densities
+    would be (500 + 0) / 2 = 250.0, which lets the tiny file speak for the project.
+    """
+    (tmp_path / "tiny.py").write_text("def f(a, b, c, d, e):\n    return a\n")
+    (tmp_path / "big.py").write_text("x = 1\n" * 98)
+    report = compute_health(tmp_path)
+
+    assert {f.path: f.code_lines for f in report.files} == {"tiny.py": 2, "big.py": 98}
+    assert {f.path: f.findings for f in report.files} == {"tiny.py": 1, "big.py": 0}
+    assert report.findings_per_kloc == 10.0
+
+
+def test_report_counts_agree_with_the_findings_on_a_real_project(tmp_path: Path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "wide.py").write_text("def f(a, b, c, d, e):\n    return a\n")
+    (tmp_path / "pkg" / "clean.py").write_text("def g(a):\n    return a\n")
+    report = compute_health(tmp_path)
+
+    assert report.findings_total == 1
+    assert report.files_with_findings == 1
+    assert report.files_scanned == 3  # __init__.py is a scanned, empty file
+    assert report.code_lines == 4  # 2 + 2 + 0
+    assert report.findings_per_kloc == 250.0  # 1000 * 1 / 4
+    assert sum(f.findings for f in report.files) == report.findings_total
+    dumped = report.model_dump()
+    # computed fields reach the wire; a plain property would be missing here
+    assert {"findings_total", "findings_per_kloc", "files_scanned", "code_lines"} <= set(dumped)
+    assert dumped["findings_per_kloc"] == 250.0
+
+
+def test_a_files_code_lines_leave_out_blank_and_comment_lines(tmp_path: Path):
+    """The density denominator counts code only: 2 code lines of 6 physical lines."""
+    (tmp_path / "m.py").write_text("# header\n\ndef f(a, b, c, d, e):\n    # why\n\n    return a\n")
+    report = compute_health(tmp_path)
+    assert [(f.path, f.code_lines) for f in report.files] == [("m.py", 2)]
+    assert report.findings_per_kloc == 500.0  # 1 finding in 2 code lines
+
+
+def test_no_code_gives_no_density_rather_than_zero(tmp_path: Path):
+    (tmp_path / "empty.py").write_text("")
+    report = compute_health(tmp_path)
+    assert report.code_lines == 0
+    assert report.findings_per_kloc is None
+
+
+def test_unparseable_file_is_skipped_with_a_reason_and_not_counted_clean(tmp_path: Path):
+    (tmp_path / "ok.py").write_text("def f():\n    return 1\n")
+    (tmp_path / "bad.py").write_text("def f(:\n")
+    report = compute_health(tmp_path)
+    assert [s.path for s in report.skipped] == ["bad.py"]
+    assert report.skipped[0].reason.startswith("SyntaxError")
+    assert [f.path for f in report.files] == ["ok.py"]  # not scored, so not clean
+    assert report.code_lines == 2
+
+
+def test_the_report_says_complex_method_is_left_out(tmp_path: Path):
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n")
+    assert any("Complex Method is not reported" in n for n in compute_health(tmp_path).notes)
+
+
+def _project(tmp_path: Path) -> Path:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "wide.py").write_text("def f(a, b, c, d, e):\n    return a\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_wide.py").write_text("def test_f(a, b, c, d, e):\n    return a\n")
+    return tmp_path
+
+
+def test_test_files_are_left_out_unless_asked_for(tmp_path: Path):
+    root = _project(tmp_path)
+    assert {f.path for f in compute_health(root).findings} == {"pkg/wide.py"}
+    with_tests = compute_health(root, include_tests=True)
+    assert {f.path for f in with_tests.findings} == {"pkg/wide.py", "tests/test_wide.py"}
+
+
+def test_naming_a_test_file_explicitly_scans_it(tmp_path: Path):
+    root = _project(tmp_path)
+    report = compute_health(root, files=("tests/test_wide.py",))
+    assert [f.path for f in report.findings] == ["tests/test_wide.py"]
+
+
+def test_a_directory_scopes_to_the_files_under_it(tmp_path: Path):
+    root = _project(tmp_path)
+    report = compute_health(root, files=("pkg",))
+    assert [f.path for f in report.files] == ["pkg/__init__.py", "pkg/wide.py"]
+
+
+def test_a_name_that_matches_nothing_is_refused_with_near_misses(tmp_path: Path):
+    root = _project(tmp_path)
+    with pytest.raises(
+        ValueError, match=r"No scanned Python file matches 'pkg/wid\.py'.*pkg/wide\.py"
+    ):
+        compute_health(root, files=("pkg/wid.py",))
+
+
+def test_cli_text_is_one_lint_style_line_per_finding(tmp_path: Path):
+    root = _project(tmp_path)
+    result = CliRunner().invoke(main, ["health", str(root)])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0] == (
+        "warn: pkg/wide.py:1: f: Excess Number of Function Arguments "
+        "(5 parameters, flagged at 5 or more)"
+    )
+    assert lines[1].startswith("# 1 finding(s) in 1 of 2 file(s); 2 code lines; 500.0 findings")
+
+
+def test_cli_json_carries_the_reason_and_the_computed_numbers(tmp_path: Path):
+    root = _project(tmp_path)
+    result = CliRunner().invoke(main, ["health", str(root), "--format", "json"])
+    payload = json.loads(result.output)
+    assert payload["findings"][0]["reason"].startswith("Excess Number of Function Arguments")
+    assert payload["findings_total"] == 1
+    assert payload["findings_per_kloc"] == 500.0  # 1 finding in 2 code lines
+
+
+def test_cli_refuses_an_unmatched_file_with_a_nonzero_exit(tmp_path: Path):
+    root = _project(tmp_path)
+    result = CliRunner().invoke(main, ["health", str(root), "--file", "pkg/wid.py"])
+    assert result.exit_code == 1
+    assert "pkg/wide.py" in result.output
+
+
+def test_mcp_wire_form_carries_every_field_the_cli_json_does(tmp_path: Path):
+    root = _project(tmp_path)
+    _content, wire = call_tool(create_server(), "archy_health", {"path": str(root)})
+    assert wire is not None
+    cli = json.loads(CliRunner().invoke(main, ["health", str(root), "--format", "json"]).output)
+    assert set(wire) == set(cli)
+    assert wire["findings"][0]["reason"] == cli["findings"][0]["reason"]
+    assert wire["findings_total"] == 1  # a computed field, absent if it were a plain property
+    assert wire["notes"] == cli["notes"]
+
+
+def test_mcp_refusal_keeps_its_reason_on_both_calls(tmp_path: Path):
+    root = _project(tmp_path)
+    with pytest.raises(ValueError, match=r"matches 'nope\.py'"):
+        run_health(root, files=("nope.py",))
+    with pytest.raises(ToolError, match=r"matches 'nope\.py'"):
+        call_tool(create_server(), "archy_health", {"path": str(root), "files": ["nope.py"]})

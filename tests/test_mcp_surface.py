@@ -361,6 +361,10 @@ _EXPECTED_TOOLS = frozenset(
         "archy_dsm",
         "archy_simulate",
         "archy_duplicates",
+        # `archy_health` lists the functions over CodeScene-style smell thresholds,
+        # each with the measured value and the threshold (#871). A diagnostic,
+        # never a score axis; it reads files directly and does not touch the warm index.
+        "archy_health",
         # `archy_conventions` reports a project's derived house style (naming
         # families, mirrored surfaces, gate inventory, model census) so an
         # agent stops re-deriving conventions by reading source.
@@ -384,7 +388,7 @@ def test_create_server_registers_expected_tools():
     tools = _list_tools(server)
     names = {t.name for t in tools}
     assert names == _EXPECTED_TOOLS
-    assert len(names) == 14
+    assert len(names) == 15
 
 
 @pytest.mark.parametrize(

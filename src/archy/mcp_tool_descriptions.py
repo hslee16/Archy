@@ -352,3 +352,24 @@ ARCHY_DSM_DESCRIPTION = (
     "lists the added edges that close a cycle, whatever the ordering; not self-loops or "
     "additions inside a cycle that is there without them)."
 )
+
+ARCHY_HEALTH_DESCRIPTION = (
+    "List the functions that are over CodeScene-style smell thresholds, each "
+    "with the reason: excess parameters (5 or more), large methods (71 or more "
+    "code lines), deep nesting (4 or more levels), complex conditionals (2 or "
+    "more boolean operators in one condition). Every finding carries the "
+    "smell, the measured `value` and the `threshold` it is flagged from. "
+    "`files` limits the report to project-relative files or directories; one "
+    "that matches nothing is refused with the nearest names, not answered with "
+    "an empty report. A whole-project scan leaves out test files unless "
+    "`include_tests`; a file or directory named in `files` is scanned even if "
+    "it is a test. "
+    "`findings_per_kloc` is the LoC-weighted project number: total findings "
+    "per 1,000 code lines, so a large file is not hidden by small clean ones. "
+    "A file that cannot be parsed is listed in `skipped` and left out of the "
+    "totals, never counted as clean. Complex Method is not reported: it did not "
+    "reproduce CodeScene's count (see `notes`), and cyclomatic complexity is "
+    "already an `archy_score` axis. This is a diagnostic that says which "
+    "functions are over which thresholds; it does not say the code is healthier "
+    "or less buggy, and it is never part of the score."
+)
