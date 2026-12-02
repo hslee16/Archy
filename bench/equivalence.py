@@ -176,6 +176,20 @@ def _outcome(scenario: Scenario, old: Path, new: Path, module: str) -> Outcome:
     )
 
 
+def _require_own_tree(module: str, *sides: Path) -> None:
+    for side in sides:
+        if not _imported_from(side, module):
+            raise RuntimeError(f"`import {module}` does not resolve under {side / 'src'}")
+
+
+def _require_exercised(outcomes: list[Outcome]) -> None:
+    if not any(o.exercised for o in outcomes):
+        names = ", ".join(o.name for o in outcomes) or "(none given)"
+        raise EmptyComparison(
+            f"no scenario ran to a result on the base side, so a match would prove nothing: {names}"
+        )
+
+
 def compare(
     root: Path, base: str, scenarios: list[Scenario], module: str = "archy"
 ) -> list[Outcome]:
@@ -190,15 +204,9 @@ def compare(
     does not import `module` from its own tree.
     """
     with worktree_at(root, base, prefix="archy-equivalence-") as old:
-        for side in (old, root):
-            if not _imported_from(side, module):
-                raise RuntimeError(f"`import {module}` does not resolve under {side / 'src'}")
+        _require_own_tree(module, old, root)
         outcomes = [_outcome(s, old, root, module) for s in scenarios]
-    if not any(o.exercised for o in outcomes):
-        names = ", ".join(o.name for o in outcomes) or "(none given)"
-        raise EmptyComparison(
-            f"no scenario ran to a result on the base side, so a match would prove nothing: {names}"
-        )
+    _require_exercised(outcomes)
     return outcomes
 
 
