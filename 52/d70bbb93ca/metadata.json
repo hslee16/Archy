@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "52d70bbb93ca",
+  "strategy": "manual-commit",
+  "branch": "alee/github-annotations-884",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/52/d70bbb93ca/0/metadata.json",
+      "transcript": "/52/d70bbb93ca/0/full.jsonl",
+      "content_hash": "/52/d70bbb93ca/0/content_hash.txt",
+      "prompt": "/52/d70bbb93ca/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 708,
+    "cache_creation_tokens": 687468,
+    "cache_read_tokens": 69769959,
+    "output_tokens": 270121,
+    "api_call_count": 324
+  }
+}
