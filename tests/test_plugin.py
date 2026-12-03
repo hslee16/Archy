@@ -284,6 +284,21 @@ def test_plugin_launcher_skips_an_archy_outside_the_spec(
     assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in result.stdout
     assert not log.exists(), log.read_text()
     assert f"version {version} is outside {EXPECTED_SPEC}" in result.stderr
+    assert ("upgrade it" in result.stderr) == (version != "1.0.0")
+
+
+@posix_only
+def test_plugin_launcher_moves_on_once_when_archy_cannot_be_spawned(posix_bin_dir: Path):
+    """#773: an `archy` whose interpreter is missing fails the probe, and the next way runs once."""
+    archy = posix_bin_dir / "archy"
+    archy.write_text("#!/nonexistent/interpreter\n")
+    archy.chmod(0o755)
+    _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
+
+    result = _run_launcher(posix_bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.count("FAKE-UVX [") == 1, result.stdout
 
 
 @posix_only

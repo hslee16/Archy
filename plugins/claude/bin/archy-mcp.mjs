@@ -210,15 +210,19 @@ function checkVersion(i) {
     if (!m) return launch(i);
     const version = [Number(m[2]), Number(m[3])];
     if (!below(version, FLOOR) && below(version, CAP)) return launch(i);
-    process.stderr.write(
-      `archy MCP: skipping ${list[i].path}, version ${m[1]} is outside ` +
-        `${SPEC}; upgrade it (uv tool upgrade archy, or pipx upgrade archy) to use it directly.\n`,
-    );
+    const advice = below(version, FLOOR)
+      ? "upgrade it (uv tool upgrade archy, or pipx upgrade archy) to use it directly"
+      : "it is newer than this plugin supports";
+    process.stderr.write(`archy MCP: skipping ${list[i].path}, version ${m[1]} is outside ${SPEC}; ${advice}.\n`);
     start(i + 1);
   };
   probing.on("error", () => next(false));
   // "close", not "exit": stdout may still hold the version line when the process exits.
   probing.on("close", () => next(true));
+  // But "close" also waits for any background process that inherited the pipe, which the
+  // timeout no longer covers once the direct child has exited: stop reading shortly after.
+  const child = probing;
+  child.on("exit", () => setTimeout(() => child.stdout.destroy(), 500).unref());
 }
 
 function launch(i) {
