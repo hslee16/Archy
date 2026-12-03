@@ -532,13 +532,44 @@ def test_local_install_writes_exactly_the_listed_files_in_the_project(sandbox):
 
 
 def test_uninstall_removes_what_install_added(sandbox):
-    _proj, home = sandbox
+    proj, home = sandbox
+    before_p, before_h = _snapshot(proj), _snapshot(home)
     assert CliRunner().invoke(main, ["install", "--target", "all", "-y"]).exit_code == 0
     assert _snapshot(home) != {}
     result = CliRunner().invoke(main, ["uninstall", "--target", "all", "-y"])
     assert result.exit_code == 0, result.output
+    # No other side effects: every path that differs from before the install is one
+    # the install list names, in HOME, and the project is untouched (issue #697).
+    assert set(_changed(before_h, _snapshot(home))) <= set(GLOBAL_INSTALL_WRITES)
+    assert _changed(before_p, _snapshot(proj)) == []
     # Files archy created are gone or no longer mention archy; none is left holding its stanza.
     for rel in GLOBAL_INSTALL_WRITES:
         p = home / rel
         if p.exists():
             assert "archy" not in p.read_text(encoding="utf-8").lower(), rel
+
+
+# A user's own MCP server, already in the config before archy is installed.
+_OTHER_SERVER = {"command": "other-server", "args": ["--stdio"]}
+
+
+@pytest.mark.parametrize("rel", [".cursor/mcp.json", ".claude.json"])
+def test_install_and_uninstall_edit_an_existing_config_in_place(sandbox, rel):
+    """docs/SAFETY.md: install edits these files in place and uninstall removes
+    archy's entries from them. A file that also holds another server must keep it
+    through both, not be replaced or deleted (issue #697)."""
+    _proj, home = sandbox
+    path = home / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"mcpServers": {"other": _OTHER_SERVER}}), encoding="utf-8")
+
+    assert CliRunner().invoke(main, ["install", "--target", "all", "-y"]).exit_code == 0
+    servers = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["other"] == _OTHER_SERVER
+    assert "archy" in servers
+
+    result = CliRunner().invoke(main, ["uninstall", "--target", "all", "-y"])
+    assert result.exit_code == 0, result.output
+    assert path.is_file(), f"uninstall deleted {rel}, which held another server"
+    servers = json.loads(path.read_text(encoding="utf-8"))["mcpServers"]
+    assert servers == {"other": _OTHER_SERVER}

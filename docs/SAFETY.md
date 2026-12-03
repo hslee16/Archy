@@ -118,8 +118,10 @@ Install, local (paths relative to the project):
 ```
 
 These lists are what a **clean** home directory or project gets. On an existing
-setup, install edits those files in place. By default `archy install` only
-configures the agents it detects; `--target all` is what the test uses. The
+setup, install edits those files in place; for the Cursor and Claude Code MCP
+files, another server already in the file is kept through install and uninstall
+(`test_install_and_uninstall_edit_an_existing_config_in_place`). By default
+`archy install` only configures the agents it detects; `--target all` is what the test uses. The
 Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
 ## The MCP server
@@ -138,9 +140,7 @@ Known gaps in the tests behind the claims above, each tracked: the network check
 subprocess scan can be bypassed with `os.spawn*`, asyncio subprocesses or aliased
 imports ([#694](https://github.com/hslee16/archy/issues/694)); the git check does
 not look at flags after the subcommand
-([#695](https://github.com/hslee16/archy/issues/695)); and
-uninstall is only weakly pinned, with no test on an existing config
-([#697](https://github.com/hslee16/archy/issues/697)). Also, the MCP entry
+([#695](https://github.com/hslee16/archy/issues/695)). Also, the MCP entry
 install writes runs `uvx archy mcp`, so your agent's launcher fetches archy from
 PyPI when it starts the server
 ([#698](https://github.com/hslee16/archy/issues/698) tracks saying so in the
