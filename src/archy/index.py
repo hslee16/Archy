@@ -23,6 +23,7 @@ archy:mirrored-by default_db_path -> archy.cli_install, archy.watcher,
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
 import time
 from collections.abc import Iterable
@@ -150,6 +151,29 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+_REFRESH_STAT_SQL = (
+    "UPDATE files SET mtime_ns = ?, ctime_ns = ?, ino = ?, size = ?, "
+    "last_parsed_at_ns = ? WHERE path = ?"
+)
+_UPSERT_SQL = (
+    "INSERT INTO files (path, mtime_ns, ctime_ns, ino, size, sha256, "
+    "parse_json, last_parsed_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+    "ON CONFLICT(path) DO UPDATE SET "
+    "mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns, ino = excluded.ino, "
+    "size = excluded.size, sha256 = excluded.sha256, "
+    "parse_json = excluded.parse_json, last_parsed_at_ns = excluded.last_parsed_at_ns"
+)
+
+
+def _stat_key(stat: os.stat_result) -> tuple[int, int, str, int]:
+    """The stat columns a cache row is matched on: mtime_ns, ctime_ns, ino, size.
+
+    The inode is TEXT: SQLite integers are signed 64-bit and an inode can be
+    larger (up to 128 bits on Windows ReFS from Python 3.12).
+    """
+    return stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size
+
+
 def _dump_parse(result: ParseResult) -> str:
     return _CacheRow(built_by=_BUILT_BY, **dict(result)).model_dump_json()
 
@@ -212,14 +236,7 @@ def sync(
             # enters current_paths.
             continue
         current_paths.add(path)
-        mtime_ns, ctime_ns, ino, size = (
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-            # TEXT: SQLite integers are signed 64-bit and an inode can be larger
-            # (up to 128 bits on Windows ReFS from Python 3.12).
-            str(stat.st_ino),
-            stat.st_size,
-        )
+        mtime_ns, ctime_ns, ino, size = _stat_key(stat)
         row = existing.get(path)
 
         if (
@@ -245,11 +262,7 @@ def sync(
             if cached is not None:
                 # Stat changed (e.g. a git checkout touched mtime) but content
                 # did not: refresh the stat columns, reuse the cached parse.
-                conn.execute(
-                    "UPDATE files SET mtime_ns = ?, ctime_ns = ?, ino = ?, size = ?, "
-                    "last_parsed_at_ns = ? WHERE path = ?",
-                    (mtime_ns, ctime_ns, ino, size, parsed_at_ns, path),
-                )
+                conn.execute(_REFRESH_STAT_SQL, (mtime_ns, ctime_ns, ino, size, parsed_at_ns, path))
                 results[module.qualname] = cached
                 unchanged += 1
                 continue
@@ -259,12 +272,7 @@ def sync(
         except OSError:
             continue  # vanished after hashing; skip this build
         conn.execute(
-            "INSERT INTO files (path, mtime_ns, ctime_ns, ino, size, sha256, "
-            "parse_json, last_parsed_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(path) DO UPDATE SET "
-            "mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns, ino = excluded.ino, "
-            "size = excluded.size, sha256 = excluded.sha256, "
-            "parse_json = excluded.parse_json, last_parsed_at_ns = excluded.last_parsed_at_ns",
+            _UPSERT_SQL,
             (path, mtime_ns, ctime_ns, ino, size, sha, _dump_parse(result), parsed_at_ns),
         )
         results[module.qualname] = result
