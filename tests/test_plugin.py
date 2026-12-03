@@ -259,6 +259,55 @@ def test_plugin_launcher_resolution_order(posix_bin_dir: Path):
     assert "could not start" in r4.stderr and "astral.sh/uv/install.sh" in r4.stderr
 
 
+def _fake_versioned_archy(path: Path, version_line: str, log: Path) -> None:
+    """An `archy` that answers `--version` with `version_line` and logs every other run."""
+    _fake_exe(
+        path,
+        f'if [ "$1" = "--version" ]; then echo "{version_line}"; exit 0; fi\n'
+        f'echo "ARCHY [$*]" >> "{log}"',
+    )
+
+
+@posix_only
+@pytest.mark.parametrize("version", ["0.30.0", "0.59.9", "1.0.0"])
+def test_plugin_launcher_skips_an_archy_outside_the_spec(
+    posix_bin_dir: Path, tmp_path: Path, version: str
+):
+    """#773: an old (or 1.x) `archy` on PATH is skipped for `uvx` and the pinned spec."""
+    log = tmp_path / "archy-runs"
+    _fake_versioned_archy(posix_bin_dir / "archy", f"archy, version {version}", log)
+    _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
+
+    result = _run_launcher(posix_bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in result.stdout
+    assert not log.exists(), log.read_text()
+    assert f"version {version} is outside {EXPECTED_SPEC}" in result.stderr
+
+
+@posix_only
+@pytest.mark.parametrize(
+    "version_line",
+    ["archy, version 0.60.0", "archy, version 0.99.12.dev3", "something else entirely"],
+    ids=["floor", "below-cap", "unparseable"],
+)
+def test_plugin_launcher_uses_an_archy_inside_the_spec(
+    posix_bin_dir: Path, tmp_path: Path, version_line: str
+):
+    """#773: an `archy` in range, or one whose version cannot be read, runs directly."""
+    log = tmp_path / "archy-runs"
+    _fake_versioned_archy(posix_bin_dir / "archy", version_line, log)
+    _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
+
+    result = _run_launcher(posix_bin_dir)
+
+    assert result.returncode == 0, result.stderr
+    assert log.read_text() == "ARCHY [mcp]\n"
+    assert "FAKE-UVX" not in result.stdout
+    assert "skipping" not in result.stderr
+
+
 def _python_wrapper(path: Path) -> None:
     """A PATH entry that runs this test's interpreter, which has archy installed."""
     _fake_exe(path, f'exec "{sys.executable}" "$@"')
@@ -442,7 +491,12 @@ def test_plugin_launcher_forwards_termination(posix_bin_dir: Path, tmp_path: Pat
     sleep_bin = shutil.which("sleep")
     if sleep_bin is None:
         pytest.skip("sleep not available")
-    _fake_exe(posix_bin_dir / "archy", f'echo $$ > "{pidfile}"\nexec "{sleep_bin}" 30')
+    # The `--version` probe (#773) answers at once, so the pid is the MCP child's.
+    _fake_exe(
+        posix_bin_dir / "archy",
+        'if [ "$1" = "--version" ]; then echo "archy, version 0.60.0"; exit 0; fi\n'
+        f'echo $$ > "{pidfile}"\nexec "{sleep_bin}" 30',
+    )
 
     proc = subprocess.Popen(
         LAUNCHER_ARGV,
