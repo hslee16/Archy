@@ -310,6 +310,32 @@ def test_plugin_launcher_moves_on_once_when_archy_cannot_be_spawned(
 
 
 @posix_only
+def test_plugin_launcher_does_not_wait_on_a_probe_background_child(
+    posix_bin_dir: Path, tmp_path: Path
+):
+    """#773: a background process that inherits the version probe's stdout cannot stall startup."""
+    sleep_bin = shutil.which("sleep")
+    if sleep_bin is None:
+        pytest.skip("sleep not available")
+    log = tmp_path / "archy-runs"
+    _fake_exe(
+        posix_bin_dir / "archy",
+        f'if [ "$1" = "--version" ]; then ( "{sleep_bin}" 10 ) &\n'
+        'echo "archy, version 0.30.0"; exit 0; fi\n'
+        f'echo "ARCHY [$*]" >> "{log}"',
+    )
+    _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
+
+    started = time.monotonic()
+    result = _run_launcher(posix_bin_dir)
+    elapsed = time.monotonic() - started
+
+    assert result.returncode == 0, result.stderr
+    assert f"FAKE-UVX [{EXPECTED_SPEC} mcp]" in result.stdout
+    assert elapsed < 5, f"launcher waited {elapsed:.1f}s for the probe's background child"
+
+
+@posix_only
 @pytest.mark.parametrize(
     "version_line",
     [
