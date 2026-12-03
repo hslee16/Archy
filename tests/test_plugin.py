@@ -288,17 +288,25 @@ def test_plugin_launcher_skips_an_archy_outside_the_spec(
 
 
 @posix_only
-def test_plugin_launcher_moves_on_once_when_archy_cannot_be_spawned(posix_bin_dir: Path):
+def test_plugin_launcher_moves_on_once_when_archy_cannot_be_spawned(
+    posix_bin_dir: Path, tmp_path: Path
+):
     """#773: an `archy` whose interpreter is missing fails the probe, and the next way runs once."""
     archy = posix_bin_dir / "archy"
     archy.write_text("#!/nonexistent/interpreter\n")
     archy.chmod(0o755)
-    _fake_exe(posix_bin_dir / "uvx", 'echo "FAKE-UVX [$*]"')
+    # uvx stays up for a moment, as a real server would, so a second start would show in the log
+    # before the launcher exits.
+    sleep_bin = shutil.which("sleep")
+    if sleep_bin is None:
+        pytest.skip("sleep not available")
+    log = tmp_path / "uvx-runs"
+    _fake_exe(posix_bin_dir / "uvx", f'echo "UVX [$*]" >> "{log}"\n"{sleep_bin}" 1')
 
     result = _run_launcher(posix_bin_dir)
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("FAKE-UVX [") == 1, result.stdout
+    assert log.read_text() == f"UVX [{EXPECTED_SPEC} mcp]\n"
 
 
 @posix_only
