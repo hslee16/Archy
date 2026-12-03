@@ -23,9 +23,10 @@ archy:mirrored-by default_db_path -> archy.cli_install, archy.watcher,
 from __future__ import annotations
 
 import hashlib
+import os
 import sqlite3
+import time
 from collections.abc import Iterable
-from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
@@ -53,8 +54,15 @@ from archy.parser import ParseResult, parse_file
 # False and report every TYPE_CHECKING-guarded import as a runtime dependency
 # until the file happened to change. v5 added `ParseResult.dynamic_imports`: a
 # v4 row would validate with none and miss literal `import_module` edges. v6
-# added `ParseResult.opaque_imports`, which a v5 row would report as none.
-SCHEMA_VERSION = 6
+# added `ParseResult.opaque_imports`, which a v5 row would report as none. v7
+# replaces the float mtime key with integer mtime/ctime, a text inode and a parse
+# time in ns.
+SCHEMA_VERSION = 7
+
+# The file clock and time.time_ns() are different clocks: Linux stamps mtime
+# from a coarse clock that can lag a tick, and FAT rounds it down to 2 s. An
+# mtime within this margin of the parse start is hashed, not trusted.
+RACY_MARGIN_NS = 2 * 10**9
 
 # A parser behaviour fix changes no shape, so no hand bump would catch it (#740).
 # Stamped on each row, not once per DB: a server still running the old version
@@ -115,8 +123,8 @@ def open_index(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Conn
             schema = None
         conn.execute(
             "CREATE TABLE IF NOT EXISTS files ("
-            "path TEXT PRIMARY KEY, mtime REAL, size INTEGER, "
-            "sha256 TEXT, parse_json TEXT, last_parsed_at TEXT)"
+            "path TEXT PRIMARY KEY, mtime_ns INTEGER, ctime_ns INTEGER, ino TEXT, "
+            "size INTEGER, sha256 TEXT, parse_json TEXT, last_parsed_at_ns INTEGER)"
         )
         conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER)")
         if schema is None:
@@ -143,8 +151,27 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+_REFRESH_STAT_SQL = (
+    "UPDATE files SET mtime_ns = ?, ctime_ns = ?, ino = ?, size = ?, "
+    "last_parsed_at_ns = ? WHERE path = ?"
+)
+_UPSERT_SQL = (
+    "INSERT INTO files (path, mtime_ns, ctime_ns, ino, size, sha256, "
+    "parse_json, last_parsed_at_ns) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+    "ON CONFLICT(path) DO UPDATE SET "
+    "mtime_ns = excluded.mtime_ns, ctime_ns = excluded.ctime_ns, ino = excluded.ino, "
+    "size = excluded.size, sha256 = excluded.sha256, "
+    "parse_json = excluded.parse_json, last_parsed_at_ns = excluded.last_parsed_at_ns"
+)
+
+
+def _stat_key(stat: os.stat_result) -> tuple[int, int, str, int]:
+    """The stat columns a cache row is matched on: mtime_ns, ctime_ns, ino, size.
+
+    The inode is TEXT: SQLite integers are signed 64-bit and an inode can be
+    larger (up to 128 bits on Windows ReFS from Python 3.12).
+    """
+    return stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size
 
 
 def _dump_parse(result: ParseResult) -> str:
@@ -175,17 +202,20 @@ def sync(
 ) -> tuple[dict[str, ParseResult], SyncStats]:
     """Bring the cache in line with `modules` and return parse results by qualname.
 
-    For each module: cheap stat first (mtime + size), and reuse the row if both
-    match. Otherwise hash, and reuse the row if the hash matches. Re-parse when
-    neither does, or when the row is unusable (see `load_cached_parse`), even if
-    the file is unchanged. Rows for files no longer in
-    `modules` are pruned. The returned dict is keyed by qualname, ready to hand
+    For each module: compare nanosecond mtime and ctime, inode and size. Reuse a
+    matching row only when its mtime is more than RACY_MARGIN_NS older than the
+    row's parse start time; otherwise hash to guard against racily clean stat matches. Reuse the
+    row if the hash matches, refreshing its stat key and parse time. Re-parse when neither does,
+    or when the row is unusable (see `load_cached_parse`), even if the file is
+    unchanged. Rows for files no longer in `modules` are pruned.
+    The returned dict is keyed by qualname, ready to hand
     straight to `assemble_graph`.
     """
     existing = {
         row["path"]: row
         for row in conn.execute(
-            "SELECT path, mtime, size, sha256, parse_json FROM files"
+            "SELECT path, mtime_ns, ctime_ns, ino, size, sha256, parse_json, "
+            "last_parsed_at_ns FROM files"
         ).fetchall()
     }
     current_paths: set[str] = set()
@@ -194,6 +224,9 @@ def sync(
 
     for module in modules:
         path = str(module.path)
+        # Take the boundary before reading: an edit during hashing/parsing must
+        # not become older than the timestamp recorded for that read.
+        parsed_at_ns = time.time_ns()
         try:
             stat = module.path.stat()
         except OSError:
@@ -203,10 +236,15 @@ def sync(
             # enters current_paths.
             continue
         current_paths.add(path)
-        mtime, size = stat.st_mtime, stat.st_size
+        mtime_ns, ctime_ns, ino, size = _stat_key(stat)
         row = existing.get(path)
 
-        if row is not None and row["mtime"] == mtime and row["size"] == size:
+        if (
+            row is not None
+            and (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"])
+            == (mtime_ns, ctime_ns, ino, size)
+            and mtime_ns + RACY_MARGIN_NS < row["last_parsed_at_ns"]
+        ):
             cached = load_cached_parse(row["parse_json"])
             if cached is not None:
                 results[module.qualname] = cached
@@ -224,9 +262,7 @@ def sync(
             if cached is not None:
                 # Stat changed (e.g. a git checkout touched mtime) but content
                 # did not: refresh the stat columns, reuse the cached parse.
-                conn.execute(
-                    "UPDATE files SET mtime = ?, size = ? WHERE path = ?", (mtime, size, path)
-                )
+                conn.execute(_REFRESH_STAT_SQL, (mtime_ns, ctime_ns, ino, size, parsed_at_ns, path))
                 results[module.qualname] = cached
                 unchanged += 1
                 continue
@@ -236,12 +272,8 @@ def sync(
         except OSError:
             continue  # vanished after hashing; skip this build
         conn.execute(
-            "INSERT INTO files (path, mtime, size, sha256, parse_json, last_parsed_at) "
-            "VALUES (?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(path) DO UPDATE SET "
-            "mtime = excluded.mtime, size = excluded.size, sha256 = excluded.sha256, "
-            "parse_json = excluded.parse_json, last_parsed_at = excluded.last_parsed_at",
-            (path, mtime, size, sha, _dump_parse(result), _now()),
+            _UPSERT_SQL,
+            (path, mtime_ns, ctime_ns, ino, size, sha, _dump_parse(result), parsed_at_ns),
         )
         results[module.qualname] = result
         reparsed += 1
