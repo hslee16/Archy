@@ -110,12 +110,12 @@ def index_status(path: Path) -> None:
     """Report the persistent cache's freshness for PATH.
 
     Diagnostic plumbing demoted off the MCP surface in v0.41 (#267): every
-    analysis tool syncs on demand, so a result is never stale and an agent
-    rarely needs this mid-task. Reports the db location, the cached file
+    analysis tool syncs on demand, so an agent rarely needs this mid-task.
+    Reports the db location, the cached file
     count, and how far the cache has drifted from the tree: `stale` (cached,
-    but the file's mtime or size changed, or the row is unusable, such as one
-    that is corrupt or written by another archy or tree-sitter version, so the
-    next sync does not reuse it as is),
+    but the file's stat key changed or its mtime needs hash verification, or
+    the row is unusable, such as one that is corrupt or written by another archy
+    or tree-sitter version, so the next sync does not reuse it as is),
     `missing` (cached, but no longer on disk, so the next sync prunes it) and
     `unindexed` (on disk, not cached yet). The counts compare paths exactly as
     `archy index sync PATH` does. Nothing is parsed, but opening the cache may
@@ -131,13 +131,22 @@ def index_status(path: Path) -> None:
     modules = discover_modules(path, **_graph_kwargs_or_exit(path))
     conn = _open_index_or_exit(db, path)
     try:
-        rows = conn.execute("SELECT path, mtime, size, parse_json FROM files").fetchall()
+        rows = conn.execute(
+            "SELECT path, mtime_ns, ctime_ns, ino, size, last_parsed_at_ns, parse_json FROM files"
+        ).fetchall()
     except sqlite3.DatabaseError as exc:
         raise _cache_error(db, path, exc) from exc
     finally:
         conn.close()
-    cached = {row["path"]: (row["mtime"], row["size"]) for row in rows}
-    unusable = {row["path"] for row in rows if load_cached_parse(row["parse_json"]) is None}
+    cached = {
+        row["path"]: (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) for row in rows
+    }
+    unusable = {
+        row["path"]
+        for row in rows
+        if load_cached_parse(row["parse_json"]) is None
+        or row["mtime_ns"] >= row["last_parsed_at_ns"]
+    }
     stale = unindexed = 0
     on_disk: set[str] = set()
     for module in modules:
@@ -149,7 +158,12 @@ def index_status(path: Path) -> None:
         on_disk.add(key)
         if key not in cached:
             unindexed += 1
-        elif key in unusable or cached[key] != (stat.st_mtime, stat.st_size):
+        elif key in unusable or cached[key] != (
+            stat.st_mtime_ns,
+            stat.st_ctime_ns,
+            stat.st_ino,
+            stat.st_size,
+        ):
             stale += 1
     missing = sum(1 for key in cached if key not in on_disk)
     click.echo(

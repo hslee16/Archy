@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import time
 from importlib.metadata import version
 from pathlib import Path
@@ -22,7 +23,7 @@ from click.testing import CliRunner
 from archy import __version__
 from archy import index as index_module
 from archy.cli import main
-from archy.graph import build_graph, discover_modules, graph_to_dict
+from archy.graph import Module, build_graph, discover_modules, graph_to_dict
 from archy.index import (
     SCHEMA_VERSION,
     SyncStats,
@@ -225,6 +226,203 @@ def test_touch_without_content_change_is_unchanged(project: Path, tmp_path: Path
     conn.close()
 
 
+def test_sync_reparses_same_size_edit_with_restored_mtime(tmp_path: Path):
+    """#744: pin whole seconds so restoring mtime works on coarse filesystems."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    before = path.stat()
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        results, first = sync(conn, modules)
+        assert first.reparsed == 1
+        assert results["a"].imports[0].module == "b"
+
+        path.write_text("import c\n", encoding="utf-8")
+        os.utime(path, ns=(timestamp, timestamp))
+        after = path.stat()
+        assert after.st_size == before.st_size
+        assert after.st_mtime_ns == before.st_mtime_ns == timestamp
+
+        results, second = sync(conn, modules)
+        assert results["a"].imports[0].module == "c"
+        assert (second.reparsed, second.unchanged) == (1, 0)
+
+
+def test_cached_graph_picks_up_restored_mtime(tmp_path: Path):
+    pkg = tmp_path / "pkg"
+    _write(pkg, "__init__.py", "")
+    _write(pkg, "b.py", "X = 1\n")
+    _write(pkg, "c.py", "X = 1\n")
+    path = _write(pkg, "a.py", "from pkg import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    before = path.stat()
+    db = tmp_path / "index.db"
+    assert build_graph_cached(tmp_path, db_path=db).has_edge("pkg.a", "pkg.b")
+
+    path.write_text("from pkg import c\n", encoding="utf-8")
+    os.utime(path, ns=(timestamp, timestamp))
+    after = path.stat()
+    assert after.st_size == before.st_size
+    assert after.st_mtime_ns == before.st_mtime_ns == timestamp
+
+    graph = build_graph_cached(tmp_path, db_path=db)
+    assert graph.has_edge("pkg.a", "pkg.c")
+    assert not graph.has_edge("pkg.a", "pkg.b")
+
+
+def test_old_unchanged_file_uses_stat_shortcut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        sync(conn, modules)
+        row = conn.execute("SELECT last_parsed_at_ns FROM files").fetchone()
+        assert path.stat().st_mtime_ns < row["last_parsed_at_ns"]
+
+        def unexpected_hash(path: Path) -> str:
+            pytest.fail("an old unchanged file should reuse its stat key without hashing")
+
+        monkeypatch.setattr(index_module, "_sha256", unexpected_hash)
+        results, stats = sync(conn, modules)
+        assert results["a"].imports[0].module == "b"
+        assert (stats.reparsed, stats.unchanged) == (0, 1)
+
+
+@pytest.mark.parametrize("offset", [0, 1], ids=["equal", "newer"])
+def test_racy_stat_match_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, offset: int):
+    """A matching stat key is insufficient at or after the row's parse time."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    monkeypatch.setattr(index_module.time, "time_ns", lambda: timestamp - offset)
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        sync(conn, modules)
+        real_hash = index_module._sha256
+        hashed = []
+
+        def record_hash(path: Path) -> str:
+            hashed.append(path)
+            return real_hash(path)
+
+        monkeypatch.setattr(index_module, "_sha256", record_hash)
+        results, stats = sync(conn, modules)
+        assert hashed == [path]
+        assert results["a"].imports[0].module == "b"
+        assert (stats.reparsed, stats.unchanged) == (0, 1)
+
+
+@pytest.mark.parametrize("column", ["mtime_ns", "ctime_ns", "ino", "size"])
+def test_stat_key_mismatch_hash_refresh(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, column: str
+):
+    """Each stat field independently forces hashing and is refreshed on a hash hit."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        sync(conn, modules)
+        conn.execute(f"UPDATE files SET {column} = {column} - 1")
+        real_hash = index_module._sha256
+        hashed = []
+
+        def record_hash(path: Path) -> str:
+            hashed.append(path)
+            return real_hash(path)
+
+        monkeypatch.setattr(index_module, "_sha256", record_hash)
+        _, stats = sync(conn, modules)
+        assert hashed == [path]
+        assert (stats.reparsed, stats.unchanged) == (0, 1)
+        row = conn.execute("SELECT mtime_ns, ctime_ns, ino, size FROM files").fetchone()
+        stat = path.stat()
+        assert tuple(row) == (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino, stat.st_size)
+        assert all(isinstance(value, int) for value in row)
+        sync(conn, modules)
+        assert hashed == [path], "the refreshed stat key should now take the shortcut"
+
+
+def test_touched_file_regains_stat_shortcut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A hash hit after a touch refreshes the parse time, so later syncs skip the hash."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        sync(conn, modules)
+        touched = timestamp + 10 * 10**9
+        os.utime(path, ns=(touched, touched))
+        monkeypatch.setattr(index_module.time, "time_ns", lambda: touched + 3 * 10**9)
+        real_hash = index_module._sha256
+        hashed = []
+
+        def record_hash(path: Path) -> str:
+            hashed.append(path)
+            return real_hash(path)
+
+        monkeypatch.setattr(index_module, "_sha256", record_hash)
+        for _ in range(3):
+            _, stats = sync(conn, modules)
+            assert (stats.reparsed, stats.unchanged) == (0, 1)
+        assert hashed == [path]
+
+
+def test_mtime_inside_racy_margin_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A coarse file clock can stamp an edit before the parse start; the margin covers it."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    parse_start = timestamp + index_module.RACY_MARGIN_NS
+    monkeypatch.setattr(index_module.time, "time_ns", lambda: parse_start)
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        sync(conn, modules)
+        real_hash = index_module._sha256
+        hashed = []
+
+        def record_hash(path: Path) -> str:
+            hashed.append(path)
+            return real_hash(path)
+
+        monkeypatch.setattr(index_module, "_sha256", record_hash)
+        sync(conn, modules)
+        assert hashed == [path]
+
+
+def test_status_detects_restored_mtime(tmp_path: Path):
+    _write(tmp_path, "pkg/__init__.py", "")
+    path = _write(tmp_path, "pkg/a.py", "import b\n")
+    timestamp = 1_700_000_000 * 10**9
+    os.utime(path, ns=(timestamp, timestamp))
+    build_graph_cached(tmp_path)
+    result = CliRunner().invoke(main, ["index", "status", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "stale: 0\n" in result.output
+
+    path.write_text("import c\n", encoding="utf-8")
+    os.utime(path, ns=(timestamp, timestamp))
+    result = CliRunner().invoke(main, ["index", "status", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "stale: 1\n" in result.output
+
+
+def test_status_marks_racy_stat_match_for_verification(tmp_path: Path):
+    _write(tmp_path, "pkg/__init__.py", "")
+    path = _write(tmp_path, "pkg/a.py", "import b\n")
+    db = default_db_path(tmp_path)
+    build_graph_cached(tmp_path, db_path=db)
+    with open_index(db) as conn:
+        conn.execute("UPDATE files SET last_parsed_at_ns = mtime_ns WHERE path = ?", (str(path),))
+
+    result = CliRunner().invoke(main, ["index", "status", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "stale: 1\n" in result.output
+
+
 # --- schema versioning -----------------------------------------------------
 
 
@@ -252,6 +450,24 @@ def test_schema_bump_rebuilds(project: Path, tmp_path: Path):
     conn.close()
     # Reopening sees a stale version, drops + recreates; build still matches cold.
     assert _equal(project, db)
+
+
+def test_schema_six_rebuilds_stat_columns(tmp_path: Path):
+    db = tmp_path / "index.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(
+            "CREATE TABLE schema_version (version INTEGER);"
+            "INSERT INTO schema_version VALUES (6);"
+            "CREATE TABLE files (path TEXT PRIMARY KEY, mtime REAL, size INTEGER, "
+            "sha256 TEXT, parse_json TEXT, last_parsed_at TEXT);"
+            "INSERT INTO files (path) VALUES ('old.py');"
+        )
+    with open_index(db) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
+        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == SCHEMA_VERSION
+        columns = {row["name"]: row["type"] for row in conn.execute("PRAGMA table_info(files)")}
+        for column in ("mtime_ns", "ctime_ns", "ino", "last_parsed_at_ns"):
+            assert columns[column] == "INTEGER"
 
 
 def test_default_db_path():
