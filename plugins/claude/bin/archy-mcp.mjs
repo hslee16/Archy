@@ -209,8 +209,15 @@ function checkVersion(i) {
     const m = out.match(/^archy, version ((\d+)\.(\d+)\.\d+\S*)/m);
     if (!m) return launch(i);
     const version = [Number(m[2]), Number(m[3])];
-    if (!below(version, FLOOR) && below(version, CAP)) return launch(i);
-    const advice = below(version, FLOOR)
+    // A pre-release of the floor itself (0.60.0rc1, 0.60.0.dev3) sorts below ">=0.60"
+    // in Python's version order, as uvx would apply it.
+    const rest = m[1].slice(`${m[2]}.${m[3]}`.length);
+    const preFloor =
+      !below(version, FLOOR) && !below(FLOOR, version) &&
+      /^(\.0)*[-_.]?(a|b|c|rc|alpha|beta|pre|preview|dev)\d*/i.test(rest);
+    const old = below(version, FLOOR) || preFloor;
+    if (!old && below(version, CAP)) return launch(i);
+    const advice = old
       ? "upgrade it (uv tool upgrade archy, or pipx upgrade archy) to use it directly"
       : "it is newer than this plugin supports";
     process.stderr.write(`archy MCP: skipping ${list[i].path}, version ${m[1]} is outside ${SPEC}; ${advice}.\n`);

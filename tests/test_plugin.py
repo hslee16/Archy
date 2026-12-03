@@ -269,7 +269,7 @@ def _fake_versioned_archy(path: Path, version_line: str, log: Path) -> None:
 
 
 @posix_only
-@pytest.mark.parametrize("version", ["0.30.0", "0.59.9", "1.0.0"])
+@pytest.mark.parametrize("version", ["0.30.0", "0.59.9", "0.60.0rc1", "0.60.0.dev3", "1.0.0"])
 def test_plugin_launcher_skips_an_archy_outside_the_spec(
     posix_bin_dir: Path, tmp_path: Path, version: str
 ):
@@ -312,8 +312,14 @@ def test_plugin_launcher_moves_on_once_when_archy_cannot_be_spawned(
 @posix_only
 @pytest.mark.parametrize(
     "version_line",
-    ["archy, version 0.60.0", "archy, version 0.99.12.dev3", "something else entirely"],
-    ids=["floor", "below-cap", "unparseable"],
+    [
+        "archy, version 0.60.0",
+        "archy, version 0.60.0.post1",
+        "archy, version 0.60.1rc1",
+        "archy, version 0.99.12.dev3",
+        "something else entirely",
+    ],
+    ids=["floor", "floor-post", "above-floor-rc", "below-cap", "unparseable"],
 )
 def test_plugin_launcher_uses_an_archy_inside_the_spec(
     posix_bin_dir: Path, tmp_path: Path, version_line: str
