@@ -340,8 +340,7 @@ def test_stat_key_mismatch_hash_refresh(
         assert (stats.reparsed, stats.unchanged) == (0, 1)
         row = conn.execute("SELECT mtime_ns, ctime_ns, ino, size FROM files").fetchone()
         stat = path.stat()
-        assert tuple(row) == (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino, stat.st_size)
-        assert all(isinstance(value, int) for value in row)
+        assert tuple(row) == (stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size)
         sync(conn, modules)
         assert hashed == [path], "the refreshed stat key should now take the shortcut"
 
@@ -391,6 +390,32 @@ def test_mtime_inside_racy_margin_is_hashed(tmp_path: Path, monkeypatch: pytest.
         monkeypatch.setattr(index_module, "_sha256", record_hash)
         sync(conn, modules)
         assert hashed == [path]
+
+
+@pytest.mark.parametrize("ino", [2**63 - 1, 2**63, 2**64 + 5], ids=["max", "over", "wide"])
+def test_inode_beyond_sqlite_integer_is_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ino: int
+):
+    """An inode past SQLite's signed 64-bit range must not crash the sync."""
+    path = _write(tmp_path, "a.py", "import b\n")
+    real_stat = Path.stat
+
+    def wide_stat(self: Path, *args, **kwargs):
+        st = real_stat(self, *args, **kwargs)
+        if self != path:
+            return st
+        fields = list(st)
+        fields[1] = ino
+        return os.stat_result(
+            fields, {"st_mtime_ns": st.st_mtime_ns, "st_ctime_ns": st.st_ctime_ns}
+        )
+
+    monkeypatch.setattr(Path, "stat", wide_stat)
+    modules = [Module(qualname="a", path=path, is_package=False)]
+    with open_index(tmp_path / "index.db") as conn:
+        results, _ = sync(conn, modules)
+        assert results["a"].imports[0].module == "b"
+        assert conn.execute("SELECT ino FROM files").fetchone()[0] == str(ino)
 
 
 def test_status_detects_restored_mtime(tmp_path: Path):
@@ -466,8 +491,9 @@ def test_schema_six_rebuilds_stat_columns(tmp_path: Path):
         assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
         assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == SCHEMA_VERSION
         columns = {row["name"]: row["type"] for row in conn.execute("PRAGMA table_info(files)")}
-        for column in ("mtime_ns", "ctime_ns", "ino", "last_parsed_at_ns"):
+        for column in ("mtime_ns", "ctime_ns", "last_parsed_at_ns"):
             assert columns[column] == "INTEGER"
+        assert columns["ino"] == "TEXT"
 
 
 def test_default_db_path():

@@ -54,7 +54,8 @@ from archy.parser import ParseResult, parse_file
 # until the file happened to change. v5 added `ParseResult.dynamic_imports`: a
 # v4 row would validate with none and miss literal `import_module` edges. v6
 # added `ParseResult.opaque_imports`, which a v5 row would report as none. v7
-# replaces the float mtime key with integer mtime/ctime/ino and a parse time in ns.
+# replaces the float mtime key with integer mtime/ctime, a text inode and a parse
+# time in ns.
 SCHEMA_VERSION = 7
 
 # The file clock and time.time_ns() are different clocks: Linux stamps mtime
@@ -121,7 +122,7 @@ def open_index(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Conn
             schema = None
         conn.execute(
             "CREATE TABLE IF NOT EXISTS files ("
-            "path TEXT PRIMARY KEY, mtime_ns INTEGER, ctime_ns INTEGER, ino INTEGER, "
+            "path TEXT PRIMARY KEY, mtime_ns INTEGER, ctime_ns INTEGER, ino TEXT, "
             "size INTEGER, sha256 TEXT, parse_json TEXT, last_parsed_at_ns INTEGER)"
         )
         conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER)")
@@ -214,7 +215,9 @@ def sync(
         mtime_ns, ctime_ns, ino, size = (
             stat.st_mtime_ns,
             stat.st_ctime_ns,
-            stat.st_ino,
+            # TEXT: SQLite integers are signed 64-bit and an inode can be larger
+            # (up to 128 bits on Windows ReFS from Python 3.12).
+            str(stat.st_ino),
             stat.st_size,
         )
         row = existing.get(path)

@@ -113,7 +113,8 @@ def index_status(path: Path) -> None:
     analysis tool syncs on demand, so an agent rarely needs this mid-task.
     Reports the db location, the cached file
     count, and how far the cache has drifted from the tree: `stale` (cached,
-    but the file's stat key changed or its mtime needs hash verification, or
+    but the file's stat key changed or its mtime is at or after its last parse
+    start, or
     the row is unusable, such as one that is corrupt or written by another archy
     or tree-sitter version, so the next sync does not reuse it as is),
     `missing` (cached, but no longer on disk, so the next sync prunes it) and
@@ -161,7 +162,7 @@ def index_status(path: Path) -> None:
         elif key in unusable or cached[key] != (
             stat.st_mtime_ns,
             stat.st_ctime_ns,
-            stat.st_ino,
+            str(stat.st_ino),
             stat.st_size,
         ):
             stale += 1
