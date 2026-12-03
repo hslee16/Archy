@@ -9,7 +9,8 @@
 // actionable error telling the user exactly what to install.
 //
 // Resolution order (first that actually starts wins):
-//   1. `archy` on PATH      -- any install method (pipx / uv tool / pip).
+//   1. `archy` on PATH      -- any install method (pipx / uv tool / pip), unless
+//                              its `--version` is outside SPEC (#773).
 //   2. `uvx`  on PATH       -- fetches the pinned archy on demand, no install.
 //   3. `python3` / `python`  -- one that can import archy: pip-installed but its
 //                              console script not on PATH (e.g. a venv whose
@@ -29,6 +30,12 @@ import { delimiter, isAbsolute, join } from "node:path";
 // bound guarantees the full current tool set; the `<1.0` cap stops a breaking
 // 1.0 from being auto-pulled into the stanza.
 const SPEC = "archy>=0.60,<1.0";
+
+// The same bounds as numbers, for an `archy` found on PATH: `uvx` enforces SPEC
+// itself, but an installed `archy` would otherwise run whatever version it is (#773).
+const [, ...BOUNDS] = SPEC.match(/^archy>=(\d+)\.(\d+),<(\d+)\.(\d+)$/).map(Number);
+const FLOOR = BOUNDS.slice(0, 2);
+const CAP = BOUNDS.slice(2);
 
 // `-c` and `-m` both put the working directory, here the user's project, first on
 // sys.path, so a project with its own `archy/` folder would be executed; the
@@ -83,7 +90,7 @@ function which(cmd) {
 function candidates() {
   const out = [];
   let p;
-  if ((p = which("archy"))) out.push({ path: p, args: ["mcp"] });
+  if ((p = which("archy"))) out.push({ path: p, args: ["mcp"], versionProbe: ["--version"] });
   if ((p = which("uvx"))) out.push({ path: p, args: [SPEC, "mcp"] });
   for (const py of ["python3", "python"]) {
     if ((p = which(py))) out.push({ path: p, args: ["-E", "-c", PY_RUN, "mcp"], probe: ["-E", "-c", PY_IMPORT] });
@@ -150,6 +157,7 @@ function start(i) {
     process.stderr.write(FAIL_MESSAGE);
     return process.exit(1);
   }
+  if (list[i].versionProbe) return checkVersion(i);
   if (!list[i].probe) return launch(i);
   // Nearly every machine has some python3, so its presence says nothing: running
   // it without archy would exit with "No module named archy" and hide the hint.
@@ -168,6 +176,60 @@ function start(i) {
   };
   probing.on("error", () => next(false));
   probing.on("exit", (code) => next(code === 0));
+}
+
+// Lexicographic compare of [major, minor] pairs.
+function below(a, b) {
+  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
+}
+
+// `archy --version` prints "archy, version X.Y.Z" (click's version_option). Only
+// that exact shape is read: an `archy` that prints something else (a dev wrapper,
+// a script that calls another tool) still runs, as before, so a version is never
+// guessed from unrelated output. A version outside SPEC skips this candidate.
+function checkVersion(i) {
+  const { command, argv, verbatim } = spawnArgs(list[i].path, list[i].versionProbe);
+  probing = spawn(command, argv, {
+    stdio: ["ignore", "pipe", "ignore"],
+    timeout: 15000,
+    killSignal: "SIGKILL",
+    windowsVerbatimArguments: verbatim,
+  });
+  let out = "";
+  probing.stdout.setEncoding("utf8");
+  probing.stdout.on("data", (chunk) => {
+    if (out.length < 4096) out += chunk;
+  });
+  let done = false;
+  const next = (spawned) => {
+    if (done) return;
+    done = true;
+    probing = null;
+    if (!spawned) return start(i + 1);
+    const m = out.match(/^archy, version ((\d+)\.(\d+)\.\d+\S*)/m);
+    if (!m) return launch(i);
+    const version = [Number(m[2]), Number(m[3])];
+    // A pre-release of the floor itself (0.60.0rc1, 0.60.0.dev3) sorts below ">=0.60"
+    // in Python's version order, as uvx would apply it.
+    const rest = m[1].slice(`${m[2]}.${m[3]}`.length);
+    const preFloor =
+      !below(version, FLOOR) && !below(FLOOR, version) &&
+      /^(\.0)*[-_.]?(a|b|c|rc|alpha|beta|pre|preview|dev)\d*/i.test(rest);
+    const old = below(version, FLOOR) || preFloor;
+    if (!old && below(version, CAP)) return launch(i);
+    const advice = old
+      ? "upgrade it (uv tool upgrade archy, or pipx upgrade archy) to use it directly"
+      : "it is newer than this plugin supports";
+    process.stderr.write(`archy MCP: skipping ${list[i].path}, version ${m[1]} is outside ${SPEC}; ${advice}.\n`);
+    start(i + 1);
+  };
+  probing.on("error", () => next(false));
+  // "close", not "exit": stdout may still hold the version line when the process exits.
+  probing.on("close", () => next(true));
+  // But "close" also waits for any background process that inherited the pipe, which the
+  // timeout no longer covers once the direct child has exited: stop reading shortly after.
+  const child = probing;
+  child.on("exit", () => setTimeout(() => child.stdout.destroy(), 500).unref());
 }
 
 function launch(i) {
