@@ -20,23 +20,32 @@ def _body_nodes(node: ast.AST):
         yield from _body_nodes(child)
 
 
+def _relative_source(node: ast.ImportFrom, module: str, *, package: bool) -> str:
+    source = node.module or ""
+    if not node.level:
+        return source
+    parent = module.split(".") if package else module.split(".")[:-1]
+    return ".".join(parent[: len(parent) - node.level + 1] + ([source] if source else []))
+
+
+def _import_bindings(node: ast.Import) -> dict[str, str]:
+    bindings = {}
+    for alias in node.names:
+        top = alias.name.split(".")[0]
+        bindings[alias.asname or top] = alias.name if alias.asname else top
+    return bindings
+
+
 def _imports(nodes: list[ast.AST], module: str, *, package: bool) -> dict[str, str]:
     bindings = {}
     for node in nodes:
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                bindings[alias.asname or alias.name.split(".")[0]] = (
-                    alias.name if alias.asname else alias.name.split(".")[0]
-                )
+            bindings.update(_import_bindings(node))
         elif isinstance(node, ast.ImportFrom):
-            source = node.module or ""
-            if node.level:
-                parent = module.split(".") if package else module.split(".")[:-1]
-                source = ".".join(
-                    parent[: len(parent) - node.level + 1] + ([source] if source else [])
-                )
-            for alias in node.names:
-                bindings[alias.asname or alias.name] = f"{source}.{alias.name}"
+            source = _relative_source(node, module, package=package)
+            bindings.update(
+                {alias.asname or alias.name: f"{source}.{alias.name}" for alias in node.names}
+            )
     return bindings
 
 
@@ -66,6 +75,107 @@ def _guarded(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(name == "_layer_config_errors" and i > registered[0] for i, name in enumerate(names))
 
 
+def _command_name(node: ast.FunctionDef | ast.AsyncFunctionDef, decorator: ast.expr) -> str:
+    """The name click registers: the first positional constant, then name=, else the function."""
+    name = node.name.replace("_", "-")
+    if not isinstance(decorator, ast.Call):
+        return name
+    if (
+        decorator.args
+        and isinstance(decorator.args[0], ast.Constant)
+        and isinstance(decorator.args[0].value, str)
+    ):
+        name = decorator.args[0].value
+    for keyword in decorator.keywords:
+        if (
+            keyword.arg == "name"
+            and isinstance(keyword.value, ast.Constant)
+            and isinstance(keyword.value.value, str)
+        ):
+            name = keyword.value.value
+    return name
+
+
+class _Index:
+    """Package-level functions, the names each module and function binds, and CLI commands."""
+
+    def __init__(self) -> None:
+        self.functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        self.module_bindings: dict[str, dict[str, str]] = {}
+        self.function_bindings: dict[str, dict[str, str]] = {}
+        self.commands: dict[str, str] = {}
+        for path in sorted(_PACKAGE.rglob("*.py")):
+            self._add_module(path)
+
+    def _add_module(self, path: Path) -> None:
+        parts = path.relative_to(_PACKAGE.parent).with_suffix("").parts
+        module = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+        package = path.name == "__init__.py"
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        bindings = _imports(list(_body_nodes(tree)), module, package=package)
+        self.module_bindings[module] = bindings
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self._add_function(
+                    node, module, bindings, package=package, cli=path.match("cli_*.py")
+                )
+
+    def _add_function(
+        self,
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+        module: str,
+        bindings: dict[str, str],
+        *,
+        package: bool,
+        cli: bool,
+    ) -> None:
+        key = f"{module}.{node.name}"
+        self.functions[key] = node
+        body = [child for statement in node.body for child in _body_nodes(statement)]
+        self.function_bindings[key] = bindings | _imports(body, module, package=package)
+        if not cli:
+            return
+        for decorator in filter(_is_main_command, node.decorator_list):
+            name = _command_name(node, decorator)
+            assert name not in self.commands, f"Duplicate CLI command: {name}"
+            self.commands[name] = key
+
+    def resolve(self, name: str) -> str:
+        seen = set()
+        while name not in seen:
+            seen.add(name)
+            module, _, symbol = name.rpartition(".")
+            target = self.module_bindings.get(module, {}).get(symbol)
+            if target is None:
+                break
+            name = target
+        return name
+
+    def _call_target(self, key: str, call: ast.Call) -> str | None:
+        name = _dotted_name(call.func)
+        if not name:
+            return None
+        head, dot, tail = name.partition(".")
+        binding = self.function_bindings[key].get(head, f"{key.rpartition('.')[0]}.{head}")
+        target = self.resolve(binding + (dot + tail if dot else ""))
+        return target if target in self.functions else None
+
+    def calls(self, key: str) -> set[str]:
+        # Start at statements so decorators/defaults/annotations cannot supply edges.
+        nodes = (node for statement in self.functions[key].body for node in _body_nodes(statement))
+        targets = (self._call_target(key, node) for node in nodes if isinstance(node, ast.Call))
+        return {target for target in targets if target}
+
+
+def _callers_of(readers: set[str], edges: dict[str, set[str]]) -> set[str]:
+    """Close the reader set over callers until nothing new is added."""
+    while True:
+        expanded = readers | {key for key, calls in edges.items() if calls & readers}
+        if expanded == readers:
+            return readers
+        readers = expanded
+
+
 def _layer_reading_commands() -> tuple[dict[str, ast.FunctionDef | ast.AsyncFunctionDef], set[str]]:
     """Resolve named calls to package-level functions, including import aliases/re-exports.
 
@@ -74,90 +184,21 @@ def _layer_reading_commands() -> tuple[dict[str, ast.FunctionDef | ast.AsyncFunc
     nested functions or lambda bodies. Commands must use @main.command;
     other groups, dynamic registration and star imports are not resolved.
     """
-    functions = {}
-    module_bindings = {}
-    function_bindings = {}
-    commands = {}
-    for path in sorted(_PACKAGE.rglob("*.py")):
-        parts = path.relative_to(_PACKAGE.parent).with_suffix("").parts
-        module = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        global_nodes = list(_body_nodes(tree))
-        bindings = _imports(global_nodes, module, package=path.name == "__init__.py")
-        module_bindings[module] = bindings
-        for node in tree.body:
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            key = f"{module}.{node.name}"
-            functions[key] = node
-            local_imports = _imports(
-                [child for statement in node.body for child in _body_nodes(statement)],
-                module,
-                package=path.name == "__init__.py",
-            )
-            function_bindings[key] = bindings | local_imports
-            if path.match("cli_*.py"):
-                for decorator in node.decorator_list:
-                    if _is_main_command(decorator):
-                        name = node.name.replace("_", "-")
-                        if isinstance(decorator, ast.Call):
-                            if decorator.args and isinstance(decorator.args[0], ast.Constant):
-                                name = decorator.args[0].value
-                            for keyword in decorator.keywords:
-                                if keyword.arg == "name" and isinstance(
-                                    keyword.value, ast.Constant
-                                ):
-                                    name = keyword.value.value
-                        assert name not in commands, f"Duplicate CLI command: {name}"
-                        commands[name] = key
-
-    def resolve(name: str) -> str:
-        seen = set()
-        while name not in seen:
-            seen.add(name)
-            module, _, symbol = name.rpartition(".")
-            target = module_bindings.get(module, {}).get(symbol)
-            if target is None:
-                break
-            name = target
-        return name
-
-    edges: dict[str, set[str]] = {}
-    for key, function in functions.items():
-        module = key.rpartition(".")[0]
-        edges[key] = set()
-        # Start at statements so decorators/defaults/annotations cannot supply edges.
-        for statement in function.body:
-            for node in _body_nodes(statement):
-                if not isinstance(node, ast.Call):
-                    continue
-                name = _dotted_name(node.func)
-                if not name:
-                    continue
-                head, dot, tail = name.partition(".")
-                binding = function_bindings[key].get(head, f"{module}.{head}")
-                target = resolve(binding + (dot + tail if dot else ""))
-                if target in functions:
-                    edges[key].add(target)
-
+    index = _Index()
+    edges = {key: index.calls(key) for key in index.functions}
     readers = {
-        resolve("archy.diff.take_snapshot"),
-        resolve("archy.layers.compute_coverage"),
-        resolve("archy.layers.find_violations"),
-        resolve("archy.layers.find_reach_violations"),
+        index.resolve("archy.diff.take_snapshot"),
+        index.resolve("archy.layers.compute_coverage"),
+        index.resolve("archy.layers.find_violations"),
+        index.resolve("archy.layers.find_reach_violations"),
     }
-    assert readers <= functions.keys(), (
-        f"Layer-reading roots not resolved: {readers - functions.keys()}"
+    assert readers <= index.functions.keys(), (
+        f"Layer-reading roots not resolved: {readers - index.functions.keys()}"
     )
-    while True:
-        callers = {key for key, calls in edges.items() if calls & readers}
-        expanded = readers | callers
-        if expanded == readers:
-            break
-        readers = expanded
+    readers = _callers_of(readers, edges)
     return (
-        {name: functions[key] for name, key in commands.items()},
-        {name for name, key in commands.items() if key in readers},
+        {name: index.functions[key] for name, key in index.commands.items()},
+        {name for name, key in index.commands.items() if key in readers},
     )
 
 
