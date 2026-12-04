@@ -75,24 +75,23 @@ def _guarded(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     return any(name == "_layer_config_errors" and i > registered[0] for i, name in enumerate(names))
 
 
+def _str_constant(node: ast.expr) -> str | None:
+    """The value of a string literal, else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
 def _command_name(node: ast.FunctionDef | ast.AsyncFunctionDef, decorator: ast.expr) -> str:
     """The name click registers: the first positional constant, then name=, else the function."""
     name = node.name.replace("_", "-")
     if not isinstance(decorator, ast.Call):
         return name
-    if (
-        decorator.args
-        and isinstance(decorator.args[0], ast.Constant)
-        and isinstance(decorator.args[0].value, str)
-    ):
-        name = decorator.args[0].value
-    for keyword in decorator.keywords:
-        if (
-            keyword.arg == "name"
-            and isinstance(keyword.value, ast.Constant)
-            and isinstance(keyword.value.value, str)
-        ):
-            name = keyword.value.value
+    candidates = [decorator.args[0]] if decorator.args else []
+    candidates += [keyword.value for keyword in decorator.keywords if keyword.arg == "name"]
+    for value in map(_str_constant, candidates):
+        if value is not None:
+            name = value
     return name
 
 
@@ -116,9 +115,9 @@ class _Index:
         self.module_bindings[module] = bindings
         for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                self._add_function(
-                    node, module, bindings, package=package, cli=path.match("cli_*.py")
-                )
+                key = self._add_function(node, module, bindings, package=package)
+                if path.match("cli_*.py"):
+                    self._add_commands(node, key)
 
     def _add_function(
         self,
@@ -127,14 +126,14 @@ class _Index:
         bindings: dict[str, str],
         *,
         package: bool,
-        cli: bool,
-    ) -> None:
+    ) -> str:
         key = f"{module}.{node.name}"
         self.functions[key] = node
         body = [child for statement in node.body for child in _body_nodes(statement)]
         self.function_bindings[key] = bindings | _imports(body, module, package=package)
-        if not cli:
-            return
+        return key
+
+    def _add_commands(self, node: ast.FunctionDef | ast.AsyncFunctionDef, key: str) -> None:
         for decorator in filter(_is_main_command, node.decorator_list):
             name = _command_name(node, decorator)
             assert name not in self.commands, f"Duplicate CLI command: {name}"
