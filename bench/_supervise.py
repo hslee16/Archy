@@ -348,6 +348,9 @@ class Ledger:
     def is_done(self, key: str) -> bool:
         return key in self._done
 
+    def has_prefix(self, prefix: str) -> bool:
+        return any(key.startswith(prefix) for key in self._done)
+
     def get(self, key: str) -> dict | None:
         return self._done.get(key)
 
