@@ -33,9 +33,14 @@ archy:mirrored-by summarize_diff -> archy.cli_history, archy.mcp_runs_check,
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import NamedTuple
+
 import networkx as nx
 
+from archy.cycles import Cycle
 from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
+from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
 from archy.smell_compare import SmellDiff
 
@@ -99,17 +104,15 @@ def _violation_added_prompt(source: str, target: str, boundary: str, hypothetica
     )
 
 
-def _sdp_added_prompt(
-    source: str, target: str, before: float, after: float, hypothetical: bool
-) -> str:
-    tail = f"(I={before:.2f} -> {after:.2f})"
+def _sdp_added_prompt(v: SdpViolation, hypothetical: bool) -> str:
+    tail = f"(I={v.source_instability:.2f} -> {v.target_instability:.2f})"
     if hypothetical:
         return (
-            f"{source} would depend on the less-stable {target} {tail}. "
+            f"{v.source} would depend on the less-stable {v.target} {tail}. "
             "Proceed, or keep the dependency in the stable direction?"
         )
     return (
-        f"{source} now depends on the less-stable {target} {tail}. "
+        f"{v.source} now depends on the less-stable {v.target} {tail}. "
         "Intended, or should the dependency follow stability?"
     )
 
@@ -141,12 +144,7 @@ def _reach_resolved_prompt(module: str, must_reach: str, hypothetical: bool) -> 
 
 
 def _reach_modules(module: str | None) -> tuple[str, ...]:
-    """A reach violation names one module, or none when the whole rule is dead.
-
-    Takes the module rather than the violation so this file needs no import of
-    `archy.layers`: one more hop on the longest import chain, for a type
-    annotation.
-    """
+    """A reach violation names one module, or none when the whole rule is dead."""
     return (module,) if module else ()
 
 
@@ -214,147 +212,155 @@ def _score_gain_prompt(name: str, delta: float, hypothetical: bool) -> str:
     return f"{name} {verb} {delta:+.3f}. No action needed; noted for context."
 
 
+def _component_deltas(diff: DiffReport) -> list[tuple[str, float]]:
+    # A findings-only baseline records no score, so there are no deltas.
+    if diff.score_delta is None:
+        return []
+    return [(name, getattr(diff.score_delta, name)) for name in _COMPONENT_NAMES]
+
+
+class _Finding(NamedTuple):
+    """A delta that names modules, before the graph has weighted it."""
+
+    kind: str
+    modules: tuple[str, ...]
+    description: str
+    prompt: str
+
+
+def _weighted(findings: Iterable[_Finding], risk: dict[str, float]) -> list[DiffSummaryItem]:
+    return [
+        DiffSummaryItem(risk=_max_module_risk(f.modules, risk), **f._asdict()) for f in findings
+    ]
+
+
+def _cycle_added(cycle: Cycle, hypothetical: bool) -> _Finding:
+    members = _format_modules(cycle.modules)
+    prompt = _cycle_added_prompt(members, hypothetical)
+    return _Finding("cycle_added", tuple(cycle.modules), f"new cycle: {members}", prompt)
+
+
+def _violation_added(v: Violation, hypothetical: bool) -> _Finding:
+    boundary = f"{v.rule.from_layer} -> {v.rule.to_layer}"
+    return _Finding(
+        kind="violation_added",
+        modules=(v.source, v.target),
+        description=f"new layer violation: {v.source} -> {v.target} ({boundary})",
+        prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical),
+    )
+
+
+def _sdp_added(v: SdpViolation, hypothetical: bool) -> _Finding:
+    return _Finding(
+        kind="sdp_violation_added",
+        modules=(v.source, v.target),
+        description=(
+            f"new SDP violation: {v.source} (I={v.source_instability:.2f}) -> "
+            f"{v.target} (I={v.target_instability:.2f})"
+        ),
+        prompt=_sdp_added_prompt(v, hypothetical),
+    )
+
+
+def _reach_added(v: ReachViolation, hypothetical: bool) -> _Finding:
+    if v.module is None:
+        # The whole rule went dead (a pattern matches nothing, or the
+        # entrypoints could not be derived). Nothing "stopped reaching"
+        # anything, so the import-removal question would send the reader
+        # after the wrong cause; the detail names the real one.
+        rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
+        description = f"required-reach rule can no longer be checked ({rule}): {v.detail}"
+        prompt = f"The rule `{rule}` is not being evaluated. Fix what the detail names first."
+    else:
+        description = (
+            f"new required-reach violation: {v.module} no longer reaches {v.rule.must_reach}"
+        )
+        prompt = _reach_added_prompt(v.module, v.rule.must_reach, v.rule.reason, hypothetical)
+    return _Finding("required_reach_violation_added", _reach_modules(v.module), description, prompt)
+
+
+def _score_drop_item(name: str, delta: float, hypothetical: bool) -> DiffSummaryItem:
+    return DiffSummaryItem(
+        kind="score_component_drop",
+        risk=_score_risk(delta),
+        modules=(),
+        description=f"{name} dropped {delta:+.3f}",
+        prompt=_score_drop_prompt(name, delta, hypothetical),
+    )
+
+
 def _collect_regressions(
     diff: DiffReport, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
-    items: list[DiffSummaryItem] = []
-    for cycle in diff.cycles.added:
-        members = _format_modules(cycle.modules)
-        items.append(
-            DiffSummaryItem(
-                kind="cycle_added",
-                risk=_max_module_risk(cycle.modules, risk),
-                modules=tuple(cycle.modules),
-                description=f"new cycle: {members}",
-                prompt=_cycle_added_prompt(members, hypothetical),
-            )
+    findings = [
+        *(_cycle_added(c, hypothetical) for c in diff.cycles.added),
+        *(_violation_added(v, hypothetical) for v in diff.violations.added),
+        *(_sdp_added(v, hypothetical) for v in diff.sdp_violations.added),
+        *(_reach_added(v, hypothetical) for v in diff.required_violations.added),
+    ]
+    drops = [
+        _score_drop_item(name, delta, hypothetical)
+        for name, delta in _component_deltas(diff)
+        if delta < 0
+    ]
+    return _weighted(findings, risk) + drops
+
+
+def _cycle_resolved(cycle: Cycle, hypothetical: bool) -> _Finding:
+    members = _format_modules(cycle.modules)
+    prompt = _cycle_resolved_prompt(members, hypothetical)
+    return _Finding("cycle_resolved", tuple(cycle.modules), f"cycle resolved: {members}", prompt)
+
+
+def _violation_resolved(v: Violation, hypothetical: bool) -> _Finding:
+    boundary = f"{v.rule.from_layer} -> {v.rule.to_layer}"
+    return _Finding(
+        kind="violation_resolved",
+        modules=(v.source, v.target),
+        description=f"layer violation resolved: {v.source} -> {v.target} ({boundary})",
+        prompt=_violation_resolved_prompt(v.source, v.target, boundary, hypothetical),
+    )
+
+
+def _sdp_resolved(v: SdpViolation, hypothetical: bool) -> _Finding:
+    return _Finding(
+        kind="sdp_violation_resolved",
+        modules=(v.source, v.target),
+        description=f"SDP violation resolved: {v.source} -> {v.target}",
+        prompt=_sdp_resolved_prompt(v.source, v.target, hypothetical),
+    )
+
+
+def _reach_resolved(v: ReachViolation, hypothetical: bool) -> _Finding:
+    if v.module is None:
+        rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
+        description = f"required-reach rule can be checked again ({rule})"
+        prompt = f"The rule `{rule}` is evaluated again; read its current violations."
+    else:
+        description = (
+            f"required-reach violation resolved: {v.module} now reaches {v.rule.must_reach}"
         )
-    for v in diff.violations.added:
-        boundary = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-        items.append(
-            DiffSummaryItem(
-                kind="violation_added",
-                risk=_max_module_risk((v.source, v.target), risk),
-                modules=(v.source, v.target),
-                description=(f"new layer violation: {v.source} -> {v.target} ({boundary})"),
-                prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical),
-            )
-        )
-    for v in diff.sdp_violations.added:
-        items.append(
-            DiffSummaryItem(
-                kind="sdp_violation_added",
-                risk=_max_module_risk((v.source, v.target), risk),
-                modules=(v.source, v.target),
-                description=(
-                    f"new SDP violation: {v.source} (I={v.source_instability:.2f}) -> "
-                    f"{v.target} (I={v.target_instability:.2f})"
-                ),
-                prompt=_sdp_added_prompt(
-                    v.source, v.target, v.source_instability, v.target_instability, hypothetical
-                ),
-            )
-        )
-    for v in diff.required_violations.added:
-        modules = _reach_modules(v.module)
-        if v.module is None:
-            # The whole rule went dead (a pattern matches nothing, or the
-            # entrypoints could not be derived). Nothing "stopped reaching"
-            # anything, so the import-removal question would send the reader
-            # after the wrong cause; the detail names the real one.
-            rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
-            description = f"required-reach rule can no longer be checked ({rule}): {v.detail}"
-            prompt = f"The rule `{rule}` is not being evaluated. Fix what the detail names first."
-        else:
-            description = (
-                f"new required-reach violation: {v.module} no longer reaches {v.rule.must_reach}"
-            )
-            prompt = _reach_added_prompt(v.module, v.rule.must_reach, v.rule.reason, hypothetical)
-        items.append(
-            DiffSummaryItem(
-                kind="required_reach_violation_added",
-                risk=_max_module_risk(modules, risk),
-                modules=modules,
-                description=description,
-                prompt=prompt,
-            )
-        )
-    for name in _COMPONENT_NAMES if diff.score_delta is not None else ():
-        delta = getattr(diff.score_delta, name)
-        if delta < 0:
-            items.append(
-                DiffSummaryItem(
-                    kind="score_component_drop",
-                    risk=_score_risk(delta),
-                    modules=(),
-                    description=f"{name} dropped {delta:+.3f}",
-                    prompt=_score_drop_prompt(name, delta, hypothetical),
-                )
-            )
-    return items
+        prompt = _reach_resolved_prompt(v.module, v.rule.must_reach, hypothetical)
+    return _Finding(
+        "required_reach_violation_resolved", _reach_modules(v.module), description, prompt
+    )
 
 
 def _collect_improvements(
     diff: DiffReport, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
-    items: list[DiffSummaryItem] = []
-    for cycle in diff.cycles.resolved:
-        members = _format_modules(cycle.modules)
-        items.append(
-            DiffSummaryItem(
-                kind="cycle_resolved",
-                risk=_max_module_risk(cycle.modules, risk),
-                modules=tuple(cycle.modules),
-                description=f"cycle resolved: {members}",
-                prompt=_cycle_resolved_prompt(members, hypothetical),
-            )
-        )
-    for v in diff.violations.resolved:
-        boundary = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-        items.append(
-            DiffSummaryItem(
-                kind="violation_resolved",
-                risk=_max_module_risk((v.source, v.target), risk),
-                modules=(v.source, v.target),
-                description=(f"layer violation resolved: {v.source} -> {v.target} ({boundary})"),
-                prompt=_violation_resolved_prompt(v.source, v.target, boundary, hypothetical),
-            )
-        )
-    for v in diff.sdp_violations.resolved:
-        items.append(
-            DiffSummaryItem(
-                kind="sdp_violation_resolved",
-                risk=_max_module_risk((v.source, v.target), risk),
-                modules=(v.source, v.target),
-                description=f"SDP violation resolved: {v.source} -> {v.target}",
-                prompt=_sdp_resolved_prompt(v.source, v.target, hypothetical),
-            )
-        )
-    for v in diff.required_violations.resolved:
-        modules = _reach_modules(v.module)
-        if v.module is None:
-            rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
-            description = f"required-reach rule can be checked again ({rule})"
-            prompt = f"The rule `{rule}` is evaluated again; read its current violations."
-        else:
-            description = (
-                f"required-reach violation resolved: {v.module} now reaches {v.rule.must_reach}"
-            )
-            prompt = _reach_resolved_prompt(v.module, v.rule.must_reach, hypothetical)
-        items.append(
-            DiffSummaryItem(
-                kind="required_reach_violation_resolved",
-                risk=_max_module_risk(modules, risk),
-                modules=modules,
-                description=description,
-                prompt=prompt,
-            )
-        )
-    for name in _COMPONENT_NAMES if diff.score_delta is not None else ():
-        delta = getattr(diff.score_delta, name)
-        if delta > 0:
-            items.append(_score_gain_item(name, delta, diff, hypothetical))
-    return items
+    findings = [
+        *(_cycle_resolved(c, hypothetical) for c in diff.cycles.resolved),
+        *(_violation_resolved(v, hypothetical) for v in diff.violations.resolved),
+        *(_sdp_resolved(v, hypothetical) for v in diff.sdp_violations.resolved),
+        *(_reach_resolved(v, hypothetical) for v in diff.required_violations.resolved),
+    ]
+    gains = [
+        _score_gain_item(name, delta, diff, hypothetical)
+        for name, delta in _component_deltas(diff)
+        if delta > 0
+    ]
+    return _weighted(findings, risk) + gains
 
 
 def _format_modules(modules: tuple[str, ...] | list[str]) -> str:
@@ -383,34 +389,40 @@ def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ..
     return tuple(items[:top_n])
 
 
-def _make_headline(diff: DiffReport) -> str:
-    drivers: list[str] = []
-    score = diff.score_delta
-    for name in _COMPONENT_NAMES if score is not None else ():
-        delta = getattr(score, name)
-        if abs(delta) >= 0.01:
-            drivers.append(f"{name} {delta:+.2f}")
-    cycles_added = len(diff.cycles.added)
-    cycles_resolved = len(diff.cycles.resolved)
-    violations_added = len(diff.violations.added)
-    violations_resolved = len(diff.violations.resolved)
-    sdp_added = len(diff.sdp_violations.added)
-    sdp_resolved = len(diff.sdp_violations.resolved)
-    reach_added = len(diff.required_violations.added)
-    reach_resolved = len(diff.required_violations.resolved)
+def _overall_part(diff: DiffReport) -> str:
     # A findings-only baseline records no score, so there is no delta to state.
-    parts = [f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"]
-    if drivers:
-        parts.append("driven by " + ", ".join(drivers[:3]))
-    if cycles_added or cycles_resolved:
-        parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
-    if violations_added or violations_resolved:
-        parts.append(f"violations +{violations_added}/-{violations_resolved}")
-    if sdp_added or sdp_resolved:
-        parts.append(f"sdp +{sdp_added}/-{sdp_resolved}")
-    if reach_added or reach_resolved:
-        parts.append(f"required-reach +{reach_added}/-{reach_resolved}")
-    parts.extend(_smell_parts(diff.smells))
+    score = diff.score_delta
+    return f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"
+
+
+def _driver_parts(diff: DiffReport) -> list[str]:
+    drivers = [
+        f"{name} {delta:+.2f}" for name, delta in _component_deltas(diff) if abs(delta) >= 0.01
+    ]
+    return ["driven by " + ", ".join(drivers[:3])] if drivers else []
+
+
+def _count_parts(diff: DiffReport) -> list[str]:
+    sets = (
+        ("cycles", diff.cycles),
+        ("violations", diff.violations),
+        ("sdp", diff.sdp_violations),
+        ("required-reach", diff.required_violations),
+    )
+    return [
+        f"{label} +{len(changed.added)}/-{len(changed.resolved)}"
+        for label, changed in sets
+        if changed.added or changed.resolved
+    ]
+
+
+def _make_headline(diff: DiffReport) -> str:
+    parts = [
+        _overall_part(diff),
+        *_driver_parts(diff),
+        *_count_parts(diff),
+        *_smell_parts(diff.smells),
+    ]
     return "; ".join([*parts, *_headline_notes(diff)])
 
 
