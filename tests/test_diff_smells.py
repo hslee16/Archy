@@ -221,7 +221,8 @@ def test_a_snapshot_round_trips_smells_and_a_findings_only_one_leaves_them_out(t
     assert loaded is not None and loaded.smells == inventory
     assert "smells" not in snapshot_to_dict(snap, findings_only=True)
 
-    target.write_text(json.dumps({**snapshot_to_dict(snap), "smells": {"records": 1}}))
+    bad = {"detector": DETECTOR_VERSION, "records": 1}
+    target.write_text(json.dumps({**snapshot_to_dict(snap), "smells": bad}))
     with pytest.raises(ValueError, match="smell data does not match a snapshot"):
         read_snapshot(target)
 
@@ -488,6 +489,17 @@ def test_every_kind_of_parameter_is_part_of_the_signature(tmp_path: Path, params
     assert _outcome(diff) == ([("m.py", "g", ARGS)], [("m.py", "f", ARGS)])
 
 
+def test_a_positional_only_parameter_is_part_of_the_signature(tmp_path: Path):
+    # The two differ only in a name before the `/`, so a signature that left those
+    # out would carry the finding as a move.
+    diff = _compare(
+        tmp_path,
+        {"a.py": "def f(v, /, b, c, d, e):\n    return b\n"},
+        {"b.py": "def f(w, /, b, c, d, e):\n    return b\n"},
+    )
+    assert _outcome(diff) == ([("b.py", "f", ARGS)], [("a.py", "f", ARGS)])
+
+
 def test_the_unmoved_original_keeps_its_finding_when_a_copy_sorts_first(tmp_path: Path):
     diff = _compare(tmp_path, {"z.py": wide("f")}, {"a.py": wide("f"), "z.py": wide("f")})
     assert _outcome(diff) == ([("a.py", "f", ARGS)], [])
@@ -599,6 +611,17 @@ SAMPLE = (
     "class C:\n    def m(self, a, b, c, d, *e, f, **g):\n        pass\n\n\n"
     "def n(a, b):\n    if a and b and a:\n        if a:\n            for x in b:\n"
     "                while x:\n                    return x\n"
+    # 72 code lines (the `def`, 70 assignments, the `return`) around a blank line
+    # and a comment line that must not be counted.
+    "\n\ndef big(p):\n"
+    + "    y = p\n" * 35
+    + "\n    # not code\n"
+    + "    y = p\n" * 35
+    + "    return y\n"
+    # if > for > if/elif/elif > while is 4 levels; counting `elif` would give 6.
+    "\n\ndef chain(a):\n    if a:\n        for x in a:\n            if x == 1:\n"
+    "                pass\n            elif x == 2:\n                pass\n"
+    "            elif x == 3:\n                while x:\n                    pass\n"
 )
 
 
@@ -613,6 +636,8 @@ PINNED = [
     ),
     ("n", "Deep, Nested Complexity", 4, "a,b", False, "aaa7db4833af670105ebb8e1c0d71d7b"),
     ("n", "Complex Conditional", 2, "a,b", False, "aaa7db4833af670105ebb8e1c0d71d7b"),
+    ("big", "Large Method", 72, "p", True, "c975d00dacb2a2e6133f7138189cadf7"),
+    ("chain", "Deep, Nested Complexity", 4, "a", False, "4f628ca2aff95a84703841e20a03b233"),
 ]
 
 

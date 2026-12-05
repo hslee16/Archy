@@ -6,6 +6,7 @@ Every expectation is read off the fixture source by hand.
 from __future__ import annotations
 
 import json
+import tokenize
 from pathlib import Path
 
 import pytest
@@ -234,3 +235,24 @@ def test_cli_and_mcp_refuse_a_misspelled_smell(tmp_path: Path):
     assert "unknown smell 'Nonsense'" in result.output
     with pytest.raises(ToolError, match="unknown smell 'Nonsense'"):
         call_tool(create_server(), "archy_health", {"path": str(tmp_path)})
+
+
+def test_only_a_source_that_may_hold_a_directive_is_tokenized(monkeypatch: pytest.MonkeyPatch):
+    tokenized: list[str] = []
+    real = tokenize.generate_tokens
+
+    def spy(readline):
+        tokenized.append("called")
+        return real(readline)
+
+    monkeypatch.setattr(tokenize, "generate_tokens", spy)
+    assert file_findings("# archy:owns f\n" + FIVE).suppressed == ()
+    assert tokenized == []
+    # No space and extra space are both directives, so both must get through.
+    for comment in (
+        f"#archy:disable={SMELL_ARGUMENTS}",
+        f"#   archy:  disable = {SMELL_ARGUMENTS}",
+    ):
+        found = file_findings(f"{comment}\n" + FIVE)
+        assert [f.function for f in found.suppressed] == ["f"], comment
+    assert len(tokenized) == 2

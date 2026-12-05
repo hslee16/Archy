@@ -94,7 +94,7 @@ from archy.scan_config import (
 )
 from archy.score import Score
 from archy.simulate import EdgeSpec, SimulateReport, find_simulate
-from archy.smell_diff import with_smells
+from archy.smell_diff import measured_for, with_smells
 
 
 def score_components(score: Score) -> ScoreComponents:
@@ -530,7 +530,11 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(graph, config_path=config_path, reach_graph=full)
-    current = with_smells(current, path, graph_kwargs(path), git_visible=at_ref)
+    current = measured_for(
+        baseline.smells,
+        current,
+        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=at_ref),
+    )
     report = compute_diff(baseline, current)
     report = report.model_copy(
         update={

@@ -65,7 +65,7 @@ from archy.scan_config import (
 )
 from archy.score import compute_score
 from archy.simulate import find_simulate
-from archy.smell_diff import with_smells
+from archy.smell_diff import measured_for, with_smells
 from archy.trend import render_text as render_trend
 
 
@@ -382,7 +382,11 @@ def diff(
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
-    current = with_smells(current, path, graph_kwargs(path), git_visible=since is not None)
+    current = measured_for(
+        baseline.smells,
+        current,
+        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
+    )
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),

@@ -22,7 +22,7 @@ indistinguishable, so deleting one and adding the other reads as a rename.
 A carried finding whose measured value grew is still carried.
 
 archy:owns        SmellDiff, SmellInventory, SmellRecord, compare_smells,
-                  smells_from_raw
+                  smells_from_raw, unreadable_baseline
 archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
                   SmellInventory -> archy.diff, archy.smell_diff
 """
@@ -45,6 +45,8 @@ FINDINGS_ONLY_NO_SMELLS = (
 )
 OTHER_THRESHOLDS = "the baseline used different smell thresholds; re-run `archy snapshot`"
 OTHER_DETECTOR = "the baseline used a different smell detector; re-run `archy snapshot`"
+# Stands for any stored version that is not this one, a missing one included.
+_UNREAD_DETECTOR = 0
 
 # Bump when the same source can give different records: a detector or threshold
 # rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
@@ -99,13 +101,26 @@ class SmellDiff(BaseModel):
 
 
 def smells_from_raw(raw: object) -> SmellInventory | None:
-    """A stored snapshot's `smells`; None when it records none."""
+    """A stored snapshot's `smells`; None when it records none.
+
+    The detector version is read before anything else: another version may store
+    another shape, so its records are not read, only reported as not comparable.
+    """
     if raw is None:
         return None
+    if isinstance(raw, dict) and ("detector", DETECTOR_VERSION) not in raw.items():
+        return SmellInventory(thresholds=Thresholds(), detector=_UNREAD_DETECTOR)
     try:
         return SmellInventory.model_validate(raw)
     except ValidationError as exc:
         raise ValueError("smell data does not match a snapshot") from exc
+
+
+def unreadable_baseline(baseline: SmellInventory | None) -> bool:
+    """Whether no tree measured now, at the default thresholds, could be compared with it."""
+    return baseline is None or bool(
+        _measured_differently(baseline, SmellInventory(thresholds=Thresholds()))
+    )
 
 
 def compare_smells(
