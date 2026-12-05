@@ -675,3 +675,37 @@ def test_impact_headline_is_unchanged_when_any_file_resolves(tmp_path: Path):
     result = CliRunner().invoke(main, args)
     assert result.output.startswith("# 1 module(s) depend on 1 changed module(s)")
     assert "(did you mean" in result.output
+
+
+@pytest.mark.parametrize("command", ["dsm", "render"])
+@pytest.mark.parametrize("bad_config", [False, True])
+@pytest.mark.parametrize(
+    "case",
+    [
+        (["--focus-depth", "-1"], "--focus-depth must be >= 0; got -1"),
+        (["--max-nodes", "0"], "--max-nodes must be >= 1; got 0"),
+        (
+            ["--focus-depth", "-1", "--max-nodes", "0", "--focus", "missing"],
+            "--focus-depth must be >= 0; got -1",
+        ),
+    ],
+)
+def test_dsm_bounds_precede_graph_errors(
+    tmp_path: Path, command: str, bad_config: bool, case: tuple[list[str], str]
+):
+    flags, message = case
+    (tmp_path / "m.py").write_text("", encoding="utf-8")
+    if bad_config:
+        (tmp_path / "archy.yaml").write_text("layers: [", encoding="utf-8")
+    result = CliRunner().invoke(main, [command, str(tmp_path), *flags])
+    assert result.exit_code == 1
+    assert result.output == f"Error: {message}\n"
+
+
+def test_render_trend_ignores_dsm_bounds(tmp_path: Path):
+    result = CliRunner().invoke(
+        main,
+        ["render", str(tmp_path), "--view", "trend", "--focus-depth", "-1", "--max-nodes", "0"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "<!DOCTYPE html>" in result.output

@@ -292,8 +292,7 @@ def dsm(
     `--package=<prefix>`, or use `--format=json` and let the agent
     consume the structured view.
     """
-    _require(focus_depth >= 0, "focus-depth", ">= 0", focus_depth)
-    _require(max_nodes >= 1, "max-nodes", ">= 1", max_nodes)
+    _require_dsm_bounds(focus_depth, max_nodes)
 
     from archy.dsm import (
         diff_dsm,
@@ -422,8 +421,7 @@ def render(
         rows = read_history(path / ".archy" / "history.jsonl")
         html = render_trend_html(rows, last_n=last_n)
     else:
-        _require(focus_depth >= 0, "focus-depth", ">= 0", focus_depth)
-        _require(max_nodes >= 1, "max-nodes", ">= 1", max_nodes)
+        _require_dsm_bounds(focus_depth, max_nodes)
 
         matrix = _dsm_from_path(
             path,
@@ -444,6 +442,12 @@ def render(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
     click.echo(f"Wrote {out_path}", err=True)
+
+
+def _require_dsm_bounds(focus_depth: int, max_nodes: int) -> None:
+    """Refuse out-of-range --focus-depth/--max-nodes before the graph is loaded."""
+    _require(focus_depth >= 0, "focus-depth", ">= 0", focus_depth)
+    _require(max_nodes >= 1, "max-nodes", ">= 1", max_nodes)
 
 
 def _dsm_from_path(

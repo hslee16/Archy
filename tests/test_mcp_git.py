@@ -439,3 +439,27 @@ def test_what_to_refactor_next_fresh_repo_note_mentions_commit_history(tmp_path:
     assert payload.note is not None
     assert "No commit history" in payload.note
     assert "not inside a git repository" not in payload.note
+
+
+def test_refactor_behavioral_lens_sets_note_when_git_has_no_hotspots(tmp_path: Path):
+    """#1248: MCP behavioral lens carries an explanatory note even when git has commits."""
+    repo = tmp_path
+    _init_git_repo(repo)
+    pkg = repo / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "data.py").write_text("VALUE = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    server = create_server()
+    _content, wire = _call_tool(
+        server,
+        "archy_what_to_refactor_next",
+        {"path": str(repo), "lens": "behavioral", "top_n": 10},
+    )
+    assert wire is not None
+    assert wire["total"] == 0
+    assert wire["priorities"] == []
+    assert wire["note"] is not None
+    assert "No behavioral hotspots surfaced" in wire["note"]

@@ -28,7 +28,7 @@ from collections import Counter
 
 import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Node, Parser
 
 PY_LANGUAGE = Language(tsp.language())
 
@@ -217,12 +217,37 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
+            count += _count_interpolation_branches(n)
             continue
         if t in _BRANCH_NODE_TYPES:
             count += 1
         tokens.append(_TOKEN.get(t, t))
         stack.extend(reversed(n.children))
     return count, tokens
+
+
+def _interpolation_step(node: Node, in_interp: bool) -> tuple[int, list[tuple[Node, bool]]]:
+    """Return branch increment and child states for one node in an f-string walk."""
+    node_type = node.type
+    if node_type in _SCOPE_NODE_TYPES or node_type == "comment":
+        return 0, []
+    next_in_interp = in_interp or node_type == "interpolation"
+    if not next_in_interp and node_type not in _STR_TYPES:
+        return 0, []
+    branch = int(in_interp and node_type in _BRANCH_NODE_TYPES)
+    return branch, [(child, next_in_interp) for child in reversed(node.children)]
+
+
+def _count_interpolation_branches(str_node: Node) -> int:
+    """Count branch nodes inside f-string interpolations while keeping the string folded."""
+    branches = 0
+    stack: list[tuple[Node, bool]] = [(str_node, False)]
+    while stack:
+        node, in_interp = stack.pop()
+        branch, children = _interpolation_step(node, in_interp)
+        branches += branch
+        stack.extend(children)
+    return branches
 
 
 def _hash_tokens(tokens: list[str]) -> str:
