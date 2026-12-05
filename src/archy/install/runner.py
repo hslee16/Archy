@@ -332,7 +332,8 @@ class ConfigPreview(BaseModel):
     writer's own formatting, archy's part removed. Diffing it against
     ``rendered`` isolates archy's lines however the writer reformats the rest
     (#519). ``existing`` is the raw on-disk text, line endings kept, or ``None``
-    when the file does not exist yet.
+    when the file does not exist yet. ``unchanged`` means install would not write
+    it: its test ignores line endings, so ``existing`` may still differ (#1251).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -341,6 +342,7 @@ class ConfigPreview(BaseModel):
     existing: str | None
     rendered: str
     without_archy: str
+    unchanged: bool
 
 
 def _without_archy(action: FileAction, rendered: str) -> str:
@@ -416,6 +418,7 @@ def preview_config(
                 existing=existing,
                 rendered=rendered,
                 without_archy=_without_archy(action, rendered),
+                unchanged=rendered == existing_text,
             )
         )
     return previews

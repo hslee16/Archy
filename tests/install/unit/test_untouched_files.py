@@ -14,8 +14,10 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.install.base import Scope, apply_uninstall
 from archy.install.merge import render_toml_mcp, strip_toml_mcp
-from archy.install.writer import InstallError
+from archy.install.registry import all_adapters, get_adapter
+from archy.install.writer import DryRunWriteSystem, InstallError
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -238,5 +240,110 @@ def test_a_refused_codex_config_stops_the_whole_uninstall(simulate_os):
     result = CliRunner().invoke(main, ["uninstall", "--target", "cursor,codex", "--yes"])
 
     assert result.exit_code == 1
-    assert "config.toml: cannot change mcp_servers.archy" in result.output
+    assert "config.toml: cannot edit mcp_servers.archy" in result.output
     assert _stamps(home) == before
+
+
+@pytest.mark.parametrize("adapter_id", [a.id for a in all_adapters()])
+def test_print_config_reports_no_changes_for_an_installed_crlf_config(adapter_id: str, simulate_os):
+    """Install ignores line endings when deciding to write, so the preview must too."""
+    home = simulate_os("linux").home
+    _run("install", "--target", adapter_id, "--yes")
+    written = [p for p in home.rglob("*") if p.is_file()]
+    assert written
+    for path in written:
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+
+    preview = _run("install", "--print-config", adapter_id)
+    output = _run("install", "--target", adapter_id, "--yes")
+
+    assert preview == "".join(f"# {p}\n(no changes)\n" for p in _previewed(preview)), preview
+    assert set(_previewed(preview)) == {str(p) for p in written}
+    assert output.startswith("Wrote 0 file(s):"), output
+
+
+def _previewed(preview: str) -> list[str]:
+    return [line.removeprefix("# ") for line in preview.splitlines() if line.startswith("# ")]
+
+
+# TOML values holding a `#` that starts no comment, one per way a string is written.
+_HASH_IN_STRING = [
+    '"a#b"',
+    r'"a\"#b"',
+    "'a#b'",
+    '"""a " # "b"""',
+    "'''it's # x'''",
+    '"""\nline # one\n"""',
+]
+_INLINE_SERVERS = 'mcp_servers = { other = { command = "x" } }\n'
+
+
+@pytest.mark.parametrize("value", _HASH_IN_STRING)
+def test_a_hash_inside_a_string_is_not_a_comment(value: str):
+    existing = f"x = {value}\n{_INLINE_SERVERS}"
+
+    installed = tomllib.loads(render_toml_mcp(existing))
+
+    assert installed["x"] == tomllib.loads(existing)["x"]
+    assert set(installed["mcp_servers"]) == {"other", "archy"}
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        *(f"x = {value}  # real" for value in _HASH_IN_STRING),
+        # A closing run of four quotes: the first one belongs to the string.
+        'x = """a""""  # c "',
+        "x = '''a''''  # c '",
+        "x = 1  # it's",
+    ],
+)
+def test_a_comment_beside_a_string_is_still_found(line: str):
+    with pytest.raises(InstallError):
+        render_toml_mcp(f"{line}\n{_INLINE_SERVERS}")
+
+
+@pytest.mark.parametrize(
+    ("blocked", "fixed"),
+    [
+        ("mcp_servers = {}\n", ""),
+        (_INLINE_SERVERS, '\n[mcp_servers.other]\ncommand = "x"\n'),
+    ],
+    ids=["empty", "other-servers"],
+)
+def test_inline_mcp_servers_is_refused_with_advice_that_works(blocked: str, fixed: str):
+    """The tables go at the end: in place of the line they would take `model` with them."""
+    with pytest.raises(InstallError) as refusal:
+        render_toml_mcp(f'# mine\n{blocked}model = "m"\n')
+    assert "mcp_servers = { ... }" in str(refusal.value)
+    assert "at the end of the file" in str(refusal.value)
+
+    followed = f'# mine\nmodel = "m"\n{fixed}'
+    installed = render_toml_mcp(followed)
+
+    assert installed.startswith(followed)
+    assert tomllib.loads(installed)["model"] == "m"
+    assert "archy" in tomllib.loads(installed)["mcp_servers"]
+
+
+def test_another_server_in_dotted_keys_does_not_block_install():
+    existing = '# mine\nmcp_servers.other.command = "x"\n'
+
+    assert render_toml_mcp(existing).startswith(existing + "\n[mcp_servers.archy]\n")
+
+
+def test_a_nan_in_the_config_does_not_block_install_or_uninstall():
+    existing = "# mine\nx = nan\ny = [1.5, {z = -nan}]\n"
+
+    assert strip_toml_mcp(render_toml_mcp(existing)) == existing
+
+
+def test_apply_uninstall_neither_writes_nor_returns_an_unchanged_file(simulate_os):
+    home = simulate_os("linux").home
+    _write(home, _MINE)
+    plan = get_adapter("cursor").plan(Scope.GLOBAL, for_uninstall=True)
+    assert any(action.path.exists() for action in plan)
+    ws = DryRunWriteSystem()
+
+    assert apply_uninstall(plan, ws) == []
+    assert not ws.records and not ws.removed

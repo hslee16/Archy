@@ -135,18 +135,14 @@ def test_print_config_says_no_changes_when_already_installed(simulate_os):
     assert "@@" not in out
 
 
-def test_a_crlf_file_is_not_reported_as_unchanged(simulate_os):
-    """Install writes LF, so a CRLF file really is rewritten."""
+def test_a_crlf_file_install_rewrites_counts_its_other_lines(simulate_os):
+    """Install writes LF, so adding the entry changes every CRLF line too."""
     fake = simulate_os("linux")
-    installed = CliRunner().invoke(main, ["install", "--target", "claude", "--yes"])
-    assert installed.exit_code == 0, installed.output
     path = fake.home / ".claude.json"
-    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
-    assert b"\r\n" in path.read_bytes()
+    path.write_bytes(b'{\r\n  "numStartups": 5\r\n}\r\n')
 
     out = _print_config()
 
-    assert ".claude.json\n(no changes)" not in out
     assert "also changes" in out
 
 

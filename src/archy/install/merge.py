@@ -48,6 +48,17 @@ from archy.install.writer import InstallError
 
 JsonObj = dict[str, object]
 
+# Each TOML string form, else a `#`. Scanned left to right over a valid document, a
+# `#` inside a string is consumed with it, so a captured one starts a comment.
+_TOML_STRING_OR_HASH = re.compile(
+    r'"""(?:\\.|[^\\])*?"""(?!")'
+    r"|'''.*?'''(?!')"
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|'[^'\n]*'"
+    r"|(#)",
+    re.DOTALL,
+)
+
 # The header of archy's TOML table, or of one of its sub-tables.
 _TOML_ARCHY_HEADER = re.compile(rf"""\s*\[\s*mcp_servers\s*\.\s*(["']?){SERVER_KEY}\1\s*[\].]""")
 
@@ -297,32 +308,51 @@ def _without_empty_servers(data: JsonObj) -> JsonObj:
     return {k: v for k, v in data.items() if (k, v) != ("mcp_servers", {})}
 
 
+def _comparable(value: object) -> object:
+    """``value`` with each float as its text, so that a `nan` equals itself."""
+    if isinstance(value, dict):
+        return {k: _comparable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_comparable(v) for v in value]
+    return repr(value) if isinstance(value, float) else value
+
+
 def _parses_to(text: str, data: JsonObj) -> bool:
     """Whether ``text`` is TOML for ``data``; an empty `mcp_servers` counts as absent."""
     try:
         parsed = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
         return False
-    return _without_empty_servers(parsed) == _without_empty_servers(data)
+    return _comparable(_without_empty_servers(parsed)) == _comparable(_without_empty_servers(data))
+
+
+def _has_comment(toml: str) -> bool:
+    """Whether a valid TOML document has a comment; a `#` in a string is not one."""
+    return any(match.group(1) for match in _TOML_STRING_OR_HASH.finditer(toml))
 
 
 def _edit_toml(existing: str, data: JsonObj, entry: str) -> str:
     """New TOML text for ``data``, keeping the comments in ``existing`` (#1251).
 
-    An archy entry written inline or as dotted keys has no table to edit. The
-    file is then reserialized if it has no comment to lose, and refused if it may.
+    There is no text to edit when `mcp_servers` is an inline table, which no
+    `[mcp_servers.archy]` table may extend, or when the archy entry is inline or
+    dotted keys. The file is then reserialized if it has no comment to lose, and
+    refused if it has one.
 
     Raises:
-        InstallError: only reserializing would work, and ``existing`` has a ``#``.
+        InstallError: only reserializing would work, and ``existing`` has a comment.
     """
     edited = _splice_toml(existing, entry)
     if _parses_to(edited, data):
         return edited
-    if "#" in existing:
+    if _has_comment(existing):
         raise InstallError(
-            f"cannot change mcp_servers.{SERVER_KEY} without losing this file's comments; "
-            "edit that entry by hand, or write it as its own "
-            f"[mcp_servers.{SERVER_KEY}] table, then re-run"
+            f"cannot edit mcp_servers.{SERVER_KEY} here without losing this file's comments. "
+            "If mcp_servers is written inline (mcp_servers = { ... }), delete that line and "
+            "add one [mcp_servers.<name>] table per server at the end of the file. If only "
+            f"the {SERVER_KEY} entry is inline or in dotted keys, delete it (a "
+            f"[mcp_servers.{SERVER_KEY}] table at the end of the file works instead). "
+            "Then re-run"
         )
     return tomli_w.dumps(data)
 
