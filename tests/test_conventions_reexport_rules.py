@@ -15,7 +15,7 @@ KNOWN = frozenset({"pkg", "pkg.impl", "other", "other.impl", "pkgx.impl"})
 def _package(*imports: tuple[str, tuple[tuple[str, str], ...]]) -> _ModuleFacts:
     facts = _ModuleFacts("pkg")
     facts.is_package = True
-    facts.import_froms = list(imports)
+    facts.import_froms = [(base, names, False) for base, names in imports]
     return facts
 
 

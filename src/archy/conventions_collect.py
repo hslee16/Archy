@@ -21,6 +21,7 @@ from archy.graph import (
     resolve_from_import,
     resolve_relative_import,
 )
+from archy.graph_resolve import _src_layout_base
 
 
 class _ModuleFacts:
@@ -61,11 +62,11 @@ class _ModuleFacts:
         # answering it from symbols alone would miss both `import pkg.mod` and
         # every relative import in the project.
         self.imported_modules: set[str] = set()
-        # One entry per `from X import ...`: the resolved base and the (name,
-        # local-name) pairs. Kept unresolved because whether a name is a
-        # submodule, a re-export or a plain symbol depends on the project's
-        # module set; see `_resolved_imports`.
-        self.import_froms: list[tuple[str, tuple[tuple[str, str], ...]]] = []
+        # One entry per `from X import ...`: the resolved base, the (name,
+        # local-name) pairs, and whether the import was relative. The names stay
+        # unresolved: whether a name is a submodule, a re-export or a symbol
+        # depends on the project's module set; see `_resolved_imports`.
+        self.import_froms: list[tuple[str, tuple[tuple[str, str], ...], bool]] = []
         # The module's top-level statements, for what a name means at that scope.
         self.body: list[ast.stmt] = []
         # Whether this module is a package's `__init__.py`. Only those can
@@ -156,7 +157,11 @@ def _collect_import_from(node: ast.ImportFrom, facts: _ModuleFacts, pkg: str) ->
         # is carried because `from . import sibling` imports the sibling
         # and must never fall back to the containing package.
         facts.import_froms.append(
-            (base, tuple((a.name, a.asname or a.name) for a in node.names if a.name != "*"))
+            (
+                base,
+                tuple((a.name, a.asname or a.name) for a in node.names if a.name != "*"),
+                bool(node.level),
+            )
         )
 
 
@@ -317,7 +322,8 @@ def _package_reexports(
 ) -> dict[str, tuple[str, str]]:
     """Each local re-export binding mapped to its source module and source name."""
     pkg_map: dict[str, tuple[str, str]] = {}
-    for base, names in f.import_froms:
+    for raw_base, names, is_relative in f.import_froms:
+        base = raw_base if is_relative else _src_layout_base(raw_base, known)
         # Only a SELF-referential import re-exports. `graph._reexport_source`
         # skips anything else, on the grounds that re-exporting a module from
         # outside the package says nothing about where the package's own names
@@ -342,12 +348,14 @@ def _resolved_imports(
 ) -> set[str]:
     """The project modules `facts` imports, resolved against what exists.
 
-    The resolution itself is `graph.resolve_from_import`, not a copy of it, so
-    this lookup and archy's own dependency graph cannot give different answers.
-    They did, five ways, before the algorithm was shared (#414, #419).
+    Absolute bases use the graph's src-layout rewrite before
+    `graph.resolve_from_import` resolves the names. Relative bases are already
+    absolute and must not be rewritten. Sharing these decisions avoids the
+    drift this lookup had before (#414, #419, #1273).
     """
-    resolved = {m for m in facts.imported_modules if m in known}
-    for base, names in facts.import_froms:
+    resolved = {_src_layout_base(m, known) for m in facts.imported_modules} & known
+    for raw_base, names, is_relative in facts.import_froms:
+        base = raw_base if is_relative else _src_layout_base(raw_base, known)
         resolved |= set(resolve_from_import(base, (n for n, _ in names), known, reexports))
     return resolved - {facts.qualname}
 

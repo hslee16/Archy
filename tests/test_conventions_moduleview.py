@@ -12,7 +12,81 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.cli_render_conventions import _module_view_to_text
 from archy.conventions import compute_module_view
-from tests.conventions_helpers import _nested_model_project, _new_project, _project
+from tests.conventions_helpers import (
+    _nested_model_project,
+    _new_project,
+    _project,
+    _src_import_project,
+)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from infra import cfg\n",
+        "from infra.cfg import helper\n",
+        "import infra.cfg\n",
+        "import infra.cfg as config\n",
+    ],
+)
+def test_module_view_src_rewrite_imports(tmp_path: Path, statement: str):
+    root = _src_import_project(tmp_path)
+    (root / "src" / "main.py").write_text(statement, encoding="utf-8")
+    assert compute_module_view(root, "src.main").imports_internal == ("src.infra.cfg",)
+    assert compute_module_view(root, "src.infra.cfg").imported_by == ("src.main",)
+
+
+def test_module_view_src_rewrite_reexport(tmp_path: Path):
+    root = _src_import_project(tmp_path, reexport=True)
+    assert compute_module_view(root, "src.main").imports_internal == ("src.infra.cfg",)
+    assert compute_module_view(root, "src.infra.cfg").imported_by == ("src.infra", "src.main")
+
+
+@pytest.mark.parametrize("statement", ["import logging\n", "from logging import getLogger\n"])
+def test_module_view_src_rewrite_preserves_stdlib(tmp_path: Path, statement: str):
+    root = _src_import_project(tmp_path)
+    (root / "src" / "logging.py").write_text("", encoding="utf-8")
+    (root / "src" / "main.py").write_text(statement, encoding="utf-8")
+    assert compute_module_view(root, "src.main").imports_internal == ()
+    assert compute_module_view(root, "src.logging").imported_by == ()
+
+
+def test_module_view_src_rewrite_preserves_top_level_package(tmp_path: Path):
+    root = _src_import_project(tmp_path, reexport=True)
+    infra = root / "infra"
+    infra.mkdir()
+    (infra / "__init__.py").write_text("def helper(): return 2\n", encoding="utf-8")
+    (infra / "cfg.py").write_text("def helper(): return 3\n", encoding="utf-8")
+    assert compute_module_view(root, "src.main").imports_internal == ("infra",)
+    assert compute_module_view(root, "src.infra.cfg").imported_by == ()
+    assert compute_module_view(root, "src.infra").imports_internal == ("infra.cfg",)
+
+
+@pytest.mark.parametrize("statement", ["from .mod import Thing\n", "from . import Thing\n"])
+def test_module_view_src_rewrite_preserves_relative_namespace_import(
+    tmp_path: Path, statement: str
+):
+    # ns has no __init__.py; its name is absent from known modules. A same-named
+    # src.ns must not redirect the already-resolved relative import.
+    for prefix in ("ns", "src/ns"):
+        pkg = tmp_path / prefix / "pkg"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("from .mod import Thing\n", encoding="utf-8")
+        (pkg / "mod.py").write_text("class Thing: pass\n", encoding="utf-8")
+    (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "src" / "ns" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "ns" / "pkg" / "user.py").write_text(statement, encoding="utf-8")
+    view = compute_module_view(tmp_path, "ns.pkg.user", extra_roots=("ns",))
+    assert view.imports_internal == ("ns.pkg.mod",)
+
+
+def test_module_view_src_rewrite_drops_only_the_importer(tmp_path: Path):
+    root = _src_import_project(tmp_path)
+    (root / "src" / "infra" / "cfg.py").write_text(
+        "from infra import cfg, other\n", encoding="utf-8"
+    )
+    (root / "src" / "infra" / "other.py").write_text("", encoding="utf-8")
+    assert compute_module_view(root, "src.infra.cfg").imports_internal == ("src.infra.other",)
 
 
 def test_nested_model_module_view_lists_only_module_definitions(tmp_path: Path):

@@ -8,6 +8,22 @@ from pathlib import Path
 from archy.conventions_models import ConventionsReport, NamingFamily
 
 
+def _src_import_project(tmp_path: Path, *, reexport: bool = False) -> Path:
+    """A package named src whose consumers import from infra (#1273)."""
+    infra = tmp_path / "src" / "infra"
+    infra.mkdir(parents=True)
+    (tmp_path / "src" / "__init__.py").write_text("", encoding="utf-8")
+    (infra / "__init__.py").write_text(
+        "from infra.cfg import helper as helper\n" if reexport else "", encoding="utf-8"
+    )
+    (infra / "cfg.py").write_text("def helper(): return 1\n", encoding="utf-8")
+    (tmp_path / "src" / "main.py").write_text(
+        "from infra import helper\n" if reexport else "from infra import cfg\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
 def _families(report: ConventionsReport) -> list[NamingFamily]:
     """Flatten the by-home-module naming report back to a list of families."""
     return [family for home in report.naming for family in home.families]

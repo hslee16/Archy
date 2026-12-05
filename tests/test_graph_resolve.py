@@ -455,6 +455,22 @@ def test_src_package_import_root_resolves_infra_imports_internal(tmp_path: Path)
     assert "call" in graph.edges["main", "src.infra.cfg"]["kinds"]
 
 
+@pytest.mark.parametrize("alias", ["helper", "helper as exported"])
+def test_src_rewrite_reexport_reaches_the_defining_module(tmp_path: Path, alias: str):
+    root = _src_layout(tmp_path)
+    (root / "src" / "infra" / "__init__.py").write_text(
+        f"from infra.cfg import {alias}\n", encoding="utf-8"
+    )
+    local = alias.split()[-1]
+    (root / "src" / "main.py").write_text(
+        f"from infra import {local}\n{local}()\n", encoding="utf-8"
+    )
+    graph = build_graph(root)
+    assert sorted(graph.predecessors("src.infra.cfg")) == ["src.infra", "src.main"]
+    assert graph.edges["src.main", "src.infra.cfg"]["kinds"] == ("import", "call")
+    assert not graph.has_edge("src.main", "src.infra")
+
+
 def test_src_package_import_root_leaves_explicit_src_and_real_packages_alone(tmp_path: Path):
     root = _src_layout(tmp_path)
     # a real top-level package named `infra` must win over the `src.infra` alias.

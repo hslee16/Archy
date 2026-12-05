@@ -7,12 +7,36 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import (
     main,
 )
 from tests.cli_helpers import _make_conventions_project, _make_empty_package_project
+from tests.conventions_helpers import _src_import_project
+
+
+@pytest.mark.parametrize("reexport", [False, True], ids=["direct", "reexport"])
+def test_module_view_src_rewrite_text(tmp_path: Path, reexport: bool):
+    root = _src_import_project(tmp_path, reexport=reexport)
+    result = CliRunner().invoke(main, ["conventions", str(root), "--module", "src.infra.cfg"])
+    assert result.exit_code == 0
+    importers = "src.infra, src.main" if reexport else "src.main"
+    assert f"imported by   {importers}\n" in result.output
+    assert "every list above is COMPLETE" in result.output
+
+
+@pytest.mark.parametrize("reexport", [False, True], ids=["direct", "reexport"])
+def test_module_view_src_rewrite_json(tmp_path: Path, reexport: bool):
+    root = _src_import_project(tmp_path, reexport=reexport)
+    result = CliRunner().invoke(
+        main, ["conventions", str(root), "--module", "src.infra.cfg", "--format", "json"]
+    )
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["imported_by"] == (["src.infra", "src.main"] if reexport else ["src.main"])
+    assert payload["census_complete"] is True
 
 
 def test_python_m_entry_point_reaches_the_header_helpers(tmp_path: Path):
