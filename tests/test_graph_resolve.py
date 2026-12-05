@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from archy.cycles import find_cycles
 from archy.graph import (
     _add_kind,
     _follow_reexport_chains,
@@ -468,6 +469,140 @@ def test_src_package_import_root_leaves_explicit_src_and_real_packages_alone(tmp
     assert not graph.has_edge("main", "src.infra.cfg")
     assert graph.has_edge("explicit", "src.infra.cfg")
     assert graph.nodes["requests"]["external"] is True
+
+
+def _write_src(tmp_path: Path, files: dict[str, str]) -> Path:
+    (tmp_path / "src").mkdir()
+    for name, text in {"__init__.py": "", **files}.items():
+        path = tmp_path / "src" / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    return tmp_path
+
+
+def test_src_rewrite_leaves_stdlib_names_alone(tmp_path: Path):
+    """#1202: with `src/logging.py`, a bare `import logging` is still the stdlib.
+
+    The call and literal-import paths are asserted too: each rewrites on its own.
+    """
+    root = _write_src(
+        tmp_path,
+        {
+            "logging.py": "from src.config import LEVEL\n",
+            "config.py": "import logging\nlogging.getLogger()\n",
+            "lazy.py": 'import importlib\nimportlib.import_module("logging")\n',
+        },
+    )
+    graph = build_graph(root)
+    assert "src.logging" in graph, "the fixture must have a module to be mistaken for stdlib"
+    assert list(graph.predecessors("src.logging")) == []
+    assert graph.edges["src.config", "logging"]["kinds"] == ("import", "call")
+    assert find_cycles(graph) == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "import redis\nredis.connect()\n",
+        "import redis.asyncio\nredis.connect()\n",
+        "import redis as r\nr.connect()\n",
+        "from redis import Redis\nRedis()\n",
+        'import importlib\nimportlib.import_module("redis")\n',
+    ],
+)
+def test_src_rewrite_never_makes_a_module_import_itself(tmp_path: Path, statement: str):
+    """#1202: a wrapper `src/redis.py` importing `redis` means the installed package."""
+    root = _write_src(tmp_path, {"redis.py": statement})
+    graph = build_graph(root)
+    assert "src.redis" in graph
+    assert not graph.has_edge("src.redis", "src.redis")
+    if "import_module" not in statement:  # a literal import never adds an external node
+        assert graph.edges["src.redis", "redis"]["kinds"] == ("import", "call")
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["from infra import cfg\ncfg.helper()\n", "import infra.cfg\ninfra.cfg.helper()\n"],
+)
+def test_src_rewrite_keeps_a_package_importing_its_own_submodule(tmp_path: Path, statement: str):
+    """The self-import guard looks at the targets, not at the base.
+
+    Inside `src/infra/__init__.py` the base (or the bound name `infra`) is the importer
+    itself, yet the import reaches `src.infra.cfg`, so the #853 rewrite must stay.
+    """
+    root = _write_src(
+        tmp_path,
+        {
+            "infra/__init__.py": statement,
+            "infra/cfg.py": "def helper() -> int:\n    return 1\n",
+        },
+    )
+    graph = build_graph(root)
+    assert graph.edges["src.infra", "src.infra.cfg"]["kinds"] == ("import", "call")
+    assert "infra" not in graph
+
+
+def test_src_rewrite_drops_only_the_importer_from_a_from_import(tmp_path: Path):
+    """`from pkg import a, b` inside `pkg/b.py` still reaches `a`, so the a<->b cycle stays."""
+    root = _write_src(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/a.py": "from pkg import b\n",
+            "pkg/b.py": "from pkg import a, b\na.f()\nb.f()\n",
+        },
+    )
+    graph = build_graph(root)
+    assert [c.modules for c in find_cycles(graph)] == [("src.pkg.a", "src.pkg.b")]
+    assert graph.edges["src.pkg.b", "src.pkg.a"]["kinds"] == ("import", "call")
+    assert not graph.has_edge("src.pkg.b", "src.pkg.b")
+    assert "pkg" not in graph
+
+
+def test_src_rewrite_drops_only_the_importer_from_reexported_names(tmp_path: Path):
+    """The importer is reached through the package's re-export, beside a real target."""
+    root = _write_src(
+        tmp_path,
+        {
+            "models/__init__.py": "from .user import User\nfrom .post import Post\n",
+            "models/user.py": "from models import User, Post\nPost()\n",
+            "models/post.py": "from models import User, Post\nUser()\n",
+        },
+    )
+    graph = build_graph(root)
+    assert graph.edges["src.models.user", "src.models.post"]["kinds"] == ("import", "call")
+    assert graph.edges["src.models.post", "src.models.user"]["kinds"] == ("import", "call")
+    assert not [n for n in graph if graph.has_edge(n, n)]
+    assert "models" not in graph
+
+
+def test_src_rewrite_reads_a_reexport_of_only_itself_as_written(tmp_path: Path):
+    """Nothing is left once the importer is dropped, for the import edge and the call alike."""
+    root = _write_src(
+        tmp_path,
+        {
+            "models/__init__.py": "from .user import User\n",
+            "models/user.py": "from models import User\nUser()\n",
+        },
+    )
+    graph = build_graph(root)
+    assert not graph.has_edge("src.models.user", "src.models.user")
+    assert graph.edges["src.models.user", "models"]["kinds"] == ("import", "call")
+
+
+def test_src_rewrite_self_import_does_not_rebind_the_package_name(tmp_path: Path):
+    """`import pkg.b` inside `pkg/b.py` must not move `pkg.a.f()` to an external `pkg`."""
+    root = _write_src(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/a.py": "",
+            "pkg/b.py": "import pkg.a\nimport pkg.b\npkg.a.f()\n",
+        },
+    )
+    graph = build_graph(root)
+    assert graph.edges["src.pkg.b", "src.pkg.a"]["kinds"] == ("import", "call")
+    assert graph.edges["src.pkg.b", "pkg"]["kinds"] == ("import",)
 
 
 def test_a_reexport_cycle_stops_at_the_first_repeat_not_after_a_fixed_number_of_hops():

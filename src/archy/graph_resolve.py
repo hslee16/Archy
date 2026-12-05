@@ -9,6 +9,7 @@ archy:mirrored-by _follow_reexport_chains -> archy.conventions_collect, archy.gr
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable, Iterator
 
 from archy.graph_models import Module
@@ -37,12 +38,7 @@ def _resolve_targets(
             base, ref.imported_names, internal_qualnames, reexport_maps
         )
 
-    return _expand_with_imported_names(
-        _src_layout_base(ref.module, internal_qualnames),
-        ref.imported_names,
-        internal_qualnames,
-        reexport_maps,
-    )
+    return _absolute_import(ref, source_module.qualname, internal_qualnames, reexport_maps)[1]
 
 
 def resolve_from_import(
@@ -284,11 +280,13 @@ def _build_alias_table(
             if base is None:
                 continue
         else:
-            base = _src_layout_base(ref.module, internal_qualnames)
+            base, _ = _absolute_import(
+                ref, source_module.qualname, internal_qualnames, reexport_maps
+            )
         if ref.imported_names:
             table.update(_from_import_bindings(ref, base, internal_qualnames, reexport_maps))
             continue
-        binding = _plain_import_binding(ref, base, internal_qualnames)
+        binding = _plain_import_binding(ref, base, source_module.qualname, internal_qualnames)
         if binding is not None:
             table[binding[0]] = binding[1]
     return table
@@ -313,7 +311,7 @@ def _from_import_bindings(
 
 
 def _plain_import_binding(
-    ref: ImportRef, base: str, internal_qualnames: set[str]
+    ref: ImportRef, base: str, source: str, internal_qualnames: set[str]
 ) -> tuple[str, str] | None:
     """The (name, target) a plain `import X.Y [as Z]` binds, or None if it binds nothing."""
     alias = ref.imported_aliases[0] if ref.imported_aliases else None
@@ -327,7 +325,20 @@ def _plain_import_binding(
     top = ref.module.split(".")[0]
     if not top:
         return None
-    return top, _external_target(_src_layout_base(top, internal_qualnames), internal_qualnames)
+    return top, _top_package_binding(top, base == ref.module, source, internal_qualnames)
+
+
+def _top_package_binding(
+    top: str, as_written: bool, source: str, internal_qualnames: set[str]
+) -> str:
+    """What `import top.x` binds `top` to; `as_written` means no `src.` rewrite applied."""
+    bound = _external_target(_src_layout_base(top, internal_qualnames), internal_qualnames)
+    # Read as written, `top` still means the rewritten package unless that is the
+    # importer: `import pkg.b` inside `pkg/b.py` must leave `pkg` bound to
+    # `src.pkg`, so that `pkg.a.f()` still lands.
+    if as_written and bound == source:
+        return _external_target(top, internal_qualnames)
+    return bound
 
 
 def _local_bindings(ref: ImportRef) -> Iterator[tuple[str, str]]:
@@ -352,11 +363,39 @@ def _src_layout_base(module: str, internal_qualnames: set[str]) -> str:
 
     Only an import whose top-level name is NOT itself internal is rewritten, so a real
     top-level package of the same name still wins, and `from src.x import y` is untouched.
+    A standard-library name is never rewritten: with `src/logging.py` in a project that
+    imports itself as `src.*`, `import logging` is the stdlib at runtime (#1202).
     """
     top = module.split(".", 1)[0]
-    if top in internal_qualnames or f"src.{top}" not in internal_qualnames:
+    if top in sys.stdlib_module_names or top in internal_qualnames:
         return module
-    return f"src.{module}"
+    return f"src.{module}" if f"src.{top}" in internal_qualnames else module
+
+
+def _absolute_import(
+    ref: ImportRef,
+    source: str,
+    internal_qualnames: set[str],
+    reexport_maps: dict[str, dict[str, str]],
+) -> tuple[str, list[str]]:
+    """The base an absolute import resolves from, and the targets it reaches.
+
+    A `src.` rewrite never targets `source` itself. Only that target is dropped, and
+    the import is read as written only when nothing else is left: a wrapper
+    `src/redis.py` doing `import redis` means the installed package (#1202).
+    """
+    base = _src_layout_base(ref.module, internal_qualnames)
+    targets = _expand_with_imported_names(
+        base, ref.imported_names, internal_qualnames, reexport_maps
+    )
+    if base == ref.module:
+        return base, targets
+    others = [target for target in targets if target != source]
+    if others:
+        return base, others
+    return ref.module, _expand_with_imported_names(
+        ref.module, ref.imported_names, internal_qualnames, reexport_maps
+    )
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:
