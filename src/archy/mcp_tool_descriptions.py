@@ -102,7 +102,10 @@ ARCHY_DIFF_DESCRIPTION = (
     "with `since` (the ref is the ratchet's baseline) adds `strict`. `passed` "
     "is false when a cycle, layer violation or required-reach violation is new, or when archy.yaml "
     "removes or narrows a rule the baseline fingerprint records. `reason` "
-    "names it. A baseline with no "
+    "names it. `strict.coverage` is what `archy_check` reports (null with no "
+    "archy.yaml); a non-null `strict.layers_not_checked` means the verdict says "
+    "nothing about layer violations (null needs only one rule that could "
+    "fire: `forbid_rules_checkable` of `forbid_rules`). A baseline with no "
     "fingerprint still checks cycles, violations and required reach."
 )
 

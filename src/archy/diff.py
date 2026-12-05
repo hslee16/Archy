@@ -64,12 +64,13 @@ from archy.ratchet import (
     RulesFingerprint,
     StrictFinding,
     StrictVerdict,
+    apply_rules_fingerprint,
     evaluate_strict,
     module_paths_for,
-    weakened_rules,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.strict_scope import scope_fields
 
 
 class Snapshot(BaseModel):
@@ -452,9 +453,9 @@ def strict_verdict(
     """The `--strict` ratchet verdict for `current` against a committed `baseline`.
 
     One entry point so the CLI and MCP surfaces cannot drift. `graph` is the
-    one `current` was taken from; `location_root` is what `path:line`
-    locations are relative to (the CLI's working directory, so they paste
-    straight into `git blame`; MCP's `path`).
+    scan `current` was taken from, with external nodes kept (the coverage counts
+    them). `location_root` is what `path:line` locations are relative to (the
+    CLI's working directory, so they paste straight into `git blame`; MCP's `path`).
 
     `target` is the committed baseline file, or None for a baseline read from a git ref
     (`--since`, `label` is then the ref). A refusal tells the reader what to run; with
@@ -474,6 +475,7 @@ def strict_verdict(
         ungoverned=ungoverned,
         regenerate=regenerate,
     )
+    verdict = verdict.model_copy(update=scope_fields(graph, config))
     # A refused verdict already fails, and its reason is the module list or
     # the ungoverned-violation check. The fingerprint is the other hole: a
     # clean baseline, whose violation was never recorded, after the rule that
@@ -496,23 +498,12 @@ def strict_verdict(
     )
     if required:
         verdict = verdict.model_copy(update={"findings": (*verdict.findings, *required)})
-    if baseline.rules is None:
-        return verdict.model_copy(
-            update={
-                "rules_hint": (
-                    "baseline has no rules fingerprint; regenerate with "
-                    f"`{regenerate}` to catch a weakened archy.yaml"
-                )
-            }
-        )
-    current_rules = _rules_fingerprint(config) if config is not None else RulesFingerprint()
-    extra = tuple(
-        StrictFinding(kind="rule", modules=(), edges=(), detail=detail)
-        for detail in weakened_rules(baseline.rules, current_rules, since=label)
+    return apply_rules_fingerprint(
+        verdict,
+        baseline.rules,
+        None if config is None else _rules_fingerprint(config),
+        regenerate=regenerate,
     )
-    if not extra:
-        return verdict
-    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tuple[Violation, ...]:

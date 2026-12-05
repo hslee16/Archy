@@ -4,7 +4,7 @@ archy:owns        is_floating_pattern, match_layer
 archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check,
                   is_floating_pattern -> archy.contracts, archy.layers,
                   archy.layers_check, archy.layers_config, match_layer -> archy.diff,
-                  archy.layers, archy.layers_check
+                  archy.layers, archy.layers_check, archy.strict_scope
 """
 
 from __future__ import annotations

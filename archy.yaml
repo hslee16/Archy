@@ -81,6 +81,7 @@ layers:
       - "archy.impact"
       - "archy.path_kinds"
       - "archy.ratchet"
+      - "archy.strict_scope"
       - "archy.refactor"
       - "archy.simulate"
       - "archy.smell_compare"
