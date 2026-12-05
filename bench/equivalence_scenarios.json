@@ -516,6 +516,8 @@
     "args": [
       "affected",
       "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
       "{corpus}/archy.yaml"
     ],
     "append": {
@@ -528,6 +530,8 @@
     "args": [
       "affected",
       "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
       "{corpus}/archy.yaml",
       "--quiet"
     ],
@@ -541,6 +545,8 @@
     "args": [
       "affected",
       "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
       "{corpus}/archy.yaml",
       "--json"
     ],
