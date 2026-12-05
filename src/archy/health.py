@@ -41,7 +41,13 @@ from archy.graph_discovery import is_ignored_path
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_churn import commits_per_file
-from archy.health_directives import DirectiveError, directives_above, stray_directives
+from archy.health_directives import (
+    DirectiveError,
+    directives_above,
+    inline_directives,
+    stray_directives,
+    string_lines,
+)
 
 # Thresholds as `cs rules-config list-thresholds --language python` reports them
 # for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
@@ -308,19 +314,21 @@ def file_findings(
     """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
 
     Raises SyntaxError if it won't parse, and DirectiveError (a ValueError) for a
-    directive naming no smell. A directive that suppresses nothing, or sits above no
-    function, is named in `notes`.
+    directive naming no smell, wherever it sits. A directive that suppresses nothing,
+    sits above no function, or follows code on its line, is named in `notes`, and
+    directive-shaped text inside a string is not a directive at all.
     """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
     lines = source.splitlines()
+    strings = string_lines(source)
     kept: list[Finding] = []
     suppressed: list[Finding] = []
     notes: list[str] = []
     used: set[int] = set()
     for name, fn, is_method in _functions(tree):
         start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        directives = directives_above(start, lines, SMELLS, path)
+        directives = directives_above(start, lines, SMELLS, path, strings)
         used.update(d.line for d in directives)
         off = {d.smell for d in directives}
         flagged: set[str] = set()
@@ -345,7 +353,12 @@ def file_findings(
         )
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
-        for n in stray_directives(lines, used)
+        for n in stray_directives(lines, used, SMELLS, path, strings)
+    )
+    notes.extend(
+        f"{path}:{n}: an archy directive after code is not supported; "
+        "put it on its own line above the function"
+        for n in inline_directives(lines, SMELLS, path, strings)
     )
     return FileFindings(kept=tuple(kept), suppressed=tuple(suppressed), notes=tuple(notes))
 
