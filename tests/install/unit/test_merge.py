@@ -275,3 +275,22 @@ def test_claude_permissions_skips_all_tools_for_server_wide_deny(deny_entry):
     assert deny_entry in deny
     assert "Bash(ls:*)" in allow
     assert not any(p in allow for p in patterns)
+
+
+def test_render_claude_permissions_preserves_unhashable_allow_entries():
+    existing = json.dumps(
+        {"permissions": {"allow": [{"a": 1}, ["nested"], 42, None, "Bash(ls:*)"]}}
+    )
+    allow = json.loads(render_claude_permissions(existing))["permissions"]["allow"]
+    assert allow[:5] == [{"a": 1}, ["nested"], 42, None, "Bash(ls:*)"]
+    for pattern in permission_patterns():
+        assert pattern in allow
+
+
+def test_strip_claude_permissions_preserves_unhashable_allow_entries():
+    existing = json.dumps(
+        {"permissions": {"allow": [{"a": 1}, ["nested"], 42, None, "Bash(ls:*)"]}}
+    )
+    installed = render_claude_permissions(existing)
+    allow = json.loads(strip_claude_permissions(installed))["permissions"]["allow"]
+    assert allow == [{"a": 1}, ["nested"], 42, None, "Bash(ls:*)"]
