@@ -702,6 +702,35 @@ def test_an_unsure_star_inside_a_re_export_competes_with_the_import(tmp_path: Pa
     assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
 
 
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param("del Error\n", id="del"),
+        pytest.param("from .a import Error\n", id="re-import"),
+        pytest.param("from .a import *\n", id="star"),
+        pytest.param("for Error in []: pass\n", id="loop"),
+    ],
+)
+def test_a_base_of_this_modules_own_class_is_not_moved_by_what_follows(tmp_path: Path, later: str):
+    assert _base_of_c(tmp_path, ERR + CHILD + later) == "m"
+
+
+def test_a_class_nested_in_an_own_class_survives_a_later_del(tmp_path: Path):
+    m = IN_O + "class Error(Exception): pass\nclass C(O.Error): pass\ndel O\n"
+    assert _base_of_c(tmp_path, m) == "m"
+    # The nested class, not the one holding it: both live in `m`.
+    index = _index(tmp_path)
+    cls = index.nodes["pkg.m", "C"]
+    assert index.base_of("pkg.m", cls, cls.bases[0]) == ("pkg.m", "Error")
+
+
+def test_a_partly_read_all_re_exporting_the_same_class_still_links_through_a_hub(tmp_path: Path):
+    again = "from .a import Error\n__all__ = []\n__all__ += sorted(x for x in [])\n"
+    hub = "from .a import Error\nfrom .b import *\n"
+    m = "from .hub import Error\n" + CHILD
+    assert _base_of_c(tmp_path, m, hub=hub, b=again) == "a"
+
+
 def test_the_report_does_not_put_a_child_under_the_hidden_class(tmp_path: Path):
     sources = {
         "a.py": ERR + "class One(Error): pass\nclass Two(Error): pass\n",

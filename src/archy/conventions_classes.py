@@ -114,7 +114,7 @@ class ClassIndex:
         head, _, rest = dotted.partition(".")
         space = space or self._spaces.get(module, Namespace())
         if head in space.names:
-            return self._from_binding(space, head, rest)
+            return self._from_binding(module, space, head, rest)
         if rest:
             return None
         found = self._from_star_list(space.stars, _Lookup(head, set()))
@@ -122,17 +122,26 @@ class ClassIndex:
             return self._nested(module, head)
         return found
 
-    def _from_binding(self, space: Namespace, head: str, rest: str) -> ClassKey | None:
+    def _from_binding(self, module: str, space: Namespace, head: str, rest: str) -> ClassKey | None:
         """A name the module binds itself, unless a later star rebinds it."""
         targets = (space.names[head], *space.alternates.get(head, ()))
+
+        def bound() -> ClassKey | None:
+            # This module's class: what happens to the name afterwards does not
+            # move it, so the final namespace is not asked.
+            if targets[0] == f"{module}.{head}" and (module, head) in self.nodes:
+                owned = (module, rest or head)
+                return owned if owned in self.nodes else None
+            return self._first(targets, rest)
+
         if not rest:
             after = space.stars[space.bound_at.get(head, 0) :]
             # A binding the project cannot follow still competes with a star.
-            lookup = _Lookup(head, set(), otherwise=lambda: self._first(targets, "") or _UNSURE)
+            lookup = _Lookup(head, set(), otherwise=lambda: bound() or _UNSURE)
             later = self._from_star_list(after, lookup)
             if later is not None:
                 return later
-        return self._first(targets, rest)
+        return bound()
 
     def _first(self, targets: Iterable[str | None], rest: str) -> ClassKey | None:
         found = (
@@ -196,9 +205,10 @@ class ClassIndex:
         if name not in space.names:
             return self._from_stars(module, name, seen, depth)
         after = space.stars[space.bound_at.get(name, 0) :]
+        before = set(seen) if after else seen
 
         def held() -> ClassKey:
-            return self._target(full, set(seen), depth) or _UNSURE
+            return self._target(full, set(before), depth) or _UNSURE
 
         later = self._from_star_list(after, _Lookup(name, seen, depth, held))
         return self._target(full, seen, depth) if later is None else later
