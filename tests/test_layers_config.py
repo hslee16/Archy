@@ -356,3 +356,18 @@ def test_load_config_exclude_type_checking_imports_rejects_a_non_boolean(tmp_pat
     cfg.write_text(f"layers: {{}}\nforbid: []\nexclude_type_checking_imports: {bad}\n")
     with pytest.raises(LayerConfigError, match="exclude_type_checking_imports"):
         load_config(cfg)
+
+
+@pytest.mark.parametrize("raw", ["0", "0.0", "0.25", "1", "1.0"])
+def test_load_config_sdp_tolerance_accepts_unit_interval_bounds(tmp_path: Path, raw: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"layers: {{}}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: {raw}\n")
+    assert load_config(cfg).sdp.tolerance == float(raw)
+
+
+@pytest.mark.parametrize("bad", [".nan", ".inf", "-.inf", "-0.1", "-5", "1.01", "2"])
+def test_load_config_sdp_tolerance_rejects_non_finite_or_out_of_range(tmp_path: Path, bad: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"layers: {{}}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: {bad}\n")
+    with pytest.raises(LayerConfigError, match=r"sdp\.tolerance"):
+        load_config(cfg)
