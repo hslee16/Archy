@@ -561,12 +561,10 @@ def _str_value(node, source: bytes) -> str | None:
 
 def _import_bound_names(imports: list[ImportRef]) -> frozenset[str]:
     """Names the file's imports bind, as the file spells them: `from . import filter` binds
-    `filter`, `import os.path as p` binds `p`, and `import os.path` binds `os`."""
-    names: set[str] = set()
-    for ref in imports:
-        names.update(_names_bound_by(ref))
-    names.discard("*")
-    return frozenset(names)
+    `filter`, `import os.path as p` binds `p`, and `import os.path` binds `os`. An import under
+    `if TYPE_CHECKING:` never runs, so it binds nothing."""
+    runtime = (ref for ref in imports if not ref.type_checking)
+    return frozenset(name for ref in runtime for name in _names_bound_by(ref) if name != "*")
 
 
 def _names_bound_by(ref: ImportRef) -> tuple[str, ...]:
