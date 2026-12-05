@@ -86,11 +86,14 @@ class ClassIndex:
         self._shadows: dict[str, Shadows] = {}
         self._declared: dict[str, Exports | None] = {}
         for f in facts:
-            self._shadows[f.qualname] = local_shadows(f.body)
             self._declared[f.qualname] = f.declared
-            self._spaces[f.qualname] = module_namespace(
+            space = module_namespace(
                 f.body, f.qualname, is_package=f.is_package, relative=_relative
             )
+            self._spaces[f.qualname] = space
+            # A class with a view is at module scope, where nothing local shadows.
+            nested = (c for c in f.all_classes if (c.name, c.lineno) not in space.views)
+            self._shadows[f.qualname] = local_shadows(f.body, nested)
             for cls in f.all_classes:
                 self.nodes.setdefault((f.qualname, cls.name), cls)
 
@@ -189,13 +192,27 @@ class ClassIndex:
         module, _, name = full.rpartition(".")
         if module not in self._spaces:
             return self._member_of_class(module, name, seen, depth)
-        names = self._spaces[module].names
-        if name not in names:
+        space = self._spaces[module]
+        if name not in space.names:
             return self._from_stars(module, name, seen, depth)
-        target = names[name]
+        after = space.stars[space.bound_at.get(name, 0) :]
+
+        def held() -> ClassKey:
+            return self._target(full, set(seen), depth) or _UNSURE
+
+        later = self._from_star_list(after, _Lookup(name, seen, depth, held))
+        return self._target(full, seen, depth) if later is None else later
+
+    def _target(self, full: str, seen: set[str], depth: int) -> ClassKey | None:
+        """What the module's own binding of the name leads to."""
+        module, _, name = full.rpartition(".")
+        target = self._spaces[module].names[name]
+        if target is None:
+            # Bound, but to nothing followed: no other source may answer instead.
+            return _UNSURE
         if target == full:
             return (module, name) if (module, name) in self.nodes else None
-        return None if target is None else self._follow(target, seen, depth + 1)
+        return self._follow(target, seen, depth + 1)
 
     def _member_of_class(
         self, owner: str, name: str, seen: set[str], depth: int

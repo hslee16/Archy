@@ -665,6 +665,43 @@ def test_an_unsure_re_export_does_not_fall_back_to_another_branch(tmp_path: Path
     assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(ERR + "for Error in []: pass\n", id="loop-target"),
+        pytest.param(
+            "if sys.version_info < (3,):\n    from .a import Error\n"
+            "else:\n    from .c import Error\n",
+            id="version-arms",
+        ),
+        pytest.param("Error = OSError\n", id="builtin-alias"),
+    ],
+)
+def test_an_unknown_name_in_a_star_source_does_not_fall_to_an_earlier_star(
+    tmp_path: Path, source: str
+):
+    m = "from .a import *\nfrom .b import *\n" + CHILD
+    assert _base_of_c(tmp_path, m, b=source, c=ERR) is None
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        pytest.param("from .a import Error\n", id="after-an-import"),
+        pytest.param(ERR, id="after-a-local-class"),
+    ],
+)
+def test_a_later_star_wins_inside_a_re_export_too(tmp_path: Path, first: str):
+    m = "from .hub import Error\n" + CHILD
+    assert _base_of_c(tmp_path, m, hub=first + "from .b import *\n") == "b"
+
+
+def test_an_unsure_star_inside_a_re_export_competes_with_the_import(tmp_path: Path):
+    m = "from .hub import Error\n" + CHILD
+    hub = "from .a import Error\nfrom .b import *\n"
+    assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
+
+
 def test_the_report_does_not_put_a_child_under_the_hidden_class(tmp_path: Path):
     sources = {
         "a.py": ERR + "class One(Error): pass\nclass Two(Error): pass\n",

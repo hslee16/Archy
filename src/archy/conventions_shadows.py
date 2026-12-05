@@ -11,7 +11,9 @@ archy:owns        local_shadows
 from __future__ import annotations
 
 import ast
+from bisect import bisect_left
 from collections.abc import Iterable, Iterator
+from functools import singledispatch
 
 from archy.conventions_namespace import _dotted
 
@@ -23,25 +25,46 @@ Shadows = dict[tuple[str, int], dict[str, bool]]
 _Bound = list[tuple[str, ast.AST]]
 
 
-def local_shadows(body: list[ast.stmt]) -> Shadows:
+def local_shadows(body: list[ast.stmt], nested: Iterable[ast.ClassDef]) -> Shadows:
+    """Only the scopes around a class in `nested` are read: walking every
+    function of a large package costs far more than the rest of the index."""
+    lines = sorted(cls.lineno for cls in nested if cls.bases)
+    if not lines:
+        return {}
     shadows: Shadows = {}
     # A worklist, not recursion: scopes can nest as deep as the source is long.
     pending: list[tuple[ast.AST, dict[str, bool]]] = [
-        (node, {}) for node in _own_nodes(body) if isinstance(node, _SCOPES)
+        (node, {}) for node in _own_nodes(body) if _around(node, lines)
     ]
     while pending:
         scope, outer = pending.pop()
         own = list(_own_nodes(ast.iter_child_nodes(scope)))
         bound = [(name, node) for node in own for name in _bound_by(node)]
-        for node in own:
-            if isinstance(node, ast.ClassDef):
-                shadows[node.name, node.lineno] = _seen_by(node, scope, bound, outer)
-        # What a function binds is visible further in; what a class body binds is not.
-        inherited = outer
-        if isinstance(scope, _FUNCTIONS):
-            inherited = outer | _merged(bound)
-        pending.extend((node, inherited) for node in own if isinstance(node, _SCOPES))
+        shadows.update(_classes_in(scope, own, bound, outer))
+        inherited = _inherited(scope, bound, outer)
+        pending.extend((node, inherited) for node in own if _around(node, lines))
     return shadows
+
+
+def _classes_in(
+    scope: ast.AST, own: list[ast.AST], bound: _Bound, outer: dict[str, bool]
+) -> Shadows:
+    """What the bases of each class directly in `scope` see shadowed."""
+    classes = (node for node in own if isinstance(node, ast.ClassDef))
+    return {(c.name, c.lineno): _seen_by(c, scope, bound, outer) for c in classes}
+
+
+def _around(node: ast.AST, lines: list[int]) -> bool:
+    """A scope whose source holds one of `lines`."""
+    if not isinstance(node, _SCOPES):
+        return False
+    at = bisect_left(lines, node.lineno)
+    return at < len(lines) and lines[at] <= (node.end_lineno or node.lineno)
+
+
+def _inherited(scope: ast.AST, bound: _Bound, outer: dict[str, bool]) -> dict[str, bool]:
+    """What a function binds is visible further in; what a class body binds is not."""
+    return outer | _merged(bound) if isinstance(scope, _FUNCTIONS) else outer
 
 
 def _seen_by(
@@ -79,15 +102,24 @@ def _own_nodes(roots: Iterable[ast.AST]) -> Iterator[ast.AST]:
             pending.extend(ast.iter_child_nodes(node))
 
 
+@singledispatch
 def _bound_by(node: ast.AST) -> list[str]:
-    if isinstance(node, _SCOPES):
-        return [node.name]
-    if isinstance(node, ast.alias):
-        return [node.asname or node.name.partition(".")[0]]
-    if isinstance(node, ast.arg):
-        return [node.arg]
-    if isinstance(node, ast.Name):
-        return [] if isinstance(node.ctx, ast.Load) else [node.id]
-    # `except E as x`, `case x`, `case {**x}`.
+    """The names a node binds in the scope that holds it."""
+    # A `def` or `class`, `except E as x`, `case x`, `case {**x}`.
     name = getattr(node, "name", None) or getattr(node, "rest", None)
     return [name] if isinstance(name, str) else []
+
+
+@_bound_by.register(ast.alias)
+def _bound_by_import(node: ast.alias) -> list[str]:
+    return [node.asname or node.name.partition(".")[0]]
+
+
+@_bound_by.register(ast.arg)
+def _bound_by_parameter(node: ast.arg) -> list[str]:
+    return [node.arg]
+
+
+@_bound_by.register(ast.Name)
+def _bound_by_store(node: ast.Name) -> list[str]:
+    return [] if isinstance(node.ctx, ast.Load) else [node.id]
