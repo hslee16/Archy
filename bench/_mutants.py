@@ -9,10 +9,12 @@ each mutant is one span replacement:
 - returns: `return <expr>` becomes `return None` (a `True`, `False` or `None` return
   is left to the constant flip)
 
-Annotations are skipped: under `from __future__ import annotations` they are never
-evaluated, so every mutant of one would be equivalent. No other equivalent mutant
-is detected; whether two operands can differ at a site depends on run-time values,
-which the tree does not carry, and a guess would hide real gaps (#894).
+Annotations are skipped: a plain one under `from __future__ import annotations` is
+never evaluated, so a mutant of it would be equivalent. The skip is wider than that:
+pydantic and the MCP tool signatures do evaluate theirs, so a bound written there
+(`Field(ge=0)`) is not mutated. No other equivalent mutant is detected; whether two
+operands can differ at a site depends on run-time values, which the tree does not
+carry, and a guess would hide real gaps (#894).
 
 archy:owns        Mutant, NotApplied, apply, mutants
 """
