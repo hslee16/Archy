@@ -36,6 +36,7 @@ from archy.cli_render_history import (
 )
 from archy.cycles import scan_cycles
 from archy.diff import (
+    CapturedSnapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -245,13 +246,18 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
     g, full = _load_graph_pair(path)
     snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
-    # A findings-only file records no smells, so do not spend time finding them.
-    if not findings_only:
-        snap = with_smells(snap, path, graph_kwargs(path))
+    snap = _smells_to_store(snap, path, findings_only=findings_only)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
+
+
+def _smells_to_store(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
+    """`snap` with its smells, unless the file cannot hold them: then none are looked for."""
+    if findings_only:
+        return snap
+    return with_smells(snap, path, graph_kwargs(path))
 
 
 def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):

@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Callable, Hashable
+from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
 
@@ -67,6 +68,7 @@ OTHER_DETECTOR = "the baseline used a different smell detector; re-run `archy sn
 # rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
 # the records of a sample, so such a change cannot land without it.
 DETECTOR_VERSION = 1
+_CACHED_FILES = 8192
 
 
 class SmellRecord(BaseModel):
@@ -119,7 +121,11 @@ _Snap = TypeVar("_Snap", bound=BaseModel)
 
 
 def with_smells(
-    snapshot: _Snap, root: Path, scan_kwargs: dict, *, git_visible: bool = False
+    snapshot: _Snap,
+    root: Path,
+    scan_kwargs: dict,
+    *,
+    git_visible: bool = False,
 ) -> _Snap:
     """`snapshot` carrying the smells under `root`, the tree it was taken from.
 
@@ -159,7 +165,7 @@ def collect_smells(
         if only is not None and rel not in only:
             continue
         try:
-            records.extend(_file_records(file, rel, limits))
+            records.extend(_source_records(file.read_text(encoding="utf-8"), rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;
         # RecursionError, an expression too deep for the nesting walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
@@ -167,18 +173,20 @@ def collect_smells(
     return SmellInventory(thresholds=limits, records=tuple(records), skipped=tuple(skipped))
 
 
-def _file_records(file: Path, rel: str, limits: Thresholds) -> list[SmellRecord]:
-    source = file.read_text(encoding="utf-8")
+# Most files are the same on both sides of a `--since` diff, and between two calls
+# to the MCP server, so each (source, path, thresholds) is measured once.
+@lru_cache(maxsize=_CACHED_FILES)
+def _source_records(source: str, rel: str, limits: Thresholds) -> tuple[SmellRecord, ...]:
     found = file_findings(source, rel, limits)
     if not (found.kept or found.suppressed):
-        return []
+        return ()
     features = extract_function_features(source.encode("utf-8"))
     signatures = _signatures(source)
-    return [
+    return tuple(
         _record(finding, features.get(finding.line), signatures[finding.line], suppressed)
         for group, suppressed in ((found.kept, False), (found.suppressed, True))
         for finding in group
-    ]
+    )
 
 
 def _record(

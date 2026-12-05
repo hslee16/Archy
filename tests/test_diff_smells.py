@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy import smell_diff
 from archy.cli import main
 from archy.diff import Snapshot, compute_diff, read_snapshot, snapshot_to_dict
 from archy.graph import DEFAULT_IGNORED_DIRS
@@ -608,7 +609,7 @@ def test_a_findings_only_snapshot_does_not_look_for_smells(
     def never(*args, **kwargs):
         raise AssertionError("smells collected for a file that cannot hold them")
 
-    monkeypatch.setattr("archy.cli_history.with_smells", never)
+    monkeypatch.setattr("archy.smell_diff.collect_smells", never)
     _invoke("snapshot", str(project), "--findings-only", "--out", str(project / "base.json"))
 
 
@@ -649,3 +650,26 @@ def test_a_link_into_an_ignored_directory_is_still_left_out(tmp_path: Path):
     except OSError:
         pytest.skip("this machine cannot create symlinks")
     assert [f.path for f in compute_health(tmp_path).files] == ["kept.py"]
+
+
+def test_a_file_unchanged_between_two_collections_is_measured_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    measured: list[str] = []
+    real = smell_diff.file_findings
+
+    def spy(source: str, path: str, thresholds: Thresholds):
+        measured.append(path)
+        return real(source, path, thresholds)
+
+    monkeypatch.setattr(smell_diff, "file_findings", spy)
+    # Content no other test writes, so the cache cannot already hold it.
+    for side in ("before", "after"):
+        (tmp_path / side).mkdir()
+        (tmp_path / side / "same.py").write_text(wide("measured_once"))
+        (tmp_path / side / "changed.py").write_text(wide(f"only_{side}"))
+    before = collect_smells(tmp_path / "before")
+    after = collect_smells(tmp_path / "after")
+    assert measured == ["changed.py", "same.py", "changed.py"]
+    assert [r.finding.function for r in before.records] == ["only_before", "measured_once"]
+    assert [r.finding.function for r in after.records] == ["only_after", "measured_once"]
