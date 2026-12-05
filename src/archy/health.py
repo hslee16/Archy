@@ -43,6 +43,12 @@ from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_churn import commits_per_file
 from archy.health_directives import DirectiveError, directives_above, stray_directives
 from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
+
+# Released as names of this module, so they stay importable from it.
+from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
+from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
+from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
 from archy.path_kinds import is_test_path
 
 SMELL_ARGUMENTS = "Excess Number of Function Arguments"

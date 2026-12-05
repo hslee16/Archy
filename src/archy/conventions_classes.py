@@ -30,7 +30,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from archy.conventions_namespace import Namespace, _dotted, module_namespace
-from archy.graph_resolve import resolve_relative_import
+from archy.graph import resolve_relative_import
 
 ClassKey = tuple[str, str]
 # The deepest re-export chain followed: longer than any real one, and short of

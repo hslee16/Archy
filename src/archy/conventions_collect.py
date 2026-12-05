@@ -15,8 +15,8 @@ from pathlib import Path
 
 from archy.conventions_exports import read_exports
 from archy.conventions_models import UnparsedModule
-from archy.graph_models import Module
-from archy.graph_resolve import (
+from archy.graph import (
+    Module,
     _follow_reexport_chains,
     resolve_from_import,
     resolve_relative_import,

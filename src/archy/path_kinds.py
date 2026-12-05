@@ -7,9 +7,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-# Test directory names (matched as path segments). Basenames (conftest.py,
-# test_*.py, *_test.py) are matched separately in is_test_path.
+# Test directory names (matched as path segments). Basenames are matched
+# separately, in _is_test_filename.
 _TEST_DIR_SEGMENTS = frozenset({"tests", "test"})
+
+
+def _is_test_filename(name: str) -> bool:
+    return name == "conftest.py" or name.endswith("_test.py") or name.startswith("test_")
 
 
 def is_test_path(path: str) -> bool:
@@ -25,7 +29,4 @@ def is_test_path(path: str) -> bool:
     matters), and `archy health` to leave test files out of a whole-project scan.
     """
     p = Path(path)
-    name = p.name
-    if name == "conftest.py" or name.endswith("_test.py") or name.startswith("test_"):
-        return True
-    return any(seg in _TEST_DIR_SEGMENTS for seg in p.parts)
+    return _is_test_filename(p.name) or any(seg in _TEST_DIR_SEGMENTS for seg in p.parts)

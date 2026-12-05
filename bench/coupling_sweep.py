@@ -13,7 +13,7 @@ things that DO inform the defaults:
   sits where coincidental low-support pairs have dropped but genuine coupling
   remains.
 * **Source/test composition** - each surfaced pair is classified src<->src /
-  src<->test / test<->test (reusing the #247 `duplicates.is_test_path`), to
+  src<->test / test<->test (reusing the #247 `path_kinds.is_test_path`), to
   decide whether source<->test co-change (a test changing with the module it
   tests) is signal worth keeping or noise to scope out by default.
 
