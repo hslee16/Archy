@@ -154,6 +154,7 @@ def _impact_to_dict(result: Impact) -> dict:
         "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
         "impacted": list(result.impacted),
+        "propagation_cost": result.propagation_cost,
         "chains": [
             {
                 "impacted": c.impacted,
@@ -190,6 +191,8 @@ def _impact_to_text(result: Impact) -> str:
             f"# {len(result.impacted)} module(s) depend on {len(result.changed)} changed module(s)"
         )
     lines = [headline]
+    if not result.nothing_resolved:
+        lines.append(f"# propagation_cost: {result.propagation_cost:.3f}")
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Impacted (transitive dependents):", result.impacted))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))

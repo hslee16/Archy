@@ -415,11 +415,11 @@ A file that matches no module is listed as unresolved, with a `did you mean` whe
 
 ### Design Structure Matrix (`archy dsm`)
 
-The DSM puts modules on both axes in a chosen ordering, and cell `(row=source, col=target)` is non-empty when source imports target. Reading positionally exposes properties any single scalar would hide: block-diagonal cohesion under community grouping, above-diagonal back-edges under topological ordering, off-block layer leakage under layer grouping. Visualization-only ([`docs/research/DSM_EMPIRICS.md`](docs/research/DSM_EMPIRICS.md) for why no scalar joins the score).
+The DSM puts modules on both axes in a chosen ordering, and cell `(row=source, col=target)` is non-empty when source imports target. Reading positionally exposes properties any single scalar would hide: block-diagonal cohesion under community grouping, below-diagonal back-edges under topological ordering, off-block layer leakage under layer grouping. Visualization-only ([`docs/research/DSM_EMPIRICS.md`](docs/research/DSM_EMPIRICS.md) for why no scalar joins the score).
 
 ```bash
 archy dsm path/to/project --group community     # block-diagonal orientation
-archy dsm path/to/project --group topological   # back-edges sit above diagonal
+archy dsm path/to/project --group topological   # back-edges sit below the diagonal
 archy dsm path/to/project --group layer --weight calls   # cross-layer call traffic
 archy dsm path/to/project --focus pkg.module --focus-depth 1   # focal neighborhood
 archy dsm path/to/project --format json > .archy/dsm-before.json

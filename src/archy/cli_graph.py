@@ -268,7 +268,10 @@ def _dsm_options(
 @_dsm_options(
     helps={
         "group": "How to order rows/columns. Defaults to community-detected blocks.",
-        "weight": "Cell value: binary edge presence (imports) or call_count (calls).",
+        "weight": (
+            "Cell value: binary edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "Qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "Hop count for --focus (default 1).",
         "package": "Keep only modules whose qualname starts with this prefix.",
@@ -307,8 +310,8 @@ def dsm(
     (row=source, col=target) is non-empty when source imports target.
     Use `--group=community` to see block-diagonal cohesion,
     `--group=layer` for layer-violation forensics, or
-    `--group=topological` to localize back-edges (cycles appear as
-    above-diagonal entries within an SCC block).
+    `--group=topological` to localize back-edges (entries below the
+    diagonal within an SCC block, where the source row follows the target column).
 
     For large projects, narrow with `--focus=<module>` or
     `--package=<prefix>`, or use `--format=json` and let the agent
@@ -372,7 +375,10 @@ def dsm(
 @_dsm_options(
     helps={
         "group": "dsm view: how to order rows/columns.",
-        "weight": "dsm view: cell value, edge presence (imports) or call_count (calls).",
+        "weight": (
+            "dsm view: cell value, edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "dsm view: hop count for --focus.",
         "package": "dsm view: keep only modules whose qualname starts with this prefix.",
@@ -435,8 +441,13 @@ def render(
     if out_path is None:
         click.echo(html, nl=False)
         return
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(html, encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        safe_path = str(out_path).encode("utf-8", "backslashreplace").decode("utf-8")
+        safe_exc = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
+        raise click.ClickException(f"cannot write {safe_path}: {safe_exc}") from exc
     click.echo(f"Wrote {out_path}", err=True)
 
 

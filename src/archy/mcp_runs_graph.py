@@ -32,9 +32,6 @@ from archy.dsm import (
     read_dsm,
     summarize_dsm,
 )
-from archy.duplicates import (
-    is_test_path,
-)
 from archy.gitlog import (
     resolve_changed_paths,
 )
@@ -65,6 +62,7 @@ from archy.mcp_runs_core import (
     _validate_weight,
     resolve_against,
 )
+from archy.path_kinds import is_test_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 

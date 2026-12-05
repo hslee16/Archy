@@ -20,7 +20,7 @@ from archy.diff import Snapshot, compute_diff, read_snapshot, snapshot_to_dict
 from archy.graph import DEFAULT_IGNORED_DIRS
 from archy.health import COMPLEX_METHOD_NOTE, Thresholds, compute_health
 from archy.mcp import create_server
-from archy.smell_diff import (
+from archy.smell_compare import (
     DETECTOR_VERSION,
     FINDINGS_ONLY_NO_SMELLS,
     NO_SMELL_DATA,
@@ -28,9 +28,9 @@ from archy.smell_diff import (
     OTHER_THRESHOLDS,
     SmellDiff,
     SmellInventory,
-    collect_smells,
     compare_smells,
 )
+from archy.smell_diff import collect_smells
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 

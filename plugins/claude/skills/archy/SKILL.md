@@ -152,7 +152,7 @@ archy_dsm(path=".", group_by="community")
 # or: archy_dsm(path=".", package="src.app")
 ```
 
-Returns a compact summary by default (block structure, counts, back-edges, cross-block coupling); pass `response_format="full"` for the full positional matrix (ordered row/col list plus a sparse cell list, grouped into block-diagonal blocks; refused over `DEFAULT_MAX_DSM_CELLS` cells). `group_by="community"` orients in an unfamiliar codebase via Newman-community blocks; `"layer"` makes cross-layer dependencies visible as off-block entries; `"topological"` puts cycles above the diagonal so back-edges localize to specific module pairs. `weight="calls"` exposes `call_count` instead of binary edge presence. Pass `focus=<qualname>` to keep just the focus + its N-hop neighborhood, or `package=<prefix>` to scope to a single subpackage. The DSM is *visualization-only*, never a score input; agents read it positionally, not as a number ([`docs/research/DSM_EMPIRICS.md`](https://github.com/hslee16/Archy/blob/main/docs/research/DSM_EMPIRICS.md) for why).
+Returns a compact summary by default (block structure, counts, back-edges, cross-block coupling); pass `response_format="full"` for the full positional matrix (ordered row/col list plus a sparse cell list, grouped into block-diagonal blocks; refused over `DEFAULT_MAX_DSM_CELLS` cells). `group_by="community"` orients in an unfamiliar codebase via Newman-community blocks; `"layer"` makes cross-layer dependencies visible as off-block entries; `"topological"` puts back-edges below the diagonal so they localize to specific module pairs. `weight="calls"` exposes `call_count` instead of binary edge presence. Pass `focus=<qualname>` to keep just the focus + its N-hop neighborhood, or `package=<prefix>` to scope to a single subpackage. The DSM is *visualization-only*, never a score input; agents read it positionally, not as a number ([`docs/research/DSM_EMPIRICS.md`](https://github.com/hslee16/Archy/blob/main/docs/research/DSM_EMPIRICS.md) for why).
 
 For refactor priority across the whole codebase, the behavioral lens ranks files by `cc_sum * git_commit_count` (Tornhill / CodeScene's "Code Red"; replaces the old `archy_hotspots`):
 
@@ -277,7 +277,7 @@ The MCP server also exposes a `loop` **prompt** containing the canonical playboo
 
 - "What are the natural top-level blocks of this codebase?" → `group_by="community"` (Newman block-diagonal cohesion)
 - "Which dependencies cross declared layers?" → `group_by="layer"` (off-block entries name the violations; pair with `weight="calls"` to weight by call traffic)
-- "Which edges close which cycle?" → `group_by="topological"` (back-edges appear above the diagonal within an SCC block, named by source and target)
+- "Which edges close which cycle?" → `group_by="topological"` (back-edges appear below the diagonal within an SCC block, named by source and target)
 - "Is this module's neighborhood healthy?" → any grouping with `focus=<qualname>` to keep the matrix focused on the relevant rows and columns
 - "Show me only this subpackage" → any grouping with `package=<prefix>`
 

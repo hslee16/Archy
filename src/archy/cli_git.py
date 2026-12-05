@@ -47,7 +47,6 @@ from archy.duplicates import (
     compute_duplicates,
     compute_near_duplicates,
     demote_independent,
-    is_test_path,
 )
 from archy.gitlog import (
     InvalidSinceError,
@@ -70,6 +69,7 @@ from archy.mcp_runs_git import (
     _rows_for_lens,
     _validate_since,
 )
+from archy.path_kinds import is_test_path
 from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,

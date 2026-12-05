@@ -114,7 +114,7 @@ invalidates every later diff.
 
    The DSM is structured context an agent reads positionally rather
    than a number to act on: block-diagonal blocks under community
-   grouping name the top-level decomposition; above-diagonal entries
+   grouping name the top-level decomposition; below-diagonal entries
    under topological ordering localize back-edges to specific module
    pairs; off-block entries under layer grouping show which
    dependencies cross declared layers. Save the JSON output as a DSM

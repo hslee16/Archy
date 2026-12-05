@@ -192,7 +192,7 @@ def test_dsm_shared_option_order(command: str, option_order: list[str]) -> None:
                 "--group [community|layer|topological] How to order rows/columns. "
                 "Defaults to community-detected blocks.",
                 "--weight [imports|calls] Cell value: binary edge presence (imports) "
-                "or call_count (calls).",
+                "or call_count, floored at 1 for import-only edges (calls).",
                 "--focus TEXT Qualname to focus on; keeps focus + its N-hop neighborhood.",
                 "--focus-depth INTEGER Hop count for --focus (default 1).",
                 "--package TEXT Keep only modules whose qualname starts with this prefix.",
@@ -204,7 +204,8 @@ def test_dsm_shared_option_order(command: str, option_order: list[str]) -> None:
             [
                 "--group [community|layer|topological] dsm view: how to order rows/columns.",
                 "--weight [imports|calls] dsm view: cell value, "
-                "edge presence (imports) or call_count (calls).",
+                "edge presence (imports) or call_count, "
+                "floored at 1 for import-only edges (calls).",
                 "--focus TEXT dsm view: qualname to focus on; "
                 "keeps focus + its N-hop neighborhood.",
                 "--focus-depth INTEGER dsm view: hop count for --focus.",
