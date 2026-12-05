@@ -564,16 +564,25 @@ def _import_bound_names(imports: list[ImportRef]) -> frozenset[str]:
     `filter`, `import os.path as p` binds `p`, and `import os.path` binds `os`."""
     names: set[str] = set()
     for ref in imports:
-        if ref.imported_names:
-            aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
-            names.update(
-                alias or name for name, alias in zip(ref.imported_names, aliases, strict=True)
-            )
-        else:
-            alias = ref.imported_aliases[0] if ref.imported_aliases else None
-            names.add(alias or ref.module.split(".")[0])
+        names.update(_names_bound_by(ref))
     names.discard("*")
     return frozenset(names)
+
+
+def _names_bound_by(ref: ImportRef) -> tuple[str, ...]:
+    if ref.imported_names:
+        return _from_import_names(ref)
+    return (_plain_import_name(ref),)
+
+
+def _from_import_names(ref: ImportRef) -> tuple[str, ...]:
+    aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
+    return tuple(alias or name for name, alias in zip(ref.imported_names, aliases, strict=True))
+
+
+def _plain_import_name(ref: ImportRef) -> str:
+    alias = ref.imported_aliases[0] if ref.imported_aliases else None
+    return alias or ref.module.split(".")[0]
 
 
 def _handle_call(node, source: bytes, bound: frozenset[str] = frozenset()) -> CallRef | None:
