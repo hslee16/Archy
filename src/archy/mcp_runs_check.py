@@ -152,7 +152,11 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
 
     config, coverage, coverage_error = _brief_coverage(path)
 
-    contracts = run_contracts(path, config_filename=None) if with_contracts else None
+    contracts = (
+        run_contracts(path, config_filename=None, archy_config=discover_config(path))
+        if with_contracts
+        else None
+    )
     checked, unverifiable_reason = (
         contracts_verdict(contracts) if contracts is not None else (False, None)
     )
@@ -377,7 +381,9 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
     )
 
 
-def run_contracts(path: Path, *, config_filename: Path | None) -> ContractsPayload:
+def run_contracts(
+    path: Path, *, config_filename: Path | None, archy_config: Path | None = None
+) -> ContractsPayload:
     from archy.contracts import (
         ContractsConfigError,
         ContractsNotAvailable,
@@ -385,7 +391,7 @@ def run_contracts(path: Path, *, config_filename: Path | None) -> ContractsPaylo
     )
 
     try:
-        result = run_contracts(path, config_filename=config_filename)
+        result = run_contracts(path, config_filename=config_filename, archy_config=archy_config)
     except ContractsNotAvailable as exc:
         return ContractsPayload(available=False, error=str(exc))
     except ContractsConfigError as exc:

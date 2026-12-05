@@ -318,7 +318,7 @@ archy contracts path/to/project --format json
 
 1. The `--config` argument if passed.
 2. `.importlinter` in the project root: the **canonical** contracts config.
-3. `archy.yaml`: best-effort fallback. Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
+3. `archy.yaml`: best-effort fallback. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
 
 Two configs, one concern each:
 

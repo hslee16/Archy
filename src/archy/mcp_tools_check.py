@@ -122,7 +122,9 @@ def register_archy_check(server: Server) -> None:
         result = run_check(root, config_path=_resolve_optional(root, config_path))
         if contracts and isinstance(result, CheckPayload):
             payload = run_contracts(
-                root, config_filename=_resolve_optional(root, contracts_config_path)
+                root,
+                config_filename=_resolve_optional(root, contracts_config_path),
+                archy_config=Path(result.config_path),
             )
             # Only a verdict counts as "checked". Requesting contracts and having
             # import-linter turn out to be missing leaves the rules exactly as

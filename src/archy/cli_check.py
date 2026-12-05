@@ -100,7 +100,7 @@ from archy.scan_config import (
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
     help="Explicit .importlinter path for --contracts (default: discovered, else derived "
-    "from archy.yaml `forbid:`).",
+    "from the `forbid:` rules of the config being checked).",
 )
 @_layer_config_errors
 def check(
@@ -125,7 +125,8 @@ def check(
     config_path, config = _check_config(path, config_path)
     run = _check_scan(path, config_path, config)
     if with_contracts:
-        run = run.model_copy(update={"contracts": _run_check_contracts(path, contracts_config)})
+        outcome = _run_check_contracts(path, contracts_config, config_path)
+        run = run.model_copy(update={"contracts": outcome})
 
     if fmt == "json":
         click.echo(json.dumps(_check_payload(run), indent=2, sort_keys=True))
@@ -319,7 +320,9 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     sys.exit(0 if result.verified else 1)
 
 
-def _run_check_contracts(path: Path, config_filename: Path | None) -> ContractsOutcome:
+def _run_check_contracts(
+    path: Path, config_filename: Path | None, archy_config: Path | None
+) -> ContractsOutcome:
     """Run contracts for `check --contracts`, and never let it fail the check.
 
     A missing `import-linter` or an unreadable contracts config is a reason the
@@ -340,7 +343,8 @@ def _run_check_contracts(path: Path, config_filename: Path | None) -> ContractsO
     from archy.contracts import run_contracts
 
     try:
-        return ContractsOutcome(result=run_contracts(path, config_filename=config_filename))
+        result = run_contracts(path, config_filename=config_filename, archy_config=archy_config)
+        return ContractsOutcome(result=result)
     except ContractsNotAvailable as exc:
         click.echo(f"# --contracts unavailable: {exc}", err=True)
         return ContractsOutcome(available=False, error=str(exc))

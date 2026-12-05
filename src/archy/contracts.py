@@ -13,8 +13,9 @@ Config resolution order:
      Protected, AcyclicSiblings) and `ignore_imports` whitelists for
      legitimate transitive edges. Recommended for any project that needs
      more than a clean direct-edge rule.
-  3. `archy.yaml` in the project root, translated to a list of Forbidden
-     contracts (one per `forbid` rule). Best-effort fallback so a project
+  3. `archy.yaml`, translated to a list of Forbidden contracts (one per
+     `forbid` rule): the file the caller already checked against
+     (`archy_config`), else the one in the project root. Best-effort fallback so a project
      with only an archy.yaml can run `archy contracts` without extra
      config; emits a UserWarning because this path cannot express
      `ignore_imports` (transitive false-positives are unavoidable).
@@ -164,6 +165,8 @@ class ContractsConfigError(RuntimeError):
 def run_contracts(
     project_dir: Path,
     config_filename: str | Path | None = None,
+    *,
+    archy_config: Path | None = None,
 ) -> ContractsResult:
     """Run import-linter against `project_dir` and return a structured result.
 
@@ -173,8 +176,10 @@ def run_contracts(
 
     Config resolution: `config_filename` (if given) wins; otherwise prefers
     `.importlinter` in `project_dir`; otherwise falls back to translating
-    `archy.yaml` into Forbidden contracts. Raises `ContractsConfigError`
-    if none are present.
+    `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
+    A caller that ran a layer check passes the config it used, so the
+    transitive verdict is about the same rules (#1222). Raises
+    `ContractsConfigError` if none are present.
     """
     try:
         from importlinter import configuration as _configuration  # noqa: F401
@@ -202,10 +207,12 @@ def run_contracts(
         with _ProjectOnSysPath(project_dir):
             return _drive_import_linter(config_path=importlinter_path)
 
-    archy_yaml_path = project_dir / "archy.yaml"
+    archy_yaml_path = (
+        archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
+    )
     if archy_yaml_path.exists():
         try:
-            user_options = _archy_yaml_to_user_options(archy_yaml_path)
+            user_options = _archy_yaml_to_user_options(archy_yaml_path, project_dir)
         except LayerConfigError as exc:
             raise ContractsConfigError(
                 f"could not derive contracts from {archy_yaml_path}: {exc}"
@@ -246,7 +253,7 @@ def _drive_import_linter(
     derive contracts from archy.yaml). Imports are deferred so the
     optional-dep guard in `run_contracts` triggers first.
     """
-    from grimp.exceptions import GrimpException, NotATopLevelModule
+    from grimp.exceptions import GrimpException
     from importlinter import configuration
     from importlinter.application.use_cases import (
         _register_contract_types,
@@ -280,24 +287,8 @@ def _drive_import_linter(
         GrimpException,
         ValueError,
     ) as exc:
-        source = (
-            str(config_path) if config_path is not None else "contracts derived from archy.yaml"
-        )
-        reason = " ".join(str(exc).splitlines()) or type(exc).__name__
-        if isinstance(exc, NotATopLevelModule) and user_options is not None:
-            dotted = [root for root in _root_packages(user_options) if "." in root]
-            got = ", ".join(repr(root) for root in dotted)
-            tops = dict.fromkeys(root.split(".")[0] for root in dotted)
-            use = ", ".join(repr(top) for top in tops)
-            reason += f"; root_package must be a top-level package (got {got}; use {use})"
-        elif isinstance(exc, ValueError) and re.fullmatch(r"Module '.+' does not exist\.", reason):
-            reason = (
-                f"a contract names a module that is not in the import graph: {reason} "
-                "Check the layer patterns in archy.yaml (or the module names in "
-                ".importlinter) against the modules archy discovers, which "
-                "`archy graph . --format json` lists."
-            )
-        raise ContractsConfigError(f"{source}: {reason}") from exc
+        message = _refusal_message(exc, config_path, user_options, derived_from)
+        raise ContractsConfigError(message) from exc
     finally:
         os.chdir(prior_cwd)
 
@@ -324,6 +315,45 @@ def _drive_import_linter(
         module_count=int(report.module_count),
         import_count=int(report.import_count),
         contracts=tuple(contracts),
+    )
+
+
+def _refusal_message(
+    exc: Exception,
+    config_path: Path | None,
+    user_options: UserOptions | None,
+    derived_from: str | None,
+) -> str:
+    """Why import-linter could not run, prefixed with the config at fault."""
+    from grimp.exceptions import NotATopLevelModule
+
+    derived_name = Path(derived_from or "archy.yaml").name
+    source = (
+        str(config_path) if config_path is not None else f"contracts derived from {derived_name}"
+    )
+    reason = " ".join(str(exc).splitlines()) or type(exc).__name__
+    if isinstance(exc, NotATopLevelModule) and user_options is not None:
+        reason += _top_level_hint(user_options)
+    elif isinstance(exc, ValueError) and re.fullmatch(r"Module '.+' does not exist\.", reason):
+        reason = _unknown_module_reason(reason, derived_name)
+    return f"{source}: {reason}"
+
+
+def _top_level_hint(user_options: UserOptions) -> str:
+    """What to write instead of a dotted `root_package`."""
+    dotted = [root for root in _root_packages(user_options) if "." in root]
+    got = ", ".join(repr(root) for root in dotted)
+    tops = dict.fromkeys(root.split(".")[0] for root in dotted)
+    use = ", ".join(repr(top) for top in tops)
+    return f"; root_package must be a top-level package (got {got}; use {use})"
+
+
+def _unknown_module_reason(reason: str, derived_name: str) -> str:
+    return (
+        f"a contract names a module that is not in the import graph: {reason} "
+        f"Check the layer patterns in {derived_name} (or the module names in "
+        ".importlinter) against the modules archy discovers, which "
+        "`archy graph . --format json` lists."
     )
 
 
@@ -446,13 +476,16 @@ def _as_iterable(value: object) -> tuple[object, ...]:
     return (value,) if value is not None else ()
 
 
-def _archy_yaml_to_user_options(archy_yaml_path: Path) -> UserOptions:
+def _archy_yaml_to_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
     """Translate archy.yaml's `forbid` rules into import-linter UserOptions.
 
     Each `{from: A, to: B}` rule becomes one Forbidden contract whose
     source_modules are layer A's patterns and forbidden_modules are layer
     B's. Forbidden checks transitively, so the resulting contracts are a
     strictness upgrade over `archy check` (direct edges only).
+
+    `project_dir` is the scanned tree, which need not be the directory holding
+    the config (`--config`, or a config discovered above PATH).
 
     Root packages are inferred from the top-level dotted token of every
     layer pattern, deduplicated. Multi-root projects are handled via
@@ -463,7 +496,7 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path) -> UserOptions:
     config: LayerConfig = load_config(archy_yaml_path)
     _reject_floating_forbidden_layers(config)
     pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
-    internal_roots, external_graph = _scanned_roots(archy_yaml_path.parent, config)
+    internal_roots, external_graph = _scanned_roots(project_dir, config)
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
     # cannot take a package it cannot import as a root, which is what turned
