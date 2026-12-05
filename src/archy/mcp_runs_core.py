@@ -1,12 +1,14 @@
 """The warm-index plumbing every MCP tool shares: managers, graph loading, argument checks.
 
-archy:owns        resolve_against, validate_impact_mode
-archy:mirrored-by _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
+archy:owns        resolve_against, score_components, validate_impact_mode
+archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
+                  _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
-                  _rank_desc -> archy.mcp_runs_check, archy.mcp_runs_graph,
+                  _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, archy.mcp_tools_check,
+                  score_components -> archy.mcp_runs_check, archy.mcp_runs_diff,
                   validate_impact_mode -> archy.mcp_runs, archy.mcp_tools_graph
 """
 
@@ -30,6 +32,7 @@ from archy.graph import (
     parse_project,
 )
 from archy.layers import discover_config
+from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
@@ -283,3 +286,14 @@ def _load_graph_pair(path: Path):
     """
     full = _load_graph(path, internal_only=False)
     return internal_subgraph(full), full
+
+
+def score_components(score: Score) -> ScoreComponents:
+    """Project a Score's five axes into the MCP ScoreComponents shape."""
+    return ScoreComponents(
+        modularity=score.modularity,
+        acyclicity=score.acyclicity,
+        depth=score.depth,
+        equality=score.equality,
+        complexity=score.complexity,
+    )

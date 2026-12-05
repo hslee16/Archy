@@ -10,7 +10,7 @@ archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_h
                   archy.mcp_runs_check, git_metadata -> archy.cli_history,
                   archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
                   read_with_skipped -> archy.cli_graph, archy.cli_history,
-                  archy.mcp_runs_check, row_from_score -> archy.cli_history,
+                  archy.mcp_runs_diff, row_from_score -> archy.cli_history,
                   archy.mcp_runs_check, score_gate -> archy.cli_history,
                   archy.mcp_runs_check
 """

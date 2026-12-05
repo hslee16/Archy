@@ -162,7 +162,7 @@ def test_trend_rejects_non_finite_complexity_boolean_and_overflow_and_reports_al
 ):
     import pytest
 
-    from archy.mcp_runs_check import run_score, run_trend
+    from archy.mcp_runs import run_score, run_trend
 
     pkg = tmp_path / "app"
     pkg.mkdir()

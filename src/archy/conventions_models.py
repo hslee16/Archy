@@ -6,7 +6,7 @@ archy:owns        BaseFamily, ConventionsReport, DocGap, ExportGap, Gate, ModelC
 archy:mirrored-by BaseFamily -> archy.cli_render_common, archy.conventions_docs,
                   archy.conventions_families, Gate -> archy.cli_render_common,
                   archy.conventions_gates, ModuleView -> archy.cli_render_conventions,
-                  archy.conventions, archy.mcp_runs_check, archy.mcp_tools_conventions,
+                  archy.conventions, archy.mcp_runs_brief, archy.mcp_tools_conventions,
                   RegistryEntry -> archy.conventions_docs, archy.conventions_families,
                   SharedConstant -> archy.cli_render_common,
                   archy.conventions_families, UnparsedModule -> archy.conventions,
