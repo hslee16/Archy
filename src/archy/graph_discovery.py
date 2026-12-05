@@ -46,15 +46,16 @@ def discover_modules(
     return modules
 
 
-def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
-    """`{qualname: repo-relative POSIX path}` for every module under `root` (#522).
+def _relative_paths(resolved_root: Path, modules: list[Module]) -> dict[str, str]:
+    """`{qualname: repo-relative POSIX path}` for every module under `resolved_root` (#522).
 
     An import edge's `lines` are line numbers in the IMPORTING module's file, so a
     finding looks its source module up here to say which file those lines are in.
     Relative to the scan root, so a src layout yields `src/pkg/b.py` and a
-    package's own module is its `__init__.py`. The root is resolved because module
-    paths are, and a relative root (`archy check .`) or a symlinked checkout would
-    otherwise never match. A module outside the root is left out, and a finding
+    package's own module is its `__init__.py`. The caller resolves the root,
+    because module paths are, and a relative root (`archy check .`) or a symlinked
+    checkout would otherwise never match; this reads nothing from disk. A module
+    outside the root is left out, and a finding
     for it prints as before.
 
     Graph-level, not a per-node attribute, for the reason `assemble_graph` gives
@@ -63,7 +64,6 @@ def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
     `layers` free of an import of `archy.graph`, which would deepen every chain
     through them.
     """
-    resolved_root = root.resolve()
     paths: dict[str, str] = {}
     for m in modules:
         try:

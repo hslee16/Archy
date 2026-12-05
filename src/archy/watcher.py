@@ -14,8 +14,9 @@ sandbox), or a crashed debounce thread can only cost a re-sync, never a wrong
 answer.
 
 Above the parses, the last assembled graph is kept in memory (#814). Discovery,
-the sync and the disk reads of assembly still run on every call, and the graph is
-reused only when everything they report is what it was assembled from. Values
+the sync and the disk reads of assembly (`AssemblyInputs`) still run on every
+call, and the graph is reused only when everything they report is what it was
+assembled from. Values
 derived from it, such as the score, are kept and dropped with it. Nothing here is
 persisted, so another archy version cannot read it. `bench/index_replay.py`
 checks it against a cold build across real commits.
@@ -44,7 +45,7 @@ import networkx as nx
 from archy.graph import (
     DEFAULT_IGNORED_DIRS,
     Module,
-    assemble_graph,
+    assemble_from_inputs,
     assembly_inputs,
     discover_modules,
     is_ignored_path,
@@ -140,19 +141,14 @@ class IndexManager:
         with self._lock:
             modules, results, _ = self._sync_locked()
             unreadable = unreadable_directories(self.root, self._ignored_dirs, self._extra_roots)
-            inputs = assembly_inputs(self.root, modules)
-            key = (_parsed_digest(modules, results), unreadable, inputs)
+            parsed = [m for m in modules if m.qualname in results]
+            inputs = assembly_inputs(self.root, parsed, unreadable_dirs=unreadable)
+            key = (_parsed_digest(modules, results), inputs)
             held = self._assembled
             if held is not None and held.key == key:
                 return pickle.loads(held.pickled), held.derived
             self._assembled = None
-            # assemble_graph drops any module whose file vanished mid-sync (absent
-            # from results), so passing the full list is safe.
-            graph = assemble_graph(self.root, modules, results, unreadable_dirs=unreadable)
-            # Assembly reads the disk again. If that moved under it, the graph may
-            # not be what the key says, so it is returned and not kept.
-            if assembly_inputs(self.root, modules) != inputs:
-                return graph, {}
+            graph = assemble_from_inputs(parsed, results, inputs)
             self._assembled = _Assembled(key, graph)
             return graph, self._assembled.derived
 

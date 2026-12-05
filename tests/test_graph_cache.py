@@ -8,6 +8,8 @@ at all, and the first alone with a cache that rebuilt the wrong graph.
 from __future__ import annotations
 
 import os
+import sqlite3
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,9 +17,17 @@ import networkx as nx
 import pytest
 
 from archy import mcp_runs_core, watcher
-from archy.graph import build_graph, graph_to_dict, internal_subgraph
-from archy.index import build_graph_cached
+from archy.graph import (
+    assemble_from_inputs,
+    assembly_inputs,
+    build_graph,
+    graph_to_dict,
+    internal_subgraph,
+    parse_project,
+)
+from archy.index import _dump_parse, build_graph_cached
 from archy.mcp_runs import run_score
+from archy.parser import parse_file
 from archy.scan_config import graph_kwargs
 from archy.score import compute_score
 
@@ -44,7 +54,7 @@ class _Work:
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.assembled = self.scored = 0
-        assemble, score = watcher.assemble_graph, mcp_runs_core.compute_score
+        assemble, score = watcher.assemble_from_inputs, mcp_runs_core.compute_score
 
         def assembling(*args, **kwargs):
             self.assembled += 1
@@ -54,7 +64,7 @@ class _Work:
             self.scored += 1
             return score(*args, **kwargs)
 
-        monkeypatch.setattr(watcher, "assemble_graph", assembling)
+        monkeypatch.setattr(watcher, "assemble_from_inputs", assembling)
         monkeypatch.setattr(mcp_runs_core, "compute_score", scoring)
 
 
@@ -138,6 +148,10 @@ def test_each_scope_keeps_its_own_score(project, work):
 
     assert internal.inputs.module_count == 4
     assert everything.inputs.module_count == 5  # and `os`
+    cold = _cold(project)
+    assert internal.inputs == compute_score(internal_subgraph(cold)).inputs
+    assert everything.inputs == compute_score(cold).inputs
+    assert everything.overall == compute_score(cold).overall
     assert (work.assembled, work.scored) == (1, 2)
     assert _score(project) == internal
     assert _score(project, internal_only=False) == everything
@@ -284,21 +298,164 @@ def test_a_file_only_assembly_reads_is_part_of_the_key(project, work):
     assert _view(_warm(project)) == _view(_cold(project))
 
 
-def test_a_graph_assembled_while_its_inputs_moved_is_not_kept(project, monkeypatch):
-    marker = _namespace_project(project)
-    assemble = watcher.assemble_graph
+def _package_marker(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+    """`app.yaml` is a package; without its marker, `import yaml` is a namespace gap."""
+    _write(root, "app/__init__.py", "")
+    _write(root, "app/main.py", "import yaml\n")
+    _write(root, "app/yaml/__init__.py", "")
+    marker = root / "app/yaml/__init__.py"
+    return marker.unlink, lambda: marker.write_text("", encoding="utf-8")
 
-    def assemble_during_a_write(*args, **kwargs):
-        _link(marker)
-        return assemble(*args, **kwargs)
 
-    monkeypatch.setattr(watcher, "assemble_graph", assemble_during_a_write)
-    assert _gaps(project) == []
-    monkeypatch.setattr(watcher, "assemble_graph", assemble)
-    # Back to what was probed before that assembly, so a kept graph would match.
-    marker.unlink()
+def _new_pyproject(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+    return lambda: _add_script(root), (root / "pyproject.toml").unlink
 
-    assert _gaps(project) == ["acme"]
+
+def _edited_pyproject(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+    _add_script(root)
+    before = (root / "pyproject.toml").read_text(encoding="utf-8")
+    return (
+        lambda: _write(root, "pyproject.toml", '[project.scripts]\nrun = "pkg.b:g"\n'),
+        lambda: _write(root, "pyproject.toml", before),
+    )
+
+
+def _repository_marker(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+    """The marker above the scan root is what lets the walk reach this `pyproject.toml`."""
+    _write(root.parent, "pyproject.toml", '[project.scripts]\nrun = "pkg.a:f"\n')
+    marker = root.parent / ".hg"
+    marker.mkdir()
+    return marker.rmdir, marker.mkdir
+
+
+def _during_assembly(
+    monkeypatch: pytest.MonkeyPatch, before: Callable[[], None], after: Callable[[], None]
+) -> None:
+    """Once, run `before` as soon as the inputs are read and `after` as assembly ends.
+
+    So anything the watcher or assembly reads again in between sees the change.
+    """
+    read, assemble = watcher.assembly_inputs, watcher.assemble_from_inputs
+
+    def reading(*args, **kwargs):
+        monkeypatch.setattr(watcher, "assembly_inputs", read)
+        inputs = read(*args, **kwargs)
+        before()
+        return inputs
+
+    def assembling(*args, **kwargs):
+        monkeypatch.setattr(watcher, "assemble_from_inputs", assemble)
+        try:
+            return assemble(*args, **kwargs)
+        finally:
+            after()
+
+    monkeypatch.setattr(watcher, "assembly_inputs", reading)
+    monkeypatch.setattr(watcher, "assemble_from_inputs", assembling)
+
+
+@pytest.mark.parametrize(
+    "arrange", [_package_marker, _new_pyproject, _edited_pyproject, _repository_marker]
+)
+def test_an_input_changed_and_put_back_mid_assembly_leaves_no_trace(project, monkeypatch, arrange):
+    change, restore = arrange(project)
+    expected = _view(_cold(project))
+    change()
+    assert _view(_cold(project)) != expected  # the change is one a graph can show
+    restore()
+    _during_assembly(monkeypatch, change, restore)
+
+    assert _score(project).namespace_gaps == ()
+    assert _view(_warm(project)) == expected
+    assert _view(_warm(project)) == expected
+    assert _score(project).namespace_gaps == ()
+
+
+def test_an_input_changed_mid_assembly_and_left_is_picked_up_next_call(project, monkeypatch):
+    _during_assembly(monkeypatch, lambda: _add_script(project), lambda: None)
+
+    assert _warm(project).graph["entrypoints"] == {}  # what was read before it
+    assert _warm(project).graph["entrypoints"].keys() == {"pkg.a"}
+    assert _view(_warm(project)) == _view(_cold(project))
+
+
+def _filesystem_calls(run: Callable[[], object]) -> list[str]:
+    """Names of the OS calls that read the filesystem while `run` runs.
+
+    A profile hook sees the C calls however Python code reached them, which
+    patching `os.stat` would not on every supported version.
+    """
+    reads = {"stat", "lstat", "open", "scandir", "listdir", "readlink", "access"}
+    seen: list[str] = []
+
+    def hook(frame, event, arg) -> None:
+        module = getattr(arg, "__module__", None)
+        if event != "c_call" or module not in {"posix", "nt", "_io", "io"}:
+            return
+        # `_path_splitroot`, `_path_normpath` and the like only handle strings.
+        if arg.__name__ in reads or arg.__name__.startswith(("_path_exists", "_path_is")):
+            seen.append(arg.__name__)
+
+    previous = sys.getprofile()
+    sys.setprofile(hook)
+    try:
+        run()
+    finally:
+        sys.setprofile(previous)
+    return seen
+
+
+def test_assembly_given_its_inputs_reads_nothing_from_disk(project):
+    _add_script(project)
+    _namespace_project(project)
+    (project / ".hg").mkdir()
+    modules, parses = parse_project(project)
+    inputs = assembly_inputs(project, modules, unreadable_dirs=())
+    built: list[nx.DiGraph] = []
+
+    def assemble() -> None:
+        built.append(assemble_from_inputs(modules, parses, inputs))
+
+    assert _filesystem_calls(assemble) == []
+    assert built[0].graph["entrypoints"] and built[0].graph["namespace_gaps"]
+    # The hook has to be able to see a read, or the assertion above proves nothing.
+    assert _filesystem_calls(lambda: assembly_inputs(project, modules, unreadable_dirs=()))
+
+
+def test_a_module_that_moves_with_the_same_content_is_assembled_again(project, work):
+    # One qualified name, one parse, two files: only the resolved path differs.
+    _write(project, "data/one.txt", "from pkg import a\n")
+    _write(project, "data/two.txt", "from pkg import a\n")
+    link = project / "data/linked.py"
+    link.symlink_to(project / "data/one.txt")
+    assert _warm(project).nodes["data.linked"]["path"].endswith("one.txt")
+
+    link.unlink()
+    link.symlink_to(project / "data/two.txt")
+
+    assert _warm(project).nodes["data.linked"]["path"].endswith("two.txt")
+    assert work.assembled == 2
+    assert _view(_warm(project)) == _view(_cold(project))
+
+
+def test_a_cache_written_before_the_leaf_fix_is_not_read(project, tmp_path):
+    _write(project, "pkg/stub.pyi", "import os\n")
+    db = tmp_path / "index.db"
+    build_graph_cached(project, db_path=db)
+    # What schema 7 stored for the stub: a real parse of it, matched by stat.
+    stub = project / "pkg/stub.pyi"
+    conn = sqlite3.connect(db)
+    conn.execute(
+        "UPDATE files SET parse_json = ? WHERE path = ?",
+        (_dump_parse(parse_file(stub)), str(stub)),
+    )
+    conn.execute("UPDATE schema_version SET version = 7")
+    conn.commit()
+    conn.close()
+
+    warm = build_graph_cached(project, db_path=db)
+
+    assert graph_to_dict(warm) == graph_to_dict(build_graph(project))
 
 
 @pytest.mark.parametrize("calls_before", [0, 1], ids=["first-build", "reused-build"])

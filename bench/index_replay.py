@@ -4,9 +4,10 @@
 For each repository, one server-side index manager (with its watcher) and one
 `.archy/index.db` live through a sequence of working-tree states. After each
 transition the graph is asked for twice through the MCP tools' own warm path and
-compared with a cold `build_graph`, the score is compared with a cold
-`compute_score`, and the cached file rows are compared with `discover_modules`
-(the inventory, not only the answers).
+compared with a cold `build_graph`, the score (with and without externals, each
+asked for twice) with a cold `compute_score`, and the cached file rows with
+`discover_modules` (the inventory, not only
+the answers).
 
 The states are real first-parent commits, chosen for renames, deletions,
 additions and package/module swaps, followed by scripted edits for what history
@@ -409,12 +410,12 @@ def _warm_graph(root: Path):
     )
 
 
-def _warm_score(root: Path, graph):
+def _warm_score(root: Path, graph, *, internal_only: bool):
     """The score `archy_score` would answer: the memoized one where there is one."""
     scored = getattr(mcp_runs_core, "_load_scored", None)
     if scored is None:
-        return compute_score(internal_subgraph(graph))
-    return scored(root, internal_only=True)[1]
+        return compute_score(internal_subgraph(graph) if internal_only else graph)
+    return scored(root, internal_only=internal_only)[1]
 
 
 class _Assemblies:
@@ -422,18 +423,18 @@ class _Assemblies:
 
     def __init__(self) -> None:
         self.calls = 0
-        self._real = watcher.assemble_graph
+        self._real = watcher.assemble_from_inputs
 
     def __enter__(self) -> _Assemblies:
         def counting(*args, **kwargs):
             self.calls += 1
             return self._real(*args, **kwargs)
 
-        watcher.assemble_graph = counting
+        watcher.assemble_from_inputs = counting
         return self
 
     def __exit__(self, *exc: object) -> None:
-        watcher.assemble_graph = self._real
+        watcher.assemble_from_inputs = self._real
 
 
 @dataclass
@@ -464,9 +465,15 @@ def _graph_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
 
 
 def _score_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
-    score = compute_score(internal_subgraph(cold))
-    ours = _warm_score(root, warm.first)
-    return "" if ours == score else f"score: warm {ours.overall} cold {score.overall}"
+    """Both scopes `archy_score` offers, each asked for twice so one is a memo hit."""
+    for internal_only in (True, False):
+        score = compute_score(internal_subgraph(cold) if internal_only else cold)
+        for label in ("first", "second"):
+            ours = _warm_score(root, warm.first, internal_only=internal_only)
+            if ours != score:
+                scope = f"internal_only={internal_only}"
+                return f"{label} score ({scope}): warm {ours.overall} cold {score.overall}"
+    return ""
 
 
 def _inventory_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:

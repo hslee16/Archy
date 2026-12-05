@@ -15,7 +15,9 @@ from pathlib import Path
 import networkx as nx
 
 from archy.graph_assemble import (
+    AssemblyInputs,
     _add_kind,
+    assemble_from_inputs,
     assemble_graph,
     assembly_inputs,
     graph_to_dict,
@@ -153,6 +155,7 @@ __all__ = [
     "DEFAULT_IGNORED_DIRS",
     "DEFAULT_MAX_MODULES",
     "_SUGGEST_MIN_SIMILARITY",
+    "AssemblyInputs",
     "Module",
     "QualnameCollisionError",
     "ScanTooLargeError",
@@ -165,6 +168,7 @@ __all__ = [
     "_iter_python_files",
     "_qualname_for",
     "_relative_paths",
+    "assemble_from_inputs",
     "assemble_graph",
     "assembly_inputs",
     "build_graph",

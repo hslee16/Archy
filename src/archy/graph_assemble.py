@@ -1,16 +1,17 @@
 """Assembling the import graph from parsed modules, and reading it back out.
 
-archy:owns        assemble_graph, assembly_inputs, graph_to_dict,
-                  internal_module_count, internal_subgraph, zero_modules_reason
-archy:mirrored-by assemble_graph -> archy.graph, archy.index, archy.watcher,
-                  bench.pattern_detection, assembly_inputs -> archy.graph,
-                  archy.watcher, graph_to_dict -> archy.cli_graph, archy.graph,
-                  archy.mcp_runs_graph, bench.index_replay,
-                  internal_module_count -> archy.cli_history, archy.graph,
-                  archy.mcp_runs_check, internal_subgraph -> archy.cli_app,
-                  archy.graph, archy.mcp_runs_core, bench.index_replay,
-                  zero_modules_reason -> archy.cli_history, archy.graph,
-                  archy.mcp_runs_check
+archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
+                  assembly_inputs, graph_to_dict, internal_module_count,
+                  internal_subgraph, zero_modules_reason
+archy:mirrored-by assemble_from_inputs -> archy.graph, archy.watcher,
+                  assemble_graph -> archy.graph, archy.index, bench.pattern_detection,
+                  assembly_inputs -> archy.graph, archy.watcher,
+                  graph_to_dict -> archy.cli_graph, archy.graph, archy.mcp_runs_graph,
+                  bench.index_replay, internal_module_count -> archy.cli_history,
+                  archy.graph, archy.mcp_runs_check,
+                  internal_subgraph -> archy.cli_app, archy.graph, archy.mcp_runs_core,
+                  bench.index_replay, zero_modules_reason -> archy.cli_history,
+                  archy.graph, archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -21,10 +22,10 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import FunctionComplexity
-from archy.entrypoints import derive_entrypoints, entrypoint_inputs
+from archy.entrypoints import Pyproject, derive_entrypoints, read_pyprojects
 from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
-from archy.graph_namespace import find_namespace_gaps, namespace_inputs
+from archy.graph_namespace import find_namespace_gaps, read_package_dirs
 from archy.graph_resolve import (
     _absolute_import,
     _build_alias_table,
@@ -36,6 +37,37 @@ from archy.instability import compute_instability
 from archy.parser import CallRef, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
+
+
+class AssemblyInputs(BaseModel):
+    """Everything assembly takes besides the modules and their parses, read once.
+
+    The server's cache keys on the same object it assembles from (#814), so a
+    file that changes and changes back mid-build cannot leave a graph that
+    disagrees with its key. A new read belongs here, not inside assembly.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    root: Path
+    resolved_root: Path
+    unreadable_dirs: tuple[str, ...]
+    pyprojects: tuple[Pyproject, ...]
+    package_dirs: frozenset[str]
+
+
+def assembly_inputs(
+    root: Path, modules: list[Module], *, unreadable_dirs: tuple[str, ...]
+) -> AssemblyInputs:
+    """Read what assembling `modules` under `root` needs from disk."""
+    paths = [m.path for m in modules]
+    return AssemblyInputs(
+        root=root,
+        resolved_root=root.resolve(),
+        unreadable_dirs=unreadable_dirs,
+        pyprojects=read_pyprojects(root, paths),
+        package_dirs=read_package_dirs(paths),
+    )
 
 
 def assemble_graph(
@@ -61,6 +93,17 @@ def assemble_graph(
     builder cannot leave a partial graph reading as a whole one.
     """
     modules = [m for m in modules if m.qualname in parse_results]
+    inputs = assembly_inputs(root, modules, unreadable_dirs=unreadable_dirs)
+    return assemble_from_inputs(modules, parse_results, inputs)
+
+
+def assemble_from_inputs(
+    modules: list[Module], parse_results: dict[str, ParseResult], inputs: AssemblyInputs
+) -> nx.DiGraph:
+    """`assemble_graph` over inputs already read. Reads nothing from disk.
+
+    `modules` are the ones with a parse, and `inputs` was read for them.
+    """
     qualname_set = {m.qualname for m in modules}
 
     graph: nx.DiGraph = nx.DiGraph()
@@ -77,32 +120,24 @@ def assemble_graph(
         if "call_lines" in data:
             data["call_lines"] = tuple(data["call_lines"])
 
-    graph.graph["root"] = str(root)
-    graph.graph["relative_paths"] = _relative_paths(root, modules)
+    graph.graph["root"] = str(inputs.root)
+    graph.graph["relative_paths"] = _relative_paths(inputs.resolved_root, modules)
     graph.graph["parse_errors"] = tuple(sorted(parse_errors))
     # Graph-level, not per-node: a node attribute would reach every node of
     # `archy graph --format json` for the benefit of one `required:` source.
     entrypoints, entrypoint_errors = derive_entrypoints(
-        root,
+        inputs.root,
         guarded=(m.qualname for m in modules if parse_results[m.qualname].has_main_guard),
         modules={m.qualname: m.path for m in modules},
+        pyprojects=inputs.pyprojects,
     )
     graph.graph["entrypoints"] = entrypoints
     graph.graph["entrypoint_errors"] = entrypoint_errors
-    graph.graph["namespace_gaps"] = find_namespace_gaps(graph)
-    graph.graph["unreadable_dirs"] = unreadable_dirs
+    graph.graph["namespace_gaps"] = find_namespace_gaps(
+        graph, (inputs.resolved_root, inputs.package_dirs)
+    )
+    graph.graph["unreadable_dirs"] = inputs.unreadable_dirs
     return graph
-
-
-def assembly_inputs(root: Path, modules: list[Module]) -> tuple[object, ...]:
-    """The disk state `assemble_graph` reads besides what it is passed (#814).
-
-    A cache of the assembled graph keys on this and on the arguments. A new read
-    inside assembly has to be added here, or a cached graph goes stale when only
-    that file changes.
-    """
-    paths = [m.path for m in modules]
-    return entrypoint_inputs(root, paths), namespace_inputs(paths)
 
 
 def _add_module_nodes(
