@@ -412,9 +412,9 @@ def _check_targets(plan: list[FileAction]) -> None:
 def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple[Path, str | None]]:
     """Render each action against the write system without writing. Returns pairs.
 
-    Content ``None`` means delete the file. A ``retire`` action contributes a pair
-    only when it would change something: an absent file, or one holding none of
-    archy's text, yields nothing.
+    Content ``None`` means delete the file. An action contributes a pair only when
+    it would change something (#1251); a ``retire`` action on an absent file, or
+    one holding none of archy's text, yields nothing.
 
     Each action reads what the ones before it will write: two paths of one plan
     can be one file (#1062).
@@ -430,13 +430,14 @@ def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple
 
 
 def _render_action(action: FileAction, existing: str | None) -> list[tuple[Path, str | None]]:
-    """The pair `action` contributes over `existing`, or none for a no-op retire."""
+    """The pair `action` contributes over `existing`, or none when it changes nothing."""
     try:
         if not action.retire:
-            return [(action.path, action.render(existing))]
-        if existing is None:
+            content = action.render(existing)
+        elif existing is None:
             return []
-        content = action.unrender(existing)
+        else:
+            content = action.unrender(existing)
         return [] if content == existing else [(action.path, content)]
     except InstallError as exc:
         msg = str(exc)

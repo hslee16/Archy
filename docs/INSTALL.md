@@ -190,6 +190,14 @@ only archy's contribution and leaves the rest byte-for-byte. The `archy.mdc` and
 which archy owns, and any instruction file that contained nothing but archy's block.
 Uninstall is idempotent: running it on a clean machine does nothing.
 
+A file that would not change is neither written nor listed, by install or
+uninstall. Codex's `config.toml` is edited in place, so its comments survive both
+(a comment on the same line as the header or a setting of `[mcp_servers.archy]`
+goes with that line). If the archy entry there is written inline or as dotted
+keys and the file has a `#`, archy refuses and asks you to edit it rather than
+drop comments. A JSON file that does hold something of archy's is rewritten with
+two-space indentation.
+
 ## Flag reference
 
 Both commands share `--target`, `--location`, `--project-root`, `--yes`, and

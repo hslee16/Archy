@@ -58,7 +58,7 @@ class Detection(BaseModel):
 
 
 class AdapterResult(BaseModel):
-    """The files one adapter wrote during an install."""
+    """The files one adapter changed or deleted."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -169,6 +169,8 @@ def _render_uninstall(
             message = str(exc)
             errors.append(message if str(action.path) in message else f"{action.path}: {message}")
             continue
+        if content == existing:
+            continue  # nothing of archy's here: neither write nor list it (#1251)
         write_rendered([(action.path, content)], pending)
         rendered.append((action.path, content))
     return rendered
@@ -348,7 +350,11 @@ def _without_archy(action: FileAction, rendered: str) -> str:
     outside a marker block (``upsert_instructions``), that text is the baseline,
     so it never prints; a file with no markers is archy's whole (``""``).
     """
-    stripped = action.unrender(rendered)
+    try:
+        stripped = action.unrender(rendered)
+    except InstallError:
+        # Only an entry install left as the user wrote it cannot be stripped (#1251).
+        return rendered
     if stripped is not None:
         return stripped
     kept = remove_instructions(rendered)
