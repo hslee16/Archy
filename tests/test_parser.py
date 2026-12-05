@@ -143,6 +143,59 @@ def test_skips_common_builtins():
     assert result.calls == ()
 
 
+def test_an_imported_name_that_shadows_a_builtin_is_a_call():
+    # `from . import filter` binds `filter` to a module, so `filter.apply()` is a call into it,
+    # not the builtin. The same holds for `map` and `type` (#1209).
+    src = (
+        b"from . import filter\n"
+        b"from .utils import map\n"
+        b"from .kinds import type\n"
+        b"filter.apply()\n"
+        b"map.run()\n"
+        b"type.check()\n"
+    )
+    result = parse_source(src)
+    assert [(c.head, c.chain) for c in result.calls] == [
+        ("filter", ("apply",)),
+        ("map", ("run",)),
+        ("type", ("check",)),
+    ]
+
+
+def test_a_plain_import_binds_its_name_for_a_builtin_head():
+    result = parse_source(b"import filter\nfilter.apply()\n")
+    assert [(c.head, c.chain) for c in result.calls] == [("filter", ("apply",))]
+
+
+def test_a_dotted_import_with_alias_binds_the_alias():
+    result = parse_source(b"import x.y as filter\nfilter.apply()\n")
+    assert [(c.head, c.chain) for c in result.calls] == [("filter", ("apply",))]
+
+
+def test_a_dotted_import_binds_its_first_segment():
+    result = parse_source(b"import filter.sub\nfilter.apply()\n")
+    assert [(c.head, c.chain) for c in result.calls] == [("filter", ("apply",))]
+
+
+def test_a_type_checking_import_does_not_bind_a_builtin_name():
+    # The import under `if TYPE_CHECKING:` never runs, so `list()` is still the builtin.
+    src = (
+        b"from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg.b import list\nlist()\n"
+    )
+    assert parse_source(src).calls == ()
+
+
+def test_an_aliased_import_does_not_bind_the_builtin_name():
+    # `as flt` binds `flt`, not `filter`: `filter(...)` is still the builtin and is skipped.
+    result = parse_source(b"from . import filter as flt\nfilter(x)\nflt.apply()\n")
+    assert [(c.head, c.chain) for c in result.calls] == [("flt", ("apply",))]
+
+
+def test_a_builtin_is_still_skipped_when_the_file_does_not_import_it():
+    result = parse_source(b"from . import other\nfilter(x)\nmap(f, xs)\nother.run()\n")
+    assert [(c.head, c.chain) for c in result.calls] == [("other", ("run",))]
+
+
 def test_skips_subscript_and_nested_call_function_expressions():
     # The outer call in `arr[0]()`, `f()()`, and `(lambda: 1)()` all have
     # non-identifier function heads and drop. The inner `f()` in `f()()`
