@@ -38,7 +38,7 @@ Code plugin. Per client it writes up to three things:
    machine where an earlier version wrote that block removes it, leaving the text
    around it as it was (a rules file holding only that block is deleted).
 3. **A permission allowlist (Claude Code only)** so you are not prompted to
-   approve each of the 14 `mcp__archy__*` tools on first use.
+   approve each of the 15 `mcp__archy__*` tools on first use.
 
 It does **not** phone home, create an account, auto-update, or install the
 `archy` CLI. (If you want the `archy` command on your PATH for direct CLI use,
