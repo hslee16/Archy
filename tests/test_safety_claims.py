@@ -78,7 +78,7 @@ GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1
 # `blame` reads line history, `diff` and `ls-files` list paths: none can write.
 GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
 GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
-GIT_LS_FILES_ARGS = frozenset({"--others", "--exclude-standard", "-z", "--", "*.py"})
+GIT_LS_FILES_ARGS = frozenset({"--cached", "--others", "--exclude-standard", "-z", "--", "*.py"})
 
 
 def _snapshot(root: Path) -> dict[str, str]:

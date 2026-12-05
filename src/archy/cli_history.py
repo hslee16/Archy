@@ -36,6 +36,7 @@ from archy.cli_render_history import (
 )
 from archy.cycles import scan_cycles
 from archy.diff import (
+    CapturedSnapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -59,10 +60,12 @@ from archy.layers import (
     discover_config,
 )
 from archy.scan_config import (
+    graph_kwargs,
     resolve_exclude_type_checking,
 )
 from archy.score import compute_score
 from archy.simulate import find_simulate
+from archy.smell_diff import with_smells
 from archy.trend import render_text as render_trend
 
 
@@ -243,10 +246,18 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
     g, full = _load_graph_pair(path)
     snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    snap = _smells_to_store(snap, path, findings_only=findings_only)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
+
+
+def _smells_to_store(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
+    """`snap` with its smells, unless the file cannot hold them: then none are looked for."""
+    if findings_only:
+        return snap
+    return with_smells(snap, path, graph_kwargs(path))
 
 
 def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
@@ -255,7 +266,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _load_graph_pair)
+        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -343,6 +354,9 @@ def diff(
     per-component score deltas, newly added cycles/violations, and any
     cycles/violations that have been resolved since the baseline.
 
+    Also lists the function smells (see `archy health`) gained and cleared since
+    the baseline. That part is a report: it never changes the exit code.
+
     With --strict, it is a ratchet for a codebase that already has cycles or
     violations: findings the baseline records are carried, new ones fail.
     """
@@ -368,6 +382,7 @@ def diff(
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
+    current = with_smells(current, path, graph_kwargs(path), git_visible=since is not None)
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
