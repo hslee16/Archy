@@ -269,3 +269,40 @@ def test_simulating_such_an_edge_says_would(tmp_path: Path):
     assert _NOT_A_GAIN in simulated.summary.headline
     [item] = [i for i in simulated.summary.top_improvements if i.description.startswith("depth")]
     assert item.prompt.startswith("depth would rise +")
+
+
+def test_diff_text_lists_sdp_section_and_headline_matches_sections(tmp_path: Path):
+    from archy.cli_render_history import _diff_to_text
+
+    pkg = tmp_path / "app"
+    pkg.mkdir()
+    for name, body in {
+        "__init__": "",
+        "c1": "from app import stable\n",
+        "c2": "from app import stable\n",
+        "c3": "from app import stable\n",
+        "stable": "",
+        "u1": "",
+        "u2": "",
+        "unstable": "from app import u1, u2\n",
+    }.items():
+        (pkg / f"{name}.py").write_text(body)
+    cfg_path = tmp_path / "archy.yaml"
+    cfg_path.write_text("layers: {}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: 0.0\n")
+    baseline = take_snapshot(build_graph(tmp_path), config_path=cfg_path)
+
+    (pkg / "stable.py").write_text("from app import unstable\n")
+    graph = build_graph(tmp_path)
+    report = compute_diff(baseline, take_snapshot(graph, config_path=cfg_path))
+    summary = summarize_diff(report, graph, top_n=2)
+    report = report.model_copy(update={"summary": summary})
+    assert report.sdp_violations.added
+    assert not report.violations.added
+
+    text = _diff_to_text(report)
+    assert "sdp +1/-0" in summary.headline
+    assert "violations +" not in summary.headline
+    assert "# summary: " in text and "sdp +1/-0" in text
+    assert "# violations: +0 added, -0 resolved" in text
+    assert "# sdp: +1 added, -0 resolved" in text
+    assert "app.stable (I=" in text and "-> app.unstable (I=" in text
