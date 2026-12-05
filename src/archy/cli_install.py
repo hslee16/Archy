@@ -8,6 +8,7 @@ from __future__ import annotations
 import difflib
 import shlex
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,7 +25,7 @@ from archy.scan_config import (
 
 if TYPE_CHECKING:
     # Type-only: archy.install is imported lazily inside `install` to keep startup cheap.
-    from archy.install import ConfigPreview
+    from archy.install import ConfigPreview, Scope
     from archy.install.writer import DryRunWriteSystem
 
 
@@ -188,32 +189,57 @@ def _cache_error(db: Path, path: Path, exc: sqlite3.DatabaseError) -> click.Clic
     )
 
 
+def _agent_target_options(
+    *, target_help: str, location_help: str, project_root_help: str, no_permissions_help: str
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare the shared install/uninstall options with command-specific help."""
+
+    def decorate(command: Callable[..., None]) -> Callable[..., None]:
+        options = (
+            click.option(
+                "--target",
+                default="auto",
+                show_default=True,
+                metavar="auto|all|<id>[,<id>...]",
+                help=target_help,
+            ),
+            click.option(
+                "--location",
+                type=click.Choice(["global", "local"]),
+                default="global",
+                show_default=True,
+                help=location_help,
+            ),
+            click.option(
+                "--project-root",
+                type=click.Path(file_okay=False, path_type=Path),
+                default=None,
+                help=project_root_help,
+            ),
+            click.option("--yes", "-y", is_flag=True, help="Skip the confirmation prompt."),
+            click.option("--no-permissions", is_flag=True, help=no_permissions_help),
+        )
+        # Click reverses callback parameters when it creates the command.
+        for option in reversed(options):
+            command = option(command)
+        return command
+
+    return decorate
+
+
+def _scope_of(location: str) -> Scope:
+    """Translate the CLI location choice without importing the installer at startup."""
+    from archy.install import Scope
+
+    return Scope.LOCAL if location == "local" else Scope.GLOBAL
+
+
 @main.command()
-@click.option(
-    "--target",
-    default="auto",
-    show_default=True,
-    metavar="auto|all|<id>[,<id>...]",
-    help="Which agents to configure: auto-detected, all, or a comma list of ids.",
-)
-@click.option(
-    "--location",
-    type=click.Choice(["global", "local"]),
-    default="global",
-    show_default=True,
-    help="Configure for every project (global) or just this one (local).",
-)
-@click.option(
-    "--project-root",
-    type=click.Path(file_okay=False, path_type=Path),
-    default=None,
-    help="Project root for --location=local writes (defaults to the cwd).",
-)
-@click.option("--yes", "-y", is_flag=True, help="Skip the confirmation prompt.")
-@click.option(
-    "--no-permissions",
-    is_flag=True,
-    help="Do not seed Claude's permission allowlist for the archy tools.",
+@_agent_target_options(
+    target_help="Which agents to configure: auto-detected, all, or a comma list of ids.",
+    location_help="Configure for every project (global) or just this one (local).",
+    project_root_help="Project root for --location=local writes (defaults to the cwd).",
+    no_permissions_help="Do not seed Claude's permission allowlist for the archy tools.",
 )
 @click.option(
     "--print-config",
@@ -244,13 +270,12 @@ def install(
     """
     from archy.install import (
         InstallError,
-        Scope,
         preview_config,
         resolve_targets,
         run_install,
     )
 
-    scope = Scope.LOCAL if location == "local" else Scope.GLOBAL
+    scope = _scope_of(location)
     seed_permissions = not no_permissions
 
     if full and print_id is None:
@@ -293,31 +318,11 @@ def install(
 
 
 @main.command()
-@click.option(
-    "--target",
-    default="auto",
-    show_default=True,
-    metavar="auto|all|<id>[,<id>...]",
-    help="Which agents to clean up: auto-detected, all, or a comma list of ids.",
-)
-@click.option(
-    "--location",
-    type=click.Choice(["global", "local"]),
-    default="global",
-    show_default=True,
-    help="Remove from every project (global) or just this one (local).",
-)
-@click.option(
-    "--project-root",
-    type=click.Path(file_okay=False, path_type=Path),
-    default=None,
-    help="Project root for --location=local removals (defaults to the cwd).",
-)
-@click.option("--yes", "-y", is_flag=True, help="Skip the confirmation prompt.")
-@click.option(
-    "--no-permissions",
-    is_flag=True,
-    help="Leave Claude's permission allowlist untouched.",
+@_agent_target_options(
+    target_help="Which agents to clean up: auto-detected, all, or a comma list of ids.",
+    location_help="Remove from every project (global) or just this one (local).",
+    project_root_help="Project root for --location=local removals (defaults to the cwd).",
+    no_permissions_help="Leave Claude's permission allowlist untouched.",
 )
 @click.option(
     "--dry-run",
@@ -340,13 +345,12 @@ def uninstall(
     """
     from archy.install import (
         InstallError,
-        Scope,
         resolve_targets,
         run_uninstall,
     )
     from archy.install.writer import DryRunWriteSystem
 
-    scope = Scope.LOCAL if location == "local" else Scope.GLOBAL
+    scope = _scope_of(location)
     seed_permissions = not no_permissions
 
     try:
