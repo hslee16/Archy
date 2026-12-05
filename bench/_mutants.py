@@ -38,6 +38,7 @@ COMPARISONS = {
     "not in": ("in", "membership flipped"),
 }
 BOOLEANS = {"and": ("or", "and -> or"), "or": ("and", "or -> and")}
+_ANNOTATIONS = ("annotation", "returns")  # the fields that hold one
 
 
 @dataclass(frozen=True)
@@ -98,15 +99,19 @@ class _Source:
             yield self.mutant(found[0][0], found[-1][1], *entry)
 
 
+def _children(node: ast.AST) -> Iterator[ast.AST]:
+    """The direct child nodes, annotations left out."""
+    fields = (value for name, value in ast.iter_fields(node) if name not in _ANNOTATIONS)
+    for value in fields:
+        items = value if isinstance(value, list) else [value]
+        yield from (item for item in items if isinstance(item, ast.AST))
+
+
 def _walk(node: ast.AST) -> Iterator[ast.AST]:
     """`ast.walk` without annotations."""
     yield node
-    for name, value in ast.iter_fields(node):
-        if name in ("annotation", "returns"):
-            continue
-        for child in value if isinstance(value, list) else [value]:
-            if isinstance(child, ast.AST):
-                yield from _walk(child)
+    for child in _children(node):
+        yield from _walk(child)
 
 
 def _compare(source: _Source, node: ast.Compare) -> Iterator[Mutant]:
@@ -148,11 +153,13 @@ def _constant(source: _Source, node: ast.Constant) -> Iterator[Mutant]:
         yield source.mutant(start, end, new, "constant changed")
 
 
+def _is_none_or_bool(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, bool | None)
+
+
 def _returned(source: _Source, node: ast.Return) -> Iterator[Mutant]:
     value = node.value
-    if value is None or (
-        isinstance(value, ast.Constant) and (value.value is None or isinstance(value.value, bool))
-    ):
+    if value is None or _is_none_or_bool(value):
         return
     yield source.mutant(*source.span(value), "None", "return value -> None")
 
