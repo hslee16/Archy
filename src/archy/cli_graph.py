@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -217,51 +218,70 @@ def affected(
         click.echo(_affected_to_text(result))
 
 
+def _dsm_options(
+    *,
+    helps: dict[str, str],
+    max_nodes: int,
+    show_default: bool | None = None,
+    after_group: Callable[[Callable[..., None]], Callable[..., None]] | None = None,
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare the six matrix options, keeping DSM's --format after --group."""
+    options = [
+        click.option(
+            "--group",
+            "group_by",
+            type=click.Choice(["community", "layer", "topological"]),
+            default="community",
+            help=helps["group"],
+        ),
+        click.option(
+            "--weight",
+            type=click.Choice(["imports", "calls"]),
+            default="imports",
+            help=helps["weight"],
+        ),
+        click.option("--focus", type=str, default=None, help=helps["focus"]),
+        click.option("--focus-depth", type=int, default=1, help=helps["focus-depth"]),
+        click.option("--package", type=str, default=None, help=helps["package"]),
+        click.option(
+            "--max-nodes",
+            type=int,
+            default=max_nodes,
+            show_default=show_default,
+            help=helps["max-nodes"],
+        ),
+    ]
+    if after_group is not None:
+        options.insert(1, after_group)
+
+    def decorate(command: Callable[..., None]) -> Callable[..., None]:
+        # Click reverses the accumulated params when it builds the command.
+        for option in reversed(options):
+            command = option(command)
+        return command
+
+    return decorate
+
+
 @main.command()
 @path_argument()
-@click.option(
-    "--group",
-    "group_by",
-    type=click.Choice(["community", "layer", "topological"]),
-    default="community",
-    help="How to order rows/columns. Defaults to community-detected blocks.",
-)
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["ascii", "json"]),
-    default="ascii",
-    help="Output format. ASCII rejects graphs over --max-nodes.",
-)
-@click.option(
-    "--weight",
-    type=click.Choice(["imports", "calls"]),
-    default="imports",
-    help="Cell value: binary edge presence (imports) or call_count (calls).",
-)
-@click.option(
-    "--focus",
-    type=str,
-    default=None,
-    help="Qualname to focus on; keeps focus + its N-hop neighborhood.",
-)
-@click.option(
-    "--focus-depth",
-    type=int,
-    default=1,
-    help="Hop count for --focus (default 1).",
-)
-@click.option(
-    "--package",
-    type=str,
-    default=None,
-    help="Keep only modules whose qualname starts with this prefix.",
-)
-@click.option(
-    "--max-nodes",
-    type=int,
-    default=80,
-    help="ASCII rendering refuses graphs larger than this.",
+@_dsm_options(
+    helps={
+        "group": "How to order rows/columns. Defaults to community-detected blocks.",
+        "weight": "Cell value: binary edge presence (imports) or call_count (calls).",
+        "focus": "Qualname to focus on; keeps focus + its N-hop neighborhood.",
+        "focus-depth": "Hop count for --focus (default 1).",
+        "package": "Keep only modules whose qualname starts with this prefix.",
+        "max-nodes": "ASCII rendering refuses graphs larger than this.",
+    },
+    max_nodes=80,
+    after_group=click.option(
+        "--format",
+        "fmt",
+        type=click.Choice(["ascii", "json"]),
+        default="ascii",
+        help="Output format. ASCII rejects graphs over --max-nodes.",
+    ),
 )
 @click.option(
     "--diff",
@@ -349,43 +369,17 @@ def dsm(
     default=None,
     help="Write the HTML here. Defaults to stdout.",
 )
-@click.option(
-    "--group",
-    "group_by",
-    type=click.Choice(["community", "layer", "topological"]),
-    default="community",
-    help="dsm view: how to order rows/columns.",
-)
-@click.option(
-    "--weight",
-    type=click.Choice(["imports", "calls"]),
-    default="imports",
-    help="dsm view: cell value, edge presence (imports) or call_count (calls).",
-)
-@click.option(
-    "--focus",
-    type=str,
-    default=None,
-    help="dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
-)
-@click.option(
-    "--focus-depth",
-    type=int,
-    default=1,
-    help="dsm view: hop count for --focus.",
-)
-@click.option(
-    "--package",
-    type=str,
-    default=None,
-    help="dsm view: keep only modules whose qualname starts with this prefix.",
-)
-@click.option(
-    "--max-nodes",
-    type=int,
-    default=RENDER_MAX_NODES,
+@_dsm_options(
+    helps={
+        "group": "dsm view: how to order rows/columns.",
+        "weight": "dsm view: cell value, edge presence (imports) or call_count (calls).",
+        "focus": "dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
+        "focus-depth": "dsm view: hop count for --focus.",
+        "package": "dsm view: keep only modules whose qualname starts with this prefix.",
+        "max-nodes": "dsm view: refuse to render matrices larger than this.",
+    },
+    max_nodes=RENDER_MAX_NODES,
     show_default=True,
-    help="dsm view: refuse to render matrices larger than this.",
 )
 @click.option(
     "--last",
