@@ -24,6 +24,8 @@ def _affected_to_dict(result: Affected) -> dict:
         "impacted_modules": list(result.impacted_modules),
         "impacted_tests": list(result.impacted_tests),
         "depth": result.depth,
+        "tests_beyond_depth": result.tests_beyond_depth,
+        "modules_beyond_depth": result.modules_beyond_depth,
         "test_filter": result.test_filter,
         "whole_suite_reason": result.whole_suite_reason,
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
@@ -119,6 +121,26 @@ def _site_text(site: OpaqueSite) -> str:
     return f"{site.path}:{site.line}{where}"
 
 
+def _beyond_depth_lines(result: Affected) -> list[str]:
+    """What a depth cap left out; said even when it is nothing (#1197)."""
+    if result.depth is None or not result.changed:
+        return []
+    tests, modules = result.tests_beyond_depth, result.modules_beyond_depth
+    advice = "; omit --depth to select them" if tests or modules else ""
+    return [f"# beyond depth={result.depth}: {tests} test(s), {modules} module(s){advice}"]
+
+
+def _quiet_note_lines(result: Affected) -> list[str]:
+    """Everything `affected --quiet` says on stderr."""
+    return [
+        *_beyond_depth_lines(result),
+        *_whole_suite_lines(result.whole_suite_reason),
+        *_deleted_lines(result.deleted),
+        *_unresolved_note_lines(result),
+        *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
+    ]
+
+
 def _affected_to_text(result: Affected) -> str:
     if result.nothing_resolved:
         # "0 test(s) affected" reads as "no tests needed"; no file was looked up.
@@ -127,13 +149,14 @@ def _affected_to_text(result: Affected) -> str:
             "so no tests were selected"
         )
     else:
+        cap = "" if result.depth is None else f"depth={result.depth}, "
         headline = (
-            f"# depth={result.depth}, "
+            f"# {cap}"
             f"{len(result.impacted_tests)} test(s), "
             f"{len(result.impacted_modules)} module(s) "
             f"affected by {len(result.changed)} changed module(s)"
         )
-    lines = [headline]
+    lines = [headline, *_beyond_depth_lines(result)]
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
     lines.extend(_whole_suite_lines(result.whole_suite_reason))

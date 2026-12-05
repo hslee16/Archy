@@ -91,7 +91,7 @@ Flags mirror CodeGraph's `affected` for muscle-memory portability:
 | Flag | Description | Default |
 |---|---|---|
 | `--stdin` | Read file list from stdin | off |
-| `-d, --depth <n>` | Max reverse-dep traversal depth | 5 |
+| `-d, --depth <n>` | Max reverse-dep traversal depth; counts what lies beyond it | unbounded (was 5 until [#1197](https://github.com/hslee16/archy/issues/1197)) |
 | `-f, --filter <glob>` | Glob identifying test files | auto-detect `test_*.py`, `*_test.py`, `tests/**` |
 | `-j, --json` | JSON output | off |
 | `-q, --quiet` | Paths only (one per line, no headers) | off |

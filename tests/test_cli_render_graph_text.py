@@ -43,7 +43,7 @@ def _text(*args: str) -> str:
 def test_affected_text_lists_tests_and_other_modules_in_their_own_sections(project: Path):
     assert _text("affected", str(project), "pkg/a.py") == "\n".join(
         [
-            "# depth=5, 1 test(s), 1 module(s) affected by 1 changed module(s)",
+            "# 1 test(s), 1 module(s) affected by 1 changed module(s)",
             "",
             "Changed:",
             "  - pkg.a",

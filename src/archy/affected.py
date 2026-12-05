@@ -1,11 +1,11 @@
 """Map changed source files to impacted modules and test files.
 
 Sibling of `archy.impact`: where `find_impact` returns the *entire* reverse-
-reachable set with no depth cap, `find_affected` is the CI-shaped variant
-that (a) caps traversal depth so a one-line edit doesn't fan out to
-thousands of modules on a monorepo, and (b) classifies the impacted set
-into "test files to run" and "other modules touched" using either
-auto-detected test conventions or a user-supplied glob.
+reachable set with the chains explaining it, `find_affected` is the CI-shaped
+variant that classifies the impacted set into "test files to run" and "other
+modules touched" using either auto-detected test conventions or a user-supplied
+glob. Traversal is unbounded unless the caller passes a depth, and then the
+result counts what the cap left out (#1197).
 
 The intended use is `git diff --name-only | archy affected --stdin`:
 given the changed files in a PR, surface the precise set of tests whose
@@ -36,8 +36,6 @@ from archy.impact import (
     opaque_sites_in,
 )
 from archy.reach import with_package_init_edges
-
-DEFAULT_DEPTH = 5
 
 DELETED_OR_RENAMED_REASON = (
     "deleted or renamed; archy scans the current tree, so its dependents are not selected"
@@ -77,7 +75,12 @@ class Affected(BaseModel):
     deleted: tuple[str, ...]
     impacted_modules: tuple[str, ...]
     impacted_tests: tuple[str, ...]
-    depth: int
+    # The cap the caller asked for; None is the full reverse closure.
+    depth: int | None
+    # Test files and other modules the unbounded walk selects and `depth` left
+    # out (#1197). Both 0 when `depth` is None.
+    tests_beyond_depth: int = 0
+    modules_beyond_depth: int = 0
     # Set when a changed conftest applies to every test file, so that selecting
     # the whole suite does not read as a bug (#1175).
     whole_suite_reason: str | None = None
@@ -97,13 +100,17 @@ class Affected(BaseModel):
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
-        if not self.changed:
+        if not self.changed or not set(self.impacted_tests) <= set(self.changed_not_test_named):
             return None
-        if not self.impacted_tests:
-            return STATIC_ONLY_CAVEAT
-        if set(self.impacted_tests) <= set(self.changed_not_test_named):
+        if self.tests_beyond_depth:
+            # The static-only caveats would say no import edge reaches a test.
+            return (
+                f"{self.tests_beyond_depth} test file(s) lie beyond depth={self.depth}, so the "
+                "cap cut this selection short. Omit the depth to select them."
+            )
+        if self.impacted_tests:
             return _CHANGED_HELPERS_ONLY_CAVEAT
-        return None
+        return STATIC_ONLY_CAVEAT
 
     @computed_field
     @property
@@ -139,14 +146,15 @@ def find_affected(
     files: list[Path],
     *,
     project_root: Path,
-    depth: int = DEFAULT_DEPTH,
+    depth: int | None = None,
     test_filter: str | None = None,
 ) -> Affected:
     """Return modules and tests transitively affected by `files`.
 
-    Traversal is reverse-reachable up to `depth` hops, matching the
-    structural-impact direction of `archy.impact.find_impact` but bounded
-    so monorepo blast radius stays useful in CI. `test_filter`, if
+    Traversal is the full reverse-reachable set, matching
+    `archy.impact.find_impact`. `depth`, if provided, stops it after that many
+    hops, and `tests_beyond_depth` / `modules_beyond_depth` count what the
+    unbounded walk would have added. `test_filter`, if
     provided, is a recursive glob (`**` matches any number of path
     segments) evaluated against project-relative POSIX paths; when
     omitted, the built-in pytest conventions in `_AUTO_TEST_GLOBS` plus
@@ -159,37 +167,20 @@ def find_affected(
     to run, so unlike `impacted_modules` it can hold changed files (#1175).
     Implicit package-initialization edges count as one hop each.
     """
-    if depth < 1:
-        raise ValueError(f"depth must be >= 1, got {depth}")
-
-    path_to_qualname = _index_by_path(graph)
-
-    changed: set[str] = set()
-    unresolved: list[str] = []
-    deleted: list[str] = []
-    for f in files:
-        resolved = f.resolve()
-        qualname = path_to_qualname.get(resolved)
-        if qualname is None:
-            if _is_deleted_or_renamed(resolved, project_root):
-                deleted.append(str(f))
-            else:
-                unresolved.append(str(f))
-        else:
-            changed.add(qualname)
-
+    _require_depth(depth)
+    changed, unresolved, deleted = _resolve_files(graph, files, project_root)
     deleted, unresolved, unresolved_hints = _reclassify_typos(
         graph, deleted, unresolved, project_root
     )
 
-    impacted = _bounded_ancestors(with_package_init_edges(graph), changed, depth=depth)
-    impacted -= changed
-    impacted = {q for q in impacted if not graph.nodes[q].get("external")}
+    reached = _ancestors(with_package_init_edges(graph), changed, depth=depth)
 
     is_test = _test_classifier(project_root, test_filter)
     if test_filter is not None:
         _refuse_unmatched_filter(graph, test_filter, project_root, is_test)
+    impacted = _internal_dependents(graph, reached[0], changed)
     tests, modules = _select_tests(graph, changed, impacted, is_test)
+    tests_beyond, modules_beyond = _count_beyond(graph, changed, is_test, reached)
 
     opaque_sites, opaque_sites_omitted = opaque_sites_in(
         # `impacted` too: conftest expansion drops the conftest itself, which is
@@ -210,10 +201,37 @@ def find_affected(
         impacted_modules=tuple(sorted(modules)),
         impacted_tests=tuple(sorted(tests)),
         depth=depth,
+        tests_beyond_depth=tests_beyond,
+        modules_beyond_depth=modules_beyond,
         test_filter=test_filter,
         whole_suite_reason=_whole_suite_reason(graph, changed, project_root, is_test),
         changed_not_test_named=_not_test_named(graph, changed),
     )
+
+
+def _require_depth(depth: int | None) -> None:
+    if depth is not None and depth < 1:
+        raise ValueError(f"depth must be >= 1, got {depth}")
+
+
+def _resolve_files(
+    graph: nx.DiGraph, files: list[Path], project_root: Path
+) -> tuple[set[str], list[str], list[str]]:
+    """`files` as (changed modules, unresolved paths, deleted or renamed paths)."""
+    path_to_qualname = _index_by_path(graph)
+    changed: set[str] = set()
+    unresolved: list[str] = []
+    deleted: list[str] = []
+    for f in files:
+        resolved = f.resolve()
+        qualname = path_to_qualname.get(resolved)
+        if qualname is not None:
+            changed.add(qualname)
+        elif _is_deleted_or_renamed(resolved, project_root):
+            deleted.append(str(f))
+        else:
+            unresolved.append(str(f))
+    return changed, unresolved, deleted
 
 
 def _reclassify_typos(
@@ -283,6 +301,24 @@ def _select_tests(
     # A changed conftest goes in even when it is not classified as a test, so it expands.
     tests |= _changed_tests(graph, changed, is_test) | _conftests(graph, changed)
     return _expand_conftests(graph, tests, modules, is_test)
+
+
+def _count_beyond(
+    graph: nx.DiGraph, changed: set[str], is_test, reached: tuple[set[str], set[str]]
+) -> tuple[int, int]:
+    """(test files, other modules) the cap in `reached`, as from `_ancestors`, left out.
+
+    Both walks are selected in full and then compared, so a conftest past the cap
+    counts the tests it serves and not itself.
+    """
+    within, reach = reached
+    if within == reach:
+        return 0, 0
+    (tests, modules), (every_test, every_module) = (
+        _select_tests(graph, changed, _internal_dependents(graph, nodes, changed), is_test)
+        for nodes in (within, reach)
+    )
+    return len(every_test - tests), len(every_module - modules)
 
 
 def _changed_tests(graph: nx.DiGraph, changed: set[str], is_test) -> set[str]:
@@ -396,22 +432,22 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     return _rel_to_root(resolved, project_root.resolve()) is not None
 
 
-def _bounded_ancestors(graph: nx.DiGraph, sources: set[str], *, depth: int) -> set[str]:
-    """Reverse-reachable set from `sources` within `depth` hops.
+def _ancestors(
+    graph: nx.DiGraph, sources: set[str], *, depth: int | None
+) -> tuple[set[str], set[str]]:
+    """(reverse-reachable from `sources` within `depth` hops, reachable at any distance).
 
-    NetworkX has `nx.ancestors` (unbounded) but no depth-capped version.
-    `single_source_shortest_path_length` on the reversed graph gives us
-    distances; we union across all sources and keep nodes whose minimum
-    distance is <= depth.
+    Layer `n` of a multi-source BFS holds the nodes whose nearest source is `n`
+    hops away. Both sets hold the sources, and they are equal when `depth` is None.
     """
     reverse = graph.reverse(copy=False)
-    out: set[str] = set()
-    for src in sources:
-        if src not in reverse:
-            continue
-        distances = nx.single_source_shortest_path_length(reverse, src, cutoff=depth)
-        out.update(distances.keys())
-    return out
+    layers = list(nx.bfs_layers(reverse, [s for s in sources if s in reverse]))
+    kept = layers if depth is None else layers[: depth + 1]
+    return {q for layer in kept for q in layer}, {q for layer in layers for q in layer}
+
+
+def _internal_dependents(graph: nx.DiGraph, reached: set[str], changed: set[str]) -> set[str]:
+    return {q for q in reached - changed if not graph.nodes[q].get("external")}
 
 
 def _test_classifier(project_root: Path, test_filter: str | None):

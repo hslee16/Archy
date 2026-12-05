@@ -14,18 +14,15 @@ from typing import cast
 import click
 import networkx as nx
 
-from archy.affected import DEFAULT_DEPTH, Affected, find_affected
+from archy.affected import Affected, find_affected
 from archy.cli_app import _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
-    _deleted_lines,
     _graph_to_text,
     _impact_to_dict,
     _impact_to_text,
-    _opaque_lines,
-    _unresolved_note_lines,
-    _whole_suite_lines,
+    _quiet_note_lines,
 )
 from archy.gitlog import (
     resolve_changed_paths,
@@ -134,9 +131,9 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     "-d",
     "--depth",
     type=int,
-    default=DEFAULT_DEPTH,
-    show_default=True,
-    help="Maximum reverse-dependency hops to traverse.",
+    default=None,
+    help="Stop after this many reverse-dependency hops; the output then counts the tests "
+    "and modules beyond them. Unbounded by default.",
 )
 @click.option(
     "-f",
@@ -170,7 +167,7 @@ def affected(
     path: Path,
     files: tuple[Path, ...],
     from_stdin: bool,
-    depth: int,
+    depth: int | None,
     test_filter: str | None,
     as_json: bool,
     quiet: bool,
@@ -182,7 +179,7 @@ def affected(
     """
     if as_json and quiet:
         raise click.UsageError("--json and --quiet are mutually exclusive.")
-    _require(depth >= 1, "depth", ">= 1", depth)
+    _require_depth_bound(depth)
 
     # Positional FILES and --stdin are intentionally MERGED, not exclusive:
     # a caller can name a few files and pipe the rest (the help text says so).
@@ -207,15 +204,16 @@ def affected(
     elif quiet:
         for test_path in _affected_test_paths(g, result):
             click.echo(test_path)
-        for line in (
-            *_whole_suite_lines(result.whole_suite_reason),
-            *_deleted_lines(result.deleted),
-            *_unresolved_note_lines(result),
-            *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
-        ):
+        for line in _quiet_note_lines(result):
             click.echo(line, err=True)
     else:
         click.echo(_affected_to_text(result))
+
+
+def _require_depth_bound(depth: int | None) -> None:
+    """Refuse an out-of-range --depth; None is the unbounded default."""
+    if depth is not None:
+        _require(depth >= 1, "depth", ">= 1", depth)
 
 
 def _dsm_options(
