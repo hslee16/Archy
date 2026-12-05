@@ -24,6 +24,7 @@ def _affected_to_dict(result: Affected) -> dict:
         "impacted_tests": list(result.impacted_tests),
         "depth": result.depth,
         "test_filter": result.test_filter,
+        "whole_suite_reason": result.whole_suite_reason,
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
@@ -92,6 +93,10 @@ def _hint_map(hints: Sequence[UnresolvedHint]) -> dict[str, tuple[str, ...]]:
     return {h.ref: h.did_you_mean for h in hints}
 
 
+def _whole_suite_lines(reason: str | None) -> list[str]:
+    return [f"# {reason}"] if reason else []
+
+
 def _nothing_resolved_lines(result: Affected) -> list[str]:
     """For `--quiet`: stdout is what xargs reads, so an empty list needs its reason on stderr."""
     if not result.nothing_resolved:
@@ -132,6 +137,7 @@ def _affected_to_text(result: Affected) -> str:
     lines = [headline]
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
+    lines.extend(_whole_suite_lines(result.whole_suite_reason))
     lines.extend(_deleted_lines(result.deleted))
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Tests to run:", result.impacted_tests))

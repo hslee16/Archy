@@ -407,6 +407,8 @@ paths stay relative to `PATH`. Alternatively, run `git diff --relative --name-on
 HEAD` from `PATH` to produce project-relative paths. `archy impact` and MCP
 `archy_impact` resolve their changed files the same way.
 
+The tests to run include a changed test file itself, and a changed `conftest.py` selects the test files in its directory and below. When that is every test file (a root `conftest.py`), the output says so (`whole_suite_reason` in `--json` and MCP, a `#` line on stderr with `--quiet`).
+
 Test classification defaults to pytest conventions (`test_*.py`, `*_test.py`, anything under a `tests/` directory); override with `--filter <glob>`. A filter that matches no file in the graph is an error (exit 1) rather than an empty selection, and it ends with a `did you mean` when a directory is close. A `tests/` with no `__init__.py` beside a `src/` layout is scanned (test files outside a package are named from the scan root, as in a flat layout), so `affected` selects them; other `.py` files outside every package (`docs/conf.py`, `noxfile.py`, `examples/`) are still not in the graph, and a filter that names only those is refused. Internal modules only; vendored or third-party code is not traced.
 
 A file that matches no module is listed as unresolved, with a `did you mean` when a current module is close. That includes a mistyped `.py` path, which is no longer reported as deleted; a path with no near miss still is. When no file resolved, the headline reads `# nothing analysed: none of N file(s) resolved to a module, so no tests were selected` instead of `0 test(s)`, and `--quiet` explains the empty list on stderr. `--json` carries `unresolved_hints` and `nothing_resolved`.
