@@ -56,13 +56,6 @@ def graph(path: Path, fmt: str, internal_only: bool) -> None:
     else:
         click.echo(_graph_to_text(g))
 
-    if g.graph.get("parse_errors"):
-        click.echo(
-            f"\n[archy] {len(g.graph['parse_errors'])} file(s) had parse errors "
-            "(partial trees were used). Run with --format json to see which.",
-            err=True,
-        )
-
 
 @main.command()
 @path_argument()

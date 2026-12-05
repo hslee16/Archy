@@ -158,7 +158,12 @@ def _echo_score(s, gate: dict | None, *, fmt: str, strict_tolerance: float, scan
     """`scan` is the graph's attributes, for what the scan itself has to report."""
     namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
-        payload = _score_to_dict(s, namespace_gaps, tuple(scan.get("unreadable_dirs", ())))
+        payload = _score_to_dict(
+            s,
+            namespace_gaps,
+            unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
+            unparsed_files=tuple(scan.get("unparsed_files", ())),
+        )
         if gate is not None:
             payload["gate"] = _gate_to_dict(gate, strict_tolerance)
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -391,6 +396,7 @@ def diff(
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
         "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
+        "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
     if strict:
         ratchet_file, label = _ratchet_baseline(since, target)

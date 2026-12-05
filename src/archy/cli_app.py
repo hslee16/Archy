@@ -28,7 +28,7 @@ from archy import __version__
 from archy.graph import (
     QualnameCollisionError,
     ScanTooLargeError,
-    UnreadableDirectoryWarning,
+    ScanWarning,
     build_graph,
     internal_subgraph,
 )
@@ -42,19 +42,19 @@ from archy.scan_config import (
 
 
 @contextmanager
-def _unreadable_directories_on_stderr() -> Iterator[None]:
-    """Print each `UnreadableDirectoryWarning` once, as a plain line on stderr.
+def _scan_warnings_on_stderr() -> Iterator[None]:
+    """Print each `ScanWarning` once, as a plain line on stderr.
 
     Here rather than per command for the same reason as the collision error
-    below: every command that scans warns from discovery (#1032).
+    below: every command that scans warns from the scan (#1032, #1187).
     """
     said: set[str] = set()
     with warnings.catch_warnings():
         original = warnings.showwarning
-        warnings.simplefilter("always", UnreadableDirectoryWarning)
+        warnings.simplefilter("always", ScanWarning)
 
         def show(message, category, filename, lineno, file=None, line=None) -> None:
-            if not issubclass(category, UnreadableDirectoryWarning):
+            if not issubclass(category, ScanWarning):
                 original(message, category, filename, lineno, file, line)
             elif str(message) not in said:
                 said.add(str(message))
@@ -73,7 +73,7 @@ class _ArchyGroup(click.Group):
 
     def invoke(self, ctx: click.Context) -> object:
         try:
-            with _unreadable_directories_on_stderr():
+            with _scan_warnings_on_stderr():
                 return super().invoke(ctx)
         except QualnameCollisionError as exc:
             raise click.ClickException(str(exc)) from exc

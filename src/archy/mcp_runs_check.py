@@ -291,6 +291,7 @@ def run_score(
         gate=gate,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
 
 
@@ -373,6 +374,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         min_layers_present=config.min_layers_present,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         transitive_checked=False,
         transitive_unverified_reason=(
             (
@@ -523,7 +525,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
 def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
     """`(report, current, full graph, config_path)`: the current tree against `baseline`.
 
-    The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
+    The one place that fills a diff report's `summary` and scan notes, so a
     baseline from a file and one from a git ref cannot drift apart on them.
     `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
@@ -540,6 +542,7 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
         update={
             "summary": summarize_diff(report, graph),
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
+            "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }
     )
     return report, current, full, config_path

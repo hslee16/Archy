@@ -56,11 +56,13 @@ class CycleScan(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     # Directories the scan could not list (#1032); a clean result does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
+    # Files that did not parse cleanly (#1187): edges from them may be missing.
+    unparsed_files: tuple[str, ...] = ()
 
     @property
     def has_scan_notes(self) -> bool:
         """Something about the scan itself must travel with the cycle list."""
-        return bool(self.namespace_gaps or self.unreadable_dirs)
+        return bool(self.namespace_gaps or self.unreadable_dirs or self.unparsed_files)
 
 
 def scan_cycles(
@@ -76,8 +78,14 @@ def scan_cycles(
     full = find_cycles(graph, min_size=min_size)
     gaps = tuple(graph.graph.get("namespace_gaps", ()))
     unreadable = tuple(graph.graph.get("unreadable_dirs", ()))
+    unparsed = tuple(graph.graph.get("unparsed_files", ()))
     if not exclude_type_checking:
-        return CycleScan(cycles=tuple(full), namespace_gaps=gaps, unreadable_dirs=unreadable)
+        return CycleScan(
+            cycles=tuple(full),
+            namespace_gaps=gaps,
+            unreadable_dirs=unreadable,
+            unparsed_files=unparsed,
+        )
     kept = graph.copy()
     kept.remove_edges_from(
         [(u, v) for u, v, only in graph.edges(data="type_checking_only", default=False) if only]
@@ -87,6 +95,7 @@ def scan_cycles(
         excluded_type_checking_edges=sum(c.type_checking_edges for c in full),
         namespace_gaps=gaps,
         unreadable_dirs=unreadable,
+        unparsed_files=unparsed,
     )
 
 

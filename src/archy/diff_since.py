@@ -16,6 +16,7 @@ from pathlib import Path
 
 from archy.diff import Snapshot, take_snapshot
 from archy.gitcheckout import checkout_at
+from archy.graph import scanning_ref
 from archy.layers import discover_config
 from archy.smell_diff import with_smells
 
@@ -29,7 +30,7 @@ ScanOptions = Callable[[Path], dict]
 
 def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions) -> Snapshot:
     """A snapshot of `path` as it was at `ref`; ValueError names why that is impossible."""
-    with checkout_at(path, ref) as base:
+    with checkout_at(path, ref) as base, scanning_ref(ref):
         graph, full = load_pair(base)
         snapshot = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
         return with_smells(snapshot, base, scan(base))

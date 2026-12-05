@@ -119,6 +119,7 @@ def test_archy_cycles_exclude_type_checking_reports_the_excluded_edge(tmp_path: 
         "excluded_type_checking_edges": 1,
         "namespace_gaps": [],
         "unreadable_dirs": [],
+        "unparsed_files": [],
     }
 
 

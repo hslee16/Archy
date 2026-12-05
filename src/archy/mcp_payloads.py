@@ -90,6 +90,8 @@ class ScorePayload(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
+    # Files that did not parse cleanly (#1187); edges from them may be missing.
+    unparsed_files: tuple[str, ...] = ()
 
     # computed_field, not @property: FastMCP sends model_dump(), which drops a
     # plain property, so a consumer would never see the reason (#523).
@@ -156,6 +158,8 @@ class CheckPayload(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
+    # Files that did not parse cleanly (#1187); edges from them may be missing.
+    unparsed_files: tuple[str, ...] = ()
     # Nested only when archy_check(contracts=True) additionally runs
     # import-linter (#268): the transitive contract results that used to be the
     # separate archy_contracts tool. None when contracts were not requested.

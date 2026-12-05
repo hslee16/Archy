@@ -31,6 +31,7 @@ def _affected_to_dict(result: Affected) -> dict:
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
+        "unparsed_files": list(result.unparsed_files),
         "empty_caveat": result.empty_caveat,
     }
 
@@ -190,6 +191,7 @@ def _impact_to_dict(result: Impact) -> dict:
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
+        "unparsed_files": list(result.unparsed_files),
         "empty_caveat": result.empty_caveat,
     }
 

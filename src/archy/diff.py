@@ -196,6 +196,8 @@ class DiffReport(BaseModel):
     summary: DiffSummary | None = None
     # Directories the current scan could not list (#1032), filled by the callers.
     unreadable_dirs: tuple[str, ...] = ()
+    # Files of the current tree that did not parse cleanly (#1187), filled the same way.
+    unparsed_files: tuple[str, ...] = ()
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None

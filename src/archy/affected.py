@@ -93,6 +93,8 @@ class Affected(BaseModel):
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
     unreadable_dirs: tuple[str, ...] = ()
+    # Files that did not parse cleanly (#1187): tests behind them may be unselected.
+    unparsed_files: tuple[str, ...] = ()
     # Near misses for `unresolved` (#631), as `Impact.unresolved_hints`.
     unresolved_hints: tuple[UnresolvedHint, ...] = ()
 
@@ -184,16 +186,14 @@ def find_affected(
     tests, modules = select(impacted)
     tests_beyond, modules_beyond = _count_beyond(select, impacted, everything, (tests, modules))
 
-    opaque_sites, opaque_sites_omitted = opaque_sites_in(
-        # `impacted` too: conftest expansion drops the conftest itself, which is
-        # where plugin loading usually sits.
-        graph,
-        changed,
-        impacted | tests | modules,
-    )
+    # `impacted` too: conftest expansion drops the conftest itself, which is
+    # where plugin loading usually sits.
+    seen = impacted | tests | modules
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, seen)
 
     return Affected(
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
