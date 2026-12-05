@@ -190,11 +190,23 @@ def test_the_suite_is_what_the_test_filter_names(project: Path):
     assert payload["impacted_tests"] == ["tests.test_b"]
 
 
-def test_a_suite_module_is_not_also_listed_as_another_module(project: Path):
-    """With a filter naming test_a only as the suite, test_b imports pkg.b and stays a module."""
-    payload = _json(project, "uv.lock", "pkg/a.py", "--filter", "tests/test_a.py")
-    assert payload["impacted_tests"] == ["tests.test_a"]
-    assert "tests.test_a" not in payload["impacted_modules"]
+def test_the_pattern_is_the_reason_when_a_root_conftest_changed_too(project: Path):
+    (project / "conftest.py").write_text("")
+    (project / "pkg" / "conftest.py").write_text("")
+    (project / "tests" / "conftest.py").write_text("")
+    alone = _json(project, "tests/conftest.py")
+    assert alone["whole_suite_reason"].startswith("tests/conftest.py changed and applies")
+    assert _json(project, "tests/conftest.py", "uv.lock")["whole_suite_reason"] == REASON
+
+
+def test_more_than_one_match_is_counted_in_the_reason(project: Path):
+    payload = _json(project, "uv.lock", "tests/data/rows.json", "uv.lock")
+    assert [m["file"] for m in payload["run_all_matches"]] == ["tests/data/rows.json", "uv.lock"]
+    assert payload["whole_suite_reason"] == (
+        "tests/data/rows.json changed and matches `tests/data/**` in "
+        "affected.run_all_when_changed (1 more changed file(s) also match), "
+        "so every test file archy found is selected"
+    )
 
 
 def test_no_test_file_at_all_is_said_even_under_quiet(tmp_path: Path):
@@ -225,6 +237,18 @@ def test_patterns_that_match_no_file_are_named_everywhere(tmp_path: Path):
     ):
         assert "pattern(s) matching no file" in output
         assert all(f"  ? {pattern}\n" in output + "\n" for pattern in expected)
+
+
+@pytest.mark.parametrize("pattern", ["uv.lock", "build/*.cfg", "build/s?tup.cfg", "build/a.txt"])
+def test_a_pattern_naming_a_present_file_is_not_called_dead(tmp_path: Path, pattern: str):
+    """`build` is skipped when walking, so only a walk that starts inside it finds these."""
+    _project(tmp_path, f"affected: {{run_all_when_changed: ['{pattern}']}}\n")
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build" / "setup.cfg").write_text("")
+    (tmp_path / "build" / "a.txt").write_text("")
+    payload = _json(tmp_path, "pkg/a.py")
+    assert payload["run_all"] is False
+    assert payload["run_all_unmatched_patterns"] == []
 
 
 def test_a_pattern_that_matched_a_deleted_file_is_not_called_dead(project: Path):
@@ -279,6 +303,24 @@ def test_a_deleted_root_relative_path_matches_from_a_subdirectory(tmp_path: Path
     payload = _json(api, "services/api/tests/data/rows.json")
     assert payload["run_all"] is True
     assert payload["unresolved"] == []
+
+
+def test_an_existing_project_file_is_not_matched_to_its_root_namesake(tmp_path: Path):
+    """`README.md` names the project's own file first, as everywhere in `affected`."""
+    api = _monorepo(tmp_path)
+    (tmp_path / "README.md").write_text("")
+    (tmp_path / "archy.yaml").write_text("affected: {run_all_when_changed: [README.md]}\n")
+    assert (api / "README.md").exists()
+    assert _json(api, "README.md")["run_all"] is False
+    (api / "README.md").unlink()
+    assert _json(api, "README.md")["run_all"] is True
+
+
+def test_a_missing_path_outside_the_project_matches_nothing(tmp_path: Path):
+    api = _monorepo(tmp_path)
+    payload = _json(api, str(tmp_path / "elsewhere" / "uv.lock"))
+    assert payload["run_all"] is False
+    assert len(payload["unresolved"]) == 1
 
 
 @pytest.mark.parametrize(

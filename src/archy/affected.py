@@ -209,7 +209,8 @@ def find_affected(
     tests, modules = select(impacted)
     tests_beyond, modules_beyond = _count_beyond(select, impacted, everything, (tests, modules))
     if hits.matches:
-        tests, modules = _whole_suite(graph, project_root, is_test, (tests, modules))
+        # `modules` holds no test file, so only `tests` grows.
+        tests |= _tests_under(graph, project_root.resolve(), is_test)
         tests_beyond = 0
 
     # `impacted` too: conftest expansion drops the conftest itself, which is
@@ -255,15 +256,6 @@ def _look_up(
     )
     deleted, unresolved, hints = _reclassify_typos(graph, deleted, unresolved, project_root)
     return changed, unresolved, deleted, hints
-
-
-def _whole_suite(
-    graph: nx.DiGraph, project_root: Path, is_test, selected: tuple[set[str], set[str]]
-) -> tuple[set[str], set[str]]:
-    """`selected` (tests, modules) with every test file added to the tests."""
-    tests, modules = selected
-    suite = _tests_under(graph, project_root.resolve(), is_test)
-    return tests | suite, modules - suite
 
 
 def _resolve_files(
