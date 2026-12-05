@@ -1,6 +1,6 @@
 """Commands that show the import graph: `graph`, `impact`, `affected`, `dsm`, `render`.
 
-archy:owns        affected, dsm, graph, impact, render
+archy:owns        RenderOptions, affected, dsm, graph, impact, render
 """
 
 from __future__ import annotations
@@ -8,13 +8,22 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import cast
+from typing import Annotated, Literal, cast
 
 import click
 import networkx as nx
+from pydantic import BaseModel, ConfigDict
 
 from archy.affected import DEFAULT_DEPTH, Affected, find_affected
-from archy.cli_app import _load_graph, _require, format_option, main, path_argument
+from archy.cli_app import (
+    CliOption,
+    _load_graph,
+    _require,
+    format_option,
+    main,
+    options_from,
+    path_argument,
+)
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
@@ -26,6 +35,7 @@ from archy.cli_render_graph import (
     _opaque_lines,
     _whole_suite_lines,
 )
+from archy.dsm import GroupBy, Weight
 from archy.gitlog import (
     resolve_changed_paths,
 )
@@ -333,80 +343,68 @@ def dsm(
         click.echo(render_ascii(current, max_nodes=max_nodes))
 
 
+class RenderOptions(BaseModel):
+    """The options of `archy render`, in `--help` order."""
+
+    model_config = ConfigDict(frozen=True)
+
+    view: Annotated[
+        Literal["dsm", "trend"],
+        CliOption("--view", "Which view to render.", show_default=True),
+    ] = "dsm"
+    out_path: Annotated[
+        Path | None,
+        CliOption(
+            "--out",
+            "Write the HTML here. Defaults to stdout.",
+            type=click.Path(dir_okay=False, path_type=Path),
+        ),
+    ] = None
+    group_by: Annotated[
+        GroupBy,
+        CliOption("--group", "dsm view: how to order rows/columns."),
+    ] = "community"
+    weight: Annotated[
+        Weight,
+        CliOption(
+            "--weight", "dsm view: cell value, edge presence (imports) or call_count (calls)."
+        ),
+    ] = "imports"
+    focus: Annotated[
+        str | None,
+        CliOption(
+            "--focus", "dsm view: qualname to focus on; keeps focus + its N-hop neighborhood."
+        ),
+    ] = None
+    focus_depth: Annotated[int, CliOption("--focus-depth", "dsm view: hop count for --focus.")] = 1
+    package: Annotated[
+        str | None,
+        CliOption(
+            "--package", "dsm view: keep only modules whose qualname starts with this prefix."
+        ),
+    ] = None
+    max_nodes: Annotated[
+        int,
+        CliOption(
+            "--max-nodes",
+            "dsm view: refuse to render matrices larger than this.",
+            show_default=True,
+        ),
+    ] = RENDER_MAX_NODES
+    last_n: Annotated[
+        int,
+        CliOption(
+            "--last",
+            "trend view: number of most-recent records to plot.",
+            show_default=True,
+        ),
+    ] = 10
+
+
 @main.command()
 @path_argument()
-@click.option(
-    "--view",
-    type=click.Choice(["dsm", "trend"]),
-    default="dsm",
-    show_default=True,
-    help="Which view to render.",
-)
-@click.option(
-    "--out",
-    "out_path",
-    type=click.Path(dir_okay=False, path_type=Path),
-    default=None,
-    help="Write the HTML here. Defaults to stdout.",
-)
-@click.option(
-    "--group",
-    "group_by",
-    type=click.Choice(["community", "layer", "topological"]),
-    default="community",
-    help="dsm view: how to order rows/columns.",
-)
-@click.option(
-    "--weight",
-    type=click.Choice(["imports", "calls"]),
-    default="imports",
-    help="dsm view: cell value, edge presence (imports) or call_count (calls).",
-)
-@click.option(
-    "--focus",
-    type=str,
-    default=None,
-    help="dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
-)
-@click.option(
-    "--focus-depth",
-    type=int,
-    default=1,
-    help="dsm view: hop count for --focus.",
-)
-@click.option(
-    "--package",
-    type=str,
-    default=None,
-    help="dsm view: keep only modules whose qualname starts with this prefix.",
-)
-@click.option(
-    "--max-nodes",
-    type=int,
-    default=RENDER_MAX_NODES,
-    show_default=True,
-    help="dsm view: refuse to render matrices larger than this.",
-)
-@click.option(
-    "--last",
-    "last_n",
-    type=int,
-    default=10,
-    show_default=True,
-    help="trend view: number of most-recent records to plot.",
-)
-def render(
-    path: Path,
-    view: str,
-    out_path: Path | None,
-    group_by: str,
-    weight: str,
-    focus: str | None,
-    focus_depth: int,
-    package: str | None,
-    max_nodes: int,
-    last_n: int,
-) -> None:
+@options_from(RenderOptions)
+def render(path: Path, options: RenderOptions) -> None:
     """Render a view as a self-contained HTML file (offline, no JS, no CDN).
 
     `--view=dsm` draws the Design Structure Matrix, back-edges in red;
@@ -418,32 +416,32 @@ def render(
     needs a vendored layout engine and carries the least signal of the three,
     so it stays deferred (docs/SPEC_VISUALIZATION.md).
     """
-    if view == "trend":
-        _require(last_n >= 1, "last", ">= 1", last_n)
+    if options.view == "trend":
+        _require(options.last_n >= 1, "last", ">= 1", options.last_n)
         rows = read_history(path / ".archy" / "history.jsonl")
-        html = render_trend_html(rows, last_n=last_n)
+        html = render_trend_html(rows, last_n=options.last_n)
     else:
-        _require_dsm_bounds(focus_depth, max_nodes)
+        _require_dsm_bounds(options.focus_depth, options.max_nodes)
 
         matrix = _dsm_from_path(
             path,
-            group_by=group_by,
-            weight=weight,
-            focus=focus,
-            focus_depth=focus_depth,
-            package=package,
+            group_by=options.group_by,
+            weight=options.weight,
+            focus=options.focus,
+            focus_depth=options.focus_depth,
+            package=options.package,
         )
         try:
-            html = render_dsm_html(matrix, max_nodes=max_nodes)
+            html = render_dsm_html(matrix, max_nodes=options.max_nodes)
         except ValueError as exc:
             raise click.ClickException(str(exc)) from exc
 
-    if out_path is None:
+    if options.out_path is None:
         click.echo(html, nl=False)
         return
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
-    click.echo(f"Wrote {out_path}", err=True)
+    options.out_path.parent.mkdir(parents=True, exist_ok=True)
+    options.out_path.write_text(html, encoding="utf-8")
+    click.echo(f"Wrote {options.out_path}", err=True)
 
 
 def _require_dsm_bounds(focus_depth: int, max_nodes: int) -> None:
