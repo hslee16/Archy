@@ -300,6 +300,8 @@ def test_cli_text_lists_cleared_hidden_and_skipped(project: Path):
         "Complex Method is not covered)" in lines
     )
     assert f"  - pkg/m.py:1 f: {REASON}  cleared" in lines
+    headline = "smells +0/-1; smells newly suppressed 1"
+    assert any(x.startswith("# summary: ") and headline in x for x in lines)
     assert f"  ~ pkg/hidden.py:2 h: {REASON}  now hidden by `# archy: disable`" in lines
     assert any(line.startswith("  ! not compared: pkg/bad.py: SyntaxError") for line in lines)
 
