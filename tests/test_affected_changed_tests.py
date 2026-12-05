@@ -10,8 +10,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
+from archy import affected
 from archy.affected import find_affected
 from archy.cli import main
 from archy.graph import build_graph
@@ -197,3 +199,88 @@ def test_mcp_affected_mode_carries_the_selection_and_the_reason(tmp_path: Path):
     assert body["whole_suite_reason"] == _ROOT_REASON
     assert body["impacted_tests"] == ["other.test_outside", *_ALL_UNDER_TESTS]
     assert body["empty_caveat"] is None
+
+
+_HELPERS_ONLY = "The only tests selected are changed files not named test_*.py or *_test.py"
+
+
+def _plugin_fixtures_project(root: Path) -> Path:
+    """`test_a` gets its fixture through `pytest_plugins`, a string and not an import."""
+    _write(root, "pkg/__init__.py")
+    _write(root, "tests/__init__.py")
+    _write(root, "tests/conftest.py", 'pytest_plugins = ["tests.fixtures"]\n')
+    _write(root, "tests/fixtures.py", "import pytest\n")
+    _write(root, "tests/test_a.py", "def test_a(x): assert x\n")
+    return root
+
+
+@pytest.mark.parametrize("test_filter", [None, "tests/**"])
+def test_a_changed_helper_alone_does_not_suppress_the_caveat(tmp_path: Path, test_filter):
+    root = _plugin_fixtures_project(tmp_path)
+
+    result = _affected(root, "tests/fixtures.py", test_filter=test_filter)
+
+    assert result["impacted_tests"] == ("tests.fixtures",)  # the real test is missed
+    assert result["empty_caveat"].startswith(_HELPERS_ONLY)
+    assert "pytest plugins" in result["empty_caveat"]
+    assert "changed_not_test_named" not in result
+
+
+@pytest.mark.parametrize("name", ["tests/test_b.py", "tests/b_test.py"])
+def test_a_test_named_file_beside_a_changed_helper_suppresses_the_caveat(tmp_path: Path, name: str):
+    root = _plugin_fixtures_project(tmp_path)
+    _write(root, name, "def test_b(): pass\n")
+
+    result = _affected(root, "tests/fixtures.py", name)
+
+    assert len(result["impacted_tests"]) == 2
+    assert result["empty_caveat"] is None
+
+
+def test_an_importer_of_a_changed_helper_suppresses_the_caveat(tmp_path: Path):
+    root = _plugin_fixtures_project(tmp_path)
+    _write(root, "tests/test_a.py", "from tests import fixtures\n")
+
+    result = _affected(root, "tests/fixtures.py")
+
+    assert result["impacted_tests"] == ("tests.fixtures", "tests.test_a")
+    assert result["empty_caveat"] is None
+
+
+def test_the_helper_caveat_reaches_cli_and_mcp(tmp_path: Path):
+    root = _plugin_fixtures_project(tmp_path)
+    args = ["affected", str(root), "tests/fixtures.py"]
+
+    text = CliRunner().invoke(main, args)
+    assert f"\n# {_HELPERS_ONLY}" in text.output
+    as_json = json.loads(CliRunner().invoke(main, [*args, "--json"]).output)
+    assert as_json["empty_caveat"].startswith(_HELPERS_ONLY)
+    _, payload = call_tool(
+        create_server(),
+        "archy_impact",
+        {"path": str(root), "files": ["tests/fixtures.py"], "mode": "affected"},
+    )
+    assert payload is not None
+    body = payload.get("result", payload)
+    assert body["empty_caveat"].startswith(_HELPERS_ONLY)
+    assert "changed_not_test_named" not in body
+
+
+def test_no_conftest_changed_means_no_scan_for_the_suite(tmp_path: Path, monkeypatch):
+    """The scan resolves every graph node, so it must not run when it cannot answer."""
+    root = _project(tmp_path)
+    for rel in ("conftest.py", "tests/conftest.py", "tests/unit/conftest.py"):
+        (root / rel).unlink()
+    calls: list[Path] = []
+    real = affected._tests_under
+
+    def counting(graph, directory, is_test):
+        calls.append(directory)
+        return real(graph, directory, is_test)
+
+    monkeypatch.setattr(affected, "_tests_under", counting)
+
+    result = _affected(root, "pkg/m.py")
+
+    assert result["impacted_tests"] == ("tests.test_other",)
+    assert calls == []

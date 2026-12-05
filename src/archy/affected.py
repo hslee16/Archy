@@ -25,7 +25,7 @@ import re
 from pathlib import Path
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.graph import UnresolvedHint, hint_unresolved, suggest_modules
 from archy.impact import (
@@ -58,6 +58,13 @@ _AUTO_TEST_GLOBS: tuple[str, ...] = (
 )
 _AUTO_TEST_DIR = "tests"
 
+# A changed file under `tests/` is selected even when it only holds helpers, so
+# a selection of nothing else is as good as an empty one (#1175).
+_CHANGED_HELPERS_ONLY_CAVEAT = (
+    "The only tests selected are changed files not named test_*.py or *_test.py, "
+    "which may hold no test. "
+) + STATIC_ONLY_CAVEAT
+
 
 class Affected(BaseModel):
     """Result of `find_affected`. JSON-stable: tuples are sorted."""
@@ -73,6 +80,9 @@ class Affected(BaseModel):
     # Set when a changed conftest applies to every test file, so that selecting
     # the whole suite does not read as a bug (#1175).
     whole_suite_reason: str | None = None
+    # Changed modules whose file name does not say "test". Not on the wire: it
+    # only decides `empty_caveat`.
+    changed_not_test_named: tuple[str, ...] = Field(default=(), exclude=True)
     test_filter: str | None = None
     # As `Impact.opaque_sites`, over `changed` and everything impacted.
     opaque_sites: tuple[OpaqueSite, ...] = ()
@@ -86,8 +96,12 @@ class Affected(BaseModel):
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
-        if self.changed and not self.impacted_tests:
+        if not self.changed:
+            return None
+        if not self.impacted_tests:
             return STATIC_ONLY_CAVEAT
+        if set(self.impacted_tests) <= set(self.changed_not_test_named):
+            return _CHANGED_HELPERS_ONLY_CAVEAT
         return None
 
     @computed_field
@@ -187,6 +201,7 @@ def find_affected(
         depth=depth,
         test_filter=test_filter,
         whole_suite_reason=_whole_suite_reason(graph, changed, project_root, is_test),
+        changed_not_test_named=_not_test_named(graph, changed),
     )
 
 
@@ -269,6 +284,22 @@ def _changed_tests(graph: nx.DiGraph, changed: set[str], is_test) -> set[str]:
     return {q for q in tests if Path(graph.nodes[q]["path"]).name != "__init__.py"}
 
 
+def _not_test_named(graph: nx.DiGraph, names: set[str]) -> tuple[str, ...]:
+    """Those whose file name matches no `_AUTO_TEST_GLOBS`, whatever `--filter` says.
+
+    A filter such as `tests/**` matches helpers too, so it cannot tell a test
+    from one; the file name is the only evidence used.
+    """
+    patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    return tuple(
+        sorted(
+            q
+            for q in names
+            if not any(p.fullmatch(Path(graph.nodes[q]["path"]).name) for p in patterns)
+        )
+    )
+
+
 def _conftests(graph: nx.DiGraph, names: set[str]) -> set[str]:
     return {
         q
@@ -323,11 +354,14 @@ def _whole_suite_reason(
     graph: nx.DiGraph, changed: set[str], project_root: Path, is_test
 ) -> str | None:
     """Why every test file is selected, when a changed conftest applies to all of them."""
+    conftests = _conftests(graph, changed)
+    if not conftests:
+        return None  # `_tests_under` resolves every node; skip it for most runs
     root = project_root.resolve()
     suite = _tests_under(graph, root, is_test)
     if not suite:
         return None
-    for path in sorted(Path(graph.nodes[q]["path"]).resolve() for q in _conftests(graph, changed)):
+    for path in sorted(Path(graph.nodes[q]["path"]).resolve() for q in conftests):
         if _tests_under(graph, path.parent, is_test) == suite:
             return (
                 f"{path.relative_to(root).as_posix()} changed and applies to every test file "
