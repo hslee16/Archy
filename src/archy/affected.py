@@ -118,6 +118,16 @@ class Affected(BaseModel):
 
     @computed_field
     @property
+    def partly_resolved(self) -> bool:
+        """Some files resolved and some did not, so the selection is partial (#1176).
+
+        Deleted or renamed files are left to `deleted_reason`, as in
+        `nothing_resolved`.
+        """
+        return bool(self.unresolved) and bool(self.changed)
+
+    @computed_field
+    @property
     def deleted_reason(self) -> str | None:
         if self.deleted:
             return DELETED_OR_RENAMED_REASON

@@ -143,6 +143,28 @@
     ]
   },
   {
+    "name": "affected quiet with one unresolved file",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "pyproject.toml",
+      "src/archy/reach.py",
+      "--quiet"
+    ]
+  },
+  {
+    "name": "affected json with one unresolved file",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "pyproject.toml",
+      "src/archy/reach.py",
+      "--json"
+    ]
+  },
+  {
     "name": "impact text",
     "corpus": "src",
     "args": [
