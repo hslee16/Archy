@@ -92,6 +92,42 @@
     ]
   },
   {
+    "name": "diff against a findings-only baseline",
+    "corpus": "src",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}",
+        "--findings-only",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff against a full baseline, smells compared",
+    "corpus": "src",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "archy/cycles.py": "\n\ndef _equivalence(a, b, c, d, e):\n    return a\n"
+    },
+    "args": [
+      "diff",
+      "{corpus}"
+    ]
+  },
+  {
     "name": "impact one module",
     "corpus": "src",
     "args": [

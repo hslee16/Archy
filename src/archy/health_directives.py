@@ -27,6 +27,8 @@ from collections.abc import Collection, Iterator, Mapping
 from pydantic import BaseModel, ConfigDict
 
 _DIRECTIVE = re.compile(r"^#\s*archy:\s*disable\s*=\s*(\S.*?)\s*$")
+# What every source holding a directive contains: how `_DIRECTIVE` starts, unanchored.
+_MAYBE_DIRECTIVE = re.compile(r"#\s*archy:\s*disable")
 
 
 class DirectiveError(ValueError):
@@ -58,8 +60,12 @@ class Directives(BaseModel):
 def _comments(source: str) -> Iterator[tokenize.TokenInfo]:
     """The COMMENT tokens of `source`; a source that will not tokenize yields none.
 
-    The caller parses with ast first, so its error is the one worth raising.
+    The caller parses with ast first, so its error is the one worth raising. A
+    source that cannot hold a directive is not tokenized, which was about a seventh
+    of the time to measure a tree for smells.
     """
+    if not _MAYBE_DIRECTIVE.search(source):
+        return
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
             if token.type == tokenize.COMMENT:

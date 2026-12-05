@@ -10,14 +10,17 @@ both.
 Which findings count as the same one, and the comparison itself, are
 `archy.smell_compare`.
 
-archy:owns        collect_smells, with_smells
-archy:mirrored-by with_smells -> archy.cli_history, archy.diff_since,
+archy:owns        collect_smells, measured_for, with_smells
+archy:mirrored-by measured_for -> archy.cli_history, archy.mcp_runs_check,
+                  with_smells -> archy.cli_history, archy.diff_since,
                   archy.mcp_runs_check
 """
 
 from __future__ import annotations
 
 import ast
+import hashlib
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
@@ -28,7 +31,7 @@ from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
 from archy.health import file_findings, python_files
 from archy.health_models import Finding, SkippedFile, Thresholds
-from archy.smell_compare import SmellInventory, SmellRecord
+from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 
 _CACHED_FILES = 8192
 
@@ -52,6 +55,20 @@ def with_smells(
     return snapshot.model_copy(update={"smells": collect_smells(root, only=only, **scan_kwargs)})
 
 
+def measured_for(
+    baseline: SmellInventory | None, snapshot: _Snap, measure: Callable[[_Snap], _Snap]
+) -> _Snap:
+    """`snapshot` ready to compare with `baseline`: `measure(snapshot)`, unless
+    `baseline` cannot be compared anyway and the tree need not be measured.
+
+    The empty inventory it then carries is never read: `compare_smells` gives the
+    reason from the baseline alone.
+    """
+    if unreadable_baseline(baseline):
+        return snapshot.model_copy(update={"smells": SmellInventory(thresholds=Thresholds())})
+    return measure(snapshot)
+
+
 def collect_smells(
     root: Path,
     *,
@@ -71,7 +88,8 @@ def collect_smells(
         if only is not None and rel not in only:
             continue
         try:
-            records.extend(_source_records(file.read_text(encoding="utf-8"), rel, limits))
+            source = _SourceKey(file.read_text(encoding="utf-8"))
+            records.extend(_source_records(source, rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;
         # RecursionError, an expression too deep for the nesting walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
@@ -79,10 +97,28 @@ def collect_smells(
     return SmellInventory(thresholds=limits, records=tuple(records), skipped=tuple(skipped))
 
 
+class _SourceKey:
+    """A file's text as a cache key: equal by digest, and dropped once measured, so
+    the cache does not keep every source it has seen alive in the MCP server."""
+
+    def __init__(self, text: str) -> None:
+        self.text: str | None = text
+        self.digest = hashlib.sha256(text.encode("utf-8")).digest()
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _SourceKey) and self.digest == other.digest
+
+    def __hash__(self) -> int:
+        return hash(self.digest)
+
+
 # Most files are the same on both sides of a `--since` diff, and between two calls
 # to the MCP server, so each (source, path, thresholds) is measured once.
 @lru_cache(maxsize=_CACHED_FILES)
-def _source_records(source: str, rel: str, limits: Thresholds) -> tuple[SmellRecord, ...]:
+def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[SmellRecord, ...]:
+    # Only a miss runs this, with the key object it was just called with.
+    source, key.text = key.text, None
+    assert source is not None
     found = file_findings(source, rel, limits)
     if not (found.kept or found.suppressed):
         return ()
