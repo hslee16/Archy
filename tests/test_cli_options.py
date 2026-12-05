@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import copy
 from pathlib import Path
 
 import click
@@ -12,27 +13,31 @@ from click.testing import CliRunner
 _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "archy"
 
 
-def _is_inline_path_argument(node: ast.AST) -> bool:
-    if not isinstance(node, ast.Call) or ast.unparse(node.func) != "click.argument":
-        return False
-    if [ast.dump(arg) for arg in node.args] != [ast.dump(ast.Constant("path"))]:
-        return False
-    keywords = {kw.arg: kw.value for kw in node.keywords}
-    if keywords.keys() != {"type", "default"}:
-        return False
-    path_type = keywords["type"]
-    if not isinstance(path_type, ast.Call) or ast.unparse(path_type.func) != "click.Path":
-        return False
-    return (
-        ast.dump(keywords["default"]) == ast.dump(ast.Constant("."))
-        and not path_type.args
-        and {kw.arg: ast.dump(kw.value) for kw in path_type.keywords}
-        == {
-            "exists": ast.dump(ast.Constant(True)),
-            "file_okay": ast.dump(ast.Constant(False)),
-            "path_type": ast.dump(ast.Name(id="Path", ctx=ast.Load())),
-        }
+def _canonical(node: ast.AST) -> str:
+    """Dump ``node`` with every call's keywords sorted, so keyword order does not matter."""
+    node = copy.deepcopy(node)
+    for call in ast.walk(node):
+        if isinstance(call, ast.Call):
+            call.keywords.sort(key=lambda kw: kw.arg or "")
+    return ast.dump(node)
+
+
+def _parse_call(source: str) -> ast.Call:
+    statement = ast.parse(source).body[0]
+    assert isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)
+    return statement.value
+
+
+_INLINE_PATH_ARGUMENT = _canonical(
+    _parse_call(
+        'click.argument("path", type=click.Path(exists=True, file_okay=False, path_type=Path), '
+        'default=".")'
     )
+)
+
+
+def _is_inline_path_argument(node: ast.AST) -> bool:
+    return isinstance(node, ast.Call) and _canonical(node) == _INLINE_PATH_ARGUMENT
 
 
 def test_path_argument_declarations_use_shared_helper() -> None:
