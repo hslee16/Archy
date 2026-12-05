@@ -29,7 +29,8 @@ def _hotspots_note(rows: list[Hotspot], *, since: str | None, empty_window: bool
         return None
     if empty_window and since:
         return empty_window_note(since)
-    return None
+    suffix = f" since {since}" if since else ""
+    return f"No hotspots found{suffix} (need both cc_sum > 0 and churn > 0)."
 
 
 def _hotspots_to_dict(
@@ -92,10 +93,7 @@ def _hotspots_to_text(
 ) -> str:
     if not rows:
         note = _hotspots_note(rows, since=since, empty_window=empty_window)
-        if note:
-            return f"# {note}"
-        suffix = f" since {since}" if since else ""
-        return f"# No hotspots found{suffix} (need both cc_sum > 0 and churn > 0)."
+        return f"# {note}"
     shown = rows[:top_n]
     lines = [
         _count_header(len(rows), "hotspot(s)", len(shown), since),
