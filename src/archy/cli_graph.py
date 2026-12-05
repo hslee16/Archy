@@ -307,8 +307,8 @@ def dsm(
     (row=source, col=target) is non-empty when source imports target.
     Use `--group=community` to see block-diagonal cohesion,
     `--group=layer` for layer-violation forensics, or
-    `--group=topological` to localize back-edges (cycles appear as
-    above-diagonal entries within an SCC block).
+    `--group=topological` to localize back-edges (entries below the
+    diagonal within an SCC block, where the source row follows the target column).
 
     For large projects, narrow with `--focus=<module>` or
     `--package=<prefix>`, or use `--format=json` and let the agent
