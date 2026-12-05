@@ -112,6 +112,9 @@ class StrictVerdict(BaseModel):
     # archy.yaml was found, so no layer or required-reach rule ran.
     coverage: LayerCoverage | None = None
     forbid_rules: int = 0
+    # Forbid rules whose two layers both hold internal modules, so diff can
+    # evaluate them.
+    forbid_rules_checkable: int = 0
     required_rules: int = 0
 
     @computed_field
@@ -122,7 +125,7 @@ class StrictVerdict(BaseModel):
     @computed_field
     @property
     def layers_not_checked(self) -> str | None:
-        return layers_not_checked(self.coverage, self.forbid_rules)
+        return layers_not_checked(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
 
     @computed_field
     @property
@@ -134,7 +137,8 @@ class StrictVerdict(BaseModel):
             f"carried from {self.baseline}"
         )
         lines = self._finding_lines(carried) if self.findings else [self._pass_line(carried)]
-        extra = (coverage_line(self.coverage, self.forbid_rules), self.rules_hint)
+        scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
+        extra = (scope, self.rules_hint)
         return "\n".join([*lines, *(line for line in extra if line)])
 
     def _pass_line(self, carried: str) -> str:

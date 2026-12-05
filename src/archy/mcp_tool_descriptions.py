@@ -104,7 +104,8 @@ ARCHY_DIFF_DESCRIPTION = (
     "removes or narrows a rule the baseline fingerprint records. `reason` "
     "names it. `strict.coverage` is what `archy_check` reports (null with no "
     "archy.yaml); a non-null `strict.layers_not_checked` means the verdict says "
-    "nothing about layer violations. A baseline with no "
+    "nothing about layer violations (null needs only one rule that could "
+    "fire: `forbid_rules_checkable` of `forbid_rules`). A baseline with no "
     "fingerprint still checks cycles, violations and required reach."
 )
 
@@ -333,7 +334,9 @@ ARCHY_IMPACT_DESCRIPTION = (
     "are returned in `unresolved`, except a `.py` path that is missing "
     "inside the project, which is `deleted` with `deleted_reason` "
     "(the scan sees only the current tree, so its dependents are not "
-    "selected). Internal modules only. "
+    "selected). `partly_resolved` is true when some files resolved and "
+    "others are in `unresolved`, so the selection is partial. "
+    "Internal modules only. "
     "`co_change=true` (blast mode only, opt-in) adds a `co_changed` list: "
     "modules that historically co-change with the edited set in git but "
     "have NO import/call edge to it, so the structural blast radius above "

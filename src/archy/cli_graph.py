@@ -23,8 +23,8 @@ from archy.cli_render_graph import (
     _graph_to_text,
     _impact_to_dict,
     _impact_to_text,
-    _nothing_resolved_lines,
     _opaque_lines,
+    _unresolved_note_lines,
     _whole_suite_lines,
 )
 from archy.gitlog import (
@@ -210,7 +210,7 @@ def affected(
         for line in (
             *_whole_suite_lines(result.whole_suite_reason),
             *_deleted_lines(result.deleted),
-            *_nothing_resolved_lines(result),
+            *_unresolved_note_lines(result),
             *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
         ):
             click.echo(line, err=True)

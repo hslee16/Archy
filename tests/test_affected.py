@@ -573,3 +573,29 @@ def test_nothing_resolved_is_false_once_any_file_resolves(tmp_path: Path):
     assert result.unresolved == (str(typo),)
     assert result.nothing_resolved is False
     assert result.impacted_tests == ("tests.test_registry",)
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (("typo", "good"), True),
+        (("good",), False),
+        (("typo",), False),
+        # A deleted file is `deleted_reason`'s business, not this field's.
+        (("gone", "good"), False),
+    ],
+)
+def test_partly_resolved_is_true_only_for_a_mix_of_resolved_and_unresolved(
+    tmp_path: Path, names: tuple[str, ...], expected: bool
+):
+    """Asserted on `model_dump()`, which is what FastMCP puts on the wire (#1176)."""
+    repo, typo = _typo_project(tmp_path)
+    files = {
+        "typo": typo,
+        "good": repo / "pkg" / "registry.py",
+        "gone": repo / "pkg" / "zzz_long_gone.py",
+    }
+
+    result = find_affected(build_graph(repo), [files[n] for n in names], project_root=repo)
+
+    assert result.model_dump()["partly_resolved"] is expected

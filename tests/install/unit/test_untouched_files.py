@@ -274,6 +274,9 @@ _HASH_IN_STRING = [
     '"""a " # "b"""',
     "'''it's # x'''",
     '"""\nline # one\n"""',
+    r'''"""a\""" # b"""''',
+    r'"\t # y"',
+    "'''\nline # one\n'''",
 ]
 _INLINE_SERVERS = 'mcp_servers = { other = { command = "x" } }\n'
 

@@ -18,6 +18,7 @@ def _affected_to_dict(result: Affected) -> dict:
         "unresolved": list(result.unresolved),
         "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
+        "partly_resolved": result.partly_resolved,
         "deleted": list(result.deleted),
         "deleted_reason": result.deleted_reason,
         "impacted_modules": list(result.impacted_modules),
@@ -97,10 +98,8 @@ def _whole_suite_lines(reason: str | None) -> list[str]:
     return [f"# {reason}"] if reason else []
 
 
-def _nothing_resolved_lines(result: Affected) -> list[str]:
-    """For `--quiet`: stdout is what xargs reads, so an empty list needs its reason on stderr."""
-    if not result.nothing_resolved:
-        return []
+def _unresolved_note_lines(result: Affected) -> list[str]:
+    """For `--quiet`: stdout is what xargs reads, so what was not looked up goes to stderr."""
     return _unresolved_and_changed_lines(result.unresolved, (), _hint_map(result.unresolved_hints))
 
 

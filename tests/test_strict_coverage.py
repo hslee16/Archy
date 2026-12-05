@@ -171,38 +171,89 @@ def test_a_failing_verdict_also_says_what_was_not_checked(tmp_path: Path):
     assert "layer coverage: 0 of 2 internal edges governed; empty layer(s): a" in text
 
 
-@pytest.mark.parametrize(
-    ("a", "layers_checked"),
-    [
-        # Only an edge into the external package is governed: the ratchet
-        # judges none of those (#1311), so it cannot claim the layer half.
-        ("import sqlalchemy\n", False),
-        # An internal governed edge as well: the half ran, minus the external one.
-        ("import sqlalchemy\nimport app.b\n", True),
-    ],
-)
-def test_external_edges_are_not_claimed_as_checked(tmp_path: Path, a: str, layers_checked: bool):
-    config = """\
+_APP_TO_ORM = """\
 layers:
   app: {modules: ["app.**"]}
   orm: {modules: ["sqlalchemy.**"]}
 forbid:
   - {from: app, to: orm}
 """
-    root = _project(tmp_path, config, a=a)
+_NO_RULE_CHECKABLE = (
+    f"{_NOT_CHECKED}no forbid rule has internal modules in both its layers "
+    "(diff does not judge imports of external packages, #1311)"
+)
+
+
+@pytest.mark.parametrize(
+    ("a", "empty"),
+    [
+        # Before the forbidden import exists `orm` matches nothing at all.
+        ("import app.b\n", "; empty layer(s): orm"),
+        # After it, `check` fails, but the ratchet judges no external import.
+        (
+            "import app.b\nimport sqlalchemy\n",
+            "; 1 internal-to-external edge(s) not checked by diff (#1311)",
+        ),
+    ],
+)
+def test_governed_edges_do_not_make_an_external_rule_checked(tmp_path: Path, a: str, empty: str):
+    root = _project(tmp_path, _APP_TO_ORM, a=a)
+
+    assert _verdict_text(_diff(root)) == (
+        f"# strict: PASS, no new cycles; {_NO_RULE_CHECKABLE}; {_carried(root)}\n"
+        f"layer coverage: 1 of 1 internal edges governed{empty}"
+    )
+    for verdict in (_verdict_json(root), _mcp_verdict(root)):
+        assert verdict["layers_not_checked"] == _NO_RULE_CHECKABLE
+        assert verdict["forbid_rules_checkable"] == 0
+
+
+@pytest.mark.parametrize("rule", ["{from: a, to: b}", "{from: b, to: a}"])
+def test_a_typo_layer_is_not_covered_by_another_layers_edge(tmp_path: Path, rule: str):
+    # `a` is mistyped, on either side of the rule; the governed edge b -> c is
+    # one no rule names.
+    config = _TYPO.replace("forbid:", '  c: {modules: ["app.c"]}\nforbid:')
+    root = _project(tmp_path, config.replace("{from: a, to: b}", rule), b="import app.c\n")
+    (root / "app" / "c.py").write_text("")
 
     verdict = _verdict_json(root)
-    text = _verdict_text(_diff(root))
 
+    assert verdict["coverage"]["edges_governed"] == 1
+    assert verdict["layers_not_checked"] == _NO_RULE_CHECKABLE
+
+
+def test_only_external_edges_governed_says_so_once(tmp_path: Path):
+    root = _project(tmp_path, _APP_TO_ORM, a="import sqlalchemy\n")
+
+    assert _verdict_text(_diff(root)) == (
+        f"# strict: PASS, no new cycles; {_NOT_CHECKED}archy.yaml governs only "
+        f"internal-to-external edges (1), which diff does not check (#1311); {_carried(root)}\n"
+        "layer coverage: 0 of 0 internal edges governed"
+    )
     # Both surfaces must measure the graph that still has the external node.
     assert _mcp_verdict(root)["coverage"]["external_edges_governed"] == 1
-    assert verdict["coverage"]["external_edges_governed"] == 1
-    assert (verdict["layers_not_checked"] is None) is layers_checked
-    if layers_checked:
-        assert "1 internal-to-external edge(s) not checked by diff (#1311)" in text
-    else:
-        assert "governs only internal-to-external edges (1), which diff does not check" in text
-        assert "no new cycles; " in text
+    assert _verdict_json(root)["coverage"]["external_edges_governed"] == 1
+
+
+def test_a_partly_checkable_rule_set_counts_what_it_skipped(tmp_path: Path):
+    # b -> a can be evaluated; a -> orm cannot.
+    config = """\
+layers:
+  a: {modules: ["app.a"]}
+  b: {modules: ["app.b"]}
+  orm: {modules: ["sqlalchemy.**"]}
+forbid:
+  - {from: b, to: a}
+  - {from: a, to: orm}
+"""
+    root = _project(tmp_path, config, a="import app.b\nimport sqlalchemy\n")
+
+    assert _verdict_text(_diff(root)) == (
+        f"# strict: PASS, no new cycles or layer violations; {_carried(root)}\n"
+        "layer coverage: 1 of 1 internal edges governed; "
+        "1 of 2 forbid rule(s) not checked (a layer has no internal module); "
+        "1 internal-to-external edge(s) not checked by diff (#1311)"
+    )
 
 
 def test_mcp_strict_payload_carries_the_coverage(tmp_path: Path):
