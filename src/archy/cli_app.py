@@ -117,6 +117,9 @@ def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
     snapshot helpers. Wrapping a command keeps a new match-time call site inside
     it from reintroducing the traceback; a command that can reach `match_layer`
     has to carry this decorator or catch `LayerConfigError` itself, as `brief` does.
+    `tests/test_cli_layer_config_guard.py` enforces that for every command whose
+    calls reach `take_snapshot`, `compute_coverage`, `find_violations` or
+    `find_reach_violations` (#822).
     """
 
     @functools.wraps(command)
