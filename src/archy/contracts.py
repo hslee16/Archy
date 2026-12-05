@@ -509,6 +509,7 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path, project_dir: Path) -> Use
         raise LayerConfigError(
             f"could not infer root_package from {archy_yaml_path}: no layer patterns"
         )
+    _reject_unscanned_copies(external_graph, roots, project_dir)
 
     # Always emit `root_packages` (list). import-linter normalizes singular
     # `root_package` -> list inside `read_user_options`, but we bypass that
@@ -594,6 +595,64 @@ def _scanned_roots(project_dir: Path, config: LayerConfig) -> tuple[set[str], nx
         extra_roots=config.roots,
     )
     return {n.split(".", 1)[0] for n, d in graph.nodes(data=True) if not d.get("external")}, graph
+
+
+def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: Path) -> None:
+    """Refuse when import-linter would analyse a different copy of a root package.
+
+    It locates each root by import, not by path: an install, another checkout or
+    an already-imported package can win over the tree archy scanned (the usual
+    case when PATH is the package itself, so its parent is not on `sys.path`).
+    A "kept" verdict would then describe code nobody checked (#1222).
+
+    `find_spec` under the same `sys.path` is how grimp resolves a root, so this
+    sees what it will see, `sys.modules` included. A root it cannot resolve at
+    all is left to import-linter, which says so.
+    """
+    with _ProjectOnSysPath(project_dir):
+        for root in roots:
+            scanned = _scanned_dirs(graph, root)
+            for location in _import_locations(root):
+                if not any(_same_file(location, directory) for directory in scanned):
+                    raise LayerConfigError(
+                        f"import-linter would analyse {root!r} from {location}, which is not "
+                        f"the copy scanned under {project_dir}, so its verdict would be about "
+                        "other code. Point PATH at the directory that contains the package, or "
+                        "remove the other copy (an install or another checkout) from the "
+                        "Python path."
+                    )
+
+
+def _import_locations(root: str) -> tuple[str, ...]:
+    """The directories importing `root` would load it from; empty if it cannot."""
+    try:
+        spec = importlib.util.find_spec(root)
+    except (ImportError, ValueError):
+        return ()
+    return tuple(spec.submodule_search_locations or ()) if spec is not None else ()
+
+
+def _scanned_dirs(graph: nx.DiGraph, root: str) -> set[Path]:
+    """The directories the scan read as top-level package `root`."""
+    found: set[Path] = set()
+    for name, data in graph.nodes(data=True):
+        parts = name.split(".")
+        if data.get("external") or parts[0] != root:
+            continue
+        path = Path(data["path"])
+        # `pkg/a/__init__.py` is two parts and `pkg/a/m.py` three; both are
+        # under `pkg`, one and two parents up from the file.
+        up = len(parts) - (1 if data["is_package"] else 2)
+        found.add(path.parents[up] if up >= 0 else path)
+    return found
+
+
+def _same_file(location: str, scanned: Path) -> bool:
+    """`os.path.samefile`, so a symlink or a case-folding filesystem still matches."""
+    try:
+        return os.path.samefile(location, scanned)
+    except OSError:
+        return False
 
 
 def _to_import_linter_expressions(patterns: Iterable[str]) -> list[str]:
