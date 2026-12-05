@@ -17,7 +17,7 @@ Three signals, each a fact Python itself acts on rather than a naming guess:
 Each derived module carries the reason it was derived, so a violation can say
 why the rule applied to a module the author never named.
 
-archy:owns        derive_entrypoints, repo_root
+archy:owns        derive_entrypoints, entrypoint_inputs, repo_root
 """
 
 from __future__ import annotations
@@ -82,6 +82,26 @@ def derive_entrypoints(
             if module is not None:
                 found.setdefault(module, f"console script `{name}` in {pyproject.name}")
     return dict(sorted(found.items())), tuple(errors)
+
+
+def entrypoint_inputs(root: Path, paths: Iterable[Path]) -> tuple[tuple[object, ...], ...]:
+    """What `derive_entrypoints` reads from disk, for a cache above it (#814).
+
+    Each `pyproject.toml` it would open, with its bytes or why it cannot be read.
+    The stat columns tell a file rewritten and put back during one build from an
+    untouched one.
+    """
+    found: list[tuple[object, ...]] = []
+    # One path per directory is all the walk upward needs, and it resolves each.
+    for pyproject in _pyprojects(root, {path.parent: path for path in paths}.values()):
+        try:
+            stat = pyproject.stat()
+            body = pyproject.read_bytes()
+        except OSError as exc:
+            found.append((str(pyproject), repr(exc)))
+            continue
+        found.append((str(pyproject), body, stat.st_mtime_ns, stat.st_ctime_ns))
+    return tuple(found)
 
 
 # Directories that mark a repository root. `.git` alone missed Mercurial,

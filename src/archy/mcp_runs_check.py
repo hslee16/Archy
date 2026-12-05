@@ -78,7 +78,13 @@ from archy.mcp_payloads import (
     TrendRowInputs,
     TrendRowScore,
 )
-from archy.mcp_runs_core import _build_graph, _load_graph, _load_graph_pair, _rank_desc
+from archy.mcp_runs_core import (
+    _build_graph,
+    _load_graph,
+    _load_graph_pair,
+    _load_scored,
+    _rank_desc,
+)
 from archy.risk import compute_edit_risk
 from archy.scan_config import (
     graph_kwargs,
@@ -86,7 +92,7 @@ from archy.scan_config import (
     resolve_max_modules,
     scan_kwargs,
 )
-from archy.score import Score, compute_score
+from archy.score import Score
 from archy.simulate import EdgeSpec, SimulateReport, find_simulate
 
 
@@ -249,8 +255,7 @@ def run_score(
     if not 0.0 <= strict_tolerance <= 1.0:
         raise ValueError(f"strict_tolerance must be in [0, 1]; got {strict_tolerance}")
 
-    graph = _load_graph(path, internal_only=internal_only)
-    score = compute_score(graph)
+    graph, score = _load_scored(path, internal_only=internal_only)
     if score.inputs.module_count == 0 and (record or strict):
         raise ValueError(
             f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "

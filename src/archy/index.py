@@ -39,6 +39,7 @@ from archy.graph import (
     Module,
     assemble_graph,
     discover_modules,
+    leaf_parse,
     unreadable_directories,
 )
 from archy.parser import ParseResult, parse_file
@@ -56,8 +57,9 @@ from archy.parser import ParseResult, parse_file
 # v4 row would validate with none and miss literal `import_module` edges. v6
 # added `ParseResult.opaque_imports`, which a v5 row would report as none. v7
 # replaces the float mtime key with integer mtime/ctime, a text inode and a parse
-# time in ns.
-SCHEMA_VERSION = 7
+# time in ns. v8 drops rows holding a real parse of a `.pyi` or extension leaf,
+# which the cold build never reads.
+SCHEMA_VERSION = 8
 
 # The file clock and time.time_ns() are different clocks: Linux stamps mtime
 # from a coarse clock that can lag a tick, and FAT rounds it down to 2 s. An
@@ -197,6 +199,11 @@ def load_cached_parse(parse_json: str) -> ParseResult | None:
     return ParseResult(**{name: getattr(row, name) for name in ParseResult.model_fields})
 
 
+def _parse(path: Path) -> ParseResult:
+    """What a cold build would parse for `path`, so a cached row cannot differ."""
+    return leaf_parse(path) or parse_file(path)
+
+
 def sync(
     conn: sqlite3.Connection, modules: list[Module]
 ) -> tuple[dict[str, ParseResult], SyncStats]:
@@ -268,7 +275,7 @@ def sync(
                 continue
 
         try:
-            result = parse_file(module.path)
+            result = _parse(module.path)
         except OSError:
             continue  # vanished after hashing; skip this build
         conn.execute(

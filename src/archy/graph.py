@@ -4,7 +4,7 @@ A "module" is identified by its dotted path relative to a discovered package
 root. External imports (stdlib, third-party) appear as nodes with
 `external=True` so callers can filter them.
 
-archy:owns        build_graph, parse_project
+archy:owns        build_graph, leaf_parse, parse_project
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import networkx as nx
 from archy.graph_assemble import (
     _add_kind,
     assemble_graph,
+    assembly_inputs,
     graph_to_dict,
     internal_module_count,
     internal_subgraph,
@@ -124,16 +125,21 @@ def _module_limit(max_modules: int | None) -> int | None:
     return max_modules if max_modules and max_modules > 0 else None
 
 
+def leaf_parse(path: Path) -> ParseResult | None:
+    """The parse of a file whose source is never read, else None.
+
+    Compiled extensions are not Python source, and stub-only leaves are recorded
+    so imports resolve, with no import graph of their own (#665). Shared with the
+    cached path, which once parsed stubs the cold path did not.
+    """
+    return _EMPTY_PARSE if _is_extension_or_stub_leaf(path) else None
+
+
 def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:
     parse_results: dict[str, ParseResult] = {}
     for m in modules:
-        if _is_extension_or_stub_leaf(m.path):
-            # Compiled extensions are not Python source; stub-only leaves are
-            # recorded so imports resolve, with no import graph of their own (#665).
-            parse_results[m.qualname] = _EMPTY_PARSE
-            continue
         try:
-            parse_results[m.qualname] = parse_file(m.path)
+            parse_results[m.qualname] = leaf_parse(m.path) or parse_file(m.path)
         except OSError:
             # The file vanished or became unreadable between discovery and parse
             # (a branch switch, a concurrent edit, or the `archy mcp` watcher
@@ -160,6 +166,7 @@ __all__ = [
     "_qualname_for",
     "_relative_paths",
     "assemble_graph",
+    "assembly_inputs",
     "build_graph",
     "discover_modules",
     "effective_max_modules",
@@ -168,6 +175,7 @@ __all__ = [
     "internal_module_count",
     "internal_subgraph",
     "is_ignored_path",
+    "leaf_parse",
     "parse_project",
     "resolve_from_import",
     "resolve_modules",

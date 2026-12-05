@@ -13,6 +13,13 @@ That is why a missed event, a watcher that fails to start (no inotify slots,
 sandbox), or a crashed debounce thread can only cost a re-sync, never a wrong
 answer.
 
+Above the parses, the last assembled graph is kept in memory (#814). Discovery,
+the sync and the disk reads of assembly still run on every call, and the graph is
+reused only when everything they report is what it was assembled from. Values
+derived from it, such as the score, are kept and dropped with it. Nothing here is
+persisted, so another archy version cannot read it. `bench/index_replay.py`
+checks it against a cold build across real commits.
+
 Concurrency: one connection guarded by one lock. Both the tool-call thread
 (`build_graph` / `sync_now`) and the debounce thread acquire the same lock, so
 SQLite is only ever touched by one thread at a time (hence
@@ -24,6 +31,8 @@ archy:owns        IndexManager
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import pickle
 import threading
 from collections.abc import Iterable
 from datetime import datetime, timezone
@@ -34,12 +43,15 @@ import networkx as nx
 
 from archy.graph import (
     DEFAULT_IGNORED_DIRS,
+    Module,
     assemble_graph,
+    assembly_inputs,
     discover_modules,
     is_ignored_path,
     unreadable_directories,
 )
 from archy.index import SyncStats, default_db_path, open_index, sync
+from archy.parser import ParseResult
 
 DEBOUNCE_SECONDS = 2.0
 
@@ -53,6 +65,36 @@ class _ObserverLike(Protocol):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _parsed_digest(modules: list[Module], results: dict[str, ParseResult]) -> bytes:
+    """One hash of the module list and every parse assembly will be given.
+
+    Taken from the parses in memory, not the cache rows, which another process
+    can rewrite between the sync and a second read.
+    """
+    digest = hashlib.sha256()
+    for m in modules:
+        result = results.get(m.qualname)
+        digest.update(repr((m.qualname, str(m.path), m.is_package)).encode())
+        if result is not None:
+            digest.update(result.model_dump_json().encode())
+        digest.update(b"\0")
+    return digest.digest()
+
+
+class _Assembled:
+    """The last assembled graph, what it was assembled from, and what came of it.
+
+    The graph is kept pickled: callers strip nodes from the one they get, and
+    loading restores node and edge order exactly, which `DiGraph.copy` does not
+    for predecessors. The bytes never leave this process.
+    """
+
+    def __init__(self, key: object, graph: nx.DiGraph) -> None:
+        self.key = key
+        self.pickled = pickle.dumps(graph, pickle.HIGHEST_PROTOCOL)
+        self.derived: dict[object, object] = {}
 
 
 class IndexManager:
@@ -71,6 +113,7 @@ class IndexManager:
         self._extra_roots = tuple(extra_roots)
         self._conn = open_index(db_path or default_db_path(root), check_same_thread=False)
         self._lock = threading.Lock()
+        self._assembled: _Assembled | None = None
         self.last_synced_at: str | None = None
         self._timer: threading.Timer | None = None
         self._observer: _ObserverLike | None = None
@@ -85,13 +128,33 @@ class IndexManager:
         return modules, results, stats
 
     def build_graph(self) -> nx.DiGraph:
-        """Sync the cache and assemble the graph. Always fresh w.r.t. disk."""
+        """The graph of the tree as it is now; the caller's own copy to change."""
+        return self.build_with_derived()[0]
+
+    def build_with_derived(self) -> tuple[nx.DiGraph, dict[object, object]]:
+        """`build_graph`, plus a store for values computed from that same graph.
+
+        The store lives as long as the graph does: a later call over an unchanged
+        tree gets the same one, and a change to any input starts an empty one.
+        """
         with self._lock:
             modules, results, _ = self._sync_locked()
+            unreadable = unreadable_directories(self.root, self._ignored_dirs, self._extra_roots)
+            inputs = assembly_inputs(self.root, modules)
+            key = (_parsed_digest(modules, results), unreadable, inputs)
+            held = self._assembled
+            if held is not None and held.key == key:
+                return pickle.loads(held.pickled), held.derived
+            self._assembled = None
             # assemble_graph drops any module whose file vanished mid-sync (absent
             # from results), so passing the full list is safe.
-            unreadable = unreadable_directories(self.root, self._ignored_dirs, self._extra_roots)
-            return assemble_graph(self.root, modules, results, unreadable_dirs=unreadable)
+            graph = assemble_graph(self.root, modules, results, unreadable_dirs=unreadable)
+            # Assembly reads the disk again. If that moved under it, the graph may
+            # not be what the key says, so it is returned and not kept.
+            if assembly_inputs(self.root, modules) != inputs:
+                return graph, {}
+            self._assembled = _Assembled(key, graph)
+            return graph, self._assembled.derived
 
     def parse_map(self) -> tuple[list, dict]:
         """Sync the cache and return `(modules, parse_results)` without assembling.

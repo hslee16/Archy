@@ -12,13 +12,16 @@ It detects and never infers: the suggested `roots:` are the namespace directorie
 themselves, which is what `roots:` expects (a root names the package directory,
 not the directory that contains it).
 
-archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason
+archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason,
+                  namespace_inputs
 archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
                   archy.cycles, archy.mcp_payloads
 """
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
@@ -51,6 +54,20 @@ def namespace_gap_reason(gap: NamespaceGap) -> str:
         f"resolve to nothing and cycles through it are invisible. Set `roots:` in archy.yaml "
         f"to the namespace directories themselves, not their parents: `roots: [{roots}]`"
     )
+
+
+def namespace_inputs(paths: Iterable[Path]) -> tuple[str, ...]:
+    """What `find_namespace_gaps` reads from disk, for a cache above it (#814).
+
+    Which directories above the scanned `paths` hold an `__init__.py`: a superset
+    of the ones it asks about, which depend on the graph's external names.
+    """
+    above = {
+        directory
+        for parent in {path.parent for path in paths}
+        for directory in (parent, *parent.parents)
+    }
+    return tuple(sorted(str(d) for d in above if os.path.exists(d / "__init__.py")))
 
 
 def find_namespace_gaps(graph: nx.DiGraph) -> tuple[NamespaceGap, ...]:

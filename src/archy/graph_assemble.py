@@ -1,13 +1,14 @@
 """Assembling the import graph from parsed modules, and reading it back out.
 
-archy:owns        assemble_graph, graph_to_dict, internal_module_count,
-                  internal_subgraph, zero_modules_reason
+archy:owns        assemble_graph, assembly_inputs, graph_to_dict,
+                  internal_module_count, internal_subgraph, zero_modules_reason
 archy:mirrored-by assemble_graph -> archy.graph, archy.index, archy.watcher,
-                  bench.pattern_detection, graph_to_dict -> archy.cli_graph,
-                  archy.graph, archy.mcp_runs_graph,
+                  bench.pattern_detection, assembly_inputs -> archy.graph,
+                  archy.watcher, graph_to_dict -> archy.cli_graph, archy.graph,
+                  archy.mcp_runs_graph, bench.index_replay,
                   internal_module_count -> archy.cli_history, archy.graph,
                   archy.mcp_runs_check, internal_subgraph -> archy.cli_app,
-                  archy.graph, archy.mcp_runs_core,
+                  archy.graph, archy.mcp_runs_core, bench.index_replay,
                   zero_modules_reason -> archy.cli_history, archy.graph,
                   archy.mcp_runs_check
 """
@@ -20,10 +21,10 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import FunctionComplexity
-from archy.entrypoints import derive_entrypoints
+from archy.entrypoints import derive_entrypoints, entrypoint_inputs
 from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
-from archy.graph_namespace import find_namespace_gaps
+from archy.graph_namespace import find_namespace_gaps, namespace_inputs
 from archy.graph_resolve import (
     _absolute_import,
     _build_alias_table,
@@ -91,6 +92,17 @@ def assemble_graph(
     graph.graph["namespace_gaps"] = find_namespace_gaps(graph)
     graph.graph["unreadable_dirs"] = unreadable_dirs
     return graph
+
+
+def assembly_inputs(root: Path, modules: list[Module]) -> tuple[object, ...]:
+    """The disk state `assemble_graph` reads besides what it is passed (#814).
+
+    A cache of the assembled graph keys on this and on the arguments. A new read
+    inside assembly has to be added here, or a cached graph goes stale when only
+    that file changes.
+    """
+    paths = [m.path for m in modules]
+    return entrypoint_inputs(root, paths), namespace_inputs(paths)
 
 
 def _add_module_nodes(

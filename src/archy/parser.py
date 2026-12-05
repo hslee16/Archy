@@ -7,9 +7,7 @@ archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
                   parse_source
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
                   ImportRef -> archy.graph_assemble, archy.graph_resolve,
-                  ParseResult -> archy.duplicates, archy.graph, archy.graph_assemble,
-                  archy.graph_resolve, archy.index, parse_file -> archy.graph,
-                  archy.index
+                  parse_file -> archy.graph, archy.index
 """
 
 from __future__ import annotations
