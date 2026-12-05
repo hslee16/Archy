@@ -419,9 +419,14 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
         return []
     if not smells.compared:
         return ["smells not compared"]
-    if not (smells.gained or smells.cleared):
-        return []
-    return [f"smells +{len(smells.gained)}/-{len(smells.cleared)}"]
+    parts = []
+    if smells.gained or smells.cleared:
+        parts.append(f"smells +{len(smells.gained)}/-{len(smells.cleared)}")
+    # A change that only adds `# archy: disable=` comments gains and clears
+    # nothing, and the headline must not read as if it did nothing (#873).
+    if smells.newly_suppressed:
+        parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
+    return parts
 
 
 def _headline_notes(diff: DiffReport) -> list[str]:
