@@ -369,7 +369,7 @@ findings set the defaults:
   corpus at (5, 0.5): src<->src 5566 (46%), src<->test 3384, test<->test 3114.
   A test co-changing with the module it covers is expected, and on test-heavy
   repos (django, sqlalchemy, botocore) test pairs *buried* the source pairs in
-  the top-N. Hence source-only by default (reusing `duplicates.is_test_path`,
+  the top-N. Hence source-only by default (reusing `path_kinds.is_test_path`,
   the #247 classifier) - the same "test code dominates and drowns the real
   signal" lesson as #247, applied to a different diagnostic.
 - *The volume knee is (min_support 5, min_confidence 0.5).* Median source pairs

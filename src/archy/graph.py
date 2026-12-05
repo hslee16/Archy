@@ -4,7 +4,7 @@ A "module" is identified by its dotted path relative to a discovered package
 root. External imports (stdlib, third-party) appear as nodes with
 `external=True` so callers can filter them.
 
-archy:owns        build_graph, parse_project
+archy:owns        build_graph, leaf_parse, parse_project
 """
 
 from __future__ import annotations
@@ -15,14 +15,20 @@ from pathlib import Path
 import networkx as nx
 
 from archy.graph_assemble import (
+    AssemblyInputs,
     _add_kind,
+    assemble_from_inputs,
     assemble_graph,
+    assembly_inputs,
     graph_to_dict,
     internal_module_count,
     internal_subgraph,
+    unparsed_files,
     zero_modules_reason,
 )
 from archy.graph_discovery import (
+    ScanWarning,
+    UnparsedFileWarning,
     UnreadableDirectoryWarning,
     _discover_modules,
     _find_package_roots,
@@ -33,7 +39,9 @@ from archy.graph_discovery import (
     _relative_paths,
     discover_modules,
     is_ignored_path,
+    scanning_ref,
     unreadable_directories,
+    warn_unparsed,
 )
 from archy.graph_hints import (
     _SUGGEST_MIN_SIMILARITY,
@@ -116,7 +124,10 @@ def parse_project(
     limit = _module_limit(max_modules)
     if limit is not None and len(modules) > limit:
         raise ScanTooLargeError(len(modules), root, limit)
-    return modules, _parse_modules(modules)
+    parse_results = _parse_modules(modules)
+    # Here and not in assembly, so commands that parse without a graph say it too.
+    warn_unparsed(unparsed_files(modules, parse_results, root.resolve()))
+    return modules, parse_results
 
 
 def _module_limit(max_modules: int | None) -> int | None:
@@ -124,16 +135,21 @@ def _module_limit(max_modules: int | None) -> int | None:
     return max_modules if max_modules and max_modules > 0 else None
 
 
+def leaf_parse(path: Path) -> ParseResult | None:
+    """The parse of a file whose source is never read, else None.
+
+    Compiled extensions are not Python source, and stub-only leaves are recorded
+    so imports resolve, with no import graph of their own (#665). Shared with the
+    cached path, which once parsed stubs the cold path did not.
+    """
+    return _EMPTY_PARSE if _is_extension_or_stub_leaf(path) else None
+
+
 def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:
     parse_results: dict[str, ParseResult] = {}
     for m in modules:
-        if _is_extension_or_stub_leaf(m.path):
-            # Compiled extensions are not Python source; stub-only leaves are
-            # recorded so imports resolve, with no import graph of their own (#665).
-            parse_results[m.qualname] = _EMPTY_PARSE
-            continue
         try:
-            parse_results[m.qualname] = parse_file(m.path)
+            parse_results[m.qualname] = leaf_parse(m.path) or parse_file(m.path)
         except OSError:
             # The file vanished or became unreadable between discovery and parse
             # (a branch switch, a concurrent edit, or the `archy mcp` watcher
@@ -147,9 +163,12 @@ __all__ = [
     "DEFAULT_IGNORED_DIRS",
     "DEFAULT_MAX_MODULES",
     "_SUGGEST_MIN_SIMILARITY",
+    "AssemblyInputs",
     "Module",
     "QualnameCollisionError",
     "ScanTooLargeError",
+    "ScanWarning",
+    "UnparsedFileWarning",
     "UnreadableDirectoryWarning",
     "UnresolvedHint",
     "_add_kind",
@@ -159,7 +178,9 @@ __all__ = [
     "_iter_python_files",
     "_qualname_for",
     "_relative_paths",
+    "assemble_from_inputs",
     "assemble_graph",
+    "assembly_inputs",
     "build_graph",
     "discover_modules",
     "effective_max_modules",
@@ -168,10 +189,12 @@ __all__ = [
     "internal_module_count",
     "internal_subgraph",
     "is_ignored_path",
+    "leaf_parse",
     "parse_project",
     "resolve_from_import",
     "resolve_modules",
     "resolve_relative_import",
+    "scanning_ref",
     "suggest_files",
     "suggest_modules",
     "unreadable_directories",

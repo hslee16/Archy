@@ -43,9 +43,9 @@ from archy.duplicates import (
     compute_duplicates,
     compute_near_duplicates,
     demote_independent,
-    is_test_path,
 )
 from archy.graph import ScanTooLargeError, parse_project
+from archy.path_kinds import is_test_path
 from archy.scan_config import resolve_max_modules
 
 _BUDGET_WARNING = "token-comparison budget"

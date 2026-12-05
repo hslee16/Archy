@@ -78,7 +78,13 @@ from archy.mcp_payloads import (
     TrendRowInputs,
     TrendRowScore,
 )
-from archy.mcp_runs_core import _build_graph, _load_graph, _load_graph_pair, _rank_desc
+from archy.mcp_runs_core import (
+    _build_graph,
+    _load_graph,
+    _load_graph_pair,
+    _load_scored,
+    _rank_desc,
+)
 from archy.risk import compute_edit_risk
 from archy.scan_config import (
     graph_kwargs,
@@ -86,8 +92,9 @@ from archy.scan_config import (
     resolve_max_modules,
     scan_kwargs,
 )
-from archy.score import Score, compute_score
+from archy.score import Score
 from archy.simulate import EdgeSpec, SimulateReport, find_simulate
+from archy.smell_diff import measured_for, with_smells
 
 
 def score_components(score: Score) -> ScoreComponents:
@@ -249,8 +256,7 @@ def run_score(
     if not 0.0 <= strict_tolerance <= 1.0:
         raise ValueError(f"strict_tolerance must be in [0, 1]; got {strict_tolerance}")
 
-    graph = _load_graph(path, internal_only=internal_only)
-    score = compute_score(graph)
+    graph, score = _load_scored(path, internal_only=internal_only)
     if score.inputs.module_count == 0 and (record or strict):
         raise ValueError(
             f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
@@ -285,6 +291,7 @@ def run_score(
         gate=gate,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
 
 
@@ -367,6 +374,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         min_layers_present=config.min_layers_present,
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         transitive_checked=False,
         transitive_unverified_reason=(
             (
@@ -500,6 +508,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
     snap = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    snap = with_smells(snap, path, graph_kwargs(path))
     target = default_baseline_path(path)
     write_snapshot(snap, target)
     return SnapshotPayload(
@@ -513,24 +522,30 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-def _compare(path: Path, baseline: Snapshot):
-    """`(report, current, graph, config_path)`: the current tree against `baseline`.
+def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
+    """`(report, current, full graph, config_path)`: the current tree against `baseline`.
 
-    The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
+    The one place that fills a diff report's `summary` and scan notes, so a
     baseline from a file and one from a git ref cannot drift apart on them.
     `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    current = measured_for(
+        baseline.smells,
+        current,
+        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=at_ref),
+    )
     report = compute_diff(baseline, current)
     report = report.model_copy(
         update={
             "summary": summarize_diff(report, graph),
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
+            "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }
     )
-    return report, current, graph, config_path
+    return report, current, full, config_path
 
 
 def _with_strict(
@@ -565,10 +580,10 @@ def _diff_at_ref(
             error="`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
     try:
-        snapshot = baseline_at_ref(path, since, _load_graph_pair)
+        snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    compared = _compare(path, snapshot)
+    compared = _compare(path, snapshot, at_ref=True)
     if not strict:
         return compared[0]
     return _with_strict(compared[0], snapshot, compared, path=path, target=None, label=since)

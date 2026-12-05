@@ -7,9 +7,7 @@ archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
                   parse_source
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
                   ImportRef -> archy.graph_assemble, archy.graph_resolve,
-                  ParseResult -> archy.duplicates, archy.graph, archy.graph_assemble,
-                  archy.graph_resolve, archy.index, parse_file -> archy.graph,
-                  archy.index
+                  parse_file -> archy.graph, archy.index
 """
 
 from __future__ import annotations
@@ -229,8 +227,9 @@ def parse_source(source: bytes) -> ParseResult:
     call_cursor = QueryCursor(_CALL_QUERY)
     call_captures = call_cursor.captures(tree.root_node)
     calls: list[CallRef] = []
+    bound = _import_bound_names(imports)
     for node in call_captures.get("call", []):
-        ref = _handle_call(node, source)
+        ref = _handle_call(node, source, bound)
         if ref is not None:
             calls.append(ref)
     calls.sort(key=lambda ref: (ref.line, ref.head, ref.chain))
@@ -560,12 +559,37 @@ def _str_value(node, source: bytes) -> str | None:
     return _node_text(parts[1], source) if set(prefix) <= {"r", "u"} else None
 
 
-def _handle_call(node, source: bytes) -> CallRef | None:
+def _import_bound_names(imports: list[ImportRef]) -> frozenset[str]:
+    """Names the file's imports bind, as the file spells them: `from . import filter` binds
+    `filter`, `import os.path as p` binds `p`, and `import os.path` binds `os`. An import under
+    `if TYPE_CHECKING:` never runs, so it binds nothing."""
+    runtime = (ref for ref in imports if not ref.type_checking)
+    return frozenset(name for ref in runtime for name in _names_bound_by(ref) if name != "*")
+
+
+def _names_bound_by(ref: ImportRef) -> tuple[str, ...]:
+    if ref.imported_names:
+        return _from_import_names(ref)
+    return (_plain_import_name(ref),)
+
+
+def _from_import_names(ref: ImportRef) -> tuple[str, ...]:
+    aliases = ref.imported_aliases or (None,) * len(ref.imported_names)
+    return tuple(alias or name for name, alias in zip(ref.imported_names, aliases, strict=True))
+
+
+def _plain_import_name(ref: ImportRef) -> str:
+    alias = ref.imported_aliases[0] if ref.imported_aliases else None
+    return alias or ref.module.split(".")[0]
+
+
+def _handle_call(node, source: bytes, bound: frozenset[str] = frozenset()) -> CallRef | None:
     """Extract the head identifier and attribute chain from a `(call)` node.
 
     Returns None for callees whose left-hand side is not a bare identifier
     (subscript indexing, lambda invocation, nested call result, etc.) and
-    for heads we deliberately skip (self/cls/super, common builtins).
+    for heads we deliberately skip (self/cls/super, common builtins). `bound`
+    holds the names the file's imports bind; one of those is never skipped.
     """
     function = node.child_by_field_name("function")
     if function is None:
@@ -585,7 +609,8 @@ def _handle_call(node, source: bytes) -> CallRef | None:
     if head_node.type != "identifier":
         return None
     head_text = _node_text(head_node, source)
-    if head_text in _SKIP_CALL_HEADS:
+    # A name the file imports is a module, not the builtin of the same name (`filter`).
+    if head_text in _SKIP_CALL_HEADS and head_text not in bound:
         return None
     chain.reverse()
     return CallRef(

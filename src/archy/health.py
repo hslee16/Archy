@@ -22,8 +22,8 @@ Files are read with Python's ``ast``. A file that cannot be read or parsed is
 listed in ``skipped`` with the reason and is left out of every total; it is never
 counted as clean.
 
-archy:owns        FileFindings, FileHealth, Finding, HealthReport, SkippedFile,
-                  Thresholds, compute_health, file_findings, function_findings
+archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
+                  file_findings, function_findings, python_files
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health
 """
@@ -31,25 +31,30 @@ archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.duplicates import is_test_path
 from archy.gitlog import changed_python_since
 from archy.graph_discovery import is_ignored_path
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_churn import commits_per_file
-from archy.health_directives import DirectiveError, directives_above, stray_directives
+from archy.health_directives import (
+    DirectiveError,
+    directives_above,
+    directives_in,
+    stray_directives,
+)
+from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
 
-# Thresholds as `cs rules-config list-thresholds --language python` reports them
-# for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
-# values here are the smallest value flagged, so "more than 4 arguments" is 5.
-DEFAULT_MIN_ARGUMENTS = 5  # cs: Excess Number of Function Arguments, more than 4
-DEFAULT_MIN_CODE_LINES = 71  # cs: Large Method, more than 70 lines of code
-DEFAULT_MIN_NESTING = 4  # cs: Deep, Nested Complexity, depth of 4 or more
-DEFAULT_MIN_BOOL_OPS = 2  # cs: Complex Conditional, 2 or more boolean operators
+# Released as names of this module, so they stay importable from it.
+from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
+from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
+from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.path_kinds import is_test_path
 
 SMELL_ARGUMENTS = "Excess Number of Function Arguments"
 SMELL_LARGE = "Large Method"
@@ -57,47 +62,12 @@ SMELL_NESTING = "Deep, Nested Complexity"
 SMELL_CONDITIONAL = "Complex Conditional"
 SMELLS = (SMELL_ARGUMENTS, SMELL_LARGE, SMELL_NESTING, SMELL_CONDITIONAL)
 
-COMPLEX_METHOD_NOTE = (
-    "Complex Method is not reported: it did not reproduce CodeScene's count "
-    "(Jaccard 0.673 against the 0.80 bar, #870), because the two tools count "
-    "different constructs (#886). Cyclomatic complexity is an `archy score` axis."
-)
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
 _Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
 _NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
-
-
-class Thresholds(BaseModel):
-    """The smallest value each detector flags; the defaults are `cs`'s Python thresholds."""
-
-    model_config = ConfigDict(frozen=True)
-
-    min_arguments: int = DEFAULT_MIN_ARGUMENTS
-    min_code_lines: int = DEFAULT_MIN_CODE_LINES
-    min_nesting: int = DEFAULT_MIN_NESTING
-    min_bool_ops: int = DEFAULT_MIN_BOOL_OPS
-
-
-class Finding(BaseModel):
-    """One function over one threshold."""
-
-    model_config = ConfigDict(frozen=True)
-
-    path: str
-    function: str
-    line: int
-    smell: str
-    value: int
-    threshold: int
-    unit: str
-
-    @computed_field  # a plain property would be dropped by `model_dump()`
-    @property
-    def reason(self) -> str:
-        return f"{self.smell} ({self.value} {self.unit}, flagged at {self.threshold} or more)"
 
 
 class FileHealth(BaseModel):
@@ -111,15 +81,6 @@ class FileHealth(BaseModel):
     # Commits that touched the file, when `--churn` asked for them (#1113); None
     # means not measured, which is not the same as 0 commits.
     commits: int | None = None
-
-
-class SkippedFile(BaseModel):
-    """A file that could not be measured, and why. Never counted as clean."""
-
-    model_config = ConfigDict(frozen=True)
-
-    path: str
-    reason: str
 
 
 class HealthReport(BaseModel):
@@ -308,21 +269,23 @@ def file_findings(
     """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
 
     Raises SyntaxError if it won't parse, and DirectiveError (a ValueError) for a
-    directive naming no smell. A directive that suppresses nothing, or sits above no
-    function, is named in `notes`.
+    directive naming no smell, wherever it sits. A directive that suppresses nothing,
+    sits above no function, or follows code on its line, is named in `notes`, and
+    directive-shaped text inside a string is not a directive at all.
     """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
     lines = source.splitlines()
+    directives = directives_in(source, SMELLS, path)
     kept: list[Finding] = []
     suppressed: list[Finding] = []
     notes: list[str] = []
     used: set[int] = set()
     for name, fn, is_method in _functions(tree):
         start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        directives = directives_above(start, lines, SMELLS, path)
-        used.update(d.line for d in directives)
-        off = {d.smell for d in directives}
+        above = directives_above(start, directives.own)
+        used.update(d.line for d in above)
+        off = {d.smell for d in above}
         flagged: set[str] = set()
         for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
             if value < threshold:
@@ -340,12 +303,17 @@ def file_findings(
             (suppressed if smell in off else kept).append(finding)
         notes.extend(
             f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
-            for d in directives
+            for d in above
             if d.smell not in flagged
         )
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
-        for n in stray_directives(lines, used)
+        for n in stray_directives(directives.own, used)
+    )
+    notes.extend(
+        f"{path}:{n}: an archy directive after code is not supported; "
+        "put it on its own line above the function"
+        for n in directives.inline
     )
     return FileFindings(kept=tuple(kept), suppressed=tuple(suppressed), notes=tuple(notes))
 
@@ -382,20 +350,38 @@ def _relative(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
-def _python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
+def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
     """Every `.py` file under `root` the scan may read, by project-relative path.
 
     Walks the tree rather than asking for the import graph's modules: a file in a
     directory with no `__init__.py` is not a module, and a project of loose
     scripts would otherwise report zero files, which a clean project also does.
+    Ignored directories are not entered, so a virtualenv or a pile of agent
+    worktrees costs nothing.
     """
     ignored = frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS))
     extra_roots = tuple(scan_kwargs.get("extra_roots", ()))
-    return {
-        _relative(path, root): path
-        for path in sorted(root.rglob("*.py"))
-        if not is_ignored_path(path, ignored, root, extra_roots=extra_roots)
-    }
+    declared = tuple((root / extra).resolve() for extra in extra_roots)
+
+    def skipped(path: Path) -> bool:
+        return is_ignored_path(path, ignored, root, extra_roots=extra_roots)
+
+    found: list[Path] = []
+    for folder, subfolders, files in os.walk(root):
+        # A directory above a declared root is entered even when it is hidden:
+        # the root below it is not ignored. Each file is still checked.
+        subfolders[:] = [
+            name
+            for name in subfolders
+            if _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
+        ]
+        found.extend(Path(folder, name) for name in files if name.endswith(".py"))
+    return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
+
+
+def _holds_any(directory: Path, declared: tuple[Path, ...]) -> bool:
+    resolved = directory.resolve()
+    return any(root.is_relative_to(resolved) for root in declared)
 
 
 def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
@@ -432,7 +418,7 @@ def compute_health(
     it needs git history and raises ValueError without it. `scan_kwargs` are the
     `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
     """
-    known = _python_files(root, scan_kwargs)
+    known = python_files(root, scan_kwargs)
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]

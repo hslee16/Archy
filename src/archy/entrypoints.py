@@ -17,7 +17,7 @@ Three signals, each a fact Python itself acts on rather than a naming guess:
 Each derived module carries the reason it was derived, so a violation can say
 why the rule applied to a module the author never named.
 
-archy:owns        derive_entrypoints, repo_root
+archy:owns        Pyproject, derive_entrypoints, read_pyprojects, repo_root
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import cast
+
+from pydantic import BaseModel, ConfigDict
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -36,17 +38,29 @@ MAIN_GUARD = 'top-level `if __name__ == "__main__":` guard'
 MAIN_MODULE = "`__main__.py` module"
 
 
+class Pyproject(BaseModel):
+    """One `pyproject.toml` as it was read: its text, or why there is none."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: Path
+    text: str | None = None
+    error: str = ""
+
+
 def derive_entrypoints(
     root: Path,
     guarded: Iterable[str],
     modules: Mapping[str, Path],
+    pyprojects: Iterable[Pyproject] | None = None,
 ) -> tuple[dict[str, str], tuple[str, ...]]:
     """Return `(entrypoints, errors)`.
 
     `entrypoints` maps each internal module qualname to the reason it is an
     entrypoint; when several signals apply, the first in the module docstring's
     order wins. `guarded` names the modules whose parse found a main guard, and
-    `modules` maps every internal qualname to its file.
+    `modules` maps every internal qualname to its file. `pyprojects` is what
+    `read_pyprojects` found; given it, this reads nothing from disk.
 
     Script targets are read from every `pyproject.toml` between a module's
     directory and the repository root, not only the scan root's: `archy check
@@ -70,18 +84,38 @@ def derive_entrypoints(
         if qualname == "__main__" or qualname.endswith(".__main__"):
             found.setdefault(qualname, MAIN_MODULE)
 
+    if pyprojects is None:
+        pyprojects = read_pyprojects(root, modules.values())
+    errors = _add_script_targets(found, pyprojects, modules)
+    return dict(sorted(found.items())), errors
+
+
+def _add_script_targets(
+    found: dict[str, str], pyprojects: Iterable[Pyproject], modules: Mapping[str, Path]
+) -> tuple[str, ...]:
+    """Add the modules `pyprojects` name as scripts to `found`; return the errors."""
     top_level = {qualname.split(".", 1)[0] for qualname in modules}
-    errors: list[str] = []
-    for pyproject in _pyprojects(root, modules.values()):
-        targets, error = _script_targets(pyproject)
-        if error:
-            errors.append(error)
-            continue
+    declared = [(pyproject.path, *_script_targets(pyproject)) for pyproject in pyprojects]
+    for path, targets, _ in declared:
         for name, target in targets:
             module = _resolve_target(target, modules, top_level)
             if module is not None:
-                found.setdefault(module, f"console script `{name}` in {pyproject.name}")
-    return dict(sorted(found.items())), tuple(errors)
+                found.setdefault(module, f"console script `{name}` in {path.name}")
+    return tuple(error for _, _, error in declared if error)
+
+
+def read_pyprojects(root: Path, paths: Iterable[Path]) -> tuple[Pyproject, ...]:
+    """Everything `derive_entrypoints` needs from disk for the modules at `paths`."""
+    # One path per directory is all the walk upward needs, and it resolves each.
+    per_directory = {path.parent: path for path in paths}.values()
+    return tuple(_read_pyproject(p) for p in _pyprojects(root, per_directory))
+
+
+def _read_pyproject(path: Path) -> Pyproject:
+    try:
+        return Pyproject(path=path, text=path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        return Pyproject(path=path, error=str(exc))
 
 
 # Directories that mark a repository root. `.git` alone missed Mercurial,
@@ -141,22 +175,20 @@ def _resolve_target(target: str, modules: Mapping[str, Path], top_level: set[str
     return None
 
 
-def _script_targets(pyproject: Path) -> tuple[list[tuple[str, str]], str | None]:
+def _unreadable(path: Path, why: object) -> str:
+    return f"{path} could not be read, so its script targets are missing: {why}"
+
+
+def _script_targets(pyproject: Pyproject) -> tuple[list[tuple[str, str]], str | None]:
     """`(script name, target module)` pairs declared in `pyproject`, or an error."""
+    if pyproject.text is None:
+        return [], _unreadable(pyproject.path, pyproject.error)
     try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return [], f"{pyproject} could not be read, so its script targets are missing: {exc}"
-    tables: list[object] = []
-    project = data.get("project")
-    if isinstance(project, Mapping):
-        tables += [project.get("scripts"), project.get("gui-scripts")]
-    tool = data.get("tool")
-    poetry = tool.get("poetry") if isinstance(tool, Mapping) else None
-    if isinstance(poetry, Mapping):
-        tables.append(poetry.get("scripts"))
+        data = tomllib.loads(pyproject.text)
+    except tomllib.TOMLDecodeError as exc:
+        return [], _unreadable(pyproject.path, exc)
     targets: list[tuple[str, str]] = []
-    for table in tables:
+    for table in _script_tables(data):
         if not isinstance(table, Mapping):
             continue
         for name, spec in table.items():
@@ -166,6 +198,20 @@ def _script_targets(pyproject: Path) -> tuple[list[tuple[str, str]], str | None]
             if module:
                 targets.append((str(name), module))
     return sorted(targets), None
+
+
+def _script_tables(data: Mapping[str, object]) -> list[object]:
+    """The tables of a parsed `pyproject.toml` that declare scripts."""
+    project = _table(data.get("project"))
+    poetry = _table(_table(data.get("tool")).get("poetry"))
+    return [project.get("scripts"), project.get("gui-scripts"), poetry.get("scripts")]
+
+
+def _table(value: object) -> Mapping[str, object]:
+    """`value` if it is a TOML table, else an empty one."""
+    # The isinstance narrows `object` to `Mapping[Never, Never]`, on which
+    # `.get` cannot be called; TOML tables always have string keys.
+    return cast("Mapping[str, object]", value) if isinstance(value, Mapping) else {}
 
 
 def _script_reference(spec: object) -> str | None:
@@ -179,9 +225,7 @@ def _script_reference(spec: object) -> str | None:
         return spec
     if not isinstance(spec, Mapping):
         return None
-    # The isinstance narrows `object` to `Mapping[Never, Never]`, on which
-    # `.get` cannot be called; TOML tables always have string keys.
-    table = cast("Mapping[str, object]", spec)
+    table = _table(spec)
     if table.get("type", "console") == "console":
         reference = table.get("reference")
         if isinstance(reference, str):

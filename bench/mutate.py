@@ -11,35 +11,40 @@ scan reported `DEFAULT_MAX_MODULES = 1` and an edge-dropping `graph_to_dict` as
 green repo-wide, and they fail 170 and 4 tests respectively. Half the value here
 is refuting findings, not producing them.
 
-Two-stage for speed: run the mutated module's own test file first, and only if
-that passes run the whole suite to confirm nothing else catches it.
+Two-stage for speed: run the tests `archy affected` names for the mutated file
+first, and only if those pass run the whole suite to confirm nothing else catches
+it. The selection is static, so the full run is what decides a survivor.
+
+A mutant is NOT MEASURED, never killed or survived, when `archy affected` fails or
+names no test file, when its selection does not pass on the unmutated tree, or when
+pytest ends in anything but passed (0), failed (1) or interrupted, as by a
+collection error (2). A mutation that changed nothing is NOT APPLIED. Either one
+makes the run exit 1. The operators are listed in `bench/_mutants.py`.
 
     uv run python bench/mutate.py 60          # sample 60 mutations
     uv run python bench/mutate.py 60 7        # ... with seed 7
     uv run python bench/mutate.py --since origin/main   # only lines this branch changed
     uv run python bench/mutate.py --files src/archy/headers.py   # only these files
 
-`--since REF` and `--files` mutate every candidate line they reach, with no
-sampling unless `N` is also given, so a refactor's tests can be checked in one
-command (#894). `--since` reaches only lines the working tree changed relative to
-REF (`git diff -U0`); a file added since REF counts whole (untracked files are not
-in that diff), a deleted line counts for nothing. Each surviving mutation prints
-the line before and after, so a no-op that survives is visible.
+`--since REF` and `--files` run every mutant they reach, with no sampling unless
+`N` is also given, so a refactor's tests can be checked in one command (#894).
+`--since` reaches only lines the working tree changed relative to REF
+(`git diff -U0`); a file added since REF counts whole (untracked files are not in
+that diff), a deleted line counts for nothing. Each surviving mutation prints the
+lines before and after, so an equivalent mutant can be recognised by eye.
 
 Not wired into CI. Each surviving mutation costs a full suite run, so this is a
 tool to reach for when auditing a test file or before trusting a gate, not a
 gate itself. A kill-rate threshold would need pre-registering rather than
 fitting to whatever today's number happens to be.
 
-archy:owns        candidates, changed_lines, main, run
+archy:owns        Unmeasured, candidates, changed_lines, main, run
 archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
-import io
 import os
 import random
 import re
@@ -47,73 +52,23 @@ import shutil
 import signal
 import subprocess
 import sys
-import tokenize
+from collections import Counter
 from contextlib import suppress
+from fnmatch import fnmatch
 from pathlib import Path
+
+from _mutants import Mutant, NotApplied, apply, mutants
 
 SRC = Path("src/archy")
 TESTS = Path("tests")
 
-# Ordered: the first pattern that matches a line is the one applied. Each is a
-# behaviour change no correct implementation should be indifferent to.
-MUTATIONS: list[tuple[str, str, str]] = [
-    (r"(?<![=!<>])== ", "!= ", "equality flipped"),
-    (r" != ", " == ", "inequality flipped"),
-    (r" >= ", " > ", "boundary loosened"),
-    (r" <= ", " < ", "boundary loosened"),
-    (r" and ", " or ", "and -> or"),
-    (r"\bnot in\b", "in", "membership flipped"),
-    (r"\bif not ", "if ", "guard removed"),
-    (r"\breturn True\b", "return False", "return True -> False"),
-    (r"\breturn False\b", "return True", "return False -> True"),
-]
-
-SKIP = re.compile(r"^\s*(#|from |import )")
-
-# One fact, one place: the baseline gate and the per-mutation confirmation must
-# stay the same invocation, or a flag added to one silently measures something
-# different from the other.
+# One fact, one place: the baseline gates and the per-mutation runs must stay the
+# same invocation, or a flag added to one silently measures something different
+# from the other.
 FULL_SUITE = ["uv", "run", "pytest", "-x", "-q"]
 FULL_SUITE_TIMEOUT = 900
-
-
-def _prose_lines(source: str) -> set[int]:
-    """0-based lines occupied by string literals or comments.
-
-    Mutating an `and` inside a docstring changes nothing and no test can fail,
-    so every such line reports as a survivor. The first run of this harness
-    produced exactly one "survivor" and it was a sentence of English prose.
-    """
-    covered: set[int] = set()
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return covered
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            end = getattr(node, "end_lineno", node.lineno) or node.lineno
-            covered.update(range(node.lineno - 1, end))
-    try:
-        for tok in tokenize.generate_tokens(io.StringIO(source).readline):
-            if tok.type == tokenize.STRING:
-                covered.update(range(tok.start[0] - 1, tok.end[0]))
-            elif tok.type == tokenize.COMMENT and tok.line.strip().startswith("#"):
-                # Only a comment-only line is prose. Excluding trailing comments
-                # too would drop `if x >= 1:  # why` from the candidate pool
-                # entirely, which is real code and exactly the annotated,
-                # decision-carrying kind worth mutating.
-                covered.update(range(tok.start[0] - 1, tok.end[0]))
-    except (tokenize.TokenError, IndentationError):
-        pass
-    return covered
-
-
-def _first_mutation(line: str) -> tuple[str, str, str] | None:
-    """The first of `MUTATIONS` that applies to `line`, if the line is code worth mutating."""
-    if SKIP.search(line) or not line.strip():
-        return None
-    return next((m for m in MUTATIONS if re.search(m[0], line)), None)
-
+# Quiet mode prints one test file per line, and nothing when it resolved nothing.
+AFFECTED = ["uv", "run", "archy", "affected", ".", "--quiet"]
 
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
@@ -146,46 +101,47 @@ def changed_lines(ref: str) -> dict[Path, set[int]]:
     return {path: lines for path, lines in found.items() if lines}
 
 
-def _file_candidates(path: Path, wanted: set[int] | None) -> list[tuple[Path, int, str, str, str]]:
-    """The mutable lines of one file, or only those of `wanted` (0-based) when given."""
-    source = path.read_text(encoding="utf-8")
-    prose = _prose_lines(source)
-    lines = enumerate(source.splitlines())
-    reach = [(i, line) for i, line in lines if wanted is None or i in wanted]
-    return [
-        (path, i, *mutation)
-        for i, line in reach
-        if i not in prose and (mutation := _first_mutation(line))
-    ]
+def _file_candidates(path: Path, wanted: set[int] | None) -> list[Mutant]:
+    """The mutants of one file, or only those touching a line of `wanted` (0-based)."""
+    found = mutants(path, path.read_text(encoding="utf-8"))
+    if wanted is None:
+        return found
+    return [m for m in found if not wanted.isdisjoint(range(m.line, m.last + 1))]
 
 
-def candidates(
-    only: dict[Path, set[int]] | None = None,
-) -> list[tuple[Path, int, str, str, str]]:
-    """Every mutable line under `SRC`, or only the lines `only` names (path -> 0-based lines)."""
+def candidates(only: dict[Path, set[int]] | None = None) -> list[Mutant]:
+    """Every mutant under `SRC`, or only those on lines `only` names (path -> 0-based lines)."""
     paths = [p for p in sorted(SRC.rglob("*.py")) if only is None or p in only]
     return [
         c for path in paths for c in _file_candidates(path, None if only is None else only[path])
     ]
 
 
+def _environment() -> dict[str, str]:
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
+    return env
+
+
 def run(cmd: list[str], timeout: int) -> str:
-    """`"pass"`, `"fail"`, or `"timeout"`.
+    """`"pass"`, `"fail"`, `"timeout"`, or `"exit N"` for a run that tested nothing.
+
+    pytest exits 1 for a failed test and 2 when interrupted, which is how a mutant
+    that breaks an import ends. Anything else (no tests collected, a usage or
+    internal error, death by signal) says nothing about the mutant.
 
     A timeout is NOT a catch, and folding it into one would make every number
     here flatter than the truth: a suite that did not finish because the machine
     was busy would silently suppress a real survivor. It gets its own bucket so
     an inconclusive run looks inconclusive.
     """
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    env.pop("PYTHONPYCACHEPREFIX", None)  # caches outside SRC would escape the purge
     # Its own process group: `uv run` has pytest as a child, and killing only
     # `uv` would leave that running against the next mutant (#1059).
     with subprocess.Popen(
         cmd,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        env=env,
+        env=_environment(),
         start_new_session=True,
     ) as proc:
         try:
@@ -195,7 +151,7 @@ def run(cmd: list[str], timeout: int) -> str:
         finally:
             # Also reached by Ctrl-C, which a separate group does not receive.
             _kill_group(proc)
-    return "pass" if code == 0 else "fail"
+    return {0: "pass", 1: "fail", 2: "fail"}.get(code, f"exit {code}")
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -278,13 +234,110 @@ def _refusal() -> str | None:
     return None
 
 
-def _verdict(path: Path) -> str:
-    """The mutated module's own test file first, then the whole suite if that passes."""
-    own = TESTS / f"test_{path.stem}.py"
-    verdict = run([*FULL_SUITE, str(own)], 180) if own.exists() else "pass"
+class Unmeasured(Exception):
+    """Why nothing can be said about the mutants of a file."""
+
+
+def _is_test_file(path: Path) -> bool:
+    """A file pytest would collect from; `affected` also names helpers under `tests/`."""
+    return path.resolve().is_relative_to(TESTS.resolve()) and (
+        fnmatch(path.name, "test_*.py") or fnmatch(path.name, "*_test.py")
+    )
+
+
+def _affected_tests(path: Path) -> list[str]:
+    """The test files `archy affected` names for `path`; never an empty list."""
+    try:
+        proc = subprocess.run(
+            [*AFFECTED, str(path)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=_environment(),
+            timeout=180,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise Unmeasured("archy affected timed out") from exc
+    said = proc.stderr.strip()
+    if proc.returncode != 0:
+        raise Unmeasured(f"archy affected exited {proc.returncode}: {said}")
+    found = sorted({line for line in proc.stdout.splitlines() if _is_test_file(Path(line))})
+    if not found:
+        raise Unmeasured(f"archy affected named no test file. {said}".strip())
+    return found
+
+
+def _selection(path: Path) -> list[str] | str:
+    """The affected tests, proven green on the unmutated tree, or why there are none.
+
+    Call it only while `src` is unmutated. A selection that already fails (a test
+    that needs the rest of the suite, say) would count every mutant as killed.
+    """
+    try:
+        tests = _affected_tests(path)
+    except Unmeasured as exc:
+        return str(exc)
+    print(f"# {path}: baseline of {len(tests)} affected test file(s) ...", flush=True)
+    _drop_bytecode()
+    verdict = run([*FULL_SUITE, *tests], FULL_SUITE_TIMEOUT)
+    if verdict != "pass":
+        return f"the affected tests do not pass unmutated ({verdict})"
+    return tests
+
+
+def _verdict(tests: list[str]) -> str:
+    """The affected tests first, then the whole suite if those pass."""
+    verdict = run([*FULL_SUITE, *tests], FULL_SUITE_TIMEOUT)
     if verdict == "pass":
         verdict = run(FULL_SUITE, FULL_SUITE_TIMEOUT)
     return verdict
+
+
+_OUTCOMES = {"pass": "SURVIVED", "fail": "KILLED", "timeout": "TIMEOUT"}
+
+
+def _try(mutant: Mutant, tests: list[str] | str) -> tuple[str, str]:
+    """One mutant's outcome and what to say about it; the file is left as it was."""
+    original = mutant.path.read_text(encoding="utf-8")
+    try:
+        changed = apply(original, mutant)
+    except NotApplied as exc:
+        return "NOT APPLIED", str(exc)
+    if isinstance(tests, str):
+        return "NOT MEASURED", tests
+    try:
+        # The mutating write lives INSIDE the try, so an interrupt between
+        # writing and testing still reaches the restore below. Outside it,
+        # a Ctrl-C in that window left the tree corrupted.
+        _write_source(mutant.path, changed)
+        verdict = _verdict(tests)
+    finally:
+        _write_source(mutant.path, original)
+    if verdict not in _OUTCOMES:
+        return "NOT MEASURED", f"pytest ended with {verdict}"
+    return _OUTCOMES[verdict], _diff(original, changed, mutant)
+
+
+def _diff(original: str, changed: str, mutant: Mutant) -> str:
+    """The lines the mutant touched, before and after."""
+    last = mutant.last - mutant.old.count("\n") + mutant.new.count("\n")
+    before = original.split("\n")[mutant.line : mutant.last + 1]
+    after = changed.split("\n")[mutant.line : last + 1]
+    return "\n".join(
+        [f"          - {line.strip()[:84]}" for line in before]
+        + [f"          + {line.strip()[:84]}" for line in after]
+    )
+
+
+def _report(mutant: Mutant, outcome: str, detail: str) -> None:
+    """Say everything about a mutant except that it was caught, which is only counted."""
+    head = f"{outcome:<9} {mutant.path}:{mutant.line + 1}  [{mutant.label}]"
+    if outcome == "SURVIVED":
+        print(f"{head}\n{detail}")
+    elif outcome == "TIMEOUT":
+        print(f"{head}  (not counted either way)")
+    elif outcome != "KILLED":
+        print(f"{head}  {detail}")
 
 
 def _arguments(argv: list[str]) -> argparse.Namespace:
@@ -317,6 +370,21 @@ def _reach(args: argparse.Namespace) -> dict[Path, set[int]] | None:
     return reach
 
 
+def _measure(picks: list[Mutant]) -> Counter[str]:
+    """Run every picked mutant, reporting as it goes; how many ended each way."""
+    tally: Counter[str] = Counter()
+    selections: dict[Path, list[str] | str] = {}
+    for k, mutant in enumerate(picks, 1):
+        if mutant.path not in selections:
+            selections[mutant.path] = _selection(mutant.path)
+        outcome, detail = _try(mutant, selections[mutant.path])
+        tally[outcome] += 1
+        _report(mutant, outcome, detail)
+        if k % 10 == 0:
+            print(f"# ... {k}/{len(picks)} done, {tally['SURVIVED']} survivors", flush=True)
+    return tally
+
+
 def main() -> int:
     _exit_on_termination()
     args = _arguments(sys.argv[1:])
@@ -336,43 +404,18 @@ def main() -> int:
     if reach is None or args.n is not None:
         picks = picks[: 60 if args.n is None else args.n]
     scope = "the whole of src" if reach is None else f"{len(reach)} file(s) in reach"
-    print(f"# {len(picks)} mutations from {len(pool)} candidate lines in {scope}\n")
+    print(f"# {len(picks)} mutations from {len(pool)} candidates in {scope}\n")
 
-    survivors: list[tuple[Path, int, str, str]] = []
-    inconclusive: list[tuple[Path, int, str]] = []
-    for k, (path, i, pat, repl, label) in enumerate(picks, 1):
-        original = path.read_text(encoding="utf-8")
-        try:
-            # The mutating write lives INSIDE the try, so an interrupt between
-            # writing and testing still reaches the restore below. Outside it,
-            # a Ctrl-C in that window left the tree corrupted.
-            lines = original.splitlines(keepends=True)
-            before = lines[i]
-            lines[i] = re.sub(pat, repl, lines[i], count=1)
-            _write_source(path, "".join(lines))
-
-            verdict = _verdict(path)
-
-            if verdict == "timeout":
-                inconclusive.append((path, i + 1, label))
-                print(f"TIMEOUT   {path}:{i + 1}  [{label}]  (not counted either way)")
-            elif verdict == "pass":
-                survivors.append((path, i + 1, label, lines[i].strip()[:88]))
-                print(
-                    f"SURVIVED  {path}:{i + 1}  [{label}]\n"
-                    f"          - {before.strip()[:84]}\n          + {lines[i].strip()[:84]}"
-                )
-        finally:
-            _write_source(path, original)
-        if k % 10 == 0:
-            print(f"# ... {k}/{len(picks)} done, {len(survivors)} survivors", flush=True)
-
-    caught = len(picks) - len(survivors) - len(inconclusive)
-    print(f"\n# {len(survivors)} survived, {caught} caught, {len(inconclusive)} inconclusive")
+    tally = _measure(picks)
+    print(
+        f"\n# {tally['SURVIVED']} survived, {tally['KILLED']} caught, "
+        f"{tally['TIMEOUT']} inconclusive, {tally['NOT MEASURED']} not measured, "
+        f"{tally['NOT APPLIED']} not applied"
+    )
     if not _clean_tree():
         print(f"# WARNING: {SRC} is dirty after the run; a restore did not complete.")
         return 1
-    return 0
+    return 1 if tally["NOT MEASURED"] or tally["NOT APPLIED"] else 0
 
 
 if __name__ == "__main__":

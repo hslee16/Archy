@@ -13,7 +13,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable
 from pathlib import Path
 
-from archy.conventions_exports import read_exports
+from archy.conventions_exports import Exports, read_exports
 from archy.conventions_models import UnparsedModule
 from archy.graph import (
     Module,
@@ -44,6 +44,9 @@ class _ModuleFacts:
         self.exports: frozenset[str] | None = None
         # False when `__all__` is built in a way not read statically (#755).
         self.exports_complete = True
+        # `__all__` as written, without the redundant-alias convention: what
+        # `import *` actually obeys.
+        self.declared: Exports | None = None
         # Names this module pulls in by `from ... import X`. Kept unfiltered;
         # `_surface_families` decides which of them this project defines.
         # (source module, name). The module is "" for a relative import, which
@@ -81,7 +84,7 @@ def _collect(tree: ast.Module, qualname: str, *, is_package: bool = False) -> _M
     _collect_definitions(tree, facts)
     _collect_imports(tree, facts, qualname, is_package)
     _collect_assignments(tree, facts)
-    declared = read_exports(tree)
+    declared = facts.declared = read_exports(tree)
     if declared is not None:
         facts.exports = declared.names
         facts.exports_complete = declared.complete

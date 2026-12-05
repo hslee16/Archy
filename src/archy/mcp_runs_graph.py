@@ -32,9 +32,6 @@ from archy.dsm import (
     read_dsm,
     summarize_dsm,
 )
-from archy.duplicates import (
-    is_test_path,
-)
 from archy.gitlog import (
     resolve_changed_paths,
 )
@@ -65,8 +62,10 @@ from archy.mcp_runs_core import (
     _validate_weight,
     resolve_against,
 )
+from archy.path_kinds import is_test_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
+from archy.scan_config import resolve_run_all
 
 # Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
 # max_nodes guard: above this, the full matrix is refused with a pointer to
@@ -115,7 +114,7 @@ def run_affected(
     path: Path,
     *,
     files: list[Path],
-    depth: int,
+    depth: int | None,
     test_filter: str | None,
 ) -> Affected:
     if not files:
@@ -128,6 +127,7 @@ def run_affected(
         project_root=path,
         depth=depth,
         test_filter=test_filter,
+        run_all=resolve_run_all(path),
     )
 
 

@@ -1,10 +1,12 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        UnreadableDirectoryWarning, discover_modules, is_ignored_path,
-                  unreadable_directories
-archy:mirrored-by UnreadableDirectoryWarning -> archy.cli_app, archy.graph,
+archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
+                  discover_modules, is_ignored_path, scanning_ref,
+                  unreadable_directories, warn_unparsed
+archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   is_ignored_path -> archy.graph, archy.health, archy.watcher,
+                  scanning_ref -> archy.diff_since, archy.graph,
                   unreadable_directories -> archy.graph, archy.index, archy.watcher
 """
 
@@ -14,7 +16,9 @@ import errno
 import os
 import stat
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from archy.graph_models import (
@@ -46,15 +50,16 @@ def discover_modules(
     return modules
 
 
-def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
-    """`{qualname: repo-relative POSIX path}` for every module under `root` (#522).
+def _relative_paths(resolved_root: Path, modules: list[Module]) -> dict[str, str]:
+    """`{qualname: repo-relative POSIX path}` for every module under `resolved_root` (#522).
 
     An import edge's `lines` are line numbers in the IMPORTING module's file, so a
     finding looks its source module up here to say which file those lines are in.
     Relative to the scan root, so a src layout yields `src/pkg/b.py` and a
-    package's own module is its `__init__.py`. The root is resolved because module
-    paths are, and a relative root (`archy check .`) or a symlinked checkout would
-    otherwise never match. A module outside the root is left out, and a finding
+    package's own module is its `__init__.py`. The caller resolves the root,
+    because module paths are, and a relative root (`archy check .`) or a symlinked
+    checkout would otherwise never match; this reads nothing from disk. A module
+    outside the root is left out, and a finding
     for it prints as before.
 
     Graph-level, not a per-node attribute, for the reason `assemble_graph` gives
@@ -63,7 +68,6 @@ def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
     `layers` free of an import of `archy.graph`, which would deepen every chain
     through them.
     """
-    resolved_root = root.resolve()
     paths: dict[str, str] = {}
     for m in modules:
         try:
@@ -73,8 +77,49 @@ def _relative_paths(root: Path, modules: list[Module]) -> dict[str, str]:
     return paths
 
 
-class UnreadableDirectoryWarning(UserWarning):
+class ScanWarning(UserWarning):
+    """Something the scan could not read in full; the CLI prints each as one stderr line."""
+
+
+class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
+
+
+class UnparsedFileWarning(ScanWarning):
+    """Files that did not parse cleanly, so edges from them may be missing (#1187)."""
+
+
+# The ref being scanned when it is not the working tree (`diff --since`). A
+# context variable, not a swap of the warning filters, which are process-wide.
+_scanned_ref: ContextVar[str | None] = ContextVar("archy_scanned_ref", default=None)
+
+_UNPARSED_NAMED = 10
+
+
+@contextmanager
+def scanning_ref(ref: str) -> Iterator[None]:
+    """Say `at REF` in scan warnings: a file broken there may be fine on disk now."""
+    token = _scanned_ref.set(ref)
+    try:
+        yield
+    finally:
+        _scanned_ref.reset(token)
+
+
+def warn_unparsed(files: tuple[str, ...]) -> None:
+    """One warning naming `files`, the first few of a long list; none when it is empty."""
+    if not files:
+        return
+    ref = _scanned_ref.get()
+    where = "" if ref is None else f" at {ref}"
+    more = len(files) - _UNPARSED_NAMED
+    tail = f", and {more} more" if more > 0 else ""
+    warnings.warn(
+        f"{len(files)} file(s){where} did not parse cleanly, so edges may be missing: "
+        f"{', '.join(files[:_UNPARSED_NAMED])}{tail}",
+        UnparsedFileWarning,
+        stacklevel=3,
+    )
 
 
 def unreadable_directories(

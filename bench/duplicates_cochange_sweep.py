@@ -32,9 +32,9 @@ from archy.duplicates import (
     classify_variants,
     compute_duplicates,
     demote_independent,
-    is_test_path,
 )
 from archy.graph import parse_project
+from archy.path_kinds import is_test_path
 
 RESULTS = REPO_ROOT / "bench" / "duplicates_cochange_results.md"
 

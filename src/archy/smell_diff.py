@@ -1,0 +1,165 @@
+"""Which function smells a change gained and cleared, for `archy diff` (#872, phase 1).
+
+A report only: nothing here changes an exit code or a `passed`. Detection is
+`archy health`'s (`archy.health.file_findings`), run over every `.py` file the
+scan may read, tests included; against a git ref, only the files git tracks or
+would add. Gained and cleared findings are listed
+separately and never netted, so a change that swaps one smell for another shows
+both.
+
+Which findings count as the same one, and the comparison itself, are
+`archy.smell_compare`.
+
+archy:owns        collect_smells, measured_for, with_smells
+archy:mirrored-by measured_for -> archy.cli_history, archy.mcp_runs_check,
+                  with_smells -> archy.cli_history, archy.diff_since,
+                  archy.mcp_runs_check
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+from collections.abc import Callable
+from functools import lru_cache
+from pathlib import Path
+from typing import TypeVar
+
+from pydantic import BaseModel
+
+from archy.complexity import FunctionFeatures, extract_function_features
+from archy.gitlog import git_visible_python
+from archy.health import file_findings, python_files
+from archy.health_models import Finding, SkippedFile, Thresholds
+from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
+
+_CACHED_FILES = 8192
+
+
+_Snap = TypeVar("_Snap", bound=BaseModel)
+
+
+def with_smells(
+    snapshot: _Snap,
+    root: Path,
+    scan_kwargs: dict,
+    *,
+    git_visible: bool = False,
+) -> _Snap:
+    """`snapshot` carrying the smells under `root`, the tree it was taken from.
+
+    Set `git_visible` for a working tree compared with a git ref: a file the ref
+    can never hold would otherwise report every smell in it as gained.
+    """
+    only = git_visible_python(root) if git_visible else None
+    return snapshot.model_copy(update={"smells": collect_smells(root, only=only, **scan_kwargs)})
+
+
+def measured_for(
+    baseline: SmellInventory | None, snapshot: _Snap, measure: Callable[[_Snap], _Snap]
+) -> _Snap:
+    """`snapshot` ready to compare with `baseline`: `measure(snapshot)`, unless
+    `baseline` cannot be compared anyway and the tree need not be measured.
+
+    The empty inventory it then carries is never read: `compare_smells` gives the
+    reason from the baseline alone.
+    """
+    if unreadable_baseline(baseline):
+        return snapshot.model_copy(update={"smells": SmellInventory(thresholds=Thresholds())})
+    return measure(snapshot)
+
+
+def collect_smells(
+    root: Path,
+    *,
+    only: frozenset[str] | None = None,
+    thresholds: Thresholds | None = None,
+    **scan_kwargs,
+) -> SmellInventory:
+    """The smells under `root`. A file that cannot be measured is recorded in
+    `skipped` with the reason; it never raises, because `diff` fails nothing here.
+
+    `scan_kwargs` are the `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
+    """
+    limits = thresholds or Thresholds()
+    records: list[SmellRecord] = []
+    skipped: list[SkippedFile] = []
+    for rel, file in sorted(python_files(root, scan_kwargs).items()):
+        if only is not None and rel not in only:
+            continue
+        try:
+            source = _SourceKey(file.read_text(encoding="utf-8"))
+            records.extend(_source_records(source, rel, limits))
+        # ValueError covers a directive naming no smell and undecodable bytes;
+        # RecursionError, an expression too deep for the nesting walk.
+        except (OSError, SyntaxError, ValueError, RecursionError) as exc:
+            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
+    return SmellInventory(thresholds=limits, records=tuple(records), skipped=tuple(skipped))
+
+
+class _SourceKey:
+    """A file's text as a cache key: equal by digest, and dropped once measured, so
+    the cache does not keep every source it has seen alive in the MCP server."""
+
+    def __init__(self, text: str) -> None:
+        self.text: str | None = text
+        self.digest = hashlib.sha256(text.encode("utf-8")).digest()
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _SourceKey) and self.digest == other.digest
+
+    def __hash__(self) -> int:
+        return hash(self.digest)
+
+
+# Most files are the same on both sides of a `--since` diff, and between two calls
+# to the MCP server, so each (source, path, thresholds) is measured once.
+@lru_cache(maxsize=_CACHED_FILES)
+def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[SmellRecord, ...]:
+    # Only a miss runs this, with the key object it was just called with.
+    source, key.text = key.text, None
+    assert source is not None
+    found = file_findings(source, rel, limits)
+    if not (found.kept or found.suppressed):
+        return ()
+    features = extract_function_features(source.encode("utf-8"))
+    signatures = _signatures(source)
+    return tuple(
+        _record(finding, features.get(finding.line), signatures[finding.line], suppressed)
+        for group, suppressed in ((found.kept, False), (found.suppressed, True))
+        for finding in group
+    )
+
+
+def _record(
+    finding: Finding, body: FunctionFeatures | None, signature: str, suppressed: bool
+) -> SmellRecord:
+    # No features means no fingerprint, and then only the name can match.
+    body = body or FunctionFeatures()
+    return SmellRecord(
+        finding=finding,
+        fingerprint=body.concrete_hash,
+        signature=signature,
+        trivial=body.is_trivial,
+        suppressed=suppressed,
+    )
+
+
+def _signatures(source: str) -> dict[int, str]:
+    """Each function's parameter names, keyed by its `def` line."""
+    return {
+        node.lineno: _parameter_names(node.args)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+
+
+def _parameter_names(args: ast.arguments) -> str:
+    """`a,b,*rest,**kw`. A leading `self`/`cls` is left out, so a method that
+    becomes a module function without using it is still the same one."""
+    positional = [a.arg for a in (*args.posonlyargs, *args.args)]
+    if positional[:1] in (["self"], ["cls"]):
+        positional = positional[1:]
+    star = [f"*{args.vararg.arg}"] if args.vararg else []
+    double = [f"**{args.kwarg.arg}"] if args.kwarg else []
+    return ",".join([*positional, *star, *(a.arg for a in args.kwonlyargs), *double])

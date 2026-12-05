@@ -38,16 +38,13 @@ docs/LEARNINGS.md for the comparison.
 archy:owns        Score, ScoreInputs, compute_acyclicity, compute_complexity,
                   compute_depth, compute_equality, compute_modularity,
                   compute_modularity_weighted, compute_score
-archy:mirrored-by Score -> archy.cli_render_history, archy.diff, archy.history,
-                  archy.mcp_payloads, archy.mcp_runs_check, ScoreInputs -> archy.diff,
-                  archy.mcp_payloads,
+archy:mirrored-by ScoreInputs -> archy.diff, archy.mcp_payloads,
                   compute_acyclicity -> bench.call_weighted_modularity, bench.dsm,
                   compute_complexity -> archy.diff, bench.call_weighted_modularity,
                   bench.dsm, compute_depth -> bench.call_weighted_modularity,
                   bench.dsm, compute_equality -> bench.call_weighted_modularity,
                   bench.dsm, compute_modularity -> bench.call_weighted_modularity,
-                  bench.dsm, compute_score -> archy.cli_history, archy.diff,
-                  archy.mcp_runs_check, bench.inloop_prevalence, bench.q1b_score
+                  bench.dsm
 """
 
 from __future__ import annotations

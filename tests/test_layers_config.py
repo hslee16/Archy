@@ -356,3 +356,74 @@ def test_load_config_exclude_type_checking_imports_rejects_a_non_boolean(tmp_pat
     cfg.write_text(f"layers: {{}}\nforbid: []\nexclude_type_checking_imports: {bad}\n")
     with pytest.raises(LayerConfigError, match="exclude_type_checking_imports"):
         load_config(cfg)
+
+
+@pytest.mark.parametrize("raw", ["0", "0.0", "0.25", "1", "1.0"])
+def test_load_config_sdp_tolerance_accepts_unit_interval_bounds(tmp_path: Path, raw: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"layers: {{}}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: {raw}\n")
+    assert load_config(cfg).sdp.tolerance == float(raw)
+
+
+@pytest.mark.parametrize("bad", [".nan", ".inf", "-.inf", "-0.1", "-5", "1.01", "2"])
+def test_load_config_sdp_tolerance_rejects_non_finite_or_out_of_range(tmp_path: Path, bad: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"layers: {{}}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: {bad}\n")
+    with pytest.raises(LayerConfigError, match=r"sdp\.tolerance"):
+        load_config(cfg)
+
+
+@pytest.mark.parametrize(
+    ("body", "dup_key"),
+    [
+        (
+            "layers:\n  domain: {modules: [app.domain.**]}\n"
+            "forbid:\n  - {from: domain, to: domain}\nforbid: []\n",
+            "forbid",
+        ),
+        (
+            "layers:\n  domain: {modules: [app.domain.**]}\n"
+            "  domain: {modules: [app.other.**]}\nforbid: []\n",
+            "domain",
+        ),
+        (
+            "layers:\n  domain:\n    modules: [app.domain.**]\n    modules: []\nforbid: []\n",
+            "modules",
+        ),
+    ],
+)
+def test_load_config_rejects_duplicate_mapping_keys(tmp_path: Path, body: str, dup_key: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(body)
+    with pytest.raises(LayerConfigError, match=dup_key):
+        load_config(cfg)
+
+
+def test_load_config_allows_merge_key_override_and_chained_merge(tmp_path: Path):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(
+        "layers:\n"
+        "  domain: &d\n"
+        "    modules: [domain.**]\n"
+        "  infra: &i\n"
+        "    <<: *d\n"
+        "    modules: [infra.**]\n"
+        "  api:\n"
+        "    <<: *i\n"
+        "    modules: [api.**]\n"
+        "forbid: []\n"
+    )
+    loaded = load_config(cfg)
+    assert [(layer.name, layer.patterns) for layer in loaded.layers] == [
+        ("domain", ("domain.**",)),
+        ("infra", ("infra.**",)),
+        ("api", ("api.**",)),
+    ]
+
+
+@pytest.mark.parametrize("bad_yaml", ["? [a, b]\n: 1\n", "layers: !!map [a]\nforbid: []\n"])
+def test_load_config_malformed_mapping_keys_raise_layer_config_error(tmp_path: Path, bad_yaml: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(bad_yaml)
+    with pytest.raises(LayerConfigError):
+        load_config(cfg)

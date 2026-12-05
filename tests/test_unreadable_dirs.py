@@ -15,7 +15,7 @@ from click.testing import CliRunner
 from pydantic import BaseModel
 
 from archy.cli import main
-from archy.cli_app import _unreadable_directories_on_stderr
+from archy.cli_app import _scan_warnings_on_stderr
 from archy.graph import (
     DEFAULT_IGNORED_DIRS,
     UnreadableDirectoryWarning,
@@ -163,7 +163,7 @@ def test_the_hook_says_a_repeat_once_and_speaks_again_in_the_next_command(capsys
     """One command may scan twice; two commands in one process must both warn."""
     for _ in range(2):
         # A user's own "ignore everything" filter must not silence it.
-        with warnings.catch_warnings(), _quietly(), _unreadable_directories_on_stderr():
+        with warnings.catch_warnings(), _quietly(), _scan_warnings_on_stderr():
             for _ in range(3):
                 warnings.warn("cannot read X", UnreadableDirectoryWarning, stacklevel=1)
 

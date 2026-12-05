@@ -3,22 +3,32 @@
 One directive per comment line, on the lines directly above a function (its
 decorators included). The smell is spelled as the report spells it, whole, because
 two smells contain commas. A suppression is never silent: the report lists every
-suppressed finding, a directive that suppresses nothing is named, and a smell name
-that matches none is an error naming the nearest ones, where CodeScene ignores a
-misspelled directive.
+suppressed finding, a directive that suppresses nothing is named, a directive that
+follows code on its line is named as unsupported, and a smell name that matches
+none is an error naming the nearest ones, wherever the directive sits, where
+CodeScene ignores a misspelled directive.
 
-archy:owns        Directive, DirectiveError, directives_above, stray_directives
+Directives are read from `tokenize` COMMENT tokens, so the comment itself has to
+start with `# archy: disable=`. Prose that quotes the syntax, and directive-shaped
+text inside a string or an f-string, is text rather than a directive.
+
+archy:owns        Directive, DirectiveError, Directives, directives_above,
+                  directives_in, stray_directives
 """
 
 from __future__ import annotations
 
 import difflib
+import io
 import re
-from collections.abc import Collection
+import tokenize
+from collections.abc import Collection, Iterator, Mapping
 
 from pydantic import BaseModel, ConfigDict
 
-_DIRECTIVE = re.compile(r"^\s*#\s*archy:\s*disable\s*=\s*(\S.*?)\s*$")
+_DIRECTIVE = re.compile(r"^#\s*archy:\s*disable\s*=\s*(\S.*?)\s*$")
+# What every source holding a directive contains: how `_DIRECTIVE` starts, unanchored.
+_MAYBE_DIRECTIVE = re.compile(r"#\s*archy:\s*disable")
 
 
 class DirectiveError(ValueError):
@@ -34,36 +44,87 @@ class Directive(BaseModel):
     smell: str
 
 
-def _smell_in(text: str) -> str | None:
+class Directives(BaseModel):
+    """Every directive in one source: the own-line ones by line, the inline ones by line.
+
+    A directive counts as inline when code precedes it on its line, which phase 1
+    does not support. Both are already checked against the smell names.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    own: dict[int, str]
+    inline: list[int]
+
+
+def _comments(source: str) -> Iterator[tokenize.TokenInfo]:
+    """The COMMENT tokens of `source`; a source that will not tokenize yields none.
+
+    The caller parses with ast first, so its error is the one worth raising. A
+    source that cannot hold a directive is not tokenized, which was about a seventh
+    of the time to measure a tree for smells.
+    """
+    if not _MAYBE_DIRECTIVE.search(source):
+        return
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            if token.type == tokenize.COMMENT:
+                yield token
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return
+
+
+def _smell(text: str) -> str | None:
     match = _DIRECTIVE.match(text)
     return match.group(1) if match else None
 
 
-def directives_above(
-    start: int, lines: list[str], known: Collection[str], path: str
-) -> list[Directive]:
-    """The directives on the comment lines directly above line `start` (1-based).
+def _checked(smell: str, known: Collection[str], path: str, line: int) -> str:
+    """`smell` if the report can name it, else DirectiveError listing the nearest names."""
+    if smell in known:
+        return smell
+    near = difflib.get_close_matches(smell, known, n=3, cutoff=0.5)
+    hint = (
+        f"did you mean {', '.join(repr(n) for n in near)}?"
+        if near
+        else (f"known smells: {', '.join(sorted(known))}")
+    )
+    raise DirectiveError(f"{path}:{line}: unknown smell {smell!r} in an archy directive; {hint}")
 
-    Raises DirectiveError for a smell name not in `known`, with the nearest names.
+
+def directives_in(source: str, known: Collection[str], path: str) -> Directives:
+    """Read every directive comment in `source`, refusing a smell name not in `known`.
+
+    Line numbers come from the token, and the own-line/inline split from the code
+    before the token on its own line, so a form feed or a U+2028 cannot move them.
     """
+    lines = source.split("\n")
+    own: dict[int, str] = {}
+    inline: list[int] = []
+    for token in _comments(source):
+        smell = _smell(token.string)
+        if smell is None:
+            continue
+        line = token.start[0]
+        _checked(smell, known, path, line)
+        before = lines[line - 1][: token.start[1]] if line <= len(lines) else ""
+        if before.strip():
+            inline.append(line)
+        else:
+            own[line] = smell
+    return Directives(own=own, inline=sorted(inline))
+
+
+def directives_above(start: int, own: Mapping[int, str]) -> list[Directive]:
+    """The own-line directives on the comment lines directly above line `start` (1-based)."""
     found: list[Directive] = []
-    index = start - 2
-    while index >= 0 and (smell := _smell_in(lines[index])) is not None:
-        if smell not in known:
-            near = difflib.get_close_matches(smell, known, n=3, cutoff=0.5)
-            hint = (
-                f"did you mean {', '.join(repr(n) for n in near)}?"
-                if near
-                else (f"known smells: {', '.join(sorted(known))}")
-            )
-            raise DirectiveError(
-                f"{path}:{index + 1}: unknown smell {smell!r} in an archy directive; {hint}"
-            )
-        found.append(Directive(line=index + 1, smell=smell))
-        index -= 1
+    line = start - 1
+    while line in own:
+        found.append(Directive(line=line, smell=own[line]))
+        line -= 1
     return found[::-1]
 
 
-def stray_directives(lines: list[str], used: Collection[int]) -> list[int]:
-    """Lines (1-based) holding a directive that sits above no function, so it does nothing."""
-    return [n for n, text in enumerate(lines, 1) if n not in used and _smell_in(text) is not None]
+def stray_directives(own: Mapping[int, str], used: Collection[int]) -> list[int]:
+    """Lines holding an own-line directive that sits above no function, so it does nothing."""
+    return sorted(line for line in own if line not in used)

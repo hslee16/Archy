@@ -10,11 +10,13 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy import cli_app
 from archy.affected import DELETED_OR_RENAMED_REASON
 from archy.cli import (
     main,
 )
-from archy.graph import build_graph
+from archy.graph import ScanTooLargeError, build_graph
+from archy.layers import LayerConfigError
 from tests.cli_helpers import (
     _DELETED_NOTE,
     _FILTER_MISS,
@@ -178,7 +180,7 @@ def test_affected_classifies_tests_and_modules_json(tmp_path: Path):
     assert payload["changed"] == ["app.libs.db"]
     assert payload["impacted_modules"] == ["app.routers.user"]
     assert payload["impacted_tests"] == ["tests.test_db"]
-    assert payload["depth"] == 5
+    assert payload["depth"] is None
 
 
 def test_affected_json_expands_impacted_conftest(tmp_path: Path):
@@ -709,3 +711,23 @@ def test_render_trend_ignores_dsm_bounds(tmp_path: Path):
     )
     assert result.exit_code == 0, result.output
     assert "<!DOCTYPE html>" in result.output
+
+
+@pytest.mark.parametrize(
+    ("source", "error"),
+    [
+        ("build_graph", ScanTooLargeError(2, Path("."), 1)),
+        ("resolve_max_modules", LayerConfigError("graph refused")),
+    ],
+)
+def test_load_graph_errors_stay_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, error: Exception
+):
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cli_app, source, refuse)
+    result = CliRunner().invoke(main, ["graph", str(tmp_path)])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr == f"Error: {error}\n"

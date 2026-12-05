@@ -440,6 +440,7 @@ def test_cycles_exclude_type_checking_json_is_an_object_with_the_count(tmp_path:
         "excluded_type_checking_edges": 1,
         "namespace_gaps": [],
         "unreadable_dirs": [],
+        "unparsed_files": [],
     }
 
 
