@@ -297,3 +297,20 @@ def test_mcp_refusal_keeps_its_reason_on_both_calls(tmp_path: Path):
         run_health(root, files=("nope.py",))
     with pytest.raises(ToolError, match=r"matches 'nope\.py'"):
         call_tool(create_server(), "archy_health", {"path": str(root), "files": ["nope.py"]})
+
+
+def test_the_released_threshold_names_still_import_from_health():
+    from archy.health import (
+        DEFAULT_MIN_ARGUMENTS,
+        DEFAULT_MIN_BOOL_OPS,
+        DEFAULT_MIN_CODE_LINES,
+        DEFAULT_MIN_NESTING,
+    )
+
+    # `cs`'s Python thresholds (#870), as the smallest value flagged.
+    assert (
+        DEFAULT_MIN_ARGUMENTS,
+        DEFAULT_MIN_CODE_LINES,
+        DEFAULT_MIN_NESTING,
+        DEFAULT_MIN_BOOL_OPS,
+    ) == (5, 71, 4, 2)

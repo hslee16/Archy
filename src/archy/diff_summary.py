@@ -37,7 +37,7 @@ import networkx as nx
 
 from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
 from archy.risk import compute_edit_risk
-from archy.smell_diff import SmellDiff
+from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
 _SCORE_MAGNITUDE_SCALER = 5.0

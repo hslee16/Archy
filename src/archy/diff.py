@@ -69,7 +69,7 @@ from archy.ratchet import (
     weakened_rules,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
-from archy.smell_diff import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 
 
 class Snapshot(BaseModel):

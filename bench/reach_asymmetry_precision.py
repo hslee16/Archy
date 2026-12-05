@@ -35,8 +35,8 @@ import networkx as nx
 from _common import REPO_ROOT, load_manifest
 from pydantic import BaseModel, ConfigDict
 
-from archy.duplicates import is_test_path
 from archy.graph import build_graph
+from archy.path_kinds import is_test_path
 from archy.reach import with_package_init_edges
 
 CACHE = REPO_ROOT / "bench" / "repo_cache"

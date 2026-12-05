@@ -52,7 +52,7 @@ from `archy.graph.parse_project` instead.
 
 archy:owns        DuplicateGroup, DuplicateMember, NearDuplicates, classify_variants,
                   compute_duplicates, compute_near_duplicates, demote_independent,
-                  is_test_path, with_truncation
+                  with_truncation
 archy:mirrored-by DuplicateGroup -> archy.cli_render_git, archy.mcp_payloads,
                   archy.mcp_runs_git, bench.diff_duplicates_precision,
                   classify_variants -> archy.cli_git, archy.mcp_runs_git,
@@ -83,8 +83,9 @@ from archy.complexity import (
     extract_function_features,
     extract_token_bags,
 )
-from archy.graph import Module
+from archy.graph_models import Module
 from archy.parser import ParseResult
+from archy.path_kinds import is_test_path
 
 _V = TypeVar("_V")
 
@@ -562,9 +563,8 @@ def demote_independent(
     `counts` / `pair_support` come from `coupling.git_cochange` (per-file focused
     commit counts and per-file-pair co-change support, keyed by sorted resolved
     path); the dicts are passed raw rather than the `CoChangeData` type to keep
-    this module free of a `coupling` import (coupling already imports
-    `is_test_path` from here). Only re-checks clusters still in the primary tier;
-    an already-demoted cluster keeps its reason. Uninformative cases abstain:
+    this module free of a `coupling` import. Only re-checks clusters still in the
+    primary tier; an already-demoted cluster keeps its reason. Uninformative cases abstain:
     a same-file cluster (co-change can't distinguish its members) and a cluster
     any of whose files is below `min_evidence` commits (too little history to
     call it independent rather than merely stable).
@@ -631,34 +631,11 @@ def _is_exact(feats: list[FunctionFeatures | None]) -> bool:
 _VENDOR_SEGMENTS = frozenset(
     {"_vendor", "vendored", "third_party", "site-packages", "module_utils"}
 )
-# Conventional pytest/unittest suite-directory names. Per-file markers
-# (conftest.py, test_*.py, *_test.py) are matched separately in is_test_path,
-# so this set only needs the directory-level convention, not every test file.
-_TEST_DIR_SEGMENTS = frozenset({"tests", "test"})
 
 
 def _is_vendored_path(path: str) -> bool:
     """True when any path segment marks the file as vendored / isolation code."""
     return any(seg in _VENDOR_SEGMENTS for seg in Path(path).parts)
-
-
-def is_test_path(path: str) -> bool:
-    """True when the file is test code, by basename convention or a test dir.
-
-    Public because change-coupling (#131) reuses it to default `archy coupling`
-    to source-only (test co-change is mostly a test tracking the module it
-    covers, which buries the source-to-source hidden coupling that matters).
-
-    Parallel/legacy test suites produce byte-identical bodies by design (numpy's
-    frozen `test_random.py` vs `test_randomstate.py`, per-module compliance
-    scaffolding), so a cluster wholly inside test code is scaffolding, not a
-    refactor target (issue #247, class 3).
-    """
-    p = Path(path)
-    name = p.name
-    if name == "conftest.py" or name.endswith("_test.py") or name.startswith("test_"):
-        return True
-    return any(seg in _TEST_DIR_SEGMENTS for seg in p.parts)
 
 
 def _has_decorator(feat: FunctionFeatures | None, suffix: str) -> bool:
