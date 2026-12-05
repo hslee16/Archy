@@ -268,7 +268,10 @@ def _dsm_options(
 @_dsm_options(
     helps={
         "group": "How to order rows/columns. Defaults to community-detected blocks.",
-        "weight": "Cell value: binary edge presence (imports) or call_count (calls).",
+        "weight": (
+            "Cell value: binary edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "Qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "Hop count for --focus (default 1).",
         "package": "Keep only modules whose qualname starts with this prefix.",
@@ -372,7 +375,10 @@ def dsm(
 @_dsm_options(
     helps={
         "group": "dsm view: how to order rows/columns.",
-        "weight": "dsm view: cell value, edge presence (imports) or call_count (calls).",
+        "weight": (
+            "dsm view: cell value, edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "dsm view: hop count for --focus.",
         "package": "dsm view: keep only modules whose qualname starts with this prefix.",
