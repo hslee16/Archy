@@ -6,6 +6,8 @@ archy:owns        coupling, duplicates, hotspots, what_to_refactor_next
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import click
@@ -17,6 +19,7 @@ from archy.cli_app import (
     format_option,
     main,
     path_argument,
+    since_option,
 )
 from archy.cli_render_git import (
     _coupling_to_dict,
@@ -87,15 +90,7 @@ from archy.scan_config import (
     show_default=True,
     help="Maximum hotspots to show.",
 )
-@click.option(
-    "--since",
-    default=None,
-    help=(
-        "Restrict churn to commits after this date "
-        "(e.g. 2024-01-01, 2 weeks ago) or git ref "
-        "(tag/branch/SHA); invalid values are refused."
-    ),
-)
+@since_option()
 @click.option(
     "--functions",
     "functions_file",
@@ -131,9 +126,8 @@ def hotspots(
         return
     g = _load_graph(path, internal_only=True)
     try:
-        churn = git_churn(path, since=since)
-    except InvalidSinceError as exc:
-        raise click.ClickException(str(exc)) from exc
+        with _since_errors():
+            churn = git_churn(path, since=since)
     except NoCommitsError as exc:
         raise click.ClickException(
             f"{path} is a git repository with no commit history yet; "
@@ -181,9 +175,7 @@ def _refuse_since_with_functions(since: str | None) -> None:
     show_default=True,
     help="Maximum coupled pairs to show.",
 )
-@click.option(
-    "--since",
-    default=None,
+@since_option(
     help=(
         "Restrict history to commits after this date "
         "(e.g. 2024-01-01, 2 weeks ago) or git ref "
@@ -244,10 +236,8 @@ def coupling(
     g = _load_graph(path, internal_only=True)
     module_paths = internal_module_paths(g)
     keep = frozenset(p for p in module_paths if include_tests or not is_test_path(p))
-    try:
+    with _since_errors():
         cochange = git_cochange(path, since=since, keep_paths=keep)
-    except InvalidSinceError as exc:
-        raise click.ClickException(str(exc)) from exc
     if cochange is None:
         raise click.ClickException(
             f"{path} is not inside a git repository, has no commit history, or git "
@@ -397,15 +387,7 @@ def duplicates(
     show_default=True,
     help="Maximum priorities to show.",
 )
-@click.option(
-    "--since",
-    default=None,
-    help=(
-        "Restrict churn to commits after this date "
-        "(e.g. 2024-01-01, 2 weeks ago) or git ref "
-        "(tag/branch/SHA); invalid values are refused."
-    ),
-)
+@since_option()
 @click.option(
     "--min-risk",
     type=float,
@@ -441,11 +423,9 @@ def what_to_refactor_next(
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(0.0 <= min_risk <= 1.0, "min-risk", "in [0, 1]", min_risk)
     g = _load_graph(path, internal_only=True)
-    try:
+    with _since_errors():
         _validate_since(path, since)
         churn, no_commits = _refactor_churn(path, lens, since)
-    except InvalidSinceError as exc:
-        raise click.ClickException(str(exc)) from exc
     if lens == "behavioral" and churn is None:
         raise click.ClickException(
             f"{_missing_git_phrase(path, no_commits)}; the behavioral lens needs git "
@@ -481,6 +461,15 @@ def what_to_refactor_next(
                 since=since,
             )
         )
+
+
+@contextmanager
+def _since_errors() -> Iterator[None]:
+    """Keep invalid git-history windows behind the CLI error boundary."""
+    try:
+        yield
+    except InvalidSinceError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _empty_since_window(path: Path, since: str | None, rows: object) -> bool:

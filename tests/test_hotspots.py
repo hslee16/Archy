@@ -355,3 +355,38 @@ def test_cli_hotspots_since_empty_window_note(tmp_path: Path):
     assert payload["note"] is not None
     assert "No commits in the --since window" in payload["note"]
     assert "v-at-head" in payload["note"]
+
+
+def test_cli_hotspots_json_note_matches_text_when_empty(tmp_path: Path):
+    """#1248: empty hotspot results carry the same explanation in JSON `note` as in text."""
+    import json as _json
+
+    repo = tmp_path
+    _init_repo(repo)
+    pkg = repo / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    # Top-level statements only -> cc_sum == 0, so no file qualifies as a hotspot.
+    (pkg / "data.py").write_text("VALUE = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+    _git(repo, "tag", "v1.0.0")
+
+    (repo / "README.md").write_text("docs\n")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "-q", "-m", "docs only")
+
+    for since, expected in (
+        (None, "No hotspots found (need both cc_sum > 0 and churn > 0)."),
+        ("v1.0.0", "No hotspots found since v1.0.0 (need both cc_sum > 0 and churn > 0)."),
+    ):
+        args = ["hotspots", str(repo)] + (["--since", since] if since else [])
+        text_res = CliRunner().invoke(main, args)
+        json_res = CliRunner().invoke(main, [*args, "--format", "json"])
+        assert text_res.exit_code == 0, text_res.output
+        assert json_res.exit_code == 0, json_res.output
+        payload = _json.loads(json_res.output)
+        assert payload["hotspots"] == []
+        assert payload["total"] == 0
+        assert payload["note"] == expected
+        assert text_res.output.strip() == f"# {payload['note']}"

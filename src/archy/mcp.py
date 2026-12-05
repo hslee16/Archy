@@ -3,8 +3,9 @@
 Built on the official Python `mcp` SDK's ergonomic server class, imported via
 `archy.mcp_compat` so both SDK majors work (`FastMCP` on 1.x, `MCPServer` on
 2.x; see #391). The registered tools cover archy's analysis surface
-(`archy_score`, `archy_cycles`, `archy_check`, `archy_impact`,
-`archy_snapshot`, `archy_diff`, `archy_graph`, `archy_what_to_refactor_next`,
+(`archy_score`, `archy_cycles`, `archy_check`, `archy_health`,
+`archy_impact`, `archy_snapshot`, `archy_diff`, `archy_graph`,
+`archy_what_to_refactor_next`,
 `archy_dsm`, `archy_simulate`, `archy_duplicates`, `archy_conventions`,
 `archy_module_view`, `archy_brief`) so an agent
 can treat archy as a structural sensor in its own feedback loop, the way
