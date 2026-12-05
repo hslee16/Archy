@@ -17,6 +17,7 @@ archy:mirrored-by contracts_verdict -> archy.mcp_runs, archy.mcp_tools_check,
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 from archy.conventions import compute_conventions, compute_module_view
@@ -43,8 +44,7 @@ from archy.graph import (
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, row_from_score, score_gate
-from archy.history import read as read_history
+from archy.history import git_metadata, read_with_skipped, row_from_score, score_gate
 from archy.layers import (
     LayerConfig,
     LayerConfigError,
@@ -651,7 +651,14 @@ def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> 
 def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
     if last_n < 1:
         raise ValueError(f"last_n must be >= 1; got {last_n}")
-    rows = read_history(path / ".archy" / "history.jsonl")
+    history_path = path / ".archy" / "history.jsonl"
+    rows, skipped = read_with_skipped(history_path)
+    if skipped:
+        warnings.warn(
+            f"{skipped} unreadable record(s) skipped in {history_path}",
+            UserWarning,
+            stacklevel=2,
+        )
     window = rows[-last_n:]
     return [
         TrendRow(

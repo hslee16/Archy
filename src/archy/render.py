@@ -163,8 +163,15 @@ def render_dsm_html(dsm: DSM, *, max_nodes: int = DEFAULT_MAX_NODES) -> str:
     return _page("archy DSM", subtitle, body)
 
 
-def render_trend_html(rows: list[HistoryRow], *, last_n: int) -> str:
+def render_trend_html(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str:
     """Render score history as standalone HTML: one sparkline per axis, plus the table."""
+    if not rows and skipped:
+        return _page(
+            "archy trend",
+            f"no readable history ({skipped} unreadable record(s) skipped)",
+            '<p class="empty">No readable archy score history '
+            f"({skipped} unreadable record(s) skipped).</p>",
+        )
     if not rows:
         return _page(
             "archy trend",
@@ -174,7 +181,8 @@ def render_trend_html(rows: list[HistoryRow], *, last_n: int) -> str:
         )
 
     window = rows[-last_n:] if last_n > 0 else rows
-    subtitle = f"last {len(window)} of {len(rows)} records"
+    skipped_note = f", {skipped} unreadable skipped" if skipped else ""
+    subtitle = f"last {len(window)} of {len(rows)} records{skipped_note}"
 
     series: list[tuple[str, list[float | None]]] = [
         ("overall", [r.overall for r in window]),
