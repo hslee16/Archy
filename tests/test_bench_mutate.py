@@ -23,8 +23,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
 import mutate  # ty: ignore[unresolved-import]  (added to sys.path above)
 
-SOURCE = "def same(a, b):\n    return a == b\n"
-MUTANT = "def same(a, b):\n    return a != b\n"
+SOURCE = "def same(a, b):\n    assert a == b\n"  # one mutant, so one pick is that one
+MUTANT = "def same(a, b):\n    assert a != b\n"
 
 
 def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch):
@@ -65,6 +65,7 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
         return subprocess.CompletedProcess(cmd, 0)
 
     installed = []
+    monkeypatch.setattr(mutate, "_affected_tests", lambda path: ["tests/test_thing.py"])
     monkeypatch.setattr(mutate, "_exit_on_termination", lambda: installed.append(True))
     monkeypatch.setattr(mutate, "_kill_group", lambda proc: None)
     monkeypatch.setattr(mutate.subprocess, "Popen", FakeSuite)
@@ -73,10 +74,12 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
     assert mutate.main() == 0
     assert installed == [True]
 
-    baseline, mutated = seen
-    assert baseline == (SOURCE, False, "1")
+    # The suite and the selection unmutated, then the selection and the suite mutated.
+    baseline, selected, mutated, confirmed = seen
+    assert baseline == selected == (SOURCE, False, "1")
     # The cache the baseline run left behind is gone before the mutant is tested.
     assert mutated == (MUTANT, False, "1")
+    assert confirmed[0] == MUTANT
     # And the mutant's cache is gone once the source is restored.
     assert module.read_text() == SOURCE
     assert not cache.exists()
@@ -212,6 +215,10 @@ def test_an_ignored_hangup_stays_ignored():
             signal.signal(number, handler)
 
 
-@pytest.mark.parametrize(("code", "verdict"), [(0, "pass"), (1, "fail")])
+@pytest.mark.parametrize(
+    ("code", "verdict"),
+    # pytest: 2 interrupted (a collection error), 3 internal, 4 usage, 5 no tests.
+    [(0, "pass"), (1, "fail"), (2, "fail"), (3, "exit 3"), (4, "exit 4"), (5, "exit 5")],
+)
 def test_a_finished_run_reports_its_exit_status(code, verdict):
     assert mutate.run([sys.executable, "-c", f"raise SystemExit({code})"], 30) == verdict
