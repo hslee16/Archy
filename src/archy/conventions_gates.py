@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from archy.conventions_collect import _ModuleFacts
 from archy.conventions_models import Gate
@@ -25,35 +25,39 @@ _FLAG_SHAPED = re.compile(r"(--)?[\w-]+( ?/ ?-{1,2}[\w-]+)?")
 
 
 def _click_flags(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
-    """Map parameter name -> the CLI flag that fills it, from Click decorators.
+    """Map parameter name -> the CLI flag that fills it, from Click decorators."""
+    return dict(filter(None, map(_click_parameter, fn.decorator_list)))
+
+
+def _click_parameter(dec: ast.expr) -> tuple[str, str] | None:
+    """`(parameter name, flag)` for a Click option or argument decorator, else None.
 
     Click's own resolution rules: an explicit non-dash string argument names
     the destination, otherwise the longest `--long-option` becomes it with
     dashes folded to underscores.
     """
-    flags: dict[str, str] = {}
-    for dec in fn.decorator_list:
-        if not isinstance(dec, ast.Call):
-            continue
-        target = _dotted(dec.func).rsplit(".", 1)[-1]
-        if target not in {"option", "argument"}:
-            continue
-        literals: list[str] = []
-        for arg in dec.args:
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                literals.append(arg.value)
-        longs = sorted(
-            (s for s in literals if s.startswith("--")), key=lambda s: len(s), reverse=True
-        )
-        explicit = [s for s in literals if not s.startswith("-")]
-        display = longs[0] if longs else (explicit[0] if explicit else "")
-        # The text reaches source headers and agents, so only flag-shaped text is
-        # repeated; anything else is reported by parameter name instead.
-        if not _FLAG_SHAPED.fullmatch(display):
-            continue
-        dest = explicit[0] if explicit else longs[0].lstrip("-").replace("-", "_")
-        flags[dest] = display
-    return flags
+    if not isinstance(dec, ast.Call):
+        return None
+    if _dotted(dec.func).rsplit(".", 1)[-1] not in {"option", "argument"}:
+        return None
+    literals = _string_args(dec)
+    longs = sorted((s for s in literals if s.startswith("--")), key=lambda s: len(s), reverse=True)
+    explicit = [s for s in literals if not s.startswith("-")]
+    display = next(iter(longs or explicit), "")
+    # The text reaches source headers and agents, so only flag-shaped text is
+    # repeated; anything else is reported by parameter name instead.
+    if not _FLAG_SHAPED.fullmatch(display):
+        return None
+    dest = explicit[0] if explicit else longs[0].lstrip("-").replace("-", "_")
+    return dest, display
+
+
+def _string_args(call: ast.Call) -> list[str]:
+    return [
+        arg.value
+        for arg in call.args
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+    ]
 
 
 def _is_command(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -90,15 +94,16 @@ def _is_success_exit(call: ast.expr | None) -> bool:
         return False
     if not call.args:
         return True
-    if len(call.args) > 1:
-        # `SystemExit(0, "x")` carries a tuple, which exits 1.
-        return False
-    first = call.args[0]
-    if not isinstance(first, ast.Constant):
+    # `SystemExit(0, "x")` carries a tuple, which exits 1.
+    return len(call.args) == 1 and _is_zero_status(call.args[0])
+
+
+def _is_zero_status(arg: ast.expr) -> bool:
+    if not isinstance(arg, ast.Constant):
         return False
     # Only an int (bool included) sets the status: `sys.exit(0.0)` prints the
     # float and exits 1.
-    return first.value is None or (isinstance(first.value, int) and first.value == 0)
+    return arg.value is None or (isinstance(arg.value, int) and arg.value == 0)
 
 
 def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
@@ -109,24 +114,31 @@ def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
     (the code is the result). See `Gate` for why the split matters.
     """
     if isinstance(node, ast.Raise) and node.exc is not None:
-        call = node.exc if isinstance(node.exc, ast.Call) else None
-        exc = node.exc.func if isinstance(node.exc, ast.Call) else node.exc
-        name = _dotted(exc).rsplit(".", 1)[-1]
-        if name == "SystemExit":
-            if _is_success_exit(call):
-                return None
-            return ("gate", name, _literal_code(call))
-        if name in _EXIT_RAISES:
-            return ("error", name, None)
-        return None
+        return _raise_site(node.exc)
     if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-        call = node.value
-        dotted = _dotted(call.func)
-        if dotted in _EXIT_CALLS or dotted.rsplit(".", 1)[-1] == "exit":
-            if _is_success_exit(call):
-                return None
-            return ("gate", dotted, _literal_code(call))
+        return _call_site(node.value)
     return None
+
+
+def _raise_site(exc: ast.expr) -> tuple[str, str, int | None] | None:
+    """`_exit_site` for what a `raise` raises, called or bare."""
+    call = exc if isinstance(exc, ast.Call) else None
+    name = _dotted(exc.func if isinstance(exc, ast.Call) else exc).rsplit(".", 1)[-1]
+    if name == "SystemExit":
+        return _gate_site(name, call)
+    return ("error", name, None) if name in _EXIT_RAISES else None
+
+
+def _call_site(call: ast.Call) -> tuple[str, str, int | None] | None:
+    """`_exit_site` for a call made as a statement."""
+    dotted = _dotted(call.func)
+    if dotted in _EXIT_CALLS or dotted.rsplit(".", 1)[-1] == "exit":
+        return _gate_site(dotted, call)
+    return None
+
+
+def _gate_site(kind: str, call: ast.expr | None) -> tuple[str, str, int | None] | None:
+    return None if _is_success_exit(call) else ("gate", kind, _literal_code(call))
 
 
 def _control_for(condition: ast.expr | None, params: set[str], flags: dict[str, str]) -> str:
@@ -134,19 +146,27 @@ def _control_for(condition: ast.expr | None, params: set[str], flags: dict[str, 
     if condition is None:
         return "hardcoded"
     names = [n.id for n in ast.walk(condition) if isinstance(n, ast.Name)]
-    for name in names:
-        if name in flags:
-            return f"flag:{flags[name]}"
-    # An attribute read beats a bare parameter: `config.fail_on_error` names
-    # the field a caller sets, where `param:config` only names the object it
-    # is reached through, which is not a lever anybody can turn.
+    lever = _flag_lever(names, flags) or _config_lever(condition) or _param_lever(names, params)
+    return lever or "hardcoded"
+
+
+def _flag_lever(names: list[str], flags: dict[str, str]) -> str | None:
+    return next((f"flag:{flags[name]}" for name in names if name in flags), None)
+
+
+def _config_lever(condition: ast.expr) -> str | None:
+    """The first attribute read in the condition, by name.
+
+    An attribute read beats a bare parameter: `config.fail_on_error` names
+    the field a caller sets, where `param:config` only names the object it
+    is reached through, which is not a lever anybody can turn.
+    """
     attrs = [_dotted(n) for n in ast.walk(condition) if isinstance(n, ast.Attribute) and _dotted(n)]
-    if attrs:
-        return f"config:{sorted(attrs)[0]}"
-    for name in names:
-        if name in params:
-            return f"param:{name}"
-    return "hardcoded"
+    return f"config:{min(attrs)}" if attrs else None
+
+
+def _param_lever(names: list[str], params: set[str]) -> str | None:
+    return next((f"param:{name}" for name in names if name in params), None)
 
 
 def _scan_gates(
@@ -161,33 +181,41 @@ def _scan_gates(
         if site is not None:
             out.append((site, condition))
             continue
-        if isinstance(node, ast.If):
-            _scan_gates(node.body, condition=node.test, out=out)
-            # The same test decides the `else:` branch; `_control_for` reads
-            # its names and attributes, not its polarity, so the lever is
-            # named either way.
-            _scan_gates(node.orelse, condition=node.test, out=out)
-        elif isinstance(node, ast.Match):
-            _scan_match(node, out=out)
-        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-            # A nested def is scanned as its own function by the caller's
-            # `ast.walk`; descending here would double-count it.
-            continue
-        else:
-            for field in ("body", "orelse", "finalbody"):
-                nested = getattr(node, field, None)
-                if isinstance(nested, list):
-                    _scan_gates(nested, condition=condition, out=out)
-            for handler in getattr(node, "handlers", []) or []:
-                _scan_gates(handler.body, condition=condition, out=out)
+        for block, guard in _nested_blocks(node, condition):
+            _scan_gates(block, condition=guard, out=out)
 
 
-def _scan_match(
-    node: ast.Match,
-    *,
-    out: list[tuple[tuple[str, str, int | None], ast.expr | None]],
-) -> None:
-    """Scan each `case` body; `ast.Match` keeps no `body` the generic walk reads.
+def _nested_blocks(
+    node: ast.stmt, condition: ast.expr | None
+) -> Iterator[tuple[list[ast.stmt], ast.expr | None]]:
+    """Each statement list inside `node`, with the condition that guards it."""
+    if isinstance(node, ast.If):
+        yield node.body, node.test
+        # The same test decides the `else:` branch; `_control_for` reads
+        # its names and attributes, not its polarity, so the lever is
+        # named either way.
+        yield node.orelse, node.test
+    elif isinstance(node, ast.Match):
+        yield from _match_blocks(node)
+    # A nested def is scanned as its own function by the caller's `ast.walk`;
+    # descending here would double-count it.
+    elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        for block in _statement_lists(node):
+            yield block, condition
+
+
+def _statement_lists(node: ast.stmt) -> Iterator[list[ast.stmt]]:
+    """The `body`, `orelse`, `finalbody` and handler bodies `node` has."""
+    for field in ("body", "orelse", "finalbody"):
+        nested = getattr(node, field, None)
+        if isinstance(nested, list):
+            yield nested
+    for handler in getattr(node, "handlers", []) or []:
+        yield handler.body
+
+
+def _match_blocks(node: ast.Match) -> Iterator[tuple[list[ast.stmt], ast.expr]]:
+    """Each `case` body; `ast.Match` keeps no `body` the generic walk reads.
 
     The condition is the case guard and the subject together, guard first, so
     a lever in either one is named.
@@ -196,7 +224,30 @@ def _scan_match(
         condition: ast.expr = node.subject
         if case.guard is not None:
             condition = ast.BoolOp(op=ast.And(), values=[case.guard, node.subject])
-        _scan_gates(case.body, condition=condition, out=out)
+        yield case.body, condition
+
+
+def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Gate]:
+    """Every exit site in one function body."""
+    found: list[tuple[tuple[str, str, int | None], ast.expr | None]] = []
+    _scan_gates(fn.body, condition=None, out=found)
+    if not found:
+        return []
+    flags = _click_flags(fn)
+    args = fn.args
+    params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]}
+    return [
+        Gate(
+            module=module,
+            function=fn.name,
+            category=category,
+            kind=kind,
+            code=code,
+            control=_control_for(condition, params, flags),
+            is_command=_is_command(fn),
+        )
+        for (category, kind, code), condition in found
+    ]
 
 
 def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate, ...]]:
@@ -208,29 +259,11 @@ def _gates(facts: Iterable[_ModuleFacts]) -> tuple[tuple[Gate, ...], tuple[Gate,
     verdict, so counting it as a gate would inflate every Click project by
     exactly one.
     """
-    found_gates: list[Gate] = []
-    found_errors: list[Gate] = []
-    for f in facts:
-        for fn in f.all_functions:
-            found: list[tuple[tuple[str, str, int | None], ast.expr | None]] = []
-            _scan_gates(fn.body, condition=None, out=found)
-            if not found:
-                continue
-            flags = _click_flags(fn)
-            args = fn.args
-            params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]}
-            for (category, kind, code), condition in found:
-                site = Gate(
-                    module=f.qualname,
-                    function=fn.name,
-                    category=category,
-                    kind=kind,
-                    code=code,
-                    control=_control_for(condition, params, flags),
-                    is_command=_is_command(fn),
-                )
-                (found_gates if category == "gate" else found_errors).append(site)
-    key = lambda g: (g.module, g.function, g.kind, g.control)  # noqa: E731
-    found_gates.sort(key=key)
-    found_errors.sort(key=key)
-    return tuple(found_gates), tuple(found_errors)
+    sites = [
+        site for f in facts for fn in f.all_functions for site in _function_exits(f.qualname, fn)
+    ]
+    sites.sort(key=lambda g: (g.module, g.function, g.kind, g.control))
+    return (
+        tuple(site for site in sites if site.category == "gate"),
+        tuple(site for site in sites if site.category != "gate"),
+    )

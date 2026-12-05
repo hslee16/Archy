@@ -169,6 +169,22 @@ def _shared_constants_from(
     return tuple(out)
 
 
+def _literal_assignment(node: ast.stmt) -> tuple[str, ast.Constant] | None:
+    """`(name, literal)` for `name = <literal>`, annotated or not, else None.
+
+    A chained or unpacking target is not read, and neither is a dunder.
+    """
+    if not isinstance(node, ast.Assign | ast.AnnAssign):
+        return None
+    targets = _assign_targets(node)
+    if len(targets) != 1 or not isinstance(node.value, ast.Constant):
+        return None
+    target = targets[0]
+    if not isinstance(target, ast.Name) or target.id.startswith("__"):
+        return None
+    return target.id, node.value
+
+
 def _shared_constants(classes: list[ast.ClassDef], *, min_count: int) -> tuple[SharedConstant, ...]:
     """Class-level constants several members of a family assign literally.
 
@@ -176,60 +192,52 @@ def _shared_constants(classes: list[ast.ClassDef], *, min_count: int) -> tuple[S
     can copy, and including it would turn a fact into a guess.
     """
     seen: dict[str, list[str]] = defaultdict(list)
-    for cls in classes:
-        for node in cls.body:
-            target = None
-            value = None
-            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-                target, value = node.target.id, node.value
-            elif (
-                isinstance(node, ast.Assign)
-                and len(node.targets) == 1
-                and isinstance(node.targets[0], ast.Name)
-            ):
-                target, value = node.targets[0].id, node.value
-            if target is None or value is None or target.startswith("__"):
-                continue
-            if isinstance(value, ast.Constant):
-                seen[target].append(repr(value.value))
+    found = (_literal_assignment(node) for cls in classes for node in cls.body)
+    for name, literal in filter(None, found):
+        seen[name].append(repr(literal.value))
     return _shared_constants_from(seen, min_count=min_count)
 
 
 def _registries(facts: Iterable[_ModuleFacts], *, min_count: int) -> tuple[RegistryEntry, ...]:
     """Module-level ``NAME = Ctor(...)`` families. See RegistryEntry."""
-    calls = _constructor_calls(facts)
-    out: list[RegistryEntry] = []
-    for ctor, rows in calls.items():
-        if len(rows) < max(min_count, 3):
-            continue
-        by_module = Counter(module for _, module, _ in rows)
-        home, home_count = _home_module(by_module)
-        kw: dict[str, list[str]] = defaultdict(list)
-        literals: list[str] = []
-        for _, _, call in rows:
-            for keyword in call.keywords:
-                if keyword.arg and isinstance(keyword.value, ast.Constant):
-                    kw[keyword.arg].append(repr(keyword.value.value))
-            slug = _first_arg_slug(call)
-            if slug:
-                literals.append(slug)
-        # `min_count`, not the registry's own floor of 3: a keyword passed by
-        # two members of a larger family is precisely the interesting case --
-        # the minority that opts out of a default is what the split is about.
-        defaults = _shared_constants_from(kw, min_count=min_count)
-        out.append(
-            RegistryEntry(
-                constructor=ctor,
-                count=len(rows),
-                home_module=home,
-                home_count=home_count,
-                examples=tuple(sorted({n for n, _, _ in rows})[:4]),
-                keyword_defaults=defaults,
-                literal_names=tuple(sorted(set(literals))),
-            )
-        )
+    out = [
+        _registry_entry(ctor, rows, min_count=min_count)
+        for ctor, rows in _constructor_calls(facts).items()
+        if len(rows) >= max(min_count, 3)
+    ]
     out.sort(key=lambda r: (-r.count, r.constructor))
     return tuple(out)
+
+
+def _registry_entry(
+    ctor: str, rows: list[tuple[str, str, ast.Call]], *, min_count: int
+) -> RegistryEntry:
+    """One constructor's rows of (name, module, call) as a census entry."""
+    home, home_count = _home_module(Counter(module for _, module, _ in rows))
+    calls = [call for _, _, call in rows]
+    slugs = {slug for call in calls if (slug := _first_arg_slug(call))}
+    # `min_count`, not the registry's own floor of 3: a keyword passed by
+    # two members of a larger family is precisely the interesting case --
+    # the minority that opts out of a default is what the split is about.
+    defaults = _shared_constants_from(_literal_keywords(calls), min_count=min_count)
+    return RegistryEntry(
+        constructor=ctor,
+        count=len(rows),
+        home_module=home,
+        home_count=home_count,
+        examples=tuple(sorted({n for n, _, _ in rows})[:4]),
+        keyword_defaults=defaults,
+        literal_names=tuple(sorted(slugs)),
+    )
+
+
+def _literal_keywords(calls: list[ast.Call]) -> dict[str, list[str]]:
+    """The literal values passed for each named keyword across `calls`."""
+    found: dict[str, list[str]] = defaultdict(list)
+    for keyword in (kw for call in calls for kw in call.keywords):
+        if keyword.arg and isinstance(keyword.value, ast.Constant):
+            found[keyword.arg].append(repr(keyword.value.value))
+    return found
 
 
 def _registry_call(node: ast.Assign | ast.AnnAssign) -> tuple[str, ast.Call] | None:
@@ -264,53 +272,56 @@ def _constructor_calls(
 
 def _first_arg_slug(call: ast.Call) -> str | None:
     """The call's first argument when it is a short, copyable string, else None."""
-    if not (
-        call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str)
-    ):
+    if not call.args:
         return None
-    first = call.args[0].value
+    first = call.args[0]
+    if not isinstance(first, ast.Constant) or not isinstance(first.value, str):
+        return None
     # 🔴 Slugs only. `mypy.message_registry` declares 102 entries whose
     # first argument is a full diagnostic sentence, and a census that
     # echoed them would emit tens of kilobytes of prose -- spending the
     # context this command exists to save. A name an agent could copy is
     # short and has no spaces; anything else is content, not convention.
-    if first and len(first) <= 40 and " " not in first:
-        return first
-    return None
+    text = first.value
+    return text if 0 < len(text) <= 40 and " " not in text else None
 
 
 def _naming_families(facts: Iterable[_ModuleFacts], *, min_count: int) -> tuple[NamingHome, ...]:
-    members: dict[str, list[tuple[str, str]]] = defaultdict(list)
-    for f in facts:
-        for cls in f.classes:
-            members[camel_suffix(cls.name)].append((cls.name, f.qualname))
-
-    families: list[NamingFamily] = []
-    for suffix, rows in members.items():
-        if len(rows) < min_count:
-            continue
-        by_module = Counter(module for _, module in rows)
-        home, home_count = _home_module(by_module)
-        families.append(
-            NamingFamily(
-                suffix=suffix,
-                count=len(rows),
-                home_module=home,
-                home_count=home_count,
-                modules=tuple(sorted(by_module)),
-                examples=tuple(sorted({name for name, _ in rows})[:4]),
-            )
-        )
-    families.sort(key=lambda f: (-f.count, f.suffix))
-
     by_home: dict[str, list[NamingFamily]] = defaultdict(list)
-    for family in families:
+    for family in _suffix_families(facts, min_count):
         by_home[family.home_module].append(family)
     homes = [NamingHome(module=module, families=tuple(rows)) for module, rows in by_home.items()]
     # Biggest naming surface first, then most distinct families, then name:
     # the module an agent is most likely to be adding a class to.
     homes.sort(key=lambda h: (-h.total, -h.family_count, h.module))
     return tuple(homes)
+
+
+def _suffix_families(facts: Iterable[_ModuleFacts], min_count: int) -> list[NamingFamily]:
+    """Classes grouped by CamelCase suffix, largest family first."""
+    members: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for f in facts:
+        for cls in f.classes:
+            members[camel_suffix(cls.name)].append((cls.name, f.qualname))
+    families = [
+        _suffix_family(suffix, rows) for suffix, rows in members.items() if len(rows) >= min_count
+    ]
+    families.sort(key=lambda f: (-f.count, f.suffix))
+    return families
+
+
+def _suffix_family(suffix: str, rows: list[tuple[str, str]]) -> NamingFamily:
+    """One suffix's rows of (class name, module) as a family."""
+    by_module = Counter(module for _, module in rows)
+    home, home_count = _home_module(by_module)
+    return NamingFamily(
+        suffix=suffix,
+        count=len(rows),
+        home_module=home,
+        home_count=home_count,
+        modules=tuple(sorted(by_module)),
+        examples=tuple(sorted({name for name, _ in rows})[:4]),
+    )
 
 
 def _surface_families(
@@ -355,24 +366,23 @@ def _surface_families(
 
 
 def _helper_families(facts: list[_ModuleFacts], min_count: int) -> list[SurfaceFamily]:
-    out: list[SurfaceFamily] = []
-    for f in facts:
-        variants: dict[str, set[str]] = defaultdict(set)
-        for fn in f.all_functions:
-            stem, sep, tail = fn.name.rpartition("_")
-            if sep and stem and tail:
-                variants[stem].add(tail)
-        for stem, tails in variants.items():
-            if len(tails) >= min_count:
-                out.append(
-                    SurfaceFamily(
-                        kind="helper",
-                        stem=stem,
-                        module=f.qualname,
-                        surfaces=tuple(sorted(tails)),
-                    )
-                )
-    return out
+    return [
+        SurfaceFamily(kind="helper", stem=stem, module=f.qualname, surfaces=tuple(sorted(tails)))
+        for f in facts
+        for stem, tails in _name_variants(f).items()
+        if len(tails) >= min_count
+    ]
+
+
+def _name_variants(facts: _ModuleFacts) -> dict[str, set[str]]:
+    """One module's function names as `stem -> trailing segments`."""
+    variants: dict[str, set[str]] = defaultdict(set)
+    for fn in facts.all_functions:
+        stem, _, tail = fn.name.rpartition("_")
+        # A name with no underscore has an empty stem, so it is skipped too.
+        if stem and tail:
+            variants[stem].add(tail)
+    return variants
 
 
 def _definition_homes(facts: list[_ModuleFacts]) -> dict[str, set[str]]:
@@ -407,14 +417,14 @@ def _import_home(source: str, candidates: set[str]) -> str | None:
     return None
 
 
-def _consumer_families(
-    facts: list[_ModuleFacts], min_count: int, max_consumers: int
-) -> list[SurfaceFamily]:
+def _consumers(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
+    """The modules importing each definition, keyed by (home, name).
+
+    Never by name alone. Two modules can define the same name and each be
+    imported unambiguously; merging them into one family reports half its
+    consumers against the wrong home, which is the same wrong answer one level up.
+    """
     defined_in = _definition_homes(facts)
-    # Keyed by (home, name), never by name alone. Two modules can define the
-    # same name and each be imported unambiguously; merging them into one
-    # family reports half its consumers against the wrong home, which is the
-    # same wrong answer one level up.
     consumers: dict[tuple[str, str], set[str]] = defaultdict(set)
     for f in facts:
         for source, name in f.internal_imports:
@@ -423,25 +433,24 @@ def _consumer_families(
             # A module importing from itself is not a surface.
             if home is not None and home != f.qualname:
                 consumers[(home, name)].add(f.qualname)
-    out: list[SurfaceFamily] = []
-    for (home, name), modules in sorted(consumers.items()):
-        # 🔴 A co-update set is SMALL BY NATURE, and the cap is what separates one
-        # from a popular utility. Sixteen modules import `build_graph`; forgetting
-        # one of them is not a failure mode, that is just infrastructure. Two or
-        # three modules rendering the same result IS the failure mode -- it is how
-        # a feature ships wired to the CLI and not to the MCP payload. Without the
-        # cap this section ranks the most-imported helper first and never reaches
-        # the sets it exists to name.
-        if min_count <= len(modules) <= max_consumers:
-            out.append(
-                SurfaceFamily(
-                    kind="consumer",
-                    stem=name,
-                    module=home,
-                    surfaces=tuple(sorted(modules)),
-                )
-            )
-    return out
+    return consumers
+
+
+def _consumer_families(
+    facts: list[_ModuleFacts], min_count: int, max_consumers: int
+) -> list[SurfaceFamily]:
+    # 🔴 A co-update set is SMALL BY NATURE, and the cap is what separates one
+    # from a popular utility. Sixteen modules import `build_graph`; forgetting
+    # one of them is not a failure mode, that is just infrastructure. Two or
+    # three modules rendering the same result IS the failure mode -- it is how
+    # a feature ships wired to the CLI and not to the MCP payload. Without the
+    # cap this section ranks the most-imported helper first and never reaches
+    # the sets it exists to name.
+    return [
+        SurfaceFamily(kind="consumer", stem=name, module=home, surfaces=tuple(sorted(modules)))
+        for (home, name), modules in sorted(_consumers(facts).items())
+        if min_count <= len(modules) <= max_consumers
+    ]
 
 
 def _mirrored_families(facts: list[_ModuleFacts], min_count: int) -> list[SurfaceFamily]:
@@ -472,18 +481,11 @@ def _is_frozen_true(kw: ast.keyword) -> bool:
 
 def _frozen_config(cls: ast.ClassDef) -> tuple[bool, list[str]]:
     """Read a pydantic `model_config = ConfigDict(...)` assignment off a class."""
-    flags: list[str] = []
-    frozen = False
-    for stmt in cls.body:
-        call = _model_config_call(stmt)
-        if call is None:
-            continue
-        for kw in call.keywords:
-            if kw.arg is None:
-                continue
-            flags.append(kw.arg)
-            frozen = frozen or _is_frozen_true(kw)
-    return frozen, flags
+    calls = (_model_config_call(stmt) for stmt in cls.body)
+    keywords = [kw for call in calls if call is not None for kw in call.keywords]
+    # A `**spread` has no name to report.
+    flags = [kw.arg for kw in keywords if kw.arg is not None]
+    return any(map(_is_frozen_true, keywords)), flags
 
 
 def _collection_fields(cls: ast.ClassDef) -> tuple[int, int]:
