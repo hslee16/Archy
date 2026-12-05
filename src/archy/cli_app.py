@@ -181,10 +181,9 @@ def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:
             **_graph_kwargs_or_exit(path),
             max_modules=resolve_max_modules(path),
         )
-    except ScanTooLargeError as exc:
-        raise click.ClickException(str(exc)) from exc
-    except LayerConfigError as exc:
-        # resolve_max_modules also loads the config; keep the same one-line Error.
+    except (ScanTooLargeError, LayerConfigError) as exc:
+        # Too large a scan, or a bad config (resolve_max_modules loads it too):
+        # both keep the same one-line Error.
         raise click.ClickException(str(exc)) from exc
     if internal_only:
         external = {n for n, d in g.nodes(data=True) if d.get("external")}
