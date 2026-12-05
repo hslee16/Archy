@@ -223,6 +223,8 @@ def test_a_changed_helper_alone_does_not_suppress_the_caveat(tmp_path: Path, tes
     assert result["impacted_tests"] == ("tests.fixtures",)  # the real test is missed
     assert result["empty_caveat"].startswith(_HELPERS_ONLY)
     assert "pytest plugins" in result["empty_caveat"]
+    # The selection is not empty, so the empty-result sentence must not follow.
+    assert "Empty means" not in result["empty_caveat"]
     assert "changed_not_test_named" not in result
 
 
@@ -284,3 +286,15 @@ def test_no_conftest_changed_means_no_scan_for_the_suite(tmp_path: Path, monkeyp
 
     assert result["impacted_tests"] == ("tests.test_other",)
     assert calls == []
+
+
+def test_unresolved_input_alone_carries_no_caveat(tmp_path: Path):
+    """Nothing was looked up, so there is no empty answer to qualify."""
+    root = _project(tmp_path)
+
+    result = _affected(root, "notes.md")
+
+    assert result["changed"] == ()
+    assert result["nothing_resolved"] is True
+    assert result["impacted_tests"] == ()
+    assert result["empty_caveat"] is None

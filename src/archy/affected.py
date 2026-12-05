@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.graph import UnresolvedHint, hint_unresolved, suggest_modules
 from archy.impact import (
+    RUNTIME_EDGES_CAVEAT,
     STATIC_ONLY_CAVEAT,
     OpaqueSite,
     _index_by_path,
@@ -63,7 +64,7 @@ _AUTO_TEST_DIR = "tests"
 _CHANGED_HELPERS_ONLY_CAVEAT = (
     "The only tests selected are changed files not named test_*.py or *_test.py, "
     "which may hold no test. "
-) + STATIC_ONLY_CAVEAT
+) + RUNTIME_EDGES_CAVEAT
 
 
 class Affected(BaseModel):
