@@ -97,11 +97,42 @@ def _reject_path_like_excludes(exclude: list[str], path: Path) -> None:
             )
 
 
+def _check_unique_keys(loader: yaml.SafeLoader, node: yaml.MappingNode) -> None:
+    seen: set[object] = set()
+    for key_node, _ in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge" or not isinstance(key_node, yaml.ScalarNode):
+            continue
+        key = loader.construct_scalar(key_node)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"found duplicate key {key!r}",
+                key_node.start_mark,
+            )
+        seen.add(key)
+
+
+class _StrictSafeLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate explicit mapping keys before merge flattening."""
+
+    def __init__(self, stream: str) -> None:
+        super().__init__(stream)
+        self._checked_mappings: set[int] = set()
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        node_id = id(node)
+        if node_id not in self._checked_mappings:
+            self._checked_mappings.add(node_id)
+            _check_unique_keys(self, node)
+        super().flatten_mapping(node)
+
+
 def load_config(path: Path) -> LayerConfig:
     if not path.exists():
         raise LayerConfigError(f"config file not found: {path}")
     try:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictSafeLoader)
     except (OSError, UnicodeError) as exc:
         raise LayerConfigError(f"could not read config at {path}: {exc}") from exc
     except yaml.YAMLError as exc:
