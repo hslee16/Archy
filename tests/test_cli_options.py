@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import copy
 from pathlib import Path
+from typing import TypeGuard
 
 import click
 import pytest
@@ -36,29 +37,41 @@ _INLINE_PATH_ARGUMENT = _canonical(
 )
 
 
-def _is_inline_path_argument(node: ast.AST) -> bool:
+def _is_inline_path_argument(node: ast.AST) -> TypeGuard[ast.Call]:
     return isinstance(node, ast.Call) and _canonical(node) == _INLINE_PATH_ARGUMENT
+
+
+def _shared_helper_nodes(path: Path, tree: ast.Module) -> set[int]:
+    """Ids of every node inside ``cli_app.path_argument``, the one allowed declaration."""
+    if path.name != "cli_app.py":
+        return set()
+    return {
+        id(node)
+        for function in tree.body
+        if isinstance(function, ast.FunctionDef) and function.name == "path_argument"
+        for node in ast.walk(function)
+    }
+
+
+def _inline_path_sites(path: Path) -> tuple[list[str], list[str]]:
+    """Return ``(shared, duplicates)`` locations of the path declaration in ``path``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    allowed = _shared_helper_nodes(path, tree)
+    sites = [node for node in ast.walk(tree) if _is_inline_path_argument(node)]
+    shared = [f"{path.name}:{node.lineno}" for node in sites if id(node) in allowed]
+    duplicates = [f"{path.name}:{node.lineno}" for node in sites if id(node) not in allowed]
+    return shared, duplicates
 
 
 def test_path_argument_declarations_use_shared_helper() -> None:
     files = sorted(_PACKAGE.glob("cli_*.py"))
     assert len(files) > 10, "CLI module discovery must not pass vacuously"
-    duplicates = []
-    shared = []
+    shared: list[str] = []
+    duplicates: list[str] = []
     for path in files:
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        allowed = {
-            id(node)
-            for function in tree.body
-            if path.name == "cli_app.py"
-            and isinstance(function, ast.FunctionDef)
-            and function.name == "path_argument"
-            for node in ast.walk(function)
-        }
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Call) and _is_inline_path_argument(node):
-                location = f"{path.name}:{node.lineno}"
-                (shared if id(node) in allowed else duplicates).append(location)
+        file_shared, file_duplicates = _inline_path_sites(path)
+        shared += file_shared
+        duplicates += file_duplicates
     assert not duplicates, f"Use path_argument() instead of inline declarations: {duplicates}"
     assert len(shared) == 1, f"Expected one shared path declaration: {shared}"
 
