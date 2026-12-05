@@ -83,6 +83,89 @@ def test_a_directive_above_no_function_is_named():
     assert found.notes == ("pkg/m.py:2: an archy directive above no function does nothing",)
 
 
+def test_an_inline_directive_is_named_as_unsupported():
+    source = (
+        "def f(a, b, c, d, e):  # archy: disable=Excess Number of Function Arguments\n"
+        "    return a\n"
+    )
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert [f.smell for f in found.kept] == [SMELL_ARGUMENTS]  # not suppressed, but not silent
+    assert found.suppressed == ()
+    assert found.notes == (
+        "pkg/m.py:1: an archy directive after code is not supported; "
+        "put it on its own line above the function",
+    )
+
+
+def test_a_misspelled_smell_above_no_function_is_refused():
+    with pytest.raises(DirectiveError, match=r"m\.py:2: unknown smell 'Bogus Smell'"):
+        file_findings("x = 1\n# archy: disable=Bogus Smell\ny = 2\n", "m.py")
+
+
+def test_a_misspelled_smell_after_code_is_refused():
+    with pytest.raises(DirectiveError, match=r"m\.py:1: unknown smell 'Bogus Smell'"):
+        file_findings("x = 1  # archy: disable=Bogus Smell\n", "m.py")
+
+
+def test_a_directive_inside_a_docstring_is_not_a_directive():
+    source = 'def g():\n    """Docs.\n\n    # archy: disable=Large Method\n    """\n'
+    found = file_findings(source + "    return 1\n\n" + FIVE, "pkg/m.py")
+
+    assert found.notes == ()
+    assert [f.smell for f in found.kept] == [SMELL_ARGUMENTS]
+
+
+def test_a_directive_inside_a_string_above_a_function_suppresses_nothing():
+    # The line directly above `def f` starts with `#` but ends a string literal.
+    source = 'TEXT = """\nfoo\n# archy: disable=Excess Number of Function Arguments"""\n'
+
+    found = file_findings(source + FIVE, "pkg/m.py")
+
+    assert found.notes == ()
+    assert found.suppressed == ()
+    assert [f.smell for f in found.kept] == [SMELL_ARGUMENTS]
+
+
+def test_prose_quoting_the_syntax_is_not_a_directive():
+    source = "# Findings a `# archy: disable=<smell>` comment turned off\nx = 1\n"
+
+    assert file_findings(source, "pkg/m.py").notes == ()
+
+
+def test_a_doc_comment_quoting_the_syntax_is_not_a_directive():
+    source = "#: Use `# archy: disable=Bogus` here.\nx = 1\n"
+
+    assert file_findings(source, "pkg/m.py").notes == ()
+
+
+def test_a_directive_shaped_text_inside_an_f_string_is_not_a_directive():
+    source = 'n = 1\ntext = f"a {n} # archy: disable=Bogus"\n'
+
+    assert file_findings(source, "pkg/m.py").notes == ()
+
+
+def test_an_inline_directive_after_a_string_default_is_still_named():
+    source = (
+        'def f(a, b, c, d, e="x"):  # archy: disable=Excess Number of Function Arguments\n'
+        "    return a\n"
+    )
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == (
+        "pkg/m.py:1: an archy directive after code is not supported; "
+        "put it on its own line above the function",
+    )
+
+
+def test_a_directive_with_a_trailing_reason_is_refused():
+    """Unchanged by this scan: the whole remainder of the line is the smell name."""
+    with pytest.raises(DirectiveError, match=r"unknown smell 'Large Method  # why'"):
+        file_findings("# archy: disable=Large Method  # why\ndef f():\n    return 1\n", "m.py")
+
+
 def test_a_misspelled_smell_is_refused_with_the_nearest_names():
     with pytest.raises(
         DirectiveError, match=r"m\.py:1: unknown smell 'Larg Method'.*'Large Method'"
