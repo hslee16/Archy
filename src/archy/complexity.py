@@ -217,12 +217,36 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
+            count += _count_interpolation_branches(n)
             continue
         if t in _BRANCH_NODE_TYPES:
             count += 1
         tokens.append(_TOKEN.get(t, t))
         stack.extend(reversed(n.children))
     return count, tokens
+
+
+def _count_interpolation_branches(str_node) -> int:
+    """Count branch nodes inside f-string interpolations while keeping the string folded."""
+    branches = 0
+    stack = [(str_node, False)]
+    while stack:
+        node, in_interp = stack.pop()
+        node_type = node.type
+        if node_type in _SCOPE_NODE_TYPES or node_type == "comment":
+            continue
+        if in_interp:
+            if node_type in _BRANCH_NODE_TYPES:
+                branches += 1
+            for child in reversed(node.children):
+                stack.append((child, True))
+        elif node_type == "interpolation":
+            for child in reversed(node.children):
+                stack.append((child, True))
+        elif node_type in _STR_TYPES:
+            for child in reversed(node.children):
+                stack.append((child, False))
+    return branches
 
 
 def _hash_tokens(tokens: list[str]) -> str:

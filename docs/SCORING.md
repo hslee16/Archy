@@ -413,6 +413,11 @@ bigger refactoring target than one with a single high-CC dispatcher
 - Lambda expressions don't get their own row but their internal
   branches count toward the containing function (consistent with
   radon, inconsistent with pyan).
+- Branches inside f-string interpolations (`{...}` expressions, format
+  specifier expressions, and nested f-strings) count toward the
+  containing function starting after v0.61.0 (#1245). Previously string
+  nodes were skipped whole, which undercounted f-string branches and
+  lowered `cc_mean` / `cc_sum` on f-string-heavy modules.
 
 The full implementation surface (the walker, the per-module
 aggregates, the bench distribution) lives in

@@ -143,3 +143,52 @@ def test_deep_expression_tree_does_not_recursion_error():
     assert by_name == {"after": 1}
     # Stable order: the function after the deep expression is still present.
     assert [f.qualified_name for f in rows] == ["after"]
+
+
+def test_fstring_interpolation_branches_count_toward_cyclomatic_while_shape_stays_folded():
+    """Count branches inside f-string interpolations without unfolding STR in shape_hash (#1245).
+
+    Hand-worked CC for `infstr` and `same`:
+      1 (base)
+      + 1 (`x if x else y` conditional_expression)
+      + 1 (`for i in x` for_in_clause)
+      + 1 (`if i and y` if_clause)
+      + 1 (`i and y` boolean_operator)
+      = 5
+    Plain control: `plain` has `1` (keywords in literal text are not AST branches),
+    and shares the same single-`STR` `shape_hash`, `size`, and token bag as `infstr`.
+    """
+    from archy.complexity import extract_token_bags
+
+    src = (
+        b"def infstr(x, y):\n"
+        b'    return f"{x if x else y} {[i for i in x if i and y]}"\n'
+        b"\n"
+        b"def same(x, y):\n"
+        b"    return str(x if x else y) + str([i for i in x if i and y])\n"
+        b"\n"
+        b"def nested(x, y):\n"
+        b"    return f\"{f'{x if x else y}'}\"\n"
+        b"\n"
+        b"def fmt_spec(x, y):\n"
+        b"    return f\"{x:{'d' if y else 's'}}\"\n"
+        b"\n"
+        b"def concat(x):\n"
+        b'    return f"{x if x else 0}" "literal"\n'
+        b"\n"
+        b"def plain(x, y):\n"
+        b'    return "if x else y and z"\n'
+    )
+    rows = {f.qualified_name: f for f in compute_function_complexity(src)}
+    assert rows["infstr"].cyclomatic == 5
+    assert rows["same"].cyclomatic == 5
+    assert rows["nested"].cyclomatic == 2
+    assert rows["fmt_spec"].cyclomatic == 2
+    assert rows["concat"].cyclomatic == 2
+    assert rows["plain"].cyclomatic == 1
+
+    # Shape hash, token count, and Type-3 token bag stay folded as a single STR.
+    assert rows["infstr"].shape_hash == rows["plain"].shape_hash != ""
+    assert rows["infstr"].size == rows["plain"].size
+    bags = extract_token_bags(src)
+    assert bags[rows["infstr"].line] == bags[rows["plain"].line]
