@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import cast
 
 import yaml
+from yaml.constructor import ConstructorError
 
 from archy.layers_match import is_floating_pattern
 from archy.layers_models import (
@@ -104,7 +105,7 @@ def _check_unique_keys(loader: yaml.SafeLoader, node: yaml.MappingNode) -> None:
             continue
         key = loader.construct_scalar(key_node)
         if key in seen:
-            raise yaml.constructor.ConstructorError(
+            raise ConstructorError(
                 "while constructing a mapping",
                 node.start_mark,
                 f"found duplicate key {key!r}",
