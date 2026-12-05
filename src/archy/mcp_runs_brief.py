@@ -105,16 +105,7 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         if with_contracts
         else None
     )
-    checked, unverifiable_reason = (
-        contracts_verdict(contracts) if contracts is not None else (False, None)
-    )
-
-    # Zero contracts needs no layer config to explain itself (#775).
-    reason: str | None = (
-        unverifiable_reason if contracts is not None and contracts.unverified_reason else None
-    )
-    if config is not None and coverage is not None and not checked:
-        reason = unverifiable_reason or _unverified_forbid_reason(config, coverage, contracts)
+    checked, reason = _brief_verdict(config, coverage, contracts)
 
     return BriefPayload(
         conventions=_bound_conventions(report, top_n),
@@ -124,6 +115,23 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         transitive_checked=checked,
         transitive_unverified_reason=reason,
     )
+
+
+def _brief_verdict(
+    config: LayerConfig | None,
+    coverage: LayerCoverage | None,
+    contracts: ContractsPayload | None,
+) -> tuple[bool, str | None]:
+    """`(transitive_checked, transitive_unverified_reason)` for the briefing."""
+    checked, unverifiable_reason = (
+        contracts_verdict(contracts) if contracts is not None else (False, None)
+    )
+    governed = None if config is None or coverage is None else (config, coverage)
+    if governed is not None and not checked:
+        return checked, unverifiable_reason or _unverified_forbid_reason(*governed, contracts)
+    # Zero contracts needs no layer config to explain itself (#775).
+    zero_contracts = contracts is not None and bool(contracts.unverified_reason)
+    return checked, unverifiable_reason if zero_contracts else None
 
 
 def _brief_coverage(

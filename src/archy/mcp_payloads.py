@@ -28,9 +28,9 @@ archy:mirrored-by BriefPayload -> archy.mcp_runs_brief, archy.mcp_tools_check,
                   archy.mcp_runs_graph, archy.mcp_tools_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
                   archy.mcp_tools_graph, HealthPayload -> archy.mcp_runs_health,
-                  archy.mcp_tools_health, ScorePayload -> archy.mcp_runs_score,
+                  archy.mcp_tools_health, ScorePayload -> archy.mcp_runs_check,
                   archy.mcp_tools_check, SnapshotPayload -> archy.mcp_runs_diff,
-                  archy.mcp_tools_check, TrendRow -> archy.mcp_runs_score,
+                  archy.mcp_tools_check, TrendRow -> archy.mcp_runs_diff,
                   archy.mcp_tools_check, WhatToRefactorPayload -> archy.mcp_runs_git,
                   archy.mcp_tools_git
 """

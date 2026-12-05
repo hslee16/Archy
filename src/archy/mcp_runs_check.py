@@ -1,7 +1,8 @@
-"""The work behind the check, contracts and cycles tools.
+"""The work behind the check, cycles and score tools.
 
-archy:owns        run_check, run_cycles
-archy:mirrored-by run_cycles -> archy.mcp_runs, archy.mcp_tools_check
+archy:owns        run_check, run_cycles, run_score
+archy:mirrored-by run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_score -> archy.mcp_runs, archy.mcp_tools_check
 """
 
 from __future__ import annotations
@@ -9,6 +10,8 @@ from __future__ import annotations
 from pathlib import (
     Path,
 )
+
+import networkx as nx
 
 from archy.cycles import (
     Cycle,
@@ -19,6 +22,8 @@ from archy.graph import (
     internal_module_count,
     zero_modules_reason,
 )
+from archy.history import append as append_history
+from archy.history import git_metadata, row_from_score, score_gate
 from archy.layers import (
     SdpViolation,
     compute_coverage,
@@ -32,10 +37,14 @@ from archy.layers import (
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
+    ScoreGate,
+    ScorePayload,
 )
 from archy.mcp_runs_core import (
     _build_graph,
     _load_graph,
+    _load_scored,
+    score_components,
 )
 from archy.scan_config import (
     resolve_exclude_type_checking,
@@ -126,4 +135,68 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
             if unverified
             else None
         ),
+    )
+
+
+def run_score(
+    path: Path,
+    *,
+    internal_only: bool,
+    record: bool,
+    strict: bool,
+    strict_tolerance: float,
+) -> ScorePayload:
+    if not 0.0 <= strict_tolerance <= 1.0:
+        raise ValueError(f"strict_tolerance must be in [0, 1]; got {strict_tolerance}")
+
+    graph, score = _load_scored(path, internal_only=internal_only)
+    if score.inputs.module_count == 0:
+        _refuse_empty_score(path, graph, record=record, strict=strict)
+    history_path = path / ".archy" / "history.jsonl"
+
+    gate = (
+        _score_gate(
+            history_path,
+            score.overall,
+            strict_tolerance,
+            internal_only=internal_only,
+            record=record,
+        )
+        if strict
+        else None
+    )
+
+    if record:
+        commit, branch = git_metadata(path)
+        append_history(
+            history_path,
+            row_from_score(score, commit=commit, branch=branch, internal_only=internal_only),
+        )
+
+    return ScorePayload(
+        overall=score.overall,
+        components=score_components(score),
+        inputs=score.inputs,
+        gate=gate,
+        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+    )
+
+
+def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: bool) -> None:
+    """A score over zero modules is neither recorded nor gated; reading it is allowed."""
+    if record or strict:
+        raise ValueError(
+            f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
+            "refusing to "
+            f"{'record' if record else 'gate against history'}"
+        )
+
+
+def _score_gate(
+    history_path: Path, current: float, tolerance: float, *, internal_only: bool, record: bool
+) -> ScoreGate:
+    return ScoreGate(
+        **score_gate(history_path, current, tolerance, internal_only=internal_only, record=record)
     )

@@ -1,16 +1,21 @@
-"""The work behind the snapshot, diff and simulate tools.
+"""The work behind the snapshot, diff, simulate and trend tools.
 
-archy:owns        run_diff, run_simulate, run_snapshot
+archy:owns        run_diff, run_simulate, run_snapshot, run_trend
 archy:mirrored-by run_diff -> archy.mcp_runs, archy.mcp_tools_check,
                   run_simulate -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_snapshot -> archy.mcp_runs, archy.mcp_tools_check
+                  run_snapshot -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_trend -> archy.mcp_runs, archy.mcp_tools_check
 """
 
 from __future__ import annotations
 
+import warnings
 from pathlib import (
     Path,
 )
+from typing import NamedTuple
+
+import networkx as nx
 
 from archy.cycles import (
     Cycle,
@@ -34,6 +39,7 @@ from archy.diff_since import (
 from archy.diff_summary import (
     summarize_diff,
 )
+from archy.history import read_with_skipped
 from archy.layers import (
     discover_config,
     load_config,
@@ -46,6 +52,9 @@ from archy.mcp_payloads import (
     LoadBearingModule,
     RequiredReach,
     SnapshotPayload,
+    TrendRow,
+    TrendRowInputs,
+    TrendRowScore,
 )
 from archy.mcp_runs_core import (
     _load_graph_pair,
@@ -141,8 +150,19 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
-    """`(report, current, full graph, config_path)`: the current tree against `baseline`.
+class _Comparison(NamedTuple):
+    """What `_compare` measured, and what the `--strict` verdict needs again."""
+
+    report: DiffReport
+    baseline: Snapshot
+    current: Snapshot
+    graph: nx.DiGraph
+    config_path: Path | None
+    root: Path
+
+
+def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False) -> _Comparison:
+    """The current tree against `baseline`.
 
     The one place that fills a diff report's `summary` and scan notes, so a
     baseline from a file and one from a git ref cannot drift apart on them.
@@ -164,31 +184,22 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
             "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }
     )
-    return report, current, full, config_path
+    return _Comparison(report, baseline, current, full, config_path, path)
 
 
-def _with_strict(
-    report: DiffReport,
-    snapshot: Snapshot,
-    compared: tuple,
-    *,
-    path: Path,
-    target: Path | None,
-    label: str,
-) -> DiffReport:
-    """`report` with the `--strict` verdict for `compared` (what `_compare` returned)."""
-    _, current, graph, config_path = compared
+def _with_strict(compared: _Comparison, *, target: Path | None, label: str) -> DiffReport:
+    """The report with the `--strict` verdict for the same comparison."""
     verdict = strict_verdict(
-        snapshot,
-        current,
-        graph=graph,
-        root=path,
+        compared.baseline,
+        compared.current,
+        graph=compared.graph,
+        root=compared.root,
         target=target,
         label=label,
-        config_path=config_path,
-        location_root=path,
+        config_path=compared.config_path,
+        location_root=compared.root,
     )
-    return report.model_copy(update={"strict": verdict})
+    return compared.report.model_copy(update={"strict": verdict})
 
 
 def _diff_at_ref(
@@ -204,8 +215,8 @@ def _diff_at_ref(
         return DiffErrorPayload(error=str(exc))
     compared = _compare(path, snapshot, at_ref=True)
     if not strict:
-        return compared[0]
-    return _with_strict(compared[0], snapshot, compared, path=path, target=None, label=since)
+        return compared.report
+    return _with_strict(compared, target=None, label=since)
 
 
 def _baseline_file(
@@ -256,10 +267,8 @@ def run_diff(
     snapshot, target = stored
     compared = _compare(path, snapshot)
     if not strict:
-        return compared[0]
-    return _with_strict(
-        compared[0], snapshot, compared, path=path, target=target, label=baseline or str(target)
-    )
+        return compared.report
+    return _with_strict(compared, target=target, label=baseline or str(target))
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
@@ -272,3 +281,42 @@ def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> 
         project_root=path,
         reach_graph=full,
     )
+
+
+def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
+    if last_n < 1:
+        raise ValueError(f"last_n must be >= 1; got {last_n}")
+    history_path = path / ".archy" / "history.jsonl"
+    rows, skipped = read_with_skipped(history_path)
+    if skipped:
+        warnings.warn(
+            f"{skipped} unreadable record(s) skipped in {history_path}",
+            UserWarning,
+            stacklevel=2,
+        )
+    window = rows[-last_n:]
+    return [
+        TrendRow(
+            timestamp=r.timestamp,
+            commit=r.commit,
+            branch=r.branch,
+            internal_only=r.internal_only,
+            score=TrendRowScore(
+                overall=r.overall,
+                modularity=r.modularity,
+                acyclicity=r.acyclicity,
+                depth=r.depth,
+                equality=r.equality,
+                complexity=r.complexity,
+            ),
+            inputs=TrendRowInputs(
+                module_count=r.module_count,
+                edge_count=r.edge_count,
+                cycle_count=r.cycle_count,
+                tangle_ratio=r.tangle_ratio,
+                max_depth=r.max_depth,
+                community_count=r.community_count,
+            ),
+        )
+        for r in window
+    ]
