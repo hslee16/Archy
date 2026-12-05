@@ -435,8 +435,13 @@ def render(
     if out_path is None:
         click.echo(html, nl=False)
         return
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(html, encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        safe_path = str(out_path).encode("utf-8", "backslashreplace").decode("utf-8")
+        safe_exc = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
+        raise click.ClickException(f"cannot write {safe_path}: {safe_exc}") from exc
     click.echo(f"Wrote {out_path}", err=True)
 
 
