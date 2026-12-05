@@ -62,10 +62,6 @@ def _cycle_members(payload: dict, side: str) -> list[list[str]]:
     return [sorted(c["modules"]) for c in payload["cycles"][side]]
 
 
-def _leftover_dirs() -> set[Path]:
-    return set(Path(tempfile.gettempdir()).glob("archy-at-ref-*"))
-
-
 def _tree_listing(repo: Path) -> list[str]:
     return sorted(str(p.relative_to(repo)) for p in repo.rglob("*") if ".git" not in p.parts)
 
@@ -191,25 +187,29 @@ def test_a_refused_ratchet_against_a_ref_says_to_pick_another_ref(tmp_path: Path
     assert "archy snapshot" not in result.output
 
 
-def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(repo: Path):
-    before = _leftover_dirs()
+def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    checkouts = tmp_path / "checkouts"
+    checkouts.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(checkouts))
 
     with checkout_at(repo, "HEAD") as base:
         assert (base / "pkg" / "b.py").read_text() == CLEAN_B  # the ref, not the edit
-        assert len(_leftover_dirs() - before) == 1
-    assert _leftover_dirs() == before
+        assert list(checkouts.iterdir()) == [base]
+    assert not any(checkouts.iterdir())
 
     with pytest.raises(ValueError, match="no-such-ref"):
         baseline_at_ref(repo, "no-such-ref", _load_graph_pair)
-    assert _leftover_dirs() == before
+    assert not any(checkouts.iterdir())
 
-    def interrupted(_path: Path):
-        assert len(_leftover_dirs() - before) == 1  # the checkout exists while scanning
+    def interrupted(path: Path):
+        assert list(checkouts.iterdir()) == [path]
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
         baseline_at_ref(repo, "HEAD", interrupted)
-    assert _leftover_dirs() == before
+    assert not any(checkouts.iterdir())
 
 
 def test_a_project_below_the_repository_root_is_found_in_the_checkout(tmp_path: Path):
