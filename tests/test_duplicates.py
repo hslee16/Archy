@@ -33,10 +33,10 @@ from archy.duplicates import (
     compute_duplicates,
     compute_near_duplicates,
     demote_independent,
-    is_test_path,
 )
 from archy.graph import Module, parse_project
 from archy.parser import ParseResult
+from archy.path_kinds import is_test_path
 
 # --------------------------------------------------------------------------- #
 # Shape-hash / size unit tests (on the FunctionComplexity enrichment)

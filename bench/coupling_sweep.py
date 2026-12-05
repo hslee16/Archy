@@ -39,8 +39,8 @@ from pathlib import Path
 from _common import REPO_ROOT, clone_or_update, load_manifest
 
 from archy.coupling import compute_coupling, git_cochange, internal_module_paths
-from archy.duplicates import is_test_path
 from archy.graph import build_graph
+from archy.path_kinds import is_test_path
 
 RESULTS = REPO_ROOT / "bench" / "coupling_results.md"
 
