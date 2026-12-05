@@ -24,6 +24,7 @@ from archy.cli_render_graph import (
     _impact_to_text,
     _nothing_resolved_lines,
     _opaque_lines,
+    _whole_suite_lines,
 )
 from archy.gitlog import (
     resolve_changed_paths,
@@ -206,6 +207,7 @@ def affected(
         for test_path in _affected_test_paths(g, result):
             click.echo(test_path)
         for line in (
+            *_whole_suite_lines(result.whole_suite_reason),
             *_deleted_lines(result.deleted),
             *_nothing_resolved_lines(result),
             *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),

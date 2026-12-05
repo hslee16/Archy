@@ -38,15 +38,17 @@ MAX_OPAQUE_SITES = 20
 # What an empty result does and does not license. Names the constructs the
 # graph cannot see so the sentence is falsifiable: a reader can check the
 # repository for any of them with `rg` instead of trusting a bare zero.
-STATIC_ONLY_CAVEAT = (
-    "Empty means no statically resolvable import or call edge reaches the "
-    "changed module(s); it does not mean safe to remove. archy cannot see "
-    "edges built at runtime: importlib.import_module / __import__ given a "
+RUNTIME_EDGES_CAVEAT = (
+    "archy cannot see edges built at runtime: importlib.import_module / __import__ given a "
     "computed or relative name, entry points and plugin registries, "
     "Django INSTALLED_APPS, pytest plugins, config-driven dispatch, module "
     "__getattr__ hooks, string-keyed factories. Search for those with rg "
     "before deleting."
 )
+STATIC_ONLY_CAVEAT = (
+    "Empty means no statically resolvable import or call edge reaches the "
+    "changed module(s); it does not mean safe to remove. "
+) + RUNTIME_EDGES_CAVEAT
 
 
 class OpaqueSite(BaseModel):

@@ -88,12 +88,13 @@ def test_impact_text_says_how_many_chains_were_left_out(project: Path):
 
 
 @pytest.mark.parametrize(
-    "args", [("affected", "{p}", "tests/test_b.py"), ("impact", "{p}", "--file", "tests/test_b.py")]
+    "args", [("affected", "{p}", "pkg/orphan.py"), ("impact", "{p}", "--file", "pkg/orphan.py")]
 )
 def test_a_module_nothing_imports_gets_the_empty_caveat_after_a_blank_line(
     project: Path, args: tuple[str, ...]
 ):
     """No dependents: no `Tests to run` or `Impacted` section, only the caveat."""
+    (project / "pkg" / "orphan.py").write_text("x = 1\n")
     lines = _text(*(a.replace("{p}", str(project)) for a in args)).splitlines()
 
     assert lines[-2] == ""

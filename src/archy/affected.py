@@ -25,10 +25,11 @@ import re
 from pathlib import Path
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.graph import UnresolvedHint, hint_unresolved, suggest_modules
 from archy.impact import (
+    RUNTIME_EDGES_CAVEAT,
     STATIC_ONLY_CAVEAT,
     OpaqueSite,
     _index_by_path,
@@ -58,6 +59,13 @@ _AUTO_TEST_GLOBS: tuple[str, ...] = (
 )
 _AUTO_TEST_DIR = "tests"
 
+# A changed file under `tests/` is selected even when it only holds helpers, so
+# a selection of nothing else is as good as an empty one (#1175).
+_CHANGED_HELPERS_ONLY_CAVEAT = (
+    "The only tests selected are changed files not named test_*.py or *_test.py, "
+    "which may hold no test. "
+) + RUNTIME_EDGES_CAVEAT
+
 
 class Affected(BaseModel):
     """Result of `find_affected`. JSON-stable: tuples are sorted."""
@@ -70,6 +78,12 @@ class Affected(BaseModel):
     impacted_modules: tuple[str, ...]
     impacted_tests: tuple[str, ...]
     depth: int
+    # Set when a changed conftest applies to every test file, so that selecting
+    # the whole suite does not read as a bug (#1175).
+    whole_suite_reason: str | None = None
+    # Changed modules whose file name does not say "test". Not on the wire: it
+    # only decides `empty_caveat`.
+    changed_not_test_named: tuple[str, ...] = Field(default=(), exclude=True)
     test_filter: str | None = None
     # As `Impact.opaque_sites`, over `changed` and everything impacted.
     opaque_sites: tuple[OpaqueSite, ...] = ()
@@ -83,8 +97,12 @@ class Affected(BaseModel):
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
-        if self.changed and not self.impacted_tests:
+        if not self.changed:
+            return None
+        if not self.impacted_tests:
             return STATIC_ONLY_CAVEAT
+        if set(self.impacted_tests) <= set(self.changed_not_test_named):
+            return _CHANGED_HELPERS_ONLY_CAVEAT
         return None
 
     @computed_field
@@ -127,8 +145,8 @@ def find_affected(
     would be reported as a non-test (see `_refuse_unmatched_filter`).
 
     `impacted_tests` and `impacted_modules` are disjoint by construction:
-    every impacted module is in exactly one of them. The changed set
-    itself is excluded from both (consistent with `find_impact`).
+    every impacted module is in exactly one of them. `impacted_tests` is what
+    to run, so unlike `impacted_modules` it can hold changed files (#1175).
     Implicit package-initialization edges count as one hop each.
     """
     if depth < 1:
@@ -161,9 +179,7 @@ def find_affected(
     is_test = _test_classifier(project_root, test_filter)
     if test_filter is not None:
         _refuse_unmatched_filter(graph, test_filter, project_root, is_test)
-    tests, modules = _expand_impacted_conftests(
-        graph, *_split_tests(graph, impacted, is_test), is_test
-    )
+    tests, modules = _select_tests(graph, changed, impacted, is_test)
 
     opaque_sites, opaque_sites_omitted = opaque_sites_in(
         # `impacted` too: conftest expansion drops the conftest itself, which is
@@ -185,6 +201,8 @@ def find_affected(
         impacted_tests=tuple(sorted(tests)),
         depth=depth,
         test_filter=test_filter,
+        whole_suite_reason=_whole_suite_reason(graph, changed, project_root, is_test),
+        changed_not_test_named=_not_test_named(graph, changed),
     )
 
 
@@ -247,13 +265,74 @@ def _refuse_unmatched_filter(
     raise ValueError(f"test filter {test_filter!r} {_FILTER_MATCHED_NOTHING}{hint}")
 
 
-def _expand_impacted_conftests(
+def _select_tests(
+    graph: nx.DiGraph, changed: set[str], impacted: set[str], is_test
+) -> tuple[set[str], set[str]]:
+    """(tests to run, other impacted modules)."""
+    tests, modules = _split_tests(graph, impacted, is_test)
+    # A changed conftest goes in even when it is not classified as a test, so it expands.
+    tests |= _changed_tests(graph, changed, is_test) | _conftests(graph, changed)
+    return _expand_conftests(graph, tests, modules, is_test)
+
+
+def _changed_tests(graph: nx.DiGraph, changed: set[str], is_test) -> set[str]:
+    """The changed files that are themselves tests to run.
+
+    `__init__.py` is left out, as in `_tests_under`: it holds no test, and the
+    modules inside its package reach it through the implicit init edges.
+    """
+    tests, _ = _split_tests(graph, changed, is_test)
+    return {q for q in tests if Path(graph.nodes[q]["path"]).name != "__init__.py"}
+
+
+def _not_test_named(graph: nx.DiGraph, names: set[str]) -> tuple[str, ...]:
+    """Those whose file name matches no `_AUTO_TEST_GLOBS`, whatever `--filter` says.
+
+    A filter such as `tests/**` matches helpers too, so it cannot tell a test
+    from one; the file name is the only evidence used.
+    """
+    patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    return tuple(
+        sorted(
+            q
+            for q in names
+            if not any(p.fullmatch(Path(graph.nodes[q]["path"]).name) for p in patterns)
+        )
+    )
+
+
+def _conftests(graph: nx.DiGraph, names: set[str]) -> set[str]:
+    return {
+        q
+        for q in names
+        if (path := graph.nodes[q].get("path")) and Path(path).name == "conftest.py"
+    }
+
+
+def _tests_under(graph: nx.DiGraph, directory: Path, is_test) -> set[str]:
+    """Every test-classified file in or below `directory`."""
+    found: set[str] = set()
+    for q, data in graph.nodes(data=True):
+        if data.get("external"):
+            continue
+        npath = data.get("path")
+        if not npath:
+            continue
+        np = Path(npath).resolve()
+        if np.name in {"conftest.py", "__init__.py"}:
+            continue
+        if is_test(np) and np.is_relative_to(directory):
+            found.add(q)
+    return found
+
+
+def _expand_conftests(
     graph: nx.DiGraph,
     tests: set[str],
     modules: set[str],
     is_test,
 ) -> tuple[set[str], set[str]]:
-    """Replace impacted ``conftest.py`` nodes with the tests they serve.
+    """Replace ``conftest.py`` nodes with the tests they serve.
 
     A ``conftest.py`` is classified as a test only because of its path (under
     ``tests/`` or matching ``--filter``), or it lands in ``impacted_modules``
@@ -262,39 +341,34 @@ def _expand_impacted_conftests(
     test-classified graph node whose path is in or below the conftest's
     directory, then drop the conftest.
     """
-    conftest_qs = {
-        q
-        for q in tests | modules
-        if (path := graph.nodes[q].get("path")) and Path(path).name == "conftest.py"
-    }
-    if not conftest_qs:
-        return tests, modules
-
     tests = set(tests)
     modules = set(modules)
-    for cq in conftest_qs:
-        cpath = Path(graph.nodes[cq]["path"]).resolve()
-        cdir = cpath.parent
+    for cq in _conftests(graph, tests | modules):
+        served = _tests_under(graph, Path(graph.nodes[cq]["path"]).resolve().parent, is_test)
         tests.discard(cq)
         modules.discard(cq)
-        for q, data in graph.nodes(data=True):
-            if data.get("external"):
-                continue
-            npath = data.get("path")
-            if not npath:
-                continue
-            np = Path(npath).resolve()
-            if np.name in {"conftest.py", "__init__.py"}:
-                continue
-            if not is_test(np):
-                continue
-            try:
-                np.relative_to(cdir)
-            except ValueError:
-                continue
-            tests.add(q)
-            modules.discard(q)
+        tests |= served
     return tests, modules
+
+
+def _whole_suite_reason(
+    graph: nx.DiGraph, changed: set[str], project_root: Path, is_test
+) -> str | None:
+    """Why every test file is selected, when a changed conftest applies to all of them."""
+    conftests = _conftests(graph, changed)
+    if not conftests:
+        return None  # `_tests_under` resolves every node; skip it for most runs
+    root = project_root.resolve()
+    suite = _tests_under(graph, root, is_test)
+    if not suite:
+        return None
+    for path in sorted(Path(graph.nodes[q]["path"]).resolve() for q in conftests):
+        if _tests_under(graph, path.parent, is_test) == suite:
+            return (
+                f"{path.relative_to(root).as_posix()} changed and applies to every test file "
+                "archy found, so the whole suite is selected"
+            )
+    return None
 
 
 def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
