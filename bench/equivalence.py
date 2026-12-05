@@ -1,18 +1,21 @@
 #!/usr/bin/env python
 """Old versus new output of the same commands, to check a refactor changed nothing (#895).
 
-Each scenario is a command line over a named corpus. It runs against a clean checkout
-of a base ref (a `git worktree`, so the working tree is untouched) and against the
-working tree, with `PYTHONHASHSEED` pinned, and the stdout, stderr and exit code of
-both sides are compared byte for byte.
+Each scenario is a command line, or a Python function call, over a named corpus. It
+runs against a clean checkout of a base ref (a `git worktree`, so the working tree is
+untouched) and against the working tree, with `PYTHONHASHSEED` pinned, and the stdout,
+stderr and exit code of both sides are compared byte for byte. A call's stdout is its
+payload's `model_dump_json` (see `_equivalence_call.py`).
 
 A match proves the compared outputs are identical on the compared inputs, and nothing
 more. So the report says what was exercised, and the harness refuses to answer when
 nothing was:
 
 - A capture is an error when its exit code is 2 or more (archy's refusals and click's
-  usage errors) or its stdout is empty. A scenario is exercised when the BASE side is
-  not an error, because two sides that both print the same usage text match vacuously.
+  usage errors) or negative (killed), or its stdout is empty. A call exits 2 when it
+  raises or its payload refuses (`error` set, `nothing_resolved`). A scenario is
+  exercised when the BASE side is not an error, because two sides that both print the
+  same usage text match vacuously.
 - If no scenario is exercised the run is refused (exit 2) and lists each one.
 - Both sides must import the module from the tree they were given, so a stale
   editable install cannot make the two sides the same code.
@@ -22,21 +25,36 @@ and the corpus path becomes `<CORPUS>`. The report counts each replacement so a
 normaliser that rewrote a real difference away is visible.
 
 Scenarios live in a JSON list (`bench/equivalence_scenarios.json` is archy's own):
-`{"name": ..., "corpus": <path from the repo root>, "args": [...]}`, where `{corpus}`
-inside an argument is replaced by the corpus path. Both sides read the corpus from the
-base checkout, so it must be tracked at the base ref. Add the scenarios that reach the
-branches the refactor touched: clean, violating, partial, empty, unparsable, a name
-that matches nothing.
+`{"name": ..., "corpus": <path from the repo root>, "args": [...]}` for a command, or
+`"call": "archy.mcp_runs:run_check", "kwargs": {...}` in place of `args`. `{corpus}`
+inside an argument or a keyword value is replaced by the corpus path. `setup` (a list
+of command argument lists, run by the same side first) and `append` (`{file under the
+corpus: text}`, applied after `setup`) build state such as a baseline and then an edit.
+Both sides read the corpus from the base checkout, so it must be tracked at the base
+ref, and that checkout is reset before each side runs, so one side never reads a cache
+or baseline the other wrote. Add the scenarios that reach the branches the refactor
+touched: clean, violating, partial, empty, unparsable, a name that matches nothing.
+
+`--canary` checks the harness instead of the refactor: it compares the new side with a
+copy of itself, which must match, then makes one deliberate behaviour change to the
+copy (`CANARY`) and fails unless every kind of scenario in the list reports it.
+
+`--new REF` compares two refs instead of a ref and the working tree, to re-check a
+past refactor. `bench/equivalence_876_scenarios.json` is the #876 `cli_render` split:
+`--base 60a9fed2 --new bc357869`.
 
 Usage:
     uv run python bench/equivalence.py --base origin/main
     uv run python bench/equivalence.py --base HEAD~1 --scenarios my_scenarios.json --json
+    uv run python bench/equivalence.py --canary
 
 Exit 0 when every scenario matches, 1 when one differs, 2 when the comparison is
+refused. With `--canary`: 0 when the change is reported, 1 when it is not, 2 when
 refused.
 
-archy:owns        Capture, EmptyComparison, Outcome, Scenario, compare, is_error, main,
-                  normalise, render_report, run_cli
+archy:owns        Canary, Capture, EmptyComparison, Outcome, Scenario, canary_run,
+                  compare, is_error, main, missed_kinds, normalise, render_report,
+                  run_scenario
 """
 
 from __future__ import annotations
@@ -45,28 +63,70 @@ import argparse
 import difflib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, Literal
 
 from _common import REPO_ROOT, worktree_at
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 SRC_TOKEN = "<SRC>"
 CORPUS_TOKEN = "<CORPUS>"
 DEFAULT_SCENARIOS = Path(__file__).resolve().parent / "equivalence_scenarios.json"
+CALL_DRIVER = Path(__file__).resolve().parent / "_equivalence_call.py"
+Kind = Literal["cli", "call"]
 
 
 class EmptyComparison(ValueError):
     """No scenario was exercised, so a match would prove nothing."""
 
 
-class Scenario(BaseModel):
+class Canary(BaseModel):
+    """One deliberate behaviour change: `find`, once in `file`, becomes `replace`."""
+
     model_config = ConfigDict(frozen=True)
+
+    file: str
+    find: str
+    replace: str
+
+
+# Every import edge reports the line after its own. It sits under the graph build, so
+# `check`, `cycles` and the graph dumps all show it, from the CLI and the MCP payloads.
+CANARY = Canary(
+    file="src/archy/graph_assemble.py",
+    find="lines=(ref.line,),",
+    replace="lines=(ref.line + 1,),",
+)
+
+
+class Scenario(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
     corpus: str
-    args: tuple[str, ...]
+    args: tuple[str, ...] = ()
+    call: str | None = None
+    kwargs: dict[str, Any] = {}
+    setup: tuple[tuple[str, ...], ...] = ()
+    append: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _one_kind(self) -> Scenario:
+        if bool(self.args) == bool(self.call):
+            raise ValueError(f"scenario {self.name!r} needs exactly one of `args` and `call`")
+        if self.kwargs and not self.call:
+            raise ValueError(f"scenario {self.name!r} has `kwargs` but no `call`")
+        return self
+
+    @property
+    def kind(self) -> Kind:
+        return "call" if self.call else "cli"
 
 
 class Capture(BaseModel):
@@ -84,6 +144,7 @@ class Outcome(BaseModel):
     name: str
     base: Capture
     new: Capture
+    kind: Kind = "cli"
 
     @property
     def equal(self) -> bool:
@@ -99,8 +160,8 @@ class Outcome(BaseModel):
 
 
 def is_error(capture: Capture) -> bool:
-    """An error message or usage text, not a result: exit 2 or more, or nothing on stdout."""
-    return capture.code >= 2 or not capture.stdout.strip()
+    """Not a result: exit 2 or more, killed by a signal, or nothing on stdout."""
+    return capture.code >= 2 or capture.code < 0 or not capture.stdout.strip()
 
 
 def normalise(text: str, replacements: dict[str, str]) -> tuple[str, int]:
@@ -139,15 +200,16 @@ def _env(src: Path) -> dict[str, str]:
     return env
 
 
-def run_cli(src: Path, scenario: Scenario, module: str, replacements: dict[str, str]) -> Capture:
-    """`python -m module ARGS` from the tree at `src`, output normalised by `replacements`.
+def _python_args(scenario: Scenario, module: str, corpus: str) -> list[str]:
+    if scenario.call is None:
+        return ["-m", module, *(a.replace("{corpus}", corpus) for a in scenario.args)]
+    kwargs = json.dumps(scenario.kwargs).replace("{corpus}", json.dumps(corpus)[1:-1])
+    return ["-c", CALL_DRIVER.read_text(), scenario.call, kwargs]
 
-    `{corpus}` in an argument is the path whose replacement is `CORPUS_TOKEN`.
-    """
-    corpus = next(p for p, token in replacements.items() if token == CORPUS_TOKEN)
-    args = [a.replace("{corpus}", corpus) for a in scenario.args]
+
+def _run(src: Path, args: list[str], replacements: dict[str, str]) -> Capture:
     proc = subprocess.run(
-        [sys.executable, "-m", module, *args],
+        [sys.executable, *args],
         capture_output=True,
         text=True,
         errors="surrogateescape",
@@ -159,21 +221,68 @@ def run_cli(src: Path, scenario: Scenario, module: str, replacements: dict[str, 
     return Capture(stdout=out, stderr=err, code=proc.returncode, replaced=n_out + n_err)
 
 
-def _outcome(scenario: Scenario, old: Path, new: Path, module: str) -> Outcome:
-    """Both sides on the corpus as the base checkout has it, both checkouts named `<SRC>`.
+def _append(corpus: Path, edits: dict[str, str]) -> None:
+    """Append to files under `corpus`; never to one outside it, never creating one."""
+    for name, text in edits.items():
+        target = (corpus / name).resolve()
+        if not (target.is_relative_to(corpus.resolve()) and target.is_file()):
+            raise ValueError(f"`append` target {name!r} is not a file under the corpus")
+        with target.open("a") as handle:
+            handle.write(text)
 
-    Both checkout paths are normalised on both sides: a tool that prints a path it
+
+def run_scenario(
+    src: Path, scenario: Scenario, module: str, replacements: dict[str, str]
+) -> Capture:
+    """The scenario run by the tree at `src`, output normalised by `replacements`.
+
+    The corpus is the path whose replacement is `CORPUS_TOKEN`. A `setup` command that
+    errors is the capture, with exit 2 or more, so the scenario is not exercised.
+    """
+    corpus = next(p for p, token in replacements.items() if token == CORPUS_TOKEN)
+    for args in scenario.setup:
+        step = Scenario(name=scenario.name, corpus=scenario.corpus, args=args)
+        done = _run(src, _python_args(step, module, corpus), replacements)
+        if done.code >= 2 or done.code < 0:
+            return done.model_copy(update={"code": max(done.code, 2)})
+    _append(Path(corpus), scenario.append)
+    return _run(src, _python_args(scenario, module, corpus), replacements)
+
+
+def _reset(checkout: Path) -> None:
+    """Back to the committed files: no cache, baseline or edit left by an earlier run.
+
+    Only ever called on the harness's own temporary checkout. `GIT_*` is dropped so an
+    inherited `GIT_DIR` cannot point the clean at someone's real tree.
+    """
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    for args in (["checkout", "--quiet", "--", "."], ["clean", "-fdxq", "-e", "__pycache__"]):
+        done = subprocess.run(
+            ["git", "-C", str(checkout), *args],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+        )
+        if done.returncode != 0:
+            raise RuntimeError(f"cannot reset {checkout}: {done.stderr.strip()}")
+
+
+def _outcome(scenario: Scenario, checkout: Path, old: Path, new: Path, module: str) -> Outcome:
+    """`old` and `new` on the corpus as `checkout` has it, every tree named `<SRC>`.
+
+    All the tree paths are normalised on both sides: a tool that prints a path it
     found by walking up (a config file) names the base checkout even when it is the
     new side that printed it.
     """
-    corpus = old / scenario.corpus
-    replacements = {p: SRC_TOKEN for tree in (old, new) for p in _path_forms(tree)}
+    corpus = checkout / scenario.corpus
+    replacements = {p: SRC_TOKEN for tree in (checkout, old, new) for p in _path_forms(tree)}
     replacements.update({p: CORPUS_TOKEN for p in _path_forms(corpus)})
-    return Outcome(
-        name=scenario.name,
-        base=run_cli(old, scenario, module, replacements),
-        new=run_cli(new, scenario, module, replacements),
-    )
+    captures = []
+    for side in (old, new):
+        _reset(checkout)
+        captures.append(run_scenario(side, scenario, module, replacements))
+    return Outcome(name=scenario.name, kind=scenario.kind, base=captures[0], new=captures[1])
 
 
 def _require_own_tree(module: str, *sides: Path) -> None:
@@ -190,24 +299,99 @@ def _require_exercised(outcomes: list[Outcome]) -> None:
         )
 
 
+def _require_calls_into(module: str, scenarios: list[Scenario]) -> None:
+    """A call outside `module` would run the same code on both sides."""
+    for s in scenarios:
+        if s.call is not None and s.call.partition(":")[0].split(".")[0] != module:
+            raise ValueError(f"scenario {s.name!r} calls {s.call!r}, which is not in {module!r}")
+
+
+@contextmanager
+def _new_side(root: Path, ref: str | None) -> Iterator[Path]:
+    """The working tree at `root`, or a checkout of `ref` when one is given."""
+    if ref is None:
+        yield root
+        return
+    with worktree_at(root, ref, prefix="archy-equivalence-new-") as tree:
+        yield tree
+
+
 def compare(
-    root: Path, base: str, scenarios: list[Scenario], module: str = "archy"
+    root: Path, base: str, scenarios: list[Scenario], module: str = "archy", new: str | None = None
 ) -> list[Outcome]:
-    """Run every scenario on `base` and on the working tree at `root`.
+    """Run every scenario on `base` and on the working tree at `root` (or on `new`).
 
     The corpus is read from the base checkout for BOTH sides, so they analyse the same
     bytes and only the tool differs (a corpus the refactor edits would otherwise
     differ by construction). It must therefore be tracked at `base`.
 
-    Raises ValueError when `base` is not a commit, EmptyComparison when no scenario
-    ran to a non-error result on the base side, and RuntimeError when either side
-    does not import `module` from its own tree.
+    Raises ValueError when a ref cannot be checked out or a scenario is invalid,
+    EmptyComparison when no scenario ran to a non-error result on the base side, and
+    RuntimeError when either side does not import `module` from its own tree.
     """
-    with worktree_at(root, base, prefix="archy-equivalence-") as old:
-        _require_own_tree(module, old, root)
-        outcomes = [_outcome(s, old, root, module) for s in scenarios]
+    _require_calls_into(module, scenarios)
+    with (
+        worktree_at(root, base, prefix="archy-equivalence-") as old,
+        _new_side(root, new) as tree,
+    ):
+        _require_own_tree(module, old, tree)
+        outcomes = [_outcome(s, old, old, tree, module) for s in scenarios]
     _require_exercised(outcomes)
     return outcomes
+
+
+def _apply(canary: Canary, tree: Path) -> None:
+    target = tree / canary.file
+    text = target.read_text() if target.is_file() else ""
+    if text.count(canary.find) != 1 or canary.find == canary.replace:
+        raise RuntimeError(
+            f"the canary does not apply: {canary.find!r} must occur exactly once in "
+            f"{canary.file} and be replaced by something else"
+        )
+    target.write_text(text.replace(canary.find, canary.replace))
+    # a same-length edit within the same second would otherwise run the stale bytecode
+    shutil.rmtree(target.parent / "__pycache__", ignore_errors=True)
+
+
+def canary_run(
+    root: Path,
+    base: str,
+    scenarios: list[Scenario],
+    module: str = "archy",
+    new: str | None = None,
+    canary: Canary = CANARY,
+) -> list[Outcome]:
+    """The new side against a copy of itself with `canary` applied.
+
+    The unchanged copy is compared first and must match, so a difference afterwards is
+    the canary's and not nondeterminism or the base-to-new change under review. The
+    corpus still comes from `base`. Raises as `compare` does, and RuntimeError when
+    the unchanged copy differs or the canary does not apply.
+    """
+    _require_calls_into(module, scenarios)
+    with (
+        worktree_at(root, base, prefix="archy-equivalence-") as checkout,
+        _new_side(root, new) as tree,
+        tempfile.TemporaryDirectory(prefix="archy-equivalence-canary-") as scratch,
+    ):
+        twin = Path(scratch) / "tree"
+        shutil.copytree(tree / "src", twin / "src", ignore=shutil.ignore_patterns("__pycache__"))
+        _require_own_tree(module, tree, twin)
+        control = [_outcome(s, checkout, tree, twin, module) for s in scenarios]
+        _require_exercised(control)
+        unstable = [o.name for o in control if not o.equal]
+        if unstable:
+            raise RuntimeError(
+                f"an unchanged copy already differs, so the canary proves nothing: {unstable}"
+            )
+        _apply(canary, twin)
+        return [_outcome(s, checkout, tree, twin, module) for s in scenarios]
+
+
+def missed_kinds(outcomes: list[Outcome]) -> list[Kind]:
+    """Kinds of scenario present in which no exercised one reported a difference."""
+    seen = {o.kind for o in outcomes if o.exercised and not o.equal}
+    return sorted({o.kind for o in outcomes} - seen)
 
 
 def _diff(outcome: Outcome) -> list[str]:
@@ -259,26 +443,43 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--scenarios", type=Path, default=DEFAULT_SCENARIOS)
     ap.add_argument("--module", default="archy", help="the package the commands run")
     ap.add_argument("--json", action="store_true")
+    ap.add_argument("--new", help="git ref of the new side (default: the working tree)")
+    ap.add_argument("--canary", action="store_true", help="check that a change is reported")
     return ap
 
 
-def main(argv: list[str] | None = None, root: Path = REPO_ROOT) -> int:
+def _print(outcomes: list[Outcome], as_json: bool) -> None:
+    if as_json:
+        rows = [{**o.model_dump(), "equal": o.equal, "exercised": o.exercised} for o in outcomes]
+        print(json.dumps(rows, indent=2))
+    else:
+        print(render_report(outcomes))
+
+
+def _canary_verdict(outcomes: list[Outcome]) -> int:
+    """Printed to stderr, so `--json` stdout stays one document."""
+    missed = missed_kinds(outcomes)
+    if missed:
+        print(f"# canary NOT reported by any {', '.join(missed)} scenario", file=sys.stderr)
+        return 1
+    print("# canary reported: the harness sees a behaviour change", file=sys.stderr)
+    return 0
+
+
+def main(argv: list[str] | None = None, root: Path = REPO_ROOT, canary: Canary = CANARY) -> int:
     ns = _parser().parse_args(argv)
     try:
-        scenarios = [Scenario(**row) for row in json.loads(ns.scenarios.read_text())]
-        outcomes = compare(root, ns.base, scenarios, ns.module)
+        scenarios = [Scenario.model_validate(row) for row in json.loads(ns.scenarios.read_text())]
+        if ns.canary:
+            outcomes = canary_run(root, ns.base, scenarios, ns.module, ns.new, canary)
+        else:
+            outcomes = compare(root, ns.base, scenarios, ns.module, ns.new)
     except (ValueError, RuntimeError, OSError) as exc:
         print(f"# refusing to compare: {exc}", file=sys.stderr)
         return 2
-    if ns.json:
-        print(
-            json.dumps(
-                [{**o.model_dump(), "equal": o.equal, "exercised": o.exercised} for o in outcomes],
-                indent=2,
-            )
-        )
-    else:
-        print(render_report(outcomes))
+    _print(outcomes, ns.json)
+    if ns.canary:
+        return _canary_verdict(outcomes)
     return 0 if all(o.equal for o in outcomes) else 1
 
 

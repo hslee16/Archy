@@ -115,7 +115,7 @@ def test_an_unchanged_tree_exits_zero_and_says_what_it_proves(repo: Path, tmp_pa
 
 def test_a_list_where_every_command_errors_is_refused(repo: Path, tmp_path: Path, capsys):
     """Both sides print the same usage line, which would match: the harness must not say so."""
-    outcomes = eq.run_cli(
+    outcomes = eq.run_scenario(
         repo, eq.Scenario(**BOOM), "fakecli", {str(repo / "corpus"): eq.CORPUS_TOKEN}
     )
     assert outcomes.code == 2  # the fixture does reach the error branch

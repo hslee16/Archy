@@ -79,8 +79,9 @@ def clone_or_update(proj: dict) -> Path | None:
 def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterator[Path]:
     """A detached checkout of `ref`, removed on every exit path, `.archy/` untouched.
 
-    Raises ValueError naming the cause when `root` is not a git repository or `ref`
-    is not a commit, rather than letting the caller measure something else.
+    Raises ValueError naming the cause when `root` is not a git repository, `ref`
+    is not a commit or `git worktree add` fails, rather than letting the caller
+    measure something else.
     """
     git = ["git", "-C", str(root)]
     probe = subprocess.run(
@@ -94,12 +95,16 @@ def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterat
     parent = Path(tempfile.mkdtemp(prefix=prefix))
     tree = parent / "tree"
     try:
-        subprocess.run(
+        added = subprocess.run(
             [*git, "worktree", "add", "--detach", str(tree), ref],
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
+        if added.returncode != 0:
+            raise ValueError(
+                f"`git worktree add` of {ref!r} failed in {root}: {added.stderr.strip()}"
+            )
         yield tree
     finally:
         shutil.rmtree(parent, ignore_errors=True)
