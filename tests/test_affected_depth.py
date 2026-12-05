@@ -137,15 +137,20 @@ def test_a_selection_emptied_by_the_cap_does_not_claim_no_edge_reaches_a_test(ch
 
 
 def test_beyond_counts_the_tests_a_conftest_past_the_cap_serves(chain: Path):
-    """conftest imports m1 (2 hops from m0), and serves a test that imports nothing."""
+    """conftest imports m1 (2 hops from m0), and serves two tests that import nothing.
+
+    Two, so that counting the conftest itself (1) cannot match.
+    """
     (chain / "tests" / "test_far.py").unlink()
     (chain / "tests" / "conftest.py").write_text("from pkg import m1\n")
     (chain / "tests" / "test_plain.py").write_text("x = 1\n")
+    (chain / "tests" / "test_plain2.py").write_text("x = 1\n")
     graph = build_graph(chain)
     capped = find_affected(graph, [chain / CHANGED], project_root=chain, depth=1)
     assert capped.impacted_tests == ("tests.test_near",)
-    assert capped.tests_beyond_depth == 1
+    assert capped.tests_beyond_depth == 2
     assert find_affected(graph, [chain / CHANGED], project_root=chain).impacted_tests == (
         "tests.test_near",
         "tests.test_plain",
+        "tests.test_plain2",
     )

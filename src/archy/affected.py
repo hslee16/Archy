@@ -22,6 +22,7 @@ archy:mirrored-by Affected -> archy.cli_graph, archy.cli_render_graph,
 from __future__ import annotations
 
 import re
+from functools import partial
 from pathlib import Path
 
 import networkx as nx
@@ -178,9 +179,10 @@ def find_affected(
     is_test = _test_classifier(project_root, test_filter)
     if test_filter is not None:
         _refuse_unmatched_filter(graph, test_filter, project_root, is_test)
-    impacted = _internal_dependents(graph, reached[0], changed)
-    tests, modules = _select_tests(graph, changed, impacted, is_test)
-    tests_beyond, modules_beyond = _count_beyond(graph, changed, is_test, reached)
+    impacted, everything = (_internal_dependents(graph, nodes, changed) for nodes in reached)
+    select = partial(_select_tests, graph, changed, is_test=is_test)
+    tests, modules = select(impacted)
+    tests_beyond, modules_beyond = _count_beyond(select, impacted, everything, (tests, modules))
 
     opaque_sites, opaque_sites_omitted = opaque_sites_in(
         # `impacted` too: conftest expansion drops the conftest itself, which is
@@ -304,20 +306,18 @@ def _select_tests(
 
 
 def _count_beyond(
-    graph: nx.DiGraph, changed: set[str], is_test, reached: tuple[set[str], set[str]]
+    select, impacted: set[str], everything: set[str], selected: tuple[set[str], set[str]]
 ) -> tuple[int, int]:
-    """(test files, other modules) the cap in `reached`, as from `_ancestors`, left out.
+    """(test files, other modules) that `select(everything)` adds to `selected`.
 
-    Both walks are selected in full and then compared, so a conftest past the cap
+    `selected` is `select(impacted)`, passed in because selecting is slow with many
+    conftests. Selections are compared, not the walks, so a conftest past the cap
     counts the tests it serves and not itself.
     """
-    within, reach = reached
-    if within == reach:
+    if impacted == everything:
         return 0, 0
-    (tests, modules), (every_test, every_module) = (
-        _select_tests(graph, changed, _internal_dependents(graph, nodes, changed), is_test)
-        for nodes in (within, reach)
-    )
+    tests, modules = selected
+    every_test, every_module = select(everything)
     return len(every_test - tests), len(every_module - modules)
 
 
