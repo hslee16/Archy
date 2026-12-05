@@ -64,6 +64,7 @@ layers:
       - "archy.conventions_gates"
       - "archy.conventions_models"
       - "archy.conventions_namespace"
+      - "archy.conventions_shadows"
       - "archy.contracts"
       - "archy.coupling"
       - "archy.diff"

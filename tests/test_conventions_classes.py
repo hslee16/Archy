@@ -422,3 +422,255 @@ def test_a_very_long_elif_chain_does_not_exhaust_the_stack(tmp_path: Path):
     report = _report(tmp_path, {"a.py": TWO_ROOTS["a.py"], "child.py": chain})
 
     assert report["modules_unparsed"] == 0
+
+
+# --- #1027: what a base means is linked only when it is certain ---------------
+
+ERR = "class Error(Exception): pass\n"
+FROM_A = "from .a import Error\n"
+CHILD = "class C(Error): pass\n"
+IN_O = "class O:\n    "
+DYNAMIC = "__all__ = []\n__all__ += sorted(x for x in [])\n" + ERR
+
+
+def _base_of_c(root: Path, m: str, **files: str) -> str | None:
+    """The module whose class `C` in `m.py` is linked to, or None for no link."""
+    sources = {"a": ERR, "b": ERR, **files, "m": m}
+    _report(root, {f"{name}.py": body for name, body in sources.items()})
+    index = _index(root)
+    (cls,) = [node for (_, name), node in index.nodes.items() if name == "C"]
+    found = index.base_of("pkg.m", cls, cls.bases[0])
+    return None if found is None else found[0].removeprefix("pkg.")
+
+
+@pytest.mark.parametrize(
+    "preamble",
+    [
+        pytest.param("del Error\n", id="del"),
+        pytest.param("del (Error)\n", id="del-parenthesised"),
+        pytest.param("for Error in []: pass\n", id="for"),
+        pytest.param("for _i, Error in []: pass\n", id="for-tuple"),
+        pytest.param("Error, _x = object, 1\n", id="tuple"),
+        pytest.param("[*Error] = []\n", id="starred"),
+        pytest.param("with open(__file__) as Error: pass\n", id="with"),
+        pytest.param("match 1:\n    case Error: pass\n", id="match-capture"),
+        pytest.param("match []:\n    case [*Error]: pass\n", id="match-star"),
+        pytest.param("match {}:\n    case {**Error}: pass\n", id="match-rest"),
+        pytest.param("match 1:\n    case 1:\n        from .b import Error\n", id="match-body"),
+    ],
+)
+def test_a_name_rebound_in_a_way_not_followed_links_nowhere(tmp_path: Path, preamble: str):
+    assert _base_of_c(tmp_path / "control", FROM_A + CHILD) == "a"
+    assert _base_of_c(tmp_path / "case", FROM_A + preamble + CHILD) is None
+
+
+@pytest.mark.parametrize(
+    "preamble",
+    [
+        pytest.param("from .a import *\ndel Error\n", id="star-then-del"),
+        pytest.param(
+            "try:\n    from .a import Error\nexcept ImportError:\n"
+            "    from .b import Error\ndel Error\n",
+            id="del-drops-the-fallback-too",
+        ),
+    ],
+)
+def test_a_forgotten_name_is_not_recovered_from_elsewhere(tmp_path: Path, preamble: str):
+    assert _base_of_c(tmp_path, preamble + CHILD) is None
+
+
+def test_assigning_an_attribute_leaves_the_object_name_alone(tmp_path: Path):
+    m = "from . import a\na.x, y = 1, 2\ndel a.x\nclass C(a.Error): pass\n"
+    assert _base_of_c(tmp_path, m) == "a"
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param(
+            "if sys.version_info < (3,):\n    from .a import Error\n"
+            "else:\n    from .b import Error\n",
+            id="if-else",
+        ),
+        pytest.param(
+            "if sys.version_info[0] == 2:\n    from .a import Error\n"
+            "elif X:\n    from .b import Error\n",
+            id="subscript-elif",
+        ),
+        pytest.param(
+            "if X:\n    from .a import Error\n"
+            "elif sys.version_info < (3,):\n    from .b import Error\n",
+            id="version-test-in-the-elif",
+        ),
+        pytest.param(
+            "from .a import Error\nif version_info < (3,):\n    from .b import Error\n",
+            id="over-an-earlier-import",
+        ),
+        pytest.param(
+            "if sys.version_info < (3,):\n    from .a import Error\n"
+            "elif X:\n    from .b import Error\nelse:\n    from .b import Error\n",
+            id="a-third-arm-does-not-settle-it",
+        ),
+    ],
+)
+def test_disagreeing_version_arms_link_nowhere(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, m + CHILD) is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("    from .a import Error\nelse:\n    from .a import Error\n", id="agree"),
+        pytest.param("    from .a import Error\n", id="only-one-arm"),
+    ],
+)
+def test_version_arms_that_cannot_disagree_still_link(tmp_path: Path, body: str):
+    m = "if sys.version_info < (3,):\n" + body + CHILD
+    assert _base_of_c(tmp_path, m) == "a"
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param(IN_O + "from .b import Error\n    class C(Error): pass\n", id="import"),
+        pytest.param(IN_O + "Error = object\n    class C(Error): pass\n", id="assignment"),
+        pytest.param(IN_O + "class Error: pass\n    class C(Error): pass\n", id="class"),
+        pytest.param(
+            "def f():\n    class C(Error): pass\n    from .b import Error\n",
+            id="function-local-anywhere",
+        ),
+        pytest.param("def f(Error):\n    class C(Error): pass\n", id="parameter"),
+        pytest.param(
+            "def f():\n    global Error\n    from .b import Error\n    class C(Error): pass\n",
+            id="rebound-through-global",
+        ),
+        pytest.param(
+            "def f(Error):\n    class O:\n        def g(self):\n            class C(Error): pass\n",
+            id="enclosing-function",
+        ),
+    ],
+)
+def test_a_base_shadowed_in_its_scope_does_not_take_the_module_name(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, FROM_A + m) is None
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param(
+            IN_O + "class C(Error): pass\n    from .b import Error\n", id="bound-afterwards"
+        ),
+        pytest.param(
+            IN_O + "from .b import Error\n    class P:\n        class C(Error): pass\n",
+            id="outer-class-body-is-not-visible",
+        ),
+        pytest.param(
+            "def f():\n    from .b import Error\n" + IN_O + "class C(Error): pass\n",
+            id="another-function",
+        ),
+    ],
+)
+def test_a_binding_the_base_cannot_see_changes_nothing(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, FROM_A + m) == "a"
+
+
+def test_a_local_class_is_linked_when_the_module_has_no_such_name(tmp_path: Path):
+    m = IN_O + "class Error: pass\n    class C(Error): pass\n"
+    assert _base_of_c(tmp_path, m) == "m"
+
+
+def test_a_local_import_is_not_swapped_for_a_class_nested_elsewhere(tmp_path: Path):
+    m = (
+        "def g():\n    class Error(Exception): pass\n"
+        "def f():\n    from json import JSONDecodeError as Error\n    class C(Error): pass\n"
+    )
+    assert _base_of_c(tmp_path, m) is None
+
+
+def test_a_local_class_a_star_could_be_confused_with_links_nowhere(tmp_path: Path):
+    m = "from .a import *\n" + IN_O + "class Error: pass\n    class C(Error): pass\n"
+    assert _base_of_c(tmp_path, m) is None
+
+
+def test_a_class_in_a_function_does_not_become_its_own_base(tmp_path: Path):
+    assert _base_of_c(tmp_path, "def f():\n    class C(C): pass\n") is None
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        pytest.param("__all__ = ['x']\nx = 1\n" + ERR, id="left-out-of-all"),
+        pytest.param("__all__ = []\n" + ERR, id="empty-all"),
+    ],
+)
+def test_a_star_does_not_pass_on_a_name_all_omits(tmp_path: Path, hidden: str):
+    m = "from .a import *\nfrom .b import *\n" + CHILD
+    assert _base_of_c(tmp_path, m, b=hidden) == "a"
+
+
+def test_a_star_does_not_pass_on_an_underscore_name(tmp_path: Path):
+    private = "class _E(Exception): pass\n"
+    m = "from .a import _E\nfrom .b import *\nclass C(_E): pass\n"
+    assert _base_of_c(tmp_path, m, a=private, b=private) == "a"
+
+
+def test_a_hidden_name_stays_hidden_through_a_re_export(tmp_path: Path):
+    hub = "from .a import *\nfrom .b import *\n"
+    m = "from .hub import Error\n" + CHILD
+    assert _base_of_c(tmp_path, m, hub=hub, b="__all__ = []\n" + ERR) == "a"
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param("from .a import *\nfrom .b import *\n", id="earlier-star"),
+        pytest.param("from .a import Error\nfrom .b import *\n", id="earlier-import"),
+    ],
+)
+def test_a_partly_read_all_with_a_rival_links_nowhere(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, m + CHILD, b=DYNAMIC) is None
+    assert _index(tmp_path).resolve("pkg.m", "Error") is None
+
+
+def test_a_partly_read_all_with_no_rival_still_links(tmp_path: Path):
+    assert _base_of_c(tmp_path, "from .b import *\n" + CHILD, b=DYNAMIC) == "b"
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param("from .b import Error\nfrom .b import *\n", id="its-own-import"),
+        pytest.param("from .b import *\nfrom .hub import *\n", id="the-same-class-twice"),
+    ],
+)
+def test_a_partly_read_all_that_cannot_change_the_answer_still_links(tmp_path: Path, m: str):
+    hub = "from .b import Error\n__all__ = []\n__all__ += sorted(x for x in [])\n"
+    assert _base_of_c(tmp_path, m + CHILD, b=DYNAMIC, hub=hub) == "b"
+
+
+def test_a_partly_read_all_over_an_outside_import_links_nowhere(tmp_path: Path):
+    m = "from json import JSONDecodeError as Error\nfrom .b import *\n" + CHILD
+    assert _base_of_c(tmp_path, m, b=DYNAMIC) is None
+
+
+def test_a_partly_read_all_does_not_replace_a_builtin(tmp_path: Path):
+    shadow = DYNAMIC.replace("class Error", "class ValueError")
+    m = "from .b import *\nclass C(ValueError): pass\n"
+    assert _base_of_c(tmp_path, m, b=shadow) is None
+
+
+def test_an_unsure_re_export_does_not_fall_back_to_another_branch(tmp_path: Path):
+    hub = "from .a import *\nfrom .b import *\n"
+    m = "try:\n    from .hub import Error\nexcept ImportError:\n    from .a import Error\n" + CHILD
+    assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
+
+
+def test_the_report_does_not_put_a_child_under_the_hidden_class(tmp_path: Path):
+    sources = {
+        "a.py": ERR + "class One(Error): pass\nclass Two(Error): pass\n",
+        "b.py": "__all__ = []\n" + ERR,
+        "m.py": "from .a import *\nfrom .b import *\nclass C(Error): pass\n",
+    }
+    assert _families(_report(tmp_path, sources)) == {
+        ("Error", "pkg.a", ("C", "Error", "One", "Two"))
+    }

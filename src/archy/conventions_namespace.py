@@ -6,9 +6,13 @@ first (the `if` body, the `try` body) is tried first and the others kept as
 alternates, except under `if TYPE_CHECKING`, where the `else` is the one that
 runs.
 
+What cannot be proven is bound to None, never guessed (#1027): a `del`, a
+`for` or `with` target, tuple assignment, a `match` capture, and arms of a
+`version_info` test or `match` cases that disagree.
+
 archy:owns        Namespace, module_namespace
 archy:mirrored-by _dotted -> archy.conventions_classes, archy.conventions_families,
-                  archy.conventions_gates
+                  archy.conventions_gates, archy.conventions_shadows
 """
 
 from __future__ import annotations
@@ -62,24 +66,43 @@ class _Scope(BaseModel):
     # Inside `if` or `try`, so an earlier binding may still be the one that runs.
     conditional: bool = False
     fill_only: bool = False
+    # Inside arms no priority can choose between: disagreement means unknown.
+    exclusive: bool = False
+
+    def forget(self, name: str) -> None:
+        self.space.names[name] = None
+        self.space.bound_at[name] = len(self.space.stars)
+        self.space.alternates.pop(name, None)
 
     def bind(self, name: str, target: str | None) -> None:
         names = self.space.names
-        if self.conditional and name in names:
-            kept, other = (names[name], target) if self.fill_only else (target, names[name])
-            names[name] = kept
-            if kept == target:
-                self.space.bound_at[name] = len(self.space.stars)
-            if other is not None and other != kept:
-                self.space.alternates.setdefault(name, []).append(other)
-            return
-        names[name] = target
-        self.space.bound_at[name] = len(self.space.stars)
-        self.space.alternates.pop(name, None)
+        bound = name in names
+        disagrees = bound and names[name] != target
+        if self.exclusive and disagrees:
+            self.forget(name)
+        elif bound and self.conditional:
+            self._bind_branch(name, target)
+        else:
+            names[name] = target
+            self.space.bound_at[name] = len(self.space.stars)
+            self.space.alternates.pop(name, None)
+
+    def _bind_branch(self, name: str, target: str | None) -> None:
+        """A second branch's meaning: one stays first, the other is kept to try."""
+        names = self.space.names
+        kept, other = (names[name], target) if self.fill_only else (target, names[name])
+        names[name] = kept
+        if kept == target:
+            self.space.bound_at[name] = len(self.space.stars)
+        if other is not None and other != kept:
+            self.space.alternates.setdefault(name, []).append(other)
 
     def branch(self, *, fill_only: bool) -> _Scope:
         update = {"conditional": True, "fill_only": self.fill_only or fill_only}
         return self.model_copy(update=update)
+
+    def undecidable(self) -> _Scope:
+        return self.model_copy(update={"exclusive": True})
 
 
 def module_namespace(
@@ -146,6 +169,7 @@ def _bind_assignment(node: ast.Assign | ast.AnnAssign, scope: _Scope) -> None:
         return
     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
     target = _aliased(node.value, scope.space)
+    _forget_targets((t for t in targets if not isinstance(t, ast.Name)), scope)
     for name in (t.id for t in targets if isinstance(t, ast.Name)):
         # `Setting = Meta("Setting", (Setting,), {})` remakes the class in place.
         own = scope.space.names.get(name) == f"{scope.module}.{name}"
@@ -162,8 +186,38 @@ def _aliased(value: ast.expr, space: Namespace) -> str | None:
     return f"{target}.{rest}" if rest else target
 
 
-@_bind.register(ast.If)
+def _forget_targets(targets: Iterable[ast.expr], scope: _Scope) -> None:
+    """Names that `del` or unpacking leaves meaning something not followed."""
+    for target in targets:
+        for node in ast.walk(target):
+            # `a.b = 1` only loads `a`.
+            if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+                scope.forget(node.id)
+
+
+@_bind.register(ast.Delete)
+def _bind_delete(node: ast.Delete, scope: _Scope) -> None:
+    _forget_targets(node.targets, scope)
+
+
 @_bind.register(ast.For)
+def _bind_for(node: ast.For, scope: _Scope) -> None:
+    _forget_targets([node.target], scope)
+    _bind_branches(node, scope)
+
+
+@_bind.register(ast.Match)
+def _bind_match(node: ast.Match, scope: _Scope) -> None:
+    for case in node.cases:
+        for pattern in ast.walk(case.pattern):
+            # `case x`, `case [*x]`, `case {**x}`.
+            name = getattr(pattern, "name", None) or getattr(pattern, "rest", None)
+            if name:
+                scope.forget(name)
+        _bind_all(case.body, scope.branch(fill_only=False).undecidable())
+
+
+@_bind.register(ast.If)
 @_bind.register(ast.While)
 def _bind_branches(node: ast.If, scope: _Scope) -> None:
     # A loop, not recursion: a generated `elif` chain nests as deep as it is long.
@@ -172,6 +226,8 @@ def _bind_branches(node: ast.If, scope: _Scope) -> None:
         first, other = node.body, node.orelse
         if _is_type_checking(node):
             first, other = other, first
+        if _is_version_test(node):
+            here = here.undecidable()
         _bind_all(first, here.branch(fill_only=False))
         here = here.branch(fill_only=True)
         if len(other) != 1 or not isinstance(other[0], ast.If):
@@ -185,8 +241,18 @@ def _is_type_checking(node: ast.AST) -> bool:
     return test is not None and _dotted(test).rsplit(".", 1)[-1] == "TYPE_CHECKING"
 
 
+def _is_version_test(node: ast.AST) -> bool:
+    """Which arm runs depends on the interpreter, which is not known here."""
+    test = getattr(node, "test", None)
+    if test is None:
+        return False
+    refs = (n for n in ast.walk(test) if isinstance(n, ast.Name | ast.Attribute))
+    return any(_dotted(n).rpartition(".")[2] == "version_info" for n in refs)
+
+
 @_bind.register(ast.With)
 def _bind_with(node: ast.With, scope: _Scope) -> None:
+    _forget_targets((i.optional_vars for i in node.items if i.optional_vars), scope)
     _bind_all(node.body, scope)
 
 
