@@ -14,6 +14,7 @@ nothing.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,7 @@ def test_impact_text_lists_dependents_then_the_chain_that_reaches_each(project: 
     assert _text("impact", str(project), "--file", "pkg/a.py") == "\n".join(
         [
             "# 2 module(s) depend on 1 changed module(s)",
+            "# propagation_cost: 0.750",
             "",
             "Changed:",
             "  - pkg.a",
@@ -100,3 +102,18 @@ def test_a_module_nothing_imports_gets_the_empty_caveat_after_a_blank_line(
     assert lines[-2] == ""
     assert lines[-1].startswith("# Empty means no statically resolvable import or call edge")
     assert not any(ln.startswith(("Tests to run", "Impacted", "Other modules")) for ln in lines)
+
+
+def test_impact_json_matches_run_impact_keys_including_propagation_cost(project: Path):
+    from archy.mcp_runs_graph import run_impact
+
+    result = CliRunner().invoke(
+        main, ["impact", str(project), "--file", "pkg/a.py", "--format", "json"]
+    )
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    mcp_dump = run_impact(project, files=[Path("pkg/a.py")]).model_dump()
+
+    assert set(payload) == set(mcp_dump) - {"co_changed"}
+    assert payload["propagation_cost"] == pytest.approx(mcp_dump["propagation_cost"])
+    assert payload["propagation_cost"] > 0
