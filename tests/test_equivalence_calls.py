@@ -12,7 +12,7 @@ import inspect
 import json
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -27,7 +27,7 @@ REPO = Path(__file__).resolve().parent.parent
 
 MAIN = """import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from fakecli.value import VALUE
@@ -131,11 +131,20 @@ CALL = _call("call", "run_show", count=3)
 CANARY = eq.Canary(file="src/fakecli/value.py", find='"one"', replace='"two"')
 
 
-def _main(repo: Path, tmp_path: Path, rows: Sequence[object], *extra: str, **kwargs) -> int:
-    path = tmp_path / "scenarios.json"
-    path.write_text(json.dumps(rows))
-    argv = ["--base", "HEAD", "--module", "fakecli", "--scenarios", str(path), *extra]
-    return eq.main(argv, root=repo, **kwargs)
+Harness = Callable[..., int]
+
+
+@pytest.fixture
+def harness(repo: Path, tmp_path: Path) -> Harness:
+    """`eq.main` on `repo` with the given scenario rows and extra arguments."""
+
+    def run(rows: Sequence[object], *extra: str, canary: eq.Canary = eq.CANARY) -> int:
+        path = tmp_path / "scenarios.json"
+        path.write_text(json.dumps(list(rows)))
+        argv = ["--base", "HEAD", "--module", "fakecli", "--scenarios", str(path), *extra]
+        return eq.main(argv, root=repo, canary=canary)
+
+    return run
 
 
 def _compare(repo: Path, *rows: dict) -> list[eq.Outcome]:
@@ -157,10 +166,10 @@ def test_a_call_is_compared_as_its_payloads_json(repo: Path):
     assert (outcome.kind, outcome.base.code, outcome.exercised) == ("call", 0, True)
 
 
-def test_a_changed_payload_is_a_difference(repo: Path, tmp_path: Path, capsys):
+def test_a_changed_payload_is_a_difference(harness: Harness, repo: Path, capsys):
     _set_value(repo, "two")
 
-    assert _main(repo, tmp_path, [CALL]) == 1
+    assert harness([CALL]) == 1
 
     out = capsys.readouterr().out
     assert out.startswith("DIFFERENT call")
@@ -184,21 +193,19 @@ def test_a_raise_keeps_the_type_and_message_and_no_traceback(repo: Path):
 
 
 @pytest.mark.parametrize("function", ["run_raises", "run_error_payload", "run_unresolved"])
-def test_calls_that_reach_no_result_never_report_a_match(
-    repo: Path, tmp_path: Path, capsys, function: str
-):
+def test_calls_that_reach_no_result_never_report_a_match(harness: Harness, capsys, function: str):
     """Both sides answer identically, which would be a match if it counted."""
-    assert _main(repo, tmp_path, [_call("empty", function)]) == 2
+    assert harness([_call("empty", function)]) == 2
 
     captured = capsys.readouterr()
     assert "a match would prove nothing: empty" in captured.err
     assert "same" not in captured.out
 
 
-def test_a_call_outside_the_module_under_comparison_is_refused(repo: Path, tmp_path: Path, capsys):
+def test_a_call_outside_the_module_under_comparison_is_refused(harness: Harness, capsys):
     row = {"name": "stdlib", "corpus": "corpus", "call": "json:dumps", "kwargs": {"obj": 1}}
 
-    assert _main(repo, tmp_path, [CALL, row]) == 2
+    assert harness([CALL, row]) == 2
 
     assert "calls 'json:dumps', which is not in 'fakecli'" in capsys.readouterr().err
 
@@ -213,10 +220,8 @@ def test_a_call_outside_the_module_under_comparison_is_refused(repo: Path, tmp_p
         ("show", "Input should be"),
     ],
 )
-def test_a_malformed_scenario_is_refused(
-    repo: Path, tmp_path: Path, capsys, row: object, reason: str
-):
-    assert _main(repo, tmp_path, [row]) == 2
+def test_a_malformed_scenario_is_refused(harness: Harness, capsys, row: object, reason: str):
+    assert harness([row]) == 2
 
     assert reason in capsys.readouterr().err
 
@@ -262,11 +267,11 @@ def test_a_failing_setup_step_leaves_the_scenario_not_exercised(repo: Path):
 
 @pytest.mark.parametrize("target", ["missing.txt", "../outside.txt"])
 def test_an_append_that_is_not_a_file_under_the_corpus_is_refused(
-    repo: Path, tmp_path: Path, capsys, target: str
+    harness: Harness, repo: Path, capsys, target: str
 ):
     row = _command("bad", "show", append={target: "more\n"})
 
-    assert _main(repo, tmp_path, [row]) == 2
+    assert harness([row]) == 2
 
     assert f"{target!r} is not a file under the corpus" in capsys.readouterr().err
     assert (repo / "outside.txt").read_text() == "outside\n"
@@ -297,39 +302,41 @@ def test_a_signal_death_is_not_a_result():
     assert eq.is_error(eq.Capture(stdout="partial\n", stderr="", code=-9))
 
 
-def test_a_failing_worktree_add_is_refused_without_a_traceback(repo: Path, tmp_path: Path, capsys):
+def test_a_failing_worktree_add_is_refused_without_a_traceback(
+    harness: Harness, repo: Path, capsys
+):
     """`.git/worktrees` as a file: the ref resolves and `git worktree add` then fails."""
     (repo / ".git" / "worktrees").write_text("")
 
-    assert _main(repo, tmp_path, [SHOW]) == 2
+    assert harness([SHOW]) == 2
 
     err = capsys.readouterr().err
     assert err.startswith("# refusing to compare: `git worktree add` of 'HEAD' failed")
     assert "Traceback" not in err
 
 
-def test_new_compares_two_refs_and_not_the_working_tree(repo: Path, tmp_path: Path, capsys):
+def test_new_compares_two_refs_and_not_the_working_tree(harness: Harness, repo: Path, capsys):
     _set_value(repo, "two")
     git(repo, "commit", "-q", "-am", "two")
     _set_value(repo, "three")
 
-    code = _main(repo, tmp_path, [SHOW], "--base", "HEAD~1", "--new", "HEAD", "--json")
+    code = harness([SHOW], "--base", "HEAD~1", "--new", "HEAD", "--json")
 
     (row,) = json.loads(capsys.readouterr().out)
     assert code == 1
     assert (row["base"]["stdout"], row["new"]["stdout"]) == ("one\n", "two\n")
 
 
-def test_a_new_ref_that_is_not_a_commit_is_refused(repo: Path, tmp_path: Path, capsys):
-    assert _main(repo, tmp_path, [SHOW], "--new", "no-such-ref") == 2
+def test_a_new_ref_that_is_not_a_commit_is_refused(harness: Harness, capsys):
+    assert harness([SHOW], "--new", "no-such-ref") == 2
 
     assert "'no-such-ref' is not a commit" in capsys.readouterr().err
 
 
-def test_the_canary_is_reported_by_commands_and_calls(repo: Path, tmp_path: Path, capsys):
+def test_the_canary_is_reported_by_commands_and_calls(harness: Harness, repo: Path, capsys):
     before = (repo / "src" / "fakecli" / "value.py").read_text()
 
-    code = _main(repo, tmp_path, [SHOW, CALL], "--canary", "--json", canary=CANARY)
+    code = harness([SHOW, CALL], "--canary", "--json", canary=CANARY)
 
     captured = capsys.readouterr()
     assert code == 0
@@ -342,23 +349,23 @@ def test_the_canary_is_reported_by_commands_and_calls(repo: Path, tmp_path: Path
 
 
 def test_a_change_already_in_the_tree_does_not_count_as_the_canary(
-    repo: Path, tmp_path: Path, capsys
+    harness: Harness, repo: Path, capsys
 ):
     """The tree differs from the base, and the canary edits a comment nothing reads."""
     _set_value(repo, "two")
     inert = eq.Canary(file="src/fakecli/value.py", find="# unread", replace="# still unread")
 
-    assert _main(repo, tmp_path, [SHOW, CALL], "--canary", canary=inert) == 1
+    assert harness([SHOW, CALL], "--canary", canary=inert) == 1
 
     assert "NOT reported by any call, cli scenario" in capsys.readouterr().err
 
 
-def test_a_canary_only_commands_see_fails(repo: Path, tmp_path: Path, capsys):
+def test_a_canary_only_commands_see_fails(harness: Harness, capsys):
     commands_only = eq.Canary(
         file="src/fakecli/__main__.py", find="print(VALUE)", replace="print(VALUE * 2)"
     )
 
-    assert _main(repo, tmp_path, [SHOW, CALL], "--canary", canary=commands_only) == 1
+    assert harness([SHOW, CALL], "--canary", canary=commands_only) == 1
 
     assert "NOT reported by any call scenario" in capsys.readouterr().err
 
@@ -368,28 +375,28 @@ def test_a_canary_only_commands_see_fails(repo: Path, tmp_path: Path, capsys):
     [('"absent"', '"two"'), ('"one"', '"one"'), ("e", "E")],
 )
 def test_a_canary_that_does_not_apply_exactly_once_is_refused(
-    repo: Path, tmp_path: Path, capsys, find: str, replace: str
+    harness: Harness, capsys, find: str, replace: str
 ):
     canary = eq.Canary(file="src/fakecli/value.py", find=find, replace=replace)
 
-    assert _main(repo, tmp_path, [SHOW], "--canary", canary=canary) == 2
+    assert harness([SHOW], "--canary", canary=canary) == 2
 
     assert "the canary does not apply" in capsys.readouterr().err
 
 
-def test_a_canary_over_output_that_already_varies_is_refused(repo: Path, tmp_path: Path, capsys):
+def test_a_canary_over_output_that_already_varies_is_refused(harness: Harness, capsys):
     """A process id differs every run, so a difference after the edit would mean nothing."""
     rows = [SHOW, _command("pid", "pid")]
 
-    assert _main(repo, tmp_path, rows, "--canary", canary=CANARY) == 2
+    assert harness(rows, "--canary", canary=CANARY) == 2
 
     assert "proves nothing: ['pid']" in capsys.readouterr().err
 
 
-def test_a_canary_run_where_nothing_reaches_a_result_is_refused(repo: Path, tmp_path: Path, capsys):
+def test_a_canary_run_where_nothing_reaches_a_result_is_refused(harness: Harness, capsys):
     rows = [_call("raises", "run_raises")]
 
-    assert _main(repo, tmp_path, rows, "--canary", canary=CANARY) == 2
+    assert harness(rows, "--canary", canary=CANARY) == 2
 
     assert "a match would prove nothing: raises" in capsys.readouterr().err
 
@@ -433,8 +440,8 @@ def test_every_catalogue_call_names_a_function_that_accepts_its_keywords():
         inspect.signature(function).bind(**scenario.kwargs)
 
 
-def test_the_worktrees_of_a_canary_run_are_removed(repo: Path, tmp_path: Path):
-    _main(repo, tmp_path, [SHOW], "--canary", "--new", "HEAD", canary=CANARY)
+def test_the_worktrees_of_a_canary_run_are_removed(harness: Harness, repo: Path):
+    harness([SHOW], "--canary", "--new", "HEAD", canary=CANARY)
 
     listing = subprocess.run(
         ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
