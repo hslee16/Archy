@@ -40,8 +40,8 @@ print(f"{VALUE} {args[1]} {__file__}")
 """
 SHOW = {"name": "show", "corpus": "corpus", "args": ["show", "{corpus}"]}
 CAT = {"name": "cat", "corpus": "corpus", "args": ["cat", "{corpus}"]}
-HASH = {"name": "hash", "corpus": "corpus", "args": ["hash"]}
-BOOM = {"name": "boom", "corpus": "corpus", "args": ["boom"]}
+HASH = {"name": "hash", "corpus": "corpus", "args": ["hash", "{corpus}"]}
+BOOM = {"name": "boom", "corpus": "corpus", "args": ["boom", "{corpus}"]}
 
 
 @pytest.fixture

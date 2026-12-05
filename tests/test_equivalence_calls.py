@@ -126,7 +126,7 @@ def _call(name: str, function: str, **kwargs: object) -> dict:
     }
 
 
-SHOW = _command("show", "show")
+SHOW = _command("show", "show", "{corpus}")
 CALL = _call("call", "run_show", count=3)
 CANARY = eq.Canary(file="src/fakecli/value.py", find='"one"', replace='"two"')
 
@@ -203,7 +203,8 @@ def test_calls_that_reach_no_result_never_report_a_match(harness: Harness, capsy
 
 
 def test_a_call_outside_the_module_under_comparison_is_refused(harness: Harness, capsys):
-    row = {"name": "stdlib", "corpus": "corpus", "call": "json:dumps", "kwargs": {"obj": 1}}
+    kwargs = {"obj": "{corpus}"}
+    row = {"name": "stdlib", "corpus": "corpus", "call": "json:dumps", "kwargs": kwargs}
 
     assert harness([CALL, row]) == 2
 
@@ -257,7 +258,7 @@ def test_setup_runs_on_the_same_side_before_the_command(repo: Path):
 
 def test_a_failing_setup_step_leaves_the_scenario_not_exercised(repo: Path):
     """The command itself would succeed, so only the setup can be what stopped it."""
-    row = _command("broken", "show", setup=[["no-such-command"]])
+    row = _command("broken", "show", "{corpus}", setup=[["no-such-command", "{corpus}"]])
 
     (_, outcome) = _compare(repo, SHOW, row)
 
@@ -269,7 +270,7 @@ def test_a_failing_setup_step_leaves_the_scenario_not_exercised(repo: Path):
 def test_an_append_that_is_not_a_file_under_the_corpus_is_refused(
     harness: Harness, repo: Path, capsys, target: str
 ):
-    row = _command("bad", "show", append={target: "more\n"})
+    row = _command("bad", "show", "{corpus}", append={target: "more\n"})
 
     assert harness([row]) == 2
 
@@ -386,7 +387,7 @@ def test_a_canary_that_does_not_apply_exactly_once_is_refused(
 
 def test_a_canary_over_output_that_already_varies_is_refused(harness: Harness, capsys):
     """A process id differs every run, so a difference after the edit would mean nothing."""
-    rows = [SHOW, _command("pid", "pid")]
+    rows = [SHOW, _command("pid", "pid", "{corpus}")]
 
     assert harness(rows, "--canary", canary=CANARY) == 2
 
@@ -447,3 +448,114 @@ def test_the_worktrees_of_a_canary_run_are_removed(harness: Harness, repo: Path)
         ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
     ).stdout
     assert listing.count("\n") == 1
+
+
+@pytest.mark.parametrize("corpus", ["{victim}", "../../..", "corpus/../..", "corpus/link"])
+def test_a_corpus_outside_the_checkout_is_refused_and_left_alone(
+    repo: Path, harness: Harness, capsys, corpus: str
+):
+    """Absolute, climbing out, and a tracked symlink that points outside."""
+    victim = repo.parent / "victim"
+    victim.mkdir()
+    (victim / "mine.txt").write_text("mine\n")
+    (repo / "corpus" / "link").symlink_to(victim)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "link")
+    corpus = corpus.replace("{victim}", str(victim))
+    row = _command("out", "show", "{corpus}", append={"mine.txt": "more\n"})
+
+    assert harness([{**row, "corpus": corpus}]) == 2
+
+    assert f"corpus {corpus!r} is not inside the checkout" in capsys.readouterr().err
+    assert (victim / "mine.txt").read_text() == "mine\n"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        _command("args", "show"),
+        _command("setup", "show", "{corpus}", setup=[["mark", "{corpus}"], ["mark", "."]]),
+        {"name": "kwargs", "corpus": "corpus", "call": "fakecli.runs:run_show"},
+    ],
+    ids=["args", "setup", "kwargs"],
+)
+def test_a_scenario_that_does_not_name_the_corpus_is_refused(harness: Harness, capsys, row: dict):
+    """Refused on loading, before any earlier `setup` command could run."""
+    with pytest.raises(ValueError, match="needs \\{corpus\\} in `args` or `kwargs`"):
+        eq.Scenario.model_validate(row)
+
+    assert harness([row]) == 2
+
+    assert "needs {corpus} in `args` or `kwargs`" in capsys.readouterr().err
+
+
+def _staged(root: Path) -> list[str]:
+    done = subprocess.run(
+        ["git", "-C", str(root), "diff", "--cached", "--name-only"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return done.stdout.split()
+
+
+@pytest.mark.parametrize("variable", ["GIT_INDEX_FILE", "GIT_DIR"])
+def test_inherited_git_variables_leave_the_staged_changes_alone(
+    repo: Path, harness: Harness, monkeypatch, variable: str
+):
+    """As inside a git hook. Honoured, `worktree add` rewrites the index named here."""
+    (repo / "staged.txt").write_text("staged\n")
+    git(repo, "add", "staged.txt")
+    target = repo / ".git" / "index" if variable == "GIT_INDEX_FILE" else repo / ".git"
+    monkeypatch.setenv(variable, str(target))
+
+    assert harness([SHOW]) == 0
+
+    monkeypatch.delenv(variable)
+    assert _staged(repo) == ["staged.txt"]
+
+
+def test_git_variables_do_not_reach_the_commands_under_comparison(monkeypatch):
+    monkeypatch.setenv("GIT_INDEX_FILE", "/nowhere")
+
+    assert not [k for k in eq._env(REPO) if k.startswith("GIT_")]
+
+
+def test_a_canary_run_refuses_a_call_outside_the_module(harness: Harness, capsys):
+    row = {"name": "stdlib", "corpus": "corpus", "call": "json:dumps", "kwargs": {"o": "{corpus}"}}
+
+    assert harness([SHOW, CALL, row], "--canary", canary=CANARY) == 2
+
+    assert "calls 'json:dumps', which is not in 'fakecli'" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "case", [(("--new", "HEAD"), True), (("--new", "HEAD~1"), False), ((), False)]
+)
+def test_comparing_a_commit_with_itself_is_said(
+    repo: Path, harness: Harness, capsys, case: tuple[tuple[str, ...], bool]
+):
+    extra, said = case
+    git(repo, "commit", "-q", "--allow-empty", "-m", "again")
+
+    assert harness([SHOW], *extra) == 0
+
+    assert ("are the same commit" in capsys.readouterr().err) is said
+
+
+def test_the_catalogue_has_a_scenario_whose_corpus_gets_a_cycle():
+    rows = [eq.Scenario.model_validate(r) for r in json.loads(eq.DEFAULT_SCENARIOS.read_text())]
+
+    assert {s.kind for s in rows if s.append and "cycles with a cycle" in s.name} == {"cli", "call"}
+
+
+def test_an_inherited_git_dir_does_not_choose_where_the_ref_is_looked_up(
+    repo: Path, tmp_path: Path, harness: Harness, monkeypatch
+):
+    """The other repository has no commit, so honouring `GIT_DIR` refuses `HEAD`."""
+    other = tmp_path / "other"
+    other.mkdir()
+    init_git_repo(other)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+
+    assert harness([SHOW]) == 0

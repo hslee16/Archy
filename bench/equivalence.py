@@ -5,7 +5,8 @@ Each scenario is a command line, or a Python function call, over a named corpus.
 runs against a clean checkout of a base ref (a `git worktree`, so the working tree is
 untouched) and against the working tree, with `PYTHONHASHSEED` pinned, and the stdout,
 stderr and exit code of both sides are compared byte for byte. A call's stdout is its
-payload's `model_dump_json` (see `_equivalence_call.py`).
+payload's `model_dump_json` (see `_equivalence_call.py`), which writes NaN, infinity
+and None all as `null`, so a change between those three is not seen.
 
 A match proves the compared outputs are identical on the compared inputs, and nothing
 more. So the report says what was exercised, and the harness refuses to answer when
@@ -31,7 +32,8 @@ inside an argument or a keyword value is replaced by the corpus path. `setup` (a
 of command argument lists, run by the same side first) and `append` (`{file under the
 corpus: text}`, applied after `setup`) build state such as a baseline and then an edit.
 Both sides read the corpus from the base checkout, so it must be tracked at the base
-ref, and that checkout is reset before each side runs, so one side never reads a cache
+ref and resolve inside it, and every command and call must name it with `{corpus}`.
+That checkout is reset before each side runs, so one side never reads a cache
 or baseline the other wrote. Add the scenarios that reach the branches the refactor
 touched: clean, violating, partial, empty, unparsable, a name that matches nothing.
 
@@ -73,11 +75,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 
-from _common import REPO_ROOT, worktree_at
+from _common import REPO_ROOT, git_env, worktree_at
 from pydantic import BaseModel, ConfigDict, model_validator
 
 SRC_TOKEN = "<SRC>"
 CORPUS_TOKEN = "<CORPUS>"
+CORPUS_ARG = "{corpus}"
 DEFAULT_SCENARIOS = Path(__file__).resolve().parent / "equivalence_scenarios.json"
 CALL_DRIVER = Path(__file__).resolve().parent / "_equivalence_call.py"
 Kind = Literal["cli", "call"]
@@ -134,6 +137,20 @@ class Scenario(BaseModel):
             raise ValueError(f"scenario {self.name!r} needs exactly one of `args` and `call`")
         if self.kwargs and not self.call:
             raise ValueError(f"scenario {self.name!r} has `kwargs` but no `call`")
+        return self
+
+    @model_validator(mode="after")
+    def _names_the_corpus(self) -> Scenario:
+        """A command with no path runs on the current directory, the user's own tree."""
+        commands = [*([self.args] if self.args else []), *self.setup]
+        texts = [" ".join(c) for c in commands]
+        if self.call:
+            texts.append(json.dumps(self.kwargs))
+        if not all(CORPUS_ARG in t for t in texts):
+            raise ValueError(
+                f"scenario {self.name!r} needs {CORPUS_ARG} in `args` or `kwargs` "
+                "and in every `setup` command"
+            )
         return self
 
     @property
@@ -206,7 +223,7 @@ def _imported_from(src: Path, module: str) -> bool:
 
 
 def _env(src: Path) -> dict[str, str]:
-    env = dict(os.environ)
+    env = git_env()
     env["PYTHONHASHSEED"] = "0"
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(src / "src"), env.get("PYTHONPATH")]))
     return env
@@ -214,8 +231,8 @@ def _env(src: Path) -> dict[str, str]:
 
 def _python_args(scenario: Scenario, module: str, corpus: str) -> list[str]:
     if scenario.call is None:
-        return ["-m", module, *(a.replace("{corpus}", corpus) for a in scenario.args)]
-    kwargs = json.dumps(scenario.kwargs).replace("{corpus}", json.dumps(corpus)[1:-1])
+        return ["-m", module, *(a.replace(CORPUS_ARG, corpus) for a in scenario.args)]
+    kwargs = json.dumps(scenario.kwargs).replace(CORPUS_ARG, json.dumps(corpus)[1:-1])
     return ["-c", CALL_DRIVER.read_text(), scenario.call, kwargs]
 
 
@@ -267,7 +284,7 @@ def _reset(checkout: Path) -> None:
     Only ever called on the harness's own temporary checkout. `GIT_*` is dropped so an
     inherited `GIT_DIR` cannot point the clean at someone's real tree.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = git_env()
     for args in (["checkout", "--quiet", "--", "."], ["clean", "-fdxq", "-e", "__pycache__"]):
         done = subprocess.run(
             ["git", "-C", str(checkout), *args],
@@ -280,6 +297,16 @@ def _reset(checkout: Path) -> None:
             raise RuntimeError(f"cannot reset {checkout}: {done.stderr.strip()}")
 
 
+def _corpus_in(checkout: Path, scenario: Scenario) -> Path:
+    """The corpus under the temporary checkout; outside it, edits and caches would stay."""
+    corpus = checkout / scenario.corpus
+    if not corpus.resolve().is_relative_to(checkout.resolve()):
+        raise ValueError(
+            f"scenario {scenario.name!r}: corpus {scenario.corpus!r} is not inside the checkout"
+        )
+    return corpus
+
+
 def _outcome(scenario: Scenario, checkout: Path, sides: tuple[Path, Path], module: str) -> Outcome:
     """Both `sides` on the corpus as `checkout` has it, every tree named `<SRC>`.
 
@@ -287,7 +314,7 @@ def _outcome(scenario: Scenario, checkout: Path, sides: tuple[Path, Path], modul
     found by walking up (a config file) names the base checkout even when it is the
     new side that printed it.
     """
-    corpus = checkout / scenario.corpus
+    corpus = _corpus_in(checkout, scenario)
     replacements = {p: SRC_TOKEN for tree in (checkout, *sides) for p in _path_forms(tree)}
     replacements.update({p: CORPUS_TOKEN for p in _path_forms(corpus)})
     captures = []
@@ -452,6 +479,28 @@ def _parser() -> argparse.ArgumentParser:
     return ap
 
 
+def _same_commit(root: Path, first: str, second: str) -> bool:
+    shas = [
+        subprocess.run(
+            ["git", "-C", str(root), "rev-parse", f"{ref}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            env=git_env(),
+            check=False,
+        ).stdout
+        for ref in (first, second)
+    ]
+    return shas[0] == shas[1]
+
+
+def _note_same_commit(root: Path, base: str, new: str | None) -> None:
+    if new is not None and _same_commit(root, base, new):
+        print(
+            "# --base and --new are the same commit: a match says nothing about a change",
+            file=sys.stderr,
+        )
+
+
 def _print(outcomes: list[Outcome], as_json: bool) -> None:
     if as_json:
         rows = [{**o.model_dump(), "equal": o.equal, "exercised": o.exercised} for o in outcomes]
@@ -485,6 +534,7 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT, canary: Canary =
     _print(outcomes, ns.json)
     if ns.canary:
         return _canary_verdict(outcomes)
+    _note_same_commit(root, ns.base, ns.new)
     return 0 if all(o.equal for o in outcomes) else 1
 
 

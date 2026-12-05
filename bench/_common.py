@@ -5,11 +5,12 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        clone_or_update, load_manifest, worktree_at
+archy:owns        clone_or_update, git_env, load_manifest, worktree_at
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,16 @@ def clone_or_update(proj: dict) -> Path | None:
     return target
 
 
+def git_env() -> dict[str, str]:
+    """The environment without `GIT_*`, for git run on a named directory.
+
+    A hook or a wrapper exports `GIT_DIR` or `GIT_INDEX_FILE`, and those win over
+    `-C`: `git worktree add` then writes its checkout into the inherited index and
+    drops what was staged there.
+    """
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 @contextmanager
 def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterator[Path]:
     """A detached checkout of `ref`, removed on every exit path, `.archy/` untouched.
@@ -84,10 +95,12 @@ def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterat
     measure something else.
     """
     git = ["git", "-C", str(root)]
+    env = git_env()
     probe = subprocess.run(
         [*git, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"],
         capture_output=True,
         text=True,
+        env=env,
         check=False,
     )
     if probe.returncode != 0:
@@ -99,6 +112,7 @@ def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterat
             [*git, "worktree", "add", "--detach", str(tree), ref],
             capture_output=True,
             text=True,
+            env=env,
             check=False,
         )
         if added.returncode != 0:
@@ -108,4 +122,4 @@ def worktree_at(root: Path, ref: str, prefix: str = "archy-worktree-") -> Iterat
         yield tree
     finally:
         shutil.rmtree(parent, ignore_errors=True)
-        subprocess.run([*git, "worktree", "prune"], capture_output=True, check=False)
+        subprocess.run([*git, "worktree", "prune"], capture_output=True, env=env, check=False)
