@@ -9,6 +9,7 @@ archy:mirrored-by _follow_reexport_chains -> archy.conventions_collect, archy.gr
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterable, Iterator
 
 from archy.graph_models import Module
@@ -38,7 +39,7 @@ def _resolve_targets(
         )
 
     return _expand_with_imported_names(
-        _src_layout_base(ref.module, internal_qualnames),
+        _absolute_base(ref, source_module.qualname, internal_qualnames, reexport_maps),
         ref.imported_names,
         internal_qualnames,
         reexport_maps,
@@ -284,7 +285,7 @@ def _build_alias_table(
             if base is None:
                 continue
         else:
-            base = _src_layout_base(ref.module, internal_qualnames)
+            base = _absolute_base(ref, source_module.qualname, internal_qualnames, reexport_maps)
         if ref.imported_names:
             table.update(_from_import_bindings(ref, base, internal_qualnames, reexport_maps))
             continue
@@ -327,7 +328,8 @@ def _plain_import_binding(
     top = ref.module.split(".")[0]
     if not top:
         return None
-    return top, _external_target(_src_layout_base(top, internal_qualnames), internal_qualnames)
+    bound = top if base == ref.module else f"src.{top}"
+    return top, _external_target(bound, internal_qualnames)
 
 
 def _local_bindings(ref: ImportRef) -> Iterator[tuple[str, str]]:
@@ -352,11 +354,32 @@ def _src_layout_base(module: str, internal_qualnames: set[str]) -> str:
 
     Only an import whose top-level name is NOT itself internal is rewritten, so a real
     top-level package of the same name still wins, and `from src.x import y` is untouched.
+    A standard-library name is never rewritten: with `src/logging.py` in a project that
+    imports itself as `src.*`, `import logging` is the stdlib at runtime (#1202).
     """
     top = module.split(".", 1)[0]
-    if top in internal_qualnames or f"src.{top}" not in internal_qualnames:
+    if top in sys.stdlib_module_names or top in internal_qualnames:
         return module
-    return f"src.{module}"
+    return f"src.{module}" if f"src.{top}" in internal_qualnames else module
+
+
+def _absolute_base(
+    ref: ImportRef,
+    source: str,
+    internal_qualnames: set[str],
+    reexport_maps: dict[str, dict[str, str]],
+) -> str:
+    """`ref.module`, or its `src.` rewrite unless that would make `source` import itself.
+
+    A wrapper `src/redis.py` doing `import redis` means the installed package (#1202).
+    """
+    base = _src_layout_base(ref.module, internal_qualnames)
+    if base == ref.module:
+        return base
+    targets = _expand_with_imported_names(
+        base, ref.imported_names, internal_qualnames, reexport_maps
+    )
+    return ref.module if source in targets else base
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:

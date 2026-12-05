@@ -25,11 +25,11 @@ from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
 from archy.graph_namespace import find_namespace_gaps
 from archy.graph_resolve import (
+    _absolute_base,
     _build_alias_table,
     _build_reexport_maps,
     _resolve_call_target,
     _resolve_targets,
-    _src_layout_base,
 )
 from archy.instability import compute_instability
 from archy.parser import CallRef, ImportRef, ParseResult
@@ -156,7 +156,8 @@ def _add_literal_import_edges(
     no parent fallback and no external node from a string.
     """
     named = (
-        (_src_layout_base(ref.module, resolver.qualname_set), ref) for ref in result.dynamic_imports
+        (_absolute_base(ref, m.qualname, resolver.qualname_set, resolver.reexport_maps), ref)
+        for ref in result.dynamic_imports
     )
     for target, ref in named:
         if target in resolver.qualname_set:
