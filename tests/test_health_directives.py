@@ -160,10 +160,79 @@ def test_an_inline_directive_after_a_string_default_is_still_named():
     )
 
 
-def test_a_directive_with_a_trailing_reason_is_refused():
-    """Unchanged by this scan: the whole remainder of the line is the smell name."""
-    with pytest.raises(DirectiveError, match=r"unknown smell 'Large Method  # why'"):
-        file_findings("# archy: disable=Large Method  # why\ndef f():\n    return 1\n", "m.py")
+def test_a_directive_with_a_trailing_reason_suppresses_the_smell():
+    source = "# archy: disable=Excess Number of Function Arguments  # why\n" + FIVE
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == ()
+    assert [f.smell for f in found.suppressed] == [SMELL_ARGUMENTS]
+
+
+def test_a_directive_with_a_reason_after_two_hyphens_suppresses_the_smell():
+    source = "# archy: disable=Excess Number of Function Arguments -- why\n" + FIVE
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == ()
+    assert [f.smell for f in found.suppressed] == [SMELL_ARGUMENTS]
+
+
+def test_a_trailing_reason_on_an_inline_directive_is_named_not_refused():
+    source = "x = 1  # archy: disable=Large Method  # why\n"
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == (
+        "pkg/m.py:1: an archy directive after code is not supported; "
+        "put it on its own line above the function",
+    )
+
+
+def test_a_directive_chained_after_another_pragma_suppresses_the_smell():
+    source = "# noqa  # archy: disable=Excess Number of Function Arguments\n" + FIVE
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == ()
+    assert [f.smell for f in found.suppressed] == [SMELL_ARGUMENTS]
+
+
+def test_a_chained_directive_above_no_function_is_named():
+    source = "# noqa  # archy: disable=Large Method\nx = 1\n"
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == ("pkg/m.py:1: an archy directive above no function does nothing",)
+
+
+def test_an_inline_directive_chained_after_another_pragma_is_named_as_unsupported():
+    source = (
+        "def f(a, b, c, d, e):  # noqa  # archy: disable=Excess Number of Function Arguments\n"
+        "    return a\n"
+    )
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert [f.smell for f in found.kept] == [SMELL_ARGUMENTS]
+    assert found.notes == (
+        "pkg/m.py:1: an archy directive after code is not supported; "
+        "put it on its own line above the function",
+    )
+
+
+def test_a_form_feed_before_an_inline_directive_keeps_it_inline():
+    """`split("\n")` counts the lines tokenize counts; `splitlines()` also splits on a form feed."""
+    source = (
+        'def g():\n    """Docs with a form feed.\x0c"""\n\nx = 1  # archy: disable=Large Method\n'
+    )
+
+    found = file_findings(source, "pkg/m.py")
+
+    assert found.notes == (
+        "pkg/m.py:4: an archy directive after code is not supported; "
+        "put it on its own line above the function",
+    )
 
 
 def test_a_misspelled_smell_is_refused_with_the_nearest_names():
