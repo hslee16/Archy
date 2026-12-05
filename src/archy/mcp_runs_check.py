@@ -521,7 +521,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
 
 
 def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
-    """`(report, current, graph, config_path)`: the current tree against `baseline`.
+    """`(report, current, full graph, config_path)`: the current tree against `baseline`.
 
     The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
     baseline from a file and one from a git ref cannot drift apart on them.
@@ -538,7 +538,7 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
         }
     )
-    return report, current, graph, config_path
+    return report, current, full, config_path
 
 
 def _with_strict(

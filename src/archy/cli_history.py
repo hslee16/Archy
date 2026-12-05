@@ -393,7 +393,7 @@ def diff(
         update["strict"] = strict_verdict(
             baseline,
             current,
-            graph=g,
+            graph=full,
             root=path,
             target=ratchet_file,
             label=label,
