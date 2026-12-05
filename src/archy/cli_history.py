@@ -245,7 +245,9 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
     g, full = _load_graph_pair(path)
     snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
-    snap = with_smells(snap, path, graph_kwargs(path))
+    # A findings-only file records no smells, so do not spend time finding them.
+    if not findings_only:
+        snap = with_smells(snap, path, graph_kwargs(path))
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only)
     click.echo(f"# baseline written to {target}")

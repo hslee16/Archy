@@ -32,6 +32,7 @@ archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
 from __future__ import annotations
 
 import ast
+import os
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, computed_field
@@ -389,14 +390,32 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
     Walks the tree rather than asking for the import graph's modules: a file in a
     directory with no `__init__.py` is not a module, and a project of loose
     scripts would otherwise report zero files, which a clean project also does.
+    Ignored directories are not entered, so a virtualenv or a pile of agent
+    worktrees costs nothing.
     """
     ignored = frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS))
     extra_roots = tuple(scan_kwargs.get("extra_roots", ()))
-    return {
-        _relative(path, root): path
-        for path in sorted(root.rglob("*.py"))
-        if not is_ignored_path(path, ignored, root, extra_roots=extra_roots)
-    }
+    declared = tuple((root / extra).resolve() for extra in extra_roots)
+
+    def skipped(path: Path) -> bool:
+        return is_ignored_path(path, ignored, root, extra_roots=extra_roots)
+
+    found: list[Path] = []
+    for folder, subfolders, files in os.walk(root):
+        # A directory above a declared root is entered even when it is hidden:
+        # the root below it is not ignored. Each file is still checked.
+        subfolders[:] = [
+            name
+            for name in subfolders
+            if _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
+        ]
+        found.extend(Path(folder, name) for name in files if name.endswith(".py"))
+    return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
+
+
+def _holds_any(directory: Path, declared: tuple[Path, ...]) -> bool:
+    resolved = directory.resolve()
+    return any(root.is_relative_to(resolved) for root in declared)
 
 
 def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:

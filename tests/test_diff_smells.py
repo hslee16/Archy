@@ -8,6 +8,7 @@ expectation below is counted by hand from the sources written here.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -15,11 +16,14 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.diff import Snapshot, compute_diff, read_snapshot, snapshot_to_dict
-from archy.health import Thresholds
+from archy.graph import DEFAULT_IGNORED_DIRS
+from archy.health import COMPLEX_METHOD_NOTE, Thresholds, compute_health
 from archy.mcp import create_server
 from archy.smell_diff import (
+    DETECTOR_VERSION,
     FINDINGS_ONLY_NO_SMELLS,
     NO_SMELL_DATA,
+    OTHER_DETECTOR,
     OTHER_THRESHOLDS,
     SmellDiff,
     SmellInventory,
@@ -30,6 +34,8 @@ from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 
 ARGS = "Excess Number of Function Arguments"
+# A call makes a body non-trivial, so the function can be recognised under a new name.
+WORK = "return g(a)"
 CONDITION = "Complex Conditional"
 
 
@@ -72,16 +78,16 @@ def test_a_new_smell_is_gained_and_the_one_already_there_is_carried(tmp_path: Pa
 @pytest.mark.parametrize(
     "after",
     [
-        pytest.param({"other.py": wide("f")}, id="moved"),
-        pytest.param({"m.py": wide("renamed")}, id="renamed"),
-        pytest.param({"other.py": wide("renamed")}, id="moved-and-renamed"),
-        pytest.param({"m.py": "class C:\n    " + wide("f").replace("\n    ", "\n        ")},
+        pytest.param({"other.py": wide("f", WORK)}, id="moved"),
+        pytest.param({"m.py": wide("renamed", WORK)}, id="renamed"),
+        pytest.param({"other.py": wide("renamed", WORK)}, id="moved-and-renamed"),
+        pytest.param({"m.py": "class C:\n    " + wide("f", WORK).replace("\n    ", "\n        ")},
                      id="into-a-class"),
         pytest.param({"m.py": wide("f", "return b  # edited")}, id="body-edited-in-place"),
     ],
 )  # fmt: skip
 def test_the_same_function_is_not_a_new_finding(tmp_path: Path, after: dict[str, str]):
-    diff = _compare(tmp_path, {"m.py": wide("f")}, after)
+    diff = _compare(tmp_path, {"m.py": wide("f", WORK)}, after)
     assert len(collect_smells(tmp_path / "after").records) == 1  # the finding is still there
     assert _outcome(diff) == ([], [])
 
@@ -108,8 +114,8 @@ def test_a_new_function_taking_the_old_name_does_not_claim_the_renamed_ones_find
 ):
     diff = _compare(
         tmp_path,
-        {"m.py": wide("f", "return a")},
-        {"m.py": wide("f", "return e") + wide("was_f", "return a")},
+        {"m.py": wide("f", WORK)},
+        {"m.py": wide("f", "return e") + wide("was_f", WORK)},
     )
     # `f` is the new code; `was_f` is the old body under a new name.
     assert [f.function for f in diff.gained] == ["f"]
@@ -178,7 +184,7 @@ def test_a_file_unreadable_on_either_side_is_named_not_called_gained_or_cleared(
 
 def test_a_record_without_a_fingerprint_matches_by_name_only(tmp_path: Path):
     inventory = _tree(tmp_path / "p", {"m.py": wide("f")})
-    record = inventory.records[0].model_copy(update={"fingerprint": ""})
+    record = inventory.records[0].model_copy(update={"fingerprint": "", "trivial": False})
     other = record.model_copy(
         update={"finding": record.finding.model_copy(update={"function": "g"})}
     )
@@ -379,3 +385,267 @@ def test_since_ignores_files_a_ref_can_never_hold(project: Path, surface: str):
         smells = structured["result"]["smells"]
     assert [f["path"] for f in smells["gained"]] == ["pkg/new.py"]
     assert smells["cleared"] == []
+
+
+STUBS = ["pass", "...", "return None", "raise NotImplementedError"]
+
+
+@pytest.mark.parametrize("body", [*STUBS, "return self._run(a)"])
+def test_a_new_function_with_a_removed_ones_body_is_not_taken_for_it(tmp_path: Path, body: str):
+    new = f"def send(a, b, c, d, e, f, g, h):\n    {body}\n"
+    diff = _compare(tmp_path, {"a.py": wide("load", body)}, {"b.py": new})
+    assert _outcome(diff) == ([("b.py", "send", ARGS)], [("a.py", "load", ARGS)])
+
+
+@pytest.mark.parametrize("body", STUBS)
+def test_a_trivial_body_is_not_recognised_under_another_name(tmp_path: Path, body: str):
+    diff = _compare(tmp_path, {"a.py": wide("load", body)}, {"b.py": wide("send", body)})
+    assert _outcome(diff) == ([("b.py", "send", ARGS)], [("a.py", "load", ARGS)])
+
+
+@pytest.mark.parametrize("name", ["load", "send"])
+def test_other_parameter_names_make_a_different_function(tmp_path: Path, name: str):
+    other = f"def {name}(v, w, x, y, z):\n    return a\n"
+    diff = _compare(tmp_path, {"a.py": wide("load")}, {"b.py": other})
+    assert _outcome(diff) == ([("b.py", name, ARGS)], [("a.py", "load", ARGS)])
+
+
+@pytest.mark.parametrize("body", [*STUBS, "return a"])
+def test_a_function_moved_under_its_own_name_is_carried(tmp_path: Path, body: str):
+    diff = _compare(tmp_path, {"a.py": wide("load", body)}, {"b.py": wide("load", body)})
+    assert _outcome(diff) == ([], [])
+
+
+@pytest.mark.parametrize("receiver", ["self", "cls"])
+def test_a_method_that_becomes_a_function_keeps_its_finding(tmp_path: Path, receiver: str):
+    method = f"class C:\n    def f({receiver}, a, b, c, d, e):\n        return g(a)\n"
+    function = "def moved(a, b, c, d, e):\n    return g(a)\n"
+    diff = _compare(tmp_path, {"m.py": method}, {"m.py": function})
+    assert _outcome(diff) == ([], [])
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param("a, b, c, d, *e", id="star"),
+        pytest.param("a, b, c, d, **e", id="double-star"),
+        pytest.param("a, b, c, d, *, z", id="keyword-only"),
+    ],
+)
+def test_every_kind_of_parameter_is_part_of_the_signature(tmp_path: Path, params: str):
+    changed = f"def g({params}):\n    return a\n"
+    diff = _compare(tmp_path, {"m.py": wide("f")}, {"m.py": changed})
+    assert _outcome(diff) == ([("m.py", "g", ARGS)], [("m.py", "f", ARGS)])
+
+
+def test_the_unmoved_original_keeps_its_finding_when_a_copy_sorts_first(tmp_path: Path):
+    diff = _compare(tmp_path, {"z.py": wide("f")}, {"a.py": wide("f"), "z.py": wide("f")})
+    assert _outcome(diff) == ([("a.py", "f", ARGS)], [])
+
+
+TWO = "def f(a, b, c, d, e):\n    if a and b and c:\n        return 1\n"
+
+
+def test_a_moved_functions_two_smells_pair_with_themselves(tmp_path: Path):
+    # `args` hidden before, `condition` hidden after. Pairing across smells would
+    # lose that `condition` is newly hidden.
+    diff = _compare(
+        tmp_path,
+        {"a.py": f"# archy: disable={ARGS}\n{TWO}"},
+        {"b.py": f"# archy: disable={CONDITION}\n{TWO}"},
+    )
+    assert [f.smell for f in diff.newly_suppressed] == [CONDITION]
+    assert _outcome(diff) == ([], [])
+    renamed = _compare(
+        tmp_path / "renamed",
+        {"a.py": f"# archy: disable={ARGS}\n{TWO}"},
+        {"b.py": f"# archy: disable={CONDITION}\n" + TWO.replace("def f(", "def g(")},
+    )
+    assert [f.smell for f in renamed.newly_suppressed] == [CONDITION]
+    assert _outcome(renamed) == ([], [])
+
+
+def test_without_a_fingerprint_a_move_is_not_assumed(tmp_path: Path):
+    inventory = _tree(tmp_path / "p", {"m.py": wide("f")})
+    record = inventory.records[0].model_copy(update={"fingerprint": ""})
+    elsewhere = record.model_copy(
+        update={"finding": record.finding.model_copy(update={"path": "n.py"})}
+    )
+    diff = compare_smells(
+        inventory.model_copy(update={"records": (record,)}),
+        inventory.model_copy(update={"records": (elsewhere,)}),
+    )
+    assert _outcome(diff) == ([("n.py", "f", ARGS)], [("m.py", "f", ARGS)])
+
+
+def test_a_file_that_cannot_be_read_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    read = Path.read_text
+
+    def refuse(self: Path, *args, **kwargs):
+        if self.name == "locked.py":
+            raise PermissionError("no")
+        return read(self, *args, **kwargs)
+
+    (tmp_path / "locked.py").write_text(wide("f"))
+    (tmp_path / "open.py").write_text(wide("g"))
+    monkeypatch.setattr(Path, "read_text", refuse)
+    inventory = collect_smells(tmp_path)
+    assert [(s.path, s.reason) for s in inventory.skipped] == [("locked.py", "PermissionError: no")]
+    assert [r.finding.path for r in inventory.records] == ["open.py"]
+
+
+def test_the_current_reason_wins_for_a_file_unreadable_on_both_sides(tmp_path: Path):
+    diff = _compare(
+        tmp_path,
+        {"z.py": "def (:\n", "a.py": "def (:\n"},
+        {"z.py": "# archy: disable=No Such Smell\ndef f():\n    pass\n", "a.py": "def (:\n"},
+    )
+    assert [s.path for s in diff.skipped] == ["a.py", "z.py"]
+    assert diff.skipped[1].reason.startswith("DirectiveError")
+    assert diff.notes == (COMPLEX_METHOD_NOTE,)
+
+
+def test_findings_are_listed_by_path_line_smell_and_name(tmp_path: Path):
+    # Records arrive per function in detector order (arguments before condition),
+    # kept before hidden, so neither list is sorted as it arrives.
+    hidden = f"# archy: disable={ARGS}\n"
+    after = {"b.py": TWO, "a.py": wide("late") + TWO.replace("def f(", "def other(")}
+    diff = _compare(tmp_path / "gained", {}, after)
+    assert [(f.path, f.line, f.smell) for f in diff.gained] == [
+        ("a.py", 1, ARGS),
+        ("a.py", 3, CONDITION),
+        ("a.py", 3, ARGS),
+        ("b.py", 1, CONDITION),
+        ("b.py", 1, ARGS),
+    ]
+    both = _compare(
+        tmp_path / "hidden",
+        {"z.py": wide("old")},
+        {"z.py": wide("old", above=hidden), "a.py": wide("new", "return b", above=hidden)},
+    )
+    assert [f.path for f in both.newly_suppressed] == ["a.py", "z.py"]
+
+
+def test_findings_that_tie_on_path_line_and_smell_are_listed_by_name(tmp_path: Path):
+    inventory = _tree(tmp_path / "p", {"m.py": wide("f")})
+    record = inventory.records[0]
+    records = tuple(
+        record.model_copy(
+            update={
+                "finding": record.finding.model_copy(update={"function": name}),
+                "fingerprint": name,
+            }
+        )
+        for name in ("zed", "abe")
+    )
+    diff = compare_smells(
+        inventory.model_copy(update={"records": ()}),
+        inventory.model_copy(update={"records": records}),
+    )
+    assert [f.function for f in diff.gained] == ["abe", "zed"]
+
+
+SAMPLE = (
+    "class C:\n    def m(self, a, b, c, d, *e, f, **g):\n        pass\n\n\n"
+    "def n(a, b):\n    if a and b and a:\n        if a:\n            for x in b:\n"
+    "                while x:\n                    return x\n"
+)
+
+
+PINNED = [
+    (
+        "C.m",
+        "Excess Number of Function Arguments",
+        7,
+        "a,b,c,d,*e,f,**g",
+        True,
+        "33f5f79c4d972e62e01eca000e6230e9",
+    ),
+    ("n", "Deep, Nested Complexity", 4, "a,b", False, "aaa7db4833af670105ebb8e1c0d71d7b"),
+    ("n", "Complex Conditional", 2, "a,b", False, "aaa7db4833af670105ebb8e1c0d71d7b"),
+]
+
+
+def test_what_a_snapshot_records_cannot_change_without_a_new_detector_version(tmp_path: Path):
+    # If this goes red, stored baselines would compare wrongly: bump
+    # DETECTOR_VERSION and re-pin both.
+    inventory = _tree(tmp_path / "p", {"m.py": SAMPLE})
+    pinned = [
+        (
+            r.finding.function,
+            r.finding.smell,
+            r.finding.value,
+            r.signature,
+            r.trivial,
+            r.fingerprint,
+        )
+        for r in inventory.records
+    ]
+    assert DETECTOR_VERSION == 1
+    assert pinned == PINNED
+
+
+def test_another_detector_version_is_not_compared(tmp_path: Path):
+    current = _tree(tmp_path / "p", {"m.py": wide("f")})
+    old = current.model_copy(update={"detector": DETECTOR_VERSION + 1})
+    diff = compare_smells(old, current)
+    assert (diff.compared, diff.not_compared, diff.gained) == (False, OTHER_DETECTOR, ())
+
+
+def test_the_headline_says_when_smells_were_not_compared(project: Path):
+    _invoke("snapshot", str(project))
+    baseline = project / ".archy" / "baseline.json"
+    old = json.loads(baseline.read_text())
+    del old["smells"]
+    baseline.write_text(json.dumps(old))
+    payload = json.loads(_invoke("diff", str(project), "--format", "json"))
+    assert "smells not compared" in payload["summary"]["headline"]
+
+
+def test_a_findings_only_snapshot_does_not_look_for_smells(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def never(*args, **kwargs):
+        raise AssertionError("smells collected for a file that cannot hold them")
+
+    monkeypatch.setattr("archy.cli_history.with_smells", never)
+    _invoke("snapshot", str(project), "--findings-only", "--out", str(project / "base.json"))
+
+
+def test_the_walk_does_not_enter_ignored_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    for rel in ("kept.py", ".venv/lib/v.py", "vendor/v.py", ".hidden/h.py", ".w/src/s.py",
+                ".w/other/o.py", "build/b.py", "pkg/build/__init__.py"):  # fmt: skip
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x = 1\n")
+    entered: list[str] = []
+    walk = os.walk
+
+    def spy(top, **kwargs):
+        for folder, subfolders, files in walk(top, **kwargs):
+            entered.append(Path(folder).relative_to(tmp_path).as_posix())
+            yield folder, subfolders, files
+
+    monkeypatch.setattr(os, "walk", spy)
+    report = compute_health(
+        tmp_path, ignored_dirs=DEFAULT_IGNORED_DIRS | {"vendor"}, extra_roots=(".w/src",)
+    )
+    assert [f.path for f in report.files] == [".w/src/s.py", "kept.py", "pkg/build/__init__.py"]
+    assert sorted(entered) == [".", ".w", ".w/src", "pkg", "pkg/build"]
+
+
+def test_skipped_files_from_either_side_are_listed_in_path_order(tmp_path: Path):
+    diff = _compare(tmp_path, {"z.py": "def (:\n"}, {"a.py": "def (:\n"})
+    assert [s.path for s in diff.skipped] == ["a.py", "z.py"]
+
+
+def test_a_link_into_an_ignored_directory_is_still_left_out(tmp_path: Path):
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "v.py").write_text("x = 1\n")
+    (tmp_path / "kept.py").write_text("x = 1\n")
+    try:
+        (tmp_path / "link.py").symlink_to(tmp_path / ".venv" / "v.py")
+    except OSError:
+        pytest.skip("this machine cannot create symlinks")
+    assert [f.path for f in compute_health(tmp_path).files] == ["kept.py"]

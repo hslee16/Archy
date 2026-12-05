@@ -417,6 +417,8 @@ def _make_headline(diff: DiffReport) -> str:
 def _smell_parts(smells: SmellDiff | None) -> list[str]:
     if smells is None:
         return []
+    if not smells.compared:
+        return ["smells not compared"]
     if not (smells.gained or smells.cleared):
         return []
     return [f"smells +{len(smells.gained)}/-{len(smells.cleared)}"]

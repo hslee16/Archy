@@ -7,15 +7,21 @@ would add. Gained and cleared findings are listed
 separately and never netted, so a change that swaps one smell for another shows
 both.
 
-**Which findings are the same one.** A function's identity is the fingerprint of
-its body (`FunctionFeatures.concrete_hash`: the tokens as written, ignoring
-layout and comments), so a function that moved or was renamed is carried. An
-edited body has a new fingerprint, so a finding is also carried when the same
-file still has the same function name with the same smell; without that, every
-edit to an already flagged function would read as a new smell. Findings pair one
-to one, in this order: unchanged, moved, renamed, edited in place. A function
-that is renamed or moved AND edited in one change shows as one cleared and one
-gained finding.
+**Which findings are the same one.** A function is recognised by the fingerprint
+of its body (`FunctionFeatures.concrete_hash`: the tokens as written, ignoring
+layout and comments) and its parameter names (a leading `self`/`cls` aside). A
+move to another file keeps the finding when both match and so does the qualified
+name. A rename keeps it when both match and the body is not trivial
+(`FunctionFeatures.is_trivial`: no branch, call, block or nested def), because
+`pass`, `...` or `return None` say nothing about which function this is. An edit
+changes the fingerprint, so a finding is also carried when the same file still has
+the same function name with the same smell; without that, every edit to an already
+flagged function would read as a new smell. Findings pair one to one, in this
+order: unchanged, moved, renamed, edited in place. A function renamed or moved AND
+edited (body or parameters) in one change shows as one cleared and one gained.
+
+What remains: two functions with the same non-trivial body and parameter names are
+indistinguishable, so deleting one and adding the other reads as a rename.
 
 A carried finding whose measured value grew is still carried.
 
@@ -28,13 +34,14 @@ archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 
-from archy.complexity import extract_function_features
+from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
 from archy.health import (
     COMPLEX_METHOD_NOTE,
@@ -54,6 +61,12 @@ FINDINGS_ONLY_NO_SMELLS = (
     "(`--since REF`, MCP `since`)"
 )
 OTHER_THRESHOLDS = "the baseline used different smell thresholds; re-run `archy snapshot`"
+OTHER_DETECTOR = "the baseline used a different smell detector; re-run `archy snapshot`"
+
+# Bump when the same source can give different records: a detector or threshold
+# rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
+# the records of a sample, so such a change cannot land without it.
+DETECTOR_VERSION = 1
 
 
 class SmellRecord(BaseModel):
@@ -63,6 +76,8 @@ class SmellRecord(BaseModel):
 
     finding: Finding
     fingerprint: str
+    signature: str
+    trivial: bool
     suppressed: bool = False
 
 
@@ -72,6 +87,7 @@ class SmellInventory(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     thresholds: Thresholds
+    detector: int = DETECTOR_VERSION
     records: tuple[SmellRecord, ...] = ()
     skipped: tuple[SkippedFile, ...] = ()
 
@@ -157,15 +173,46 @@ def _file_records(file: Path, rel: str, limits: Thresholds) -> list[SmellRecord]
     if not (found.kept or found.suppressed):
         return []
     features = extract_function_features(source.encode("utf-8"))
+    signatures = _signatures(source)
     return [
-        SmellRecord(
-            finding=finding,
-            fingerprint=features[finding.line].concrete_hash if finding.line in features else "",
-            suppressed=suppressed,
-        )
+        _record(finding, features.get(finding.line), signatures[finding.line], suppressed)
         for group, suppressed in ((found.kept, False), (found.suppressed, True))
         for finding in group
     ]
+
+
+def _record(
+    finding: Finding, body: FunctionFeatures | None, signature: str, suppressed: bool
+) -> SmellRecord:
+    # No features means no fingerprint, and then only the name can match.
+    body = body or FunctionFeatures()
+    return SmellRecord(
+        finding=finding,
+        fingerprint=body.concrete_hash,
+        signature=signature,
+        trivial=body.is_trivial,
+        suppressed=suppressed,
+    )
+
+
+def _signatures(source: str) -> dict[int, str]:
+    """Each function's parameter names, keyed by its `def` line."""
+    return {
+        node.lineno: _parameter_names(node.args)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    }
+
+
+def _parameter_names(args: ast.arguments) -> str:
+    """`a,b,*rest,**kw`. A leading `self`/`cls` is left out, so a method that
+    becomes a module function without using it is still the same one."""
+    positional = [a.arg for a in (*args.posonlyargs, *args.args)]
+    if positional[:1] in (["self"], ["cls"]):
+        positional = positional[1:]
+    star = [f"*{args.vararg.arg}"] if args.vararg else []
+    double = [f"**{args.kwarg.arg}"] if args.kwarg else []
+    return ",".join([*positional, *star, *(a.arg for a in args.kwonlyargs), *double])
 
 
 def compare_smells(
@@ -174,8 +221,8 @@ def compare_smells(
     """`current` against `baseline`, or why the two cannot be compared."""
     if baseline is None:
         return SmellDiff(not_compared=FINDINGS_ONLY_NO_SMELLS if findings_only else NO_SMELL_DATA)
-    if baseline.thresholds != current.thresholds:
-        return SmellDiff(not_compared=OTHER_THRESHOLDS)
+    if changed := _measured_differently(baseline, current):
+        return SmellDiff(not_compared=changed)
     pairs, old, new = _pair(list(baseline.records), list(current.records))
     # A finding is not called new or gone when the other side could not read its file.
     new = _outside(new, baseline.skipped)
@@ -188,6 +235,14 @@ def compare_smells(
         skipped=_by_path(*baseline.skipped, *current.skipped),
         notes=(COMPLEX_METHOD_NOTE,),
     )
+
+
+def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
+    if baseline.detector != current.detector:
+        return OTHER_DETECTOR
+    if baseline.thresholds != current.thresholds:
+        return OTHER_THRESHOLDS
+    return None
 
 
 def _outside(records: list[SmellRecord], skipped: tuple[SkippedFile, ...]) -> list[SmellRecord]:
@@ -216,11 +271,15 @@ def _unchanged(r: SmellRecord) -> Hashable:
 
 
 def _moved(r: SmellRecord) -> Hashable:
-    return (r.finding.smell, r.fingerprint, r.finding.function) if r.fingerprint else None
+    if not r.fingerprint:
+        return None
+    return (r.finding.smell, r.fingerprint, r.signature, r.finding.function)
 
 
 def _renamed(r: SmellRecord) -> Hashable:
-    return (r.finding.smell, r.fingerprint) if r.fingerprint else None
+    if not r.fingerprint or r.trivial:
+        return None
+    return (r.finding.smell, r.fingerprint, r.signature)
 
 
 def _edited(r: SmellRecord) -> Hashable:
