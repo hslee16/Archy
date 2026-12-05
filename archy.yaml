@@ -82,6 +82,7 @@ layers:
       - "archy.impact"
       - "archy.path_kinds"
       - "archy.ratchet"
+      - "archy.run_all"
       - "archy.strict_scope"
       - "archy.refactor"
       - "archy.simulate"

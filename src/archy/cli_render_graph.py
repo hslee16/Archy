@@ -28,6 +28,9 @@ def _affected_to_dict(result: Affected) -> dict:
         "modules_beyond_depth": result.modules_beyond_depth,
         "test_filter": result.test_filter,
         "whole_suite_reason": result.whole_suite_reason,
+        "run_all": result.run_all,
+        "run_all_matches": [m.model_dump() for m in result.run_all_matches],
+        "run_all_unmatched_patterns": list(result.run_all_unmatched_patterns),
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
@@ -101,6 +104,21 @@ def _whole_suite_lines(reason: str | None) -> list[str]:
     return [f"# {reason}"] if reason else []
 
 
+def _run_all_lines(result: Affected) -> list[str]:
+    """Which files selected the whole suite, and which patterns look dead (#1178)."""
+    lines: list[str] = []
+    if result.run_all:
+        lines.append("# run_all: changed file(s) matching affected.run_all_when_changed:")
+        lines.extend(f"  * {m.file} (pattern {m.pattern})" for m in result.run_all_matches)
+    if result.run_all_unmatched_patterns:
+        lines.append(
+            "# affected.run_all_when_changed pattern(s) matching no file "
+            "(check the spelling; a directory is written dir/**):"
+        )
+        lines.extend(f"  ? {pattern}" for pattern in result.run_all_unmatched_patterns)
+    return lines
+
+
 def _unresolved_note_lines(result: Affected) -> list[str]:
     """For `--quiet`: stdout is what xargs reads, so what was not looked up goes to stderr."""
     return _unresolved_and_changed_lines(result.unresolved, (), _hint_map(result.unresolved_hints))
@@ -136,6 +154,8 @@ def _quiet_note_lines(result: Affected) -> list[str]:
     return [
         *_beyond_depth_lines(result),
         *_whole_suite_lines(result.whole_suite_reason),
+        *_run_all_lines(result),
+        *_caveat_lines(result.empty_caveat if result.run_all else None),
         *_deleted_lines(result.deleted),
         *_unresolved_note_lines(result),
         *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
@@ -151,8 +171,9 @@ def _affected_to_text(result: Affected) -> str:
         )
     else:
         cap = "" if result.depth is None else f"depth={result.depth}, "
+        suite = "run_all, whole suite: " if result.run_all else ""
         headline = (
-            f"# {cap}"
+            f"# {cap}{suite}"
             f"{len(result.impacted_tests)} test(s), "
             f"{len(result.impacted_modules)} module(s) "
             f"affected by {len(result.changed)} changed module(s)"
@@ -161,6 +182,7 @@ def _affected_to_text(result: Affected) -> str:
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
     lines.extend(_whole_suite_lines(result.whole_suite_reason))
+    lines.extend(_run_all_lines(result))
     lines.extend(_deleted_lines(result.deleted))
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Tests to run:", result.impacted_tests))

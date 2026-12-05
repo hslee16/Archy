@@ -40,6 +40,7 @@ _TOP_LEVEL_KEYS = (
     "max_modules",
     "min_layers_present",
     "exclude_type_checking_imports",
+    "affected",
 )
 
 
@@ -53,6 +54,14 @@ _REQUIRED_KEYS = ("source", "must_reach", "reason", "within")
 
 
 _SDP_KEYS = ("enabled", "tolerance", "mode")
+
+
+_AFFECTED_KEYS = ("run_all_when_changed",)
+
+
+# Characters `affected`'s globs read literally, so a pattern using them as syntax
+# would never match and the rule could not fire.
+_GLOB_UNSUPPORTED = ("\\", "[", "]", "{", "}")
 
 
 # `exclude:` entries are compared as whole directory names, so an entry with any of
@@ -153,6 +162,7 @@ def load_config(path: Path) -> LayerConfig:
     exclude_type_checking = _parse_optional_bool(
         raw.get("exclude_type_checking_imports"), "exclude_type_checking_imports", path
     )
+    run_all_when_changed = _parse_run_all_when_changed(raw.get("affected"), path)
     return LayerConfig(
         layers=tuple(layers),
         forbid=tuple(forbid),
@@ -163,7 +173,57 @@ def load_config(path: Path) -> LayerConfig:
         max_modules=max_modules,
         min_layers_present=min_layers_present,
         exclude_type_checking_imports=exclude_type_checking,
+        run_all_when_changed=run_all_when_changed,
     )
+
+
+def _parse_run_all_when_changed(raw: object, path: Path) -> tuple[str, ...]:
+    """Validate `affected: {run_all_when_changed: [...]}`. Absent -> no patterns."""
+    if raw is None:
+        return ()
+    body = _as_str_dict(raw, "`affected`", path)
+    _reject_unknown_keys(body, _AFFECTED_KEYS, "`affected`", path)
+    patterns = body.get("run_all_when_changed")
+    if patterns is None:
+        return ()
+    field = "affected.run_all_when_changed"
+    if not isinstance(patterns, list):
+        raise LayerConfigError(f"`{field}` must be a list of non-empty strings in {path}")
+    parsed = _parse_str_list(patterns, field, path)
+    for pattern in parsed:
+        problem = _file_glob_problem(pattern)
+        if problem is not None:
+            raise LayerConfigError(f"`{field}` pattern {pattern!r} in {path} {problem}")
+    return tuple(parsed)
+
+
+def _file_glob_problem(pattern: str) -> str | None:
+    """Why `pattern` could never match a file path as written, or None."""
+    return _glob_syntax_problem(pattern) or _glob_path_problem(pattern)
+
+
+def _glob_syntax_problem(pattern: str) -> str | None:
+    unsupported = next((ch for ch in _GLOB_UNSUPPORTED if ch in pattern), None)
+    if unsupported is not None:
+        return (
+            f"contains {unsupported!r}, which is not glob syntax here; only `*`, `**` and `?` "
+            "are, and `/` separates directories."
+        )
+    if pattern.startswith("!"):
+        return "starts with '!', but patterns cannot be negated."
+    if any("**" in segment and segment != "**" for segment in pattern.split("/")):
+        return "glues `**` to other characters; `**` must be a whole segment (`data/**/*.json`)."
+    return None
+
+
+def _glob_path_problem(pattern: str) -> str | None:
+    if pattern.startswith("/"):
+        return "is absolute, but patterns are relative to the directory holding archy.yaml."
+    if pattern.endswith("/"):
+        return f"names a directory, but patterns match files; write {pattern + '**'!r}."
+    if any(segment in ("", ".", "..") for segment in pattern.split("/")):
+        return "has an empty, '.' or '..' segment, which no relative file path contains."
+    return None
 
 
 def _parse_optional_bool(value: object, field: str, path: Path) -> bool | None:

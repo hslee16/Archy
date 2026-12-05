@@ -170,6 +170,9 @@ class LayerConfig(BaseModel):
     # never asked keeps its old exit codes. The CLI flag and the MCP argument
     # override it in either direction. Named after import-linter's key.
     exclude_type_checking_imports: bool | None = None
+    # `affected.run_all_when_changed` (#1178): file globs, relative to the
+    # config's directory, whose change selects the whole suite. Empty = none.
+    run_all_when_changed: tuple[str, ...] = ()
 
     def forbid_declared(self) -> str:
         """`"3 forbid rules declared"`, the phrase CLI and MCP both open with."""

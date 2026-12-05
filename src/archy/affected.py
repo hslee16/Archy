@@ -5,7 +5,8 @@ reachable set with the chains explaining it, `find_affected` is the CI-shaped
 variant that classifies the impacted set into "test files to run" and "other
 modules touched" using either auto-detected test conventions or a user-supplied
 glob. Traversal is unbounded unless the caller passes a depth, and then the
-result counts what the cap left out (#1197).
+result counts what the cap left out (#1197). A changed file matching
+`affected.run_all_when_changed` selects every test file (`archy.run_all`).
 
 The intended use is `git diff --name-only | archy affected --stdin`:
 given the changed files in a PR, surface the precise set of tests whose
@@ -37,6 +38,7 @@ from archy.impact import (
     opaque_sites_in,
 )
 from archy.reach import with_package_init_edges
+from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
 
 DELETED_OR_RENAMED_REASON = (
     "deleted or renamed; archy scans the current tree, so its dependents are not selected"
@@ -57,6 +59,11 @@ _AUTO_TEST_GLOBS: tuple[str, ...] = (
     "**/*_test.py",
 )
 _AUTO_TEST_DIR = "tests"
+
+_RUN_ALL_NO_TESTS_CAVEAT = (
+    "The whole suite was selected but archy found no test file, so this list is empty. "
+    "Run your test runner without a file list."
+)
 
 # A changed file under `tests/` is selected even when it only holds helpers, so
 # a selection of nothing else is as good as an empty one (#1175).
@@ -83,8 +90,12 @@ class Affected(BaseModel):
     tests_beyond_depth: int = 0
     modules_beyond_depth: int = 0
     # Set when a changed conftest applies to every test file, so that selecting
-    # the whole suite does not read as a bug (#1175).
+    # the whole suite does not read as a bug (#1175), or when a changed file is
+    # in `run_all_matches`.
     whole_suite_reason: str | None = None
+    # Changed files that archy.yaml says select the whole suite (#1178).
+    run_all_matches: tuple[RunAllMatch, ...] = ()
+    run_all_unmatched_patterns: tuple[str, ...] = ()
     # Changed modules whose file name does not say "test". Not on the wire: it
     # only decides `empty_caveat`.
     changed_not_test_named: tuple[str, ...] = Field(default=(), exclude=True)
@@ -103,6 +114,8 @@ class Affected(BaseModel):
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
+        if self.run_all:
+            return None if self.impacted_tests else _RUN_ALL_NO_TESTS_CAVEAT
         if not self.changed or not set(self.impacted_tests) <= set(self.changed_not_test_named):
             return None
         if self.tests_beyond_depth:
@@ -117,14 +130,21 @@ class Affected(BaseModel):
 
     @computed_field
     @property
+    def run_all(self) -> bool:
+        """A changed file matched `affected.run_all_when_changed`."""
+        return bool(self.run_all_matches)
+
+    @computed_field
+    @property
     def nothing_resolved(self) -> bool:
         """No file resolved to a module, so "0 tests affected" answers nothing.
 
         Deleted or renamed files do not count as unresolved here: they have their
         own explanation (`deleted_reason`), and a run of only those is not a
-        lookup that failed.
+        lookup that failed. Never true with `run_all`, which selects tests
+        without looking a module up.
         """
-        return bool(self.unresolved) and not self.changed
+        return bool(self.unresolved) and not self.changed and not self.run_all
 
     @computed_field
     @property
@@ -132,9 +152,10 @@ class Affected(BaseModel):
         """Some files resolved and some did not, so the selection is partial (#1176).
 
         Deleted or renamed files are left to `deleted_reason`, as in
-        `nothing_resolved`.
+        `nothing_resolved`. With `run_all` the selection is the whole suite, not
+        a partial one.
         """
-        return bool(self.unresolved) and bool(self.changed)
+        return bool(self.unresolved) and bool(self.changed) and not self.run_all
 
     @computed_field
     @property
@@ -151,6 +172,7 @@ def find_affected(
     project_root: Path,
     depth: int | None = None,
     test_filter: str | None = None,
+    run_all: RunAllRule | None = None,
 ) -> Affected:
     """Return modules and tests transitively affected by `files`.
 
@@ -169,12 +191,13 @@ def find_affected(
     every impacted module is in exactly one of them. `impacted_tests` is what
     to run, so unlike `impacted_modules` it can hold changed files (#1175).
     Implicit package-initialization edges count as one hop each.
+
+    A file matching `run_all` puts every test file in `impacted_tests`, and is
+    left out of `unresolved` and `deleted`: the whole suite answers for it.
     """
     _require_depth(depth)
-    changed, unresolved, deleted = _resolve_files(graph, files, project_root)
-    deleted, unresolved, unresolved_hints = _reclassify_typos(
-        graph, deleted, unresolved, project_root
-    )
+    hits = run_all.hits(files, project_root) if run_all else RunAllHits()
+    changed, unresolved, deleted, unresolved_hints = _look_up(graph, files, project_root, hits)
 
     reached = _ancestors(with_package_init_edges(graph), changed, depth=depth)
 
@@ -185,6 +208,9 @@ def find_affected(
     select = partial(_select_tests, graph, changed, is_test=is_test)
     tests, modules = select(impacted)
     tests_beyond, modules_beyond = _count_beyond(select, impacted, everything, (tests, modules))
+    if hits.matches:
+        tests, modules = _whole_suite(graph, project_root, is_test, (tests, modules))
+        tests_beyond = 0
 
     # `impacted` too: conftest expansion drops the conftest itself, which is
     # where plugin loading usually sits.
@@ -206,7 +232,10 @@ def find_affected(
         tests_beyond_depth=tests_beyond,
         modules_beyond_depth=modules_beyond,
         test_filter=test_filter,
-        whole_suite_reason=_whole_suite_reason(graph, changed, project_root, is_test),
+        whole_suite_reason=hits.reason
+        or _whole_suite_reason(graph, changed, project_root, is_test),
+        run_all_matches=hits.matches,
+        run_all_unmatched_patterns=hits.unmatched_patterns,
         changed_not_test_named=_not_test_named(graph, changed),
     )
 
@@ -214,6 +243,27 @@ def find_affected(
 def _require_depth(depth: int | None) -> None:
     if depth is not None and depth < 1:
         raise ValueError(f"depth must be >= 1, got {depth}")
+
+
+def _look_up(
+    graph: nx.DiGraph, files: list[Path], project_root: Path, hits: RunAllHits
+) -> tuple[set[str], list[str], list[str], tuple[UnresolvedHint, ...]]:
+    """(changed modules, unresolved, deleted, hints), leaving out what `hits` answers for."""
+    changed, unresolved, deleted = _resolve_files(graph, files, project_root)
+    unresolved, deleted = (
+        [f for f in paths if f not in hits.inputs] for paths in (unresolved, deleted)
+    )
+    deleted, unresolved, hints = _reclassify_typos(graph, deleted, unresolved, project_root)
+    return changed, unresolved, deleted, hints
+
+
+def _whole_suite(
+    graph: nx.DiGraph, project_root: Path, is_test, selected: tuple[set[str], set[str]]
+) -> tuple[set[str], set[str]]:
+    """`selected` (tests, modules) with every test file added to the tests."""
+    tests, modules = selected
+    suite = _tests_under(graph, project_root.resolve(), is_test)
+    return tests | suite, modules - suite
 
 
 def _resolve_files(
@@ -337,7 +387,7 @@ def _not_test_named(graph: nx.DiGraph, names: set[str]) -> tuple[str, ...]:
     A filter such as `tests/**` matches helpers too, so it cannot tell a test
     from one; the file name is the only evidence used.
     """
-    patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    patterns = [compile_glob(g) for g in _AUTO_TEST_GLOBS]
     return tuple(
         sorted(
             q
@@ -461,7 +511,7 @@ def _test_classifier(project_root: Path, test_filter: str | None):
     root = project_root.resolve()
 
     if test_filter is not None:
-        pattern = _compile_glob(test_filter)
+        pattern = compile_glob(test_filter)
 
         def _user(path: Path) -> bool:
             rel = _rel_to_root(path, root)
@@ -471,7 +521,7 @@ def _test_classifier(project_root: Path, test_filter: str | None):
 
         return _user
 
-    auto_patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    auto_patterns = [compile_glob(g) for g in _AUTO_TEST_GLOBS]
 
     def _auto(path: Path) -> bool:
         rel = _rel_to_root(path, root)
@@ -494,57 +544,3 @@ def _rel_to_root(path: Path, root: Path) -> Path | None:
         return path.resolve().relative_to(root)
     except ValueError:
         return None
-
-
-def _compile_glob(pattern: str) -> re.Pattern[str]:
-    """Translate a recursive glob to a regex.
-
-    Semantics match the common "gitignore-ish" recursive glob:
-    - `**` matches any number of path segments (including zero)
-    - `*` matches anything except `/`
-    - `?` matches a single character except `/`
-    - everything else is literal
-
-    This is reimplemented rather than using `fnmatch.translate` because
-    `fnmatch` has no concept of `**`, and rather than using
-    `PurePath.match` because recursive `**` only landed in Python 3.13
-    and archy targets 3.10+.
-    """
-    out: list[str] = []
-    i = 0
-    while i < len(pattern):
-        c = pattern[i]
-        if c == "*":
-            if i + 1 < len(pattern) and pattern[i + 1] == "*":
-                # `**` only crosses path separators when it is a *complete*
-                # path segment, i.e. bounded by `/` (or string start/end) on
-                # both sides -- matching git/pathlib `full_match` semantics.
-                # `**/<rest>` matches zero or more leading segments; a bare
-                # trailing `**` matches any remainder. A `**` glued to other
-                # characters (e.g. `**.py`, `a/**b`) is NOT recursive; it
-                # degrades to a single in-segment `*` so it can't leak across
-                # `/` and silently over-select nested paths.
-                left_ok = i == 0 or pattern[i - 1] == "/"
-                if left_ok and i + 2 < len(pattern) and pattern[i + 2] == "/":
-                    out.append("(?:.*/)?")
-                    i += 3
-                    continue
-                if left_ok and i + 2 == len(pattern):
-                    out.append(".*")
-                    i += 2
-                    continue
-                out.append("[^/]*")
-                i += 2
-                continue
-            out.append("[^/]*")
-        elif c == "?":
-            out.append("[^/]")
-        else:
-            # Every non-glob character is a literal. Escape via `re.escape`
-            # (a no-op for ordinary chars) so ALL regex metachars are covered
-            # -- a hand-maintained allowlist silently omitted `[`/`]`, which
-            # made a user `--filter` containing them raise an uncaught
-            # `re.error` instead of matching them literally.
-            out.append(re.escape(c))
-        i += 1
-    return re.compile("".join(out))
