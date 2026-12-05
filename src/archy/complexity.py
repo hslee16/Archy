@@ -28,7 +28,7 @@ from collections import Counter
 
 import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Node, Parser
 
 PY_LANGUAGE = Language(tsp.language())
 
@@ -226,26 +226,27 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
     return count, tokens
 
 
-def _count_interpolation_branches(str_node) -> int:
+def _interpolation_step(node: Node, in_interp: bool) -> tuple[int, list[tuple[Node, bool]]]:
+    """Return branch increment and child states for one node in an f-string walk."""
+    node_type = node.type
+    if node_type in _SCOPE_NODE_TYPES or node_type == "comment":
+        return 0, []
+    next_in_interp = in_interp or node_type == "interpolation"
+    if not next_in_interp and node_type not in _STR_TYPES:
+        return 0, []
+    branch = int(in_interp and node_type in _BRANCH_NODE_TYPES)
+    return branch, [(child, next_in_interp) for child in reversed(node.children)]
+
+
+def _count_interpolation_branches(str_node: Node) -> int:
     """Count branch nodes inside f-string interpolations while keeping the string folded."""
     branches = 0
-    stack = [(str_node, False)]
+    stack: list[tuple[Node, bool]] = [(str_node, False)]
     while stack:
         node, in_interp = stack.pop()
-        node_type = node.type
-        if node_type in _SCOPE_NODE_TYPES or node_type == "comment":
-            continue
-        if in_interp:
-            if node_type in _BRANCH_NODE_TYPES:
-                branches += 1
-            for child in reversed(node.children):
-                stack.append((child, True))
-        elif node_type == "interpolation":
-            for child in reversed(node.children):
-                stack.append((child, True))
-        elif node_type in _STR_TYPES:
-            for child in reversed(node.children):
-                stack.append((child, False))
+        branch, children = _interpolation_step(node, in_interp)
+        branches += branch
+        stack.extend(children)
     return branches
 
 
