@@ -348,3 +348,29 @@ def test_impact_mode_affected_carries_the_hint_and_nothing_resolved_on_the_wire(
     [hint] = wire["unresolved_hints"]
     assert hint["ref"].endswith("pkg/registy.py")
     assert hint["did_you_mean"][0].endswith("pkg/registry.py")
+
+
+def test_impact_mode_affected_says_a_mixed_selection_is_partly_resolved_on_the_wire(
+    tmp_path: Path,
+):
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "registry.py").write_text("x = 1\n")
+    (tmp_path / "pyproject.toml").write_text("")
+
+    _content, wire = _call_tool(
+        create_server(),
+        "archy_impact",
+        {
+            "path": str(tmp_path),
+            "files": ["pyproject.toml", "pkg/registry.py"],
+            "mode": "affected",
+        },
+    )
+
+    assert wire is not None
+    wire = wire["result"]
+    assert wire["partly_resolved"] is True
+    assert wire["nothing_resolved"] is False
+    assert [u.endswith("pyproject.toml") for u in wire["unresolved"]] == [True]

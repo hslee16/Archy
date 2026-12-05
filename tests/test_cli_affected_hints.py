@@ -58,3 +58,41 @@ def test_affected_quiet_explains_an_empty_list_for_a_typo_on_stderr(tmp_path: Pa
     assert result.exit_code == 0
     assert result.stdout == ""
     assert "did you mean" in result.stderr
+
+
+def _mixed_repo(tmp_path: Path) -> Path:
+    """`pkg/m.py` resolves and has one test; `pyproject.toml` resolves to nothing."""
+    for rel, text in {
+        "pyproject.toml": "",
+        "pkg/__init__.py": "",
+        "pkg/m.py": "x = 1\n",
+        "tests/__init__.py": "",
+        "tests/test_m.py": "from pkg.m import x\n",
+    }.items():
+        path = tmp_path / rel
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+    return tmp_path
+
+
+def test_affected_quiet_names_an_unresolved_input_when_another_resolved(tmp_path: Path):
+    """#1176: a non-empty list must not read as covering the whole diff."""
+    repo = _mixed_repo(tmp_path)
+    args = ["affected", str(repo), "pyproject.toml", "pkg/m.py", "--quiet"]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [str((repo / "tests" / "test_m.py").resolve())]
+    head, ref = result.stderr.splitlines()
+    assert head.startswith("# 1 file(s) did not resolve to a module")
+    assert ref.endswith("pyproject.toml")
+
+
+def test_affected_json_says_a_mixed_selection_is_partly_resolved(tmp_path: Path):
+    repo = _mixed_repo(tmp_path)
+    args = ["affected", str(repo), "pyproject.toml", "pkg/m.py", "--json"]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["partly_resolved"] is True
+    assert payload["nothing_resolved"] is False
+    assert payload["impacted_tests"] == ["tests.test_m"]
