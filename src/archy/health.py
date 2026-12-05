@@ -44,9 +44,8 @@ from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
     directives_above,
-    inline_directives,
+    directives_in,
     stray_directives,
-    string_lines,
 )
 
 # Thresholds as `cs rules-config list-thresholds --language python` reports them
@@ -321,16 +320,16 @@ def file_findings(
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
     lines = source.splitlines()
-    strings = string_lines(source)
+    directives = directives_in(source, SMELLS, path)
     kept: list[Finding] = []
     suppressed: list[Finding] = []
     notes: list[str] = []
     used: set[int] = set()
     for name, fn, is_method in _functions(tree):
         start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        directives = directives_above(start, lines, SMELLS, path, strings)
-        used.update(d.line for d in directives)
-        off = {d.smell for d in directives}
+        above = directives_above(start, directives.own)
+        used.update(d.line for d in above)
+        off = {d.smell for d in above}
         flagged: set[str] = set()
         for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
             if value < threshold:
@@ -348,17 +347,17 @@ def file_findings(
             (suppressed if smell in off else kept).append(finding)
         notes.extend(
             f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
-            for d in directives
+            for d in above
             if d.smell not in flagged
         )
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
-        for n in stray_directives(lines, used, SMELLS, path, strings)
+        for n in stray_directives(directives.own, used)
     )
     notes.extend(
         f"{path}:{n}: an archy directive after code is not supported; "
         "put it on its own line above the function"
-        for n in inline_directives(lines, SMELLS, path, strings)
+        for n in directives.inline
     )
     return FileFindings(kept=tuple(kept), suppressed=tuple(suppressed), notes=tuple(notes))
 
