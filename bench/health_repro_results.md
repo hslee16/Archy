@@ -64,18 +64,67 @@ calibrated against this same tool, so high agreement is what they were built to
 show, not a surprise, and says nothing beyond "the rule matches". Complex Method,
 the one with a real definitional gap, is the one that missed.
 
+## Why files were dropped (#888)
+
+The original ledger did not record a reason, so this was filled in by a second run on
+2026-12-05: the 26 projects re-cloned at their pinned SHAs and the whole harness re-run
+(`cs version 1.0.58`, the same build). It is a reconstruction, not the original ledger.
+
+| reason | files | share of 5,745 |
+|---|---:|---:|
+| `null_score` | 4,349 | 75.7% |
+| `syntax_error` | 1,396 | 24.3% |
+| `decode_error` | 0 | 0% |
+| `unreadable` | 0 | 0% |
+
+**The interpreter matters.** A first pass on Python 3.13 scored 19 more files than the
+published table (ansible 14, numpy 3, django 1, scikit-learn 1). On Python 3.10 those 19
+do not parse. The rows used here come from 3.10 for those four projects, pytorch, dagster
+and home-assistant, and from 3.13 for the other 19, none of whose scored files fails to
+parse on 3.10. With those rows the scored and dropped counts match the per-project table
+below for all 26 projects (16,314 and 5,745), so the original run evidently used 3.10.
+That is inferred from the counts: the original ledger did not record the version (#1299).
+
+**`syntax_error` (1,396).** home-assistant 1,376, ansible 14, numpy 3, django 1,
+pytorch 1, scikit-learn 1; every other project 0. These are not broken files. `cs` scored
+all of them, all 1,396 parse on Python 3.14.4, and each has at least one `def` (14,112 in
+total). 327 of them still fail on 3.12.13 and 320 on 3.13.13. This is the case #888 was
+worried about: real code, with functions, on which the detectors' agreement is unknown.
+They are 6.3% of the 22,059 listed files, and 1,376 of home-assistant's 2,953 drops.
+
+**`null_score` (4,349).** Every other project's drops are all of this kind. Contents,
+parsed with Python 3.14.4:
+
+| what the file holds | files |
+|---|---:|
+| no statements (empty or comments only) | 986 |
+| classes but no `def` | 601 |
+| other statements, no `def` or `class` | 2,760 |
+| not a file at all (#1298) | 2 |
+
+None of the 4,347 real files has a `def`, so the five function-level detectors have
+nothing to flag on them and that part of the drop is harmless. 1,875 of the entries are
+named `__init__.py`. The other two entries are one dagster path containing a space, split
+in two by the harness: the real file has one `def`, `cs` scores it 10.0 when given the
+right name, and it was never measured (#1298).
+
+**Checks on the re-run.** `cs` returned an entry for every listed name in every project.
+`cs` flag counts equal the table above for all five detectors, as do the unresolved
+findings (384 of 37,252), the Spearman (-0.889) and archy's counts for four detectors.
+archy's Complex Method differs (10,780 flags and 9,755 shared, Jaccard 0.674, against
+10,747, 9,737 and 0.673). `src/archy/complexity.py` has changed since the original run
+(for example #1245); the difference was not traced to a particular change. The published
+figures above are left as they were.
+
 ## Threats and limits
 
 - The reference is a vendor tool. Agreement with it shows the detectors are not buggy;
   it says nothing about whether any smell predicts defects, review effort or agent
   success, and none of that is claimed.
-- **26% of files were dropped** (5,745 of 22,059): `cs` returned no score for them or
-  they did not parse. The ledger for this run does not record which, so the split of
-  these 5,745 is unknown and a detector could behave differently on the dropped files.
-  Dropped files were never counted as clean. Since #888 the harness records a reason per
-  dropped file (`null_score`, `syntax_error`, `decode_error`, `unreadable`) and `--report`
-  prints the split, but the split for this run is not filled in: that needs a re-run of
-  the dropped files, and a row written before the change reports its drops as `unrecorded`.
+- **26% of files were dropped** (5,745 of 22,059), and 1,396 of them were files `cs`
+  scored that the harness's Python could not parse, so detector agreement on those
+  files was not measured. See [Why files were dropped](#why-files-were-dropped-888).
+  Dropped files were never counted as clean.
 - 384 of 37,252 `cs` findings (1.03%) did not resolve to a function and are listed in
   the ledger as unresolved; they count against agreement.
 - archy's cyclomatic comes from tree-sitter and the other four detectors use Python's
@@ -121,9 +170,12 @@ Complexity, CC Complex Conditional. `n/a` means neither tool flagged anything.
 ## Reproduce
 
 ```
-uv run python bench/health_repro.py --ledger LEDGER.jsonl --exclude archy click requests
-uv run python bench/health_repro.py --ledger LEDGER.jsonl --report --exclude archy click requests
+uv run --python 3.10 python bench/health_repro.py --ledger LEDGER.jsonl --exclude archy click requests
+uv run --python 3.10 python bench/health_repro.py --ledger LEDGER.jsonl --report --exclude archy click requests
 ```
+
+`--python 3.10` is what reproduces the file counts above; a newer interpreter parses more
+files and measures a different set (#1299).
 
 The ledger is 10.8 MB (every flagged function on both sides) and is not committed; the
 SHAs are pinned in `bench/projects.yaml` and the run is resumable. It needs the `cs` CLI
