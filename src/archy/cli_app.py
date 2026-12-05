@@ -1,6 +1,7 @@
 """The `archy` command group and the helpers every command shares.
 
-archy:owns        format_option, main, path_argument, since_option
+archy:owns        CliOption, format_option, main, options_from, path_argument,
+                  since_option
 archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_conventions, archy.cli_git,
                   archy.cli_health, archy.cli_install,
                   _layer_config_errors -> archy.cli_check, archy.cli_history,
@@ -19,10 +20,15 @@ import sys
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from types import NoneType, UnionType
+from typing import Literal, Union, get_args, get_origin
 
 import click
 import networkx as nx
+from pydantic import BaseModel
+from pydantic.fields import FieldInfo
 
 from archy import __version__
 from archy.graph import (
@@ -127,6 +133,72 @@ def since_option(
 ) -> Callable[[Callable[..., None]], Callable[..., None]]:
     """Declare --since for hotspots, coupling and what-to-refactor-next."""
     return click.option("--since", default=None, help=help)
+
+
+@dataclass(frozen=True)
+class CliOption:
+    """The command-line spelling of one field of a command's options model."""
+
+    flag: str
+    help: str
+    show_default: bool | None = None
+    type: click.ParamType | None = None
+    """Set only where the field's annotation cannot say it, as for a file path."""
+
+
+def options_from(
+    model: type[BaseModel],
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare one option per field of `model` and pass the command `options=model(...)`.
+
+    The field name is Click's parameter name, the field default is the option
+    default, field order is `--help` order, and the `CliOption` in the field's
+    `Annotated` metadata supplies the flag and help (#900).
+    """
+
+    def decorate(command: Callable[..., None]) -> Callable[..., None]:
+        @functools.wraps(command)
+        def wrapper(**params: object) -> None:
+            values = {name: params.pop(name) for name in model.model_fields}
+            command(options=model.model_validate(values), **params)
+
+        # Reversed because Click lists the last-applied decorator first.
+        for name, field in reversed(model.model_fields.items()):
+            _option_for(name, field)(wrapper)
+        return wrapper
+
+    return decorate
+
+
+def _option_for(name: str, field: FieldInfo) -> Callable[[Callable[..., None]], object]:
+    spec = next((item for item in field.metadata if isinstance(item, CliOption)), None)
+    if spec is None or field.is_required():
+        raise TypeError(f"option field {name!r} needs a CliOption and a default")
+    return click.option(
+        spec.flag,
+        name,
+        type=spec.type or _click_type(name, field.annotation),
+        default=field.default,
+        show_default=spec.show_default,
+        help=spec.help,
+    )
+
+
+def _click_type(name: str, annotation: object) -> type | click.Choice:
+    """The Click type an annotation states: a `Literal` is a choice, `X | None` is `X`.
+
+    Anything else is refused. A `bool` in particular would need `is_flag`, and
+    passing it through would declare an option that takes a value instead.
+    """
+    if get_origin(annotation) in (Union, UnionType):
+        members = [item for item in get_args(annotation) if item is not NoneType]
+        if len(members) == 1:
+            annotation = members[0]
+    if get_origin(annotation) is Literal:
+        return click.Choice(get_args(annotation))
+    if annotation is str or annotation is int:
+        return annotation
+    raise TypeError(f"option field {name!r}: no Click type for {annotation!r}")
 
 
 def _require(ok: bool, flag: str, constraint: str, value: object) -> None:

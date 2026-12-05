@@ -5,11 +5,12 @@ from __future__ import annotations
 import ast
 import copy
 from pathlib import Path
-from typing import TypeGuard
+from typing import Annotated, Literal, Optional, TypeGuard
 
 import click
 import pytest
 from click.testing import CliRunner
+from pydantic import BaseModel, ConfigDict
 
 _PACKAGE = Path(__file__).resolve().parents[1] / "src" / "archy"
 
@@ -140,3 +141,209 @@ def test_shared_options_preserve_click_parsing(tmp_path: Path, choices: tuple[st
     assert help_result.exit_code == 0
     assert f"--format [{'|'.join(choices)}]" in help_result.output
     assert "Command-specific format help." in help_result.output
+
+
+def test_options_from_declares_one_option_per_field_and_passes_the_model(tmp_path: Path) -> None:
+    from archy.cli_app import CliOption, options_from, path_argument
+
+    class Options(BaseModel):
+        model_config = ConfigDict(frozen=True)
+
+        mode: Annotated[Literal["b", "a"], CliOption("--mode", "Pick.", show_default=True)] = "a"
+        out_path: Annotated[
+            Path | None,
+            CliOption("--out", "File.", type=click.Path(dir_okay=False, path_type=Path)),
+        ] = None
+        note: Annotated[Optional[str], CliOption("--note", "Text.")] = None  # noqa: UP045
+        top_n: Annotated[int, CliOption("--top", "Count.")] = 3
+
+    received: list[tuple[Path, Options]] = []
+
+    @click.command()
+    @path_argument()
+    @options_from(Options)
+    def command(path: Path, options: Options) -> None:
+        """Docstring kept for help."""
+        received.append((path, options))
+
+    runner = CliRunner()
+    with runner.isolated_filesystem(temp_dir=tmp_path):
+        assert runner.invoke(command, []).exit_code == 0
+        flags = ["--mode", "b", "--out", "x.html", "--note", "n", "--top", "7"]
+        assert runner.invoke(command, [".", *flags]).exit_code == 0
+        assert runner.invoke(command, ["--mode", "c"]).exit_code == 2
+        assert runner.invoke(command, ["--top", "x"]).exit_code == 2
+        assert runner.invoke(command, ["--out", "."]).exit_code == 2
+
+    assert received == [
+        (Path("."), Options(mode="a", out_path=None, note=None, top_n=3)),
+        (Path("."), Options(mode="b", out_path=Path("x.html"), note="n", top_n=7)),
+    ]
+    assert [(p.name, p.opts) for p in command.params] == [
+        ("path", ["path"]),
+        ("mode", ["--mode"]),
+        ("out_path", ["--out"]),
+        ("note", ["--note"]),
+        ("top_n", ["--top"]),
+    ]
+    shown = runner.invoke(command, ["--help"]).output
+    assert "Docstring kept for help." in shown
+    # Choice order is the Literal's, and only the field that asks shows its default.
+    assert "--mode [b|a]   Pick.  [default: a]" in shown
+    assert shown.count("[default:") == 1
+
+
+@pytest.mark.parametrize(
+    ("annotation", "default", "metadata"),
+    [
+        (bool, False, True),
+        (float, 1.0, True),
+        (int | str, 1, True),
+        (int, ..., True),
+        (int, 1, False),
+    ],
+    ids=["bool-needs-is_flag", "float", "two-member-union", "no-default", "no-CliOption"],
+)
+def test_options_from_refuses_a_field_it_cannot_declare(
+    annotation: object, default: object, metadata: bool
+) -> None:
+    from pydantic import create_model
+
+    from archy.cli_app import CliOption, options_from
+
+    marker = CliOption("--value", "Value.") if metadata else "not a CliOption"
+    model = create_model("Options", value=(Annotated[annotation, marker], default))  # ty: ignore[invalid-type-form]
+
+    with pytest.raises(TypeError, match="option field 'value'"):
+        options_from(model)(lambda options: None)
+
+
+def _spy_on_render(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
+    """Record what `render`'s body hands to the matrix builder, renderers and history reader."""
+    from archy import cli_graph
+
+    seen: dict[str, object] = {}
+
+    def dsm_from_path(path: Path, **selectors: object) -> str:
+        seen.update(selectors, path=path)
+        return "matrix"
+
+    def dsm_html(matrix: object, *, max_nodes: int) -> str:
+        seen.update(matrix=matrix, max_nodes=max_nodes)
+        return "<dsm>"
+
+    def trend_html(rows: object, *, last_n: int) -> str:
+        seen.update(rows=rows, last_n=last_n)
+        return "<trend>"
+
+    monkeypatch.setattr(cli_graph, "_dsm_from_path", dsm_from_path)
+    monkeypatch.setattr(cli_graph, "render_dsm_html", dsm_html)
+    monkeypatch.setattr(cli_graph, "render_trend_html", trend_html)
+    monkeypatch.setattr(cli_graph, "read_history", lambda file: file)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        (
+            [],
+            {
+                "group_by": "community",
+                "weight": "imports",
+                "focus": None,
+                "focus_depth": 1,
+                "package": None,
+                "max_nodes": 300,
+            },
+        ),
+        (
+            [
+                "--group",
+                "layer",
+                "--weight",
+                "calls",
+                "--focus",
+                "f",
+                "--focus-depth",
+                "4",
+                "--package",
+                "p",
+                "--max-nodes",
+                "5",
+                "--last",
+                "6",
+                "--view",
+                "dsm",
+            ],
+            {
+                "group_by": "layer",
+                "weight": "calls",
+                "focus": "f",
+                "focus_depth": 4,
+                "package": "p",
+                "max_nodes": 5,
+            },
+        ),
+    ],
+    ids=["defaults", "every-dsm-flag"],
+)
+def test_render_hands_each_dsm_option_to_the_right_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    flags: list[str],
+    expected: dict[str, object],
+) -> None:
+    from archy.cli import main
+
+    seen = _spy_on_render(monkeypatch)
+    result = CliRunner().invoke(main, ["render", str(tmp_path), *flags])
+
+    assert (result.exit_code, result.output) == (0, "<dsm>")
+    assert seen == {**expected, "path": tmp_path, "matrix": "matrix"}
+
+
+@pytest.mark.parametrize(("flags", "last_n"), [([], 10), (["--last", "6"], 6)])
+def test_render_hands_the_trend_options_to_the_right_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flags: list[str], last_n: int
+) -> None:
+    from archy.cli import main
+
+    seen = _spy_on_render(monkeypatch)
+    out = tmp_path / "nested" / "trend.html"
+    argv = ["render", str(tmp_path), "--view", "trend", "--out", str(out), *flags]
+    result = CliRunner().invoke(main, argv)
+
+    assert result.exit_code == 0, result.output
+    assert seen == {"rows": tmp_path / ".archy" / "history.jsonl", "last_n": last_n}
+    assert out.read_text(encoding="utf-8") == "<trend>"
+    assert result.stderr == f"Wrote {out}\n"
+
+
+def test_render_refuses_a_non_positive_last(tmp_path: Path) -> None:
+    from archy.cli import main
+
+    result = CliRunner().invoke(main, ["render", str(tmp_path), "--view", "trend", "--last", "0"])
+
+    assert (result.exit_code, result.output) == (1, "Error: --last must be >= 1; got 0\n")
+
+
+def test_render_help_shows_the_three_defaults_it_asks_for() -> None:
+    from archy.cli import main
+
+    shown = CliRunner().invoke(main, ["render", "--help"]).output
+    words = " ".join(shown.split())
+
+    assert words.count("[default:") == 3
+    for default in ("dsm", "300", "10"):
+        assert f"[default: {default}]" in words
+
+
+def test_render_refuses_a_directory_as_out(tmp_path: Path) -> None:
+    from archy.cli import main
+
+    result = CliRunner().invoke(main, ["render", str(tmp_path), "--out", str(tmp_path)])
+
+    assert result.exit_code == 2
+    assert "Invalid value for '--out'" in result.stderr
+    assert "is a directory" in result.stderr
