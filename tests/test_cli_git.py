@@ -20,6 +20,7 @@ from tests.cli_helpers import (
     _fresh_git_repo_without_commits,
     _make_empty_package_project,
 )
+from tests.git_helpers import git, init_git_repo
 
 
 @pytest.mark.parametrize("bad", ["0", "-1"])
@@ -123,3 +124,32 @@ def test_what_to_refactor_next_names_missing_commit_history(tmp_path: Path):
     assert result.exit_code == 0, result.output
     assert "not a git repo" not in result.output.lower()
     assert "No commit history yet" in result.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["hotspots"],
+        ["coupling"],
+        ["what-to-refactor-next"],
+        ["what-to-refactor-next", "--lens", "structural"],
+        ["what-to-refactor-next", "--lens", "behavioral"],
+    ],
+)
+@pytest.mark.parametrize("fmt", ["text", "json"])
+def test_since_refusal_message_and_status(tmp_path: Path, command: list[str], fmt: str):
+    init_git_repo(tmp_path)
+    (tmp_path / "m.py").write_text("def f(x):\n    return x if x else 1\n", encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "initial")
+    runner = CliRunner()
+
+    result = runner.invoke(
+        main, [*command, str(tmp_path), "--since", "no-such-ref", "--format", fmt]
+    )
+
+    assert result.exit_code == 1
+    expected = "invalid --since value 'no-such-ref': not a git ref and not a date git understands"
+    assert result.output == f"Error: {expected}\n"
+    valid = runner.invoke(main, [*command, str(tmp_path), "--since", "HEAD", "--format", fmt])
+    assert valid.exit_code == 0, valid.output
