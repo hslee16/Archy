@@ -950,5 +950,217 @@
       "render",
       "{corpus}/nope"
     ]
+  },
+  {
+    "name": "conventions json",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "conventions module text",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--module",
+      "archy.headers"
+    ]
+  },
+  {
+    "name": "conventions module json",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--module",
+      "archy.headers",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "conventions module unknown",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--module",
+      "headers"
+    ]
+  },
+  {
+    "name": "headers print own src",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers"
+    ]
+  },
+  {
+    "name": "headers json own src",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "headers check current",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--check"
+    ]
+  },
+  {
+    "name": "headers check stale",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--check"
+    ]
+  },
+  {
+    "name": "headers check stale json",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--check",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "headers write",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--write"
+    ]
+  },
+  {
+    "name": "headers write json",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--write",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "headers check after write",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--emit-headers",
+      "--check"
+    ],
+    "setup": [
+      [
+        "conventions",
+        "{corpus}",
+        "--emit-headers",
+        "--write"
+      ]
+    ]
+  },
+  {
+    "name": "brief with config",
+    "corpus": ".",
+    "args": [
+      "brief",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "brief with config json",
+    "corpus": ".",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "brief contracts",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--contracts"
+    ]
+  },
+  {
+    "name": "brief contracts json",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--contracts",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "brief no config json",
+    "corpus": "src",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "brief no config contracts json",
+    "corpus": "bench/fixtures/conduit_clean/degenerate",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--contracts",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "brief malformed config",
+    "corpus": "bench/fixtures/render_bad_config",
+    "args": [
+      "brief",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "brief malformed config contracts json",
+    "corpus": "bench/fixtures/render_bad_config",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--contracts",
+      "--format",
+      "json"
+    ]
   }
 ]

@@ -38,13 +38,15 @@ from __future__ import annotations
 import ast
 import io
 import tokenize
-from collections.abc import Iterable
+from collections import defaultdict
+from collections.abc import Iterable, Iterator
+from itertools import accumulate
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
 from archy.conventions_collect import censused_modules
-from archy.conventions_models import ConventionsReport
+from archy.conventions_models import ConventionsReport, Gate, SurfaceFamily
 from archy.graph import Module
 
 MARKER = "archy:"
@@ -121,6 +123,44 @@ def _read_for_census(path: Path) -> str | None:
         return raw.decode("utf-8", errors="replace")
 
 
+def _mirror_lines(family: SurfaceFamily) -> Iterator[tuple[str, str]]:
+    """The `(module, mirrored-by line)` pairs one surface family contributes."""
+    # `consumer` is the shape that matters here: one definition several modules
+    # import. `helper` families are within a module that already moves together
+    # by name, so they contribute nothing.
+    if family.kind == "consumer":
+        yield family.module, f"{family.stem} -> {', '.join(family.surfaces)}"
+    elif family.kind == "mirrored":
+        for surface in family.surfaces:
+            others = ", ".join(s for s in family.surfaces if s != surface)
+            yield surface, f"{family.stem} also in {others}"
+
+
+def _gate_label(gate: Gate) -> str:
+    label = f"exit {gate.code}" if gate.code is not None else "non-zero exit"
+    return f"{label} ({gate.control})" if gate.control else label
+
+
+def _grouped(pairs: Iterable[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
+    """Lines per module, deduplicated and sorted."""
+    found: defaultdict[str, set[str]] = defaultdict(set)
+    for module, line in pairs:
+        found[module].add(line)
+    return {module: tuple(sorted(lines)) for module, lines in found.items()}
+
+
+def _censused_paths(modules: Iterable[Module], include_tests: bool) -> dict[str, Path]:
+    """Where each module the census looked at lives.
+
+    Only where the census looked. Writing a derived block into a module the
+    census set aside states a fact about a population it never measured, and
+    on this repository that was 143 modules written from a census of 79.
+    """
+    discovered = list(modules)
+    censused = censused_modules((m.qualname for m in discovered), include_tests=include_tests)
+    return {m.qualname: m.path.resolve() for m in discovered if m.qualname in censused}
+
+
 def compute_headers(
     report: ConventionsReport,
     root: Path,
@@ -142,39 +182,12 @@ def compute_headers(
     # user typed, commonly `.`, so the two have to be reconciled before either
     # is used as a key or printed as a relative path.
     root = root.resolve()
-    discovered = list(modules)
-    # Only where the census looked. Writing a derived block into a module the
-    # census set aside states a fact about a population it never measured, and
-    # on this repository that was 143 modules written from a census of 79.
-    censused = censused_modules((m.qualname for m in discovered), include_tests=include_tests)
-    paths = {m.qualname: m.path.resolve() for m in discovered if m.qualname in censused}
-    by_module: dict[str, list[str]] = {}
-    for family in report.surfaces:
-        # `consumer` is the shape that matters here: one definition several
-        # modules import. `helper` and `mirrored` families are within or across
-        # modules that already move together by name.
-        if family.kind == "consumer":
-            by_module.setdefault(family.module, []).append(
-                f"{family.stem} -> {', '.join(family.surfaces)}"
-            )
-        elif family.kind == "mirrored":
-            for surface in family.surfaces:
-                by_module.setdefault(surface, []).append(
-                    f"{family.stem} also in {', '.join(s for s in family.surfaces if s != surface)}"
-                )
-
-    gates_by_module: dict[str, list[str]] = {}
-    for gate in report.gates:
-        label = f"exit {gate.code}" if gate.code is not None else "non-zero exit"
-        if gate.control:
-            label += f" ({gate.control})"
-        gates_by_module.setdefault(gate.module, []).append(label)
+    paths = _censused_paths(modules, include_tests)
+    mirrors = _grouped(pair for family in report.surfaces for pair in _mirror_lines(family))
+    gates = _grouped((gate.module, _gate_label(gate)) for gate in report.gates)
 
     headers: list[ModuleHeader] = []
-    for module in sorted({*by_module, *gates_by_module, *paths}):
-        path = paths.get(module)
-        if path is None:
-            continue
+    for module, path in sorted(paths.items()):
         source = _read_for_census(path)
         if source is None:
             continue  # the caller names it; a header cannot be derived unread
@@ -182,8 +195,8 @@ def compute_headers(
             module=module,
             path=str(path.relative_to(root)) if path.is_relative_to(root) else str(path),
             owns=_public_top_level(source),
-            mirrored_by=tuple(sorted(set(by_module.get(module, ())))),
-            gates=tuple(sorted(set(gates_by_module.get(module, ())))),
+            mirrored_by=mirrors.get(module, ()),
+            gates=gates.get(module, ()),
         )
         # An empty header is kept when the file still carries a block: nothing is
         # derived for it any more, so the block is stale, and dropping it here let
@@ -194,6 +207,23 @@ def compute_headers(
     return tuple(headers)
 
 
+def _wrap_field(head: str, body: str, width: int) -> list[str]:
+    """One field's lines, comma-separated values wrapped to `width`."""
+    # Wrap continuations under the value column, never under the label, so a
+    # long list still reads as one field.
+    indent = " " * len(head)
+    lines: list[str] = []
+    while len(head) + len(body) > width and ", " in body:
+        cut = body.rfind(", ", 0, width - len(head))
+        if cut <= 0:
+            break
+        lines.append(f"{head}{body[:cut]},")
+        head = indent
+        body = body[cut + 2 :]
+    lines.append(f"{head}{body}")
+    return lines
+
+
 def render_header(header: ModuleHeader, *, width: int = 88) -> str:
     """The block as it appears in the file, without the docstring quotes.
 
@@ -201,28 +231,13 @@ def render_header(header: ModuleHeader, *, width: int = 88) -> str:
     is read in a source file next to code, not in a terminal.
     """
     label = max(len(f) for f in _FIELDS) + len(MARKER) + 1
-    lines: list[str] = []
-    for field, values in (
-        ("owns", header.owns),
-        ("mirrored-by", header.mirrored_by),
-        ("gates", header.gates),
-    ):
-        if not values:
-            continue
-        head = f"{MARKER}{field}".ljust(label)
-        body = ", ".join(values)
-        # Wrap continuations under the value column, never under the label, so
-        # a long list still reads as one field.
-        indent = " " * label
-        while len(head) + len(body) > width and ", " in body:
-            cut = body.rfind(", ", 0, width - len(head))
-            if cut <= 0:
-                break
-            lines.append(f"{head}{body[:cut]},")
-            head = indent
-            body = body[cut + 2 :]
-        lines.append(f"{head}{body}")
-    return "\n".join(lines)
+    fields = zip(_FIELDS, (header.owns, header.mirrored_by, header.gates), strict=True)
+    return "\n".join(
+        line
+        for field, values in fields
+        if values
+        for line in _wrap_field(f"{MARKER}{field}".ljust(label), ", ".join(values), width)
+    )
 
 
 def _physical_lines(source: str) -> list[str]:
@@ -234,15 +249,19 @@ def _physical_lines(source: str) -> list[str]:
     return list(io.StringIO(source, newline=""))
 
 
+def _is_string_statement(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.Expr):
+        return False
+    return isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
 def _docstring_span(source: str) -> tuple[int, int] | None:
     """Character span of the module docstring's body, or None if there is none."""
     tree = _try_parse(source)
     if tree is None or not tree.body:
         return None
     first = tree.body[0]
-    if not (isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant)):
-        return None
-    if not isinstance(first.value.value, str):
+    if not _is_string_statement(first):
         return None
     lines = _physical_lines(source)
     start = sum(len(x) for x in lines[: first.lineno - 1])
@@ -268,6 +287,14 @@ def existing_block(source: str) -> str | None:
 
     kept, _ = split_block(doc)
     return "\n".join(kept) if kept else None
+
+
+def _is_continuation(line: str) -> bool:
+    """Whether a line under a marker line is a wrapped part of the same field."""
+    # A space or tab, which is all `render_header` indents with. `isspace` also
+    # takes a form feed or U+2028, and a human's line starting with one would be
+    # dropped as part of the block.
+    return line.startswith((" ", "\t")) and bool(line.strip())
 
 
 def split_block(doc: str) -> tuple[list[str], list[str]]:
@@ -296,10 +323,7 @@ def split_block(doc: str) -> tuple[list[str], list[str]]:
         if line.strip().startswith(MARKER):
             in_block = True
             block.append(line.rstrip())
-        # A space or tab, which is all `render_header` indents with. `isspace`
-        # also takes a form feed or U+2028, and a human's line starting with one
-        # would be dropped as part of the block.
-        elif in_block and line.strip() and line.startswith((" ", "\t")):
+        elif in_block and _is_continuation(line):
             block.append(line.rstrip())
         else:
             in_block = False
@@ -317,6 +341,86 @@ _LAYOUT_TOKENS = (
 )
 
 
+def _preamble_end(source: str) -> int:
+    """Offset of the first line that is neither blank nor a comment."""
+    offset = 0
+    for line in io.StringIO(source, newline=""):
+        if line.strip() and not line.lstrip().startswith("#"):
+            break
+        offset += len(line)
+    return offset
+
+
+def _with_new_docstring(source: str, block: str) -> str:
+    """`source`, which has no docstring, with one holding only `block`."""
+    # A shebang and encoding cookie depend on their physical line numbers.
+    offset = _preamble_end(source)
+    preamble, rest = source[:offset], source[offset:]
+    if preamble and not preamble.endswith(("\n", "\r")):
+        preamble += "\n"
+    header = f'"""{block}\n"""\n'
+    return preamble + header + ("\n" + rest if rest else "")
+
+
+def _significant_tokens(doc: str) -> list[tokenize.TokenInfo]:
+    """The tokens of `doc` that are neither layout nor parentheses."""
+    tokens: list[tokenize.TokenInfo] = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(doc).readline):
+            if token.type not in _LAYOUT_TOKENS and token.string not in ("(", ")"):
+                tokens.append(token)
+    except tokenize.TokenError:
+        # The span covers whole lines: a statement after `;` can start here
+        # and finish outside it, even though the module itself parses. The
+        # tokens read before that point are all this needs.
+        pass
+    return tokens
+
+
+def _docstring_literal(doc: str) -> tokenize.TokenInfo:
+    """The one string literal that is the docstring, or ValueError."""
+    # A second string right after the first is implicit concatenation: the
+    # docstring has no single literal to rewrite. Anything else after it
+    # (`"""doc"""; import os`) sits outside the literal and is kept.
+    tokens = _significant_tokens(doc)
+    kinds = [token.type for token in tokens[:2]]
+    if kinds[:1] != [tokenize.STRING] or kinds[1:] == [tokenize.STRING]:
+        raise ValueError("docstring must be a single string literal")
+    return tokens[0]
+
+
+def _token_span(doc: str, token: tokenize.TokenInfo) -> tuple[int, int]:
+    """Character offsets of `token` within `doc`."""
+    line_starts = list(accumulate(map(len, _physical_lines(doc)), initial=0))
+    begin, finish = (line_starts[row - 1] + column for row, column in (token.start, token.end))
+    return begin, finish
+
+
+def _human_prose(body: str) -> str:
+    """A docstring body without its archy block and trailing blank lines."""
+    _, lines = split_block(body)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return "\n".join(lines)
+
+
+def _rebuilt_literal(literal: str, block: str) -> str:
+    """`literal` with `block` in place of whatever archy block it held."""
+    # Keep the spelling of escapes and the prefix: evaluating and re-encoding
+    # the value would rewrite human prose even when it means the same thing.
+    unprefixed = literal.lstrip("rRuU")
+    prefix = literal[: len(literal) - len(unprefixed)]
+    quote = unprefixed[0] * 3
+    width = 3 if unprefixed.startswith(quote) else 1
+    prose = _human_prose(unprefixed[width:-width])
+    if not prose and not block:
+        raise ValueError("the docstring holds only a stale archy block; delete it by hand")
+    # With no prose, the shape the no-docstring branch writes, so the next run
+    # finds nothing to change.
+    body = "\n\n".join(part for part in (prose, block) if part)
+    return f"{prefix}{quote}{body}\n{quote}"
+
+
 def apply_header(source: str, block: str) -> str:
     """Put `block` at the end of the module docstring, replacing any block already there.
 
@@ -330,64 +434,15 @@ def apply_header(source: str, block: str) -> str:
     discarding source text, and when removing the block would leave no docstring.
     """
     span = _docstring_span(source)
-    if span is None and not block:
-        return source  # nothing to say and nowhere it was said
     if span is None:
-        # A shebang and encoding cookie depend on their physical line numbers.
-        offset = 0
-        for line in io.StringIO(source, newline=""):
-            if line.strip() and not line.lstrip().startswith("#"):
-                break
-            offset += len(line)
-        preamble, rest = source[:offset], source[offset:]
-        if preamble and not preamble.endswith(("\n", "\r")):
-            preamble += "\n"
-        header = f'"""{block}\n"""\n'
-        return preamble + header + ("\n" + rest if rest else "")
+        # With no block either, there is nothing to say and nowhere it was said.
+        return _with_new_docstring(source, block) if block else source
 
-    doc = source[span[0] : span[1]]
-    tokens: list[tokenize.TokenInfo] = []
-    try:
-        for token in tokenize.generate_tokens(io.StringIO(doc).readline):
-            if token.type not in _LAYOUT_TOKENS and token.string not in ("(", ")"):
-                tokens.append(token)
-    except tokenize.TokenError:
-        # The span covers whole lines: a statement after `;` can start here
-        # and finish outside it, even though the module itself parses. The
-        # tokens read before that point are all this needs.
-        pass
-    # A second string right after the first is implicit concatenation: the
-    # docstring has no single literal to rewrite. Anything else after it
-    # (`"""doc"""; import os`) sits outside the literal and is kept.
-    if (
-        not tokens
-        or tokens[0].type != tokenize.STRING
-        or (len(tokens) > 1 and tokens[1].type == tokenize.STRING)
-    ):
-        raise ValueError("docstring must be a single string literal")
-    literal = tokens[0].string
-    unprefixed = literal.lstrip("rRuU")
-    prefix = literal[: len(literal) - len(unprefixed)]
-    quote = unprefixed[0] * 3
-    width = 3 if unprefixed.startswith(quote) else 1
+    start, end = span
+    doc = source[start:end]
+    token = _docstring_literal(doc)
     # Splice at the token's own position, not at the first match of its text:
-    # a comment on the lines before it can hold the same characters. Keep the
-    # spelling of escapes and the prefix: evaluating and re-encoding the value
-    # would rewrite human prose even when it means the same thing.
-    line_starts = [0]
-    for line in _physical_lines(doc):
-        line_starts.append(line_starts[-1] + len(line))
-    begin = line_starts[tokens[0].start[0] - 1] + tokens[0].start[1]
-    finish = line_starts[tokens[0].end[0] - 1] + tokens[0].end[1]
-    before, after = doc[:begin], doc[finish:]
-    _, prose_lines = split_block(unprefixed[width:-width])
-    while prose_lines and not prose_lines[-1].strip():
-        prose_lines.pop()
-    prose = "\n".join(prose_lines)
-    # With no prose, the shape the no-docstring branch writes, so the next run
-    # finds nothing to change.
-    if not prose and not block:
-        raise ValueError("the docstring holds only a stale archy block; delete it by hand")
-    body = f"{prose}\n\n{block}" if prose and block else prose or block
-    rebuilt = f"{before}{prefix}{quote}{body}\n{quote}{after}"
-    return source[: span[0]] + rebuilt + source[span[1] :]
+    # a comment on the lines before it can hold the same characters.
+    begin, finish = _token_span(doc, token)
+    rebuilt = _rebuilt_literal(token.string, block)
+    return source[: start + begin] + rebuilt + source[start + finish :]

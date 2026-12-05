@@ -1,7 +1,8 @@
 """Renderers for `check`, `contracts` and `brief`: violations, coverage, contracts, the brief.
 
 archy:owns        ContractsOutcome
-archy:mirrored-by _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
+archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
+                  _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
                   _coverage_to_json -> archy.cli_check, archy.cli_conventions
 """
 
