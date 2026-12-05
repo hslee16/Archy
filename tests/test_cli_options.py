@@ -140,3 +140,107 @@ def test_shared_options_preserve_click_parsing(tmp_path: Path, choices: tuple[st
     assert help_result.exit_code == 0
     assert f"--format [{'|'.join(choices)}]" in help_result.output
     assert "Command-specific format help." in help_result.output
+
+
+@pytest.mark.parametrize(
+    ("command", "option_order"),
+    [
+        (
+            "dsm",
+            [
+                "group_by",
+                "fmt",
+                "weight",
+                "focus",
+                "focus_depth",
+                "package",
+                "max_nodes",
+                "diff_path",
+            ],
+        ),
+        (
+            "render",
+            [
+                "view",
+                "out_path",
+                "group_by",
+                "weight",
+                "focus",
+                "focus_depth",
+                "package",
+                "max_nodes",
+                "last_n",
+            ],
+        ),
+    ],
+)
+def test_dsm_shared_option_order(command: str, option_order: list[str]) -> None:
+    from archy.cli import main
+
+    options = [
+        param.name for param in main.commands[command].params if isinstance(param, click.Option)
+    ]
+    assert options == option_order
+
+
+@pytest.mark.parametrize(
+    ("command", "help_lines"),
+    [
+        (
+            "dsm",
+            [
+                "--group [community|layer|topological] How to order rows/columns. "
+                "Defaults to community-detected blocks.",
+                "--weight [imports|calls] Cell value: binary edge presence (imports) "
+                "or call_count (calls).",
+                "--focus TEXT Qualname to focus on; keeps focus + its N-hop neighborhood.",
+                "--focus-depth INTEGER Hop count for --focus (default 1).",
+                "--package TEXT Keep only modules whose qualname starts with this prefix.",
+                "--max-nodes INTEGER ASCII rendering refuses graphs larger than this.",
+            ],
+        ),
+        (
+            "render",
+            [
+                "--group [community|layer|topological] dsm view: how to order rows/columns.",
+                "--weight [imports|calls] dsm view: cell value, "
+                "edge presence (imports) or call_count (calls).",
+                "--focus TEXT dsm view: qualname to focus on; "
+                "keeps focus + its N-hop neighborhood.",
+                "--focus-depth INTEGER dsm view: hop count for --focus.",
+                "--package TEXT dsm view: keep only modules whose qualname "
+                "starts with this prefix.",
+                "--max-nodes INTEGER dsm view: refuse to render matrices larger than this. "
+                "[default: 300]",
+            ],
+        ),
+    ],
+)
+def test_dsm_shared_option_help(command: str, help_lines: list[str]) -> None:
+    from archy.cli import main
+
+    result = CliRunner().invoke(main, [command, "--help"], terminal_width=200)
+    assert result.exit_code == 0
+    text = " ".join(result.output.split())
+    positions = [text.index(line) for line in help_lines]
+    assert positions == sorted(positions)
+
+
+@pytest.mark.parametrize(
+    "command,max_nodes,show_default", [("dsm", 80, None), ("render", 300, True)]
+)
+def test_dsm_shared_option_defaults(
+    command: str, max_nodes: int, show_default: bool | None
+) -> None:
+    from archy.cli import main
+
+    options = {
+        param.name: param
+        for param in main.commands[command].params
+        if isinstance(param, click.Option)
+    }
+    assert [
+        options[name].default
+        for name in ("group_by", "weight", "focus", "focus_depth", "package", "max_nodes")
+    ] == ["community", "imports", None, 1, None, max_nodes]
+    assert options["max_nodes"].show_default == show_default
