@@ -17,9 +17,9 @@ from its enclosing scope, not from itself.
 
 What cannot be proven links nowhere: a base shadowed inside a class or function
 body (unless only a `class` statement shadows a name the module does not hold),
-and a name that a star source with a partly read `__all__` may or may not pass
-on while something else provides a different one. A star never passes on a name its
-source's `__all__` omits, or an underscore name without one.
+and a name bound to something not followed. A star never passes on a name its
+source's fully read `__all__` omits, or an underscore name without one; a partly
+read `__all__` hides nothing.
 
 archy:owns        ClassIndex
 archy:mirrored-by ClassIndex -> archy.conventions, archy.conventions_docs,
@@ -30,8 +30,8 @@ from __future__ import annotations
 
 import ast
 import builtins
-from collections.abc import Callable, Iterable
-from typing import NamedTuple, Protocol
+from collections.abc import Iterable
+from typing import Protocol
 
 from archy.conventions_exports import Exports
 from archy.conventions_namespace import Namespace, _dotted, module_namespace
@@ -59,22 +59,13 @@ class _Facts(Protocol):
     qualname: str
     is_package: bool
     body: list[ast.stmt]
+    classes: list[ast.ClassDef]
     all_classes: list[ast.ClassDef]
     declared: Exports | None
 
 
 def _relative(module: str | None, level: int, package: str) -> str:
     return resolve_relative_import(module, level, package) or ""
-
-
-class _Lookup(NamedTuple):
-    """One name being looked for through star imports."""
-
-    name: str
-    seen: set[str]
-    depth: int = 0
-    # What the name means if no star passes it on, where something else binds it.
-    otherwise: Callable[[], ClassKey | None] | None = None
 
 
 class ClassIndex:
@@ -91,8 +82,9 @@ class ClassIndex:
                 f.body, f.qualname, is_package=f.is_package, relative=_relative
             )
             self._spaces[f.qualname] = space
-            # A class with a view is at module scope, where nothing local shadows.
-            nested = (c for c in f.all_classes if (c.name, c.lineno) not in space.views)
+            # Nothing local shadows at module scope.
+            top = set(f.classes)
+            nested = (c for c in f.all_classes if c not in top)
             self._shadows[f.qualname] = local_shadows(f.body, nested)
             for cls in f.all_classes:
                 self.nodes.setdefault((f.qualname, cls.name), cls)
@@ -117,7 +109,7 @@ class ClassIndex:
             return self._from_binding(module, space, head, rest)
         if rest:
             return None
-        found = self._from_star_list(space.stars, _Lookup(head, set()))
+        found = self._from_star_list(space.stars, head)
         if found is None and nested:
             return self._nested(module, head)
         return found
@@ -125,23 +117,22 @@ class ClassIndex:
     def _from_binding(self, module: str, space: Namespace, head: str, rest: str) -> ClassKey | None:
         """A name the module binds itself, unless a later star rebinds it."""
         targets = (space.names[head], *space.alternates.get(head, ()))
-
-        def bound() -> ClassKey | None:
-            # This module's class: what happens to the name afterwards does not
-            # move it, so the final namespace is not asked.
-            if targets[0] == f"{module}.{head}" and (module, head) in self.nodes:
-                owned = (module, rest or head)
-                return owned if owned in self.nodes else None
-            return self._first(targets, rest)
-
         if not rest:
-            after = space.stars[space.bound_at.get(head, 0) :]
-            # A binding the project cannot follow still competes with a star.
-            lookup = _Lookup(head, set(), otherwise=lambda: bound() or _UNSURE)
-            later = self._from_star_list(after, lookup)
+            later = self._from_star_list(space.stars[space.bound_at.get(head, 0) :], head)
             if later is not None:
                 return later
-        return bound()
+        # This module's class: what happens to the name afterwards does not move
+        # it, so the final namespace is not asked.
+        if targets[0] == f"{module}.{head}" and (module, head) in self.nodes:
+            return self._own(module, rest) if rest else (module, head)
+        return self._first(targets, rest)
+
+    def _own(self, module: str, rest: str) -> ClassKey | None:
+        """`Mid.Inner` under a class this module defines: each step is a class."""
+        path = rest.split(".")
+        if all((module, name) in self.nodes for name in path):
+            return module, path[-1]
+        return None
 
     def _first(self, targets: Iterable[str | None], rest: str) -> ClassKey | None:
         found = (
@@ -205,18 +196,10 @@ class ClassIndex:
         if name not in space.names:
             return self._from_stars(module, name, seen, depth)
         after = space.stars[space.bound_at.get(name, 0) :]
-        before = set(seen) if after else seen
-
-        def held() -> ClassKey:
-            return self._target(full, set(before), depth) or _UNSURE
-
-        later = self._from_star_list(after, _Lookup(name, seen, depth, held))
-        return self._target(full, seen, depth) if later is None else later
-
-    def _target(self, full: str, seen: set[str], depth: int) -> ClassKey | None:
-        """What the module's own binding of the name leads to."""
-        module, _, name = full.rpartition(".")
-        target = self._spaces[module].names[name]
+        later = self._from_star_list(after, name, seen, depth)
+        if later is not None:
+            return later
+        target = space.names[name]
         if target is None:
             # Bound, but to nothing followed: no other source may answer instead.
             return _UNSURE
@@ -238,36 +221,25 @@ class ClassIndex:
     ) -> ClassKey | None:
         """`name` as a module taken `*` from provides it; the last star wins."""
         stars = self._spaces.get(module, Namespace()).stars
-        return self._from_star_list(stars, _Lookup(name, seen, depth))
+        return self._from_star_list(stars, name, seen, depth)
 
-    def _from_star_list(self, stars: list[str], lookup: _Lookup) -> ClassKey | None:
-        """The class the last of `stars` to pass the name on provides."""
-        for at in range(len(stars) - 1, -1, -1):
-            passed = self._passes_on(stars[at], lookup.name)
-            if passed is False:
-                continue
-            full = f"{stars[at]}.{lookup.name}"
-            key = self._follow(full, lookup.seen, lookup.depth + 1)
-            if key is not None:
-                return key if passed else self._undisputed(key, stars[:at], lookup)
-        return None
+    def _from_star_list(
+        self, stars: list[str], name: str, seen: set[str] | None = None, depth: int = 0
+    ) -> ClassKey | None:
+        seen = set() if seen is None else seen
+        found = (
+            self._follow(f"{source}.{name}", seen, depth + 1)
+            for source in reversed(stars)
+            if self._passes_on(source, name)
+        )
+        return next((key for key in found if key is not None), None)
 
-    def _undisputed(self, key: ClassKey, earlier: list[str], lookup: _Lookup) -> ClassKey:
-        """Unsure the star binds the name: link only if nothing else disagrees."""
-        other = self._from_star_list(earlier, lookup)
-        if other is None and lookup.otherwise is not None:
-            other = lookup.otherwise()
-        disputed = lookup.name in _BUILTINS or other not in (None, key)
-        return _UNSURE if disputed else key
-
-    def _passes_on(self, source: str, name: str) -> bool | None:
-        """Whether `from source import *` binds `name`; None when that is not known."""
+    def _passes_on(self, source: str, name: str) -> bool:
+        """Whether `from source import *` may bind `name`."""
         declared = self._declared.get(source)
         if declared is None:
-            return source not in self._spaces or not name.startswith("_")
-        if not declared.complete:
-            return None
-        return name in declared.names
+            return not name.startswith("_")
+        return not declared.complete or name in declared.names
 
     def _nested(self, module: str, name: str) -> ClassKey | None:
         """A class defined in a function or class body of this module, which

@@ -18,7 +18,7 @@ archy:mirrored-by _dotted -> archy.conventions_classes, archy.conventions_famili
 from __future__ import annotations
 
 import ast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from functools import singledispatch
 
 from pydantic import BaseModel, Field
@@ -51,8 +51,8 @@ class Namespace(BaseModel):
     # How many stars had been taken when a name was last bound: any later star
     # that provides the name rebinds it.
     bound_at: dict[str, int] = Field(default_factory=dict)
-    # What each module-level class's base names meant at its `class` statement,
-    # keyed `(class name, line)`. A name rebound further down does not count.
+    # What the base names of each class run at module level (class bodies
+    # included) meant then, keyed `(class name, line)`. A later rebinding does not count.
     views: dict[tuple[str, int], Namespace] = Field(default_factory=dict)
 
 
@@ -73,6 +73,14 @@ class _Scope(BaseModel):
         self.space.names[name] = None
         self.space.bound_at[name] = len(self.space.stars)
         self.space.alternates.pop(name, None)
+
+    def unfollow(self, name: str) -> None:
+        """Rebound to something not followed. In an `except` or `else` the
+        earlier branch keeps priority, as it does over a plain assignment."""
+        if self.fill_only:
+            self.bind(name, None)
+        else:
+            self.forget(name)
 
     def bind(self, name: str, target: str | None) -> None:
         names = self.space.names
@@ -127,16 +135,40 @@ def _bind(node: ast.AST, scope: _Scope) -> None:
 
 @_bind.register(ast.ClassDef)
 def _bind_class(node: ast.ClassDef, scope: _Scope) -> None:
-    scope.space.views[(node.name, node.lineno)] = _view(node, scope.space)
+    for cls in _run_by(node):
+        scope.space.views[(cls.name, cls.lineno)] = _view(cls, scope.space)
     if node.name in scope.space.names:
         scope.space.replaced.setdefault(node.name, scope.space.names[node.name])
     scope.bind(node.name, f"{scope.module}.{node.name}")
 
 
+def _run_by(node: ast.ClassDef) -> Iterator[ast.ClassDef]:
+    """`node` and the classes in its body, all run by this one statement (a
+    function body runs later). A nested `class Error(Error)` is left out: it is
+    resolved with itself excluded."""
+    yield node
+    pending: list[ast.AST] = list(node.body)
+    while pending:
+        current = pending.pop()
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        if isinstance(current, ast.ClassDef) and current.name not in _heads(current):
+            yield current
+        pending.extend(
+            child
+            for child in ast.iter_child_nodes(current)
+            if isinstance(child, ast.stmt | ast.excepthandler | ast.match_case)
+        )
+
+
+def _heads(node: ast.ClassDef) -> set[str]:
+    """The names the bases of `node` start with."""
+    return {_dotted(base).partition(".")[0] for base in node.bases} - {""}
+
+
 def _view(node: ast.ClassDef, space: Namespace) -> Namespace:
     """The namespace as the bases of `node` see it: only the names they start with."""
-    heads = {_dotted(base).partition(".")[0] for base in node.bases} - {""}
-    held = [h for h in heads if h in space.names]
+    held = [h for h in _heads(node) if h in space.names]
     return Namespace(
         names={h: space.names[h] for h in held},
         alternates={h: list(space.alternates[h]) for h in held if h in space.alternates},
@@ -192,7 +224,7 @@ def _forget_targets(targets: Iterable[ast.expr], scope: _Scope) -> None:
         for node in ast.walk(target):
             # `a.b = 1` only loads `a`.
             if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
-                scope.forget(node.id)
+                scope.unfollow(node.id)
 
 
 @_bind.register(ast.Delete)

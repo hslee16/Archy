@@ -39,11 +39,20 @@ def local_shadows(body: list[ast.stmt], nested: Iterable[ast.ClassDef]) -> Shado
     while pending:
         scope, outer = pending.pop()
         own = list(_own_nodes(ast.iter_child_nodes(scope)))
-        bound = [(name, node) for node in own for name in _bound_by(node)]
+        bound = _bindings(scope, own)
         shadows.update(_classes_in(scope, own, bound, outer))
         inherited = _inherited(scope, bound, outer)
         pending.extend((node, inherited) for node in own if _around(node, lines))
     return shadows
+
+
+def _bindings(scope: ast.AST, own: list[ast.AST]) -> _Bound:
+    # `x: int` with no value binds nothing in a class body; in a function it
+    # still makes `x` local.
+    declared: set[ast.AST] = set()
+    if isinstance(scope, ast.ClassDef):
+        declared = {n.target for n in own if isinstance(n, ast.AnnAssign) and n.value is None}
+    return [(name, node) for node in own if node not in declared for name in _bound_by(node)]
 
 
 def _classes_in(
@@ -98,7 +107,10 @@ def _own_nodes(roots: Iterable[ast.AST]) -> Iterator[ast.AST]:
     while pending:
         node = pending.pop()
         yield node
-        if not isinstance(node, (*_SCOPES, ast.Lambda)):
+        if isinstance(node, ast.comprehension):
+            # The loop target belongs to the comprehension; a walrus inside does not.
+            pending.extend([node.iter, *node.ifs])
+        elif not isinstance(node, (*_SCOPES, ast.Lambda)):
             pending.extend(ast.iter_child_nodes(node))
 
 

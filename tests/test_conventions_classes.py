@@ -621,51 +621,6 @@ def test_a_hidden_name_stays_hidden_through_a_re_export(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "m",
-    [
-        pytest.param("from .a import *\nfrom .b import *\n", id="earlier-star"),
-        pytest.param("from .a import Error\nfrom .b import *\n", id="earlier-import"),
-    ],
-)
-def test_a_partly_read_all_with_a_rival_links_nowhere(tmp_path: Path, m: str):
-    assert _base_of_c(tmp_path, m + CHILD, b=DYNAMIC) is None
-    assert _index(tmp_path).resolve("pkg.m", "Error") is None
-
-
-def test_a_partly_read_all_with_no_rival_still_links(tmp_path: Path):
-    assert _base_of_c(tmp_path, "from .b import *\n" + CHILD, b=DYNAMIC) == "b"
-
-
-@pytest.mark.parametrize(
-    "m",
-    [
-        pytest.param("from .b import Error\nfrom .b import *\n", id="its-own-import"),
-        pytest.param("from .b import *\nfrom .hub import *\n", id="the-same-class-twice"),
-    ],
-)
-def test_a_partly_read_all_that_cannot_change_the_answer_still_links(tmp_path: Path, m: str):
-    hub = "from .b import Error\n__all__ = []\n__all__ += sorted(x for x in [])\n"
-    assert _base_of_c(tmp_path, m + CHILD, b=DYNAMIC, hub=hub) == "b"
-
-
-def test_a_partly_read_all_over_an_outside_import_links_nowhere(tmp_path: Path):
-    m = "from json import JSONDecodeError as Error\nfrom .b import *\n" + CHILD
-    assert _base_of_c(tmp_path, m, b=DYNAMIC) is None
-
-
-def test_a_partly_read_all_does_not_replace_a_builtin(tmp_path: Path):
-    shadow = DYNAMIC.replace("class Error", "class ValueError")
-    m = "from .b import *\nclass C(ValueError): pass\n"
-    assert _base_of_c(tmp_path, m, b=shadow) is None
-
-
-def test_an_unsure_re_export_does_not_fall_back_to_another_branch(tmp_path: Path):
-    hub = "from .a import *\nfrom .b import *\n"
-    m = "try:\n    from .hub import Error\nexcept ImportError:\n    from .a import Error\n" + CHILD
-    assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
-
-
-@pytest.mark.parametrize(
     "source",
     [
         pytest.param(ERR + "for Error in []: pass\n", id="loop-target"),
@@ -696,12 +651,6 @@ def test_a_later_star_wins_inside_a_re_export_too(tmp_path: Path, first: str):
     assert _base_of_c(tmp_path, m, hub=first + "from .b import *\n") == "b"
 
 
-def test_an_unsure_star_inside_a_re_export_competes_with_the_import(tmp_path: Path):
-    m = "from .hub import Error\n" + CHILD
-    hub = "from .a import Error\nfrom .b import *\n"
-    assert _base_of_c(tmp_path, m, hub=hub, b=DYNAMIC) is None
-
-
 @pytest.mark.parametrize(
     "later",
     [
@@ -724,13 +673,6 @@ def test_a_class_nested_in_an_own_class_survives_a_later_del(tmp_path: Path):
     assert index.base_of("pkg.m", cls, cls.bases[0]) == ("pkg.m", "Error")
 
 
-def test_a_partly_read_all_re_exporting_the_same_class_still_links_through_a_hub(tmp_path: Path):
-    again = "from .a import Error\n__all__ = []\n__all__ += sorted(x for x in [])\n"
-    hub = "from .a import Error\nfrom .b import *\n"
-    m = "from .hub import Error\n" + CHILD
-    assert _base_of_c(tmp_path, m, hub=hub, b=again) == "a"
-
-
 def test_the_report_does_not_put_a_child_under_the_hidden_class(tmp_path: Path):
     sources = {
         "a.py": ERR + "class One(Error): pass\nclass Two(Error): pass\n",
@@ -740,3 +682,228 @@ def test_the_report_does_not_put_a_child_under_the_hidden_class(tmp_path: Path):
     assert _families(_report(tmp_path, sources)) == {
         ("Error", "pkg.a", ("C", "Error", "One", "Two"))
     }
+
+
+def test_a_partly_read_all_hides_nothing(tmp_path: Path):
+    assert _base_of_c(tmp_path, "from .a import *\nfrom .b import *\n" + CHILD, b=DYNAMIC) == "b"
+
+
+def test_an_unknown_re_export_does_not_fall_back_to_another_branch(tmp_path: Path):
+    m = "try:\n    from .hub import Error\nexcept ImportError:\n    from .a import Error\n" + CHILD
+    assert _base_of_c(tmp_path, m, hub="Error = object\n") is None
+
+
+def test_many_partly_read_stars_do_not_exhaust_the_stack(tmp_path: Path):
+    stars = {f"s{i}": DYNAMIC for i in range(1500)}
+    m = "".join(f"from .{name} import *\n" for name in stars) + CHILD
+    assert _base_of_c(tmp_path, m, **stars) == "s1499"
+
+
+def test_a_chain_of_imports_and_stars_is_walked_once(tmp_path: Path):
+    # Without the shared visited set this is 2**40 walks.
+    chain = {
+        f"s{i}": f"from .s{i + 1} import Error\nfrom .s{i + 1} import *\n"
+        "__all__ = []\n__all__ += sorted(x for x in [])\n"
+        for i in range(40)
+    }
+    m = "from .s0 import *\n" + CHILD
+    assert _base_of_c(tmp_path, m, s40=DYNAMIC, **chain) == "s40"
+
+
+def _linked(root: Path, m: str, **files: str) -> tuple[str, str] | None:
+    """The whole key `C` links to, so that a nested class is not read as its owner."""
+    _base_of_c(root, m, **files)
+    index = _index(root)
+    cls = index.nodes["pkg.m", "C"]
+    return index.base_of("pkg.m", cls, cls.bases[0])
+
+
+THREE_DEEP = "class O:\n    class Mid:\n        class Inner: pass\n"
+
+
+@pytest.mark.parametrize(
+    "child",
+    [
+        pytest.param("class C(O.Mid.Inner): pass\n", id="module-level"),
+        pytest.param("def f():\n    class C(O.Mid.Inner): pass\n", id="in-a-function"),
+        pytest.param("class C(O.Mid.Inner): pass\ndel O\n", id="then-del"),
+    ],
+)
+def test_a_class_nested_two_deep_in_an_own_class_is_followed(tmp_path: Path, child: str):
+    assert _linked(tmp_path, THREE_DEEP + child) == ("pkg.m", "Inner")
+
+
+@pytest.mark.parametrize("base", ["O.Missing", "O.Missing.Inner", "O.Mid.Missing"])
+def test_a_path_through_something_that_is_not_a_class_links_nowhere(tmp_path: Path, base: str):
+    assert _linked(tmp_path, THREE_DEEP + f"class C({base}): pass\n") is None
+
+
+def test_a_submodule_imported_by_its_package_is_not_taken_for_an_own_class(tmp_path: Path):
+    _report(
+        tmp_path,
+        {
+            "sub/__init__.py": "from . import errors\nclass C(errors.Error): pass\n",
+            "sub/errors.py": ERR,
+        },
+    )
+    index = _index(tmp_path)
+    cls = index.nodes["pkg.sub", "C"]
+    assert index.base_of("pkg.sub", cls, cls.bases[0]) == ("pkg.sub.errors", "Error")
+
+
+def test_a_dotted_base_under_a_local_class_is_not_cut_to_its_head(tmp_path: Path):
+    m = "def f():\n    class O:\n        class Inner: pass\n    class C(O.Inner): pass\n"
+    assert _linked(tmp_path, m) is None
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param("del Error\n", id="del"),
+        pytest.param("for Error in []: pass\n", id="loop"),
+        pytest.param("from .b import Error\n", id="re-import"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("before", "home"),
+    [pytest.param(ERR, "m", id="own"), pytest.param(FROM_A, "a", id="imported")],
+)
+def test_a_class_body_reads_the_module_as_it_stood(
+    tmp_path: Path, before: str, home: str, later: str
+):
+    m = before + IN_O + "if True:\n        class C(Error): pass\n" + later
+    assert _base_of_c(tmp_path, m) == home
+
+
+def test_a_nested_class_named_like_its_base_still_takes_the_outer_one(tmp_path: Path):
+    m = ERR + IN_O + "class Error(Error): pass\n"
+    _report(tmp_path, {"m.py": m})
+    index = _index(tmp_path)
+    inner = ast.parse(m).body[1]
+    assert isinstance(inner, ast.ClassDef)
+    nested = inner.body[0]
+    assert isinstance(nested, ast.ClassDef)
+    assert index.base_of("pkg.m", nested, nested.bases[0]) is None
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param(
+            "def f():\n    [Error for Error in []]\n    class C(Error): pass\n", id="list"
+        ),
+        pytest.param(
+            "def f():\n    list(1 for _i, Error in [])\n    class C(Error): pass\n", id="genexp"
+        ),
+        pytest.param(IN_O + "x = {Error for Error in []}\n    class C(Error): pass\n", id="class"),
+        pytest.param(IN_O + "Error: int\n    class C(Error): pass\n", id="class-annotation"),
+    ],
+)
+def test_a_name_that_is_not_bound_in_the_scope_shadows_nothing(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, FROM_A + m) == "a"
+
+
+@pytest.mark.parametrize(
+    "m",
+    [
+        pytest.param(
+            "def f():\n    [(Error := 1) for _ in []]\n    class C(Error): pass\n", id="walrus"
+        ),
+        pytest.param(
+            "def f():\n    [1 for _ in [] if (Error := 1)]\n    class C(Error): pass\n",
+            id="walrus-in-condition",
+        ),
+        pytest.param("def f():\n    Error: int\n    class C(Error): pass\n", id="fn-annotation"),
+    ],
+)
+def test_a_walrus_or_a_function_annotation_does_make_the_name_local(tmp_path: Path, m: str):
+    assert _base_of_c(tmp_path, FROM_A + m) is None
+
+
+@pytest.mark.parametrize(
+    "fallback",
+    [
+        pytest.param("    Error, W = None, None\n", id="tuple"),
+        pytest.param("    del Error\n", id="del"),
+        pytest.param("    for Error in []: pass\n", id="loop"),
+        pytest.param("    if True:\n        del Error\n", id="nested-if"),
+    ],
+)
+def test_a_fallback_does_not_unbind_what_the_first_branch_imports(tmp_path: Path, fallback: str):
+    m = "try:\n    from .a import Error\nexcept ImportError:\n" + fallback + CHILD
+    assert _base_of_c(tmp_path, m) == "a"
+
+
+def test_a_for_body_still_binds(tmp_path: Path):
+    assert _base_of_c(tmp_path, "for _ in [1]:\n    from .a import Error\n" + CHILD) == "a"
+
+
+def test_a_match_case_that_agrees_keeps_the_other_branches(tmp_path: Path):
+    m = (
+        "try:\n    from json import JSONDecodeError as Error\nexcept ImportError:\n"
+        "    from .a import Error\n"
+        "match 1:\n    case 1:\n        from json import JSONDecodeError as Error\n" + CHILD
+    )
+    assert _base_of_c(tmp_path, m) == "a"
+
+
+@pytest.mark.parametrize(
+    "bindings",
+    [
+        pytest.param("    Error = object\n    class Error: pass\n", id="class-last"),
+        pytest.param("    class Error: pass\n    Error = object\n", id="class-first"),
+    ],
+)
+def test_one_non_class_binding_is_enough_to_shadow(tmp_path: Path, bindings: str):
+    m = "def f():\n" + bindings + "    class C(Error): pass\n"
+    assert _base_of_c(tmp_path, m) is None
+
+
+def test_a_class_in_a_method_runs_later_and_reads_the_final_name(tmp_path: Path):
+    m = FROM_A + IN_O + "def f(self):\n        class C(Error): pass\nfrom .b import Error\n"
+    assert _base_of_c(tmp_path, m) == "b"
+
+
+def test_a_class_two_statements_deep_in_a_class_body_has_its_view(tmp_path: Path):
+    m = (
+        FROM_A + IN_O + "if True:\n        try:\n            class C(Error): pass\n"
+        "        finally:\n            pass\nfrom .b import Error\n"
+    )
+    assert _base_of_c(tmp_path, m) == "a"
+
+
+def test_an_annotation_with_a_value_does_bind_in_a_class_body(tmp_path: Path):
+    m = FROM_A + IN_O + "Error: type = object\n    class C(Error): pass\n"
+    assert _base_of_c(tmp_path, m) is None
+
+
+@pytest.mark.parametrize(
+    "first", [pytest.param(FROM_A, id="import"), pytest.param(ERR, id="local-class")]
+)
+def test_a_star_after_the_binding_wins(tmp_path: Path, first: str):
+    assert _base_of_c(tmp_path, first + "from .b import *\n" + CHILD) == "b"
+
+
+def test_an_unknown_name_is_none_from_the_public_resolver(tmp_path: Path):
+    _report(tmp_path, {"hub.py": "Error = object\n", "m.py": "from .hub import *\n"})
+    assert _index(tmp_path).resolve("pkg.m", "Error") is None
+
+
+def test_a_chain_that_ends_in_nothing_is_not_walked_twice(tmp_path: Path):
+    # Each level reaches the next both ways, so without the shared visited set
+    # ten levels are about two thousand walks, and forty never finish.
+    chain = {
+        f"s{i}.py": f"from .s{i + 1} import Error\nfrom .s{i + 1} import *\n" for i in range(10)
+    }
+    _report(tmp_path, {**chain, "s10.py": "x = 1\n", "m.py": "from .s0 import *\n" + CHILD})
+    index = _index(tmp_path)
+    follow, walked = index._follow, []
+
+    def counting(full: str, seen: set[str], depth: int = 0):
+        walked.append(full)
+        return follow(full, seen, depth)
+
+    index._follow = counting  # ty: ignore[invalid-assignment]
+    cls = index.nodes["pkg.m", "C"]
+    assert index.base_of("pkg.m", cls, cls.bases[0]) is None
+    assert 10 <= len(walked) < 60
