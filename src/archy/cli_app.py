@@ -1,6 +1,6 @@
 """The `archy` command group and the helpers every command shares.
 
-archy:owns        format_option, main, path_argument
+archy:owns        format_option, main, path_argument, since_option
 archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_conventions, archy.cli_git,
                   archy.cli_health, archy.cli_install,
                   _layer_config_errors -> archy.cli_check, archy.cli_history,
@@ -116,6 +116,17 @@ def format_option(
 ) -> Callable[[Callable[..., None]], Callable[..., None]]:
     """Declare --format/fmt with a text default and command-specific choices and help."""
     return click.option("--format", "fmt", type=click.Choice(choices), default="text", help=help)
+
+
+def since_option(
+    help: str = (
+        "Restrict churn to commits after this date "
+        "(e.g. 2024-01-01, 2 weeks ago) or git ref "
+        "(tag/branch/SHA); invalid values are refused."
+    ),
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare --since for hotspots, coupling and what-to-refactor-next."""
+    return click.option("--since", default=None, help=help)
 
 
 def _require(ok: bool, flag: str, constraint: str, value: object) -> None:
