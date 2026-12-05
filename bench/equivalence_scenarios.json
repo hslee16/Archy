@@ -134,6 +134,30 @@
     ]
   },
   {
+    "name": "affected json depth 1",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  {
+    "name": "affected quiet depth 1",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py",
+      "--depth",
+      "1",
+      "--quiet"
+    ]
+  },
+  {
     "name": "affected a file that matches nothing",
     "corpus": ".",
     "args": [

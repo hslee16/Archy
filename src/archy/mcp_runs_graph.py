@@ -113,7 +113,7 @@ def run_affected(
     path: Path,
     *,
     files: list[Path],
-    depth: int,
+    depth: int | None,
     test_filter: str | None,
 ) -> Affected:
     if not files:
