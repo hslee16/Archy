@@ -54,8 +54,7 @@ from archy.graph import (
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, row_from_score, score_gate
-from archy.history import read as read_history
+from archy.history import git_metadata, read_with_skipped, row_from_score, score_gate
 from archy.layers import (
     discover_config,
 )
@@ -196,8 +195,10 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
     """Show the archy score trend for PATH (reads .archy/history.jsonl)."""
     _require(last_n >= 1, "last", ">= 1", last_n)
 
-    rows = read_history(path / ".archy" / "history.jsonl")
+    rows, skipped = read_with_skipped(path / ".archy" / "history.jsonl")
     if fmt == "json":
+        if skipped:
+            click.echo(f"# {skipped} unreadable record(s) skipped.", err=True)
         window = rows[-last_n:]
         click.echo(
             json.dumps(
@@ -219,12 +220,13 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
                     }
                     for r in window
                 ],
+                allow_nan=False,
                 indent=2,
                 sort_keys=True,
             )
         )
     else:
-        click.echo(render_trend(rows, last_n=last_n))
+        click.echo(render_trend(rows, last_n=last_n, skipped=skipped))
 
 
 @main.command()

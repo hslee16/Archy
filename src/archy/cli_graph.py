@@ -31,7 +31,7 @@ from archy.graph import (
     graph_to_dict,
     suggest_modules,
 )
-from archy.history import read as read_history
+from archy.history import read_with_skipped as read_history_with_skipped
 from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
 from archy.render import render_dsm_html, render_trend_html
@@ -422,8 +422,8 @@ def render(
     """
     if view == "trend":
         _require(last_n >= 1, "last", ">= 1", last_n)
-        rows = read_history(path / ".archy" / "history.jsonl")
-        html = render_trend_html(rows, last_n=last_n)
+        rows, skipped = read_history_with_skipped(path / ".archy" / "history.jsonl")
+        html = render_trend_html(rows, last_n=last_n, skipped=skipped)
     else:
         _require_dsm_bounds(focus_depth, max_nodes)
 

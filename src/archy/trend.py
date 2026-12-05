@@ -14,7 +14,9 @@ from archy.history import HistoryRow, has_mixed_scopes
 _SPARK_GLYPHS = "▁▂▃▄▅▆▇█"
 
 
-def render_text(rows: list[HistoryRow], *, last_n: int) -> str:
+def render_text(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str:
+    if not rows and skipped:
+        return f"# No readable archy score history ({skipped} unreadable record(s) skipped)."
     if not rows:
         return "# No archy score history yet. Run `archy score --record` first."
 
@@ -24,8 +26,9 @@ def render_text(rows: list[HistoryRow], *, last_n: int) -> str:
     if has_mixed_scopes(window):
         summary = "# mixed scopes: scores are not comparable; sparkline omitted."
 
+    skipped_note = f", {skipped} unreadable skipped" if skipped else ""
     lines = [
-        f"# archy trend (last {len(window)} of {len(rows)} records)",
+        f"# archy trend (last {len(window)} of {len(rows)} records{skipped_note})",
         "",
         summary,
         "",
