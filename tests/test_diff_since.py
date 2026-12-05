@@ -200,7 +200,7 @@ def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(r
     assert _leftover_dirs() == before
 
     with pytest.raises(ValueError, match="no-such-ref"):
-        baseline_at_ref(repo, "no-such-ref", _load_graph_pair)
+        baseline_at_ref(repo, "no-such-ref", _load_graph_pair, lambda _: {})
     assert _leftover_dirs() == before
 
     def interrupted(_path: Path):
@@ -208,7 +208,7 @@ def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(r
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):
-        baseline_at_ref(repo, "HEAD", interrupted)
+        baseline_at_ref(repo, "HEAD", interrupted, lambda _: {})
     assert _leftover_dirs() == before
 
 

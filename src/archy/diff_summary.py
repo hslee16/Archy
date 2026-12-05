@@ -37,6 +37,7 @@ import networkx as nx
 
 from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
 from archy.risk import compute_edit_risk
+from archy.smell_diff import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
 _SCORE_MAGNITUDE_SCALER = 5.0
@@ -409,7 +410,16 @@ def _make_headline(diff: DiffReport) -> str:
         parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
     if violations_added or violations_resolved:
         parts.append(f"violations +{violations_added}/-{violations_resolved}")
+    parts.extend(_smell_parts(diff.smells))
     return "; ".join([*parts, *_headline_notes(diff)])
+
+
+def _smell_parts(smells: SmellDiff | None) -> list[str]:
+    if smells is None:
+        return []
+    if not (smells.gained or smells.cleared):
+        return []
+    return [f"smells +{len(smells.gained)}/-{len(smells.cleared)}"]
 
 
 def _headline_notes(diff: DiffReport) -> list[str]:

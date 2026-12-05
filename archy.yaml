@@ -81,6 +81,7 @@ layers:
       - "archy.ratchet"
       - "archy.refactor"
       - "archy.simulate"
+      - "archy.smell_diff"
       - "archy.watcher"
   cli:
     modules:

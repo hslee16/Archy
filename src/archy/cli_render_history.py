@@ -165,6 +165,7 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_cycle_lines(result),
         *_diff_violation_lines(result),
         *_diff_reach_lines(result),
+        *_diff_smell_lines(result),
     ]
     if result.strict is not None:
         lines.append("")
@@ -228,6 +229,27 @@ def _diff_reach_lines(result: DiffReport) -> list[str]:
             lines.append(f"  - rule can be checked again: {rule}")
         else:
             lines.append(f"  - {v.module} now reaches {v.rule.must_reach}")
+    return lines
+
+
+def _diff_smell_lines(result: DiffReport) -> list[str]:
+    smells = result.smells
+    if smells is None:
+        return []
+    if not smells.compared:
+        return ["", f"# smells: not compared, {smells.not_compared}"]
+    lines = [
+        "",
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared "
+        "(report only, never fails the diff; Complex Method is not covered)",
+    ]
+    for mark, note, findings in (
+        ("+", "", smells.gained),
+        ("-", "  cleared", smells.cleared),
+        ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed),
+    ):
+        lines.extend(f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}" for f in findings)
+    lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
 
 

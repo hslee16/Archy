@@ -23,7 +23,8 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, Finding, HealthReport, SkippedFile,
-                  Thresholds, compute_health, file_findings, function_findings
+                  Thresholds, compute_health, file_findings, function_findings,
+                  python_files
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health
 """
@@ -382,7 +383,7 @@ def _relative(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
-def _python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
+def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
     """Every `.py` file under `root` the scan may read, by project-relative path.
 
     Walks the tree rather than asking for the import graph's modules: a file in a
@@ -432,7 +433,7 @@ def compute_health(
     it needs git history and raises ValueError without it. `scan_kwargs` are the
     `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
     """
-    known = _python_files(root, scan_kwargs)
+    known = python_files(root, scan_kwargs)
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]

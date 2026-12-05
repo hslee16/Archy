@@ -68,6 +68,7 @@ from archy.ratchet import (
     weakened_rules,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
+from archy.smell_diff import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 
 
 class Snapshot(BaseModel):
@@ -91,6 +92,9 @@ class Snapshot(BaseModel):
     # `diff --strict` can fail when a later edit removes or narrows one.
     # None when no config was loaded, and on files written before it existed.
     rules: RulesFingerprint | None = None
+    # Function smells at capture (#872). None on a snapshot written before they
+    # were recorded and on a findings-only file: not comparable, never "no smells".
+    smells: SmellInventory | None = None
 
 
 class CapturedSnapshot(Snapshot):
@@ -190,6 +194,9 @@ class DiffReport(BaseModel):
     summary: DiffSummary | None = None
     # Directories the current scan could not list (#1032), filled by the callers.
     unreadable_dirs: tuple[str, ...] = ()
+    # Smells gained and cleared (#872). Report only: `strict` never reads it.
+    # None when the current side did not collect smells (`simulate`).
+    smells: SmellDiff | None = None
 
 
 def take_snapshot(
@@ -262,9 +269,21 @@ def snapshot_to_dict(snap: Snapshot, *, findings_only: bool = False) -> dict[str
         payload = _findings_only(payload)
         if snap.rules is not None:
             payload["rules"] = _rules_to_dict(snap.rules)
-    elif snap.score is not None:
-        payload["score"] = _score_to_dict(snap.score)
+    else:
+        payload.update(_full_only(snap))
     return payload
+
+
+def _full_only(snap: Snapshot) -> dict[str, object]:
+    """What only a full snapshot records. Smells stay out of a findings-only file:
+    body fingerprints change on every edit of a flagged function, which would churn
+    a committed baseline."""
+    out: dict[str, object] = {}
+    if snap.score is not None:
+        out["score"] = _score_to_dict(snap.score)
+    if snap.smells is not None:
+        out["smells"] = snap.smells.model_dump(mode="json")
+    return out
 
 
 def write_snapshot(snap: Snapshot, path: Path, *, findings_only: bool = False) -> None:
@@ -344,6 +363,13 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
             baseline.required_violations, current.required_violations
         ),
         baseline_findings_only=baseline.findings_only,
+        smells=(
+            None
+            if current.smells is None
+            else compare_smells(
+                baseline.smells, current.smells, findings_only=baseline.findings_only
+            )
+        ),
     )
 
 
@@ -625,6 +651,7 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         modules=tuple(str(m) for m in _expect_list(payload.get("modules", []))),
         findings_only=payload.get("findings_only") is True,
         rules=rules,
+        smells=smells_from_raw(payload.get("smells")),
     )
 
 
