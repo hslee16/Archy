@@ -51,6 +51,7 @@ layers:
       - "archy.layers_config"
       - "archy.layers_match"
       - "archy.layers_models"
+      - "archy.layers_patterns"
   analysis:
     modules:
       - "archy.affected"
