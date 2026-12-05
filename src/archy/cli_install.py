@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 import click
 
-from archy.cli_app import _graph_kwargs_or_exit, main
+from archy.cli_app import _graph_kwargs_or_exit, main, path_argument
 from archy.graph import (
     ScanTooLargeError,
     discover_modules,
@@ -46,11 +46,7 @@ def index() -> None:
 
 
 @index.command("sync")
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 def index_sync(path: Path) -> None:
     """Refresh the cache for PATH and report what changed.
 
@@ -83,11 +79,7 @@ def index_sync(path: Path) -> None:
 
 
 @index.command("clear")
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 def index_clear(path: Path) -> None:
     """Delete the cache database for PATH (the next build cold-rebuilds it)."""
     from archy.index import default_db_path
@@ -101,11 +93,7 @@ def index_clear(path: Path) -> None:
 
 
 @index.command("status")
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 def index_status(path: Path) -> None:
     """Report the persistent cache's freshness for PATH.
 

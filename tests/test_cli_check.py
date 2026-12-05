@@ -537,8 +537,28 @@ def test_findings_only_baseline_drops_required_reach_detail(tmp_path: Path):
     assert all("detail" not in row for row in rows)
 
 
-def test_check_reports_a_match_time_layer_error_without_a_traceback(tmp_path: Path) -> None:
-    project = _make_overlapping_layers_project(tmp_path, with_edge=False)
+@pytest.mark.parametrize("fmt", ["text", "json", "github"])
+@pytest.mark.parametrize("explicit_config", [False, True])
+def test_check_malformed_config_keeps_exact_error(
+    tmp_path: Path, fmt: str, explicit_config: bool
+) -> None:
+    config = tmp_path / "archy.yaml"
+    config.write_text("[]\n", encoding="utf-8")
+    args = ["check", str(tmp_path), "--format", fmt]
+    if explicit_config:
+        args += ["--config", str(config)]
+
+    result = CliRunner().invoke(main, args)
+
+    assert result.exit_code == 1
+    assert result.output == f"Error: config root must be a mapping in {config}\n"
+
+
+@pytest.mark.parametrize("with_edge", [False, True])
+def test_check_reports_a_match_time_layer_error_without_a_traceback(
+    tmp_path: Path, with_edge: bool
+) -> None:
+    project = _make_overlapping_layers_project(tmp_path, with_edge=with_edge)
     config = load_config(project / "archy.yaml")
     with pytest.raises(LayerConfigError, match="matches multiple layers"):
         match_layer("pkg.core.x", config.layers)
@@ -546,6 +566,10 @@ def test_check_reports_a_match_time_layer_error_without_a_traceback(tmp_path: Pa
     result = CliRunner().invoke(main, ["check", str(project)])
 
     _assert_one_line_overlap_error(result)
+    assert result.output == (
+        "Error: module 'pkg.core.x' matches multiple layers (core, special); "
+        "make pattern coverage disjoint\n"
+    )
 
 
 def test_snapshot_reports_a_match_time_layer_error_without_a_traceback(tmp_path: Path) -> None:

@@ -10,17 +10,13 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import _graph_kwargs_or_exit, main
+from archy.cli_app import _graph_kwargs_or_exit, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--file",
     "files",
@@ -52,13 +48,7 @@ from archy.health import compute_health
         "a path given with --file is always scanned)."
     ),
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def health(
     path: Path,
     files: tuple[str, ...],
