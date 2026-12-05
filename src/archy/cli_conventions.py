@@ -13,7 +13,7 @@ from pathlib import Path
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _graph_kwargs_or_exit, _require, main
+from archy.cli_app import _graph_kwargs_or_exit, _require, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
     _no_verdict_error,
@@ -58,11 +58,7 @@ from archy.scan_config import graph_kwargs, resolve_max_modules
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--top",
     "top_n",
@@ -120,13 +116,7 @@ from archy.scan_config import graph_kwargs, resolve_max_modules
     help="With --emit-headers, exit 1 if any header is missing or stale. For CI, so a "
     "derived block cannot rot into a lie the way hand-written docs do.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def conventions(
     path: Path,
     top_n: int,
@@ -202,11 +192,7 @@ def conventions(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--top", "top_n", type=int, default=8, show_default=True, help="Maximum rows per section."
 )
@@ -220,9 +206,7 @@ def conventions(
 @click.option(
     "--include-tests", "include_tests", is_flag=True, default=False, help="Census test modules too."
 )
-@click.option(
-    "--format", "fmt", type=click.Choice(["text", "json"]), default="text", help="Output format."
-)
+@format_option()
 def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt: str) -> None:
     """One screen to hand an agent BEFORE it starts on an unfamiliar repository.
 

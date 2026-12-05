@@ -10,7 +10,14 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import _graph_kwargs_or_exit, _load_graph, _require, main
+from archy.cli_app import (
+    _graph_kwargs_or_exit,
+    _load_graph,
+    _require,
+    format_option,
+    main,
+    path_argument,
+)
 from archy.cli_render_git import (
     _coupling_to_dict,
     _coupling_to_text,
@@ -71,11 +78,7 @@ from archy.scan_config import (
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--top",
     "top_n",
@@ -103,13 +106,7 @@ from archy.scan_config import (
         "complexity x commits behind their lines (git blame), instead of ranking files."
     ),
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def hotspots(
     path: Path, top_n: int, since: str | None, functions_file: str | None, fmt: str
 ) -> None:
@@ -175,11 +172,7 @@ def _refuse_since_with_functions(since: str | None) -> None:
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--top",
     "top_n",
@@ -217,13 +210,7 @@ def _refuse_since_with_functions(since: str | None) -> None:
     default=False,
     help="Include test modules (default: source-only; test co-change is mostly noise).",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def coupling(
     path: Path,
     top_n: int,
@@ -290,11 +277,7 @@ def coupling(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--min-nodes",
     "min_nodes",
@@ -333,13 +316,7 @@ def coupling(
     default=False,
     help="Also find Type-3 (gapped) near-miss clones via token overlap (slower, lower confidence).",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def duplicates(
     path: Path,
     min_nodes: int,
@@ -404,11 +381,7 @@ def duplicates(
 
 
 @main.command(name="what-to-refactor-next")
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--lens",
     type=click.Choice(["fused", "behavioral", "structural"]),
@@ -440,13 +413,7 @@ def duplicates(
     show_default=True,
     help="Structural floor: a module must clear this edit-risk to be surfaced.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def what_to_refactor_next(
     path: Path, lens: str, top_n: int, since: str | None, min_risk: float, fmt: str
 ) -> None:

@@ -13,7 +13,7 @@ from pathlib import Path
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _layer_config_errors, main
+from archy.cli_app import _layer_config_errors, format_option, main, path_argument
 from archy.cli_render_check import (
     ContractsOutcome,
     _contracts_handoff_to_text,
@@ -47,7 +47,6 @@ from archy.graph import (
 from archy.graph_namespace import NamespaceGap
 from archy.layers import (
     LayerConfig,
-    LayerConfigError,
     LayerCoverage,
     ReachViolation,
     SdpViolation,
@@ -65,11 +64,7 @@ from archy.scan_config import (
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--config",
     "config_path",
@@ -77,11 +72,8 @@ from archy.scan_config import (
     default=None,
     help="Path to archy.yaml. Discovered from PATH upward if omitted.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json", "github"]),
-    default="text",
+@format_option(
+    choices=("text", "json", "github"),
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
         "error per violation, which GitHub shows as an annotation on the pull request's "
@@ -175,10 +167,7 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
                 f"no archy.yaml found near {path}; pass --config or create one at the project root."
             )
         config_path = discovered
-    try:
-        return config_path, load_config(config_path)
-    except LayerConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
+    return config_path, load_config(config_path)
 
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
@@ -186,11 +175,8 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         g = build_graph(path, **scan_kwargs(config))
     except ScanTooLargeError as exc:
         raise click.ClickException(str(exc)) from exc
-    try:
-        violations = find_violations(g, config)
-        reach_violations = find_reach_violations(g, config)
-    except LayerConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
+    violations = find_violations(g, config)
+    reach_violations = find_reach_violations(g, config)
 
     coverage = compute_coverage(g, config)
 
@@ -295,11 +281,7 @@ def _check_fails(run: _CheckRun) -> bool:
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--config",
     "config_filename",
@@ -307,13 +289,7 @@ def _check_fails(run: _CheckRun) -> bool:
     default=None,
     help="Path to .importlinter or pyproject.toml. Defaults to PATH/.importlinter.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     """Run import-linter contracts via archy and report violations.
 

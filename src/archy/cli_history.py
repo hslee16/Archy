@@ -18,7 +18,9 @@ from archy.cli_app import (
     _load_graph,
     _load_graph_pair,
     _require,
+    format_option,
     main,
+    path_argument,
 )
 from archy.cli_render_common import _gate_to_dict, _gate_to_text
 from archy.cli_render_github import diff_annotations, github_lines
@@ -65,18 +67,8 @@ from archy.trend import render_text as render_trend
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@path_argument()
+@format_option()
 @click.option(
     "--internal-only/--all",
     default=True,
@@ -182,11 +174,7 @@ def _record_score(path: Path, s, history_path: Path, *, internal_only: bool) -> 
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--last",
     "last_n",
@@ -195,13 +183,7 @@ def _record_score(path: Path, s, history_path: Path, *, internal_only: bool) -> 
     show_default=True,
     help="Number of most-recent records to display.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 def trend(path: Path, last_n: int, fmt: str) -> None:
     """Show the archy score trend for PATH (reads .archy/history.jsonl)."""
     _require(last_n >= 1, "last", ">= 1", last_n)
@@ -238,11 +220,7 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--out",
     "out_path",
@@ -304,11 +282,7 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--baseline",
     "baseline_path",
@@ -327,11 +301,8 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
         "the ref is the ratchet's baseline. Not with --baseline."
     ),
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json", "github"]),
-    default="text",
+@format_option(
+    choices=("text", "json", "github"),
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
         "command per added finding, which GitHub shows as an annotation on the pull "
@@ -427,18 +398,8 @@ def diff(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@path_argument()
+@format_option()
 @click.option(
     "--internal-only/--all",
     default=True,
@@ -515,11 +476,7 @@ def cycles(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--add",
     "add_specs",
@@ -534,13 +491,7 @@ def cycles(
     multiple=True,
     help="Hypothetical import edge to remove. Repeatable.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 @_layer_config_errors
 def simulate(
     path: Path, add_specs: tuple[str, ...], remove_specs: tuple[str, ...], fmt: str

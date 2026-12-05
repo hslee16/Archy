@@ -14,7 +14,7 @@ import click
 import networkx as nx
 
 from archy.affected import DEFAULT_DEPTH, Affected, find_affected
-from archy.cli_app import _load_graph, _require, main
+from archy.cli_app import _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
@@ -39,18 +39,8 @@ from archy.render import render_dsm_html, render_trend_html
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["json", "dot", "text"]),
-    default="text",
-    help="Output format.",
-)
+@path_argument()
+@format_option(choices=("json", "dot", "text"))
 @click.option(
     "--internal-only",
     is_flag=True,
@@ -76,11 +66,7 @@ def graph(path: Path, fmt: str, internal_only: bool) -> None:
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--file",
     "files",
@@ -89,13 +75,7 @@ def graph(path: Path, fmt: str, internal_only: bool) -> None:
     required=True,
     help="Changed file path. Repeat for multiple files.",
 )
-@click.option(
-    "--format",
-    "fmt",
-    type=click.Choice(["text", "json"]),
-    default="text",
-    help="Output format.",
-)
+@format_option()
 @click.option(
     "--max-chains",
     type=int,
@@ -131,11 +111,7 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.argument("files", nargs=-1, type=click.Path(path_type=Path))
 @click.option(
     "--stdin",
@@ -240,11 +216,7 @@ def affected(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--group",
     "group_by",
@@ -361,11 +333,7 @@ def dsm(
 
 
 @main.command()
-@click.argument(
-    "path",
-    type=click.Path(exists=True, file_okay=False, path_type=Path),
-    default=".",
-)
+@path_argument()
 @click.option(
     "--view",
     type=click.Choice(["dsm", "trend"]),

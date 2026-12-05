@@ -1,6 +1,6 @@
 """The `archy` command group and the helpers every command shares.
 
-archy:owns        main
+archy:owns        format_option, main, path_argument
 archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_conventions, archy.cli_git,
                   archy.cli_health, archy.cli_install,
                   _layer_config_errors -> archy.cli_check, archy.cli_history,
@@ -102,6 +102,22 @@ def main() -> None:
     """archy - architectural sensor for Python codebases."""
 
 
+def path_argument() -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare the existing-directory PATH argument, defaulting to the current directory."""
+    return click.argument(
+        "path",
+        type=click.Path(exists=True, file_okay=False, path_type=Path),
+        default=".",
+    )
+
+
+def format_option(
+    choices: tuple[str, ...] = ("text", "json"), help: str = "Output format."
+) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    """Declare --format/fmt with a text default and command-specific choices and help."""
+    return click.option("--format", "fmt", type=click.Choice(choices), default="text", help=help)
+
+
 def _require(ok: bool, flag: str, constraint: str, value: object) -> None:
     """Raise a uniform ClickException for a failed CLI option bound-check."""
     if not ok:
@@ -119,7 +135,8 @@ def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
     has to carry this decorator or catch `LayerConfigError` itself, as `brief` does.
     `tests/test_cli_layer_config_guard.py` enforces that for every command whose
     calls reach `take_snapshot`, `compute_coverage`, `find_violations` or
-    `find_reach_violations` (#822).
+    `find_reach_violations` (#822). For `check` it also covers `load_config`'s
+    parse-time error, which `check` no longer catches inline (#826).
     """
 
     @functools.wraps(command)
