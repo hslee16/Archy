@@ -509,5 +509,49 @@
     "append": {
       "models/article.py": "\nfrom services.article_service import list_articles\n"
     }
+  },
+  {
+    "name": "affected run_all text",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
+  },
+  {
+    "name": "affected run_all quiet",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml",
+      "--quiet"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
+  },
+  {
+    "name": "affected run_all json",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml",
+      "--json"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
   }
 ]

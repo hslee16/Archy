@@ -35,6 +35,7 @@ from archy.history import read as read_history
 from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
 from archy.render import render_dsm_html, render_trend_html
+from archy.scan_config import resolve_run_all
 
 
 @main.command()
@@ -167,6 +168,9 @@ def affected(
 ) -> None:
     """Map changed source files to impacted modules and test files.
 
+    A changed file matching `affected.run_all_when_changed` in archy.yaml
+    selects every test file, and the output says which file did.
+
     Internal-only at launch: third-party and vendored code is not
     traced through. See docs/SPEC_INDEX_AND_INSTALL.md Q3.
     """
@@ -188,7 +192,14 @@ def affected(
     g = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, file_list)
     try:
-        result = find_affected(g, resolved, project_root=path, depth=depth, test_filter=test_filter)
+        result = find_affected(
+            g,
+            resolved,
+            project_root=path,
+            depth=depth,
+            test_filter=test_filter,
+            run_all=resolve_run_all(path),
+        )
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
