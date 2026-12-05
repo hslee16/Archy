@@ -14,6 +14,7 @@ your home directory".
 
 from __future__ import annotations
 
+import _socket
 import ast
 import asyncio
 import hashlib
@@ -184,31 +185,107 @@ def test_source_imports_no_network_module():
     assert offenders == {}
 
 
-def test_runtime_attempts_no_connection(sandbox, monkeypatch):
-    """Run the whole command matrix and every MCP tool with connect() made fatal."""
-    attempts: list[str] = []
+_NETWORK_AUDIT_EVENTS = frozenset(
+    {
+        # Names from https://docs.python.org/3.11/library/audit_events.html.
+        # connect_ex emits socket.connect; bind catches a listener that binds first
+        # (a bare listen() emits only socket.__new__ and is not seen).
+        "socket.connect",
+        "socket.bind",
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.gethostbyaddr",
+        "socket.getnameinfo",
+        "socket.sendto",
+        "socket.sendmsg",
+        "urllib.Request",
+        "http.client.connect",
+    }
+)
+_network_audit_installed = False
+_network_audit_active = False
+_network_attempts: list[str] = []
 
-    def refuse(name):
-        def _refuse(*args, **kwargs):
-            attempts.append(name)
-            raise OSError(f"network blocked by test: {name}")
 
-        return _refuse
+def _refuse_network_audit(event: str, _args: tuple[object, ...]) -> None:
+    if _network_audit_active and event in _NETWORK_AUDIT_EVENTS:
+        _network_attempts.append(event)
+        raise OSError(f"network blocked by test: {event}")
 
-    for attr in ("connect", "connect_ex", "sendto"):
-        monkeypatch.setattr(socket.socket, attr, refuse(attr))
-    monkeypatch.setattr(socket, "getaddrinfo", refuse("getaddrinfo"))
-    monkeypatch.setattr(socket, "create_connection", refuse("create_connection"))
 
-    proj, _home = sandbox
-    ran = 0
-    for cmd in READ_ONLY_COMMANDS:
-        result = CliRunner().invoke(main, cmd)
-        assert result.exit_code == 0, (cmd, result.output)
-        ran += 1
-    assert ran == len(READ_ONLY_COMMANDS)
-    assert _call_every_mcp_tool(proj) >= 14
-    assert attempts == []
+def test_runtime_attempts_no_connection(sandbox):
+    """Audit the command matrix and every MCP tool, including caught refusals.
+
+    Hooks cannot be removed, so install once and enable only around this matrix.
+    Socket creation is allowed: asyncio's Unix self-pipe uses socketpair(), which
+    emits socket.__new__, but none of the blocked events. No listed event is exempt.
+    This observes these in-process paths, not subprocesses or arbitrary native I/O.
+    """
+    global _network_audit_installed, _network_audit_active
+    assert not _network_audit_active, "network audit matrix is already running"
+    if not _network_audit_installed:
+        sys.addaudithook(_refuse_network_audit)
+        _network_audit_installed = True
+    attempts = _network_attempts
+    attempts.clear()
+    try:
+        _network_audit_active = True
+        proj, _home = sandbox
+        ran = 0
+        for cmd in READ_ONLY_COMMANDS:
+            result = CliRunner().invoke(main, cmd)
+            assert result.exit_code == 0, (cmd, result.output, result.exception, attempts)
+            ran += 1
+        assert ran == len(READ_ONLY_COMMANDS)
+        assert _call_every_mcp_tool(proj) >= 14
+        assert attempts == []
+    finally:
+        _network_audit_active = False
+
+
+@pytest.mark.parametrize(
+    ("operation", "event"),
+    [
+        ("dns", "socket.gethostbyname"),
+        ("reverse_dns", "socket.getnameinfo"),
+        ("raw_connect", "socket.connect"),
+        ("listener", "socket.bind"),
+    ],
+)
+def test_audit_hook_detects_network_attempts(sandbox, monkeypatch, operation, event):
+    """Even a command that catches the refusal must leave a failing audit record."""
+    command = main.commands["check"]
+    original = command.callback
+    assert original is not None
+
+    def with_network_attempt(*args, **kwargs):
+        try:
+            if operation == "dns":
+                socket.gethostbyname("localhost")
+            elif operation == "reverse_dns":
+                socket.getnameinfo(("127.0.0.1", 80), 0)
+            elif operation == "raw_connect":
+                raw = _socket.socket()  # the C type: no Python-level wrapper to patch
+                try:
+                    raw.connect(("127.0.0.1", 0))
+                finally:
+                    raw.close()
+            else:
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+                    listener.listen()
+        except OSError:
+            pass  # A swallowed refusal must still fail the matrix's final assertion.
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(command, "callback", with_network_attempt)
+    with pytest.raises(AssertionError):
+        test_runtime_attempts_no_connection(sandbox)
+    assert _network_attempts == [event]
+    assert not _network_audit_active
+    # The installed hook must leave later tests alone, including their audit events.
+    sys.audit(event)
+    assert _network_attempts == [event]
 
 
 # --- claim: `archy mcp` serves over stdio and opens no listener -------------------

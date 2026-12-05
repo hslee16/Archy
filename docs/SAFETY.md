@@ -25,10 +25,15 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
   `xmlrpc`, `websockets`, `websocket`.
   (`test_source_imports_no_network_module`)
 - A second test catches what an import scan cannot (a call built with
-  `__import__`, or a dependency): with `socket.connect`, `connect_ex`,
-  `sendto`, `getaddrinfo` and `create_connection` all made to fail, the
-  read-only commands run and every MCP tool is called, and nothing attempts a
-  connection. (`test_runtime_attempts_no_connection`)
+  `__import__`, the raw `_socket` module, or a dependency): an audit hook
+  refuses and records the interpreter's own `socket.connect`, `socket.bind`,
+  `socket.getaddrinfo`, `socket.gethostbyname`, `socket.gethostbyaddr`,
+  `socket.getnameinfo`, `socket.sendto`, `socket.sendmsg`, `urllib.Request` and
+  `http.client.connect` events while the read-only commands run and every MCP
+  tool is called, and none is recorded, even where the code catches the
+  refusal. It sees calls in archy's own process, not in subprocesses or native
+  code, and not a socket that calls `listen()` without `bind()`.
+  (`test_runtime_attempts_no_connection`)
 - The MCP server (`archy mcp`) serves over stdio and opens no listener: the real
   command answers an `initialize` request on stdout, and `lsof` shows no listening
   socket for its process. (`test_mcp_server_speaks_stdio_and_listens_on_no_port`,
@@ -135,8 +140,7 @@ directory. Deleting `.archy/` is always safe.
 
 ## What this page does not claim
 
-Known gaps in the tests behind the claims above, each tracked: the network check does not see DNS lookups, raw `_socket` use or
-`bind`/`listen` ([#693](https://github.com/hslee16/archy/issues/693)); the
+Known gaps in the tests behind the claims above, each tracked: the
 subprocess scan can be bypassed with `os.spawn*`, asyncio subprocesses or aliased
 imports ([#694](https://github.com/hslee16/archy/issues/694)); the git check does
 not look at flags after the subcommand
