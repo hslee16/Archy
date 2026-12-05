@@ -13,6 +13,7 @@ import carrying it in without the name appearing, and an operand class whose
 own operators keep a reference to the list.
 
 archy:owns        Exports, read_exports
+archy:mirrored-by Exports -> archy.conventions_classes, archy.conventions_collect
 """
 
 from __future__ import annotations
