@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import difflib
 import keyword
+import math
 from collections.abc import Iterable
 from pathlib import Path
 from typing import cast
@@ -392,9 +393,14 @@ def _parse_sdp(raw: object, path: Path) -> SdpConfig:
         raise LayerConfigError(f"`sdp.enabled` must be a bool in {path}")
     if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool):
         raise LayerConfigError(f"`sdp.tolerance` must be a number in {path}")
+    tolerance_float = float(tolerance)
+    if not math.isfinite(tolerance_float) or not (0.0 <= tolerance_float <= 1.0):
+        raise LayerConfigError(
+            f"`sdp.tolerance` must be a finite number between 0 and 1 in {path} (got {tolerance!r})"
+        )
     if not isinstance(mode, str) or mode not in ("error", "warn"):
         raise LayerConfigError(f"`sdp.mode` must be 'error' or 'warn' in {path} (got {mode!r})")
-    return SdpConfig(enabled=enabled, tolerance=float(tolerance), mode=mode)
+    return SdpConfig(enabled=enabled, tolerance=tolerance_float, mode=mode)
 
 
 def _parse_str_list(raw: object, field: str, path: Path) -> list[str]:
