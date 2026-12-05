@@ -39,8 +39,9 @@ encode at least one:
    the next agent edit is dangerous.
 2. **cycle tangles** - SCC membership highlighted (the acyclicity axis; near
    unreadable as a node list).
-3. **DSM back-edges** - a matrix cell above the diagonal is a layer
-   violation / cycle seed. The one view text genuinely cannot replace.
+3. **DSM back-edges** - under topological ordering, a cell below the diagonal
+   marks an edge whose source row comes after its target column (`row > col`).
+   The view shows which module pairs close cycles.
 4. **score trajectory** - the five axes from `history.jsonl`; archy's founding
    story ("cycle count doubled over six weeks and nobody noticed").
 
