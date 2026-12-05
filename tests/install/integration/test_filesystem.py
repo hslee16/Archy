@@ -153,6 +153,8 @@ def test_uninstall_preserves_unrelated_config_and_user_instructions(on_real_os):
 def test_windows_open_handle_surfaces_clear_error(on_real_os):
     target = on_real_os.home / ".cursor" / "mcp.json"
     run_install(resolve_targets("cursor"), Scope.GLOBAL, write_system=RealWriteSystem())
+    # Drop the entry again: an install with nothing to change writes nothing (#1251).
+    target.write_text("{}\n", encoding="utf-8")
     # Hold an exclusive handle the way a running Electron client would.
     # Keep a real fd open so os.replace inside RealWriteSystem hits an actual
     # Windows lock, which a mock could not reproduce.

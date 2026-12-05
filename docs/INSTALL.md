@@ -185,10 +185,31 @@ uvx archy uninstall --dry-run              # list what would change, do nothing
 
 For **shared** files (`~/.claude.json`, `mcp.json`, `config.toml`,
 `opencode.json`, `settings.json`, your own `CLAUDE.md`/`AGENTS.md`) it removes
-only archy's contribution and leaves the rest byte-for-byte. The `archy.mdc` and
+only archy's contribution and keeps the rest of your content (see below for what
+can change in layout). The `archy.mdc` and
 `archy.md` rule files are treated the same way. It deletes Continue's `archy.yaml`,
 which archy owns, and any instruction file that contained nothing but archy's block.
 Uninstall is idempotent: running it on a clean machine does nothing.
+
+A file that would not change is neither written nor listed, by install or
+uninstall, so it stays byte-for-byte. A file that does change can differ in
+layout beyond archy's part:
+
+- A JSON file is rewritten with two-space indentation.
+- Line endings become the platform's own, so a CRLF file becomes LF on macOS and
+  Linux.
+- Codex's `config.toml` is edited in place, so its comments survive install and
+  uninstall (a comment on the same line as the header or a setting of
+  `[mcp_servers.archy]` goes with that line).
+
+Two shapes of `config.toml` cannot be edited in place: `mcp_servers` written
+inline (`mcp_servers = { ... }`, even `{}` or holding only other servers, which
+blocks install), and an archy entry written inline or as dotted keys. Without
+comments, archy rewrites the whole file. With comments it refuses, and writes
+nothing for any client in that run. To fix the first, delete the `mcp_servers =`
+line and add one `[mcp_servers.<name>]` table per server at the end of the file.
+For the second, delete the archy entry (a `[mcp_servers.archy]` table at the end
+of the file works instead).
 
 ## Flag reference
 

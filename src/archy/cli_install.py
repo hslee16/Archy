@@ -425,7 +425,7 @@ def _config_change(preview: ConfigPreview) -> str:
     """
     if preview.existing is None:
         return preview.rendered
-    if preview.existing == preview.rendered:
+    if preview.unchanged:
         return "(no changes)"
     rendered = preview.rendered.split("\n")
     out = ["archy writes these lines (line numbers are in the result):"]

@@ -412,9 +412,9 @@ def _check_targets(plan: list[FileAction]) -> None:
 def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple[Path, str | None]]:
     """Render each action against the write system without writing. Returns pairs.
 
-    Content ``None`` means delete the file. A ``retire`` action contributes a pair
-    only when it would change something: an absent file, or one holding none of
-    archy's text, yields nothing.
+    Content ``None`` means delete the file. An action contributes a pair only when
+    it would change something (#1251); a ``retire`` action on an absent file, or
+    one holding none of archy's text, yields nothing.
 
     Each action reads what the ones before it will write: two paths of one plan
     can be one file (#1062).
@@ -430,13 +430,14 @@ def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple
 
 
 def _render_action(action: FileAction, existing: str | None) -> list[tuple[Path, str | None]]:
-    """The pair `action` contributes over `existing`, or none for a no-op retire."""
+    """The pair `action` contributes over `existing`, or none when it changes nothing."""
     try:
         if not action.retire:
-            return [(action.path, action.render(existing))]
-        if existing is None:
+            content = action.render(existing)
+        elif existing is None:
             return []
-        content = action.unrender(existing)
+        else:
+            content = action.unrender(existing)
         return [] if content == existing else [(action.path, content)]
     except InstallError as exc:
         msg = str(exc)
@@ -465,25 +466,33 @@ def apply_plan(plan: list[FileAction], write_system: WriteSystem) -> list[Path]:
     return write_rendered(render_plan(plan, write_system), write_system)
 
 
+def _unrender_naming_path(action: FileAction, existing: str) -> str | None:
+    """``action.unrender``, with the file named in any refusal."""
+    try:
+        return action.unrender(existing)
+    except InstallError as exc:
+        msg = str(exc)
+        if str(action.path) not in msg:
+            raise InstallError(f"{action.path}: {msg}") from exc
+        raise
+
+
 def apply_uninstall(plan: list[FileAction], write_system: WriteSystem) -> list[Path]:
     """Run each action's ``unrender`` in reverse: strip archy or delete the file.
 
-    A file that does not exist is skipped (uninstall is idempotent). When
-    ``unrender`` returns ``None`` the file is removed; otherwise the stripped
-    content is written back. Returns the paths actually touched.
+    A file that does not exist is skipped (uninstall is idempotent), as is one
+    ``unrender`` leaves unchanged (#1251). When it returns ``None`` the file is
+    removed; otherwise the stripped content is written back. Returns the paths
+    actually touched.
     """
     touched: list[Path] = []
     for action in plan:
         existing = write_system.read_text(action.path)
         if existing is None:
             continue
-        try:
-            result = action.unrender(existing)
-        except InstallError as exc:
-            msg = str(exc)
-            if str(action.path) not in msg:
-                raise InstallError(f"{action.path}: {msg}") from exc
-            raise
+        result = _unrender_naming_path(action, existing)
+        if result == existing:
+            continue
         if result is None:
             write_system.remove(action.path)
         else:

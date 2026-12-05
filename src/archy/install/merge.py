@@ -5,7 +5,9 @@ does not exist) and returns the new content as a string. They never touch the
 filesystem, so they are what snapshot tests freeze (layer 2) and contract tests
 parse back (layer 4). The cardinal rule from the testing spec: no hand-coded
 JSON/TOML strings, always parse-then-reserialize, so a user's unrelated config
-survives untouched and a second run is a byte-for-byte no-op (idempotency).
+survives and a second run is a byte-for-byte no-op (idempotency). TOML is the
+exception: reserializing drops every comment, so archy's table is edited as text
+and the result parsed to confirm it (#1251).
 
 archy:owns        denied_archy_permission_patterns, render_claude_permissions,
                   render_continue_yaml, render_copilot_mcp, render_json_mcp,
@@ -21,6 +23,7 @@ archy:mirrored-by render_json_mcp -> archy.install.adapters.claude,
 from __future__ import annotations
 
 import json
+import re
 import sys
 from typing import cast
 
@@ -44,6 +47,20 @@ from archy.install.base import (
 from archy.install.writer import InstallError
 
 JsonObj = dict[str, object]
+
+# Each TOML string form, else a `#`. Scanned left to right over a valid document, a
+# `#` inside a string is consumed with it, so a captured one starts a comment.
+_TOML_STRING_OR_HASH = re.compile(
+    r'"""(?:\\.|[^\\])*?"""(?!")'
+    r"|'''.*?'''(?!')"
+    r'|"(?:\\.|[^"\\\n])*"'
+    r"|'[^'\n]*'"
+    r"|(#)",
+    re.DOTALL,
+)
+
+# The header of archy's TOML table, or of one of its sub-tables.
+_TOML_ARCHY_HEADER = re.compile(rf"""\s*\[\s*mcp_servers\s*\.\s*(["']?){SERVER_KEY}\1\s*[\].]""")
 
 
 def _mcp_entry() -> JsonObj:
@@ -232,54 +249,165 @@ def render_claude_permissions(existing: str | None) -> str:
     return _dump_json(obj)
 
 
+def _cut_toml_tables(lines: list[str]) -> tuple[list[str], int | None]:
+    """Drop archy's tables from TOML ``lines``, keeping every comment line.
+
+    Blank lines after a table's last setting stay too: they space what follows.
+
+    Returns:
+        The kept lines, and the index among them where the first table sat
+        (``None`` when there was none).
+    """
+    kept: list[str] = []
+    held: list[str] = []  # blank and comment lines met inside an archy table
+    at: int | None = None
+    inside = False
+    for line in lines:
+        text = line.strip()
+        if text.startswith("["):
+            inside = _TOML_ARCHY_HEADER.match(line) is not None
+            if not inside:
+                kept += held
+                held = []
+            elif at is None:
+                at = len(kept)
+        if not inside:
+            kept.append(line)
+        elif text[:1] in ("", "#"):
+            held.append(line)
+        else:
+            held = list(filter(str.strip, held))
+    return kept + held, at
+
+
+def _spare_blank_before(lines: list[str], at: int) -> bool:
+    """Whether the blank line before ``at`` only set off the table that was there."""
+    gap_before = at > 0 and not lines[at - 1].strip()
+    text_after = "".join(lines[at : at + 1]).strip()
+    return gap_before and not text_after
+
+
+def _splice_toml(existing: str, entry: str) -> str:
+    """``existing`` with archy's tables replaced by ``entry`` (``""`` removes them)."""
+    lines = existing.splitlines(keepends=True)
+    if lines and not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    kept, at = _cut_toml_tables(lines)
+    if at is None:
+        at = len(kept)
+        if entry and kept:
+            entry = "\n" + entry
+    elif not entry and _spare_blank_before(kept, at):
+        # Appending the table put that line there.
+        at -= 1
+        del kept[at]
+    return "".join([*kept[:at], entry, *kept[at:]])
+
+
+def _without_empty_servers(data: JsonObj) -> JsonObj:
+    return {k: v for k, v in data.items() if (k, v) != ("mcp_servers", {})}
+
+
+def _comparable(value: object) -> object:
+    """``value`` with each float as its text, so that a `nan` equals itself."""
+    if isinstance(value, dict):
+        return {k: _comparable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_comparable(v) for v in value]
+    return repr(value) if isinstance(value, float) else value
+
+
+def _parses_to(text: str, data: JsonObj) -> bool:
+    """Whether ``text`` is TOML for ``data``; an empty `mcp_servers` counts as absent."""
+    try:
+        parsed = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return _comparable(_without_empty_servers(parsed)) == _comparable(_without_empty_servers(data))
+
+
+def _has_comment(toml: str) -> bool:
+    """Whether a valid TOML document has a comment; a `#` in a string is not one."""
+    return any(match.group(1) for match in _TOML_STRING_OR_HASH.finditer(toml))
+
+
+def _edit_toml(existing: str, data: JsonObj, entry: str) -> str:
+    """New TOML text for ``data``, keeping the comments in ``existing`` (#1251).
+
+    There is no text to edit when `mcp_servers` is an inline table, which no
+    `[mcp_servers.archy]` table may extend, or when the archy entry is inline or
+    dotted keys. The file is then reserialized if it has no comment to lose, and
+    refused if it has one.
+
+    Raises:
+        InstallError: only reserializing would work, and ``existing`` has a comment.
+    """
+    edited = _splice_toml(existing, entry)
+    if _parses_to(edited, data):
+        return edited
+    if _has_comment(existing):
+        raise InstallError(
+            f"cannot edit mcp_servers.{SERVER_KEY} here without losing this file's comments. "
+            "If mcp_servers is written inline (mcp_servers = { ... }), delete that line and "
+            "add one [mcp_servers.<name>] table per server at the end of the file. If only "
+            f"the {SERVER_KEY} entry is inline or in dotted keys, delete it (a "
+            f"[mcp_servers.{SERVER_KEY}] table at the end of the file works instead). "
+            "Then re-run"
+        )
+    return tomli_w.dumps(data)
+
+
 def render_toml_mcp(existing: str | None) -> str:
     """Merge `[mcp_servers.archy]` into Codex's `config.toml`.
 
-    Codex keys MCP servers under the snake_case `mcp_servers` table. Existing
-    tables and scalars are preserved by round-tripping through tomllib/tomli-w.
+    Codex keys MCP servers under the snake_case `mcp_servers` table. A file that
+    already holds the entry is returned as it is.
     """
     data = _load_toml_obj(existing)
-    _ensure_dict(data, "mcp_servers")[SERVER_KEY] = {
-        "command": MCP_COMMAND,
-        "args": list(MCP_ARGS),
-    }
-    return tomli_w.dumps(data)
+    servers = _ensure_dict(data, "mcp_servers")
+    if existing is not None and servers.get(SERVER_KEY) == _mcp_entry():
+        return existing
+    servers[SERVER_KEY] = _mcp_entry()
+    entry = tomli_w.dumps({"mcp_servers": {SERVER_KEY: _mcp_entry()}})
+    return _edit_toml(existing or "", data, entry)
 
 
 # --- inverse operations (uninstall) ---------------------------------------
 # Each strip_* is the inverse of the matching render_* above: it removes only
-# archy's contribution and leaves everything else byte-for-byte. They are
-# idempotent (stripping an already-clean config is a no-op) and never delete the
-# file; deleting archy-owned files (Continue's block, the .mdc/.md rule files) is
+# archy's contribution. A config holding none of it is returned unchanged, which
+# is what keeps uninstall from writing or listing that file (#1251). They never
+# delete the file; deleting archy-owned files (Continue's block, the .mdc/.md rule files) is
 # the adapter's job via the dedicated delete action.
 
 
-def _drop_server(obj: JsonObj, table_key: str) -> None:
-    """Remove ``archy`` from ``obj[table_key]`` if both the table and key exist."""
+def _drop_server(obj: JsonObj, table_key: str) -> bool:
+    """Remove ``archy`` from ``obj[table_key]``. Says whether it was there."""
     table = obj.get(table_key)
-    if isinstance(table, dict):
-        cast(JsonObj, table).pop(SERVER_KEY, None)
+    if not isinstance(table, dict) or SERVER_KEY not in table:
+        return False
+    del cast(JsonObj, table)[SERVER_KEY]
+    return True
 
 
 def strip_json_mcp(existing: str | None, *, servers_key: str = "mcpServers") -> str:
     """Inverse of :func:`render_json_mcp`: drop the archy server, keep the rest."""
     obj = _load_json_obj(existing)
-    _drop_server(obj, servers_key)
+    if not _drop_server(obj, servers_key):
+        return existing or ""
     return _dump_json(obj)
 
 
 def strip_opencode_mcp(existing: str | None) -> str:
     """Inverse of :func:`render_opencode_mcp`."""
-    obj = _load_json_obj(existing)
-    _drop_server(obj, "mcp")
-    return _dump_json(obj)
+    return strip_json_mcp(existing, servers_key="mcp")
 
 
 def strip_toml_mcp(existing: str | None) -> str:
     """Inverse of :func:`render_toml_mcp`."""
     data = _load_toml_obj(existing)
-    _drop_server(data, "mcp_servers")
-    return tomli_w.dumps(data)
+    if not _drop_server(data, "mcp_servers"):
+        return existing or ""
+    return _edit_toml(existing or "", data, "")
 
 
 def strip_claude_permissions(existing: str | None) -> str:
@@ -290,7 +418,8 @@ def strip_claude_permissions(existing: str | None) -> str:
         allow = cast(JsonObj, permissions).get("allow")
         if isinstance(allow, list):
             archy = set(permission_patterns())
-            cast(JsonObj, permissions)["allow"] = [
-                p for p in cast(list[object], allow) if p not in archy
-            ]
-    return _dump_json(obj)
+            kept = [p for p in cast(list[object], allow) if p not in archy]
+            if len(kept) < len(cast(list[object], allow)):
+                cast(JsonObj, permissions)["allow"] = kept
+                return _dump_json(obj)
+    return existing or ""
