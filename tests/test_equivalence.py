@@ -69,6 +69,10 @@ def _edit(root: Path) -> None:
     main.write_text(main.read_text().replace('VALUE = "one"', 'VALUE = "two"'))
 
 
+def _target(repo: Path) -> eq.Target:
+    return eq.Target(root=repo, base="HEAD", module="fakecli")
+
+
 def _run(repo: Path, scenarios: Path, *extra: str) -> int:
     return eq.main(
         ["--base", "HEAD", "--module", "fakecli", "--scenarios", str(scenarios), *extra], root=repo
@@ -77,7 +81,7 @@ def _run(repo: Path, scenarios: Path, *extra: str) -> int:
 
 def test_an_unchanged_tree_matches_and_both_checkouts_are_normalised(repo: Path, tmp_path: Path):
     """The two sides print different file paths, so equal output means they were rewritten."""
-    outcomes = eq.compare(repo, "HEAD", [eq.Scenario(**SHOW)], module="fakecli")
+    outcomes = eq.compare(_target(repo), [eq.Scenario(**SHOW)])
 
     (outcome,) = outcomes
     expected = "one <CORPUS> <SRC>/src/fakecli/__main__.py\n"
@@ -175,7 +179,7 @@ def test_a_module_that_does_not_come_from_the_given_tree_is_refused(
 
 
 def test_the_base_checkout_is_removed_afterwards(repo: Path, tmp_path: Path):
-    eq.compare(repo, "HEAD", [eq.Scenario(**SHOW)], module="fakecli")
+    eq.compare(_target(repo), [eq.Scenario(**SHOW)])
 
     listing = subprocess.run(
         ["git", "-C", str(repo), "worktree", "list"], capture_output=True, text=True
@@ -198,7 +202,7 @@ def test_both_sides_read_the_corpus_from_the_base_checkout(repo: Path):
     """The working tree's corpus is edited, yet both sides print the committed bytes."""
     (repo / "corpus" / "a.txt").write_text("edited\n")
 
-    (outcome,) = eq.compare(repo, "HEAD", [eq.Scenario(**CAT)], module="fakecli")
+    (outcome,) = eq.compare(_target(repo), [eq.Scenario(**CAT)])
 
     assert outcome.base.stdout == "x\n"
     assert outcome.new.stdout == "x\n"
@@ -253,7 +257,7 @@ def test_the_pinned_seed_reaches_the_command(repo: Path):
         env={**os.environ, "PYTHONHASHSEED": "0"},
     ).stdout
 
-    (outcome,) = eq.compare(repo, "HEAD", [eq.Scenario(**HASH)], module="fakecli")
+    (outcome,) = eq.compare(_target(repo), [eq.Scenario(**HASH)])
 
     assert outcome.base.stdout == expected
     assert outcome.new.stdout == expected

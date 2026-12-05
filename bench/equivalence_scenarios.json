@@ -347,5 +347,51 @@
     "kwargs": {
       "path": "{corpus}"
     }
+  },
+  {
+    "name": "graph unparsable json",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "args": [
+      "graph",
+      "{corpus}",
+      "--format",
+      "json"
+    ],
+    "append": {
+      "models/article.py": "\ndef (\n"
+    }
+  },
+  {
+    "name": "mcp graph dump unparsable",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "call": "archy.mcp_runs:run_graph_dump",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": false,
+      "max_nodes": 500
+    },
+    "append": {
+      "models/article.py": "\ndef (\n"
+    }
+  },
+  {
+    "name": "score empty project",
+    "corpus": "docs/assets",
+    "args": [
+      "score",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "mcp score empty project",
+    "corpus": "docs/assets",
+    "call": "archy.mcp_runs:run_score",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": true,
+      "record": false,
+      "strict": false,
+      "strict_tolerance": 0.0
+    }
   }
 ]

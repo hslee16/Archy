@@ -8,6 +8,8 @@ coerces to the annotated types (`str` to `Path`, `dict` to a model).
 Exit 2 means the call reached no result: it raised, or the payload says so itself.
 Only the exception's type and message are printed, because a traceback carries line
 numbers that any refactor moves.
+
+archy:owns        main, refused
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ def main(target: str, kwargs: str) -> int:
             text = result.model_dump_json(indent=2)
         else:
             text = to_json(result, indent=2).decode()
-    except Exception as exc:  # noqa: BLE001 - whatever the tool raises is its answer
+    except Exception as exc:  # whatever the tool raises is its answer
         print(f"{type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     print(text)
