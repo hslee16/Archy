@@ -165,6 +165,7 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_cycle_lines(result),
         *_diff_violation_lines(result),
         *_diff_reach_lines(result),
+        *_diff_sdp_lines(result),
         *_diff_smell_lines(result),
     ]
     if result.strict is not None:
@@ -229,6 +230,22 @@ def _diff_reach_lines(result: DiffReport) -> list[str]:
             lines.append(f"  - rule can be checked again: {rule}")
         else:
             lines.append(f"  - {v.module} now reaches {v.rule.must_reach}")
+    return lines
+
+
+def _diff_sdp_lines(result: DiffReport) -> list[str]:
+    sdp = result.sdp_violations
+    if not (sdp.added or sdp.resolved):
+        return []
+    lines = ["", f"# sdp: +{len(sdp.added)} added, -{len(sdp.resolved)} resolved"]
+    for v in sdp.added:
+        gap = v.target_instability - v.source_instability
+        lines.append(
+            f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
+            f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
+        )
+    for v in sdp.resolved:
+        lines.append(f"  - {v.source} -> {v.target}  resolved")
     return lines
 
 

@@ -392,16 +392,12 @@ def _make_headline(diff: DiffReport) -> str:
             drivers.append(f"{name} {delta:+.2f}")
     cycles_added = len(diff.cycles.added)
     cycles_resolved = len(diff.cycles.resolved)
-    violations_added = (
-        len(diff.violations.added)
-        + len(diff.sdp_violations.added)
-        + len(diff.required_violations.added)
-    )
-    violations_resolved = (
-        len(diff.violations.resolved)
-        + len(diff.sdp_violations.resolved)
-        + len(diff.required_violations.resolved)
-    )
+    violations_added = len(diff.violations.added)
+    violations_resolved = len(diff.violations.resolved)
+    sdp_added = len(diff.sdp_violations.added)
+    sdp_resolved = len(diff.sdp_violations.resolved)
+    reach_added = len(diff.required_violations.added)
+    reach_resolved = len(diff.required_violations.resolved)
     # A findings-only baseline records no score, so there is no delta to state.
     parts = [f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"]
     if drivers:
@@ -410,6 +406,10 @@ def _make_headline(diff: DiffReport) -> str:
         parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
     if violations_added or violations_resolved:
         parts.append(f"violations +{violations_added}/-{violations_resolved}")
+    if sdp_added or sdp_resolved:
+        parts.append(f"sdp +{sdp_added}/-{sdp_resolved}")
+    if reach_added or reach_resolved:
+        parts.append(f"required-reach +{reach_added}/-{reach_resolved}")
     parts.extend(_smell_parts(diff.smells))
     return "; ".join([*parts, *_headline_notes(diff)])
 
