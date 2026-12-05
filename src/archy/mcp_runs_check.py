@@ -88,6 +88,7 @@ from archy.scan_config import (
 )
 from archy.score import Score, compute_score
 from archy.simulate import EdgeSpec, SimulateReport, find_simulate
+from archy.smell_diff import with_smells
 
 
 def score_components(score: Score) -> ScoreComponents:
@@ -500,6 +501,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
     snap = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    snap = with_smells(snap, path, graph_kwargs(path))
     target = default_baseline_path(path)
     write_snapshot(snap, target)
     return SnapshotPayload(
@@ -513,7 +515,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-def _compare(path: Path, baseline: Snapshot):
+def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False):
     """`(report, current, graph, config_path)`: the current tree against `baseline`.
 
     The one place that fills a diff report's `summary` and `unreadable_dirs`, so a
@@ -523,6 +525,7 @@ def _compare(path: Path, baseline: Snapshot):
     graph, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    current = with_smells(current, path, graph_kwargs(path), git_visible=at_ref)
     report = compute_diff(baseline, current)
     report = report.model_copy(
         update={
@@ -565,10 +568,10 @@ def _diff_at_ref(
             error="`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
     try:
-        snapshot = baseline_at_ref(path, since, _load_graph_pair)
+        snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
-    compared = _compare(path, snapshot)
+    compared = _compare(path, snapshot, at_ref=True)
     if not strict:
         return compared[0]
     return _with_strict(compared[0], snapshot, compared, path=path, target=None, label=since)

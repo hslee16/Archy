@@ -17,8 +17,9 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
-                  normalize_py_path, require_commit, resolve_changed_paths,
-                  resolve_repo_root, resolve_since_log_args, since_window_empty
+                  git_visible_python, normalize_py_path, require_commit,
+                  resolve_changed_paths, resolve_repo_root, resolve_since_log_args,
+                  since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
@@ -249,6 +250,16 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
         present=_project_relative_py(repo, root, present),
         removed=_project_relative_py(repo, root, removed),
     )
+
+
+def git_visible_python(root: Path) -> frozenset[str]:
+    """`.py` paths under `root` that git tracks or would add, relative to `root`.
+
+    Leaves out ignored files and the contents of nested repositories and submodules:
+    what a checkout of a ref can never hold.
+    """
+    listed = ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py")
+    return frozenset(_git_z(root, *listed))
 
 
 def _git_z(repo: Path, *args: str) -> list[str]:

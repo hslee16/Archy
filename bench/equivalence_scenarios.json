@@ -82,6 +82,16 @@
     ]
   },
   {
+    "name": "diff own src since HEAD, smells block",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}",
+      "--since",
+      "HEAD"
+    ]
+  },
+  {
     "name": "impact one module",
     "corpus": "src",
     "args": [
