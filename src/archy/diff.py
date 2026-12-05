@@ -21,19 +21,19 @@ archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
                   take_snapshot, write_snapshot
 archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
                   DiffReport -> archy.cli_render_github, archy.cli_render_history,
-                  archy.diff_summary, archy.mcp_runs_check, archy.mcp_tools_check,
+                  archy.diff_summary, archy.mcp_runs_diff, archy.mcp_tools_check,
                   DiffSummary -> archy.cli_render_common, archy.diff_summary,
                   archy.simulate, ScoreDelta -> archy.cli_render_common,
-                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_check,
-                  compute_diff -> archy.cli_history, archy.mcp_runs_check,
+                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_diff,
+                  compute_diff -> archy.cli_history, archy.mcp_runs_diff,
                   archy.simulate, bench.delta_direction, bench.simulate_oracle,
-                  create_baseline_command -> archy.cli_history, archy.mcp_runs_check,
-                  default_baseline_path -> archy.cli_history, archy.mcp_runs_check,
-                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_check,
-                  read_snapshot -> archy.cli_history, archy.mcp_runs_check,
-                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_check,
-                  strict_verdict -> archy.cli_history, archy.mcp_runs_check,
-                  write_snapshot -> archy.cli_history, archy.mcp_runs_check
+                  create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
+                  default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
+                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
+                  read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
+                  write_snapshot -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations

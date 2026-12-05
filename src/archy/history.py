@@ -7,12 +7,12 @@ and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 archy:owns        HistoryRow, append, git_metadata, has_mixed_scopes, read,
                   read_with_skipped, row_from_score, score_gate
 archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
-                  archy.mcp_runs_check, git_metadata -> archy.cli_history,
-                  archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
+                  archy.mcp_runs_score, git_metadata -> archy.cli_history,
+                  archy.mcp_runs_score, has_mixed_scopes -> archy.render, archy.trend,
                   read_with_skipped -> archy.cli_graph, archy.cli_history,
-                  archy.mcp_runs_check, row_from_score -> archy.cli_history,
-                  archy.mcp_runs_check, score_gate -> archy.cli_history,
-                  archy.mcp_runs_check
+                  archy.mcp_runs_score, row_from_score -> archy.cli_history,
+                  archy.mcp_runs_score, score_gate -> archy.cli_history,
+                  archy.mcp_runs_score
 """
 
 from __future__ import annotations

@@ -491,7 +491,7 @@ def test_score_gate_passes_at_exactly_the_tolerance_and_fails_just_past_it(tmp_p
     """Previous 0.75 to current 0.5 is a drop of exactly 0.25 (all three are binary fractions)."""
     from archy.history import HistoryRow
     from archy.history import append as append_history
-    from archy.mcp_runs_check import _score_gate
+    from archy.mcp_runs_score import _score_gate
 
     history = tmp_path / ".archy" / "history.jsonl"
     append_history(

@@ -11,7 +11,7 @@ archy:mirrored-by assemble_from_inputs -> archy.graph, archy.watcher,
                   archy.graph, archy.mcp_runs_check,
                   internal_subgraph -> archy.cli_app, archy.graph, archy.mcp_runs_core,
                   bench.index_replay, zero_modules_reason -> archy.cli_history,
-                  archy.graph, archy.mcp_runs_check
+                  archy.graph, archy.mcp_runs_check, archy.mcp_runs_score
 """
 
 from __future__ import annotations

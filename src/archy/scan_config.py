@@ -17,7 +17,7 @@ archy:owns        graph_kwargs, resolve_exclude_type_checking, resolve_max_modul
 archy:mirrored-by resolve_exclude_type_checking -> archy.cli_history,
                   archy.mcp_runs_check, resolve_run_all -> archy.cli_graph,
                   archy.mcp_runs_graph, scan_kwargs -> archy.cli_check,
-                  archy.mcp_runs_check
+                  archy.mcp_runs_brief, archy.mcp_runs_check
 """
 
 from __future__ import annotations

@@ -159,7 +159,7 @@ def test_brief_with_malformed_config_keeps_the_default_ceiling(project: Path, mo
     # default one (#929 keeps the census running); it must not drop the guard.
     (project / "archy.yaml").write_text("layers: 5\n", encoding="utf-8")
     monkeypatch.setattr("archy.cli_conventions.DEFAULT_MAX_MODULES", 2)
-    monkeypatch.setattr("archy.mcp_runs_check.DEFAULT_MAX_MODULES", 2)
+    monkeypatch.setattr("archy.mcp_runs_brief.DEFAULT_MAX_MODULES", 2)
     monkeypatch.setattr(
         "archy.conventions._collect_all",
         lambda *a, **k: pytest.fail("oversized tree reached the census parser"),

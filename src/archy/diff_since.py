@@ -6,7 +6,7 @@ raises. Same snapshot, same `compute_diff`: only where the baseline comes from
 changes.
 
 archy:owns        baseline_at_ref
-archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check
+archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
