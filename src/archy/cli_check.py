@@ -158,6 +158,7 @@ class _CheckRun(BaseModel):
     # verdict beside one is a graph that was never joined.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     unreadable_dirs: tuple[str, ...] = ()
+    unparsed_files: tuple[str, ...] = ()
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
@@ -199,6 +200,7 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         presence_fails=presence_fails,
         namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(g.graph.get("unparsed_files", ())),
     )
 
 
@@ -214,6 +216,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "presence_fails": run.presence_fails,
         "namespace_gaps": _namespace_gaps_to_json(run.namespace_gaps),
         "unreadable_dirs": list(run.unreadable_dirs),
+        "unparsed_files": list(run.unparsed_files),
         # A clean verdict has to say what it looked at. The text output has
         # carried this since v0.46 and the JSON did not, so a machine reader
         # could not tell "checked transitively and clean" from "never

@@ -2,7 +2,7 @@
 
 archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
                   assembly_inputs, graph_to_dict, internal_module_count,
-                  internal_subgraph, zero_modules_reason
+                  internal_subgraph, unparsed_files, zero_modules_reason
 archy:mirrored-by assemble_from_inputs -> archy.graph, archy.watcher,
                   assemble_graph -> archy.graph, archy.index, bench.pattern_detection,
                   assembly_inputs -> archy.graph, archy.watcher,
@@ -123,6 +123,10 @@ def assemble_from_inputs(
     graph.graph["root"] = str(inputs.root)
     graph.graph["relative_paths"] = _relative_paths(inputs.resolved_root, modules)
     graph.graph["parse_errors"] = tuple(sorted(parse_errors))
+    # The same modules as `parse_errors`, by file: what a verdict names (#1187).
+    graph.graph["unparsed_files"] = _file_names(
+        parse_errors, graph.graph["relative_paths"], modules
+    )
     # Graph-level, not per-node: a node attribute would reach every node of
     # `archy graph --format json` for the benefit of one `required:` source.
     entrypoints, entrypoint_errors = derive_entrypoints(
@@ -138,6 +142,26 @@ def assemble_from_inputs(
     )
     graph.graph["unreadable_dirs"] = inputs.unreadable_dirs
     return graph
+
+
+def unparsed_files(
+    modules: list[Module], parse_results: dict[str, ParseResult], resolved_root: Path
+) -> tuple[str, ...]:
+    """The files among `modules` that did not parse cleanly, as paths under the root."""
+    broken = [
+        m.qualname
+        for m in modules
+        if m.qualname in parse_results and parse_results[m.qualname].has_errors
+    ]
+    return _file_names(broken, _relative_paths(resolved_root, modules), modules)
+
+
+def _file_names(
+    qualnames: list[str], relative: dict[str, str], modules: list[Module]
+) -> tuple[str, ...]:
+    """A path for each of `qualnames`; the full one for a file outside the root."""
+    paths = {m.qualname: m.path for m in modules}
+    return tuple(sorted(relative.get(q) or paths[q].as_posix() for q in qualnames))
 
 
 def _add_module_nodes(

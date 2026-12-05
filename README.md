@@ -673,6 +673,8 @@ Other directories whose names start with a dot (`.claude/worktrees/`, `.nox`, `.
 
 A directory the scan would read but cannot list is named, not skipped in silence: every command warns on stderr, and `check`, `cycles`, `score`, `diff` and `impact` carry it as `unreadable_dirs` in JSON and over MCP. Gates still run on what was read, so a pass beside that list does not cover those directories.
 
+A file that does not parse cleanly (a half-written edit, say) is named the same way: every command that parses the project warns on stderr, and `check`, `cycles`, `score`, `diff`, `impact` and `affected` carry it as `unparsed_files` in JSON and over MCP. The parser recovers what it can, so edges from that file may be missing; no verdict or exit code changes. Python 3.15 `lazy import` is still reported this way ([#526](https://github.com/hslee16/archy/issues/526)).
+
 Add an optional `exclude:` list of directory basenames for anything else (codegen output, vendored code) to skip. Each name is matched anywhere in the project tree:
 
 ```yaml

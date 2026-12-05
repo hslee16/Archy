@@ -23,9 +23,12 @@ from archy.graph_assemble import (
     graph_to_dict,
     internal_module_count,
     internal_subgraph,
+    unparsed_files,
     zero_modules_reason,
 )
 from archy.graph_discovery import (
+    ScanWarning,
+    UnparsedFileWarning,
     UnreadableDirectoryWarning,
     _discover_modules,
     _find_package_roots,
@@ -36,7 +39,9 @@ from archy.graph_discovery import (
     _relative_paths,
     discover_modules,
     is_ignored_path,
+    scanning_ref,
     unreadable_directories,
+    warn_unparsed,
 )
 from archy.graph_hints import (
     _SUGGEST_MIN_SIMILARITY,
@@ -119,7 +124,10 @@ def parse_project(
     limit = _module_limit(max_modules)
     if limit is not None and len(modules) > limit:
         raise ScanTooLargeError(len(modules), root, limit)
-    return modules, _parse_modules(modules)
+    parse_results = _parse_modules(modules)
+    # Here and not in assembly, so commands that parse without a graph say it too.
+    warn_unparsed(unparsed_files(modules, parse_results, root.resolve()))
+    return modules, parse_results
 
 
 def _module_limit(max_modules: int | None) -> int | None:
@@ -159,6 +167,8 @@ __all__ = [
     "Module",
     "QualnameCollisionError",
     "ScanTooLargeError",
+    "ScanWarning",
+    "UnparsedFileWarning",
     "UnreadableDirectoryWarning",
     "UnresolvedHint",
     "_add_kind",
@@ -184,6 +194,7 @@ __all__ = [
     "resolve_from_import",
     "resolve_modules",
     "resolve_relative_import",
+    "scanning_ref",
     "suggest_files",
     "suggest_modules",
     "unreadable_directories",
