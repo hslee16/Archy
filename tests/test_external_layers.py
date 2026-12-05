@@ -248,10 +248,13 @@ def test_include_external_packages_is_asked_for_only_by_an_external_forbid_targe
     """An external layer that no `forbid` points at leaves the option off (#921)."""
     root = _project(tmp_path, domain_imports_orm=False)
     yaml = root / "archy.yaml"
-    assert _archy_yaml_to_user_options(yaml).session_options["include_external_packages"] == "True"
+    assert (
+        _archy_yaml_to_user_options(yaml, yaml.parent).session_options["include_external_packages"]
+        == "True"
+    )
 
     yaml.write_text(yaml.read_text().replace("to: orm}", "to: service}"))
 
-    options = _archy_yaml_to_user_options(yaml).session_options
+    options = _archy_yaml_to_user_options(yaml, yaml.parent).session_options
     assert options["root_packages"] == ["myapp"]
     assert "include_external_packages" not in options

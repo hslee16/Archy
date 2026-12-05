@@ -264,7 +264,7 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
             coverage = config = None
             coverage_error = str(exc)
 
-    contracts = _run_check_contracts(path, None) if with_contracts else None
+    contracts = _run_check_contracts(path, None, config_path) if with_contracts else None
 
     if fmt == "json":
         payload = {
