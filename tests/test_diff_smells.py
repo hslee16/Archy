@@ -296,10 +296,12 @@ def test_cli_text_lists_cleared_hidden_and_skipped(project: Path):
     (project / "pkg" / "bad.py").write_text("def (:\n")
     lines = _invoke("diff", str(project)).splitlines()
     assert (
-        "# smells: +0 gained, -1 cleared (report only, never fails the diff; "
+        "# smells: +0 gained, -1 cleared, 1 newly suppressed (report only, never fails the diff; "
         "Complex Method is not covered)" in lines
     )
     assert f"  - pkg/m.py:1 f: {REASON}  cleared" in lines
+    headline = "smells +0/-1; smells newly suppressed 1"
+    assert any(x.startswith("# summary: ") and headline in x for x in lines)
     assert f"  ~ pkg/hidden.py:2 h: {REASON}  now hidden by `# archy: disable`" in lines
     assert any(line.startswith("  ! not compared: pkg/bad.py: SyntaxError") for line in lines)
 
@@ -338,6 +340,53 @@ def test_mcp_diff_carries_the_smells_in_its_structured_payload(project: Path, so
     assert smells["cleared"] == []
     if source == "since":
         assert payload["strict"]["passed"] is True
+
+
+@pytest.mark.parametrize("source", ["snapshot", "since"])
+def test_a_change_that_only_adds_suppressions_says_so_on_every_surface(project: Path, source: str):
+    # Two existing findings, each then hidden: nothing is gained or cleared and two
+    # are newly suppressed, so a count of 2 tells it apart from a yes/no flag.
+    pair = project / "pkg" / "pair.py"
+    pair.write_text(wide("one") + wide("two", "return b"))
+    git(project, "add", ".")
+    git(project, "commit", "-qm", "two findings")
+    server = create_server()
+    args: dict = {"path": str(project)}
+    cli: list[str] = []
+    if source == "snapshot":
+        _invoke("snapshot", str(project))
+    else:
+        args["since"] = "HEAD"
+        cli = ["--since", "HEAD"]
+    pair.write_text(wide("one", above=DISABLE) + wide("two", "return b", above=DISABLE))
+
+    payload = json.loads(_invoke("diff", str(project), "--format", "json", *cli))
+    smells = payload["smells"]
+    assert (smells["gained"], smells["cleared"]) == ([], [])
+    assert [f["function"] for f in smells["newly_suppressed"]] == ["one", "two"]
+    headline = payload["summary"]["headline"]
+    assert "smells newly suppressed 2" in headline.split("; ")
+    assert "smells +" not in headline
+
+    lines = _invoke("diff", str(project), *cli).splitlines()
+    assert f"# summary: {headline}" in lines
+    assert (
+        "# smells: +0 gained, -0 cleared, 2 newly suppressed (report only, never fails the "
+        "diff; Complex Method is not covered)" in lines
+    )
+
+    _, structured = call_tool(server, "archy_diff", args)
+    assert structured is not None
+    assert "smells newly suppressed 2" in structured["result"]["summary"]["headline"]
+    assert len(structured["result"]["smells"]["newly_suppressed"]) == 2
+
+
+def test_a_change_that_adds_no_suppression_does_not_mention_one(project: Path):
+    _invoke("snapshot", str(project))
+    _edit(project)
+    payload = json.loads(_invoke("diff", str(project), "--format", "json"))
+    assert "suppressed" not in payload["summary"]["headline"]
+    assert "newly suppressed" not in _invoke("diff", str(project))
 
 
 @pytest.mark.parametrize("surface", ["cli", "mcp"])
