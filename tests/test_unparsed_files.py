@@ -1,0 +1,209 @@
+"""A file that does not parse cleanly is named beside every verdict (#1187)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+from pydantic import BaseModel
+
+from archy.cli import main
+from archy.graph import build_graph
+from archy.index import build_graph_cached
+from archy.mcp_runs import run_affected, run_check, run_cycles, run_diff, run_impact, run_score
+from archy.parser import parse_file
+
+_BROKEN = "import app.a\ndef broken(:\n    pass\nclass X(\n"
+# The path under the scan root, not the qualname `graph` lists (`app.bad`).
+_NAMED = ["src/app/bad.py"]
+_LINE = "did not parse cleanly, so edges may be missing: src/app/bad.py"
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        target = root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+
+def _commit(root: Path) -> None:
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
+        subprocess.run([*git, *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    _write(
+        tmp_path,
+        {
+            "src/app/__init__.py": "",
+            "src/app/a.py": "",
+            "src/app/bad.py": _BROKEN,
+            "archy.yaml": "layers:\n  app: {modules: ['app.**']}\n",
+            ".gitignore": ".archy/\n",
+        },
+    )
+    assert parse_file(tmp_path / "src/app/bad.py").has_errors, "the fixture must not parse"
+    assert not parse_file(tmp_path / "src/app/a.py").has_errors
+    assert CliRunner().invoke(main, ["snapshot", str(tmp_path)]).exit_code == 0
+    _commit(tmp_path)
+    return tmp_path
+
+
+def _args(root: Path, command: str) -> list[str]:
+    a = str(root / "src/app/a.py")
+    return {
+        "check": ["check", str(root)],
+        "cycles": ["cycles", str(root)],
+        "score": ["score", str(root)],
+        "diff": ["diff", str(root)],
+        "impact": ["impact", str(root), "--file", a],
+        "affected": ["affected", str(root), a],
+        "affected-quiet": ["affected", str(root), a, "-q"],
+        "graph": ["graph", str(root)],
+        "duplicates": ["duplicates", str(root)],
+    }[command]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "check",
+        "cycles",
+        "score",
+        "diff",
+        "impact",
+        "affected",
+        "affected-quiet",
+        "graph",
+        "duplicates",
+    ],
+)
+def test_every_parsing_command_names_the_file_once_on_stderr(project: Path, command: str):
+    result = CliRunner().invoke(main, _args(project, command))
+
+    # The verdict and the exit code are what they were: the note only informs.
+    assert result.exit_code == 0, result.output
+    assert result.stderr.count(_LINE) == 1, result.stderr
+    assert result.stderr.count("parse") == 1, result.stderr
+    assert "did not parse" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("command", "json_flag"),
+    [
+        ("check", ["--format", "json"]),
+        ("cycles", ["--format", "json"]),
+        ("score", ["--format", "json"]),
+        ("diff", ["--format", "json"]),
+        ("impact", ["--format", "json"]),
+        ("affected", ["--json"]),
+    ],
+)
+def test_the_verdict_commands_name_it_in_json(project: Path, command: str, json_flag: list[str]):
+    result = CliRunner().invoke(main, [*_args(project, command), *json_flag])
+
+    assert json.loads(result.stdout)["unparsed_files"] == _NAMED, result.output
+
+
+def test_the_mcp_payloads_name_it_on_the_wire(project: Path):
+    a = project / "src/app/a.py"
+    check = run_check(project, config_path=None)
+    assert isinstance(check, BaseModel)
+    cycles = run_cycles(project, min_size=2, internal_only=True)
+    assert isinstance(cycles, BaseModel), "the bare list would leave no room for the note"
+    payloads = {
+        "check": check,
+        "cycles": cycles,
+        "score": run_score(
+            project, internal_only=True, record=False, strict=False, strict_tolerance=0.0
+        ),
+        "diff": run_diff(project),
+        "diff-since": run_diff(project, since="HEAD"),
+        "impact": run_impact(project, files=[a]),
+        "affected": run_affected(project, files=[a], depth=3, test_filter=None),
+    }
+
+    for name, payload in payloads.items():
+        assert list(payload.model_dump()["unparsed_files"]) == _NAMED, name
+    assert payloads["check"].model_dump()["passed"] is True
+
+
+def test_a_clean_project_says_nothing_and_cycles_stays_a_list(project: Path):
+    (project / "src/app/bad.py").write_text("import app.a\n")
+
+    result = CliRunner().invoke(main, ["cycles", str(project), "--format", "json"])
+
+    assert json.loads(result.stdout) == []
+    assert "parse" not in result.stderr
+    assert run_cycles(project, min_size=2, internal_only=True) == []
+    check = CliRunner().invoke(main, ["check", str(project), "--format", "json"])
+    assert json.loads(check.stdout)["unparsed_files"] == []
+
+
+def test_cycles_keeps_the_note_when_type_checking_edges_are_excluded(project: Path):
+    result = CliRunner().invoke(
+        main, ["cycles", str(project), "--format", "json", "--exclude-type-checking"]
+    )
+
+    assert json.loads(result.stdout)["unparsed_files"] == _NAMED, result.output
+
+
+def test_a_file_broken_only_at_the_ref_is_said_to_be_broken_there(project: Path):
+    """The working tree is fine, so the line must not read as being about it."""
+    (project / "src/app/bad.py").write_text("import app.a\n")
+
+    result = CliRunner().invoke(main, ["diff", str(project), "--since", "HEAD", "--format", "json"])
+
+    assert "1 file(s) at HEAD did not parse cleanly" in result.stderr, result.stderr
+    assert result.stderr.count("did not parse") == 1, result.stderr
+    assert json.loads(result.stdout)["unparsed_files"] == []
+    # The label does not outlive the scan of the ref.
+    (project / "src/app/bad.py").write_text(_BROKEN)
+    later = CliRunner().invoke(main, ["check", str(project)])
+    assert "1 file(s) did not parse cleanly" in later.stderr, later.stderr
+
+
+@pytest.mark.parametrize(("count", "tail"), [(10, ""), (12, ", and 2 more")])
+def test_a_long_list_is_cut_on_stderr_and_whole_in_json(tmp_path: Path, count: int, tail: str):
+    names = [f"app/bad{i:02}.py" for i in range(count)]
+    _write(tmp_path, {"app/__init__.py": "", **dict.fromkeys(names, "def broken(:\n")})
+
+    result = CliRunner().invoke(main, ["score", str(tmp_path), "--format", "json"])
+
+    assert json.loads(result.stdout)["unparsed_files"] == names
+    assert result.stderr.strip().endswith(f"{', '.join(names[:10])}{tail}"), result.stderr
+    assert f"{count} file(s) did not parse" in result.stderr
+
+
+def test_a_module_resolving_outside_the_root_is_named_by_its_full_path(tmp_path: Path):
+    """A scan root that is itself a package names a link to a sibling of the root,
+    which then has no path under it."""
+    outside = tmp_path / "elsewhere.py"
+    outside.write_text("def broken(:\n")
+    root = tmp_path / "project"
+    _write(root, {"__init__.py": ""})
+    try:
+        (root / "linked.py").symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks are not available")
+
+    with pytest.warns(UserWarning, match="did not parse cleanly"):
+        graph = build_graph(root)
+
+    assert graph.graph["parse_errors"], "the link must be a module"
+    assert not set(graph.graph["parse_errors"]) & set(graph.graph["relative_paths"])
+    assert graph.graph["unparsed_files"] == (outside.resolve().as_posix(),)
+
+
+def test_the_cached_build_carries_them_too(project: Path, tmp_path_factory):
+    db = tmp_path_factory.mktemp("index") / "index.db"
+
+    graph = build_graph_cached(project, db_path=db)
+
+    assert graph.graph["parse_errors"] == ("app.bad",)
+    assert list(graph.graph["unparsed_files"]) == _NAMED

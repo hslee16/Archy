@@ -5,19 +5,21 @@ branch where available), and rough scale inputs. The file is append-only
 and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
 archy:owns        HistoryRow, append, git_metadata, has_mixed_scopes, read,
-                  row_from_score, score_gate
+                  read_with_skipped, row_from_score, score_gate
 archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
                   archy.mcp_runs_check, git_metadata -> archy.cli_history,
                   archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
-                  read -> archy.cli_graph, archy.cli_history, archy.mcp_runs_check,
-                  row_from_score -> archy.cli_history, archy.mcp_runs_check,
-                  score_gate -> archy.cli_history, archy.mcp_runs_check
+                  read_with_skipped -> archy.cli_graph, archy.cli_history,
+                  archy.mcp_runs_diff, row_from_score -> archy.cli_history,
+                  archy.mcp_runs_check, score_gate -> archy.cli_history,
+                  archy.mcp_runs_check
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import shlex
 import subprocess
 from pathlib import Path
@@ -69,9 +71,14 @@ def append(history_path: Path, row: HistoryRow) -> None:
 
 
 def read(history_path: Path) -> list[HistoryRow]:
+    return read_with_skipped(history_path)[0]
+
+
+def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
     if not history_path.exists():
-        return []
+        return [], 0
     rows: list[HistoryRow] = []
+    skipped = 0
     for raw_line in history_path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line:
@@ -81,11 +88,14 @@ def read(history_path: Path) -> list[HistoryRow]:
         except json.JSONDecodeError:
             # Malformed lines skipped rather than aborted; the file is
             # append-only and a half-flushed write should not break trend.
+            skipped += 1
             continue
         row = _row_from_dict(data)
         if row is not None:
             rows.append(row)
-    return rows
+        else:
+            skipped += 1
+    return rows, skipped
 
 
 def row_from_score(
@@ -131,7 +141,7 @@ def score_gate(
 
     Legacy fallback preserves old histories, with the uncertainty on the wire.
     """
-    rows = read(history_path)
+    rows, skipped = read_with_skipped(history_path)
     previous = next((r for r in reversed(rows) if r.internal_only is internal_only), None)
     if previous is None:
         previous = next((r for r in reversed(rows) if r.internal_only is None), None)
@@ -146,7 +156,8 @@ def score_gate(
         reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
     elif previous is None:
         missing = f"no recorded score for {scope}" if rows else "no prior score recorded"
-        reason = f"{missing}; nothing to compare. {advice}"
+        skipped_note = f" ({skipped} unreadable record(s) skipped)" if skipped else ""
+        reason = f"{missing}{skipped_note}; nothing to compare. {advice}"
     delta = current - previous.overall if previous is not None else None
     return {
         "previous": previous.overall if previous else None,
@@ -259,14 +270,17 @@ def _row_from_dict(data: object) -> HistoryRow | None:
             max_depth=_as_int(inputs["max_depth"]),
             community_count=_as_int(inputs["community_count"]),
         )
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
 
 def _as_float(value: object) -> float:
-    if isinstance(value, (int, float)):
-        return float(value)
-    raise TypeError(f"expected number, got {type(value).__name__}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"expected number, got {type(value).__name__}")
+    out = float(value)
+    if not math.isfinite(out):
+        raise ValueError(f"expected finite number, got {value!r}")
+    return out
 
 
 def _as_int(value: object) -> int:
@@ -310,6 +324,9 @@ def _optional_float(value: object) -> float | None:
     # row, which is the inconsistency this resolves.
     if value is None:
         return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    raise TypeError(f"expected number or absent, got {type(value).__name__}")
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f"expected number or absent, got {type(value).__name__}")
+    out = float(value)
+    if not math.isfinite(out):
+        raise ValueError(f"expected finite number or absent, got {value!r}")
+    return out

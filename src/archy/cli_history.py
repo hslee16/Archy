@@ -36,6 +36,7 @@ from archy.cli_render_history import (
 )
 from archy.cycles import scan_cycles
 from archy.diff import (
+    CapturedSnapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -53,16 +54,17 @@ from archy.graph import (
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, row_from_score, score_gate
-from archy.history import read as read_history
+from archy.history import git_metadata, read_with_skipped, row_from_score, score_gate
 from archy.layers import (
     discover_config,
 )
 from archy.scan_config import (
+    graph_kwargs,
     resolve_exclude_type_checking,
 )
 from archy.score import compute_score
 from archy.simulate import find_simulate
+from archy.smell_diff import measured_for, with_smells
 from archy.trend import render_text as render_trend
 
 
@@ -155,7 +157,12 @@ def _echo_score(s, gate: dict | None, *, fmt: str, strict_tolerance: float, scan
     """`scan` is the graph's attributes, for what the scan itself has to report."""
     namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
-        payload = _score_to_dict(s, namespace_gaps, tuple(scan.get("unreadable_dirs", ())))
+        payload = _score_to_dict(
+            s,
+            namespace_gaps,
+            unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
+            unparsed_files=tuple(scan.get("unparsed_files", ())),
+        )
         if gate is not None:
             payload["gate"] = _gate_to_dict(gate, strict_tolerance)
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -188,8 +195,10 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
     """Show the archy score trend for PATH (reads .archy/history.jsonl)."""
     _require(last_n >= 1, "last", ">= 1", last_n)
 
-    rows = read_history(path / ".archy" / "history.jsonl")
+    rows, skipped = read_with_skipped(path / ".archy" / "history.jsonl")
     if fmt == "json":
+        if skipped:
+            click.echo(f"# {skipped} unreadable record(s) skipped.", err=True)
         window = rows[-last_n:]
         click.echo(
             json.dumps(
@@ -211,12 +220,13 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
                     }
                     for r in window
                 ],
+                allow_nan=False,
                 indent=2,
                 sort_keys=True,
             )
         )
     else:
-        click.echo(render_trend(rows, last_n=last_n))
+        click.echo(render_trend(rows, last_n=last_n, skipped=skipped))
 
 
 @main.command()
@@ -243,10 +253,18 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
     g, full = _load_graph_pair(path)
     snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    snap = _smells_to_store(snap, path, findings_only=findings_only)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
+
+
+def _smells_to_store(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
+    """`snap` with its smells, unless the file cannot hold them: then none are looked for."""
+    if findings_only:
+        return snap
+    return with_smells(snap, path, graph_kwargs(path))
 
 
 def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
@@ -255,7 +273,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _load_graph_pair)
+        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -343,6 +361,9 @@ def diff(
     per-component score deltas, newly added cycles/violations, and any
     cycles/violations that have been resolved since the baseline.
 
+    Also lists the function smells (see `archy health`) gained and cleared since
+    the baseline. That part is a report: it never changes the exit code.
+
     With --strict, it is a ratchet for a codebase that already has cycles or
     violations: findings the baseline records are carried, new ones fail.
     """
@@ -368,17 +389,23 @@ def diff(
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
+    current = measured_for(
+        baseline.smells,
+        current,
+        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
+    )
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
         "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
+        "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
     if strict:
         ratchet_file, label = _ratchet_baseline(since, target)
         update["strict"] = strict_verdict(
             baseline,
             current,
-            graph=g,
+            graph=full,
             root=path,
             target=ratchet_file,
             label=label,

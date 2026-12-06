@@ -1,12 +1,14 @@
 """The warm-index plumbing every MCP tool shares: managers, graph loading, argument checks.
 
-archy:owns        resolve_against, validate_impact_mode
-archy:mirrored-by _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
+archy:owns        resolve_against, score_components, validate_impact_mode
+archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
+                  _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
-                  _rank_desc -> archy.mcp_runs_check, archy.mcp_runs_graph,
+                  _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, archy.mcp_tools_check,
+                  score_components -> archy.mcp_runs_check, archy.mcp_runs_diff,
                   validate_impact_mode -> archy.mcp_runs, archy.mcp_tools_graph
 """
 
@@ -18,6 +20,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import TypeVar
 
+import networkx as nx
+
 from archy.entrypoints import repo_root
 from archy.graph import (
     DEFAULT_IGNORED_DIRS,
@@ -28,10 +32,12 @@ from archy.graph import (
     parse_project,
 )
 from archy.layers import discover_config
+from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
 )
+from archy.score import Score, compute_score
 from archy.watcher import IndexManager
 
 
@@ -243,9 +249,33 @@ def _warm_or_cold(
 def _load_graph(path: Path, *, internal_only: bool):
     graph = _build_graph(path, max_modules=resolve_max_modules(path), **graph_kwargs(path))
     if internal_only:
-        external = {n for n, d in graph.nodes(data=True) if d.get("external")}
-        graph.remove_nodes_from(external)
+        _strip_external(graph)
     return graph
+
+
+def _strip_external(graph: nx.DiGraph) -> None:
+    graph.remove_nodes_from({n for n, d in graph.nodes(data=True) if d.get("external")})
+
+
+def _load_scored(path: Path, *, internal_only: bool) -> tuple[nx.DiGraph, Score]:
+    """`_load_graph` and its score, which a repeat call on an unchanged tree reuses.
+
+    Scoring is most of a warm call's time (#814). The score is kept with the
+    graph it was computed from, so the two cannot come from different trees.
+    """
+
+    def cold(root: Path, **kwargs) -> tuple[nx.DiGraph, dict[object, object]]:
+        return build_graph(root, **kwargs), {}
+
+    kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
+    graph, derived = _warm_or_cold(path, kwargs, IndexManager.build_with_derived, cold)
+    if internal_only:
+        _strip_external(graph)
+    key = ("score", internal_only)
+    score = derived.get(key)
+    if not isinstance(score, Score):
+        score = derived[key] = compute_score(graph)
+    return graph, score
 
 
 def _load_graph_pair(path: Path):
@@ -256,3 +286,14 @@ def _load_graph_pair(path: Path):
     """
     full = _load_graph(path, internal_only=False)
     return internal_subgraph(full), full
+
+
+def score_components(score: Score) -> ScoreComponents:
+    """Project a Score's five axes into the MCP ScoreComponents shape."""
+    return ScoreComponents(
+        modularity=score.modularity,
+        acyclicity=score.acyclicity,
+        depth=score.depth,
+        equality=score.equality,
+        complexity=score.complexity,
+    )

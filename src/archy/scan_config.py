@@ -13,10 +13,11 @@ policy layer import the graph layer lengthened archy's longest import chain
 from 7 to 9 for the sake of two small functions.
 
 archy:owns        graph_kwargs, resolve_exclude_type_checking, resolve_max_modules,
-                  scan_kwargs
+                  resolve_run_all, scan_kwargs
 archy:mirrored-by resolve_exclude_type_checking -> archy.cli_history,
-                  archy.mcp_runs_check, scan_kwargs -> archy.cli_check,
-                  archy.mcp_runs_check
+                  archy.mcp_runs_check, resolve_run_all -> archy.cli_graph,
+                  archy.mcp_runs_graph, scan_kwargs -> archy.cli_check,
+                  archy.mcp_runs_brief, archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from pathlib import Path
 
 from archy.graph import DEFAULT_IGNORED_DIRS, effective_max_modules
 from archy.layers import LayerConfig, discover_config, load_config
+from archy.run_all import RunAllRule
 
 
 def graph_kwargs(path: Path) -> dict:
@@ -61,6 +63,15 @@ def resolve_max_modules(path: Path) -> int | None:
     config_path = discover_config(path)
     configured = load_config(config_path).max_modules if config_path is not None else None
     return effective_max_modules(configured)
+
+
+def resolve_run_all(path: Path) -> RunAllRule | None:
+    """The `affected.run_all_when_changed` rule governing `path`, or None without one."""
+    config_path = discover_config(path)
+    if config_path is None:
+        return None
+    patterns = load_config(config_path).run_all_when_changed
+    return RunAllRule(base=config_path.parent, patterns=patterns) if patterns else None
 
 
 def resolve_exclude_type_checking(path: Path, override: bool | None) -> bool:

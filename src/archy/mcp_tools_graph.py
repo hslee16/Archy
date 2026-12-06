@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.affected import DEFAULT_DEPTH, Affected
+from archy.affected import Affected
 from archy.dsm import (
     DSM,
     DSMDiff,
@@ -49,7 +49,7 @@ def register_archy_impact(server: Server) -> None:
         files: list[str],
         mode: str = "blast",
         max_chains: int = DEFAULT_MAX_CHAINS,
-        depth: int = DEFAULT_DEPTH,
+        depth: int | None = None,
         test_filter: str | None = None,
         co_change: bool = False,
     ) -> Impact | Affected:

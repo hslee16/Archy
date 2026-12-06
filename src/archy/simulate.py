@@ -19,10 +19,10 @@ graphs agree on every field the report compares.
 
 archy:owns        AppliedDelta, EdgeRef, EdgeSpec, PropagationDelta, SimulateReport,
                   find_simulate
-archy:mirrored-by EdgeSpec -> archy.mcp_runs_check, archy.mcp_tools_check,
-                  SimulateReport -> archy.cli_render_history, archy.mcp_runs_check,
+archy:mirrored-by EdgeSpec -> archy.mcp_runs_diff, archy.mcp_tools_check,
+                  SimulateReport -> archy.cli_render_history, archy.mcp_runs_diff,
                   archy.mcp_tools_check, find_simulate -> archy.cli_history,
-                  archy.mcp_runs_check, bench.simulate_oracle
+                  archy.mcp_runs_diff, bench.simulate_oracle
 """
 
 from __future__ import annotations

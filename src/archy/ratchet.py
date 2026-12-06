@@ -42,8 +42,12 @@ source pattern, does not fail. A baseline written before `rules` existed
 skips this comparison and says how to regenerate one. The cycle and
 violation checks still run.
 
+**What a PASS says it checked (#1186).** See `strict_scope`: the reason names
+only the rules that could have fired.
+
 archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
-                  evaluate_strict, module_paths_for, weakened_rules
+                  apply_rules_fingerprint, evaluate_strict, module_paths_for,
+                  weakened_rules
 """
 
 from __future__ import annotations
@@ -54,7 +58,8 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
-from archy.layers_models import ENTRYPOINTS_SOURCE, Violation
+from archy.layers_models import ENTRYPOINTS_SOURCE, LayerCoverage, Violation
+from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
 # A new tangle can carry many edges; the reason lists this many, then a count.
 _MAX_EDGES_SHOWN = 10
@@ -103,11 +108,24 @@ class StrictVerdict(BaseModel):
     # The cycle and violation ratchet still runs; this only says how to record
     # rules so a later config edit cannot hide a finding.
     rules_hint: str | None = None
+    # The coverage `archy check` reports for the current tree. None when no
+    # archy.yaml was found, so no layer or required-reach rule ran.
+    coverage: LayerCoverage | None = None
+    forbid_rules: int = 0
+    # Forbid rules whose two layers both hold internal modules, so diff can
+    # evaluate them.
+    forbid_rules_checkable: int = 0
+    required_rules: int = 0
 
     @computed_field
     @property
     def passed(self) -> bool:
         return self.refused is None and not self.findings
+
+    @computed_field
+    @property
+    def layers_not_checked(self) -> str | None:
+        return layers_not_checked(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
 
     @computed_field
     @property
@@ -118,15 +136,22 @@ class StrictVerdict(BaseModel):
             f"{self.carried_cycles} cycle(s) and {self.carried_violations} violation(s) "
             f"carried from {self.baseline}"
         )
-        if not self.findings:
-            text = f"no new cycles, layer or required-reach violations; {carried}"
-        else:
-            lines = [f"{len(self.findings)} new finding(s); {carried}:"]
-            lines.extend(f"  {finding.detail}" for finding in self.findings)
-            text = "\n".join(lines)
-        if self.rules_hint:
-            return f"{text}\n{self.rules_hint}"
-        return text
+        lines = self._finding_lines(carried) if self.findings else [self._pass_line(carried)]
+        scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
+        extra = (scope, self.rules_hint)
+        return "\n".join([*lines, *(line for line in extra if line)])
+
+    def _pass_line(self, carried: str) -> str:
+        not_checked = self.layers_not_checked
+        checked = checked_findings(layers=not_checked is None, required=bool(self.required_rules))
+        return "; ".join(c for c in (f"no new {checked}", not_checked, carried) if c)
+
+    def _finding_lines(self, carried: str) -> list[str]:
+        lines = [f"{len(self.findings)} new finding(s); {carried}:"]
+        lines.extend(f"  {finding.detail}" for finding in self.findings)
+        if self.layers_not_checked:
+            lines.append(self.layers_not_checked)
+        return lines
 
 
 def evaluate_strict(
@@ -381,6 +406,36 @@ class RulesFingerprint(BaseModel):
             exclude=tuple(sorted(set(exclude))),
             roots=tuple(sorted(set(roots))),
         )
+
+
+def apply_rules_fingerprint(
+    verdict: StrictVerdict,
+    baseline: RulesFingerprint | None,
+    current: RulesFingerprint | None,
+    *,
+    regenerate: str,
+) -> StrictVerdict:
+    """`verdict` with the weakened-rule findings, or the hint that there is no
+    fingerprint to compare. `current` is None when no archy.yaml was found."""
+    if baseline is None:
+        # Without an archy.yaml, regenerating records no fingerprint either, so
+        # the hint would repeat on every run and say nothing to do (#1186).
+        if current is None:
+            return verdict
+        hint = (
+            "baseline has no rules fingerprint; regenerate with "
+            f"`{regenerate}` to catch a weakened archy.yaml"
+        )
+        return verdict.model_copy(update={"rules_hint": hint})
+    extra = tuple(
+        StrictFinding(kind="rule", modules=(), edges=(), detail=detail)
+        for detail in weakened_rules(
+            baseline, current or RulesFingerprint(), since=verdict.baseline
+        )
+    )
+    if not extra:
+        return verdict
+    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def weakened_rules(

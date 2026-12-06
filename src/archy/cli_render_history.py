@@ -53,8 +53,9 @@ def _score_to_dict(
     s: Score,
     namespace_gaps: tuple[NamespaceGap, ...] | None = None,
     unreadable_dirs: tuple[str, ...] = (),
+    unparsed_files: tuple[str, ...] = (),
 ) -> dict:
-    """`namespace_gaps` is None where the graph was not consulted, so neither scan
+    """`namespace_gaps` is None where the graph was not consulted, so no scan
     note is written."""
     return {
         **(
@@ -63,6 +64,7 @@ def _score_to_dict(
             else {
                 "namespace_gaps": _namespace_gaps_to_json(namespace_gaps),
                 "unreadable_dirs": list(unreadable_dirs),
+                "unparsed_files": list(unparsed_files),
             }
         ),
         "overall": s.overall,
@@ -149,6 +151,7 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
         "excluded_type_checking_edges": scan.excluded_type_checking_edges,
         "namespace_gaps": _namespace_gaps_to_json(scan.namespace_gaps),
         "unreadable_dirs": list(scan.unreadable_dirs),
+        "unparsed_files": list(scan.unparsed_files),
     }
 
 
@@ -165,6 +168,8 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_cycle_lines(result),
         *_diff_violation_lines(result),
         *_diff_reach_lines(result),
+        *_diff_sdp_lines(result),
+        *_diff_smell_lines(result),
     ]
     if result.strict is not None:
         lines.append("")
@@ -228,6 +233,45 @@ def _diff_reach_lines(result: DiffReport) -> list[str]:
             lines.append(f"  - rule can be checked again: {rule}")
         else:
             lines.append(f"  - {v.module} now reaches {v.rule.must_reach}")
+    return lines
+
+
+def _diff_sdp_lines(result: DiffReport) -> list[str]:
+    sdp = result.sdp_violations
+    if not (sdp.added or sdp.resolved):
+        return []
+    lines = ["", f"# sdp: +{len(sdp.added)} added, -{len(sdp.resolved)} resolved"]
+    for v in sdp.added:
+        gap = v.target_instability - v.source_instability
+        lines.append(
+            f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
+            f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
+        )
+    for v in sdp.resolved:
+        lines.append(f"  - {v.source} -> {v.target}  resolved")
+    return lines
+
+
+def _diff_smell_lines(result: DiffReport) -> list[str]:
+    smells = result.smells
+    if smells is None:
+        return []
+    if not smells.compared:
+        return ["", f"# smells: not compared, {smells.not_compared}"]
+    hidden = len(smells.newly_suppressed)
+    suppressed = f", {hidden} newly suppressed" if hidden else ""
+    lines = [
+        "",
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{suppressed} "
+        "(report only, never fails the diff; Complex Method is not covered)",
+    ]
+    for mark, note, findings in (
+        ("+", "", smells.gained),
+        ("-", "  cleared", smells.cleared),
+        ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed),
+    ):
+        lines.extend(f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}" for f in findings)
+    lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
 
 

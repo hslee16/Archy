@@ -19,20 +19,21 @@ archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
                   missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
                   snapshot_to_dict, strict_baseline_problem, strict_verdict,
                   take_snapshot, write_snapshot
-archy:mirrored-by DiffReport -> archy.cli_render_github, archy.cli_render_history,
-                  archy.diff_summary, archy.mcp_runs_check, archy.mcp_tools_check,
+archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
+                  DiffReport -> archy.cli_render_github, archy.cli_render_history,
+                  archy.diff_summary, archy.mcp_runs_diff, archy.mcp_tools_check,
                   DiffSummary -> archy.cli_render_common, archy.diff_summary,
                   archy.simulate, ScoreDelta -> archy.cli_render_common,
-                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_check,
-                  compute_diff -> archy.cli_history, archy.mcp_runs_check,
+                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_diff,
+                  compute_diff -> archy.cli_history, archy.mcp_runs_diff,
                   archy.simulate, bench.delta_direction, bench.simulate_oracle,
-                  create_baseline_command -> archy.cli_history, archy.mcp_runs_check,
-                  default_baseline_path -> archy.cli_history, archy.mcp_runs_check,
-                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_check,
-                  read_snapshot -> archy.cli_history, archy.mcp_runs_check,
-                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_check,
-                  strict_verdict -> archy.cli_history, archy.mcp_runs_check,
-                  write_snapshot -> archy.cli_history, archy.mcp_runs_check
+                  create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
+                  default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
+                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
+                  read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
+                  write_snapshot -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
@@ -63,11 +64,13 @@ from archy.ratchet import (
     RulesFingerprint,
     StrictFinding,
     StrictVerdict,
+    apply_rules_fingerprint,
     evaluate_strict,
     module_paths_for,
-    weakened_rules,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
+from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.strict_scope import scope_fields
 
 
 class Snapshot(BaseModel):
@@ -91,6 +94,9 @@ class Snapshot(BaseModel):
     # `diff --strict` can fail when a later edit removes or narrows one.
     # None when no config was loaded, and on files written before it existed.
     rules: RulesFingerprint | None = None
+    # Function smells at capture (#872). None on a snapshot written before they
+    # were recorded and on a findings-only file: not comparable, never "no smells".
+    smells: SmellInventory | None = None
 
 
 class CapturedSnapshot(Snapshot):
@@ -190,6 +196,11 @@ class DiffReport(BaseModel):
     summary: DiffSummary | None = None
     # Directories the current scan could not list (#1032), filled by the callers.
     unreadable_dirs: tuple[str, ...] = ()
+    # Files of the current tree that did not parse cleanly (#1187), filled the same way.
+    unparsed_files: tuple[str, ...] = ()
+    # Smells gained and cleared (#872). Report only: `strict` never reads it.
+    # None when the current side did not collect smells (`simulate`).
+    smells: SmellDiff | None = None
 
 
 def take_snapshot(
@@ -262,9 +273,21 @@ def snapshot_to_dict(snap: Snapshot, *, findings_only: bool = False) -> dict[str
         payload = _findings_only(payload)
         if snap.rules is not None:
             payload["rules"] = _rules_to_dict(snap.rules)
-    elif snap.score is not None:
-        payload["score"] = _score_to_dict(snap.score)
+    else:
+        payload.update(_full_only(snap))
     return payload
+
+
+def _full_only(snap: Snapshot) -> dict[str, object]:
+    """What only a full snapshot records. Smells stay out of a findings-only file:
+    body fingerprints change on every edit of a flagged function, which would churn
+    a committed baseline."""
+    out: dict[str, object] = {}
+    if snap.score is not None:
+        out["score"] = _score_to_dict(snap.score)
+    if snap.smells is not None:
+        out["smells"] = snap.smells.model_dump(mode="json")
+    return out
 
 
 def write_snapshot(snap: Snapshot, path: Path, *, findings_only: bool = False) -> None:
@@ -344,6 +367,13 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
             baseline.required_violations, current.required_violations
         ),
         baseline_findings_only=baseline.findings_only,
+        smells=(
+            None
+            if current.smells is None
+            else compare_smells(
+                baseline.smells, current.smells, findings_only=baseline.findings_only
+            )
+        ),
     )
 
 
@@ -425,9 +455,9 @@ def strict_verdict(
     """The `--strict` ratchet verdict for `current` against a committed `baseline`.
 
     One entry point so the CLI and MCP surfaces cannot drift. `graph` is the
-    one `current` was taken from; `location_root` is what `path:line`
-    locations are relative to (the CLI's working directory, so they paste
-    straight into `git blame`; MCP's `path`).
+    scan `current` was taken from, with external nodes kept (the coverage counts
+    them). `location_root` is what `path:line` locations are relative to (the
+    CLI's working directory, so they paste straight into `git blame`; MCP's `path`).
 
     `target` is the committed baseline file, or None for a baseline read from a git ref
     (`--since`, `label` is then the ref). A refusal tells the reader what to run; with
@@ -447,6 +477,7 @@ def strict_verdict(
         ungoverned=ungoverned,
         regenerate=regenerate,
     )
+    verdict = verdict.model_copy(update=scope_fields(graph, config))
     # A refused verdict already fails, and its reason is the module list or
     # the ungoverned-violation check. The fingerprint is the other hole: a
     # clean baseline, whose violation was never recorded, after the rule that
@@ -469,23 +500,12 @@ def strict_verdict(
     )
     if required:
         verdict = verdict.model_copy(update={"findings": (*verdict.findings, *required)})
-    if baseline.rules is None:
-        return verdict.model_copy(
-            update={
-                "rules_hint": (
-                    "baseline has no rules fingerprint; regenerate with "
-                    f"`{regenerate}` to catch a weakened archy.yaml"
-                )
-            }
-        )
-    current_rules = _rules_fingerprint(config) if config is not None else RulesFingerprint()
-    extra = tuple(
-        StrictFinding(kind="rule", modules=(), edges=(), detail=detail)
-        for detail in weakened_rules(baseline.rules, current_rules, since=label)
+    return apply_rules_fingerprint(
+        verdict,
+        baseline.rules,
+        None if config is None else _rules_fingerprint(config),
+        regenerate=regenerate,
     )
-    if not extra:
-        return verdict
-    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tuple[Violation, ...]:
@@ -625,6 +645,7 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         modules=tuple(str(m) for m in _expect_list(payload.get("modules", []))),
         findings_only=payload.get("findings_only") is True,
         rules=rules,
+        smells=smells_from_raw(payload.get("smells")),
     )
 
 

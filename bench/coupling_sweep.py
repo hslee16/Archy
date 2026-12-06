@@ -13,7 +13,7 @@ things that DO inform the defaults:
   sits where coincidental low-support pairs have dropped but genuine coupling
   remains.
 * **Source/test composition** - each surfaced pair is classified src<->src /
-  src<->test / test<->test (reusing the #247 `duplicates.is_test_path`), to
+  src<->test / test<->test (reusing the #247 `path_kinds.is_test_path`), to
   decide whether source<->test co-change (a test changing with the module it
   tests) is signal worth keeping or noise to scope out by default.
 
@@ -39,8 +39,8 @@ from pathlib import Path
 from _common import REPO_ROOT, clone_or_update, load_manifest
 
 from archy.coupling import compute_coupling, git_cochange, internal_module_paths
-from archy.duplicates import is_test_path
 from archy.graph import build_graph
+from archy.path_kinds import is_test_path
 
 RESULTS = REPO_ROOT / "bench" / "coupling_results.md"
 

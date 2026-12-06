@@ -137,14 +137,15 @@ a branch changed; by hand is fine for one test.
 
 **A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
 refactor that is meant to change no output: `uv run python bench/equivalence.py --base
-origin/main`. It runs a catalogue of commands
+origin/main`. It runs a catalogue of commands and `run_*` calls
 (`bench/equivalence_scenarios.json`) on a clean `git worktree` of the base ref and on
 the working tree, with the hash seed pinned and only the checkout paths normalised,
-and diffs stdout, stderr and exit code. It refuses a run where every command errors,
-because two identical usage texts match vacuously, and it lists the scenarios that
-did not reach a result. A match proves identical output on those inputs and nothing
-about branches no scenario reaches, so add the scenario that reaches the branch you
-touched before trusting it.
+and diffs stdout (a call's `model_dump_json`), stderr and exit code. It refuses a run
+where every scenario errors, because two identical usage texts match vacuously, and it
+lists the scenarios that did not reach a result. A match proves identical output on
+those inputs and nothing about branches no scenario reaches, so add the scenario that
+reaches the branch you touched before trusting it. After changing the harness or the
+catalogue, run it with `--canary`: it must report one deliberate behaviour change.
 
 The three shapes, each of which shipped here:
 

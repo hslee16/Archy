@@ -48,7 +48,7 @@ def test_changed_lines_names_only_the_rewritten_line(repo: Path):
 
 def test_candidates_are_restricted_to_the_changed_lines(repo: Path):
     everything = mutate.candidates()
-    assert {(p.name, i) for p, i, *_ in everything} == {
+    assert {(m.path.name, m.line) for m in everything} == {
         ("m.py", 1),
         ("m.py", 5),
         ("untouched.py", 1),
@@ -56,7 +56,7 @@ def test_candidates_are_restricted_to_the_changed_lines(repo: Path):
 
     reached = mutate.candidates(mutate.changed_lines("HEAD"))
 
-    assert [(p, i) for p, i, *_ in reached] == [(M, 5)]
+    assert {(m.path, m.line) for m in reached} == {(M, 5)}
 
 
 def test_a_new_file_is_reached_whole(repo: Path):
@@ -122,17 +122,22 @@ def test_since_runs_every_reached_candidate_unsampled(repo: Path, monkeypatch, c
     monkeypatch.setattr(mutate, "_refusal", lambda: None)
     tested: list[str] = []
 
-    def verdict(path: Path) -> str:
-        tested.append(path.read_text())
+    def verdict(tests: list[str]) -> str:
+        tested.append((repo / "src" / "archy" / "m.py").read_text())
         return "pass"  # nothing notices the mutation
 
+    monkeypatch.setattr(mutate, "_selection", lambda path: ["tests/test_m.py"])
     monkeypatch.setattr(mutate, "_verdict", verdict)
 
     code = mutate.main()
 
     out = capsys.readouterr().out
     assert code == 0
-    assert tested == [EDITED.replace("x == 3", "x != 3")]  # exactly the changed line, mutated
+    # Exactly the changed line, `return x == 3`: the comparison, the constant and the return.
+    assert sorted(tested) == sorted(
+        EDITED.replace("return x == 3", mutant)
+        for mutant in ("return x != 3", "return x == 4", "return None")
+    )
     assert "SURVIVED  src/archy/m.py:6" in out
     assert "- return x == 3" in out and "+ return x != 3" in out  # the applied change is shown
     assert (repo / "src" / "archy" / "m.py").read_text() == EDITED  # restored

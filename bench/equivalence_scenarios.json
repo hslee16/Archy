@@ -82,6 +82,52 @@
     ]
   },
   {
+    "name": "diff own src since HEAD, smells block",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}",
+      "--since",
+      "HEAD"
+    ]
+  },
+  {
+    "name": "diff against a findings-only baseline",
+    "corpus": "src",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}",
+        "--findings-only",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff against a full baseline, smells compared",
+    "corpus": "src",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "archy/cycles.py": "\n\ndef _equivalence(a, b, c, d, e):\n    return a\n"
+    },
+    "args": [
+      "diff",
+      "{corpus}"
+    ]
+  },
+  {
     "name": "impact one module",
     "corpus": "src",
     "args": [
@@ -124,12 +170,58 @@
     ]
   },
   {
+    "name": "affected json depth 1",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py",
+      "--depth",
+      "1",
+      "--json"
+    ]
+  },
+  {
+    "name": "affected quiet depth 1",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "src/archy/reach.py",
+      "--depth",
+      "1",
+      "--quiet"
+    ]
+  },
+  {
     "name": "affected a file that matches nothing",
     "corpus": ".",
     "args": [
       "affected",
       "{corpus}",
       "src/archy/nope.py"
+    ]
+  },
+  {
+    "name": "affected quiet with one unresolved file",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "pyproject.toml",
+      "src/archy/reach.py",
+      "--quiet"
+    ]
+  },
+  {
+    "name": "affected json with one unresolved file",
+    "corpus": ".",
+    "args": [
+      "affected",
+      "{corpus}",
+      "pyproject.toml",
+      "src/archy/reach.py",
+      "--json"
     ]
   },
   {
@@ -162,6 +254,701 @@
       "{corpus}",
       "--file",
       "archy/nope.py"
+    ]
+  },
+  {
+    "name": "mcp check clean",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "call": "archy.mcp_runs:run_check",
+    "kwargs": {
+      "path": "{corpus}",
+      "config_path": null
+    }
+  },
+  {
+    "name": "mcp check violating",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "call": "archy.mcp_runs:run_check",
+    "kwargs": {
+      "path": "{corpus}",
+      "config_path": null
+    }
+  },
+  {
+    "name": "mcp check degenerate",
+    "corpus": "bench/fixtures/conduit_clean/degenerate",
+    "call": "archy.mcp_runs:run_check",
+    "kwargs": {
+      "path": "{corpus}",
+      "config_path": null
+    }
+  },
+  {
+    "name": "mcp cycles own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_cycles",
+    "kwargs": {
+      "path": "{corpus}",
+      "min_size": 2,
+      "internal_only": true
+    }
+  },
+  {
+    "name": "mcp score own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_score",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": true,
+      "record": false,
+      "strict": false,
+      "strict_tolerance": 0.0
+    }
+  },
+  {
+    "name": "mcp graph dump violating",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "call": "archy.mcp_runs:run_graph_dump",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": false,
+      "max_nodes": 500
+    }
+  },
+  {
+    "name": "mcp graph summary own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_graph_summary",
+    "kwargs": {
+      "path": "{corpus}",
+      "top_n": 10
+    }
+  },
+  {
+    "name": "mcp dsm own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_dsm",
+    "kwargs": {
+      "path": "{corpus}",
+      "group_by": "community",
+      "focus": null,
+      "response_format": "summary",
+      "weight": "imports",
+      "focus_depth": 1,
+      "package": null,
+      "baseline_path": null
+    }
+  },
+  {
+    "name": "mcp conventions own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_conventions",
+    "kwargs": {
+      "path": "{corpus}",
+      "min_family": 3,
+      "include_tests": false
+    }
+  },
+  {
+    "name": "mcp module view",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_module_view",
+    "kwargs": {
+      "path": "{corpus}",
+      "module": "archy.reach",
+      "include_tests": false
+    }
+  },
+  {
+    "name": "mcp brief own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_brief",
+    "kwargs": {
+      "path": "{corpus}",
+      "top_n": 8,
+      "with_contracts": false,
+      "include_tests": false
+    }
+  },
+  {
+    "name": "mcp simulate",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_simulate",
+    "kwargs": {
+      "path": "{corpus}",
+      "add": [
+        {
+          "from": "archy.reach",
+          "to": "archy.cli"
+        }
+      ],
+      "remove": []
+    }
+  },
+  {
+    "name": "mcp impact one module",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_impact",
+    "kwargs": {
+      "path": "{corpus}",
+      "files": [
+        "archy/reach.py"
+      ]
+    }
+  },
+  {
+    "name": "mcp impact a file that matches nothing",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_impact",
+    "kwargs": {
+      "path": "{corpus}",
+      "files": [
+        "archy/nope.py"
+      ]
+    }
+  },
+  {
+    "name": "mcp affected",
+    "corpus": ".",
+    "call": "archy.mcp_runs:run_affected",
+    "kwargs": {
+      "path": "{corpus}",
+      "files": [
+        "src/archy/reach.py"
+      ],
+      "depth": 5,
+      "test_filter": null
+    }
+  },
+  {
+    "name": "mcp duplicates own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_duplicates",
+    "kwargs": {
+      "path": "{corpus}",
+      "response_format": "summary",
+      "min_nodes": 30,
+      "top_n": 10,
+      "members": 5
+    }
+  },
+  {
+    "name": "mcp health own src",
+    "corpus": "src",
+    "call": "archy.mcp_runs:run_health",
+    "kwargs": {
+      "path": "{corpus}"
+    }
+  },
+  {
+    "name": "graph unparsable json",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "args": [
+      "graph",
+      "{corpus}",
+      "--format",
+      "json"
+    ],
+    "append": {
+      "models/article.py": "\ndef (\n"
+    }
+  },
+  {
+    "name": "mcp graph dump unparsable",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "call": "archy.mcp_runs:run_graph_dump",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": false,
+      "max_nodes": 500
+    },
+    "append": {
+      "models/article.py": "\ndef (\n"
+    }
+  },
+  {
+    "name": "score empty project",
+    "corpus": "docs/assets",
+    "args": [
+      "score",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "mcp score empty project",
+    "corpus": "docs/assets",
+    "call": "archy.mcp_runs:run_score",
+    "kwargs": {
+      "path": "{corpus}",
+      "internal_only": true,
+      "record": false,
+      "strict": false,
+      "strict_tolerance": 0.0
+    }
+  },
+  {
+    "name": "cycles with a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "cycles",
+      "{corpus}"
+    ],
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "mcp cycles with a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "call": "archy.mcp_runs:run_cycles",
+    "kwargs": {
+      "path": "{corpus}",
+      "min_size": 2,
+      "internal_only": true
+    },
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "affected run_all text",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
+  },
+  {
+    "name": "affected run_all quiet",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml",
+      "--quiet"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
+  },
+  {
+    "name": "affected run_all json",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "affected",
+      "{corpus}/compliant",
+      "--filter",
+      "**/*.py",
+      "{corpus}/archy.yaml",
+      "--json"
+    ],
+    "append": {
+      "archy.yaml": "affected:\n  run_all_when_changed: [archy.yaml, uv.lok]\n"
+    }
+  },
+  {
+    "name": "render help",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--help"
+    ]
+  },
+  {
+    "name": "main help",
+    "corpus": "src",
+    "args": [
+      "--help",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "render defaults",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "render dsm explicit view",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "dsm"
+    ]
+  },
+  {
+    "name": "render group topological, weight calls",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--group",
+      "topological",
+      "--weight",
+      "calls"
+    ]
+  },
+  {
+    "name": "render group layer",
+    "corpus": ".",
+    "args": [
+      "render",
+      "{corpus}",
+      "--group",
+      "layer",
+      "--max-nodes",
+      "1000"
+    ]
+  },
+  {
+    "name": "render focus",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      "archy.dsm"
+    ]
+  },
+  {
+    "name": "render focus depth 2",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      "archy.dsm",
+      "--focus-depth",
+      "2"
+    ]
+  },
+  {
+    "name": "render focus depth 0",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      "archy.dsm",
+      "--focus-depth",
+      "0"
+    ]
+  },
+  {
+    "name": "render package",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--package",
+      "archy.install"
+    ]
+  },
+  {
+    "name": "render out file",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--out",
+      "/dev/null"
+    ]
+  },
+  {
+    "name": "render max-nodes exactly enough",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--package",
+      "models",
+      "--max-nodes",
+      "2"
+    ]
+  },
+  {
+    "name": "render trend",
+    "corpus": "bench/fixtures/render_trend",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "trend"
+    ]
+  },
+  {
+    "name": "render trend last 1",
+    "corpus": "bench/fixtures/render_trend",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "trend",
+      "--last",
+      "1"
+    ]
+  },
+  {
+    "name": "render trend no history",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "trend"
+    ]
+  },
+  {
+    "name": "render trend ignores dsm bounds",
+    "corpus": "bench/fixtures/render_trend",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "trend",
+      "--focus-depth",
+      "-1",
+      "--max-nodes",
+      "0"
+    ]
+  },
+  {
+    "name": "render dsm ignores last",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--last",
+      "0"
+    ]
+  },
+  {
+    "name": "render too many nodes",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--max-nodes",
+      "1"
+    ]
+  },
+  {
+    "name": "render bad focus-depth",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus-depth",
+      "-1"
+    ]
+  },
+  {
+    "name": "render bad max-nodes",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--max-nodes",
+      "0"
+    ]
+  },
+  {
+    "name": "render bad last",
+    "corpus": "bench/fixtures/render_trend",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "trend",
+      "--last",
+      "0"
+    ]
+  },
+  {
+    "name": "render unknown focus",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      "archy.nope"
+    ]
+  },
+  {
+    "name": "render unknown package",
+    "corpus": "src",
+    "args": [
+      "render",
+      "{corpus}",
+      "--package",
+      "nope"
+    ]
+  },
+  {
+    "name": "render empty focus",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      ""
+    ]
+  },
+  {
+    "name": "render empty package",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--package",
+      ""
+    ]
+  },
+  {
+    "name": "render non-utf8 focus",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus",
+      "\udcff"
+    ]
+  },
+  {
+    "name": "render malformed config",
+    "corpus": "bench/fixtures/render_bad_config",
+    "args": [
+      "render",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "render bad view",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--view",
+      "graph"
+    ]
+  },
+  {
+    "name": "render bad group",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--group",
+      "nope"
+    ]
+  },
+  {
+    "name": "render bad group case",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--group",
+      "Layer"
+    ]
+  },
+  {
+    "name": "render bad weight",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--weight",
+      "nope"
+    ]
+  },
+  {
+    "name": "render focus-depth not an int",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus-depth",
+      "x"
+    ]
+  },
+  {
+    "name": "render max-nodes not an int",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--max-nodes",
+      "x"
+    ]
+  },
+  {
+    "name": "render last not an int",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--last",
+      "x"
+    ]
+  },
+  {
+    "name": "render out is a directory",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--out",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "render option without value",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--focus"
+    ]
+  },
+  {
+    "name": "render unknown option",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "render extra argument",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}",
+      "extra"
+    ]
+  },
+  {
+    "name": "render missing path",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "render",
+      "{corpus}/nope"
     ]
   }
 ]

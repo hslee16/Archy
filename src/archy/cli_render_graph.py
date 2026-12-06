@@ -18,16 +18,23 @@ def _affected_to_dict(result: Affected) -> dict:
         "unresolved": list(result.unresolved),
         "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
+        "partly_resolved": result.partly_resolved,
         "deleted": list(result.deleted),
         "deleted_reason": result.deleted_reason,
         "impacted_modules": list(result.impacted_modules),
         "impacted_tests": list(result.impacted_tests),
         "depth": result.depth,
+        "tests_beyond_depth": result.tests_beyond_depth,
+        "modules_beyond_depth": result.modules_beyond_depth,
         "test_filter": result.test_filter,
         "whole_suite_reason": result.whole_suite_reason,
+        "run_all": result.run_all,
+        "run_all_matches": [m.model_dump() for m in result.run_all_matches],
+        "run_all_unmatched_patterns": list(result.run_all_unmatched_patterns),
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
+        "unparsed_files": list(result.unparsed_files),
         "empty_caveat": result.empty_caveat,
     }
 
@@ -97,10 +104,23 @@ def _whole_suite_lines(reason: str | None) -> list[str]:
     return [f"# {reason}"] if reason else []
 
 
-def _nothing_resolved_lines(result: Affected) -> list[str]:
-    """For `--quiet`: stdout is what xargs reads, so an empty list needs its reason on stderr."""
-    if not result.nothing_resolved:
-        return []
+def _run_all_lines(result: Affected) -> list[str]:
+    """Which files selected the whole suite, and which patterns look dead (#1178)."""
+    lines: list[str] = []
+    if result.run_all:
+        lines.append("# run_all: changed file(s) matching affected.run_all_when_changed:")
+        lines.extend(f"  * {m.file} (pattern {m.pattern})" for m in result.run_all_matches)
+    if result.run_all_unmatched_patterns:
+        lines.append(
+            "# affected.run_all_when_changed pattern(s) matching no file "
+            "(check the spelling; a directory is written dir/**):"
+        )
+        lines.extend(f"  ? {pattern}" for pattern in result.run_all_unmatched_patterns)
+    return lines
+
+
+def _unresolved_note_lines(result: Affected) -> list[str]:
+    """For `--quiet`: stdout is what xargs reads, so what was not looked up goes to stderr."""
     return _unresolved_and_changed_lines(result.unresolved, (), _hint_map(result.unresolved_hints))
 
 
@@ -120,6 +140,28 @@ def _site_text(site: OpaqueSite) -> str:
     return f"{site.path}:{site.line}{where}"
 
 
+def _beyond_depth_lines(result: Affected) -> list[str]:
+    """What a depth cap left out; said even when it is nothing (#1197)."""
+    if result.depth is None or not result.changed:
+        return []
+    tests, modules = result.tests_beyond_depth, result.modules_beyond_depth
+    advice = "; omit --depth to select them" if tests or modules else ""
+    return [f"# beyond depth={result.depth}: {tests} test(s), {modules} module(s){advice}"]
+
+
+def _quiet_note_lines(result: Affected) -> list[str]:
+    """Everything `affected --quiet` says on stderr."""
+    return [
+        *_beyond_depth_lines(result),
+        *_whole_suite_lines(result.whole_suite_reason),
+        *_run_all_lines(result),
+        *_caveat_lines(result.empty_caveat if result.run_all else None),
+        *_deleted_lines(result.deleted),
+        *_unresolved_note_lines(result),
+        *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
+    ]
+
+
 def _affected_to_text(result: Affected) -> str:
     if result.nothing_resolved:
         # "0 test(s) affected" reads as "no tests needed"; no file was looked up.
@@ -128,16 +170,19 @@ def _affected_to_text(result: Affected) -> str:
             "so no tests were selected"
         )
     else:
+        cap = "" if result.depth is None else f"depth={result.depth}, "
+        suite = "run_all, whole suite: " if result.run_all else ""
         headline = (
-            f"# depth={result.depth}, "
+            f"# {cap}{suite}"
             f"{len(result.impacted_tests)} test(s), "
             f"{len(result.impacted_modules)} module(s) "
             f"affected by {len(result.changed)} changed module(s)"
         )
-    lines = [headline]
+    lines = [headline, *_beyond_depth_lines(result)]
     if result.test_filter:
         lines.append(f"# test filter: {result.test_filter}")
     lines.extend(_whole_suite_lines(result.whole_suite_reason))
+    lines.extend(_run_all_lines(result))
     lines.extend(_deleted_lines(result.deleted))
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Tests to run:", result.impacted_tests))
@@ -154,6 +199,7 @@ def _impact_to_dict(result: Impact) -> dict:
         "unresolved_hints": _hints_to_dicts(result.unresolved_hints),
         "nothing_resolved": result.nothing_resolved,
         "impacted": list(result.impacted),
+        "propagation_cost": result.propagation_cost,
         "chains": [
             {
                 "impacted": c.impacted,
@@ -167,6 +213,7 @@ def _impact_to_dict(result: Impact) -> dict:
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
+        "unparsed_files": list(result.unparsed_files),
         "empty_caveat": result.empty_caveat,
     }
 
@@ -190,6 +237,8 @@ def _impact_to_text(result: Impact) -> str:
             f"# {len(result.impacted)} module(s) depend on {len(result.changed)} changed module(s)"
         )
     lines = [headline]
+    if not result.nothing_resolved:
+        lines.append(f"# propagation_cost: {result.propagation_cost:.3f}")
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Impacted (transitive dependents):", result.impacted))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))

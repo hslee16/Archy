@@ -14,18 +14,15 @@ from typing import cast
 import click
 import networkx as nx
 
-from archy.affected import DEFAULT_DEPTH, Affected, find_affected
+from archy.affected import Affected, find_affected
 from archy.cli_app import _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
-    _deleted_lines,
     _graph_to_text,
     _impact_to_dict,
     _impact_to_text,
-    _nothing_resolved_lines,
-    _opaque_lines,
-    _whole_suite_lines,
+    _quiet_note_lines,
 )
 from archy.gitlog import (
     resolve_changed_paths,
@@ -34,10 +31,11 @@ from archy.graph import (
     graph_to_dict,
     suggest_modules,
 )
-from archy.history import read as read_history
+from archy.history import read_with_skipped as read_history_with_skipped
 from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
 from archy.render import render_dsm_html, render_trend_html
+from archy.scan_config import resolve_run_all
 
 
 @main.command()
@@ -58,13 +56,6 @@ def graph(path: Path, fmt: str, internal_only: bool) -> None:
         click.echo(_graph_to_dot(g))
     else:
         click.echo(_graph_to_text(g))
-
-    if g.graph.get("parse_errors"):
-        click.echo(
-            f"\n[archy] {len(g.graph['parse_errors'])} file(s) had parse errors "
-            "(partial trees were used). Run with --format json to see which.",
-            err=True,
-        )
 
 
 @main.command()
@@ -134,9 +125,9 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     "-d",
     "--depth",
     type=int,
-    default=DEFAULT_DEPTH,
-    show_default=True,
-    help="Maximum reverse-dependency hops to traverse.",
+    default=None,
+    help="Stop after this many reverse-dependency hops; the output then counts the tests "
+    "and modules beyond them. Unbounded by default.",
 )
 @click.option(
     "-f",
@@ -170,19 +161,22 @@ def affected(
     path: Path,
     files: tuple[Path, ...],
     from_stdin: bool,
-    depth: int,
+    depth: int | None,
     test_filter: str | None,
     as_json: bool,
     quiet: bool,
 ) -> None:
     """Map changed source files to impacted modules and test files.
 
+    A changed file matching `affected.run_all_when_changed` in archy.yaml
+    selects every test file, and the output says which file did.
+
     Internal-only at launch: third-party and vendored code is not
     traced through. See docs/SPEC_INDEX_AND_INSTALL.md Q3.
     """
     if as_json and quiet:
         raise click.UsageError("--json and --quiet are mutually exclusive.")
-    _require(depth >= 1, "depth", ">= 1", depth)
+    _require_depth_bound(depth)
 
     # Positional FILES and --stdin are intentionally MERGED, not exclusive:
     # a caller can name a few files and pipe the rest (the help text says so).
@@ -198,7 +192,14 @@ def affected(
     g = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, file_list)
     try:
-        result = find_affected(g, resolved, project_root=path, depth=depth, test_filter=test_filter)
+        result = find_affected(
+            g,
+            resolved,
+            project_root=path,
+            depth=depth,
+            test_filter=test_filter,
+            run_all=resolve_run_all(path),
+        )
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -207,15 +208,16 @@ def affected(
     elif quiet:
         for test_path in _affected_test_paths(g, result):
             click.echo(test_path)
-        for line in (
-            *_whole_suite_lines(result.whole_suite_reason),
-            *_deleted_lines(result.deleted),
-            *_nothing_resolved_lines(result),
-            *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
-        ):
+        for line in _quiet_note_lines(result):
             click.echo(line, err=True)
     else:
         click.echo(_affected_to_text(result))
+
+
+def _require_depth_bound(depth: int | None) -> None:
+    """Refuse an out-of-range --depth; None is the unbounded default."""
+    if depth is not None:
+        _require(depth >= 1, "depth", ">= 1", depth)
 
 
 def _dsm_options(
@@ -268,7 +270,10 @@ def _dsm_options(
 @_dsm_options(
     helps={
         "group": "How to order rows/columns. Defaults to community-detected blocks.",
-        "weight": "Cell value: binary edge presence (imports) or call_count (calls).",
+        "weight": (
+            "Cell value: binary edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "Qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "Hop count for --focus (default 1).",
         "package": "Keep only modules whose qualname starts with this prefix.",
@@ -307,8 +312,8 @@ def dsm(
     (row=source, col=target) is non-empty when source imports target.
     Use `--group=community` to see block-diagonal cohesion,
     `--group=layer` for layer-violation forensics, or
-    `--group=topological` to localize back-edges (cycles appear as
-    above-diagonal entries within an SCC block).
+    `--group=topological` to localize back-edges (entries below the
+    diagonal within an SCC block, where the source row follows the target column).
 
     For large projects, narrow with `--focus=<module>` or
     `--package=<prefix>`, or use `--format=json` and let the agent
@@ -372,7 +377,10 @@ def dsm(
 @_dsm_options(
     helps={
         "group": "dsm view: how to order rows/columns.",
-        "weight": "dsm view: cell value, edge presence (imports) or call_count (calls).",
+        "weight": (
+            "dsm view: cell value, edge presence (imports) or call_count, "
+            "floored at 1 for import-only edges (calls)."
+        ),
         "focus": "dsm view: qualname to focus on; keeps focus + its N-hop neighborhood.",
         "focus-depth": "dsm view: hop count for --focus.",
         "package": "dsm view: keep only modules whose qualname starts with this prefix.",
@@ -414,8 +422,8 @@ def render(
     """
     if view == "trend":
         _require(last_n >= 1, "last", ">= 1", last_n)
-        rows = read_history(path / ".archy" / "history.jsonl")
-        html = render_trend_html(rows, last_n=last_n)
+        rows, skipped = read_history_with_skipped(path / ".archy" / "history.jsonl")
+        html = render_trend_html(rows, last_n=last_n, skipped=skipped)
     else:
         _require_dsm_bounds(focus_depth, max_nodes)
 
@@ -435,8 +443,13 @@ def render(
     if out_path is None:
         click.echo(html, nl=False)
         return
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(html, encoding="utf-8")
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(html, encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        safe_path = str(out_path).encode("utf-8", "backslashreplace").decode("utf-8")
+        safe_exc = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
+        raise click.ClickException(f"cannot write {safe_path}: {safe_exc}") from exc
     click.echo(f"Wrote {out_path}", err=True)
 
 

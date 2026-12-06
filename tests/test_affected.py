@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from archy.affected import DELETED_OR_RENAMED_REASON, _compile_glob, find_affected
+from archy.affected import DELETED_OR_RENAMED_REASON, find_affected
 from archy.graph import build_graph
+from archy.run_all import compile_glob
 
 _FILTER_MISS = (
     "matches no file in the graph "
@@ -299,21 +300,21 @@ def test_compile_glob_recursive_star_star():
     # `tests/**` matches anything under a tests/ directory at the root.
     # Bare "tests" (directory name with no trailing path) is intentionally
     # not matched: file paths in real use always have a basename.
-    p = _compile_glob("tests/**")
+    p = compile_glob("tests/**")
     assert p.fullmatch("tests/test_foo.py")
     assert p.fullmatch("tests/sub/test_bar.py")
     assert not p.fullmatch("src/tests/test_foo.py")
 
 
 def test_compile_glob_filename_pattern():
-    p = _compile_glob("**/test_*.py")
+    p = compile_glob("**/test_*.py")
     assert p.fullmatch("test_foo.py")
     assert p.fullmatch("a/b/test_foo.py")
     assert not p.fullmatch("foo_test.py")
 
 
 def test_compile_glob_question_mark_does_not_cross_separators():
-    p = _compile_glob("tests?test_a.py")
+    p = compile_glob("tests?test_a.py")
     assert p.fullmatch("tests_test_a.py")  # one ordinary character matches
     assert not p.fullmatch("tests/test_a.py")  # but never a separator
     assert not p.fullmatch("teststest_a.py")  # zero characters do not match
@@ -321,7 +322,7 @@ def test_compile_glob_question_mark_does_not_cross_separators():
 
 
 def test_compile_glob_escapes_regex_metachars():
-    p = _compile_glob("file.with.dots.py")
+    p = compile_glob("file.with.dots.py")
     assert p.fullmatch("file.with.dots.py")
     assert not p.fullmatch("fileXwithXdotsXpy")
 
@@ -331,16 +332,16 @@ def test_compile_glob_glued_star_star_does_not_cross_separators():
     # must not cross `/` (it degrades to an in-segment `*`). Regression for
     # #203: the old `.*` branch silently over-selected nested files. Ground
     # truth is pathlib's `PurePosixPath(...).full_match(pattern)`.
-    p = _compile_glob("a/**b")
+    p = compile_glob("a/**b")
     assert p.fullmatch("a/xb")
     assert p.fullmatch("a/b")
     assert not p.fullmatch("a/x/y/b")  # would falsely match under old `.*`
 
-    p = _compile_glob("**.py")
+    p = compile_glob("**.py")
     assert p.fullmatch("foo.py")
     assert not p.fullmatch("a/b/foo.py")  # would falsely match under old `.*`
 
-    p = _compile_glob("tests/**_spec.py")
+    p = compile_glob("tests/**_spec.py")
     assert p.fullmatch("tests/foo_spec.py")
     assert not p.fullmatch("tests/deep/nested/foo_spec.py")
 
@@ -348,7 +349,7 @@ def test_compile_glob_glued_star_star_does_not_cross_separators():
 def test_compile_glob_left_glued_star_star_does_not_cross_separators():
     # `**` with a clean right boundary (`/`) but a glued left side is still
     # not a complete segment, so it must not cross `/` either.
-    p = _compile_glob("a**/b")
+    p = compile_glob("a**/b")
     assert p.fullmatch("a/b")
     assert p.fullmatch("axyz/b")
     assert not p.fullmatch("a/x/b")
@@ -360,10 +361,10 @@ def test_compile_glob_is_total_over_regex_metachars():
     # raise `re.error`. The old hand-maintained escape allowlist omitted
     # `[`/`]`, so `--filter '['` crashed with an uncaught PatternError.
     for ch in "[](){}.^$+|\\":
-        p = _compile_glob(ch)  # must not raise
+        p = compile_glob(ch)  # must not raise
         assert p.fullmatch(ch), f"{ch!r} should match itself literally"
     # a char class is treated as literal text, not a regex class
-    p = _compile_glob("[abc].py")
+    p = compile_glob("[abc].py")
     assert p.fullmatch("[abc].py")
     assert not p.fullmatch("a.py")
 
@@ -573,3 +574,29 @@ def test_nothing_resolved_is_false_once_any_file_resolves(tmp_path: Path):
     assert result.unresolved == (str(typo),)
     assert result.nothing_resolved is False
     assert result.impacted_tests == ("tests.test_registry",)
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (("typo", "good"), True),
+        (("good",), False),
+        (("typo",), False),
+        # A deleted file is `deleted_reason`'s business, not this field's.
+        (("gone", "good"), False),
+    ],
+)
+def test_partly_resolved_is_true_only_for_a_mix_of_resolved_and_unresolved(
+    tmp_path: Path, names: tuple[str, ...], expected: bool
+):
+    """Asserted on `model_dump()`, which is what FastMCP puts on the wire (#1176)."""
+    repo, typo = _typo_project(tmp_path)
+    files = {
+        "typo": typo,
+        "good": repo / "pkg" / "registry.py",
+        "gone": repo / "pkg" / "zzz_long_gone.py",
+    }
+
+    result = find_affected(build_graph(repo), [files[n] for n in names], project_root=repo)
+
+    assert result.model_dump()["partly_resolved"] is expected

@@ -189,7 +189,7 @@ def test_brief_says_why_an_unrun_forbid_rule_is_unverified(tmp_path: Path):
 def test_brief_reads_the_contracts_verdict(
     tmp_path: Path, monkeypatch, contracts: ContractsPayload, checked: bool, reason_has
 ):
-    monkeypatch.setattr("archy.mcp_runs_check.run_contracts", lambda *a, **k: contracts)
+    monkeypatch.setattr("archy.mcp_runs_brief.run_contracts", lambda *a, **k: contracts)
     project = _write_brief_project(tmp_path, with_config=True)
     payload = run_brief(project, top_n=8, with_contracts=True, include_tests=False)
     assert payload.transitive_checked is checked

@@ -4,7 +4,7 @@ A DSM is the canonical industrial view of system coupling (Steward 1981,
 Eppinger & Browning, MacCormack 2006): nodes go on both axes in a chosen
 order, and the cell at (row=source, col=target) is non-empty when the
 source depends on the target. Reading positionally exposes properties
-that any single scalar would hide: back-edges sit above the diagonal in
+that any single scalar would hide: back-edges sit below the diagonal in
 topological orderings, community structure becomes block-diagonal under
 community grouping, and layer violations are off-block entries under
 layer grouping.

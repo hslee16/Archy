@@ -180,7 +180,7 @@ def test_affected_classifies_tests_and_modules_json(tmp_path: Path):
     assert payload["changed"] == ["app.libs.db"]
     assert payload["impacted_modules"] == ["app.routers.user"]
     assert payload["impacted_tests"] == ["tests.test_db"]
-    assert payload["depth"] == 5
+    assert payload["depth"] is None
 
 
 def test_affected_json_expands_impacted_conftest(tmp_path: Path):

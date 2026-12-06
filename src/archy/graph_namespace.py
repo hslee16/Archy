@@ -12,13 +12,16 @@ It detects and never infers: the suggested `roots:` are the namespace directorie
 themselves, which is what `roots:` expects (a root names the package directory,
 not the directory that contains it).
 
-archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason
+archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason,
+                  read_package_dirs
 archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
                   archy.cycles, archy.mcp_payloads
 """
 
 from __future__ import annotations
 
+import os
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
@@ -53,23 +56,42 @@ def namespace_gap_reason(gap: NamespaceGap) -> str:
     )
 
 
-def find_namespace_gaps(graph: nx.DiGraph) -> tuple[NamespaceGap, ...]:
+def read_package_dirs(paths: Iterable[Path]) -> frozenset[str]:
+    """Which directories above the resolved `paths` hold an `__init__.py`.
+
+    Everything `find_namespace_gaps` needs from disk: a superset of what it asks
+    about, which depends on the graph's external names.
+    """
+    above = {
+        directory
+        for parent in {path.parent for path in paths}
+        for directory in (parent, *parent.parents)
+    }
+    return frozenset(str(d) for d in above if os.path.exists(d / "__init__.py"))
+
+
+def find_namespace_gaps(
+    graph: nx.DiGraph, disk: tuple[Path, frozenset[str]] | None = None
+) -> tuple[NamespaceGap, ...]:
     """Namespace directories the scan's own imports point at, sorted by name.
 
     A gap needs three facts at once: an internal module imports an external name,
     a directory of that name sits above scanned modules, and it has no
     `__init__.py`. A third-party import that no scanned directory shares a name
     with never qualifies, however it is spelled.
+
+    `disk` is `(resolved root, read_package_dirs(...))`; given it, this reads
+    nothing from disk.
     """
     # An external node exists only because something imports it, and it has no
     # outgoing edges, so its in-degree is its number of importers.
     importers = {n: graph.in_degree(n) for n, d in graph.nodes(data=True) if d.get("external")}
     if not importers:
         return ()
-    root = Path(graph.graph.get("root") or ".")
+    root, package_dirs = disk or _read_disk(graph)
     by_name: dict[str, dict[str, set[str]]] = {}
     for directory, below in _directories_holding_modules(graph, root, set(importers)).items():
-        if not (root / directory / "__init__.py").exists():
+        if str(root / directory) not in package_dirs:
             by_name.setdefault(PurePosixPath(directory).name, {})[directory] = below
     return tuple(
         NamespaceGap(
@@ -80,6 +102,12 @@ def find_namespace_gaps(graph: nx.DiGraph) -> tuple[NamespaceGap, ...]:
         )
         for name, dirs in sorted(by_name.items())
     )
+
+
+def _read_disk(graph: nx.DiGraph) -> tuple[Path, frozenset[str]]:
+    root = Path(graph.graph.get("root") or ".").resolve()
+    paths = [Path(d["path"]) for _, d in graph.nodes(data=True) if d.get("path")]
+    return root, read_package_dirs(paths)
 
 
 def _directories_holding_modules(
@@ -106,7 +134,8 @@ def _indexes_named(parts: tuple[str, ...], names: set[str]) -> list[int]:
 
 
 def _relative(path: Path, root: Path) -> PurePosixPath:
+    """`path` below `root`, both already resolved: resolving here would read the disk."""
     try:
-        return PurePosixPath(path.resolve().relative_to(root.resolve()).as_posix())
+        return PurePosixPath(path.relative_to(root).as_posix())
     except ValueError:
         return PurePosixPath(path.as_posix())

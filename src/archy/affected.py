@@ -1,11 +1,12 @@
 """Map changed source files to impacted modules and test files.
 
 Sibling of `archy.impact`: where `find_impact` returns the *entire* reverse-
-reachable set with no depth cap, `find_affected` is the CI-shaped variant
-that (a) caps traversal depth so a one-line edit doesn't fan out to
-thousands of modules on a monorepo, and (b) classifies the impacted set
-into "test files to run" and "other modules touched" using either
-auto-detected test conventions or a user-supplied glob.
+reachable set with the chains explaining it, `find_affected` is the CI-shaped
+variant that classifies the impacted set into "test files to run" and "other
+modules touched" using either auto-detected test conventions or a user-supplied
+glob. Traversal is unbounded unless the caller passes a depth, and then the
+result counts what the cap left out (#1197). A changed file matching
+`affected.run_all_when_changed` selects every test file (`archy.run_all`).
 
 The intended use is `git diff --name-only | archy affected --stdin`:
 given the changed files in a PR, surface the precise set of tests whose
@@ -22,6 +23,7 @@ archy:mirrored-by Affected -> archy.cli_graph, archy.cli_render_graph,
 from __future__ import annotations
 
 import re
+from functools import partial
 from pathlib import Path
 
 import networkx as nx
@@ -36,8 +38,7 @@ from archy.impact import (
     opaque_sites_in,
 )
 from archy.reach import with_package_init_edges
-
-DEFAULT_DEPTH = 5
+from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
 
 DELETED_OR_RENAMED_REASON = (
     "deleted or renamed; archy scans the current tree, so its dependents are not selected"
@@ -59,6 +60,11 @@ _AUTO_TEST_GLOBS: tuple[str, ...] = (
 )
 _AUTO_TEST_DIR = "tests"
 
+_RUN_ALL_NO_TESTS_CAVEAT = (
+    "The whole suite was selected but archy found no test file, so this list is empty. "
+    "Run your test runner without a file list."
+)
+
 # A changed file under `tests/` is selected even when it only holds helpers, so
 # a selection of nothing else is as good as an empty one (#1175).
 _CHANGED_HELPERS_ONLY_CAVEAT = (
@@ -77,10 +83,19 @@ class Affected(BaseModel):
     deleted: tuple[str, ...]
     impacted_modules: tuple[str, ...]
     impacted_tests: tuple[str, ...]
-    depth: int
+    # The cap the caller asked for; None is the full reverse closure.
+    depth: int | None
+    # Test files and other modules the unbounded walk selects and `depth` left
+    # out (#1197). Both 0 when `depth` is None.
+    tests_beyond_depth: int = 0
+    modules_beyond_depth: int = 0
     # Set when a changed conftest applies to every test file, so that selecting
-    # the whole suite does not read as a bug (#1175).
+    # the whole suite does not read as a bug (#1175), or when a changed file is
+    # in `run_all_matches`.
     whole_suite_reason: str | None = None
+    # Changed files that archy.yaml says select the whole suite (#1178).
+    run_all_matches: tuple[RunAllMatch, ...] = ()
+    run_all_unmatched_patterns: tuple[str, ...] = ()
     # Changed modules whose file name does not say "test". Not on the wire: it
     # only decides `empty_caveat`.
     changed_not_test_named: tuple[str, ...] = Field(default=(), exclude=True)
@@ -89,6 +104,8 @@ class Affected(BaseModel):
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
     unreadable_dirs: tuple[str, ...] = ()
+    # Files that did not parse cleanly (#1187): tests behind them may be unselected.
+    unparsed_files: tuple[str, ...] = ()
     # Near misses for `unresolved` (#631), as `Impact.unresolved_hints`.
     unresolved_hints: tuple[UnresolvedHint, ...] = ()
 
@@ -97,13 +114,25 @@ class Affected(BaseModel):
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
-        if not self.changed:
+        if self.run_all:
+            return None if self.impacted_tests else _RUN_ALL_NO_TESTS_CAVEAT
+        if not self.changed or not set(self.impacted_tests) <= set(self.changed_not_test_named):
             return None
-        if not self.impacted_tests:
-            return STATIC_ONLY_CAVEAT
-        if set(self.impacted_tests) <= set(self.changed_not_test_named):
+        if self.tests_beyond_depth:
+            # The static-only caveats would say no import edge reaches a test.
+            return (
+                f"{self.tests_beyond_depth} test file(s) lie beyond depth={self.depth}, so the "
+                "cap cut this selection short. Omit the depth to select them."
+            )
+        if self.impacted_tests:
             return _CHANGED_HELPERS_ONLY_CAVEAT
-        return None
+        return STATIC_ONLY_CAVEAT
+
+    @computed_field
+    @property
+    def run_all(self) -> bool:
+        """A changed file matched `affected.run_all_when_changed`."""
+        return bool(self.run_all_matches)
 
     @computed_field
     @property
@@ -112,9 +141,21 @@ class Affected(BaseModel):
 
         Deleted or renamed files do not count as unresolved here: they have their
         own explanation (`deleted_reason`), and a run of only those is not a
-        lookup that failed.
+        lookup that failed. Never true with `run_all`, which selects tests
+        without looking a module up.
         """
-        return bool(self.unresolved) and not self.changed
+        return bool(self.unresolved) and not self.changed and not self.run_all
+
+    @computed_field
+    @property
+    def partly_resolved(self) -> bool:
+        """Some files resolved and some did not, so the selection is partial (#1176).
+
+        Deleted or renamed files are left to `deleted_reason`, as in
+        `nothing_resolved`. With `run_all` the selection is the whole suite, not
+        a partial one.
+        """
+        return bool(self.unresolved) and bool(self.changed) and not self.run_all
 
     @computed_field
     @property
@@ -129,14 +170,16 @@ def find_affected(
     files: list[Path],
     *,
     project_root: Path,
-    depth: int = DEFAULT_DEPTH,
+    depth: int | None = None,
     test_filter: str | None = None,
+    run_all: RunAllRule | None = None,
 ) -> Affected:
     """Return modules and tests transitively affected by `files`.
 
-    Traversal is reverse-reachable up to `depth` hops, matching the
-    structural-impact direction of `archy.impact.find_impact` but bounded
-    so monorepo blast radius stays useful in CI. `test_filter`, if
+    Traversal is the full reverse-reachable set, matching
+    `archy.impact.find_impact`. `depth`, if provided, stops it after that many
+    hops, and `tests_beyond_depth` / `modules_beyond_depth` count what the
+    unbounded walk would have added. `test_filter`, if
     provided, is a recursive glob (`**` matches any number of path
     segments) evaluated against project-relative POSIX paths; when
     omitted, the built-in pytest conventions in `_AUTO_TEST_GLOBS` plus
@@ -148,49 +191,36 @@ def find_affected(
     every impacted module is in exactly one of them. `impacted_tests` is what
     to run, so unlike `impacted_modules` it can hold changed files (#1175).
     Implicit package-initialization edges count as one hop each.
+
+    A file matching `run_all` puts every test file in `impacted_tests`, and is
+    left out of `unresolved` and `deleted`: the whole suite answers for it.
     """
-    if depth < 1:
-        raise ValueError(f"depth must be >= 1, got {depth}")
+    _require_depth(depth)
+    hits = run_all.hits(files, project_root) if run_all else RunAllHits()
+    changed, unresolved, deleted, unresolved_hints = _look_up(graph, files, project_root, hits)
 
-    path_to_qualname = _index_by_path(graph)
-
-    changed: set[str] = set()
-    unresolved: list[str] = []
-    deleted: list[str] = []
-    for f in files:
-        resolved = f.resolve()
-        qualname = path_to_qualname.get(resolved)
-        if qualname is None:
-            if _is_deleted_or_renamed(resolved, project_root):
-                deleted.append(str(f))
-            else:
-                unresolved.append(str(f))
-        else:
-            changed.add(qualname)
-
-    deleted, unresolved, unresolved_hints = _reclassify_typos(
-        graph, deleted, unresolved, project_root
-    )
-
-    impacted = _bounded_ancestors(with_package_init_edges(graph), changed, depth=depth)
-    impacted -= changed
-    impacted = {q for q in impacted if not graph.nodes[q].get("external")}
+    reached = _ancestors(with_package_init_edges(graph), changed, depth=depth)
 
     is_test = _test_classifier(project_root, test_filter)
     if test_filter is not None:
         _refuse_unmatched_filter(graph, test_filter, project_root, is_test)
-    tests, modules = _select_tests(graph, changed, impacted, is_test)
+    impacted, everything = (_internal_dependents(graph, nodes, changed) for nodes in reached)
+    select = partial(_select_tests, graph, changed, is_test=is_test)
+    tests, modules = select(impacted)
+    tests_beyond, modules_beyond = _count_beyond(select, impacted, everything, (tests, modules))
+    if hits.matches:
+        # `modules` holds no test file, so only `tests` grows.
+        tests |= _tests_under(graph, project_root.resolve(), is_test)
+        tests_beyond = 0
 
-    opaque_sites, opaque_sites_omitted = opaque_sites_in(
-        # `impacted` too: conftest expansion drops the conftest itself, which is
-        # where plugin loading usually sits.
-        graph,
-        changed,
-        impacted | tests | modules,
-    )
+    # `impacted` too: conftest expansion drops the conftest itself, which is
+    # where plugin loading usually sits.
+    seen = impacted | tests | modules
+    opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, seen)
 
     return Affected(
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         changed=tuple(sorted(changed)),
@@ -200,10 +230,52 @@ def find_affected(
         impacted_modules=tuple(sorted(modules)),
         impacted_tests=tuple(sorted(tests)),
         depth=depth,
+        tests_beyond_depth=tests_beyond,
+        modules_beyond_depth=modules_beyond,
         test_filter=test_filter,
-        whole_suite_reason=_whole_suite_reason(graph, changed, project_root, is_test),
+        whole_suite_reason=hits.reason
+        or _whole_suite_reason(graph, changed, project_root, is_test),
+        run_all_matches=hits.matches,
+        run_all_unmatched_patterns=hits.unmatched_patterns,
         changed_not_test_named=_not_test_named(graph, changed),
     )
+
+
+def _require_depth(depth: int | None) -> None:
+    if depth is not None and depth < 1:
+        raise ValueError(f"depth must be >= 1, got {depth}")
+
+
+def _look_up(
+    graph: nx.DiGraph, files: list[Path], project_root: Path, hits: RunAllHits
+) -> tuple[set[str], list[str], list[str], tuple[UnresolvedHint, ...]]:
+    """(changed modules, unresolved, deleted, hints), leaving out what `hits` answers for."""
+    changed, unresolved, deleted = _resolve_files(graph, files, project_root)
+    unresolved, deleted = (
+        [f for f in paths if f not in hits.inputs] for paths in (unresolved, deleted)
+    )
+    deleted, unresolved, hints = _reclassify_typos(graph, deleted, unresolved, project_root)
+    return changed, unresolved, deleted, hints
+
+
+def _resolve_files(
+    graph: nx.DiGraph, files: list[Path], project_root: Path
+) -> tuple[set[str], list[str], list[str]]:
+    """`files` as (changed modules, unresolved paths, deleted or renamed paths)."""
+    path_to_qualname = _index_by_path(graph)
+    changed: set[str] = set()
+    unresolved: list[str] = []
+    deleted: list[str] = []
+    for f in files:
+        resolved = f.resolve()
+        qualname = path_to_qualname.get(resolved)
+        if qualname is not None:
+            changed.add(qualname)
+        elif _is_deleted_or_renamed(resolved, project_root):
+            deleted.append(str(f))
+        else:
+            unresolved.append(str(f))
+    return changed, unresolved, deleted
 
 
 def _reclassify_typos(
@@ -275,6 +347,22 @@ def _select_tests(
     return _expand_conftests(graph, tests, modules, is_test)
 
 
+def _count_beyond(
+    select, impacted: set[str], everything: set[str], selected: tuple[set[str], set[str]]
+) -> tuple[int, int]:
+    """(test files, other modules) that `select(everything)` adds to `selected`.
+
+    `selected` is `select(impacted)`, passed in because selecting is slow with many
+    conftests. Selections are compared, not the walks, so a conftest past the cap
+    counts the tests it serves and not itself.
+    """
+    if impacted == everything:
+        return 0, 0
+    tests, modules = selected
+    every_test, every_module = select(everything)
+    return len(every_test - tests), len(every_module - modules)
+
+
 def _changed_tests(graph: nx.DiGraph, changed: set[str], is_test) -> set[str]:
     """The changed files that are themselves tests to run.
 
@@ -291,7 +379,7 @@ def _not_test_named(graph: nx.DiGraph, names: set[str]) -> tuple[str, ...]:
     A filter such as `tests/**` matches helpers too, so it cannot tell a test
     from one; the file name is the only evidence used.
     """
-    patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    patterns = [compile_glob(g) for g in _AUTO_TEST_GLOBS]
     return tuple(
         sorted(
             q
@@ -386,22 +474,22 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     return _rel_to_root(resolved, project_root.resolve()) is not None
 
 
-def _bounded_ancestors(graph: nx.DiGraph, sources: set[str], *, depth: int) -> set[str]:
-    """Reverse-reachable set from `sources` within `depth` hops.
+def _ancestors(
+    graph: nx.DiGraph, sources: set[str], *, depth: int | None
+) -> tuple[set[str], set[str]]:
+    """(reverse-reachable from `sources` within `depth` hops, reachable at any distance).
 
-    NetworkX has `nx.ancestors` (unbounded) but no depth-capped version.
-    `single_source_shortest_path_length` on the reversed graph gives us
-    distances; we union across all sources and keep nodes whose minimum
-    distance is <= depth.
+    Layer `n` of a multi-source BFS holds the nodes whose nearest source is `n`
+    hops away. Both sets hold the sources, and they are equal when `depth` is None.
     """
     reverse = graph.reverse(copy=False)
-    out: set[str] = set()
-    for src in sources:
-        if src not in reverse:
-            continue
-        distances = nx.single_source_shortest_path_length(reverse, src, cutoff=depth)
-        out.update(distances.keys())
-    return out
+    layers = list(nx.bfs_layers(reverse, [s for s in sources if s in reverse]))
+    kept = layers if depth is None else layers[: depth + 1]
+    return {q for layer in kept for q in layer}, {q for layer in layers for q in layer}
+
+
+def _internal_dependents(graph: nx.DiGraph, reached: set[str], changed: set[str]) -> set[str]:
+    return {q for q in reached - changed if not graph.nodes[q].get("external")}
 
 
 def _test_classifier(project_root: Path, test_filter: str | None):
@@ -415,7 +503,7 @@ def _test_classifier(project_root: Path, test_filter: str | None):
     root = project_root.resolve()
 
     if test_filter is not None:
-        pattern = _compile_glob(test_filter)
+        pattern = compile_glob(test_filter)
 
         def _user(path: Path) -> bool:
             rel = _rel_to_root(path, root)
@@ -425,7 +513,7 @@ def _test_classifier(project_root: Path, test_filter: str | None):
 
         return _user
 
-    auto_patterns = [_compile_glob(g) for g in _AUTO_TEST_GLOBS]
+    auto_patterns = [compile_glob(g) for g in _AUTO_TEST_GLOBS]
 
     def _auto(path: Path) -> bool:
         rel = _rel_to_root(path, root)
@@ -448,57 +536,3 @@ def _rel_to_root(path: Path, root: Path) -> Path | None:
         return path.resolve().relative_to(root)
     except ValueError:
         return None
-
-
-def _compile_glob(pattern: str) -> re.Pattern[str]:
-    """Translate a recursive glob to a regex.
-
-    Semantics match the common "gitignore-ish" recursive glob:
-    - `**` matches any number of path segments (including zero)
-    - `*` matches anything except `/`
-    - `?` matches a single character except `/`
-    - everything else is literal
-
-    This is reimplemented rather than using `fnmatch.translate` because
-    `fnmatch` has no concept of `**`, and rather than using
-    `PurePath.match` because recursive `**` only landed in Python 3.13
-    and archy targets 3.10+.
-    """
-    out: list[str] = []
-    i = 0
-    while i < len(pattern):
-        c = pattern[i]
-        if c == "*":
-            if i + 1 < len(pattern) and pattern[i + 1] == "*":
-                # `**` only crosses path separators when it is a *complete*
-                # path segment, i.e. bounded by `/` (or string start/end) on
-                # both sides -- matching git/pathlib `full_match` semantics.
-                # `**/<rest>` matches zero or more leading segments; a bare
-                # trailing `**` matches any remainder. A `**` glued to other
-                # characters (e.g. `**.py`, `a/**b`) is NOT recursive; it
-                # degrades to a single in-segment `*` so it can't leak across
-                # `/` and silently over-select nested paths.
-                left_ok = i == 0 or pattern[i - 1] == "/"
-                if left_ok and i + 2 < len(pattern) and pattern[i + 2] == "/":
-                    out.append("(?:.*/)?")
-                    i += 3
-                    continue
-                if left_ok and i + 2 == len(pattern):
-                    out.append(".*")
-                    i += 2
-                    continue
-                out.append("[^/]*")
-                i += 2
-                continue
-            out.append("[^/]*")
-        elif c == "?":
-            out.append("[^/]")
-        else:
-            # Every non-glob character is a literal. Escape via `re.escape`
-            # (a no-op for ordinary chars) so ALL regex metachars are covered
-            # -- a hand-maintained allowlist silently omitted `[`/`]`, which
-            # made a user `--filter` containing them raise an uncaught
-            # `re.error` instead of matching them literally.
-            out.append(re.escape(c))
-        i += 1
-    return re.compile("".join(out))

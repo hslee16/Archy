@@ -238,7 +238,7 @@ def render_claude_permissions(existing: str | None) -> str:
             f"found {type(allow).__name__}; fix or remove it before installing."
         )
     allow_list = cast(list[object], allow)
-    have = set(allow_list)
+    have = {p for p in allow_list if isinstance(p, str)}
     denied = set(denied_archy_permission_patterns(existing))
     for pattern in permission_patterns():
         if pattern in denied:
@@ -418,7 +418,9 @@ def strip_claude_permissions(existing: str | None) -> str:
         allow = cast(JsonObj, permissions).get("allow")
         if isinstance(allow, list):
             archy = set(permission_patterns())
-            kept = [p for p in cast(list[object], allow) if p not in archy]
+            kept = [
+                p for p in cast(list[object], allow) if not isinstance(p, str) or p not in archy
+            ]
             if len(kept) < len(cast(list[object], allow)):
                 cast(JsonObj, permissions)["allow"] = kept
                 return _dump_json(obj)

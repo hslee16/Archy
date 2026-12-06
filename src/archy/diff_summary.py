@@ -27,7 +27,7 @@ you *what to decide*. This is the lightweight human-facing layer the review
 brief consumes.
 
 archy:owns        summarize_diff
-archy:mirrored-by summarize_diff -> archy.cli_history, archy.mcp_runs_check,
+archy:mirrored-by summarize_diff -> archy.cli_history, archy.mcp_runs_diff,
                   archy.simulate
 """
 
@@ -37,6 +37,7 @@ import networkx as nx
 
 from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
 from archy.risk import compute_edit_risk
+from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
 _SCORE_MAGNITUDE_SCALER = 5.0
@@ -391,16 +392,12 @@ def _make_headline(diff: DiffReport) -> str:
             drivers.append(f"{name} {delta:+.2f}")
     cycles_added = len(diff.cycles.added)
     cycles_resolved = len(diff.cycles.resolved)
-    violations_added = (
-        len(diff.violations.added)
-        + len(diff.sdp_violations.added)
-        + len(diff.required_violations.added)
-    )
-    violations_resolved = (
-        len(diff.violations.resolved)
-        + len(diff.sdp_violations.resolved)
-        + len(diff.required_violations.resolved)
-    )
+    violations_added = len(diff.violations.added)
+    violations_resolved = len(diff.violations.resolved)
+    sdp_added = len(diff.sdp_violations.added)
+    sdp_resolved = len(diff.sdp_violations.resolved)
+    reach_added = len(diff.required_violations.added)
+    reach_resolved = len(diff.required_violations.resolved)
     # A findings-only baseline records no score, so there is no delta to state.
     parts = [f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"]
     if drivers:
@@ -409,7 +406,27 @@ def _make_headline(diff: DiffReport) -> str:
         parts.append(f"cycles +{cycles_added}/-{cycles_resolved}")
     if violations_added or violations_resolved:
         parts.append(f"violations +{violations_added}/-{violations_resolved}")
+    if sdp_added or sdp_resolved:
+        parts.append(f"sdp +{sdp_added}/-{sdp_resolved}")
+    if reach_added or reach_resolved:
+        parts.append(f"required-reach +{reach_added}/-{reach_resolved}")
+    parts.extend(_smell_parts(diff.smells))
     return "; ".join([*parts, *_headline_notes(diff)])
+
+
+def _smell_parts(smells: SmellDiff | None) -> list[str]:
+    if smells is None:
+        return []
+    if not smells.compared:
+        return ["smells not compared"]
+    parts = []
+    if smells.gained or smells.cleared:
+        parts.append(f"smells +{len(smells.gained)}/-{len(smells.cleared)}")
+    # A change that only adds `# archy: disable=` comments gains and clears
+    # nothing, and the headline must not read as if it did nothing (#873).
+    if smells.newly_suppressed:
+        parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
+    return parts
 
 
 def _headline_notes(diff: DiffReport) -> list[str]:
