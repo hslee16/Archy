@@ -110,15 +110,15 @@ def test_methods_are_qualified_and_nested_functions_are_left_out(tmp_path: Path)
     assert [r.function for r in compute_function_hotspots(tmp_path, "c.py")] == ["Editor.edit"]
 
 
-def test_an_uncommitted_edit_counts_as_one_more_commit(busy_vs_stable: Path):
+def test_an_uncommitted_edit_does_not_add_a_commit(busy_vs_stable: Path):
     before = {r.function: r.commits for r in compute_function_hotspots(busy_vs_stable, "m.py")}
     assert before == {"simple_busy": 11, "complex_stable": 1}
     path = busy_vs_stable / "m.py"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace("    x = 0\n", "    x = 99\n", 1), encoding="utf-8")
     after = {r.function: r.commits for r in compute_function_hotspots(busy_vs_stable, "m.py")}
-    # The `def` line still belongs to the first commit, so the uncommitted line is a 12th.
-    assert after == {"simple_busy": 12, "complex_stable": 1}
+    # The edited line blames to the all-zero id, which is no commit, so the count holds.
+    assert after == {"simple_busy": 11, "complex_stable": 1}
 
 
 def test_a_file_with_no_functions_is_an_empty_answer_with_a_note(tmp_path: Path):
@@ -366,3 +366,64 @@ def test_a_path_outside_the_project_root_is_refused(busy_vs_stable: Path):
     for bad in (f"../{other.name}/elsewhere.py", str(outside)):
         with pytest.raises(ValueError, match="is outside"):
             compute_function_hotspots(busy_vs_stable, bad)
+
+
+def _sha256_repo(repo: Path) -> None:
+    """`init_git_repo` with the SHA-256 object format, so blame ids are 64 characters."""
+    done = subprocess.run(
+        ["git", "init", "-q", "--object-format=sha256", "-b", "main", str(repo)],
+        capture_output=True,
+    )
+    if done.returncode != 0:
+        pytest.skip("git here cannot create a SHA-256 repository")
+    git(repo, "config", "user.email", "t@t.t")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "commit.gpgsign", "false")
+
+
+def _stdout(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    ).stdout
+
+
+def test_a_sha256_repository_counts_the_commits_behind_a_function(tmp_path: Path):
+    """Blame ids are 64 hex characters there, not the 40 a SHA-1 repository gives."""
+    _sha256_repo(tmp_path)
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    _commit(tmp_path, "one")
+    # The history really is SHA-256, so a reader that only accepts 40 characters fails here.
+    assert len(_stdout(tmp_path, "rev-parse", "HEAD").strip()) == 64
+    (tmp_path / "m.py").write_text("def f():\n    x = 0\n    return x\n", encoding="utf-8")
+    _commit(tmp_path, "two")
+
+    rows = compute_function_hotspots(tmp_path, "m.py")
+
+    assert [(r.function, r.commits, r.cyclomatic) for r in rows] == [("f", 2, 1)]
+
+
+def test_an_uncommitted_line_is_not_counted_as_a_commit(tmp_path: Path):
+    init_git_repo(tmp_path)
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    _commit(tmp_path, "one")
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n    x = 2\n", encoding="utf-8")
+    # The appended line really does blame to the all-zero id, so it would be counted.
+    assert re.search(r"^0{40} ", _stdout(tmp_path, "blame", "-w", "-p", "--", "m.py"), re.M)
+
+    rows = compute_function_hotspots(tmp_path, "m.py")
+
+    assert [(r.function, r.commits) for r in rows] == [("f", 1)]
+
+
+def test_a_file_whose_lines_blame_to_no_commit_is_refused(tmp_path: Path):
+    """A row of zeros reads as a measurement, so the file is refused instead."""
+    init_git_repo(tmp_path)
+    (tmp_path / "README.md").write_text("x\n", encoding="utf-8")
+    _commit(tmp_path, "one")
+    # Tracked and staged, never committed: every line blames to the all-zero id.
+    (tmp_path / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    git(tmp_path, "add", "m.py")
+    assert re.search(r"^0{40} ", _stdout(tmp_path, "blame", "-w", "-p", "--", "m.py"), re.M)
+
+    with pytest.raises(ValueError, match=r"gave no line for m\.py"):
+        compute_function_hotspots(tmp_path, "m.py")

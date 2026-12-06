@@ -212,7 +212,11 @@ def compute_hotspots(graph: nx.DiGraph, *, churn: dict[str, int]) -> list[Hotspo
     return out
 
 
-_BLAME_LINE = re.compile(r"^([0-9a-f]{40}) \d+ (\d+)")
+# 40 hex for a SHA-1 repository and 64 for a SHA-256 one, so a `git init
+# --object-format=sha256` history is read like any other.
+_BLAME_LINE = re.compile(r"^([0-9a-f]{40}(?:[0-9a-f]{24})?) \d+ (\d+)")
+# The id `git blame` gives a line no commit holds yet.
+_ZERO_ID = re.compile(r"^0+$")
 
 
 def _function_spans(source: str) -> list[tuple[str, int, int]]:
@@ -251,8 +255,11 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
     by_line: dict[int, str] = {}
     for text in out.split("\n"):
         found = _BLAME_LINE.match(text)
-        if found:
-            by_line[int(found.group(2))] = found.group(1)
+        # An uncommitted line blames to the all-zero id, which is no commit and
+        # must not be counted as one.
+        if found is None or _ZERO_ID.match(found.group(1)):
+            continue
+        by_line[int(found.group(2))] = found.group(1)
     return by_line
 
 
@@ -317,10 +324,17 @@ def compute_function_hotspots(root: Path, file: str) -> list[FunctionHotspot]:
     Highest score first; ties go to the more complex function, then the name, so the
     order does not depend on iteration order. Every refusal raises ValueError with its
     reason: not in a git repository, `file` missing (with near misses), not tracked,
-    or not parseable. A file with no functions returns `[]`, a real answer.
+    not parseable, or holding functions whose lines blame to no commit at all. A file
+    with no functions returns `[]`, a real answer.
     """
     source, spans = _read_spans(root, file)
     by_line = _blame_commits(root, file)
+    if spans and not by_line:
+        # Every row would say 0 commits and 0 score, which reads as a measurement
+        # rather than as the failure it is.
+        raise ValueError(
+            f"`git blame` gave no line for {file}, so its functions cannot be ranked by commit."
+        )
     # Keyed by the `def` line, which tree-sitter and `ast` agree on, decorated or not.
     complexity = {
         (f.name, f.line): f.cyclomatic for f in compute_function_complexity(source.encode("utf-8"))
