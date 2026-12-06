@@ -113,7 +113,7 @@ def _is_elif(parent: ast.If, child: ast.AST) -> bool:
     )
 
 
-_NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
+_NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
@@ -124,7 +124,7 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting of `if`, `for`, `while`; `with`, `try` and `elif` add none."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, ternary); `with`/`try`/`elif` add 0."""
     deepest = current
     for child in ast.iter_child_nodes(node):
         if isinstance(child, _SCOPES):

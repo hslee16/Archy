@@ -137,6 +137,28 @@ def test_comprehension_filters_do_not_nest():
     assert flagged(source, NEST) == set()
 
 
+def test_except_and_ternary_count_as_nesting_unlike_finally_or_boolop():
+    prefix = "def f(xs, r, q):\n    for _ in xs:\n        for _ in xs:\n            for _ in xs:\n"
+    assert flagged(
+        prefix
+        + "                try:\n                    pass\n"
+        + "                except Exception:\n                    pass\n",
+        NEST,
+    ) == {"f"}
+    assert flagged(prefix + "                x = 1 if r else 2\n", NEST) == {"f"}
+    assert (
+        flagged(
+            prefix
+            + "                try:\n                    pass\n"
+            + "                finally:\n                    pass\n",
+            NEST,
+        )
+        == set()
+    )
+    assert flagged(prefix + "                x = [i for i in xs]\n", NEST) == set()
+    assert flagged(prefix + "                x = r and q\n", NEST) == set()
+
+
 def test_two_boolean_operators_in_an_if_or_while_are_flagged():
     three_terms = "def f(a, b, c):\n    if a and b and c:\n        return 1\n    return 0\n"
     mixed = "def f(a, b, c):\n    if a and b or c:\n        return 1\n    return 0\n"
