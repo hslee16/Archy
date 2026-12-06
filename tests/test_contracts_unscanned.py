@@ -129,14 +129,17 @@ def test_mcp_payload_carries_the_note_on_the_wire(tmp_path: Path):
 def test_a_root_that_is_no_regular_package_has_nothing_to_report(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """An unresolvable name and a namespace package (no `__init__.py`) are both
-    left to import-linter. The namespace holds an orphan-shaped directory, so
-    walking it anyway would show."""
+    """An unresolvable name, a namespace package (no `__init__.py`) and a plain
+    module are all left to import-linter. The namespace and the module's own
+    directory hold orphan-shaped directories, so walking either would show."""
     (tmp_path / "nsroot_528" / "sub").mkdir(parents=True)
     (tmp_path / "nsroot_528" / "sub" / "m.py").write_text("")
+    (tmp_path / "plainmod_528.py").write_text("")
     monkeypatch.syspath_prepend(str(tmp_path))
+    module = importlib.util.find_spec("plainmod_528")
+    assert module is not None and module.submodule_search_locations is None
     spec = importlib.util.find_spec("nsroot_528")
     assert spec is not None and spec.origin is None
     assert importlib.util.find_spec("absent_root_528") is None
 
-    assert _unscanned_dirs(["absent_root_528", "nsroot_528"]) == ()
+    assert _unscanned_dirs(["absent_root_528", "nsroot_528", "plainmod_528"]) == ()

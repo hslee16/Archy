@@ -479,7 +479,7 @@ def _match_counts(
     for expression in expressions:
         try:
             count = len(module_expression_to_modules(graph, expression))
-        except Exception:  # a resolver error is not a verdict either way
+        except Exception:  # not listed as unmatched; if all fail, the field matched nothing
             continue
         counts.append((expression, count))
     return counts

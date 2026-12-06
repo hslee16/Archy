@@ -74,7 +74,8 @@ def validate_pattern(
     `allow_floating` admits one more shape, for `layers:` only: a leading `**.`
     followed by a real package name (`**.services.**`, "a `services` package
     wherever it sits"). It has no root package for the contracts fallback to
-    derive, so that fallback refuses it with its own message instead.
+    derive, so that fallback refuses it with its own message when a `forbid`
+    rule names its layer, and otherwise leaves it out of root inference.
     """
     segments = pattern.split(".")
     where = f"{prefix} {pattern!r} in {path}: "

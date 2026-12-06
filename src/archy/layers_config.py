@@ -434,10 +434,11 @@ def _parse_sdp_tolerance(value: object, path: Path) -> float:
 
 def _parse_str_list(raw: object, field: str, path: Path) -> list[str]:
     # Shared shape check for the optional list-of-strings keys (`exclude`,
-    # `roots`). `exclude` adds directory basenames to the built-in ignore set
-    # (.venv, node_modules, ...) for codegen and vendored trees. `roots`
-    # declares PEP 420 namespace-package roots so descendants get rooted
-    # qualnames without forcing __init__.py markers into the source tree.
+    # `roots`, `affected.run_all_when_changed`). `exclude` adds directory
+    # basenames to the built-in ignore set (.venv, node_modules, ...) for
+    # codegen and vendored trees. `roots` declares PEP 420 namespace-package
+    # roots so descendants get rooted qualnames without forcing __init__.py
+    # markers into the source tree.
     if not raw:
         return []
     if not _is_non_empty_str_list(raw):
