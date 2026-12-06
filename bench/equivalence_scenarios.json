@@ -952,6 +952,738 @@
     ]
   },
   {
+    "name": "load_config valid, every key",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg.a]}\n  b: {modules: ['**.services.**', pkg.b.*]}\nforbid: [{from: a, to: b}]\nrequired: [{source: pkg.a, must_reach: pkg.b.**, reason: r}]\nexclude: [gen]\nroots: [src]\nsdp: {enabled: true, tolerance: 0.5, mode: warn}\nmax_modules: 3\nmin_layers_present: 1\nexclude_type_checking_imports: true\naffected: {run_all_when_changed: [uv.lock, 'data/**/*.json']}\n"
+    }
+  },
+  {
+    "name": "load_config root not a mapping",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "- a\n"
+    }
+  },
+  {
+    "name": "load_config unparsable",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers: [\n"
+    }
+  },
+  {
+    "name": "load_config two unknown keys",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "forbidden: []\nzzz: 1\n"
+    }
+  },
+  {
+    "name": "load_config layers not a mapping",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers: []\nforbid: 3\n"
+    }
+  },
+  {
+    "name": "load_config empty layer name",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  '': {modules: 3}\n"
+    }
+  },
+  {
+    "name": "load_config modules not strings",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg, '']}\n"
+    }
+  },
+  {
+    "name": "load_config empty segment",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg..a]}\n"
+    }
+  },
+  {
+    "name": "load_config floating anchor",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: ['**.*']}\n"
+    }
+  },
+  {
+    "name": "load_config bad root segment",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [class.a]}\n"
+    }
+  },
+  {
+    "name": "load_config bad later segment",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: ['pkg.*a']}\n"
+    }
+  },
+  {
+    "name": "load_config forbid unknown layer",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg.a]}\nforbid: [{from: a, to: zz}]\n"
+    }
+  },
+  {
+    "name": "load_config forbid missing key before type",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg.a]}\nforbid: [{from: 1}]\n"
+    }
+  },
+  {
+    "name": "load_config forbid values not strings",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "layers:\n  a: {modules: [pkg.a]}\nforbid: [{from: 1, to: a}]\n"
+    }
+  },
+  {
+    "name": "load_config required reason not a string",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "required: [{source: 1x, must_reach: a, reason: 1}]\nexclude: [a/b]\n"
+    }
+  },
+  {
+    "name": "load_config required source missing",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "required: [{must_reach: a}]\n"
+    }
+  },
+  {
+    "name": "load_config required within on a pattern",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "required: [{source: 1x, must_reach: a, within: pkg}]\n"
+    }
+  },
+  {
+    "name": "load_config required floating refused",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "required: [{source: '**.a', must_reach: a}]\n"
+    }
+  },
+  {
+    "name": "load_config path-like exclude before roots",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "exclude: [a/b]\nroots: 3\n"
+    }
+  },
+  {
+    "name": "load_config roots not a list",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "roots: src\nsdp: 3\n"
+    }
+  },
+  {
+    "name": "load_config sdp enabled first",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "sdp: {enabled: 1, tolerance: x, mode: x}\n"
+    }
+  },
+  {
+    "name": "load_config sdp tolerance not a number",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "sdp: {tolerance: true, mode: x}\n"
+    }
+  },
+  {
+    "name": "load_config sdp tolerance nan",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "sdp: {tolerance: .nan, mode: x}\n"
+    }
+  },
+  {
+    "name": "load_config sdp tolerance above one",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "sdp: {tolerance: 2}\n"
+    }
+  },
+  {
+    "name": "load_config sdp mode",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "sdp: {mode: loud}\nmax_modules: -1\n"
+    }
+  },
+  {
+    "name": "load_config max_modules bool",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "max_modules: true\nmin_layers_present: 9\n"
+    }
+  },
+  {
+    "name": "load_config max_modules negative",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "max_modules: -1\n"
+    }
+  },
+  {
+    "name": "load_config min_layers_present too high",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "min_layers_present: 1\nexclude_type_checking_imports: 1\n"
+    }
+  },
+  {
+    "name": "load_config affected not a list",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "affected: {run_all_when_changed: uv.lock}\n"
+    }
+  },
+  {
+    "name": "load_config affected glued double star",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "affected: {run_all_when_changed: [ok, 'a**']}\n"
+    }
+  },
+  {
+    "name": "load_config affected directory",
+    "corpus": "bench/fixtures/conduit_clean/compliant/models",
+    "call": "archy.layers_config:load_config",
+    "kwargs": {
+      "path": "{corpus}/__init__.py"
+    },
+    "append": {
+      "__init__.py": "affected: {run_all_when_changed: ['a/']}\n"
+    }
+  },
+  {
+    "name": "run_contracts derived from a named archy.yaml",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "config_filename": null,
+      "archy_config": "{corpus}/archy.yaml"
+    }
+  },
+  {
+    "name": "run_contracts config missing",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "config_filename": "{corpus}/nope",
+      "archy_config": null
+    }
+  },
+  {
+    "name": "run_contracts config is a directory",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "config_filename": "{corpus}",
+      "archy_config": null
+    }
+  },
+  {
+    "name": "run_contracts no config at all",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "config_filename": null,
+      "archy_config": null
+    }
+  },
+  {
+    "name": "run_contracts config not an ini",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "config_filename": "{corpus}/archy.yaml",
+      "archy_config": null
+    }
+  },
+  {
+    "name": "run_contracts derived verdict",
+    "corpus": "bench/fixtures/conduit_clean",
+    "call": "archy.contracts:run_contracts",
+    "kwargs": {
+      "project_dir": "{corpus}/violating",
+      "archy_config": "{corpus}/compliant/models/__init__.py"
+    },
+    "append": {
+      "compliant/models/__init__.py": "layers:\n  repositories: {modules: ['repositories.**']}\n  services: {modules: ['services.**']}\n  models: {modules: ['models.**', 'models.nothing.*']}\nforbid:\n  - {from: models, to: services}\n  - {from: repositories, to: services}\n  - {from: services, to: repositories}\n"
+    }
+  },
+  {
+    "name": "diff summary regressions text",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff summary regressions json",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary improvements text",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff summary improvements json",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary against findings only",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--findings-only",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary nothing changed",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary closes a cycle",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.ring.r7:app.ring.r1",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary breaks a layer",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.core.api:app.cli.run",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary breaks stability",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.stable:app.volatile",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary drops a required import",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--remove",
+      "app.boot:app.registry",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves a cycle",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.ring.r7:app.ring.r1",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves a violation",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.core.api:app.cli.run",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves stability",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.stable:app.volatile",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary restores a required import",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--add",
+      "app.boot:app.registry",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary a required rule goes dead",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/plugin_gone",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary a dead required rule fires again",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/plugin_gone",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "index sync cold",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "index sync warm",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "setup": [
+      [
+        "index",
+        "sync",
+        "{corpus}"
+      ]
+    ],
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "index sync after an edit",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "setup": [
+      [
+        "index",
+        "sync",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "app/registry.py": "import app.volatile\n"
+    },
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "conventions census text",
+    "corpus": "bench/fixtures/conventions_census",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--top",
+      "100"
+    ]
+  },
+  {
+    "name": "conventions census json",
+    "corpus": "bench/fixtures/conventions_census",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--top",
+      "100",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "mcp conventions census",
+    "corpus": "bench/fixtures/conventions_census",
+    "call": "archy.mcp_runs:run_conventions",
+    "kwargs": {
+      "path": "{corpus}",
+      "min_family": 2,
+      "include_tests": false
+    }
+  },
+  {
     "name": "conventions json",
     "corpus": "src",
     "args": [

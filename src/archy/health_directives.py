@@ -8,9 +8,12 @@ follows code on its line is named as unsupported, and a smell name that matches
 none is an error naming the nearest ones, wherever the directive sits, where
 CodeScene ignores a misspelled directive.
 
-Directives are read from `tokenize` COMMENT tokens, so the comment itself has to
-start with `# archy: disable=`. Prose that quotes the syntax, and directive-shaped
-text inside a string or an f-string, is text rather than a directive.
+Directives are read from `tokenize` COMMENT tokens. The comment has to start with
+`# archy: disable=`, or follow another pragma on the same comment, as in
+`# noqa  # archy: disable=<smell>`; prose that quotes the syntax puts it after a
+backtick, and directive-shaped text inside a string or an f-string is text rather
+than a directive. A trailing reason is allowed after `#` or `--`, so
+`# archy: disable=<smell>  # why` names the smell and not the reason.
 
 archy:owns        Directive, DirectiveError, Directives, directives_above,
                   directives_in, stray_directives
@@ -26,7 +29,8 @@ from collections.abc import Collection, Iterator, Mapping
 
 from pydantic import BaseModel, ConfigDict
 
-_DIRECTIVE = re.compile(r"^#\s*archy:\s*disable\s*=\s*(\S.*?)\s*$")
+_DIRECTIVE = re.compile(r"(?:^|(?<=\s))#\s*archy:\s*disable\s*=\s*(.+)$")
+_REASON = re.compile(r"\s*(?:#|--).*$")
 # What every source holding a directive contains: how `_DIRECTIVE` starts, unanchored.
 _MAYBE_DIRECTIVE = re.compile(r"#\s*archy:\s*disable")
 
@@ -75,8 +79,14 @@ def _comments(source: str) -> Iterator[tokenize.TokenInfo]:
 
 
 def _smell(text: str) -> str | None:
-    match = _DIRECTIVE.match(text)
-    return match.group(1) if match else None
+    """The smell a comment names, or None for a comment that is not a directive.
+
+    A directive chained after another pragma is found anywhere a `#` follows
+    whitespace, and everything from a following `#` or `--` is the reason, not the
+    name.
+    """
+    match = _DIRECTIVE.search(text)
+    return _REASON.sub("", match.group(1)) if match else None
 
 
 def _checked(smell: str, known: Collection[str], path: str, line: int) -> str:

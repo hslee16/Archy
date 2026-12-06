@@ -176,6 +176,18 @@ def test_run_contracts_falls_back_to_archy_yaml_clean(
     assert "cli" in result.contracts[0].name and "parser" in result.contracts[0].name
 
 
+def test_the_fallback_warning_points_at_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The warning is about the caller's setup, so it names their line, not archy's."""
+    _purge_top(monkeypatch)
+    _write_yaml_fixture(tmp_path, with_violation=False)
+    with pytest.warns(UserWarning, match="best-effort fallback") as caught:
+        run_contracts(tmp_path)
+    ours = [w for w in caught if "best-effort fallback" in str(w.message)]
+    assert [w.filename for w in ours] == [__file__]
+
+
 def test_run_contracts_falls_back_to_archy_yaml_violation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

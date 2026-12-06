@@ -1,0 +1,10 @@
+layers:
+  core: {modules: ["app.core.**"]}
+  cli: {modules: ["app.cli.**"]}
+forbid:
+  - {from: core, to: cli}
+required:
+  - {source: "app.boot", must_reach: "app.registry", reason: "models register on import"}
+  - {source: "app.boot", must_reach: "app.plugin"}
+sdp:
+  enabled: true

@@ -44,6 +44,7 @@ import re
 import sys
 import warnings
 from collections.abc import Iterable, Iterator
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     import networkx as nx
     from grimp import ImportGraph
     from importlinter.application.user_options import UserOptions
+    from importlinter.domain.imports import ModuleExpression
 
 
 class ContractCheck(BaseModel):
@@ -181,6 +183,41 @@ def run_contracts(
     transitive verdict is about the same rules (#1222). Raises
     `ContractsConfigError` if none are present.
     """
+    _require_import_linter()
+    project_dir = project_dir.resolve()
+
+    if config_filename is not None:
+        return _run_config_file(project_dir, _checked_config_path(config_filename))
+    importlinter_path = project_dir / ".importlinter"
+    if importlinter_path.exists():
+        return _run_config_file(project_dir, importlinter_path)
+
+    archy_yaml_path = (
+        archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
+    )
+    if not archy_yaml_path.exists():
+        raise ContractsConfigError(
+            f"no contracts config found in {project_dir}: expected `.importlinter` "
+            "(canonical, supports all five contract types and ignore_imports whitelists) "
+            "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
+            "transitive Forbidden contracts). See "
+            "https://import-linter.readthedocs.io/en/stable/contract_types.html"
+        )
+    user_options = _derive_user_options(archy_yaml_path, project_dir)
+    warnings.warn(
+        "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
+        "fallback and cannot express ignore_imports / whitelisted edges. For any "
+        "project that needs to allow legitimate transitive paths, add a "
+        ".importlinter file (the canonical contracts config). See "
+        "https://import-linter.readthedocs.io/en/stable/contract_types.html",
+        UserWarning,
+        stacklevel=2,
+    )
+    with _ProjectOnSysPath(project_dir):
+        return _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+
+
+def _require_import_linter() -> None:
     try:
         from importlinter import configuration as _configuration  # noqa: F401
     except ImportError as exc:
@@ -189,55 +226,31 @@ def run_contracts(
             "Install with `pip install archy[contracts]` to use this feature."
         ) from exc
 
-    project_dir = project_dir.resolve()
 
-    if config_filename is not None:
-        config_path = Path(config_filename).resolve()
-        if not config_path.exists():
-            raise ContractsConfigError(f"contracts config not found: {config_path}")
-        if not config_path.is_file():
-            raise ContractsConfigError(
-                f"contracts config must be a file, not a directory: {config_path}"
-            )
-        with _ProjectOnSysPath(project_dir):
-            return _drive_import_linter(config_path=config_path)
-
-    importlinter_path = project_dir / ".importlinter"
-    if importlinter_path.exists():
-        with _ProjectOnSysPath(project_dir):
-            return _drive_import_linter(config_path=importlinter_path)
-
-    archy_yaml_path = (
-        archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
-    )
-    if archy_yaml_path.exists():
-        try:
-            user_options = _archy_yaml_to_user_options(archy_yaml_path, project_dir)
-        except LayerConfigError as exc:
-            raise ContractsConfigError(
-                f"could not derive contracts from {archy_yaml_path}: {exc}"
-            ) from exc
-        warnings.warn(
-            "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
-            "fallback and cannot express ignore_imports / whitelisted edges. For any "
-            "project that needs to allow legitimate transitive paths, add a "
-            ".importlinter file (the canonical contracts config). See "
-            "https://import-linter.readthedocs.io/en/stable/contract_types.html",
-            UserWarning,
-            stacklevel=2,
+def _checked_config_path(config_filename: str | Path) -> Path:
+    """The explicitly named config, resolved; refused unless it is an existing file."""
+    config_path = Path(config_filename).resolve()
+    if not config_path.exists():
+        raise ContractsConfigError(f"contracts config not found: {config_path}")
+    if not config_path.is_file():
+        raise ContractsConfigError(
+            f"contracts config must be a file, not a directory: {config_path}"
         )
-        with _ProjectOnSysPath(project_dir):
-            return _drive_import_linter(
-                user_options=user_options, derived_from=str(archy_yaml_path)
-            )
+    return config_path
 
-    raise ContractsConfigError(
-        f"no contracts config found in {project_dir}: expected `.importlinter` "
-        "(canonical, supports all five contract types and ignore_imports whitelists) "
-        "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
-        "transitive Forbidden contracts). See "
-        "https://import-linter.readthedocs.io/en/stable/contract_types.html"
-    )
+
+def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
+    with _ProjectOnSysPath(project_dir):
+        return _drive_import_linter(config_path=config_path)
+
+
+def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
+    try:
+        return _archy_yaml_to_user_options(archy_yaml_path, project_dir)
+    except LayerConfigError as exc:
+        raise ContractsConfigError(
+            f"could not derive contracts from {archy_yaml_path}: {exc}"
+        ) from exc
 
 
 def _drive_import_linter(
@@ -381,15 +394,28 @@ def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
     """
     found: list[str] = []
     for root in root_packages:
-        try:
-            spec = importlib.util.find_spec(root)
-        except (ImportError, ValueError):
-            continue
-        if spec is None or spec.origin is None or not spec.submodule_search_locations:
-            continue
-        top = Path(spec.origin).parent
-        found.extend(_orphan_dirs(top, root))
+        top = _regular_package_dir(root)
+        if top is not None:
+            found.extend(_orphan_dirs(top, root))
     return tuple(found)
+
+
+def _regular_package_dir(root: str) -> Path | None:
+    """The directory of `root`'s `__init__.py`; None for anything but a regular package."""
+    spec = _find_spec(root)
+    if spec is None or spec.origin is None:
+        return None
+    if not spec.submodule_search_locations:
+        return None
+    return Path(spec.origin).parent
+
+
+def _find_spec(root: str) -> ModuleSpec | None:
+    """`find_spec`, with a name it cannot resolve at all read as not found."""
+    try:
+        return importlib.util.find_spec(root)
+    except (ImportError, ValueError):
+        return None
 
 
 def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
@@ -425,7 +451,6 @@ def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[st
     OPTIONAL layer, written `(name)`, is absent by design and flagging it would
     be wrong. `containers` is a flat expression field and is covered normally.
     """
-    from importlinter.domain.helpers import module_expression_to_modules
     from importlinter.domain.imports import ModuleExpression
 
     unmatched: list[str] = []
@@ -437,18 +462,27 @@ def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[st
             # An optional field the config never populated governs nothing and
             # claims nothing. Only a field the author DID fill in can lie.
             continue
-        field_total = 0
-        for expression in expressions:
-            try:
-                count = len(module_expression_to_modules(graph, expression))
-            except Exception:  # a resolver error is not a verdict either way
-                continue
-            field_total += count
-            if count == 0:
-                unmatched.append(str(expression))
-        if field_total == 0:
+        counts = _match_counts(graph, expressions)
+        unmatched.extend(str(expression) for expression, count in counts if count == 0)
+        if not any(count for _, count in counts):
             matched_nothing = True
     return tuple(dict.fromkeys(unmatched)), matched_nothing
+
+
+def _match_counts(
+    graph: ImportGraph, expressions: list[ModuleExpression]
+) -> list[tuple[ModuleExpression, int]]:
+    """Each expression with its module count, leaving out any that cannot be resolved."""
+    from importlinter.domain.helpers import module_expression_to_modules
+
+    counts: list[tuple[ModuleExpression, int]] = []
+    for expression in expressions:
+        try:
+            count = len(module_expression_to_modules(graph, expression))
+        except Exception:  # not listed as unmatched; if all fail, the field matched nothing
+            continue
+        counts.append((expression, count))
+    return counts
 
 
 def _module_expression_fields(contract_type: type) -> tuple[str, ...]:
@@ -625,10 +659,7 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
 
 def _import_locations(root: str) -> tuple[str, ...]:
     """The directories importing `root` would load it from; empty if it cannot."""
-    try:
-        spec = importlib.util.find_spec(root)
-    except (ImportError, ValueError):
-        return ()
+    spec = _find_spec(root)
     return tuple(spec.submodule_search_locations or ()) if spec is not None else ()
 
 

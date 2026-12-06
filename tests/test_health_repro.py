@@ -10,6 +10,7 @@ change the experiment.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -237,6 +238,16 @@ def test_a_method_finding_titled_class_dot_method_resolves_to_the_method():
     assert result["flags"]["a.py"][COND] == {("edit", 4)}
 
 
+def test_source_files_preserves_paths_with_spaces(tmp_path):
+    source = tmp_path / "schedule defs" / "definitions.py"
+    source.parent.mkdir()
+    source.write_text("def f():\n    return 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "--", str(source)], cwd=tmp_path, check=True)
+
+    assert hr._source_files(tmp_path) == [source]
+
+
 def _review(*entries: tuple[str, float | None]) -> str:
     return json.dumps([{"path": p, "score": s, "review": []} for p, s in entries])
 
@@ -258,7 +269,7 @@ def test_every_cause_of_a_dropped_file_is_recorded_and_none_is_scored(tmp_path, 
         (str(null), None),
         (str(broken), 5.0),
         (str(binary), 5.0),
-        (str(missing), 5.0),
+        (str(missing), None),
     ]
 
     class Done:

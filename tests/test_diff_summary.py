@@ -2,10 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.diff import compute_diff, take_snapshot
+import networkx as nx
+
+from archy.diff import (
+    CycleSetDiff,
+    DiffReport,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+    compute_diff,
+    take_snapshot,
+)
 from archy.diff_summary import summarize_diff
 from archy.graph import build_graph
-from archy.layers import ReachViolation, RequiredRule
+from archy.layers import ReachViolation, RequiredRule, SdpViolation
 from archy.simulate import find_simulate
 
 
@@ -306,3 +316,46 @@ def test_diff_text_lists_sdp_section_and_headline_matches_sections(tmp_path: Pat
     assert "# violations: +0 added, -0 resolved" in text
     assert "# sdp: +1 added, -0 resolved" in text
     assert "app.stable (I=" in text and "-> app.unstable (I=" in text
+
+
+def _report(**fields: object) -> DiffReport:
+    """A hand-built delta: empty but for the given fields."""
+    empty = {"score_delta": None, "cycles": CycleSetDiff(), "violations": ViolationSetDiff()}
+    return DiffReport.model_validate({**empty, **fields})
+
+
+def test_headline_names_the_first_three_drivers_that_moved_at_least_a_hundredth():
+    """In component order: modularity sits exactly on the 0.01 threshold and counts,
+    acyclicity (-0.009) is under it, and complexity is the fourth driver, cut off."""
+    delta = ScoreDelta(
+        overall=0.1,
+        modularity=0.01,
+        acyclicity=-0.009,
+        depth=0.5,
+        equality=-0.2,
+        complexity=0.3,
+    )
+
+    summary = summarize_diff(_report(score_delta=delta), nx.DiGraph())
+
+    assert summary.headline == (
+        "overall +0.100; driven by modularity +0.01, depth +0.50, equality -0.20"
+    )
+
+
+def test_simulating_a_stability_violation_asks_in_conditional_mood():
+    violation = SdpViolation(
+        source="app.a",
+        target="app.b",
+        source_instability=0.25,
+        target_instability=0.75,
+        lines=(1,),
+    )
+    report = _report(sdp_violations=SdpViolationSetDiff(added=(violation,)))
+
+    [item] = summarize_diff(report, nx.DiGraph(), hypothetical=True).top_regressions
+
+    assert item.prompt == (
+        "app.a would depend on the less-stable app.b (I=0.25 -> 0.75). "
+        "Proceed, or keep the dependency in the stable direction?"
+    )
