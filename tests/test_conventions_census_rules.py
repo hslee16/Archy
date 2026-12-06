@@ -35,7 +35,9 @@ def test_registry_and_naming_examples_stop_at_four(tmp_path: Path):
 
 
 def test_shared_constants_skip_dunders_chains_and_computed_values(tmp_path: Path):
-    body = '    code = 1\n    __slots__ = ()\n    a = b = 2\n    size = len("a")\n'
+    body = (
+        '    code = 1\n    __version__ = 1\n    Base.attr = 3\n    a = b = 2\n    size = len("a")\n'
+    )
     source = "class Base:\n    pass\n" + "".join(
         f"class {n}(Base):\n{body}" for n in ("One", "Two")
     )
