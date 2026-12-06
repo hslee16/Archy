@@ -37,9 +37,6 @@ numerator and the denominator; the displayed `support` (commit count) is the
 honest evidence base and `min_support` is the backstop. Merge-commit conflict
 resolutions are invisible under the default `git log` (which shows no diff for
 merges), so co-change that happens only in an evil merge is undercounted.
-Non-ASCII module filenames may be undercounted: git's default `core.quotePath`
-escapes them, and the git-vs-filesystem path encoding does not always join to a
-graph node - a pre-existing limitation shared with `hotspots.git_churn`.
 
 archy:owns        CoChangeData, CoChangeHint, CouplingPair, co_changed_with,
                   compute_coupling, git_cochange, internal_module_paths
@@ -170,7 +167,19 @@ def git_cochange(
 
     # `-M` forces rename detection regardless of the user's `diff.renames` config
     # so the `R` lines the rename-folding relies on are always present.
-    cmd = ["git", "-C", str(repo_root), "log", "-M", "--name-status", "--format=%H"]
+    # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
+    # prints them quoted and octal-escaped, which never joins to a graph node.
+    cmd = [
+        "git",
+        "-C",
+        str(repo_root),
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "-M",
+        "--name-status",
+        "--format=%H",
+    ]
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:
