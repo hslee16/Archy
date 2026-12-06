@@ -164,8 +164,10 @@ def _text(value: object) -> str:
 def load_health(path: str) -> dict[str, object] | None:
     """A health report, or None for a missing, oversized, malformed or failed run (`{}`).
 
-    Every finding is rebuilt as `{path, line, function, smell, value, threshold, unit}`
-    with each field checked, so nothing the PR's code wrote is passed on unchecked.
+    Every visible or suppressed finding is rebuilt as
+    `{path, line, function, smell, value, threshold, unit}` with each field checked,
+    so nothing the PR's code wrote is passed on unchecked. Older reports without
+    `suppressed` load as having no suppressed findings.
     """
     try:
         if Path(path).stat().st_size > MAX_HEALTH_BYTES:
@@ -175,32 +177,38 @@ def load_health(path: str) -> dict[str, object] | None:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
         return None
-    findings = []
-    for raw in data["findings"]:
-        if not isinstance(raw, dict):
+    checked: dict[str, list[dict[str, object]]] = {}
+    for name in ("findings", "suppressed"):
+        entries = data.get(name, [])
+        if not isinstance(entries, list):
             return None
-        fields = (raw.get("path"), raw.get("function"), raw.get("smell"), raw.get("unit"))
-        numbers = (raw.get("line"), raw.get("value"), raw.get("threshold"))
-        if not all(isinstance(f, str) for f in fields):
-            return None
-        if not all(isinstance(n, int) and not isinstance(n, bool) for n in numbers):
-            return None
-        findings.append(
-            {
-                "path": _text(raw["path"]),
-                "function": _text(raw["function"]),
-                "smell": _text(raw["smell"]),
-                "unit": _text(raw["unit"]),
-                "line": raw["line"],
-                "value": raw["value"],
-                "threshold": raw["threshold"],
-            }
-        )
+        checked[name] = []
+        for raw in entries:
+            if not isinstance(raw, dict):
+                return None
+            fields = (raw.get("path"), raw.get("function"), raw.get("smell"), raw.get("unit"))
+            numbers = (raw.get("line"), raw.get("value"), raw.get("threshold"))
+            if not all(isinstance(f, str) for f in fields):
+                return None
+            if not all(isinstance(n, int) and not isinstance(n, bool) for n in numbers):
+                return None
+            checked[name].append(
+                {
+                    "path": _text(raw["path"]),
+                    "function": _text(raw["function"]),
+                    "smell": _text(raw["smell"]),
+                    "unit": _text(raw["unit"]),
+                    "line": raw["line"],
+                    "value": raw["value"],
+                    "threshold": raw["threshold"],
+                }
+            )
     files = data.get("files")
     skipped = data.get("skipped")
     removed = data.get("since_removed")
     return {
-        "findings": findings,
+        "findings": checked["findings"],
+        "suppressed": checked["suppressed"],
         "files_scanned": len(files) if isinstance(files, list) else 0,
         "skipped": len(skipped) if isinstance(skipped, list) else 0,
         "removed": len(removed) if isinstance(removed, list) else 0,
@@ -241,7 +249,9 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
         lines.append("⚠️ Could not run `archy health` on this PR's head. See the job log.")
         return "\n".join(lines) + "\n"
     findings = head["findings"]
+    suppressed = head["suppressed"]
     assert isinstance(findings, list)
+    assert isinstance(suppressed, list)
     scanned = int(str(head["files_scanned"]))
     if scanned == 0:
         lines.append(
@@ -255,13 +265,23 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
             "(no comparable report on the base)."
         )
         lines += _listed("Findings", findings)
+        lines += _listed("Suppressed by `# archy: disable`", suppressed)
         return "\n".join(lines) + "\n"
     base_findings = base["findings"]
+    base_suppressed = base["suppressed"]
     assert isinstance(base_findings, list)
+    assert isinstance(base_suppressed, list)
     base_ids = {_identity(f) for f in base_findings}
     head_ids = {_identity(f) for f in findings}
+    base_suppressed_ids = {_identity(f) for f in base_suppressed}
+    head_suppressed_ids = {_identity(f) for f in suppressed}
     new = [f for f in findings if _identity(f) not in base_ids]
-    fixed = [f for f in base_findings if _identity(f) not in head_ids]
+    fixed = [
+        f
+        for f in base_findings
+        if _identity(f) not in head_ids and _identity(f) not in head_suppressed_ids
+    ]
+    newly_suppressed = [f for f in suppressed if _identity(f) not in base_suppressed_ids]
     change = len(findings) - len(base_findings)
     lines.append(
         f"**Findings: {len(base_findings)} → {len(findings)} ({change:+d})** "
@@ -269,6 +289,7 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
     )
     lines += _listed("New", new)
     lines += _listed("Fixed", fixed)
+    lines += _listed("Newly suppressed by `# archy: disable`", newly_suppressed)
     notes = [
         "Counts only the files this PR changed, by (file, function, smell). A moved or "
         "renamed function shows as one fixed and one new finding.",
