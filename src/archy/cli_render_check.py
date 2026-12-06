@@ -247,7 +247,9 @@ def _brief_to_text(
         "",
         *_brief_gate_lines(report, top_n),
         "",
-        *_brief_blind_spot_lines(coverage, config, coverage_error=coverage_error),
+        *_brief_blind_spot_lines(
+            coverage, config, contracts=contracts, coverage_error=coverage_error
+        ),
     ]
     if contracts is not None:
         lines.append("")
@@ -325,7 +327,9 @@ def _brief_gate_lines(report: ConventionsReport, top_n: int) -> list[str]:
     return [header, *(rows or ["  (nothing here fails a build on a finding)"])]
 
 
-def _brief_blind_spot_lines(coverage, config, *, coverage_error: str | None = None) -> list[str]:
+def _brief_blind_spot_lines(
+    coverage, config, *, contracts=None, coverage_error: str | None = None
+) -> list[str]:
     lines = ["## what this configuration cannot see"]
     if coverage_error is not None:
         lines.append(f"  archy.yaml found but invalid: {coverage_error}")
@@ -334,10 +338,15 @@ def _brief_blind_spot_lines(coverage, config, *, coverage_error: str | None = No
         lines.append("  (no archy.yaml discovered, so no layer rule governs anything)")
         return lines
     lines += _indent_block(_coverage_to_text(coverage))
+    presence = _presence_to_text(
+        coverage, config.min_layers_present if config is not None else None
+    )
+    if presence:
+        lines += _indent_block(presence)
     hints = _pattern_hints_to_text(coverage)
     if hints:
         lines += _indent_block(hints)
-    if config is not None:
+    if config is not None and contracts is None:
         handoff = _contracts_handoff_to_text(config, coverage, [])
         if handoff:
             lines += _indent_block(handoff)

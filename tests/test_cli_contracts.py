@@ -256,3 +256,33 @@ def test_brief_json_reason_is_absent_without_an_archy_yaml(tmp_path: Path):
     assert payload["transitive_checked"] is False
     assert payload["transitive_unverified_reason"] is None
     assert payload["coverage_error"] is None
+
+
+def test_brief_contracts_omits_the_contracts_handoff(tmp_path: Path, monkeypatch):
+    _stub_run_contracts_raising(monkeypatch, ContractsConfigError("no contracts config found"))
+    root = _make_uncovered_forbid_project(tmp_path)
+
+    plain = CliRunner().invoke(main, ["brief", str(root)])
+    assert plain.exit_code == 0, plain.output
+    assert "`archy check --contracts` evaluates them" in plain.output
+
+    with_contracts = CliRunner().invoke(main, ["brief", str(root), "--contracts"])
+    assert with_contracts.exit_code == 0, with_contracts.output
+    assert "`archy check --contracts` evaluates them" not in with_contracts.output
+    assert "# contracts: no verdict (no contracts config found)" in with_contracts.output
+
+
+def test_brief_lists_empty_layers_in_blind_spots(tmp_path: Path):
+    root = _make_uncovered_forbid_project(tmp_path)
+    (root / "archy.yaml").write_text(
+        "layers:\n"
+        "  api:\n    modules: [shipping.api]\n"
+        "  store:\n    modules: [shipping.store]\n"
+        "  workers:\n    modules: [shipping.workers.**]\n"
+        "forbid:\n  - {from: store, to: api}\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(main, ["brief", str(root)])
+    assert result.exit_code == 0, result.output
+    assert "layers present: 2 of 3 declared; empty: workers" in result.output
