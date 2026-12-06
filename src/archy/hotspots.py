@@ -130,7 +130,19 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
 
     # `-M` forces rename detection regardless of the user's `diff.renames`
     # config so the `R` lines we rely on are always present.
-    cmd = ["git", "-C", str(repo_root), "log", "-M", "--name-status", "--format="]
+    # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
+    # prints them quoted and octal-escaped, which never joins to a graph node.
+    cmd = [
+        "git",
+        "-C",
+        str(repo_root),
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "-M",
+        "--name-status",
+        "--format=",
+    ]
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:

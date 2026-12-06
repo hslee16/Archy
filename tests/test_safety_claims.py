@@ -379,6 +379,11 @@ def test_runtime_subprocesses_are_read_only_git(sandbox, monkeypatch):
         assert result.exit_code == 0, (cmd, result.output)
 
     assert recorded, "no subprocess ran, so this test observed nothing"
+    # The one global option archy sets: print non-ASCII paths as UTF-8, not octal-escaped.
+    # It only changes how git renders names; any other `-c` must still fail below.
+    recorded = [
+        [*a[:3], *a[5:]] if a[3:5] == ["-c", "core.quotePath=false"] else a for a in recorded
+    ]
     for argv in recorded:
         assert argv[0] == "git", argv
         assert argv[1] == "-C", argv
