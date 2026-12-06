@@ -61,17 +61,18 @@ def test_star_and_keyword_only_parameters_count():
     assert SMELL_ARGUMENTS in _smells(source)
 
 
-def test_large_method_flags_at_71_code_lines_not_70():
-    assert SMELL_LARGE not in _smells(_body(70))
-    flagged = [f for f in function_findings(_body(71)) if f.smell == SMELL_LARGE]
-    assert [(f.value, f.threshold) for f in flagged] == [(71, 71)]
+def test_large_method_flags_at_70_code_lines_not_69():
+    assert SMELL_LARGE not in _smells(_body(69))
+    flagged = [f for f in function_findings(_body(70)) if f.smell == SMELL_LARGE]
+    assert [(f.value, f.threshold) for f in flagged] == [(70, 70)]
+    assert flagged[0].model_dump()["threshold"] == 70
 
 
 def test_blank_and_comment_lines_are_not_code_lines():
-    # 70 code lines (the def plus 69 statements), with a comment and a blank line
-    # between every pair inside the span, so 207 physical lines.
-    padded = "def f():\n" + "    x = 1\n    # note\n\n" * 69
-    assert len(padded.splitlines()) == 1 + 69 * 3
+    # 69 code lines (the def plus 68 statements), with a comment and a blank line
+    # after each statement, so 205 physical lines.
+    padded = "def f():\n" + "    x = 1\n    # note\n\n" * 68
+    assert len(padded.splitlines()) == 1 + 68 * 3
     assert SMELL_LARGE not in _smells(padded)
     assert SMELL_LARGE in _smells(padded + "    x = 1\n")  # one more real line flips it
 
@@ -313,4 +314,4 @@ def test_the_released_threshold_names_still_import_from_health():
         DEFAULT_MIN_CODE_LINES,
         DEFAULT_MIN_NESTING,
         DEFAULT_MIN_BOOL_OPS,
-    ) == (5, 71, 4, 2)
+    ) == (5, 70, 4, 2)
