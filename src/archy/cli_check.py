@@ -206,6 +206,22 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
 
 def _check_payload(run: _CheckRun) -> dict:
     checked = _transitive_checked(run.contracts)
+    reason = (
+        None
+        if checked
+        else _transitive_unverified_reason(
+            run.config,
+            run.coverage,
+            list(run.violations),
+            no_verdict_error=_no_verdict_error(run.contracts),
+            unverifiable=_unverifiable_contracts(run.contracts),
+            no_contracts=_no_contracts_reason(run.contracts),
+        )
+    )
+    if no_rules_reason := run.config.no_rules_reason():
+        if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
+            reason = f"`--contracts` produced no transitive verdict ({error})."
+        reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     payload = {
         "violations": _violations_to_json(list(run.violations)),
         "required_violations": _reach_violations_to_json(list(run.reach_violations)),
@@ -222,18 +238,7 @@ def _check_payload(run: _CheckRun) -> dict:
         # could not tell "checked transitively and clean" from "never
         # looked" (#343).
         "transitive_checked": checked,
-        "transitive_unverified_reason": (
-            None
-            if checked
-            else _transitive_unverified_reason(
-                run.config,
-                run.coverage,
-                list(run.violations),
-                no_verdict_error=_no_verdict_error(run.contracts),
-                unverifiable=_unverifiable_contracts(run.contracts),
-                no_contracts=_no_contracts_reason(run.contracts),
-            )
-        ),
+        "transitive_unverified_reason": reason,
     }
     if run.contracts is not None:
         payload["contracts"] = _contracts_outcome_to_dict(run.contracts)
@@ -242,7 +247,7 @@ def _check_payload(run: _CheckRun) -> dict:
 
 def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     config, coverage = run.config, run.coverage
-    click.echo(_violations_to_text(list(run.violations), run.config_path, coverage))
+    click.echo(_violations_to_text(list(run.violations), run.config_path, coverage, config))
     if config.required:
         click.echo(_reach_violations_to_text(list(run.reach_violations), config.required))
     click.echo(_coverage_to_text(coverage))

@@ -779,6 +779,11 @@ $ archy check .
 
 If no module in the tree falls under any root the config names, the verdict says that no rule can fire.
 
+A config with layers but no `forbid` or `required` rules, no enabled SDP check and no
+`min_layers_present` reports "no rule is declared, so no rule here can fire", even
+with full layer coverage. The CLI headline, JSON `transitive_unverified_reason`
+and MCP check payload carry this qualification; the exit code stays 0.
+
 The numbers above are archy's own, and they are not flattering. They are printed here because the alternative is not knowing.
 
 archy enforces its own architecture this way; see [`archy.yaml`](archy.yaml) at the repo root and the `archy check .` step in `.github/workflows/ci.yml`.

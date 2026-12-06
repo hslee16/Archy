@@ -176,8 +176,9 @@ class CheckPayload(BaseModel):
     transitive_checked: bool = False
     # Why passed=true does not prove the `forbid` rules hold, phrased for a
     # caller of this tool rather than a reader of the CLI. None when the
-    # question does not arise: no forbid rules, a concrete violation already
-    # found, or coverage complete enough to prove the absence.
+    # question does not arise: a concrete violation already found, coverage
+    # complete enough to prove the absence, or only other rule types declared.
+    # A config with no rule at all carries that reason even with full coverage.
     transitive_unverified_reason: str | None = None
 
 

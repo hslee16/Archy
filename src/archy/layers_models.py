@@ -135,6 +135,10 @@ class SdpConfig(BaseModel):
     mode: str = "error"
 
 
+# Shared by CLI and MCP so the two surfaces word the zero-rule case alike (#1226).
+NO_RULES_REASON = "no rule is declared, so no rule here can fire"
+
+
 class LayerConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -178,6 +182,13 @@ class LayerConfig(BaseModel):
         """`"3 forbid rules declared"`, the phrase CLI and MCP both open with."""
         n = len(self.forbid)
         return f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
+
+    def no_rules_reason(self) -> str | None:
+        """Explain a check with only a layer map, shared by CLI and MCP (#1226)."""
+        has_floor = self.min_layers_present is not None
+        if any((self.forbid, self.required, self.sdp.enabled, has_floor)):
+            return None
+        return NO_RULES_REASON
 
 
 class Violation(BaseModel):
