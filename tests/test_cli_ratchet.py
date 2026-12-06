@@ -161,6 +161,36 @@ def test_simulate_cli_json_carries_the_verdict_and_the_hint(tmp_path: Path):
     assert applied["unresolved_hints"] == [{"ref": "pkg.bb", "did_you_mean": ["pkg.b"]}]
 
 
+def test_simulate_cli_with_all_rejected_does_not_print_a_clean_zero(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    result = CliRunner().invoke(
+        main,
+        ["simulate", str(project), "--add", "pkg.a:pkg.b", "--remove", "pkg.a:pkg.b"],
+    )
+    assert result.exit_code == 0, result.output
+    assert "# summary: nothing simulated:" in result.output
+    assert "overall +0.000" not in result.output
+
+    payload = json.loads(
+        CliRunner()
+        .invoke(
+            main,
+            [
+                "simulate",
+                str(project),
+                "--add",
+                "pkg.a:pkg.b",
+                "--remove",
+                "pkg.a:pkg.b",
+                "--format",
+                "json",
+            ],
+        )
+        .output
+    )
+    assert payload["applied"]["coverage"] == "none"
+
+
 def test_simulate_cli_bad_spec_exits_nonzero(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     result = CliRunner().invoke(main, ["simulate", str(project), "--add", "foo"])

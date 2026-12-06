@@ -275,6 +275,18 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _simulate_partial_line(a) -> str:
+    reasons = [
+        msg
+        for cond, msg in (
+            (a.skipped, f"{len(a.skipped)} spec(s) skipped, unresolved ({'; '.join(a.skipped)})"),
+            (a.rejected, f"{len(a.rejected)} spec(s) rejected ({'; '.join(a.rejected)})"),
+        )
+        if cond
+    ]
+    return f"# PARTIAL: {'; '.join(reasons)}; the results below cover only the edges that resolved"
+
+
 def _simulate_to_text(result: SimulateReport) -> str:
     a = result.applied
     lines = _simulate_applied_lines(a)
@@ -282,16 +294,14 @@ def _simulate_to_text(result: SimulateReport) -> str:
     if a.coverage == "none":
         # Every number below would describe the unchanged graph: a `+0.000` that
         # reads as "this edit is free" when no edit was simulated.
+        why = "every edge spec was rejected" if a.rejected and not a.skipped else "no edge resolved"
         lines.append(
-            "# summary: nothing simulated: no edge resolved, so no score, cycle or "
+            f"# summary: nothing simulated: {why}, so no score, cycle or "
             "violation delta was computed"
         )
         return "\n".join(lines)
     if a.coverage == "partial":
-        lines.append(
-            f"# PARTIAL: {len(a.skipped)} spec(s) skipped, unresolved ({'; '.join(a.skipped)}); "
-            "the results below cover only the edges that resolved"
-        )
+        lines.append(_simulate_partial_line(a))
     lines.extend(_summary_to_text(result.summary))
 
     lines.append("")

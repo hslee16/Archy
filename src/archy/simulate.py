@@ -103,7 +103,7 @@ class AppliedDelta(BaseModel):
         already exists, or one absent from a remove, still counts as simulated:
         those are answers, listed under `no_op_adds` / `no_op_removes`.
         """
-        if not self.skipped:
+        if not self.skipped and not self.rejected:
             return "complete"
         answered = self.added_edges or self.removed_edges or self.no_op_adds or self.no_op_removes
         return "partial" if answered else "none"
