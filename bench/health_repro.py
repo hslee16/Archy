@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -266,9 +267,10 @@ def _function_table(source: str) -> list[tuple[str, int, int]]:
 
 def _source_files(root: Path) -> list[Path]:
     tracked = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "*.py"], capture_output=True, text=True, check=False
-    ).stdout.split()
-    return [root / p for p in tracked if not (set(Path(p).parts[:-1]) & EXCLUDED_SEGMENTS)]
+        ["git", "-C", str(root), "ls-files", "-z", "--", "*.py"], capture_output=True, check=False
+    ).stdout
+    paths = (Path(os.fsdecode(raw_path)) for raw_path in tracked.split(b"\0") if raw_path)
+    return [root / path for path in paths if not (set(path.parts[:-1]) & EXCLUDED_SEGMENTS)]
 
 
 def _cs_version() -> str:
@@ -336,7 +338,7 @@ def run_project(name: str, root: Path) -> dict:
     for entry in review:
         path = entry["path"]
         if entry.get("score") is None:
-            dropped_files[path] = NULL_SCORE
+            dropped_files[path] = NULL_SCORE if Path(path).is_file() else UNREADABLE
             continue
         measured = _measure_file(path)
         if isinstance(measured, str):
