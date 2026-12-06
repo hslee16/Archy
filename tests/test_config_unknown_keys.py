@@ -102,6 +102,7 @@ def test_an_exclude_entry_that_can_never_match_a_directory_name_is_refused(
 
 def test_every_documented_key_at_every_level_still_loads(tmp_path: Path):
     """Each value is asserted back, so a key that loads by being ignored cannot pass."""
+    (tmp_path / "myapp").mkdir()
     config = load_config(
         _config(
             tmp_path,

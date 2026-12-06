@@ -1,7 +1,7 @@
 """What a scan shares: Module, the scan-size and collision errors, and the ignored directories.
 
-archy:owns        Module, QualnameCollisionError, ScanTooLargeError, UnresolvedHint,
-                  effective_max_modules
+archy:owns        LayerConfigError, Module, QualnameCollisionError, ScanTooLargeError,
+                  UnresolvedHint, effective_max_modules
 archy:mirrored-by QualnameCollisionError -> archy.cli_app, archy.graph,
                   archy.graph_discovery, effective_max_modules -> archy.graph,
                   archy.scan_config
@@ -14,6 +14,11 @@ from pathlib import Path
 from typing import cast
 
 from pydantic import BaseModel, ConfigDict
+
+
+class LayerConfigError(Exception):
+    """Raised when an archy.yaml file is missing, malformed, or self-inconsistent."""
+
 
 # Longest first so `.cpython-312-….so` wins over bare `.so`.
 _EXTENSION_SUFFIXES_BY_LENGTH = cast(

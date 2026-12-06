@@ -2,7 +2,7 @@
 
 archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
                   discover_modules, is_ignored_path, scanning_ref,
-                  unreadable_directories, warn_unparsed
+                  unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   is_ignored_path -> archy.graph, archy.health, archy.watcher,
@@ -26,10 +26,49 @@ from archy.graph_models import (
     DEFAULT_IGNORED_DIRS,
     HARD_IGNORED_DIRS,
     SOFT_IGNORED_DIRS,
+    LayerConfigError,
     Module,
     QualnameCollisionError,
     ScanTooLargeError,
 )
+
+
+def validate_extra_roots(
+    root: Path,
+    extra_roots: Iterable[str],
+    *,
+    config_path: Path | None = None,
+) -> None:
+    """Validate configured namespace-package roots before graph discovery."""
+    project = root.resolve()
+    origin = f" in {config_path}" if config_path is not None else ""
+
+    for entry in extra_roots:
+        candidate = Path(entry)
+        if not candidate.is_absolute():
+            candidate = project / candidate
+        try:
+            resolved = candidate.resolve(strict=True)
+        except (FileNotFoundError, NotADirectoryError):
+            raise LayerConfigError(
+                f"`roots` entry {entry!r}{origin} does not exist "
+                f"(resolved to {candidate.absolute()!r}); "
+                "create the directory or remove this entry."
+            ) from None
+        except OSError as exc:
+            raise LayerConfigError(
+                f"could not resolve `roots` entry {entry!r}{origin}: {candidate}: {exc}"
+            ) from exc
+
+        if not resolved.is_dir():
+            raise LayerConfigError(
+                f"`roots` entry {entry!r}{origin} is not a directory: {resolved}"
+            )
+        if not resolved.is_relative_to(project):
+            raise LayerConfigError(
+                f"`roots` entry {entry!r}{origin} resolves outside the project "
+                f"directory {project}: {resolved}"
+            )
 
 
 def discover_modules(
@@ -180,6 +219,7 @@ def _discover_modules(
     ``.py`` twin are recorded as internal leaf modules so imports of them
     resolve to the leaf rather than collapsing onto the package (#665).
     """
+    validate_extra_roots(root, extra_roots)
     for name in unreadable_directories(root, ignored, extra_roots):
         warnings.warn(
             f"cannot read directory {name!r}, so no result covers what is in it; "

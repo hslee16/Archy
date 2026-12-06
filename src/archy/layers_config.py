@@ -13,6 +13,7 @@ from typing import TypeGuard, cast
 import yaml
 from yaml.constructor import ConstructorError
 
+from archy.graph_discovery import validate_extra_roots
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
     ForbidRule,
@@ -140,6 +141,7 @@ def load_config(path: Path) -> LayerConfig:
     required = _parse_required(raw.get("required", []), path)
     exclude = _parse_exclude(raw.get("exclude", []), path)
     roots = _parse_str_list(raw.get("roots", []), "roots", path)
+    validate_extra_roots(path.parent, roots, config_path=path)
     sdp = _parse_sdp(raw.get("sdp"), path)
     max_modules = _parse_max_modules(raw.get("max_modules"), path)
     min_layers_present = _parse_min_layers_present(raw.get("min_layers_present"), len(layers), path)

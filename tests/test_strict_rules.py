@@ -56,6 +56,10 @@ def _project(tmp_path: Path, yaml_text: str, *, service: str = "") -> Path:
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(service if rel.endswith("service.py") else "")
+    if "roots:\n  - ns" in yaml_text:
+        (root / "ns").mkdir(parents=True, exist_ok=True)
+    if "  - extra" in yaml_text:
+        (root / "extra").mkdir(parents=True, exist_ok=True)
     (root / "archy.yaml").write_text(yaml_text)
     return root
 
@@ -363,6 +367,7 @@ def test_removing_a_root_fails_and_adding_one_does_not(tmp_path: Path):
 
     root = _project(tmp_path, rooted)
     _snapshot(root)
+    (root / "extra").mkdir(exist_ok=True)
     (root / "archy.yaml").write_text(rooted + "  - extra\n")
     _assert_passed(root)
 
