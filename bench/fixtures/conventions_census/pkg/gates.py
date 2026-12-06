@@ -10,14 +10,7 @@ import click
 @click.option("--strict", "-s", is_flag=True)
 @click.option("-f", "--fail", "--fail-on-any", "failing", is_flag=True)
 @click.option("--on/--no-on", default=False)
-@click.option("--bad flag!", "weird")
-@click.option("-q")
-@click.option("--max-count", type=int, default=1)
-@click.option("--dup", "twin")
-@click.option("--duplicate", "twin")
-@click.argument("target")
-@click.option(3)
-def check(strict, failing, on, weird, q, max_count, twin, target):
+def check(strict, failing, on):
     if strict:
         sys.exit(1)
     elif failing:
@@ -26,23 +19,41 @@ def check(strict, failing, on, weird, q, max_count, twin, target):
         sys.exit(3)
     if on:
         raise SystemExit(4)
+
+
+@click.command()
+@click.option("--bad flag!", "weird")
+@click.option("-q")
+def odd_flags(weird, q):
     if weird:
         os._exit(5)
     if q:
         exit(6)
+
+
+@click.command()
+@click.option("--max-count", type=int, default=1)
+@click.option("--dup", "twin")
+@click.option("--duplicate", "twin")
+@click.argument("target")
+@click.option(3)
+def misc(max_count, twin, target):
     if max_count and target:
         raise click.UsageError("bad")
     if twin:
         raise click.Abort
 
 
-def levers(config, strict, *args, only=False):
+def levers(config, strict, only=False):
     if config.zeta and config.alpha:
         sys.exit(1)
     if strict:
         raise SystemExit(2)
     if only:
         sys.exit(3 if only else 4)
+
+
+def more_levers(args):
     if args:
         sys.exit("message")
     if len([]):
@@ -75,7 +86,7 @@ def others(exc):
     value = sys.exit(9)
 
 
-def blocks(strict, items, ready):
+def try_blocks():
     try:
         sys.stdout.flush()
     except OSError:
@@ -84,6 +95,9 @@ def blocks(strict, items, ready):
         sys.exit(12)
     finally:
         sys.exit(13)
+
+
+def loops(items, ready):
     for item in items:
         sys.exit(14)
     else:
@@ -91,12 +105,17 @@ def blocks(strict, items, ready):
     while ready:
         with open("x"):
             sys.exit(16)
+
+
+def matches(strict, ready):
     match strict:
         case [first] if ready:
             sys.exit(17)
         case _:
             sys.exit(18)
 
+
+def nested_scopes():
     class Inner:
         sys.exit(19)
 
