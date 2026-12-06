@@ -14,6 +14,7 @@ from archy.graph import (
     effective_max_modules,
 )
 from archy.graph_discovery import _qualname_under_roots
+from archy.layers import LayerConfigError
 from archy.reach import package_init_edges, with_package_init_edges
 from tests.graph_helpers import _internal_nodes, _tiny_pkg_project
 
@@ -284,10 +285,10 @@ def test_extra_roots_demotes_inner_init_packages(tmp_path: Path):
     assert "routers.user" not in g_rooted.nodes
 
 
-def test_extra_roots_missing_directory_is_skipped(tmp_path: Path, pkg: Path):
+def test_extra_roots_missing_directory_is_rejected(tmp_path: Path, pkg: Path):
     (pkg / "a.py").write_text("")
-    g = build_graph(tmp_path, extra_roots=("nonexistent",))
-    assert "pkg.a" in g.nodes
+    with pytest.raises(LayerConfigError, match=r"`roots` entry 'nonexistent'.*does not exist"):
+        build_graph(tmp_path, extra_roots=("nonexistent",))
 
 
 def test_effective_max_modules_resolution():

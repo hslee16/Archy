@@ -1,8 +1,7 @@
 """The value objects layer governance reads and returns: rules, config, violations, coverage.
 
-archy:owns        ExactPatternHint, ForbidRule, LayerConfig, LayerConfigError,
-                  LayerCoverage, LayerSpec, ReachViolation, RequiredRule, SdpConfig,
-                  SdpViolation, Violation
+archy:owns        ExactPatternHint, ForbidRule, LayerConfig, LayerCoverage, LayerSpec,
+                  ReachViolation, RequiredRule, SdpConfig, SdpViolation, Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
                   ForbidRule -> archy.diff, archy.layers, archy.layers_config,
                   LayerSpec -> archy.layers, archy.layers_config, archy.layers_match,
@@ -13,6 +12,8 @@ archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, computed_field
+
+from archy.graph_models import LayerConfigError as LayerConfigError
 
 
 class LayerSpec(BaseModel):
@@ -352,7 +353,3 @@ class LayerCoverage(BaseModel):
     @property
     def layers_present(self) -> int:
         return sum(1 for _, size in self.layer_sizes if size)
-
-
-class LayerConfigError(Exception):
-    """Raised when an archy.yaml file is missing, malformed, or self-inconsistent."""

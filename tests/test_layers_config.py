@@ -124,6 +124,8 @@ def test_load_config_roots_omitted_defaults_to_empty(tmp_path: Path):
 
 
 def test_load_config_roots_parsed(tmp_path: Path):
+    (tmp_path / "app").mkdir()
+    (tmp_path / "experiments").mkdir()
     config = _cfg(
         tmp_path,
         "layers:\n  core: {modules: [app.**]}\nforbid: []\nroots:\n  - app\n  - experiments\n",
@@ -134,6 +136,35 @@ def test_load_config_roots_parsed(tmp_path: Path):
 def test_load_config_roots_must_be_list_of_strings(tmp_path: Path):
     with pytest.raises(LayerConfigError, match="roots"):
         _cfg(tmp_path, "layers: {core: {modules: [app.**]}}\nforbid: []\nroots: not_a_list\n")
+
+
+def test_load_config_rejects_missing_roots_directory(tmp_path: Path):
+    with pytest.raises(LayerConfigError, match=r"`roots` entry 'missing'.*does not exist"):
+        _cfg(tmp_path, "layers: {}\nforbid: []\nroots:\n  - missing\n")
+
+
+def test_load_config_rejects_roots_file(tmp_path: Path):
+    (tmp_path / "module.py").write_text("x = 1\n")
+
+    with pytest.raises(LayerConfigError, match=r"`roots` entry 'module\.py'.*not a directory"):
+        _cfg(tmp_path, "layers: {}\nforbid: []\nroots:\n  - module.py\n")
+
+
+def test_load_config_rejects_roots_outside_project(tmp_path: Path):
+    outside = tmp_path.parent / "outside-root"
+    outside.mkdir(exist_ok=True)
+
+    with pytest.raises(LayerConfigError, match=r"`roots` entry '\.\./outside-root'.*outside"):
+        _cfg(tmp_path, "layers: {}\nforbid: []\nroots:\n  - ../outside-root\n")
+
+
+def test_load_config_rejects_symlink_roots_outside_project(tmp_path: Path):
+    outside = tmp_path.parent / "outside-symlink-target"
+    outside.mkdir(exist_ok=True)
+    (tmp_path / "linked-root").symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(LayerConfigError, match=r"`roots` entry 'linked-root'.*outside"):
+        _cfg(tmp_path, "layers: {}\nforbid: []\nroots:\n  - linked-root\n")
 
 
 @pytest.mark.parametrize(
