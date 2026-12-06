@@ -423,13 +423,13 @@ def _parse_sdp(raw: object, path: Path) -> SdpConfig:
 def _parse_sdp_tolerance(value: object, path: Path) -> float:
     if not isinstance(value, (int, float)) or isinstance(value, bool):
         raise LayerConfigError(f"`sdp.tolerance` must be a number in {path}")
-    tolerance = float(value)
-    # NaN and both infinities fail this comparison too.
-    if not 0.0 <= tolerance <= 1.0:
+    # Range-check before float(): a huge YAML integer overflows it. NaN and both
+    # infinities fail this comparison too.
+    if not 0.0 <= value <= 1.0:
         raise LayerConfigError(
             f"`sdp.tolerance` must be a finite number between 0 and 1 in {path} (got {value!r})"
         )
-    return tolerance
+    return float(value)
 
 
 def _parse_str_list(raw: object, field: str, path: Path) -> list[str]:
