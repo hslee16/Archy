@@ -8,6 +8,7 @@ every surface, and that the fixture really does hide a break.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.contracts import run_contracts
+from archy.contracts import _unscanned_dirs, run_contracts
 from archy.mcp_runs import run_contracts as mcp_run_contracts
 
 PKG = "orphanpkg"
@@ -123,3 +124,19 @@ def test_mcp_payload_carries_the_note_on_the_wire(tmp_path: Path):
     dumped = mcp_run_contracts(root, config_filename=None).model_dump()
 
     assert dumped["unscanned_dirs"] == (f"{PKG}.ns",)
+
+
+def test_a_root_that_is_no_regular_package_has_nothing_to_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """An unresolvable name and a namespace package (no `__init__.py`) are both
+    left to import-linter. The namespace holds an orphan-shaped directory, so
+    walking it anyway would show."""
+    (tmp_path / "nsroot_528" / "sub").mkdir(parents=True)
+    (tmp_path / "nsroot_528" / "sub" / "m.py").write_text("")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    spec = importlib.util.find_spec("nsroot_528")
+    assert spec is not None and spec.origin is None
+    assert importlib.util.find_spec("absent_root_528") is None
+
+    assert _unscanned_dirs(["absent_root_528", "nsroot_528"]) == ()
