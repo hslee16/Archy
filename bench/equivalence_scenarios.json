@@ -1650,5 +1650,37 @@
       "sync",
       "{corpus}"
     ]
+  },
+  {
+    "name": "conventions census text",
+    "corpus": "bench/fixtures/conventions_census",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--top",
+      "100"
+    ]
+  },
+  {
+    "name": "conventions census json",
+    "corpus": "bench/fixtures/conventions_census",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--top",
+      "100",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "mcp conventions census",
+    "corpus": "bench/fixtures/conventions_census",
+    "call": "archy.mcp_runs:run_conventions",
+    "kwargs": {
+      "path": "{corpus}",
+      "min_family": 2,
+      "include_tests": false
+    }
   }
 ]
