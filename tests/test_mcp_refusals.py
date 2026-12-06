@@ -7,6 +7,7 @@ Named `test_mcp_*` so the mcp 2.x CI job runs it too.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -67,3 +68,53 @@ def test_a_negative_graph_depth_is_refused_and_zero_is_not(project: Path):
     assert str(caught.value).endswith("depth must be >= 0; got -1")
     _content, payload = _call_tool(create_server(), "archy_graph", {**arguments, "depth": 0})
     assert payload is not None
+
+
+# `focus` unset: the path that used to skip direction and depth, so each bad value
+# was accepted and silently ignored (#779). `max_nodes` and `top_n` are each checked
+# by only one of the two no-focus paths, so a "summary" call never saw a bad
+# `max_nodes` and a "full" call never saw a bad `top_n`.
+_BAD_GRAPH_ARGUMENTS = [
+    ("direction", "sideways", "direction must be 'in', 'out', or 'both'; got 'sideways'"),
+    ("depth", -5, "depth must be >= 0; got -5"),
+    ("max_nodes", 0, "max_nodes must be >= 1; got 0"),
+    ("top_n", 0, "top_n must be >= 1; got 0"),
+]
+
+
+@pytest.mark.parametrize("response_format", ["summary", "full"])
+@pytest.mark.parametrize(("name", "value", "message"), _BAD_GRAPH_ARGUMENTS)
+def test_a_bad_graph_argument_is_refused_without_focus(
+    project: Path, name: str, value: str | int, message: str, response_format: str
+):
+    arguments = {"response_format": response_format, name: value}
+    direct: dict[str, str | int] = {"depth": 2, "direction": "both", "max_nodes": 500, "top_n": 20}
+    direct.update({name: value})
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$") as direct_error:
+        run_graph(
+            project,
+            response_format=response_format,
+            direction=str(direct["direction"]),
+            depth=int(direct["depth"]),
+            internal_only=True,
+            max_nodes=int(direct["max_nodes"]),
+            top_n=int(direct["top_n"]),
+        )
+    with pytest.raises(ToolError) as tool_error:
+        _call_tool(create_server(), "archy_graph", {"path": str(project), **arguments})
+
+    assert str(direct_error.value) == message
+    assert str(tool_error.value).endswith(message)
+
+
+def test_the_graph_defaults_and_boundary_values_are_still_accepted(project: Path):
+    for arguments in (
+        {},
+        {"response_format": "full"},
+        {"depth": 0, "max_nodes": 1, "top_n": 1, "direction": "in"},
+    ):
+        _content, payload = _call_tool(
+            create_server(), "archy_graph", {"path": str(project), **arguments}
+        )
+        assert payload is not None
