@@ -245,12 +245,12 @@ def _reexport_source(
         return None
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, package)
-    elif ref.module == package.qualname or ref.module.startswith(package.qualname + "."):
-        base = ref.module
     else:
-        # Re-exports of *external* modules don't help us resolve cycles inside
-        # the project, so we skip them.
-        return None
+        base = _src_layout_base(ref.module, internal_qualnames)
+        if base != package.qualname and not base.startswith(package.qualname + "."):
+            # Re-exports of *external* modules don't help us resolve cycles inside
+            # the project, so we skip them.
+            return None
     if base is None or base not in internal_qualnames:
         return None
     return base
@@ -353,7 +353,7 @@ def _local_bindings(ref: ImportRef) -> Iterator[tuple[str, str]]:
         yield name, alias or name
 
 
-def _src_layout_base(module: str, internal_qualnames: set[str]) -> str:
+def _src_layout_base(module: str, internal_qualnames: set[str] | frozenset[str]) -> str:
     """Resolve `infra.x` to `src.infra.x` when `src/` is a package used as the import root.
 
     A `src/__init__.py` makes archy name every module `src.*`, while a src-layout

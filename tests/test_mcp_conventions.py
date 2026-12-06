@@ -9,7 +9,19 @@ import pytest
 from archy.mcp import (
     create_server,
 )
+from tests.conventions_helpers import _src_import_project
 from tests.mcp_helpers import call_tool as _call_tool
+
+
+@pytest.mark.parametrize("reexport", [False, True], ids=["direct", "reexport"])
+def test_module_view_src_rewrite_mcp(tmp_path: Path, reexport: bool):
+    root = _src_import_project(tmp_path, reexport=reexport)
+    _content, payload = _call_tool(
+        create_server(), "archy_module_view", {"path": str(root), "module": "src.infra.cfg"}
+    )
+    assert isinstance(payload, dict)
+    assert payload["imported_by"] == (["src.infra", "src.main"] if reexport else ["src.main"])
+    assert payload["census_complete"] is True
 
 
 def test_conventions_tool_returns_the_derived_house_style(acyclic_project: Path):
