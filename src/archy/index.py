@@ -29,6 +29,7 @@ import time
 from collections.abc import Iterable
 from importlib.metadata import version
 from pathlib import Path
+from typing import NamedTuple
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -204,6 +205,105 @@ def _parse(path: Path) -> ParseResult:
     return leaf_parse(path) or parse_file(path)
 
 
+class _Probe(NamedTuple):
+    """What was observed of a file before any of its content was read."""
+
+    path: Path
+    stat_key: tuple[int, int, str, int]
+    # Taken before the stat, so before every read the row will describe.
+    parsed_at_ns: int
+
+
+def _probe(path: Path) -> _Probe | None:
+    """Stamp and stat `path`, or `None` if it cannot be stat'ed."""
+    # Take the boundary before reading: an edit during hashing/parsing must
+    # not become older than the timestamp recorded for that read.
+    parsed_at_ns = time.time_ns()
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return _Probe(path, _stat_key(stat), parsed_at_ns)
+
+
+def _stat_is_trusted(row: sqlite3.Row, stat_key: tuple[int, int, str, int]) -> bool:
+    """Whether `row` matches the stat key and its mtime is not racily clean."""
+    if (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) != stat_key:
+        return False
+    mtime_ns = stat_key[0]
+    return mtime_ns + RACY_MARGIN_NS < row["last_parsed_at_ns"]
+
+
+def _reuse_by_stat(row: sqlite3.Row | None, probe: _Probe) -> ParseResult | None:
+    """The cached parse the stat key alone vouches for, without reading the file."""
+    if row is None or not _stat_is_trusted(row, probe.stat_key):
+        return None
+    # `None` for an unusable row: the caller falls through to a reparse, which
+    # overwrites it. Keeps the module's "pure cache" promise intact.
+    return load_cached_parse(row["parse_json"])
+
+
+def _reuse_by_hash(
+    conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe, sha: str
+) -> ParseResult | None:
+    """The cached parse of unchanged content, refreshing the row's stat key."""
+    if row is None or row["sha256"] != sha:
+        return None
+    cached = load_cached_parse(row["parse_json"])
+    if cached is not None:
+        # Stat changed (e.g. a git checkout touched mtime) but content
+        # did not: refresh the stat columns, reuse the cached parse.
+        conn.execute(_REFRESH_STAT_SQL, (*probe.stat_key, probe.parsed_at_ns, str(probe.path)))
+    return cached
+
+
+def _reparse(conn: sqlite3.Connection, probe: _Probe, sha: str) -> ParseResult | None:
+    """Parse the file and write its row, or `None` if it can no longer be read."""
+    try:
+        result = _parse(probe.path)
+    except OSError:
+        return None  # vanished after hashing; skip this build
+    conn.execute(
+        _UPSERT_SQL,
+        (str(probe.path), *probe.stat_key, sha, _dump_parse(result), probe.parsed_at_ns),
+    )
+    return result
+
+
+class _Synced(NamedTuple):
+    result: ParseResult
+    reused: bool
+
+
+def _sync_file(conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe) -> _Synced | None:
+    """Reuse or re-parse one file, or `None` if it vanished while being read."""
+    cached = _reuse_by_stat(row, probe)
+    if cached is not None:
+        return _Synced(cached, reused=True)
+    try:
+        sha = _sha256(probe.path)
+    except OSError:
+        return None  # vanished after stat; skip this build, re-parsed next time
+    cached = _reuse_by_hash(conn, row, probe, sha)
+    if cached is not None:
+        return _Synced(cached, reused=True)
+    result = _reparse(conn, probe, sha)
+    return None if result is None else _Synced(result, reused=False)
+
+
+def _read_rows(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
+    rows = conn.execute(
+        "SELECT path, mtime_ns, ctime_ns, ino, size, sha256, parse_json, "
+        "last_parsed_at_ns FROM files"
+    ).fetchall()
+    return {row["path"]: row for row in rows}
+
+
+def _prune(conn: sqlite3.Connection, paths: list[str]) -> None:
+    if paths:
+        conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in paths])
+
+
 def sync(
     conn: sqlite3.Connection, modules: list[Module]
 ) -> tuple[dict[str, ParseResult], SyncStats]:
@@ -218,76 +318,32 @@ def sync(
     The returned dict is keyed by qualname, ready to hand
     straight to `assemble_graph`.
     """
-    existing = {
-        row["path"]: row
-        for row in conn.execute(
-            "SELECT path, mtime_ns, ctime_ns, ino, size, sha256, parse_json, "
-            "last_parsed_at_ns FROM files"
-        ).fetchall()
-    }
+    existing = _read_rows(conn)
     current_paths: set[str] = set()
     results: dict[str, ParseResult] = {}
     reparsed = unchanged = 0
 
     for module in modules:
-        path = str(module.path)
-        # Take the boundary before reading: an edit during hashing/parsing must
-        # not become older than the timestamp recorded for that read.
-        parsed_at_ns = time.time_ns()
-        try:
-            stat = module.path.stat()
-        except OSError:
+        probe = _probe(module.path)
+        if probe is None:
             # The file vanished between discovery and sync (a branch switch, a
             # concurrent edit, or the `archy mcp` watcher rebuilding mid-flight).
-            # Skip it; any stale cache row is pruned below since `path` never
+            # Skip it; any stale cache row is pruned below since its path never
             # enters current_paths.
             continue
+        path = str(module.path)
         current_paths.add(path)
-        mtime_ns, ctime_ns, ino, size = _stat_key(stat)
-        row = existing.get(path)
-
-        if (
-            row is not None
-            and (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"])
-            == (mtime_ns, ctime_ns, ino, size)
-            and mtime_ns + RACY_MARGIN_NS < row["last_parsed_at_ns"]
-        ):
-            cached = load_cached_parse(row["parse_json"])
-            if cached is not None:
-                results[module.qualname] = cached
-                unchanged += 1
-                continue
-            # Unusable row: fall through to a reparse, which
-            # overwrites it. Keeps the docstring's "pure cache" promise intact.
-
-        try:
-            sha = _sha256(module.path)
-        except OSError:
-            continue  # vanished after stat; skip this build, re-parsed next time
-        if row is not None and row["sha256"] == sha:
-            cached = load_cached_parse(row["parse_json"])
-            if cached is not None:
-                # Stat changed (e.g. a git checkout touched mtime) but content
-                # did not: refresh the stat columns, reuse the cached parse.
-                conn.execute(_REFRESH_STAT_SQL, (mtime_ns, ctime_ns, ino, size, parsed_at_ns, path))
-                results[module.qualname] = cached
-                unchanged += 1
-                continue
-
-        try:
-            result = _parse(module.path)
-        except OSError:
-            continue  # vanished after hashing; skip this build
-        conn.execute(
-            _UPSERT_SQL,
-            (path, mtime_ns, ctime_ns, ino, size, sha, _dump_parse(result), parsed_at_ns),
-        )
-        results[module.qualname] = result
-        reparsed += 1
+        synced = _sync_file(conn, existing.get(path), probe)
+        if synced is None:
+            continue
+        results[module.qualname] = synced.result
+        if synced.reused:
+            unchanged += 1
+        else:
+            reparsed += 1
 
     stale = [p for p in existing if p not in current_paths]
-    if stale:
-        conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in stale])
+    _prune(conn, stale)
     conn.commit()
 
     return results, SyncStats(reparsed=reparsed, unchanged=unchanged, pruned=len(stale))

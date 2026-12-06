@@ -950,5 +950,302 @@
       "render",
       "{corpus}/nope"
     ]
+  },
+  {
+    "name": "diff summary regressions text",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff summary regressions json",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary improvements text",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json"
+    ]
+  },
+  {
+    "name": "diff summary improvements json",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary against findings only",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--findings-only",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary nothing changed",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/after",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/after",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary closes a cycle",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.ring.r7:app.ring.r1",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary breaks a layer",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.core.api:app.cli.run",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary breaks stability",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--add",
+      "app.stable:app.volatile",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary drops a required import",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--remove",
+      "app.boot:app.registry",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves a cycle",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.ring.r7:app.ring.r1",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves a violation",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.core.api:app.cli.run",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary resolves stability",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--remove",
+      "app.stable:app.volatile",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "simulate summary restores a required import",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/after",
+      "--add",
+      "app.boot:app.registry",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary a required rule goes dead",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/before",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/plugin_gone",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "diff summary a dead required rule fires again",
+    "corpus": "bench/fixtures/diff_summary",
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}/plugin_gone",
+        "--out",
+        "{corpus}/equivalence-baseline.json"
+      ]
+    ],
+    "args": [
+      "diff",
+      "{corpus}/before",
+      "--baseline",
+      "{corpus}/equivalence-baseline.json",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "index sync cold",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "index sync warm",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "setup": [
+      [
+        "index",
+        "sync",
+        "{corpus}"
+      ]
+    ],
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "index sync after an edit",
+    "corpus": "bench/fixtures/diff_summary/after",
+    "setup": [
+      [
+        "index",
+        "sync",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "app/registry.py": "import app.volatile\n"
+    },
+    "args": [
+      "index",
+      "sync",
+      "{corpus}"
+    ]
   }
 ]
