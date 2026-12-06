@@ -17,7 +17,7 @@ import tokenize
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
-from tree_sitter import Query, QueryCursor
+from tree_sitter import Node, Query, QueryCursor
 
 from archy.complexity import (
     PY_LANGUAGE,
@@ -381,7 +381,7 @@ def _handle_from_import(node, source: bytes) -> list[ImportRef]:
     module_node = node.child_by_field_name("module_name")
     if module_node is None:
         return []
-    module_text = _node_text(module_node, source)
+    module_text = _extract_module_name(module_node, source)
     is_relative = module_node.type == "relative_import"
 
     name_nodes = node.children_by_field_name("name")
@@ -412,12 +412,23 @@ def _extract_alias(node, source: bytes) -> str | None:
     return _node_text(alias, source) if alias is not None else None
 
 
-def _extract_module_name(node, source: bytes) -> str:
+def _extract_module_name(node: Node, source: bytes) -> str:
+    """Build the module name from tokens so spacing and continuations are ignored."""
     if node.type == "aliased_import":
         inner = node.child_by_field_name("name")
-        if inner is not None:
-            return _node_text(inner, source)
-        return ""
+        return _extract_module_name(inner, source) if inner is not None else ""
+    if node.type == "dotted_name":
+        return ".".join(
+            _node_text(child, source) for child in node.named_children if child.type == "identifier"
+        )
+    if node.type == "relative_import":
+        return "".join(
+            _extract_module_name(child, source)
+            for child in node.named_children
+            if child.type in ("import_prefix", "dotted_name")
+        )
+    if node.type == "import_prefix":
+        return "." * sum(child.type == "." for child in node.children)
     return _node_text(node, source)
 
 
