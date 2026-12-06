@@ -265,3 +265,27 @@ def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path)
         "message",
         "two_args",
     ]
+    by_fn = {g.function: g for g in report.gates}
+    assert by_fn["two_args"].code is None
+    assert 0 not in report.gate_codes
+
+
+def test_class_body_inside_function_reports_exit_without_double_counting_methods(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import sys\n"
+                "def outer():\n"
+                "    class Inner:\n"
+                "        sys.exit(19)\n"
+                "        def method(self):\n"
+                "            sys.exit(20)\n"
+            )
+        },
+    )
+    gates = compute_conventions(project).gates
+    assert sorted((g.function, g.code) for g in gates) == [
+        ("method", 20),
+        ("outer", 19),
+    ]

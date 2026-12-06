@@ -71,9 +71,10 @@ def _literal_code(call: ast.expr | None) -> int | None:
     """The literal exit status of an exit call, or None when it is computed.
 
     `sys.exit(0 if ok else 1)` deliberately returns None: two codes are
-    possible and reporting either one would be a lie.
+    possible and reporting either one would be a lie. Multiple arguments
+    (`SystemExit(0, "x")`) become a tuple and exit 1, never `args[0]`.
     """
-    if not isinstance(call, ast.Call) or not call.args:
+    if not isinstance(call, ast.Call) or len(call.args) != 1 or call.keywords:
         return None
     first = call.args[0]
     if isinstance(first, ast.Constant) and isinstance(first.value, int):
@@ -198,8 +199,12 @@ def _nested_blocks(
     elif isinstance(node, ast.Match):
         yield from _match_blocks(node)
     # A nested def is scanned as its own function by the caller's `ast.walk`;
-    # descending here would double-count it.
-    elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+    # descending here would double-count it. A class body, though, executes
+    # directly inside the enclosing function while its methods are scanned on
+    # their own.
+    elif isinstance(node, ast.ClassDef):
+        yield node.body, condition
+    elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         for block in _statement_lists(node):
             yield block, condition
 
