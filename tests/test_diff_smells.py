@@ -29,6 +29,7 @@ from archy.smell_compare import (
     SmellDiff,
     SmellInventory,
     compare_smells,
+    smells_from_raw,
 )
 from archy.smell_diff import collect_smells
 from tests.git_helpers import git, init_git_repo
@@ -662,6 +663,22 @@ def test_what_a_snapshot_records_cannot_change_without_a_new_detector_version(tm
     ]
     assert DETECTOR_VERSION == 2
     assert pinned == PINNED
+
+
+def test_version_one_large_method_baseline_is_not_compared(tmp_path: Path):
+    source = "def f():\n" + "    x = 1\n" * 69  # 70 code lines, missed by version 1.
+    root = tmp_path / "p"
+    current = _tree(root, {"m.py": source})
+    old = collect_smells(root, thresholds=Thresholds(min_code_lines=71))
+    assert old.records == ()
+    assert [(r.finding.value, r.finding.threshold) for r in current.records] == [(70, 70)]
+    raw = old.model_dump(mode="json")
+    raw["detector"] = 1
+    baseline = smells_from_raw(raw)
+    diff = compare_smells(baseline, current).model_dump()
+    assert diff["compared"] is False
+    assert diff["not_compared"] == OTHER_DETECTOR
+    assert diff["gained"] == diff["cleared"] == ()
 
 
 def test_another_detector_version_is_not_compared(tmp_path: Path):
