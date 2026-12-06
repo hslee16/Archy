@@ -312,9 +312,19 @@ def run_graph(
     apply to it. Otherwise summary is the default (top-N overview, identical to
     the old archy_graph_summary) and full is the opt-in dump, guarded by
     max_nodes. response_format is validated on every path so an invalid value
-    raises even when focus is set.
+    raises even when focus is set, and so do direction, depth, max_nodes and top_n:
+    each is checked here whichever path is taken, so a bad value never rides along
+    unused (#779). The messages match the ones the inner paths raise.
     """
     _validate_response_format(response_format)
+    if direction not in ("in", "out", "both"):
+        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
+    if depth < 0:
+        raise ValueError(f"depth must be >= 0; got {depth}")
+    if max_nodes < 1:
+        raise ValueError(f"max_nodes must be >= 1; got {max_nodes}")
+    if top_n < 1:
+        raise ValueError(f"top_n must be >= 1; got {top_n}")
     if focus:
         return run_graph_focus(
             path,
