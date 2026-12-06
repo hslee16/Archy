@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import (
@@ -153,3 +154,19 @@ def test_conventions_separates_gates_from_user_error_exits(tmp_path: Path):
     assert "1 user-error exit(s)" in result.output
     assert "exit code(s): 1" in result.output
     assert "ClickException=1" in result.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["conventions"], ["conventions", "--module", "pkg.a"], ["brief"]],
+    ids=["conventions", "module-view", "brief"],
+)
+def test_json_output_is_indented_by_two_with_sorted_keys(tmp_path: Path, command: list[str]):
+    project = _make_empty_package_project(tmp_path)
+    (project / "pkg" / "a.py").write_text("X = 1\n")
+
+    result = CliRunner().invoke(main, [*command, str(project), "--format", "json"])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert result.stdout == json.dumps(payload, indent=2, sort_keys=True) + "\n"

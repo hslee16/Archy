@@ -1,16 +1,19 @@
 """Commands that report a project's house style: `conventions`, `brief` and the headers.
 
 archy:owns        brief, conventions
-archy:gates       exit 1 (config:run.errors)
+archy:gates       exit 1 (param:check)
 """
 
 from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import click
+import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import _graph_kwargs_or_exit, _require, format_option, main, path_argument
@@ -22,7 +25,12 @@ from archy.cli_check import (
     _transitive_unverified_reason,
     _unverifiable_contracts,
 )
-from archy.cli_render_check import _brief_to_text, _contracts_outcome_to_dict, _coverage_to_json
+from archy.cli_render_check import (
+    ContractsOutcome,
+    _brief_to_text,
+    _contracts_outcome_to_dict,
+    _coverage_to_json,
+)
 from archy.cli_render_conventions import (
     _conventions_to_dict,
     _conventions_to_text,
@@ -49,7 +57,9 @@ from archy.headers import (
     render_header,
 )
 from archy.layers import (
+    LayerConfig,
     LayerConfigError,
+    LayerCoverage,
     compute_coverage,
     discover_config,
     load_config,
@@ -152,34 +162,9 @@ def conventions(
     # parsed and dropped on the floor.
     _require_headers_flags(emit_headers, write, check_headers, module)
     if module:
-        # 🔴 A lookup, not a ranking. Every list is complete for this module, so
-        # absence from one is an answer rather than an artefact of truncation.
-        try:
-            view = compute_module_view(
-                path,
-                module,
-                **_graph_kwargs_or_exit(path),
-                max_modules=resolve_max_modules(path),
-                include_tests=include_tests,
-            )
-        except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
-            raise click.ClickException(str(exc)) from exc
-        click.echo(
-            json.dumps(view.model_dump(), indent=2, sort_keys=True)
-            if fmt == "json"
-            else _module_view_to_text(view)
-        )
+        _echo_module_view(path, module, include_tests=include_tests, fmt=fmt)
         return
-    try:
-        report = compute_conventions(
-            path,
-            **_graph_kwargs_or_exit(path),
-            max_modules=resolve_max_modules(path),
-            min_family=min_family,
-            include_tests=include_tests,
-        )
-    except (ScanTooLargeError, LayerConfigError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    report = _census_or_exit(path, min_family=min_family, include_tests=include_tests)
     if emit_headers:
         _emit_headers(
             report, path, write=write, check=check_headers, fmt=fmt, include_tests=include_tests
@@ -189,6 +174,40 @@ def conventions(
         click.echo(json.dumps(_conventions_to_dict(report, top_n=top_n), indent=2, sort_keys=True))
     else:
         click.echo(_conventions_to_text(report, top_n=top_n))
+
+
+def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str) -> None:
+    """Print everything known about one module."""
+    # 🔴 A lookup, not a ranking. Every list is complete for this module, so
+    # absence from one is an answer rather than an artefact of truncation.
+    try:
+        view = compute_module_view(
+            path,
+            module,
+            **_graph_kwargs_or_exit(path),
+            max_modules=resolve_max_modules(path),
+            include_tests=include_tests,
+        )
+    except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(
+        json.dumps(view.model_dump(), indent=2, sort_keys=True)
+        if fmt == "json"
+        else _module_view_to_text(view)
+    )
+
+
+def _census_or_exit(path: Path, *, min_family: int, include_tests: bool) -> ConventionsReport:
+    try:
+        return compute_conventions(
+            path,
+            **_graph_kwargs_or_exit(path),
+            max_modules=resolve_max_modules(path),
+            min_family=min_family,
+            include_tests=include_tests,
+        )
+    except (ScanTooLargeError, LayerConfigError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @main.command()
@@ -231,6 +250,45 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     field names in its payload as `--format json` here.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
+    briefing = _collect_briefing(path, with_contracts=with_contracts, include_tests=include_tests)
+    if fmt == "json":
+        click.echo(json.dumps(_brief_payload(briefing, top_n=top_n), indent=2, sort_keys=True))
+        return
+    click.echo(
+        _brief_to_text(
+            briefing.report,
+            briefing.coverage,
+            briefing.config,
+            briefing.contracts,
+            top_n=top_n,
+            coverage_error=briefing.coverage_error,
+        )
+    )
+
+
+class _LayerRead(BaseModel):
+    """What archy.yaml let `brief` measure, or why it could not."""
+
+    model_config = ConfigDict(frozen=True)
+
+    config: LayerConfig | None = None
+    coverage: LayerCoverage | None = None
+    coverage_error: str | None = None
+
+
+class _Briefing(BaseModel):
+    """Everything `brief` computed, before either rendering."""
+
+    model_config = ConfigDict(frozen=True)
+
+    report: ConventionsReport
+    config: LayerConfig | None
+    coverage: LayerCoverage | None
+    coverage_error: str | None
+    contracts: ContractsOutcome | None
+
+
+def _collect_briefing(path: Path, *, with_contracts: bool, include_tests: bool) -> _Briefing:
     try:
         kw = graph_kwargs(path)
         max_modules = resolve_max_modules(path)
@@ -248,63 +306,72 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     except ScanTooLargeError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    coverage = config = None
-    coverage_error: str | None = None
     config_path = discover_config(path)
+    layers = _LayerRead()
     if config_path is not None:
-        try:
-            config = load_config(config_path)
-            coverage = compute_coverage(build_graph(path, **kw, max_modules=max_modules), config)
-        except ScanTooLargeError as exc:
-            raise click.ClickException(str(exc)) from exc
-        except LayerConfigError as exc:
-            # Reached for a parse failure now that the scan above tolerates
-            # one, and for a coverage validation failure after a clean parse.
-            # Either way the briefing survives, with the reason attached.
-            coverage = config = None
-            coverage_error = str(exc)
-
-    contracts = _run_check_contracts(path, None, config_path) if with_contracts else None
-
-    if fmt == "json":
-        payload = {
-            "conventions": _conventions_to_dict(report, top_n=top_n),
-            "coverage": _coverage_to_json(coverage) if coverage is not None else None,
-            "coverage_error": coverage_error,
-            "contracts": (_contracts_outcome_to_dict(contracts) if contracts is not None else None),
-            # brief's TEXT output has rendered this handoff from the start; its
-            # JSON had not, which left the same clean-pass-says-nothing gap #343
-            # closed on `check` open one command over. `violations` is empty
-            # because brief does not run the direct pass: it reports what the
-            # config cannot see, not what it caught.
-            "transitive_checked": _transitive_checked(contracts),
-            "transitive_unverified_reason": (
-                _transitive_unverified_reason(
-                    config,
-                    coverage,
-                    [],
-                    no_verdict_error=_no_verdict_error(contracts),
-                    unverifiable=_unverifiable_contracts(contracts),
-                    no_contracts=_no_contracts_reason(contracts),
-                )
-                # brief tolerates a missing or malformed archy.yaml and still
-                # reports; `check` cannot get here without one. Zero contracts
-                # needs no layer config to explain itself (#775).
-                if (
-                    (config is not None and coverage is not None)
-                    or _no_contracts_reason(contracts) is not None
-                )
-                and not _transitive_checked(contracts)
-                else None
-            ),
-        }
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        click.echo(
-            _brief_to_text(
-                report, coverage, config, contracts, top_n=top_n, coverage_error=coverage_error
-            )
+        layers = _read_layers(
+            config_path, partial(build_graph, path, **kw, max_modules=max_modules)
         )
+    contracts = _run_check_contracts(path, None, config_path) if with_contracts else None
+    return _Briefing(
+        report=report,
+        config=layers.config,
+        coverage=layers.coverage,
+        coverage_error=layers.coverage_error,
+        contracts=contracts,
+    )
+
+
+def _read_layers(config_path: Path, scan: Callable[[], nx.DiGraph]) -> _LayerRead:
+    try:
+        config = load_config(config_path)
+        return _LayerRead(config=config, coverage=compute_coverage(scan(), config))
+    except ScanTooLargeError as exc:
+        raise click.ClickException(str(exc)) from exc
+    except LayerConfigError as exc:
+        # Reached for a parse failure now that the scan above tolerates one,
+        # and for a coverage validation failure after a clean parse. Either way
+        # the briefing survives, with the reason attached.
+        return _LayerRead(coverage_error=str(exc))
+
+
+def _brief_payload(briefing: _Briefing, *, top_n: int) -> dict:
+    coverage, contracts = briefing.coverage, briefing.contracts
+    return {
+        "conventions": _conventions_to_dict(briefing.report, top_n=top_n),
+        "coverage": _coverage_to_json(coverage) if coverage is not None else None,
+        "coverage_error": briefing.coverage_error,
+        "contracts": (_contracts_outcome_to_dict(contracts) if contracts is not None else None),
+        # brief's TEXT output has rendered this handoff from the start; its
+        # JSON had not, which left the same clean-pass-says-nothing gap #343
+        # closed on `check` open one command over.
+        "transitive_checked": _transitive_checked(contracts),
+        "transitive_unverified_reason": _brief_unverified_reason(briefing),
+    }
+
+
+def _brief_unverified_reason(briefing: _Briefing) -> str | None:
+    """Why `brief` reached no transitive verdict, when it has something to say."""
+    contracts = briefing.contracts
+    if _transitive_checked(contracts):
+        return None
+    # brief tolerates a missing or malformed archy.yaml and still reports;
+    # `check` cannot get here without one. Zero contracts needs no layer config
+    # to explain itself (#775).
+    layers_read = briefing.config is not None and briefing.coverage is not None
+    no_contracts = _no_contracts_reason(contracts)
+    if not layers_read and no_contracts is None:
+        return None
+    # `violations` is empty because brief does not run the direct pass: it
+    # reports what the config cannot see, not what it caught.
+    return _transitive_unverified_reason(
+        briefing.config,
+        briefing.coverage,
+        [],
+        no_verdict_error=_no_verdict_error(contracts),
+        unverifiable=_unverifiable_contracts(contracts),
+        no_contracts=no_contracts,
+    )
 
 
 def _require_headers_flags(
@@ -349,17 +416,7 @@ def _emit_headers(
     failure whose only content is "something drifted" costs a reader the same
     investigation the check was supposed to save.
     """
-    try:
-        headers = compute_headers(
-            report,
-            path,
-            discover_modules(
-                path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
-            ),
-            include_tests=include_tests,
-        )
-    except (ScanTooLargeError, LayerConfigError) as exc:
-        raise click.ClickException(str(exc)) from exc
+    headers = _derive_headers_or_exit(report, path, include_tests=include_tests)
     run = _sync_headers(headers, path, write=write, check=check)
     if write or check:
         errors = {**_unreadable(report, path), **run.errors}
@@ -368,8 +425,26 @@ def _emit_headers(
         click.echo(json.dumps(_headers_payload(run), indent=2, sort_keys=True))
     else:
         _echo_headers_text(run, write=write, check=check)
-    if (check and run.stale) or run.errors:
+    if _headers_failed(run, check=check):
         sys.exit(1)
+
+
+def _derive_headers_or_exit(
+    report: ConventionsReport, path: Path, *, include_tests: bool
+) -> tuple[ModuleHeader, ...]:
+    try:
+        modules = discover_modules(
+            path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
+        )
+        return compute_headers(report, path, modules, include_tests=include_tests)
+    except (ScanTooLargeError, LayerConfigError) as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _headers_failed(run: _HeaderRun, *, check: bool) -> bool:
+    if run.errors:
+        return True
+    return check and bool(run.stale)
 
 
 def _unreadable(report: ConventionsReport, root: Path) -> dict[str, str]:
@@ -450,23 +525,33 @@ def _echo_header_errors(run: _HeaderRun) -> None:
         click.echo(f"#   {module}: {reason}")
 
 
+def _echo_check_text(run: _HeaderRun) -> None:
+    if run.stale:
+        click.echo(f"# {len(run.stale)} module(s) with a missing or stale archy header:")
+        for module in run.stale:
+            click.echo(f"#   {module}")
+        click.echo("# `archy conventions --emit-headers --write` regenerates them.")
+    elif not run.errors:
+        click.echo(f"# {len(run.headers)} header(s) match the tree.")
+    _echo_header_errors(run)
+
+
+def _echo_write_text(run: _HeaderRun) -> None:
+    click.echo(f"# wrote {len(run.written)} header(s) into {len(run.headers)} scanned module(s).")
+    _echo_header_errors(run)
+
+
+def _echo_header_blocks(run: _HeaderRun) -> None:
+    for header in (h for h in run.headers if not h.is_empty()):
+        click.echo(f"# {header.path}")
+        click.echo(render_header(header))
+        click.echo("")
+
+
 def _echo_headers_text(run: _HeaderRun, *, write: bool, check: bool) -> None:
     if check:
-        if run.stale:
-            click.echo(f"# {len(run.stale)} module(s) with a missing or stale archy header:")
-            for module in run.stale:
-                click.echo(f"#   {module}")
-            click.echo("# `archy conventions --emit-headers --write` regenerates them.")
-        elif not run.errors:
-            click.echo(f"# {len(run.headers)} header(s) match the tree.")
-        _echo_header_errors(run)
+        _echo_check_text(run)
     elif write:
-        click.echo(
-            f"# wrote {len(run.written)} header(s) into {len(run.headers)} scanned module(s)."
-        )
-        _echo_header_errors(run)
+        _echo_write_text(run)
     else:
-        for header in (h for h in run.headers if not h.is_empty()):
-            click.echo(f"# {header.path}")
-            click.echo(render_header(header))
-            click.echo("")
+        _echo_header_blocks(run)

@@ -17,9 +17,11 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.conventions import compute_conventions
+from archy.conventions_models import SurfaceFamily
 from archy.graph import discover_modules
 from archy.headers import (
     MARKER,
+    ModuleHeader,
     apply_header,
     compute_headers,
     existing_block,
@@ -406,3 +408,63 @@ def test_render_wraps_long_lists_under_the_value_column(tmp_path: Path):
     for line in continuations:
         assert line.startswith(" " * column)
         assert line[column] != " "
+
+
+def test_a_mirrored_family_names_the_other_homes_on_each_module(tmp_path: Path):
+    """Each home lists the OTHER homes. A `helper` family contributes nothing,
+    since its surfaces are name segments inside one module."""
+    root = _project(tmp_path)
+    homes = ("myapp.cli.run", "myapp.core.report", "myapp.core.rules")
+    report = compute_conventions(root).model_copy(
+        update={
+            "surfaces": (
+                SurfaceFamily(kind="mirrored", stem="load", module=homes[0], surfaces=homes),
+                SurfaceFamily(kind="helper", stem="to", module=homes[0], surfaces=homes),
+            )
+        }
+    )
+
+    headers = compute_headers(report, root, discover_modules(root))
+
+    assert {h.module: h.mirrored_by for h in headers if h.module in homes} == {
+        "myapp.cli.run": ("load also in myapp.core.report, myapp.core.rules",),
+        "myapp.core.report": ("load also in myapp.cli.run, myapp.core.rules",),
+        "myapp.core.rules": ("load also in myapp.cli.run, myapp.core.report",),
+    }
+
+
+@pytest.mark.parametrize(
+    ("owns", "width", "lines"),
+    [
+        # The label column is 18 wide, so "aaaa, bbbb" ends exactly at 28.
+        (("aaaa", "bbbb"), 28, ["archy:owns        aaaa, bbbb"]),
+        (("aaaa", "bbbb"), 27, ["archy:owns        aaaa,", "                  bbbb"]),
+        # A one-character first value is still a place to cut.
+        (("a", "bbbbbbbbbb"), 22, ["archy:owns        a,", "                  bbbbbbbbbb"]),
+    ],
+)
+def test_render_header_wraps_only_past_the_width(
+    owns: tuple[str, ...], width: int, lines: list[str]
+):
+    header = ModuleHeader(module="m", path="m.py", owns=owns)
+
+    assert render_header(header, width=width).splitlines() == lines
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("import os\n", '"""archy:owns        z\n"""\n\nimport os\n'),
+        ("# c", '# c\n"""archy:owns        z\n"""\n'),
+        ("# c\nimport os\n", '# c\n"""archy:owns        z\n"""\n\nimport os\n'),
+        # A leading constant that is not a string is not a docstring.
+        ("1\n", '"""archy:owns        z\n"""\n\n1\n'),
+    ],
+)
+def test_a_new_docstring_goes_after_the_comment_preamble_only(source: str, expected: str):
+    assert apply_header(source, "archy:owns        z") == expected
+
+
+def test_three_concatenated_strings_are_still_not_a_single_literal():
+    with pytest.raises(ValueError, match="single string literal"):
+        apply_header("'a' 'b' 'c'\n", "archy:owns        z")
