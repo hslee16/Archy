@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 # for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
 # values here are the smallest value flagged, so "more than 4 arguments" is 5.
 DEFAULT_MIN_ARGUMENTS = 5  # cs: Excess Number of Function Arguments, more than 4
-DEFAULT_MIN_CODE_LINES = 71  # cs: Large Method, more than 70 lines of code
+DEFAULT_MIN_CODE_LINES = 70  # cs: Large Method, at least 70 lines of code
 DEFAULT_MIN_NESTING = 4  # cs: Deep, Nested Complexity, depth of 4 or more
 DEFAULT_MIN_BOOL_OPS = 2  # cs: Complex Conditional, 2 or more boolean operators
 

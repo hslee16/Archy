@@ -13,6 +13,14 @@ before treating any of them as evidence that the idea worked. Shipping a feature
 and measuring that it helps are different claims, and this file only makes the
 first one.
 
+**Unreleased**
+
+- **Large Method boundary** ([#1336](https://github.com/hslee16/archy/issues/1336)):
+  `archy health` flags functions with at least 70 code lines, including exactly
+  70, rather than starting at 71. Blank and comment lines remain excluded.
+  The smell detector version is now 2; re-run `archy snapshot` to replace older
+  smell baselines before comparing them with the corrected detector.
+
 **Foundations**
 
 - Tree-sitter import graph; `__init__.py` re-export resolution; Tarjan cycle detection.
