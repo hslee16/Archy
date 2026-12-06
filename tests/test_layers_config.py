@@ -365,7 +365,20 @@ def test_load_config_sdp_tolerance_accepts_unit_interval_bounds(tmp_path: Path, 
     assert load_config(cfg).sdp.tolerance == float(raw)
 
 
-@pytest.mark.parametrize("bad", [".nan", ".inf", "-.inf", "-0.1", "-5", "1.01", "2"])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        ".nan",
+        ".inf",
+        "-.inf",
+        "-0.1",
+        "-5",
+        "1.01",
+        "2",
+        pytest.param("1" + "0" * 400, id="int-too-large-for-float"),
+        pytest.param("-1" + "0" * 400, id="negative-int-too-large-for-float"),
+    ],
+)
 def test_load_config_sdp_tolerance_rejects_non_finite_or_out_of_range(tmp_path: Path, bad: str):
     cfg = tmp_path / "archy.yaml"
     cfg.write_text(f"layers: {{}}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: {bad}\n")
