@@ -108,7 +108,16 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         config.min_layers_present is not None
         and coverage.layers_present < config.min_layers_present
     )
-    unverified = contracts_unverified(config, coverage, violations)
+    reason = config.no_rules_reason()
+    if reason is not None:
+        reason = f"{reason}."
+    elif contracts_unverified(config, coverage, violations):
+        reason = (
+            f"{config.forbid_declared()}, but this check "
+            "governs too little of the graph to verify them; it sees DIRECT edges only. "
+            "Call archy_check(contracts=True) to evaluate them transitively via "
+            "import-linter, which sees paths a direct-edge check cannot."
+        )
     return CheckPayload(
         config_path=str(config_path),
         violations=tuple(violations),
@@ -125,16 +134,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         transitive_checked=False,
-        transitive_unverified_reason=(
-            (
-                f"{config.forbid_declared()}, but this check "
-                "governs too little of the graph to verify them; it sees DIRECT edges only. "
-                "Call archy_check(contracts=True) to evaluate them transitively via "
-                "import-linter, which sees paths a direct-edge check cannot."
-            )
-            if unverified
-            else None
-        ),
+        transitive_unverified_reason=reason,
     )
 
 

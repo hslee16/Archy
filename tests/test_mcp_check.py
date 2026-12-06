@@ -438,9 +438,8 @@ def test_check_says_it_only_saw_direct_edges(tmp_path: Path):
     assert "contracts=True" in wire["transitive_unverified_reason"]
 
 
-def test_check_stays_quiet_when_there_is_nothing_to_verify(tmp_path: Path):
-    """No `forbid` rule means no unproven rule. A reason printed on every clean
-    run is one a reader learns to skip."""
+def test_check_names_the_absence_of_all_rules(tmp_path: Path):
+    """A layer map without rules cannot distinguish a pass from no check."""
 
     (tmp_path / "app").mkdir()
     (tmp_path / "app" / "__init__.py").write_text("")
@@ -450,7 +449,7 @@ def test_check_stays_quiet_when_there_is_nothing_to_verify(tmp_path: Path):
     payload = run_check(tmp_path, config_path=None)
 
     assert isinstance(payload, CheckPayload)
-    assert payload.model_dump()["transitive_unverified_reason"] is None
+    assert "no rule is declared" in payload.model_dump()["transitive_unverified_reason"]
 
 
 def test_check_transitive_checked_needs_a_verdict_not_a_request(tmp_path: Path, monkeypatch):

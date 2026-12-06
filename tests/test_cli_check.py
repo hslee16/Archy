@@ -515,14 +515,14 @@ def test_check_json_says_whether_it_looked_transitively(tmp_path: Path):
     assert "--contracts" in payload["transitive_unverified_reason"]
 
 
-def test_check_json_reason_is_absent_without_forbid_rules(tmp_path: Path):
+def test_check_json_names_the_absence_of_all_rules(tmp_path: Path):
     root = _make_uncovered_forbid_project(tmp_path)
     (root / "archy.yaml").write_text(_SHIPPING_LAYERS_NO_FORBID)
 
     payload = _invoke_json(["check", str(root), "--format", "json"])
 
     assert payload["transitive_checked"] is False
-    assert payload["transitive_unverified_reason"] is None
+    assert "no rule is declared" in payload["transitive_unverified_reason"]
 
 
 def test_findings_only_baseline_drops_required_reach_detail(tmp_path: Path):

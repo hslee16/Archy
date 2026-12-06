@@ -90,9 +90,9 @@ def _reach_violations_to_text(
 
 
 def _violations_to_text(
-    violations: list[Violation], config_path: Path, coverage: LayerCoverage
+    violations: list[Violation], config_path: Path, coverage: LayerCoverage, config: LayerConfig
 ) -> str:
-    """The headline verdict, qualified by coverage when coverage is degenerate.
+    """The headline verdict, qualified when no rule exists or coverage is degenerate.
 
     A clean pass under a config that governs no edges is true and useless: it
     says nothing was found without saying nothing was looked at. The numbers
@@ -105,6 +105,8 @@ def _violations_to_text(
     replacement. The exit code is untouched -- see `check`.
     """
     if not violations:
+        if reason := config.no_rules_reason():
+            return f"# No layer violations, but {reason} (config: {config_path})."
         if coverage.governs_nothing:
             return (
                 f"# No layer violations, but no module in the tree falls under any root "
