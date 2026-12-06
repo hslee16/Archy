@@ -185,7 +185,8 @@ class LayerConfig(BaseModel):
 
     def no_rules_reason(self) -> str | None:
         """Explain a check with only a layer map, shared by CLI and MCP (#1226)."""
-        if self.forbid or self.required or self.sdp.enabled or self.min_layers_present is not None:
+        has_floor = self.min_layers_present is not None
+        if any((self.forbid, self.required, self.sdp.enabled, has_floor)):
             return None
         return NO_RULES_REASON
 
