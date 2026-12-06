@@ -26,6 +26,7 @@ from archy.cycles import Cycle, CycleEdge
 from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ViolationSetDiff
 from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, Violation
 from tests.cli_helpers import _make_layered_project, _make_two_cycle_project, _strict
+from tests.git_helpers import init_git_repo as _init_git_repo
 
 RULE = ForbidRule(from_layer="core", to_layer="cli")
 
@@ -249,3 +250,34 @@ def test_check_annotates_an_unsatisfied_required_reach_rule_without_a_file():
 
     assert (note.level, note.path, note.line) == ("error", "", None)
     assert note.message == "pkg.a does not reach pkg.reg"
+
+
+def test_github_annotations_anchor_to_git_root_from_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("GITHUB_WORKSPACE", raising=False)
+    _init_git_repo(tmp_path)
+    sub = tmp_path / "app"
+    sub.mkdir()
+    _make_layered_project(sub, with_violation=True)
+    monkeypatch.chdir(sub)
+
+    result = CliRunner().invoke(main, ["check", ".", "--format", "github"])
+
+    first = result.stdout.splitlines()[0]
+    assert first.startswith("::error file=app/myapp/core/api.py,line=1,")
+
+
+def test_github_annotations_prefer_github_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    sub = tmp_path / "services" / "api"
+    sub.mkdir(parents=True)
+    project = _make_layered_project(sub, with_violation=True)
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.chdir(sub)
+
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "github"])
+
+    first = result.stdout.splitlines()[0]
+    assert first.startswith("::error file=services/api/myapp/core/api.py,line=1,")

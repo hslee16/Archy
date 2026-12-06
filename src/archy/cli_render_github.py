@@ -20,6 +20,7 @@ archy:mirrored-by github_lines -> archy.cli_check, archy.cli_history
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.cycles import Cycle
 from archy.diff import DiffReport
+from archy.gitlog import resolve_repo_root
 from archy.layers_models import ReachViolation, Violation
 
 # GitHub's documented limit: 10 annotations per level (error, warning, notice) per step.
@@ -55,20 +57,35 @@ def escape_property(text: str) -> str:
     return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
-def _anchored(path: str, root: Path) -> str:
-    """`path` (relative to the scanned project) as a path relative to the working directory.
+def _anchor_candidates(root: Path) -> tuple[Path, ...]:
+    """Ordered workspace bases for GitHub `file=` anchoring (#1230)."""
+    candidates: list[Path] = []
+    workspace = os.environ.get("GITHUB_WORKSPACE", "").strip()
+    if workspace:
+        candidates.append(Path(workspace).resolve())
+    repo_root = resolve_repo_root(root)
+    if repo_root is not None:
+        candidates.append(repo_root.resolve())
+    candidates.append(Path.cwd().resolve())
+    return tuple(candidates)
 
-    GitHub resolves `file=` against the repository, which is the working directory in a
-    workflow. `archy check services/api` reports `app/x.py`; the annotation needs
-    `services/api/app/x.py` or it lands on the wrong file, or none. A path that is not
-    under the working directory is left as given.
+
+def _anchored(path: str, root: Path, *, bases: tuple[Path, ...] | None = None) -> str:
+    """`path` (relative to the scanned project) relative to workspace, git root, or cwd.
+
+    GitHub resolves `file=` against the repository workspace root. When running from a
+    subdirectory (`working-directory:`), anchoring to `GITHUB_WORKSPACE`, else the git
+    top-level, else the working directory keeps `file=` repo-relative (`app/x.py`).
     """
     if not path:
         return ""
-    try:
-        return (root / path).resolve().relative_to(Path.cwd().resolve()).as_posix()
-    except ValueError:
-        return path
+    target = (root / path).resolve()
+    for base in bases if bases is not None else _anchor_candidates(root):
+        try:
+            return target.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return path
 
 
 def _command(a: Annotation) -> str:
@@ -111,7 +128,9 @@ def github_lines(annotations: Sequence[Annotation]) -> list[str]:
     return lines
 
 
-def _violation(v: Violation, level: str, tail: str, root: Path) -> Annotation:
+def _violation(
+    v: Violation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...] | None = None
+) -> Annotation:
     return Annotation(
         level=level,
         title="archy layer violation",
@@ -119,7 +138,7 @@ def _violation(v: Violation, level: str, tail: str, root: Path) -> Annotation:
             f"{v.source} imports {v.target}, which breaks "
             f"{v.rule.from_layer} -> {v.rule.to_layer}{tail}"
         ),
-        path=_anchored(v.path, root),
+        path=_anchored(v.path, root, bases=bases),
         line=v.lines[0] if v.path and v.lines else None,
     )
 
@@ -128,14 +147,16 @@ def _reach(v: ReachViolation, level: str, tail: str) -> Annotation:
     return Annotation(level=level, title="archy required-reach violation", message=v.detail + tail)
 
 
-def _cycle(c: Cycle, level: str, root: Path) -> Annotation:
+def _cycle(
+    c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...] | None = None
+) -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
     ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""
     return Annotation(
         level=level,
         title="archy new cycle",
         message=f"new import cycle of {len(c.modules)} module(s): {ring}",
-        path=_anchored(located.path, root) if located else "",
+        path=_anchored(located.path, root, bases=bases) if located else "",
         line=located.lines[0] if located else None,
     )
 
@@ -149,13 +170,14 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
     """
     level = "error" if strict else "warning"
     tail = "; the baseline has no such edge"
+    bases = _anchor_candidates(root)
     return [
-        *(_violation(v, level, tail, root) for v in result.violations.added),
+        *(_violation(v, level, tail, root, bases=bases) for v in result.violations.added),
         *(
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_cycle(c, level, root) for c in result.cycles.added),
+        *(_cycle(c, level, root, bases=bases) for c in result.cycles.added),
     ]
 
 
@@ -163,7 +185,8 @@ def check_annotations(
     violations: Iterable[Violation], reach_violations: Iterable[ReachViolation], *, root: Path
 ) -> list[Annotation]:
     """One error per layer violation and unsatisfied required-reach rule `check` found."""
+    bases = _anchor_candidates(root)
     return [
-        *(_violation(v, "error", "", root) for v in violations),
+        *(_violation(v, "error", "", root, bases=bases) for v in violations),
         *(_reach(v, "error", "") for v in reach_violations),
     ]
