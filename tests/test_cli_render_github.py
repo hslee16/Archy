@@ -23,8 +23,14 @@ from archy.cli_render_github import (
     github_lines,
 )
 from archy.cycles import Cycle, CycleEdge
-from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ViolationSetDiff
-from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, Violation
+from archy.diff import (
+    CycleSetDiff,
+    DiffReport,
+    ReachViolationSetDiff,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
+from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, SdpViolation, Violation
 from tests.cli_helpers import _make_layered_project, _make_two_cycle_project, _strict
 
 RULE = ForbidRule(from_layer="core", to_layer="cli")
@@ -249,3 +255,32 @@ def test_check_annotates_an_unsatisfied_required_reach_rule_without_a_file():
 
     assert (note.level, note.path, note.line) == ("error", "", None)
     assert note.message == "pkg.a does not reach pkg.reg"
+
+
+def test_diff_annotates_added_sdp_violations():
+    sdp = SdpViolation(
+        source="pkg.stable",
+        target="pkg.unstable",
+        source_instability=0.0,
+        target_instability=0.75,
+        lines=(4,),
+        path="pkg/stable.py",
+    )
+    report = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(),
+        violations=ViolationSetDiff(),
+        sdp_violations=SdpViolationSetDiff(added=(sdp,), resolved=()),
+    )
+
+    [err] = diff_annotations(report, strict=True, root=Path.cwd())
+    [warn] = diff_annotations(report, strict=False, root=Path.cwd())
+
+    assert (err.level, err.title, err.path, err.line) == (
+        "error",
+        "archy SDP violation",
+        "pkg/stable.py",
+        4,
+    )
+    assert "pkg.stable (I=0.00) imports pkg.unstable (I=0.75, gap=+0.75)" in err.message
+    assert warn.level == "warning"
