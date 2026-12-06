@@ -37,6 +37,24 @@ def test_extracts_relative_imports():
     ]
 
 
+@pytest.mark.parametrize(
+    ("source", "module", "is_relative"),
+    [
+        pytest.param(b"from pkg . b import go\n", "pkg.b", False, id="from-absolute"),
+        pytest.param(b"import pkg . c\n", "pkg.c", False, id="import-absolute"),
+        pytest.param(b"from . d import go\n", ".d", True, id="from-relative"),
+        pytest.param(b"from . \\\ne import go\n", ".e", True, id="from-continued"),
+        pytest.param(b"import pkg . c as alias\n", "pkg.c", False, id="import-aliased"),
+        pytest.param(b"from . . pkg . nested import go\n", "..pkg.nested", True, id="from-parent"),
+    ],
+)
+def test_extracts_import_module_with_whitespace(source: bytes, module: str, is_relative: bool):
+    compile(source, "<import fixture>", "exec")
+    result = parse_source(source)
+    assert not result.has_errors
+    assert [(ref.module, ref.is_relative) for ref in result.imports] == [(module, is_relative)]
+
+
 def test_multiple_imports_preserve_order_by_line():
     src = b"import a\nimport b\nfrom c import d\n"
     result = parse_source(src)
