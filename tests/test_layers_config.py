@@ -386,6 +386,29 @@ def test_load_config_sdp_tolerance_rejects_non_finite_or_out_of_range(tmp_path: 
         load_config(cfg)
 
 
+@pytest.mark.parametrize("bad", ['"0.5"', "high", "true", "[0.5]"])
+def test_load_config_sdp_tolerance_rejects_a_non_number(tmp_path: Path, bad: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"sdp:\n  tolerance: {bad}\n")
+    with pytest.raises(LayerConfigError, match=r"`sdp\.tolerance` must be a number"):
+        load_config(cfg)
+
+
+def test_load_config_accepts_a_floating_pattern_that_ends_at_its_package(tmp_path: Path):
+    """`**.services` is the shortest floating pattern: `**` and one package name."""
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text("layers:\n  a: {modules: ['**.services']}\n")
+    assert load_config(cfg).layers[0].patterns == ("**.services",)
+
+
+@pytest.mark.parametrize("pattern", ["pkg.1x", "**.services.1x"])
+def test_load_config_checks_the_first_segment_after_the_package(tmp_path: Path, pattern: str):
+    cfg = tmp_path / "archy.yaml"
+    cfg.write_text(f"layers:\n  a: {{modules: ['{pattern}']}}\n")
+    with pytest.raises(LayerConfigError, match="segment '1x' must be a package name"):
+        load_config(cfg)
+
+
 @pytest.mark.parametrize(
     ("body", "dup_key"),
     [
