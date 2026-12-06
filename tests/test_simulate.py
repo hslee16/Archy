@@ -360,3 +360,27 @@ def test_coverage_survives_model_dump(tmp_path: Path):
     applied = result.model_dump()["applied"]
     assert applied["coverage"] == "none"
     assert applied["skipped"] == ("add app.a -> app.bb",)
+
+
+def test_an_all_rejected_delta_reports_none_coverage(tmp_path: Path):
+    project = _make_pkg(tmp_path, {"a.py": "", "b.py": ""})
+    g = _internal(project)
+    result = find_simulate(
+        g, add=[("app.a", "app.b")], remove=[("app.a", "app.b")], project_root=project
+    )
+    assert result.applied.rejected == ("app.a -> app.b (both add and remove)",)
+    assert result.applied.coverage == "none"
+    assert result.model_dump()["applied"]["coverage"] == "none"
+
+
+def test_a_partially_rejected_delta_reports_partial_coverage(tmp_path: Path):
+    project = _make_pkg(tmp_path, {"a.py": "", "b.py": "", "c.py": ""})
+    g = _internal(project)
+    result = find_simulate(
+        g,
+        add=[("app.a", "app.b"), ("app.b", "app.c")],
+        remove=[("app.a", "app.b")],
+        project_root=project,
+    )
+    assert result.applied.rejected == ("app.a -> app.b (both add and remove)",)
+    assert result.applied.coverage == "partial"
