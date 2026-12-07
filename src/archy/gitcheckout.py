@@ -19,6 +19,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from archy.gitlog import require_commit
 
@@ -28,7 +29,8 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
     """The project folder `root` as it was at `ref`, inside a temporary directory.
 
     Raises ValueError when `root` is not in a git repository, `ref` is not a
-    commit, or git cannot produce the archive; the message names the cause.
+    commit, git cannot produce the archive, or it cannot be extracted; the message
+    names the cause.
     """
     repo = require_commit(root, ref)
     scratch = Path(tempfile.mkdtemp(prefix="archy-at-ref-"))
@@ -50,10 +52,23 @@ def _extract(repo: Path, ref: str, into: Path) -> None:
         if proc.returncode != 0:
             raise ValueError(f"could not read {ref!r} from git: {proc.stderr.strip()}")
         tarball.seek(0)
-        with tarfile.open(fileobj=tarball) as archive:
-            # `data` refuses links and paths that leave `into`; older patch releases
-            # of 3.10 and 3.11 have no filter argument.
-            if hasattr(tarfile, "data_filter"):
-                archive.extractall(into, filter="data")
-            else:
-                archive.extractall(into)
+        try:
+            _unpack(tarball, into)
+        except tarfile.ReadError as exc:
+            # What an empty tree archives to is not a tar `tarfile` can read.
+            raise ValueError(
+                f"could not extract {ref!r} from git: no readable archive (is its tree empty?)"
+            ) from exc
+        except tarfile.TarError as exc:
+            # The filter refusing a member, such as a link that leaves the tree.
+            raise ValueError(f"could not extract {ref!r} from git: {exc}") from exc
+
+
+def _unpack(tarball: IO[bytes], into: Path) -> None:
+    with tarfile.open(fileobj=tarball) as archive:
+        # `data` refuses links and paths that leave `into`; older patch releases
+        # of 3.10 and 3.11 have no filter argument.
+        if hasattr(tarfile, "data_filter"):
+            archive.extractall(into, filter="data")
+        else:
+            archive.extractall(into)

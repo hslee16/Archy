@@ -17,9 +17,9 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
-                  git_visible_python, normalize_py_path, require_commit,
-                  resolve_changed_paths, resolve_repo_root, resolve_since_log_args,
-                  since_window_empty
+                  git_visible_python, is_ancestor_of_head, normalize_py_path,
+                  require_commit, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,
@@ -129,11 +129,18 @@ def require_commit(root: Path, ref: str, *, option: str = "--since") -> Path:
             f"{root} is not inside a git repository (or git is unavailable); "
             f"{option} compares against a git ref."
         )
-    if not _resolves_to_commit(repo, ref):
+    # `^X` passes `rev-parse --verify` but excludes X; it names no commit to read.
+    if ref.startswith("^") or not _resolves_to_commit(repo, ref):
         raise ValueError(
             f"{ref!r} is not a git ref that resolves to a commit (a shallow clone may not have it)."
         )
     return repo
+
+
+def is_ancestor_of_head(root: Path, ref: str) -> bool:
+    """Whether `ref` is in HEAD's history. False also when git cannot tell."""
+    verdict = _run_git(root, "merge-base", "--is-ancestor", ref, "HEAD", check=False)
+    return verdict.returncode == 0
 
 
 def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:

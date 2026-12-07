@@ -38,7 +38,7 @@ from archy.diff import (
     take_snapshot,
 )
 from archy.diff_since import LoadPair, ScanOptions, baseline_at_ref
-from archy.gitlog import require_commit
+from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph import ScanTooLargeError, zero_modules_reason
 from archy.graph_namespace import namespace_gap_reason
 from archy.layers import LayerConfigError, discover_config, load_config
@@ -62,8 +62,15 @@ NO_CONFIG_NOTE = (
     "rules were not checked."
 )
 RULES_CHANGED_NOTE = (
-    "The rules in archy.yaml differ between the base and the current tree, so an added or "
-    "resolved violation may come from the rule change and not from the code."
+    "archy.yaml differs between the base and the current tree (rules, `exclude:`, `roots:` "
+    "or stable-dependencies settings), so added and resolved findings (cycles, smells, "
+    "violations) and the score change may all come from the config change and not from "
+    "the code."
+)
+NOT_ANCESTOR_NOTE = (
+    "The ref is not an ancestor of HEAD (or a shallow clone lacks the history to tell), so "
+    "what changed on the ref's side since the two diverged shows up here too, reversed. "
+    "Compare with `git merge-base <ref> HEAD` to see only this branch's changes."
 )
 
 
@@ -102,7 +109,10 @@ class ScoreComparison(BaseModel):
     base_modules: int | None = None
     noise: float = NOISE
     tolerance: float = TOLERANCE
+    # archy's own sentences only: Markdown prints them as they are.
     notes: tuple[str, ...] = ()
+    # Each names directories of the project, so Markdown has to quote it.
+    namespace_warnings: tuple[str, ...] = ()
     # What each scan could not read; findings from those files are missing.
     unparsed_files: tuple[str, ...] = ()
     unreadable_dirs: tuple[str, ...] = ()
@@ -117,6 +127,24 @@ class ScoreComparison(BaseModel):
 
     @computed_field
     @property
+    def verdict_caveat(self) -> str | None:
+        """Why the verdict and the counts may be wrong, to be read beside them."""
+        unread = (
+            self.unparsed_files
+            + self.unreadable_dirs
+            + self.base_unparsed_files
+            + self.base_unreadable_dirs
+        )
+        if not self.compared or not unread:
+            return None
+        return (
+            f"{len(unread)} unread path(s) across the two sides: a finding may read as "
+            "resolved or added, and the score as better or worse, only because a file "
+            "was not read"
+        )
+
+    @computed_field
+    @property
     def findings_added(self) -> int | None:
         return self._count("added", self.smells.gained if self.smells else ())
 
@@ -126,7 +154,7 @@ class ScoreComparison(BaseModel):
         return self._count("resolved", self.smells.cleared if self.smells else ())
 
     def _count(self, side: str, smells: tuple) -> int | None:
-        """How many findings are on one side; None when nothing was compared."""
+        """How many findings were `added` or `resolved`; None when nothing was compared."""
         if not self.compared:
             return None
         sets = (self.cycles, self.violations, self.sdp_violations, self.required_violations)
@@ -183,7 +211,7 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         problem = zero_modules_reason(path, "scored", graph.graph.get("unreadable_dirs", ()))
     else:
         base, problem = _base_at(path, ref, surface)
-    notes = [namespace_gap_reason(g) for g in graph.graph.get("namespace_gaps", ())]
+    notes: list[str] = []
     if current.score.inputs.module_count == 0:
         notes.append(f"The current score is vacuous: {VACUOUS_SCORE_NOTE}.")
     # What is known of the current side whether or not there is a base to compare with.
@@ -195,12 +223,20 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         notes=tuple(notes),
+        namespace_warnings=tuple(
+            namespace_gap_reason(g) for g in graph.graph.get("namespace_gaps", ())
+        ),
     )
     if base is None:
         return Compared(one_sided, current, graph)
     current = with_smells(current, path, surface.scan(path), git_visible=True)
     report = compute_diff(base.snapshot, current)
-    notes = [*_rule_notes(base, current, path), *notes, *_smell_notes(report)]
+    notes = [
+        *_history_notes(path, ref),
+        *_rule_notes(base, current, path),
+        *notes,
+        *_smell_notes(report),
+    ]
     two_sided = {**_two_sided(base, report), "notes": tuple(notes)}
     return Compared(one_sided.model_copy(update=two_sided), current, graph)
 
@@ -213,8 +249,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
         seen["folder"] = folder
         graph, full = surface.load_pair(folder)
         seen["attrs"] = dict(graph.graph)
-        config = discover_config(folder)
-        seen["sdp"] = None if config is None else load_config(config).sdp
+        seen["sdp"] = _sdp_settings(folder)
         return graph, full
 
     try:
@@ -260,15 +295,24 @@ def _smell_notes(report: DiffReport) -> list[str]:
         return []
     skipped = len(report.smells.skipped)
     unmeasured = (
-        f"{skipped} file(s) could not be measured for smells on one side, so their smells "
-        "are not compared."
+        f"{skipped} file(s) could not be measured for smells on at least one side, so "
+        "their smells are not compared."
     )
     return [*([unmeasured] if skipped else []), *report.smells.notes]
 
 
+def _history_notes(path: Path, ref: str) -> list[str]:
+    return [] if is_ancestor_of_head(path, ref) else [NOT_ANCESTOR_NOTE]
+
+
+def _sdp_settings(folder: Path) -> object:
+    """The stable-dependencies settings, which the rules fingerprint leaves out."""
+    config = discover_config(folder)
+    return None if config is None else load_config(config).sdp
+
+
 def _rule_notes(base: _Base, current: CapturedSnapshot, path: Path) -> list[str]:
-    config_path = discover_config(path)
-    sdp = None if config_path is None else load_config(config_path).sdp
+    sdp = _sdp_settings(path)
     if base.snapshot.rules is None and current.rules is None:
         return [NO_CONFIG_NOTE]
     if base.snapshot.rules != current.rules or base.sdp != sdp:

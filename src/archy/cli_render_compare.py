@@ -13,7 +13,7 @@ from collections.abc import Callable
 from archy.cycles import Cycle
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
-from archy.score_compare import NOISE, ScoreComparison
+from archy.score_compare import NOISE, REGRESSION, ScoreComparison
 
 _Code = Callable[[str], str]
 
@@ -28,11 +28,11 @@ def _plain(value: str) -> str:
     return value
 
 
-def _code(value: str) -> str:
+def _code(value: str, *, cap: int | None = _MAX_TEXT) -> str:
     """One line, no backticks, capped, in a code span."""
     cleaned = re.sub(r"[`\r\n\t]+", " ", value).strip()
-    if len(cleaned) > _MAX_TEXT:
-        cleaned = cleaned[:_MAX_TEXT] + "..."
+    if cap is not None and len(cleaned) > cap:
+        cleaned = cleaned[:cap] + "..."
     return f"`{cleaned}`"
 
 
@@ -61,15 +61,14 @@ def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
 
 
 def _reach_row(v: ReachViolation, code: _Code, *, current: bool) -> str:
-    target = code(v.rule.must_reach)
     if current:
         return f"required reach: {code(v.detail)}"
-    if v.module is None:
-        return (
-            f"required reach: the rule {code(v.rule.describe_source())} must reach {target} "
-            "can be checked again"
-        )
-    return f"required reach: {code(v.module)} now reaches {target}"
+    # A fix, a deleted module and a removed rule all end here, so say only what is known.
+    who = f"the rule {code(v.rule.describe_source())}" if v.module is None else code(v.module)
+    return (
+        f"required reach: the failure of {who} to reach {code(v.rule.must_reach)} "
+        "is no longer reported"
+    )
 
 
 def _smell_row(f: Finding, code: _Code) -> str:
@@ -109,18 +108,23 @@ def _direction(value: float) -> str:
 
 
 def _verdict(c: ScoreComparison) -> str:
-    if c.verdict == "regression":
-        return f"regression (a drop of {c.tolerance:g} or more)"
+    if c.verdict == REGRESSION:
+        return f"{c.verdict} (a drop of {c.tolerance:g} or more)"
     return str(c.verdict)
 
 
-def _unread(c: ScoreComparison) -> list[tuple[str, tuple[str, ...]]]:
+def _caveat(c: ScoreComparison) -> str:
+    """What follows a verdict or a count on its own line; empty when nothing applies."""
+    return f" (CAUTION: {c.verdict_caveat})" if c.verdict_caveat else ""
+
+
+def _unread(c: ScoreComparison, code: _Code) -> list[tuple[str, tuple[str, ...]]]:
     """What a scan could not read, with the consequence, for each side that has any."""
     sides = (
         ("did not parse cleanly in the current tree", c.unparsed_files),
         ("could not be listed in the current tree", c.unreadable_dirs),
-        (f"did not parse cleanly at {c.ref}", c.base_unparsed_files),
-        (f"could not be listed at {c.ref}", c.base_unreadable_dirs),
+        (f"did not parse cleanly at {code(c.ref)}", c.base_unparsed_files),
+        (f"could not be listed at {code(c.ref)}", c.base_unreadable_dirs),
     )
     return [(what, names) for what, names in sides if names]
 
@@ -135,14 +139,17 @@ def _compare_to_text(c: ScoreComparison) -> str:
         lines.extend(_text_findings(c))
         lines.extend(_text_score(c))
     lines.extend(
-        f"# warning: {len(names)} path(s) {what}: {', '.join(names)}" for what, names in _unread(c)
+        f"# warning: {len(names)} path(s) {what}: {', '.join(names)}"
+        for what, names in _unread(c, _plain)
     )
+    lines.extend(f"# warning: {warning}" for warning in c.namespace_warnings)
     lines.extend(f"# note: {note}" for note in c.notes)
     return "\n".join(lines)
 
 
 def _text_findings(c: ScoreComparison) -> list[str]:
-    lines = ["", f"# findings: {c.findings_added} added, {c.findings_resolved} resolved"]
+    counts = f"{c.findings_added} added, {c.findings_resolved} resolved"
+    lines = ["", f"# findings: {counts}{_caveat(c)}"]
     for title, rows in _finding_groups(c, _plain):
         lines.append(f"## {title} ({len(rows)})")
         lines.extend(f"  {row}" for row in rows)
@@ -154,7 +161,7 @@ def _text_score(c: ScoreComparison) -> list[str]:
     lines = [
         "",
         f"# score: {c.base.overall:.4f} -> {c.current.overall:.4f} "
-        f"({_delta(c.delta.overall)}), {_verdict(c)}",
+        f"({_delta(c.delta.overall)}), {_verdict(c)}{_caveat(c)}",
     ]
     for axis in _AXES:
         change = getattr(c.delta, axis)
@@ -180,13 +187,15 @@ def _compare_to_markdown(c: ScoreComparison) -> str:
         ]
     else:
         lines += [*_markdown_findings(c), "", *_markdown_score(c)]
-    for what, names in _unread(c):
+    for what, names in _unread(c, _code):
         shown = ", ".join(_code(n) for n in names[:_MAX_LISTED])
         more = len(names) - _MAX_LISTED
         tail = f" and {more} more" if more > 0 else ""
         lines += ["", f"**Warning:** {len(names)} path(s) {what}: {shown}{tail}"]
-    if c.notes:
-        lines += ["", *(f"- {note}" for note in c.notes)]
+    # A warning is longer than a name, so it is quoted without the name's cap.
+    bullets = [*(_code(w, cap=None) for w in c.namespace_warnings), *c.notes]
+    if bullets:
+        lines += ["", *(f"- {bullet}" for bullet in bullets)]
     return "\n".join(lines)
 
 
@@ -194,7 +203,7 @@ def _markdown_findings(c: ScoreComparison) -> list[str]:
     lines = [
         "### Findings",
         "",
-        f"**{c.findings_added} added, {c.findings_resolved} resolved**",
+        f"**{c.findings_added} added, {c.findings_resolved} resolved**{_caveat(c)}",
     ]
     for title, rows in _finding_groups(c, _code):
         lines += ["", f"{title} ({len(rows)}):", ""]
@@ -210,7 +219,7 @@ def _markdown_score(c: ScoreComparison) -> list[str]:
         "### Score",
         "",
         f"**Overall: {c.base.overall:.4f} -> {c.current.overall:.4f} "
-        f"({_delta(c.delta.overall)})**, {_verdict(c)}",
+        f"({_delta(c.delta.overall)})**, {_verdict(c)}{_caveat(c)}",
         "",
         "| Axis | base | current | change |",
         "|------|-----:|--------:|-------:|",

@@ -378,11 +378,12 @@ archy score path/to/project --strict --strict-tolerance 0.0
 ### Compare with a git ref
 
 ```bash
-archy score path/to/project --compare-to origin/main
-archy score path/to/project --compare-to origin/main --format markdown   # for a pull request or job summary
+base=$(git merge-base origin/main HEAD)   # where this branch left main, not main's tip
+archy score path/to/project --compare-to "$base"
+archy score path/to/project --compare-to "$base" --format markdown   # for a pull request or job summary
 ```
 
-Lists what was added and resolved since the ref (cycles, layer, stable-dependencies and required-reach violations, function smells), matched the way `diff --since` matches them, then the score change per axis. An overall change within 0.0005 is `no change`; a drop of 0.02 or more is named `regression`. It is a report: the exit code does not depend on what it finds, so it cannot be combined with `--strict`, `--strict-tolerance`, `--record` or `--all`. Both sides are scored by the archy you run.
+Lists what was added and resolved since the ref (cycles, layer, stable-dependencies and required-reach violations, function smells), matched the way `diff --since` matches them, then the score change per axis. An overall change within 0.0005 is `no change`; a drop of 0.02 or more is named `regression`. It is a report: the exit code does not depend on what it finds, so it cannot be combined with `--strict`, `--strict-tolerance`, `--record` or `--all`. Both sides are scored by the archy you run. A ref that is not an ancestor of HEAD is compared as asked, with a note, and a file that either side could not read puts a caution beside the verdict (`verdict_caveat` in JSON and MCP).
 
 A base that cannot be compared (no Python module in the project folder at the ref, or a tree there that cannot be scanned) says `not compared` and why, and shows the current score only. A ref that is not a commit, such as one a shallow CI clone does not have, is an error. `--format json` carries the same under `comparison`, as does MCP `archy_score(compare_to=...)`.
 

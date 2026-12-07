@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -20,14 +22,16 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cycles import Cycle
-from archy.diff import CycleSetDiff, ScoreDelta, SdpViolationSetDiff
+from archy.diff import CycleSetDiff, ReachViolationSetDiff, ScoreDelta, SdpViolationSetDiff
 from archy.health_models import Finding
-from archy.layers_models import SdpViolation
+from archy.layers_models import ReachViolation, RequiredRule, SdpViolation
 from archy.mcp import create_server
 from archy.mcp_runs import run_score_comparison
+from archy.mcp_tool_descriptions import ARCHY_SCORE_DESCRIPTION
 from archy.score_compare import (
     NO_CONFIG_NOTE,
     NOISE,
+    NOT_ANCESTOR_NOTE,
     RULES_CHANGED_NOTE,
     TOLERANCE,
     AxisScores,
@@ -347,9 +351,6 @@ def test_a_plain_score_carries_no_comparison(repo: Path):
     assert "comparison" not in payload
 
 
-# Notes: what the reader should not conclude.
-
-
 def test_a_removed_rule_is_not_presented_as_a_clean_fix(tmp_path: Path):
     """The import is still there; only the rule went, so the violation "resolves"."""
     root = _repo(tmp_path / "repo", BASE, {"archy.yaml": RULES.split("forbid:")[0]})
@@ -391,11 +392,8 @@ def test_a_file_unreadable_at_the_ref_is_named(tmp_path: Path):
 
     assert c["base_unparsed_files"] == ["pkg/broken.py"]  # the fixture does not parse at HEAD
     assert c["unparsed_files"] == []
-    assert "did not parse cleanly at HEAD: `pkg/broken.py`" in _text(root, "markdown")
+    assert "did not parse cleanly at `HEAD`: `pkg/broken.py`" in _text(root, "markdown")
     assert "did not parse cleanly at HEAD: pkg/broken.py" in _text(root, "text")
-
-
-# MCP
 
 
 def test_mcp_returns_the_same_comparison_as_the_cli(repo: Path):
@@ -522,6 +520,23 @@ def test_markdown_keeps_a_name_from_the_project_inside_its_code_span():
     assert "`x @someone`" in _compare_to_markdown(c)
 
 
+def test_a_resolved_row_for_a_whole_rule_does_not_claim_a_fix():
+    rule = RequiredRule(source="pkg.cmd.*", must_reach="pkg.must", reason="r")
+    dead = ReachViolation(rule=rule, module=None, detail="d")
+    c = _comparison_of(required_violations=ReachViolationSetDiff(resolved=(dead,)))
+
+    assert (
+        "the failure of the rule `pkg.cmd.*` to reach `pkg.must` is no longer reported"
+    ) in _compare_to_markdown(c)
+
+
+def test_a_regression_says_how_large_a_drop_earns_the_name():
+    c = _comparison_of(verdict=score_verdict(-0.1))
+
+    for out in (_compare_to_text(c), _compare_to_markdown(c)):
+        assert "regression (a drop of 0.02 or more)" in out
+
+
 def test_markdown_names_only_the_first_members_of_a_large_cycle():
     members = tuple(f"m{i:02d}" for i in range(13))
     c = _comparison_of(cycles=CycleSetDiff(added=(Cycle(modules=members, edges=()),)))
@@ -549,7 +564,9 @@ def test_required_reach_findings_are_listed_both_ways(tmp_path: Path):
     _write(root, {"pkg/m.py": imports})
 
     assert _json(root)["comparison"]["findings_resolved"] == 1
-    assert "- required reach: `pkg.m` now reaches `pkg.must`" in _text(root, "markdown")
+    assert (
+        "- required reach: the failure of `pkg.m` to reach `pkg.must` is no longer reported"
+    ) in _text(root, "markdown")
 
 
 def test_a_file_that_could_not_be_measured_for_smells_is_noted(tmp_path: Path):
@@ -560,4 +577,205 @@ def test_a_file_that_could_not_be_measured_for_smells_is_noted(tmp_path: Path):
     c = _json(root)["comparison"]
 
     assert [s["path"] for s in c["smells"]["skipped"]] == ["pkg/m.py"]  # the fixture is skipped
-    assert any("could not be measured for smells" in note for note in c["notes"])
+    assert any("could not be measured for smells on at least one side" in n for n in c["notes"])
+
+
+# Text from the project or the ref must not become live markup or a mention.
+
+
+def _outside_code_spans(markdown: str) -> str:
+    return re.sub(r"`[^`\n]*`", "", markdown)
+
+
+def test_markdown_quotes_a_ref_named_like_a_mention_or_a_tag(tmp_path: Path):
+    root = _repo(tmp_path / "repo", {**ONE_MODULE, "pkg/broken.py": "def (:\n    pass\n"}, {})
+    git(root, "branch", "@octocat<img>")
+
+    out = _text(root, "markdown", ref="@octocat<img>")
+
+    assert "did not parse cleanly at `@octocat<img>`" in out  # the label is reached
+    assert "@octocat" not in _outside_code_spans(out)
+    assert "<img>" not in _outside_code_spans(out)
+
+
+def test_markdown_quotes_the_directories_a_namespace_warning_names(tmp_path: Path):
+    """`ns` has no `__init__.py`, so `import ns.core` resolves to nothing."""
+    base = {
+        **ONE_MODULE,
+        "@octocat/src/ns/core/__init__.py": "",
+        # The reason lists package names outside any backticks of its own.
+        "@octocat/src/ns/@team/__init__.py": "",
+        "pkg/m.py": "import ns.core\n",
+    }
+    root = _repo(tmp_path / "repo", base, {})
+
+    c = _json(root)["comparison"]
+    out = _text(root, "markdown")
+
+    (warning,) = c["namespace_warnings"]
+    assert "@octocat/src/ns" in warning and "@team" in warning  # the fixture produces the gap
+    assert not any("@octocat" in note for note in c["notes"])
+    assert "@octocat/src/ns" in out
+    assert "@octocat" not in _outside_code_spans(out)
+    assert "@team" in out and "@team" not in _outside_code_spans(out)
+    assert out.rstrip().count("roots: [@octocat/src/ns]") == 1  # quoted whole, not capped
+    assert f"# warning: {warning}" in _text(root, "text")
+
+
+# A resolved required-reach row claims only that the failure is gone.
+
+REQUIRED = (
+    'layers:\n  all:\n    modules: ["pkg.**"]\nrequired:\n'
+    '  - {source: "pkg.cmd.*", must_reach: "pkg.must", reason: r}\n'
+)
+
+
+@pytest.mark.parametrize("how", ["the rule is removed", "the module is deleted"])
+def test_a_resolved_required_reach_row_does_not_claim_a_fix(tmp_path: Path, how: str):
+    # `good` keeps the rule alive once the failing module is gone.
+    base = {
+        **ONE_MODULE,
+        "archy.yaml": REQUIRED,
+        "pkg/must.py": "X = 1\n",
+        "pkg/cmd/__init__.py": "",
+        "pkg/cmd/bad.py": "X = 1\n",
+        "pkg/cmd/good.py": "from pkg import must\n",
+    }
+    removed = how == "the rule is removed"
+    root = _repo(tmp_path / "repo", base, {"archy.yaml": ONE_LAYER} if removed else {})
+    if not removed:
+        (root / "pkg" / "cmd" / "bad.py").unlink()
+
+    resolved = _json(root)["comparison"]["required_violations"]["resolved"]
+    assert [v["module"] for v in resolved] == ["pkg.cmd.bad"]  # the row exists
+    for fmt in ("text", "markdown"):
+        out = _text(root, fmt)
+        assert "is no longer reported" in out
+        assert "now reaches" not in out and "can be checked again" not in out
+
+
+# A ref that cannot be extracted is a reason, never a traceback.
+
+
+def _commit_link(root: Path, name: str, target: str) -> None:
+    """A committed symlink, written through git so no filesystem link is needed."""
+    sha = subprocess.run(
+        ["git", "-C", str(root), "hash-object", "-w", "--stdin"],
+        input=target,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    git(root, "update-index", "--add", "--cacheinfo", f"120000,{sha},{name}")
+    git(root, "commit", "-q", "-m", "link")
+
+
+def _unextractable(tmp_path: Path, how: str) -> tuple[Path, str]:
+    if how == "empty tree":
+        return _repo(tmp_path / "repo", {}, ONE_MODULE), "is its tree empty?"
+    root = _repo(tmp_path / "repo", ONE_MODULE, {})
+    _commit_link(root, "pkg/outside", "../../outside")
+    return root, "pkg/outside"
+
+
+@pytest.mark.parametrize("how", ["empty tree", "link out of the tree"])
+def test_a_ref_that_cannot_be_extracted_is_not_compared(tmp_path: Path, how: str):
+    root, reason = _unextractable(tmp_path, how)
+
+    c = _json(root)["comparison"]
+    wire = run_score_comparison(root, "HEAD").model_dump()["comparison"]
+
+    for side in (c, wire):
+        assert side["compared"] is False and side["verdict"] is None
+        assert "could not extract 'HEAD' from git" in side["not_compared"]
+        assert reason in side["not_compared"]
+
+
+@pytest.mark.parametrize("how", ["empty tree", "link out of the tree"])
+def test_diff_since_a_ref_that_cannot_be_extracted_is_a_one_line_error(tmp_path: Path, how: str):
+    root, reason = _unextractable(tmp_path, how)
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: could not extract 'HEAD' from git")
+    assert reason in result.output
+    assert isinstance(result.exception, SystemExit)
+
+
+def test_a_negated_ref_is_refused_like_any_other_non_commit(repo: Path):
+    result = _run(repo, "--compare-to", "^HEAD")
+
+    assert result.exit_code == 1
+    assert "'^HEAD' is not a git ref" in result.output
+    assert "NOT COMPARED" not in result.output
+    with pytest.raises(Exception, match=r"'\^HEAD' is not a git ref"):
+        call_tool(create_server(), "archy_score", {"path": str(repo), "compare_to": "^HEAD"})
+
+
+# A file nobody could read puts a caution beside the verdict.
+
+
+@pytest.mark.parametrize("side", ["base", "current"])
+def test_an_unparsed_file_is_cautioned_beside_the_verdict(tmp_path: Path, side: str):
+    broken = {"pkg/broken.py": "def (:\n    pass\n"}
+    fine = {"pkg/broken.py": "X = 2\n"}
+    first, then = (broken, fine) if side == "base" else (fine, broken)
+    root = _repo(tmp_path / "repo", {**ONE_MODULE, **first}, then)
+
+    c = _json(root)["comparison"]
+    wire = run_score_comparison(root, "HEAD").model_dump()["comparison"]
+
+    assert c["verdict_caveat"].startswith("1 unread path(s)")
+    assert wire["verdict_caveat"] == c["verdict_caveat"]
+    caution = f"(CAUTION: {c['verdict_caveat']})"
+    for fmt, verdict_line, count_line in (
+        ("text", "# score: ", "# findings: "),
+        ("markdown", "**Overall: ", " resolved**"),
+    ):
+        lines = _text(root, fmt).splitlines()
+        assert [ln.endswith(caution) for ln in lines if verdict_line in ln] == [True]
+        assert [ln.endswith(caution) for ln in lines if count_line in ln] == [True]
+
+
+def test_a_comparison_with_nothing_unread_carries_no_caution(repo: Path):
+    assert _json(repo)["comparison"]["verdict_caveat"] is None
+    assert "CAUTION" not in _text(repo, "markdown")
+
+
+# The ref's tip is not where the branch left it.
+
+
+def test_a_ref_that_is_not_an_ancestor_of_head_is_noted(tmp_path: Path):
+    root = _repo(tmp_path / "repo", ONE_MODULE, {})
+    git(root, "checkout", "-q", "-b", "other")
+    git(root, "commit", "-q", "--allow-empty", "-m", "moved on")
+    git(root, "checkout", "-q", "main")
+    git(root, "commit", "-q", "--allow-empty", "-m", "this branch")
+
+    assert NOT_ANCESTOR_NOTE in _json(root, "other")["comparison"]["notes"]
+    assert NOT_ANCESTOR_NOTE in _text(root, "markdown", ref="other")
+    assert NOT_ANCESTOR_NOTE not in _json(root, "HEAD~1")["comparison"]["notes"]
+
+
+def test_an_exclude_change_is_named_as_a_possible_cause(tmp_path: Path):
+    """Excluding the cycle's directory "resolves" it with the code untouched."""
+    base = {
+        **ONE_MODULE,
+        "archy.yaml": ONE_LAYER,
+        "pkg/old/__init__.py": "",
+        "pkg/old/a.py": "from pkg.old import b\n",
+        "pkg/old/b.py": "from pkg.old import a\n",
+    }
+    root = _repo(tmp_path / "repo", base, {"archy.yaml": ONE_LAYER + "exclude: [old]\n"})
+
+    c = _json(root)["comparison"]
+
+    assert _members(c, "resolved") == [["pkg.old.a", "pkg.old.b"]]
+    assert RULES_CHANGED_NOTE in c["notes"]
+    for word in ("`exclude:`", "cycles", "smells", "violations", "score"):
+        assert word in RULES_CHANGED_NOTE
+
+
+def test_the_mcp_description_says_which_tolerance_is_refused():
+    assert "no non-default strict_tolerance" in ARCHY_SCORE_DESCRIPTION

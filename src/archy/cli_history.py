@@ -64,7 +64,7 @@ from archy.scan_config import (
     resolve_exclude_type_checking,
 )
 from archy.score import compute_score
-from archy.score_compare import Surface, compare_to_ref
+from archy.score_compare import TOLERANCE, Surface, compare_to_ref
 from archy.simulate import find_simulate
 from archy.smell_diff import measured_for, with_smells
 from archy.trend import render_text as render_trend
@@ -111,7 +111,7 @@ from archy.trend import render_text as render_trend
 @click.option(
     "--strict-tolerance",
     type=float,
-    default=0.02,
+    default=TOLERANCE,
     show_default=True,
     help="Maximum allowed drop in overall score before --strict fails.",
 )

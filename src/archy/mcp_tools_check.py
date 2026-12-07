@@ -48,6 +48,7 @@ from archy.mcp_tool_descriptions import (
     ARCHY_SNAPSHOT_DESCRIPTION,
 )
 from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _SNAPSHOT_ANNOTATIONS, _project_dir
+from archy.score_compare import TOLERANCE
 from archy.simulate import EdgeSpec, SimulateReport
 
 
@@ -69,7 +70,7 @@ def register_archy_score(server: Server) -> None:
         internal_only: bool = True,
         record: bool = False,
         strict: bool = False,
-        strict_tolerance: float = 0.02,
+        strict_tolerance: float = TOLERANCE,
         last_n: int = 10,
         compare_to: str | None = None,
     ) -> ScorePayload | list[TrendRow]:
@@ -83,8 +84,8 @@ def register_archy_score(server: Server) -> None:
         if compare_to is not None:
             gating = {
                 "strict": strict,
-                # 0.02 is the default above: anything else was passed on purpose.
-                "strict_tolerance": strict_tolerance != 0.02,
+                # A passed default cannot be told from an omitted one over MCP.
+                "strict_tolerance": strict_tolerance != TOLERANCE,
                 "record": record,
                 "internal_only=False": not internal_only,
             }
