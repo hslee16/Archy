@@ -36,5 +36,17 @@
     "cache_read_tokens": 151688736,
     "output_tokens": 281380,
     "api_call_count": 738
+  },
+  "combined_attribution": {
+    "calculated_at": "2026-12-07T14:17:37.315713Z",
+    "agent_lines": 34,
+    "agent_removed": 84,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 34,
+    "total_lines_changed": 118,
+    "agent_percentage": 100,
+    "metric_version": 2
   }
 }
