@@ -622,6 +622,9 @@ SAMPLE = (
     "\n\ndef chain(a):\n    if a:\n        for x in a:\n            if x == 1:\n"
     "                pass\n            elif x == 2:\n                pass\n"
     "            elif x == 3:\n                while x:\n                    pass\n"
+    "\n\ndef exc(a):\n    for x in a:\n        for y in x:\n            for z in y:\n"
+    "                try:\n                    pass\n                except Exception:\n"
+    "                    pass\n"
 )
 
 
@@ -638,6 +641,7 @@ PINNED = [
     ("n", "Complex Conditional", 2, "a,b", False, "aaa7db4833af670105ebb8e1c0d71d7b"),
     ("big", "Large Method", 72, "p", True, "c975d00dacb2a2e6133f7138189cadf7"),
     ("chain", "Deep, Nested Complexity", 4, "a", False, "4f628ca2aff95a84703841e20a03b233"),
+    ("exc", "Deep, Nested Complexity", 4, "a", False, "a243e14d58cf1db2a18b1f1a32b830ab"),
 ]
 
 

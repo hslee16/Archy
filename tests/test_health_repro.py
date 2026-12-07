@@ -159,6 +159,26 @@ def test_except_and_ternary_count_as_nesting_unlike_finally_or_boolop():
     assert flagged(prefix + "                x = r and q\n", NEST) == set()
 
 
+def test_except_and_ternary_do_not_deepen_children_or_non_assign_expr_contexts():
+    prefix = "def f(xs, r, q, s):\n    for _ in xs:\n        for _ in xs:\n            for _ in xs:\n"
+    handler_body = (
+        "def f(a, b, c):\n"
+        "    try:\n        pass\n"
+        "    except Exception:\n"
+        "        if a:\n            if b:\n                if c:\n                    pass\n"
+    )
+    ternary_chain = "def f(a, r, q, s):\n    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    for clean in (
+        handler_body,
+        ternary_chain,
+        prefix + "                x += 1 if r else 2\n",
+        prefix + "                return 1 if r else 2\n",
+        prefix + "                g(1 if r else 2)\n",
+    ):
+        assert flagged(clean, NEST) == set()
+    assert flagged(prefix + "                1 if r else 2\n", NEST) == {"f"}
+
+
 def test_two_boolean_operators_in_an_if_or_while_are_flagged():
     three_terms = "def f(a, b, c):\n    if a and b and c:\n        return 1\n    return 0\n"
     mixed = "def f(a, b, c):\n    if a and b or c:\n        return 1\n    return 0\n"

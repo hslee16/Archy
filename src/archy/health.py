@@ -66,7 +66,7 @@ TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_test
 
 _Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
-_NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.IfExp)
+_NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
 _SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
@@ -212,12 +212,16 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting (`if`, `for`, `while`, `except`, ternary); `with`/`try`/`elif` add 0."""
+    """Deepest nesting (`if`, `for`, `while`, plus `except` and assign/expr ternary); `with`/`try`/`elif` add 0."""
     deepest = current
     for child in ast.iter_child_nodes(node):
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
+        if isinstance(child, ast.ExceptHandler) or (
+            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
+        ):
+            deepest = max(deepest, current + 1)
         deepest = max(deepest, _nesting_depth(child, current + step))
     return deepest
 
