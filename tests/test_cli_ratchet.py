@@ -61,6 +61,34 @@ def test_diff_catches_a_removed_external_bootstrap_import(tmp_path: Path):
     assert "no module imports it any more" in result.output
 
 
+def test_simulate_cli_lists_added_sdp_violations(tmp_path: Path):
+    pkg = tmp_path / "app"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    for name, body in {
+        "c1": "from app import stable\n",
+        "c2": "from app import stable\n",
+        "c3": "from app import stable\n",
+        "u1": "",
+        "u2": "",
+        "unstable": "from app import u1, u2\n",
+        "stable": "",
+    }.items():
+        (pkg / f"{name}.py").write_text(body)
+    (tmp_path / "archy.yaml").write_text(
+        "layers: {}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: 0.0\n"
+    )
+
+    result = CliRunner().invoke(
+        main, ["simulate", str(tmp_path), "--add", "app.stable:app.unstable"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "sdp +1/-0" in result.output
+    assert "# new SDP violations (+1):" in result.output
+    assert "app.stable (I=" in result.output and "-> app.unstable (I=" in result.output
+
+
 def test_diff_default_top_lists_more_than_one_regression(tmp_path: Path):
     """Pin the fixture the two rejection tests below rely on.
 

@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.cycles import Cycle
 from archy.diff import DiffReport
 from archy.gitlog import resolve_repo_root
-from archy.layers_models import ReachViolation, Violation
+from archy.layers_models import ReachViolation, SdpViolation, Violation
 
 # GitHub's documented limit: 10 annotations per level (error, warning, notice) per step.
 MAX_PER_LEVEL = 10
@@ -147,6 +147,22 @@ def _reach(v: ReachViolation, level: str, tail: str) -> Annotation:
     return Annotation(level=level, title="archy required-reach violation", message=v.detail + tail)
 
 
+def _sdp(
+    v: SdpViolation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...]
+) -> Annotation:
+    gap = v.target_instability - v.source_instability
+    return Annotation(
+        level=level,
+        title="archy SDP violation",
+        message=(
+            f"{v.source} (I={v.source_instability:.2f}) imports {v.target} "
+            f"(I={v.target_instability:.2f}, gap={gap:+.2f}){tail}"
+        ),
+        path=_anchored(v.path, root, bases=bases),
+        line=v.lines[0] if v.path and v.lines else None,
+    )
+
+
 def _cycle(c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]) -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
     ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""
@@ -176,6 +192,10 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             for v in result.required_violations.added
         ),
         *(_cycle(c, level, root, bases=bases) for c in result.cycles.added),
+        *(
+            _sdp(v, "warning", "; not an SDP violation in the baseline", root, bases=bases)
+            for v in result.sdp_violations.added
+        ),
     ]
 
 

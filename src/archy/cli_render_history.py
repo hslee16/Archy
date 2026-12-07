@@ -21,6 +21,7 @@ from archy.diff import (
     DiffReport,
 )
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
+from archy.layers_models import SdpViolation
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate import SimulateReport
 
@@ -236,17 +237,20 @@ def _diff_reach_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _sdp_added_line(v: SdpViolation) -> str:
+    gap = v.target_instability - v.source_instability
+    return (
+        f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
+        f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
+    )
+
+
 def _diff_sdp_lines(result: DiffReport) -> list[str]:
     sdp = result.sdp_violations
     if not (sdp.added or sdp.resolved):
         return []
     lines = ["", f"# sdp: +{len(sdp.added)} added, -{len(sdp.resolved)} resolved"]
-    for v in sdp.added:
-        gap = v.target_instability - v.source_instability
-        lines.append(
-            f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
-            f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
-        )
+    lines.extend(_sdp_added_line(v) for v in sdp.added)
     for v in sdp.resolved:
         lines.append(f"  - {v.source} -> {v.target}  resolved")
     return lines
@@ -342,6 +346,7 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     # a lot going on. "Would removing this import break a required-reach rule?"
     # is a question simulate exists to answer; it must not depend on ranking.
     required = result.required_violations.added
+    sdp = result.sdp_violations.added
     return [
         *_added_block(
             f"# new cycles (+{len(cycles)}):", [f"  + {', '.join(c.modules)}" for c in cycles]
@@ -357,6 +362,10 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
         *_added_block(
             f"# new required-reach violations (+{len(required)}):",
             [f"  + {v.detail}" for v in required],
+        ),
+        *_added_block(
+            f"# new SDP violations (+{len(sdp)}):",
+            [_sdp_added_line(v) for v in sdp],
         ),
     ]
 

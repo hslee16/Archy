@@ -23,8 +23,14 @@ from archy.cli_render_github import (
     github_lines,
 )
 from archy.cycles import Cycle, CycleEdge
-from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ViolationSetDiff
-from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, Violation
+from archy.diff import (
+    CycleSetDiff,
+    DiffReport,
+    ReachViolationSetDiff,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
+from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, SdpViolation, Violation
 from tests.cli_helpers import (
     _make_layered_project,
     _make_two_cycle_project,
@@ -255,6 +261,65 @@ def test_check_annotates_an_unsatisfied_required_reach_rule_without_a_file():
 
     assert (note.level, note.path, note.line) == ("error", "", None)
     assert note.message == "pkg.a does not reach pkg.reg"
+
+
+def test_diff_annotates_added_sdp_violations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    monkeypatch.chdir(tmp_path)
+    sdp = SdpViolation(
+        source="pkg.stable",
+        target="pkg.unstable",
+        source_instability=0.0,
+        target_instability=0.75,
+        lines=(4,),
+        path="pkg/stable.py",
+    )
+    report = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(),
+        violations=ViolationSetDiff(),
+        sdp_violations=SdpViolationSetDiff(added=(sdp,), resolved=()),
+    )
+
+    [err] = diff_annotations(report, strict=True, root=sub)
+    [warn] = diff_annotations(report, strict=False, root=sub)
+
+    assert (err.level, err.title, err.path, err.line) == (
+        "warning",
+        "archy SDP violation",
+        "sub/pkg/stable.py",
+        4,
+    )
+    assert err.message == (
+        "pkg.stable (I=0.00) imports pkg.unstable (I=0.75, gap=+0.75); "
+        "not an SDP violation in the baseline"
+    )
+    assert warn.level == "warning"
+
+
+def test_diff_places_cycles_before_sdp_annotations():
+    sdp = SdpViolation(
+        source="pkg.stable",
+        target="pkg.unstable",
+        source_instability=0.0,
+        target_instability=0.75,
+        lines=(4,),
+        path="pkg/stable.py",
+    )
+    cycle = Cycle(
+        modules=("pkg.a", "pkg.b"),
+        edges=(CycleEdge(source="pkg.a", target="pkg.b", path="pkg/a.py", lines=(1,)),),
+    )
+    report = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(added=(cycle,), resolved=()),
+        violations=ViolationSetDiff(),
+        sdp_violations=SdpViolationSetDiff(added=(sdp,), resolved=()),
+    )
+
+    notes = diff_annotations(report, strict=False, root=Path.cwd())
+    assert [n.title for n in notes] == ["archy new cycle", "archy SDP violation"]
 
 
 def test_github_annotations_anchor_to_git_root_from_subdirectory(
