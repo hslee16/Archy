@@ -275,11 +275,6 @@ def _drive_import_linter(
     )
     from importlinter.domain.contract import NoSuchContractType
 
-    if sys.version_info >= (3, 11):
-        import tomllib
-    else:
-        import tomli as tomllib
-
     configuration.configure()
     prior_cwd = Path.cwd()
     try:
@@ -294,11 +289,10 @@ def _drive_import_linter(
         report = create_report(user_options, cache_dir=None)
     except (
         configparser.Error,
-        tomllib.TOMLDecodeError,
         FileNotFoundError,
         NoSuchContractType,
         GrimpException,
-        ValueError,
+        ValueError,  # includes TOMLDecodeError from either TOML parser
     ) as exc:
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc

@@ -14,21 +14,17 @@ import sys
 from pathlib import Path
 from typing import cast
 
+import tomli
 import yaml
 
 from archy.install.base import Scope
 from archy.install.registry import get_adapter
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover
-    import tomli as tomllib
-
 
 def _load(path: Path) -> dict[str, object]:
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".toml":
-        return cast("dict[str, object]", tomllib.loads(text))
+        return cast("dict[str, object]", tomli.loads(text))
     if path.suffix in {".yaml", ".yml"}:
         return cast("dict[str, object]", yaml.safe_load(text))
     return cast("dict[str, object]", json.loads(text))

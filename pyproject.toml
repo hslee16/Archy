@@ -44,10 +44,10 @@ dependencies = [
     "pyjwt>=2.15.1",
     # `archy install` writes Codex's `~/.codex/config.toml`. There is no
     # stdlib TOML *writer*, so `tomli-w` is a hard runtime dep. Reading an
-    # existing config to merge into uses stdlib `tomllib` on 3.11+ and the
-    # `tomli` backport on 3.10 (archy's floor).
+    # existing config to merge into uses `tomli` on every Python version, so
+    # one parser is what gets tested.
     "tomli-w>=1.0",
-    "tomli>=2.0; python_version < '3.11'",
+    "tomli>=2.0",
     # The `archy mcp` server runs a debounced filesystem watcher so the parse
     # cache stays warm in the background (FSEvents/inotify/ReadDirectoryChangesW
     # under one cross-platform API). Imported lazily, only when the server
@@ -87,10 +87,6 @@ dev = [
     # declared here so the test's direct use is honest, not relying on a
     # transitive dep.
     "jsonschema>=4.0",
-    # `tomli` is a *runtime* dep only on 3.10 (see [project] markers), but the
-    # type checker assumes the 3.10 floor on every interpreter, so it must be
-    # importable in the dev env regardless of the local Python version.
-    "tomli>=2.0",
     # Snapshot tests for the installer's emitted config (layer 2 of
     # docs/SPEC_INSTALL_TESTING.md). Writers are pure functions of
     # (scope, paths), so all three OSes are snapshotted from one Linux

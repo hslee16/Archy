@@ -24,19 +24,11 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from typing import cast
 
+import tomli
 import tomli_w
 import yaml
-
-# 3.11+ ships `tomllib`; the `tomli` backport covers archy's 3.10 floor. The
-# version guard (rather than try/except) is what lets the type checker narrow:
-# it assumes the 3.10 floor, so it resolves the `tomli` branch.
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - exercised only on 3.10 CI
-    import tomli as tomllib
 
 from archy.install.base import (
     MCP_ARGS,
@@ -93,8 +85,8 @@ def _load_toml_obj(existing: str | None) -> JsonObj:
     if not existing or not existing.strip():
         return {}
     try:
-        return cast(JsonObj, tomllib.loads(existing))
-    except tomllib.TOMLDecodeError as exc:
+        return cast(JsonObj, tomli.loads(existing))
+    except tomli.TOMLDecodeError as exc:
         raise InstallError(f"TOML decode error: {exc}") from exc
 
 
@@ -320,8 +312,8 @@ def _comparable(value: object) -> object:
 def _parses_to(text: str, data: JsonObj) -> bool:
     """Whether ``text`` is TOML for ``data``; an empty `mcp_servers` counts as absent."""
     try:
-        parsed = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+        parsed = tomli.loads(text)
+    except tomli.TOMLDecodeError:
         return False
     return _comparable(_without_empty_servers(parsed)) == _comparable(_without_empty_servers(data))
 

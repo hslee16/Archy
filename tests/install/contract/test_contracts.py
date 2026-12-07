@@ -9,19 +9,14 @@ structural break does.
 from __future__ import annotations
 
 import json
-import sys
 
 import pytest
+import tomli
 import yaml
 
 from archy.install.base import Scope, apply_plan, permission_patterns
 from archy.install.registry import get_adapter
 from archy.install.writer import DryRunWriteSystem
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover
-    import tomli as tomllib
 
 
 def _emit(adapter_id: str, simulate_os, scope: Scope = Scope.GLOBAL) -> dict[str, str]:
@@ -59,7 +54,7 @@ def test_cursor_mcp_parses_as_json(simulate_os):
 
 def test_codex_config_parses_as_toml(simulate_os):
     files = _emit("codex", simulate_os)
-    data = tomllib.loads(files["config.toml"])
+    data = tomli.loads(files["config.toml"])
     _assert_uvx_archy(data["mcp_servers"]["archy"])
 
 
@@ -143,7 +138,7 @@ def test_stripped_cursor_config_parses_without_archy(simulate_os):
 
 def test_stripped_codex_config_parses_without_archy(simulate_os):
     files = _strip_each("codex", simulate_os)
-    assert "archy" not in tomllib.loads(files["config.toml"]).get("mcp_servers", {})
+    assert "archy" not in tomli.loads(files["config.toml"]).get("mcp_servers", {})
 
 
 def test_stripped_opencode_config_parses_without_archy(simulate_os):

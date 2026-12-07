@@ -7,15 +7,10 @@ always assert idempotency: render twice and the second pass is a byte no-op.
 from __future__ import annotations
 
 import json
-import sys
 
 import pytest
+import tomli
 import yaml
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover
-    import tomli as tomllib
 
 from archy.install.base import permission_patterns
 from archy.install.merge import (
@@ -160,13 +155,13 @@ def test_claude_permissions_idempotent_no_duplicates():
 
 
 def test_toml_mcp_fresh():
-    data = tomllib.loads(render_toml_mcp(None))
+    data = tomli.loads(render_toml_mcp(None))
     assert data["mcp_servers"]["archy"] == {"command": "uvx", "args": ["archy", "mcp"]}
 
 
 def test_toml_mcp_preserves_existing_tables():
     existing = 'model = "o3"\n[mcp_servers.other]\ncommand = "foo"\n'
-    data = tomllib.loads(render_toml_mcp(existing))
+    data = tomli.loads(render_toml_mcp(existing))
     assert data["model"] == "o3"
     assert data["mcp_servers"]["other"]["command"] == "foo"
     assert data["mcp_servers"]["archy"]["command"] == "uvx"
@@ -209,7 +204,7 @@ def test_strip_opencode_removes_archy():
 
 def test_strip_toml_removes_archy_keeps_others():
     installed = render_toml_mcp('[mcp_servers.other]\ncommand = "foo"\n')
-    data = tomllib.loads(strip_toml_mcp(installed))
+    data = tomli.loads(strip_toml_mcp(installed))
     assert "archy" not in data["mcp_servers"]
     assert data["mcp_servers"]["other"]["command"] == "foo"
 
