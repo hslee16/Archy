@@ -1,0 +1,76 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "39273866b37d",
+  "session_id": "47466c9b-0475-4301-99db-8364a83d7001",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-07T14:17:37.075293Z",
+  "branch": "alee/tomli-everywhere",
+  "checkpoints_count": 3,
+  "save_step_count": 1,
+  "files_touched": [
+    "src/archy/contracts.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "cde815c93520",
+  "token_usage": {
+    "input_tokens": 2100,
+    "cache_creation_tokens": 1260257,
+    "cache_read_tokens": 149960577,
+    "output_tokens": 270635,
+    "api_call_count": 719
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-05T13:57:38.604491Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "8f7cf37ad7b7",
+      "timestamp": "2026-12-05T13:57:38.604491Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 328
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-07T14:17:36.249748Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 24,
+    "human_modified": 7,
+    "human_removed": 0,
+    "total_committed": 24,
+    "total_lines_changed": 101,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 6,
+      "user_lines_removed": 0,
+      "agent_lines_added": 87,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3
+      }
+    }
+  ]
+}
