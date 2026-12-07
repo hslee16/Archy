@@ -68,6 +68,37 @@ def _is_shallow(target: Path) -> bool:
     return _git("-C", str(target), "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
 
 
+def _step(step: str, *args: str) -> CloneFailure | None:
+    """Run one git step; the CloneFailure naming it if git exits non-zero."""
+    res = _git(*args)
+    return None if res.returncode == 0 else CloneFailure(step, res.stderr)
+
+
+def _clone(proj: dict, target: Path) -> CloneFailure | None:
+    if target.exists():
+        return None
+    WORKDIR.mkdir(parents=True, exist_ok=True)
+    return _step("clone", "clone", "--quiet", _clone_url(proj), str(target))
+
+
+def _fetch_pin(target: Path, sha: str) -> CloneFailure | None:
+    """Fetch origin, then deepen a shallow clone, until the pin is present.
+
+    Returns the failure that left the pin missing, if one did. A shallow clone cannot
+    resolve an abbreviated pin, and a plain fetch does not deepen it, so the checkout
+    failed and the project was skipped with no reason given (found piloting #870,
+    against clones cached shallow). Only a shallow clone is deepened: on a complete
+    one --unshallow is itself an error and would hide the fetch's real cause.
+    """
+    if _has_commit(target, sha):
+        return None
+    failure = _step("fetch", "-C", str(target), "fetch", "--quiet", "origin")
+    if not _has_commit(target, sha) and _is_shallow(target):
+        unshallow = ["-C", str(target), "fetch", "--quiet", "--unshallow", "origin"]
+        failure = _step("unshallow", *unshallow) or failure
+    return None if _has_commit(target, sha) else failure
+
+
 def checkout_pin(proj: dict) -> Path | CloneFailure:
     """Clone/checkout a project at its pinned SHA; never raises.
 
@@ -76,34 +107,17 @@ def checkout_pin(proj: dict) -> Path | CloneFailure:
     is. The archy self-entry uses REPO_ROOT directly (its pin may name a tag that
     does not exist yet during a release PR).
     """
-    name = proj["name"]
-    sha = proj["sha"]
-    if name == "archy":
+    if proj["name"] == "archy":
         return REPO_ROOT
-    target = WORKDIR / name
-    if not target.exists():
-        WORKDIR.mkdir(parents=True, exist_ok=True)
-        res = _git("clone", "--quiet", _clone_url(proj), str(target))
-        if res.returncode != 0:
-            return CloneFailure("clone", res.stderr)
-    fetch_failure: CloneFailure | None = None
-    if not _has_commit(target, sha):
-        res = _git("-C", str(target), "fetch", "--quiet", "origin")
-        if res.returncode != 0:
-            fetch_failure = CloneFailure("fetch", res.stderr)
-    # A shallow clone cannot resolve an abbreviated pin, and a plain fetch does not
-    # deepen it, so the checkout below failed and the project was skipped with no
-    # reason given (found piloting #870, against clones cached shallow). Only a
-    # shallow clone is deepened: on a complete one --unshallow is itself an error.
-    if not _has_commit(target, sha) and _is_shallow(target):
-        res = _git("-C", str(target), "fetch", "--quiet", "--unshallow", "origin")
-        if res.returncode != 0:
-            fetch_failure = CloneFailure("unshallow", res.stderr)
-    if fetch_failure is not None and not _has_commit(target, sha):
-        return fetch_failure
-    res = _git("-C", str(target), "checkout", "--quiet", sha)
-    if res.returncode != 0:
-        return CloneFailure("checkout", res.stderr)
+    target = WORKDIR / proj["name"]
+    sha = proj["sha"]
+    failure = (
+        _clone(proj, target)
+        or _fetch_pin(target, sha)
+        or _step("checkout", "-C", str(target), "checkout", "--quiet", sha)
+    )
+    if failure is not None:
+        return failure
     subprocess.run(["git", "-C", str(target), "reset", "--hard", "--quiet", sha], check=False)
     subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=False)
     return target
