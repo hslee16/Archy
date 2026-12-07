@@ -74,7 +74,7 @@ def _literal_code(call: ast.expr | None) -> int | None:
     possible and reporting either one would be a lie. Multiple arguments
     (`SystemExit(0, "x")`) become a tuple and exit 1, never `args[0]`.
     """
-    if not isinstance(call, ast.Call) or len(call.args) != 1 or call.keywords:
+    if not isinstance(call, ast.Call) or len(call.args) != 1:
         return None
     first = call.args[0]
     if isinstance(first, ast.Constant) and isinstance(first.value, int):

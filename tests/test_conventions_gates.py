@@ -289,3 +289,22 @@ def test_class_body_inside_function_reports_exit_without_double_counting_methods
         ("method", 20),
         ("outer", 19),
     ]
+
+
+def test_class_body_inside_guarded_function_keeps_enclosing_guard(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import sys\n"
+                "def guarded(strict):\n"
+                "    if strict:\n"
+                "        class A:\n"
+                "            sys.exit(8)\n"
+            )
+        },
+    )
+    report = compute_conventions(project)
+    assert [(g.function, g.control, g.code) for g in report.gates] == [
+        ("guarded", "param:strict", 8),
+    ]
