@@ -1,0 +1,2 @@
+lets also get rid of all tests that cover python 3.10 and 3.11 in github actions. I feel like they don't add anything unique that 3.12 does
+  not cover. It also simplifies CI
