@@ -118,28 +118,19 @@ class ScoreComparison(BaseModel):
     @computed_field
     @property
     def findings_added(self) -> int | None:
-        if not self.compared:
-            return None
-        return (
-            len(self.cycles.added)
-            + len(self.violations.added)
-            + len(self.sdp_violations.added)
-            + len(self.required_violations.added)
-            + (len(self.smells.gained) if self.smells else 0)
-        )
+        return self._count("added", self.smells.gained if self.smells else ())
 
     @computed_field
     @property
     def findings_resolved(self) -> int | None:
+        return self._count("resolved", self.smells.cleared if self.smells else ())
+
+    def _count(self, side: str, smells: tuple) -> int | None:
+        """How many findings are on one side; None when nothing was compared."""
         if not self.compared:
             return None
-        return (
-            len(self.cycles.resolved)
-            + len(self.violations.resolved)
-            + len(self.sdp_violations.resolved)
-            + len(self.required_violations.resolved)
-            + (len(self.smells.cleared) if self.smells else 0)
-        )
+        sets = (self.cycles, self.violations, self.sdp_violations, self.required_violations)
+        return sum(len(getattr(found, side)) for found in sets) + len(smells)
 
 
 class Surface(NamedTuple):

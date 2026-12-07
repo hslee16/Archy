@@ -508,6 +508,14 @@ def test_sdp_and_newly_suppressed_findings_are_rendered_and_counted():
     assert (c.findings_added, c.findings_resolved) == (1, 0)
 
 
+def test_a_cleared_smell_is_counted_and_listed_as_resolved():
+    c = _comparison_of(smells=SmellDiff(cleared=(_finding("gone"),)))
+
+    assert (c.model_dump()["findings_added"], c.model_dump()["findings_resolved"]) == (0, 1)
+    added_part, resolved_part = _compare_to_markdown(c).split("Resolved (1):")
+    assert "gone" in resolved_part and "gone" not in added_part
+
+
 def test_markdown_keeps_a_name_from_the_project_inside_its_code_span():
     c = _comparison_of(smells=SmellDiff(gained=(_finding("x`\n@someone"),)))
 
