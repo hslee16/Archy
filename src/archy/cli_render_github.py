@@ -147,9 +147,7 @@ def _reach(v: ReachViolation, level: str, tail: str) -> Annotation:
     return Annotation(level=level, title="archy required-reach violation", message=v.detail + tail)
 
 
-def _cycle(
-    c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]
-) -> Annotation:
+def _cycle(c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]) -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
     ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""
     return Annotation(

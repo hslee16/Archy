@@ -345,9 +345,11 @@ def test_github_diff_annotations_anchor_violation_and_cycle_from_subdirectory(
     )
 
     lines = result.stdout.splitlines()
-    assert any(l.startswith("::warning file=app/myapp/core/api.py,line=1,") for l in lines), result.stdout
+    assert any(line.startswith("::warning file=app/myapp/core/api.py,line=1,") for line in lines), (
+        result.stdout
+    )
     assert any(
-        l.startswith("::warning file=app/myapp/a.py,line=1,")
-        or l.startswith("::warning file=app/myapp/b.py,line=1,")
-        for l in lines
+        line.startswith("::warning file=app/myapp/a.py,line=1,")
+        or line.startswith("::warning file=app/myapp/b.py,line=1,")
+        for line in lines
     ), result.stdout
