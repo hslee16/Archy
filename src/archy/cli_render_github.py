@@ -60,27 +60,27 @@ def escape_property(text: str) -> str:
 def _anchor_candidates(root: Path) -> tuple[Path, ...]:
     """Ordered workspace bases for GitHub `file=` anchoring (#1230)."""
     candidates: list[Path] = []
-    workspace = os.environ.get("GITHUB_WORKSPACE", "").strip()
-    if workspace:
-        candidates.append(Path(workspace).resolve())
     repo_root = resolve_repo_root(root)
     if repo_root is not None:
         candidates.append(repo_root.resolve())
+    workspace = os.environ.get("GITHUB_WORKSPACE", "").strip()
+    if workspace:
+        candidates.append(Path(workspace).resolve())
     candidates.append(Path.cwd().resolve())
     return tuple(candidates)
 
 
-def _anchored(path: str, root: Path, *, bases: tuple[Path, ...] | None = None) -> str:
-    """`path` (relative to the scanned project) relative to workspace, git root, or cwd.
+def _anchored(path: str, root: Path, *, bases: tuple[Path, ...]) -> str:
+    """`path` (relative to the scanned project) relative to git root, workspace, or cwd.
 
-    GitHub resolves `file=` against the repository workspace root. When running from a
-    subdirectory (`working-directory:`), anchoring to `GITHUB_WORKSPACE`, else the git
-    top-level, else the working directory keeps `file=` repo-relative (`app/x.py`).
+    GitHub resolves `file=` against the repository root. Trying the git top-level
+    first (including `actions/checkout` with `path:`), then `GITHUB_WORKSPACE`, then
+    the working directory keeps `file=` repo-relative (`app/x.py`).
     """
     if not path:
         return ""
     target = (root / path).resolve()
-    for base in bases if bases is not None else _anchor_candidates(root):
+    for base in bases:
         try:
             return target.relative_to(base).as_posix()
         except ValueError:
@@ -129,7 +129,7 @@ def github_lines(annotations: Sequence[Annotation]) -> list[str]:
 
 
 def _violation(
-    v: Violation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...] | None = None
+    v: Violation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...]
 ) -> Annotation:
     return Annotation(
         level=level,
@@ -148,7 +148,7 @@ def _reach(v: ReachViolation, level: str, tail: str) -> Annotation:
 
 
 def _cycle(
-    c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...] | None = None
+    c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]
 ) -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
     ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""

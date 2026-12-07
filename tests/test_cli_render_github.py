@@ -25,7 +25,12 @@ from archy.cli_render_github import (
 from archy.cycles import Cycle, CycleEdge
 from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ViolationSetDiff
 from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, Violation
-from tests.cli_helpers import _make_layered_project, _make_two_cycle_project, _strict
+from tests.cli_helpers import (
+    _make_layered_project,
+    _make_two_cycle_project,
+    _snapshot_findings_only,
+    _strict,
+)
 from tests.git_helpers import init_git_repo as _init_git_repo
 
 RULE = ForbidRule(from_layer="core", to_layer="cli")
@@ -268,7 +273,23 @@ def test_github_annotations_anchor_to_git_root_from_subdirectory(
     assert first.startswith("::error file=app/myapp/core/api.py,line=1,")
 
 
-def test_github_annotations_prefer_github_workspace(
+def test_github_annotations_prefer_git_root_over_github_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _init_git_repo(repo)
+    _make_layered_project(repo, with_violation=True)
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path))
+    monkeypatch.chdir(repo)
+
+    result = CliRunner().invoke(main, ["check", ".", "--format", "github"])
+
+    first = result.stdout.splitlines()[0]
+    assert first.startswith("::error file=myapp/core/api.py,line=1,")
+
+
+def test_github_annotations_fall_back_to_github_workspace_without_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     sub = tmp_path / "services" / "api"
@@ -281,3 +302,52 @@ def test_github_annotations_prefer_github_workspace(
 
     first = result.stdout.splitlines()[0]
     assert first.startswith("::error file=services/api/myapp/core/api.py,line=1,")
+
+
+def test_github_annotations_skip_stale_github_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    sub = tmp_path / "app"
+    sub.mkdir()
+    _make_layered_project(sub, with_violation=True)
+    monkeypatch.setenv("GITHUB_WORKSPACE", str(tmp_path / "nonexistent-workspace"))
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["check", str(sub), "--format", "github"])
+
+    first = result.stdout.splitlines()[0]
+    assert first.startswith("::error file=app/myapp/core/api.py,line=1,")
+
+
+def test_github_diff_annotations_anchor_violation_and_cycle_from_subdirectory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.delenv("GITHUB_WORKSPACE", raising=False)
+    _init_git_repo(tmp_path)
+    sub = tmp_path / "app"
+    sub.mkdir()
+    _make_layered_project(sub, with_violation=False)
+    (sub / "myapp" / "a.py").write_text("", encoding="utf-8")
+    (sub / "myapp" / "b.py").write_text("", encoding="utf-8")
+    snap = _snapshot_findings_only(sub)
+    assert snap.exit_code == 0, snap.output
+
+    # Add both a layer violation and a new cycle on top of the baseline.
+    (sub / "myapp" / "core" / "api.py").write_text(
+        "from myapp.cli.runner import go\n", encoding="utf-8"
+    )
+    (sub / "myapp" / "a.py").write_text("import myapp.b\n", encoding="utf-8")
+    (sub / "myapp" / "b.py").write_text("import myapp.a\n", encoding="utf-8")
+    monkeypatch.chdir(sub)
+
+    result = CliRunner().invoke(
+        main, ["diff", ".", "--baseline", "base.json", "--format", "github"]
+    )
+
+    lines = result.stdout.splitlines()
+    assert any(l.startswith("::warning file=app/myapp/core/api.py,line=1,") for l in lines), result.stdout
+    assert any(
+        l.startswith("::warning file=app/myapp/a.py,line=1,")
+        or l.startswith("::warning file=app/myapp/b.py,line=1,")
+        for l in lines
+    ), result.stdout
