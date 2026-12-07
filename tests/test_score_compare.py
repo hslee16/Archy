@@ -740,6 +740,10 @@ def test_a_name_this_filesystem_cannot_hold_is_a_reason_and_not_a_traceback(tmp_
     assert "could not extract 'HEAD' from git" in c["not_compared"]
     assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
     assert result.output.startswith("Error: could not extract 'HEAD' from git")
+    # The refused file is named as the repository has it, not inside the temporary copy.
+    for message in (c["not_compared"], result.output):
+        assert f"'pkg/{'n' * 300}'" in message
+        assert "archy-at-ref-" not in message
 
 
 def test_markdown_does_not_link_archys_ticket_numbers_to_the_readers_issues(repo: Path):
