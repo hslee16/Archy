@@ -22,6 +22,7 @@ archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_r
                   since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   normalize_py_path -> archy.coupling, archy.hotspots,
+                  require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
                   resolve_since_log_args -> archy.coupling, archy.hotspots,
                   archy.mcp_runs_git, since_window_empty -> archy.cli_git,
@@ -116,7 +117,7 @@ def _resolves_to_commit(repo: Path, ref: str) -> bool:
     return verify.returncode == 0
 
 
-def require_commit(root: Path, ref: str) -> Path:
+def require_commit(root: Path, ref: str, *, option: str = "--since") -> Path:
     """The git top-level for `root`, once `ref` is known to resolve to a commit.
 
     Raises ValueError naming the cause: not in a git repository, or `ref` is not a
@@ -126,7 +127,7 @@ def require_commit(root: Path, ref: str) -> Path:
     if repo is None:
         raise ValueError(
             f"{root} is not inside a git repository (or git is unavailable); "
-            "--since compares against a git ref."
+            f"{option} compares against a git ref."
         )
     if not _resolves_to_commit(repo, ref):
         raise ValueError(

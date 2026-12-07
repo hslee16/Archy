@@ -54,6 +54,7 @@ from archy.layers import (
     Violation,
 )
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
+from archy.score_compare import ScoreComparison
 
 
 class ScoreComponents(BaseModel):
@@ -86,6 +87,8 @@ class ScorePayload(BaseModel):
     components: ScoreComponents
     inputs: ScoreInputs
     gate: ScoreGate | None = None
+    # Set by `compare_to`: findings added and resolved since that ref, then the score.
+    comparison: ScoreComparison | None = None
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
     namespace_gaps: tuple[NamespaceGap, ...] = ()

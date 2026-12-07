@@ -23,7 +23,7 @@ A carried finding whose measured value grew is still carried.
 
 archy:owns        SmellDiff, SmellInventory, SmellRecord, compare_smells,
                   smells_from_raw, unreadable_baseline
-archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
+archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary, archy.score_compare,
                   SmellInventory -> archy.diff, archy.smell_diff
 """
 

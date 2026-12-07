@@ -15,7 +15,8 @@ not the directory that contains it).
 archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason,
                   read_package_dirs
 archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
-                  archy.cycles, archy.mcp_payloads
+                  archy.cycles, archy.mcp_payloads,
+                  namespace_gap_reason -> archy.cli_render_history, archy.score_compare
 """
 
 from __future__ import annotations

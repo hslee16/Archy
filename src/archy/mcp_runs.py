@@ -12,7 +12,7 @@ as tools and maps expected refusals onto ``ToolError``.
 from __future__ import annotations
 
 from archy.mcp_runs_brief import run_brief, run_conventions, run_module_view
-from archy.mcp_runs_check import run_check, run_cycles, run_score
+from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
 from archy.mcp_runs_contracts import contracts_verdict, run_contracts
 from archy.mcp_runs_core import (
     _MANAGERS,
@@ -70,6 +70,7 @@ __all__ = [
     "run_impact",
     "run_module_view",
     "run_score",
+    "run_score_comparison",
     "run_simulate",
     "run_snapshot",
     "run_trend",

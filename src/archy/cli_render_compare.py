@@ -1,0 +1,229 @@
+"""Text and Markdown for `score --compare-to`: findings first, the score second (#604).
+
+Both formats build a finding row from the same functions; `code` is how a name
+taken from the scanned project is quoted. Markdown is meant to be pasted into a
+pull request, where such a name must not turn into markup or a mention.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+
+from archy.cycles import Cycle
+from archy.health_models import Finding
+from archy.layers_models import ReachViolation, SdpViolation, Violation
+from archy.score_compare import NOISE, ScoreComparison
+
+_Code = Callable[[str], str]
+
+_AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
+# Markdown only: rows per list and names per cycle. What is left out is counted.
+_MAX_LISTED = 20
+_MAX_MEMBERS = 10
+_MAX_TEXT = 300
+
+
+def _plain(value: str) -> str:
+    return value
+
+
+def _code(value: str) -> str:
+    """One line, no backticks, capped, in a code span."""
+    cleaned = re.sub(r"[`\r\n\t]+", " ", value).strip()
+    if len(cleaned) > _MAX_TEXT:
+        cleaned = cleaned[:_MAX_TEXT] + "..."
+    return f"`{cleaned}`"
+
+
+def _at(path: str, lines: tuple[int, ...], code: _Code) -> str:
+    return f"{code(f'{path}:{lines[0]}')} " if path and lines else ""
+
+
+def _cycle_row(cycle: Cycle, code: _Code) -> str:
+    members = list(cycle.modules)
+    more = ""
+    if code is _code and len(members) > _MAX_MEMBERS:
+        more = f" and {len(members) - _MAX_MEMBERS} more"
+        members = members[:_MAX_MEMBERS]
+    return f"cycle: {', '.join(code(m) for m in members)}{more}"
+
+
+def _violation_row(v: Violation, code: _Code, *, current: bool) -> str:
+    at = _at(v.path, v.lines, code) if current else ""
+    rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
+    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)})"
+
+
+def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
+    at = _at(v.path, v.lines, code) if current else ""
+    return f"stable-dependencies violation: {at}{code(f'{v.source} -> {v.target}')}"
+
+
+def _reach_row(v: ReachViolation, code: _Code, *, current: bool) -> str:
+    target = code(v.rule.must_reach)
+    if current:
+        return f"required reach: {code(v.detail)}"
+    if v.module is None:
+        return (
+            f"required reach: the rule {code(v.rule.describe_source())} must reach {target} "
+            "can be checked again"
+        )
+    return f"required reach: {code(v.module)} now reaches {target}"
+
+
+def _smell_row(f: Finding, code: _Code) -> str:
+    return f"smell: {code(f'{f.path}:{f.line}')} {code(f.function)}: {f.reason}"
+
+
+def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
+    current = side == "added"
+    smells = () if c.smells is None else (c.smells.gained if current else c.smells.cleared)
+    return [
+        *(_cycle_row(x, code) for x in getattr(c.cycles, side)),
+        *(_violation_row(x, code, current=current) for x in getattr(c.violations, side)),
+        *(_sdp_row(x, code, current=current) for x in getattr(c.sdp_violations, side)),
+        *(_reach_row(x, code, current=current) for x in getattr(c.required_violations, side)),
+        *(_smell_row(x, code) for x in smells),
+    ]
+
+
+def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str]]]:
+    hidden = () if c.smells is None else c.smells.newly_suppressed
+    groups = [
+        ("Added", _rows(c, "added", code)),
+        ("Resolved", _rows(c, "resolved", code)),
+        ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
+    ]
+    return [(title, rows) for title, rows in groups if rows]
+
+
+def _delta(value: float) -> str:
+    return f"+{value:.4f}" if value > 0 else f"{value:.4f}"
+
+
+def _direction(value: float) -> str:
+    if abs(value) <= NOISE:
+        return "unchanged"
+    return "up" if value > 0 else "down"
+
+
+def _verdict(c: ScoreComparison) -> str:
+    if c.verdict == "regression":
+        return f"regression (a drop of {c.tolerance:g} or more)"
+    return str(c.verdict)
+
+
+def _unread(c: ScoreComparison) -> list[tuple[str, tuple[str, ...]]]:
+    """What a scan could not read, with the consequence, for each side that has any."""
+    sides = (
+        ("did not parse cleanly in the current tree", c.unparsed_files),
+        ("could not be listed in the current tree", c.unreadable_dirs),
+        (f"did not parse cleanly at {c.ref}", c.base_unparsed_files),
+        (f"could not be listed at {c.ref}", c.base_unreadable_dirs),
+    )
+    return [(what, names) for what, names in sides if names]
+
+
+def _compare_to_text(c: ScoreComparison) -> str:
+    lines = [f"# archy score, compared with {c.ref}"]
+    if c.not_compared is not None:
+        lines.append(f"# NOT COMPARED: {c.not_compared}")
+        lines.append(f"# current score: {c.current.overall:.4f}")
+        lines.extend(f"  {a:<11} {getattr(c.current, a):.4f}" for a in _AXES)
+    else:
+        lines.extend(_text_findings(c))
+        lines.extend(_text_score(c))
+    lines.extend(
+        f"# warning: {len(names)} path(s) {what}: {', '.join(names)}" for what, names in _unread(c)
+    )
+    lines.extend(f"# note: {note}" for note in c.notes)
+    return "\n".join(lines)
+
+
+def _text_findings(c: ScoreComparison) -> list[str]:
+    lines = ["", f"# findings: {c.findings_added} added, {c.findings_resolved} resolved"]
+    for title, rows in _finding_groups(c, _plain):
+        lines.append(f"## {title} ({len(rows)})")
+        lines.extend(f"  {row}" for row in rows)
+    return lines
+
+
+def _text_score(c: ScoreComparison) -> list[str]:
+    assert c.base is not None and c.delta is not None
+    lines = [
+        "",
+        f"# score: {c.base.overall:.4f} -> {c.current.overall:.4f} "
+        f"({_delta(c.delta.overall)}), {_verdict(c)}",
+    ]
+    for axis in _AXES:
+        change = getattr(c.delta, axis)
+        lines.append(
+            f"  {axis:<11} {getattr(c.base, axis):.4f} -> {getattr(c.current, axis):.4f} "
+            f"({_delta(change)}, {_direction(change)})"
+        )
+    lines.append(f"# modules: {c.base_modules} -> {c.current_modules}")
+    return lines
+
+
+def _compare_to_markdown(c: ScoreComparison) -> str:
+    lines = [f"## Architecture compared with {_code(c.ref)} (archy)", ""]
+    if c.not_compared is not None:
+        lines += [
+            f"**Not compared:** {_code(c.not_compared)}",
+            "",
+            f"Current score: **{c.current.overall:.4f}**",
+            "",
+            "| Axis | current |",
+            "|------|--------:|",
+            *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _AXES),
+        ]
+    else:
+        lines += [*_markdown_findings(c), "", *_markdown_score(c)]
+    for what, names in _unread(c):
+        shown = ", ".join(_code(n) for n in names[:_MAX_LISTED])
+        more = len(names) - _MAX_LISTED
+        tail = f" and {more} more" if more > 0 else ""
+        lines += ["", f"**Warning:** {len(names)} path(s) {what}: {shown}{tail}"]
+    if c.notes:
+        lines += ["", *(f"- {note}" for note in c.notes)]
+    return "\n".join(lines)
+
+
+def _markdown_findings(c: ScoreComparison) -> list[str]:
+    lines = [
+        "### Findings",
+        "",
+        f"**{c.findings_added} added, {c.findings_resolved} resolved**",
+    ]
+    for title, rows in _finding_groups(c, _code):
+        lines += ["", f"{title} ({len(rows)}):", ""]
+        lines += [f"- {row}" for row in rows[:_MAX_LISTED]]
+        if len(rows) > _MAX_LISTED:
+            lines.append(f"- ... and {len(rows) - _MAX_LISTED} more not shown")
+    return lines
+
+
+def _markdown_score(c: ScoreComparison) -> list[str]:
+    assert c.base is not None and c.delta is not None
+    lines = [
+        "### Score",
+        "",
+        f"**Overall: {c.base.overall:.4f} -> {c.current.overall:.4f} "
+        f"({_delta(c.delta.overall)})**, {_verdict(c)}",
+        "",
+        "| Axis | base | current | change |",
+        "|------|-----:|--------:|-------:|",
+    ]
+    for axis in _AXES:
+        change = getattr(c.delta, axis)
+        lines.append(
+            f"| {axis} | {getattr(c.base, axis):.4f} | {getattr(c.current, axis):.4f} "
+            f"| {_delta(change)} ({_direction(change)}) |"
+        )
+    lines += [
+        "",
+        f"Modules: {c.base_modules} -> {c.current_modules}. The score is normalized, so it can "
+        "move because the code grew. A report only; nothing fails on it.",
+    ]
+    return lines

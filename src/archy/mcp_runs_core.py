@@ -4,6 +4,7 @@ archy:owns        resolve_against, score_components, validate_impact_mode
 archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
+                  _load_graph_pair -> archy.mcp_runs_check, archy.mcp_runs_diff,
                   _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,

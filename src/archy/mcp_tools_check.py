@@ -33,6 +33,7 @@ from archy.mcp_runs import (
     run_cycles,
     run_diff,
     run_score,
+    run_score_comparison,
     run_simulate,
     run_snapshot,
     run_trend,
@@ -70,12 +71,24 @@ def register_archy_score(server: Server) -> None:
         strict: bool = False,
         strict_tolerance: float = 0.02,
         last_n: int = 10,
+        compare_to: str | None = None,
     ) -> ScorePayload | list[TrendRow]:
         root = _project_dir(path)
+        if view == "history" and compare_to is not None:
+            raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
         if view == "history":
             return run_trend(root, last_n=last_n)
         if view != "current":
             raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
+        if compare_to is not None:
+            gating = {
+                "strict": strict,
+                # 0.02 is the default above: anything else was passed on purpose.
+                "strict_tolerance": strict_tolerance != 0.02,
+                "record": record,
+                "internal_only=False": not internal_only,
+            }
+            return run_score_comparison(root, compare_to, gating=gating)
         return run_score(
             root,
             internal_only=internal_only,
