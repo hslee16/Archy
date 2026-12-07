@@ -296,7 +296,7 @@ archy check path/to/project --config custom.yaml
 archy check path/to/project --format github   # in CI: annotate each violation on the PR diff
 ```
 
-`--format github` (also on `archy diff`) prints one GitHub workflow command per finding before the usual text report, so a PR shows each new violation, cycle and required-reach failure at its import line from a read-only job. Paths are made relative to the working directory, which is the repository in a workflow. GitHub shows 10 annotations per level per step; past that the last annotation says how many were not shown and the rest are printed as plain lines. On `archy diff` the annotations are errors under `--strict` and warnings otherwise. The Action's `check` and `diff` commands use it.
+`--format github` (also on `archy diff`) prints one GitHub workflow command per finding before the usual text report, so a PR shows each new violation, cycle and required-reach failure (and on `archy diff`, each new SDP violation as a warning) at its import line from a read-only job. Paths are made relative to the working directory, which is the repository in a workflow. GitHub shows 10 annotations per level per step; past that the last annotation says how many were not shown and the rest are printed as plain lines. On `archy diff` the annotations are errors under `--strict` and warnings otherwise. The Action's `check` and `diff` commands use it.
 
 ### Transitive contracts (`archy contracts`)
 

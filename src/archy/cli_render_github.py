@@ -169,8 +169,11 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_sdp(v, level, tail, root) for v in result.sdp_violations.added),
         *(_cycle(c, level, root) for c in result.cycles.added),
+        *(
+            _sdp(v, "warning", "; not an SDP violation in the baseline", root)
+            for v in result.sdp_violations.added
+        ),
     ]
 
 

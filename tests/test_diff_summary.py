@@ -315,7 +315,8 @@ def test_diff_text_lists_sdp_section_and_headline_matches_sections(tmp_path: Pat
     assert "# summary: " in text and "sdp +1/-0" in text
     assert "# violations: +0 added, -0 resolved" in text
     assert "# sdp: +1 added, -0 resolved" in text
-    assert "app.stable (I=" in text and "-> app.unstable (I=" in text
+    assert "  + app/stable.py:1: app.stable (I=" in text
+    assert "-> app.unstable (I=" in text and "gap=+" in text
 
 
 def test_resolved_sdp_violation_and_required_reach_headline(tmp_path: Path):

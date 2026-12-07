@@ -257,7 +257,10 @@ def test_check_annotates_an_unsatisfied_required_reach_rule_without_a_file():
     assert note.message == "pkg.a does not reach pkg.reg"
 
 
-def test_diff_annotates_added_sdp_violations():
+def test_diff_annotates_added_sdp_violations(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    monkeypatch.chdir(tmp_path)
     sdp = SdpViolation(
         source="pkg.stable",
         target="pkg.unstable",
@@ -273,14 +276,41 @@ def test_diff_annotates_added_sdp_violations():
         sdp_violations=SdpViolationSetDiff(added=(sdp,), resolved=()),
     )
 
-    [err] = diff_annotations(report, strict=True, root=Path.cwd())
-    [warn] = diff_annotations(report, strict=False, root=Path.cwd())
+    [err] = diff_annotations(report, strict=True, root=sub)
+    [warn] = diff_annotations(report, strict=False, root=sub)
 
     assert (err.level, err.title, err.path, err.line) == (
-        "error",
+        "warning",
         "archy SDP violation",
-        "pkg/stable.py",
+        "sub/pkg/stable.py",
         4,
     )
-    assert "pkg.stable (I=0.00) imports pkg.unstable (I=0.75, gap=+0.75)" in err.message
+    assert (
+        "pkg.stable (I=0.00) imports pkg.unstable (I=0.75, gap=+0.75); "
+        "not an SDP violation in the baseline"
+    ) == err.message
     assert warn.level == "warning"
+
+
+def test_diff_places_cycles_before_sdp_annotations():
+    sdp = SdpViolation(
+        source="pkg.stable",
+        target="pkg.unstable",
+        source_instability=0.0,
+        target_instability=0.75,
+        lines=(4,),
+        path="pkg/stable.py",
+    )
+    cycle = Cycle(
+        modules=("pkg.a", "pkg.b"),
+        edges=(CycleEdge(source="pkg.a", target="pkg.b", path="pkg/a.py", lines=(1,)),),
+    )
+    report = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(added=(cycle,), resolved=()),
+        violations=ViolationSetDiff(),
+        sdp_violations=SdpViolationSetDiff(added=(sdp,), resolved=()),
+    )
+
+    notes = diff_annotations(report, strict=False, root=Path.cwd())
+    assert [n.title for n in notes] == ["archy new cycle", "archy SDP violation"]
