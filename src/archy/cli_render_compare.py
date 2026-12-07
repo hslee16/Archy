@@ -36,6 +36,11 @@ def _code(value: str, *, cap: int | None = _MAX_TEXT) -> str:
     return f"`{cleaned}`"
 
 
+def _unlinked(note: str) -> str:
+    """archy's own `#N` ticket numbers, quoted: pasted bare, GitHub links the reader's issue N."""
+    return re.sub(r"#\d+", r"`\g<0>`", note)
+
+
 def _at(path: str, lines: tuple[int, ...], code: _Code) -> str:
     return f"{code(f'{path}:{lines[0]}')} " if path and lines else ""
 
@@ -63,11 +68,17 @@ def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
 def _reach_row(v: ReachViolation, code: _Code, *, current: bool) -> str:
     if current:
         return f"required reach: {code(v.detail)}"
+    target = code(v.rule.must_reach)
+    if v.module is None:
+        # The rule could not fire at the base. It may fire now and fail, so say nothing
+        # about whether anything reaches the target.
+        return (
+            f"required reach: the report that the rule {code(v.rule.describe_source())} "
+            f"must reach {target} could not fire is gone"
+        )
     # A fix, a deleted module and a removed rule all end here, so say only what is known.
-    who = f"the rule {code(v.rule.describe_source())}" if v.module is None else code(v.module)
     return (
-        f"required reach: the failure of {who} to reach {code(v.rule.must_reach)} "
-        "is no longer reported"
+        f"required reach: the failure of {code(v.module)} to reach {target} is no longer reported"
     )
 
 
@@ -174,29 +185,50 @@ def _text_score(c: ScoreComparison) -> list[str]:
 
 
 def _compare_to_markdown(c: ScoreComparison) -> str:
-    lines = [f"## Architecture compared with {_code(c.ref)} (archy)", ""]
-    if c.not_compared is not None:
-        lines += [
-            f"**Not compared:** {_code(c.not_compared)}",
-            "",
-            f"Current score: **{c.current.overall:.4f}**",
-            "",
-            "| Axis | current |",
-            "|------|--------:|",
-            *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _AXES),
-        ]
+    if c.not_compared is None:
+        body = [*_markdown_findings(c), "", *_markdown_score(c)]
     else:
-        lines += [*_markdown_findings(c), "", *_markdown_score(c)]
+        body = _markdown_not_compared(c)
+    lines = [
+        f"## Architecture compared with {_code(c.ref)} (archy)",
+        "",
+        *body,
+        *_markdown_unread(c),
+        *_markdown_notes(c),
+    ]
+    return "\n".join(lines)
+
+
+def _markdown_not_compared(c: ScoreComparison) -> list[str]:
+    assert c.not_compared is not None
+    return [
+        f"**Not compared:** {_code(c.not_compared)}",
+        "",
+        f"Current score: **{c.current.overall:.4f}**",
+        "",
+        "| Axis | current |",
+        "|------|--------:|",
+        *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _AXES),
+    ]
+
+
+def _markdown_unread(c: ScoreComparison) -> list[str]:
+    lines: list[str] = []
     for what, names in _unread(c, _code):
         shown = ", ".join(_code(n) for n in names[:_MAX_LISTED])
         more = len(names) - _MAX_LISTED
         tail = f" and {more} more" if more > 0 else ""
         lines += ["", f"**Warning:** {len(names)} path(s) {what}: {shown}{tail}"]
+    return lines
+
+
+def _markdown_notes(c: ScoreComparison) -> list[str]:
     # A warning is longer than a name, so it is quoted without the name's cap.
-    bullets = [*(_code(w, cap=None) for w in c.namespace_warnings), *c.notes]
-    if bullets:
-        lines += ["", *(f"- {bullet}" for bullet in bullets)]
-    return "\n".join(lines)
+    bullets = [
+        *(_code(w, cap=None) for w in c.namespace_warnings),
+        *(_unlinked(note) for note in c.notes),
+    ]
+    return ["", *(f"- {bullet}" for bullet in bullets)] if bullets else []
 
 
 def _markdown_findings(c: ScoreComparison) -> list[str]:

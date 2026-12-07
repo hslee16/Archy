@@ -525,9 +525,11 @@ def test_a_resolved_row_for_a_whole_rule_does_not_claim_a_fix():
     dead = ReachViolation(rule=rule, module=None, detail="d")
     c = _comparison_of(required_violations=ReachViolationSetDiff(resolved=(dead,)))
 
+    out = _compare_to_markdown(c)
     assert (
-        "the failure of the rule `pkg.cmd.*` to reach `pkg.must` is no longer reported"
-    ) in _compare_to_markdown(c)
+        "the report that the rule `pkg.cmd.*` must reach `pkg.must` could not fire is gone"
+    ) in out
+    assert "is no longer reported" not in out
 
 
 def test_a_regression_says_how_large_a_drop_earns_the_name():
@@ -701,6 +703,53 @@ def test_diff_since_a_ref_that_cannot_be_extracted_is_a_one_line_error(tmp_path:
     assert result.output.startswith("Error: could not extract 'HEAD' from git")
     assert reason in result.output
     assert isinstance(result.exception, SystemExit)
+
+
+def test_a_rule_that_can_fire_now_and_fails_is_not_also_called_passing(tmp_path: Path):
+    """No module matches the rule at the base; the one added now does not reach the target."""
+    base = {**ONE_MODULE, "archy.yaml": REQUIRED, "pkg/must.py": "X = 1\n"}
+    added = {"pkg/cmd/__init__.py": "", "pkg/cmd/bad.py": "X = 1\n"}
+    root = _repo(tmp_path / "repo", base, added)
+
+    c = _json(root)["comparison"]
+    out = _text(root, "markdown")
+
+    assert [v["module"] for v in c["required_violations"]["added"]] == ["pkg.cmd.bad"]
+    assert [v["module"] for v in c["required_violations"]["resolved"]] == [None]  # both rows
+    assert "could not fire is gone" in out
+    assert "to reach `pkg.must` is no longer reported" not in out
+
+
+def test_a_name_this_filesystem_cannot_hold_is_a_reason_and_not_a_traceback(tmp_path: Path):
+    """300 characters is over the filename limit; git stores it without writing the file."""
+    root = _repo(tmp_path / "repo", ONE_MODULE, {})
+    sha = subprocess.run(
+        ["git", "-C", str(root), "hash-object", "-w", "--stdin"],
+        input="x",
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    git(root, "update-index", "--add", "--cacheinfo", f"100644,{sha},pkg/{'n' * 300}")
+    git(root, "commit", "-q", "-m", "long name")
+
+    c = _json(root)["comparison"]
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
+
+    assert c["compared"] is False
+    assert "could not extract 'HEAD' from git" in c["not_compared"]
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
+    assert result.output.startswith("Error: could not extract 'HEAD' from git")
+
+
+def test_markdown_does_not_link_archys_ticket_numbers_to_the_readers_issues(repo: Path):
+    c = _json(repo)["comparison"]
+    markdown = _text(repo, "markdown")
+
+    assert any("#870" in note for note in c["notes"])  # the note is there, and JSON keeps it bare
+    assert "`#870`" in markdown and "`#886`" in markdown
+    assert not re.search(r"#\d", _outside_code_spans(markdown))
+    assert "#870" in _text(repo, "text") and "`#870`" not in _text(repo, "text")
 
 
 def test_a_negated_ref_is_refused_like_any_other_non_commit(repo: Path):

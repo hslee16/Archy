@@ -59,8 +59,9 @@ def _extract(repo: Path, ref: str, into: Path) -> None:
             raise ValueError(
                 f"could not extract {ref!r} from git: no readable archive (is its tree empty?)"
             ) from exc
-        except tarfile.TarError as exc:
-            # The filter refusing a member, such as a link that leaves the tree.
+        except (tarfile.TarError, OSError) as exc:
+            # The filter refusing a member, such as a link that leaves the tree, or a
+            # tree this filesystem cannot hold: names differing only in case, or too long.
             raise ValueError(f"could not extract {ref!r} from git: {exc}") from exc
 
 
