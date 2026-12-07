@@ -443,16 +443,16 @@ def _run_all(args: argparse.Namespace) -> None:
     # `bench/` is not a package, so `_common` imports only once this directory is on
     # `sys.path`; and the `--report` path must work without the clone machinery.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _common import clone_or_update, load_manifest
+    from _common import CloneFailure, checkout_pin, load_manifest
 
     done = _done(args.ledger)
     for proj in load_manifest():
         name = proj["name"]
         if not _should_run(name, args, done):
             continue
-        root = clone_or_update(proj)
-        if root is None:
-            _append(args.ledger, {"project": name, "status": "error", "reason": "clone failed"})
+        root = checkout_pin(proj)
+        if isinstance(root, CloneFailure):
+            _append(args.ledger, {"project": name, "status": "error", "reason": root.reason})
             continue
         try:
             _append(args.ledger, run_project(name, root))
