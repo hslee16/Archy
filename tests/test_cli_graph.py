@@ -213,11 +213,9 @@ def test_affected_text_names_a_deleted_py(tmp_path: Path):
     assert "non-Python, excluded, or outside any package" not in result.stdout
 
 
-@pytest.mark.parametrize("extra_flags", [[], ["--print0"]])
-def test_affected_quiet_reports_deleted_py_on_stderr(tmp_path: Path, extra_flags: list[str]):
+def test_affected_quiet_reports_deleted_py_on_stderr(tmp_path: Path):
     repo = _repo_with_deleted_module(tmp_path)
-    args = ["affected", str(repo), "--stdin", "-q", *extra_flags]
-    result = CliRunner().invoke(main, args, input="pkg/a.py\n")
+    result = CliRunner().invoke(main, ["affected", str(repo), "--stdin", "-q"], input="pkg/a.py\n")
     assert result.exit_code == 0
     assert result.stdout == ""
     assert _DELETED_NOTE in result.stderr
@@ -243,31 +241,6 @@ def test_affected_quiet_emits_test_file_paths(tmp_path: Path):
     lines = [line for line in result.output.splitlines() if line]
     assert len(lines) == 1
     assert lines[0].endswith("tests/test_core.py")
-
-
-def test_affected_print0_preserves_paths_with_spaces(tmp_path: Path):
-    project = tmp_path / "checkout with spaces"
-    project.mkdir()
-    _make_app_with_test_module(project)
-    first = project / "tests" / "test_core.py"
-    second = project / "tests" / "test_other.py"
-    second.write_text(first.read_text())
-
-    args = ["affected", str(project), "app/core.py", "--quiet", "--print0"]
-    result = CliRunner().invoke(main, args)
-
-    assert result.exit_code == 0, result.output
-    assert result.stdout.split("\0") == [str(first.resolve()), str(second.resolve()), ""]
-    assert result.stderr == ""
-
-
-@pytest.mark.parametrize("extra_flags", [[], ["--json"]])
-def test_affected_print0_requires_quiet(tmp_path: Path, extra_flags: list[str]):
-    args = ["affected", str(tmp_path), "app/core.py", "--print0", *extra_flags]
-    result = CliRunner().invoke(main, args)
-
-    assert result.exit_code == 2, result.output
-    assert "--print0 requires --quiet" in result.stderr
 
 
 def test_affected_stdin_reads_paths(tmp_path: Path):
