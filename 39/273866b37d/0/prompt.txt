@@ -1,0 +1,27 @@
+why not just standardize on tomllib for all versions?
+
+---
+
+rather, try using tomllib for 3.10 and 3.11
+
+---
+
+if it work, we can safely deprecate the versions
+
+---
+
+ok, lets use tomli on every version
+
+---
+
+ok, lets use tomli on every version
+
+---
+
+<task-notification>
+<task-id>bik6eyckf</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/192d88e0-ea0d-4645-b85e-598d62c2595b/tasks/bik6eyckf.output</output-file>
+<status>completed</status>
+<summary>Background command "sha=$(git rev-parse HEAD); until [ "$(gh api "repos/:owner/:repo/commits/$sha/check-runs?per_page=100" --jq '(.total_count&gt;0) and ([.check_runs[]|select(.status!="completed")]|length==0)')" = true ]; do /bin/sleep 30; done; gh api "repos/:owner/:repo/commits/$sha/check-runs?per_page=100" --jq '.check_runs[]|"\(.conclusion)\t\(.name)\t\(.id)"'; gh api repos/:owner/:repo/pulls/1368/comments --jq '.[]|"\(.user.login) \(.path): \(.body[0:200])"'" completed (exit code 0)</summary>
+</task-notification>
