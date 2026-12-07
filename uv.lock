@@ -44,7 +44,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyjwt" },
     { name = "pyyaml" },
-    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomli" },
     { name = "tomli-w" },
     { name = "tree-sitter" },
     { name = "tree-sitter-python" },
@@ -64,7 +64,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "syrupy" },
-    { name = "tomli" },
     { name = "ty" },
 ]
 parity = [
@@ -83,7 +82,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.0" },
     { name = "pyjwt", specifier = ">=2.15.1" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "tomli", marker = "python_full_version < '3.11'", specifier = ">=2.0" },
+    { name = "tomli", specifier = ">=2.0" },
     { name = "tomli-w", specifier = ">=1.0" },
     { name = "tree-sitter", specifier = ">=0.23" },
     { name = "tree-sitter-python", specifier = ">=0.23" },
@@ -99,7 +98,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=5.0" },
     { name = "ruff", specifier = ">=0.6" },
     { name = "syrupy", specifier = ">=4.0" },
-    { name = "tomli", specifier = ">=2.0" },
     { name = "ty", specifier = ">=0.0.1a1" },
 ]
 parity = [

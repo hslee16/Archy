@@ -22,17 +22,12 @@ archy:owns        Pyproject, derive_entrypoints, read_pyprojects, repo_root
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import cast
 
+import tomli
 from pydantic import BaseModel, ConfigDict
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - exercised only on 3.10 CI
-    import tomli as tomllib
 
 MAIN_GUARD = 'top-level `if __name__ == "__main__":` guard'
 MAIN_MODULE = "`__main__.py` module"
@@ -184,8 +179,8 @@ def _script_targets(pyproject: Pyproject) -> tuple[list[tuple[str, str]], str | 
     if pyproject.text is None:
         return [], _unreadable(pyproject.path, pyproject.error)
     try:
-        data = tomllib.loads(pyproject.text)
-    except tomllib.TOMLDecodeError as exc:
+        data = tomli.loads(pyproject.text)
+    except tomli.TOMLDecodeError as exc:
         return [], _unreadable(pyproject.path, exc)
     targets: list[tuple[str, str]] = []
     for table in _script_tables(data):

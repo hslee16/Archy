@@ -17,15 +17,9 @@ wrong, so both are asserted separately.
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
-# 3.11+ ships `tomllib`; the `tomli` backport covers archy's 3.10 floor,
-# matching the pattern in src/archy/install/merge.py.
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
+import tomli
 
 import archy
 
@@ -41,7 +35,7 @@ _HINT = (
 
 
 def _pyproject_version() -> str:
-    return tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
+    return tomli.loads(PYPROJECT.read_text(encoding="utf-8"))["project"]["version"]
 
 
 def _server_json() -> dict:

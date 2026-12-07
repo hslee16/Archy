@@ -7,10 +7,10 @@ file had been cleaned up.
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import pytest
+import tomli
 from click.testing import CliRunner
 
 from archy.cli import main
@@ -18,11 +18,6 @@ from archy.install.base import Scope, apply_uninstall
 from archy.install.merge import render_toml_mcp, strip_toml_mcp
 from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import DryRunWriteSystem, InstallError
-
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - 3.10 only
-    import tomli as tomllib
 
 # One user-owned file per way a config used to be rewritten. Compact JSON would be
 # re-indented, TOML would lose its comments, CRLF would become LF.
@@ -118,7 +113,7 @@ def test_codex_comments_survive_install_and_uninstall(simulate_os):
     _run("uninstall", "--target", "codex", "--yes")
 
     assert installed.startswith(_CODEX.decode() + "\n[mcp_servers.archy]\n"), installed
-    assert tomllib.loads(installed)["mcp_servers"]["archy"]["command"] == "uvx"
+    assert tomli.loads(installed)["mcp_servers"]["archy"]["command"] == "uvx"
     assert config.read_text(encoding="utf-8") == _CODEX.decode()
 
 
@@ -181,7 +176,7 @@ def test_archy_tables_split_by_another_are_replaced_at_the_first():
     replaced = render_toml_mcp(existing)
 
     assert replaced.index("[mcp_servers.archy]") < replaced.index("[b]")
-    assert tomllib.loads(replaced)["mcp_servers"]["archy"] == {
+    assert tomli.loads(replaced)["mcp_servers"]["archy"] == {
         "command": "uvx",
         "args": ["archy", "mcp"],
     }
@@ -227,8 +222,8 @@ def test_an_entry_that_cannot_be_edited_in_place_is_refused_over_comments(existi
 
 @pytest.mark.parametrize("existing", _UNEDITABLE)
 def test_an_entry_that_cannot_be_edited_in_place_is_reserialized_without_comments(existing: str):
-    assert tomllib.loads(render_toml_mcp(existing))["mcp_servers"]["archy"]["command"] == "uvx"
-    assert "archy" not in tomllib.loads(strip_toml_mcp(existing)).get("mcp_servers", {})
+    assert tomli.loads(render_toml_mcp(existing))["mcp_servers"]["archy"]["command"] == "uvx"
+    assert "archy" not in tomli.loads(strip_toml_mcp(existing)).get("mcp_servers", {})
 
 
 def test_a_refused_codex_config_stops_the_whole_uninstall(simulate_os):
@@ -285,9 +280,9 @@ _INLINE_SERVERS = 'mcp_servers = { other = { command = "x" } }\n'
 def test_a_hash_inside_a_string_is_not_a_comment(value: str):
     existing = f"x = {value}\n{_INLINE_SERVERS}"
 
-    installed = tomllib.loads(render_toml_mcp(existing))
+    installed = tomli.loads(render_toml_mcp(existing))
 
-    assert installed["x"] == tomllib.loads(existing)["x"]
+    assert installed["x"] == tomli.loads(existing)["x"]
     assert set(installed["mcp_servers"]) == {"other", "archy"}
 
 
@@ -325,8 +320,8 @@ def test_inline_mcp_servers_is_refused_with_advice_that_works(blocked: str, fixe
     installed = render_toml_mcp(followed)
 
     assert installed.startswith(followed)
-    assert tomllib.loads(installed)["model"] == "m"
-    assert "archy" in tomllib.loads(installed)["mcp_servers"]
+    assert tomli.loads(installed)["model"] == "m"
+    assert "archy" in tomli.loads(installed)["mcp_servers"]
 
 
 def test_another_server_in_dotted_keys_does_not_block_install():
