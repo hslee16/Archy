@@ -230,20 +230,23 @@ _GIT_SIMPLE_ESCAPES = {
 
 
 def _unquote_git_path(line: str) -> str:
-    """Decode git's C-quoted `core.quotePath` output (`"caf\\303\\251.py"` -> `café.py`)."""
+    """Decode git's C-quoted path output (`"caf\\303\\251.py"` -> `café.py`)."""
     s = line.strip()
     if len(s) < 2 or not (s.startswith('"') and s.endswith('"')):
         return s
-    raw = s[1:-1].encode("utf-8", errors="surrogateescape")
-    unescaped = _GIT_ESCAPE_RE.sub(
-        lambda m: (
-            bytes([int(m.group(1), 8) & 0xFF])
-            if m.group(1)[:1].isdigit()
-            else _GIT_SIMPLE_ESCAPES[m.group(1)]
-        ),
-        raw,
-    )
-    return unescaped.decode("utf-8", errors="surrogateescape")
+    try:
+        raw = s[1:-1].encode("utf-8", errors="strict")
+        unescaped = _GIT_ESCAPE_RE.sub(
+            lambda m: (
+                bytes([int(m.group(1), 8) & 0xFF])
+                if m.group(1)[:1].isdigit()
+                else _GIT_SIMPLE_ESCAPES[m.group(1)]
+            ),
+            raw,
+        )
+        return unescaped.decode("utf-8", errors="strict")
+    except UnicodeError:
+        return s
 
 
 def _require_depth_bound(depth: int | None) -> None:
