@@ -132,14 +132,21 @@ def test_except_and_conditional_expression_add_nesting_unlike_finally_or_boolop(
 
 
 def test_except_and_ternary_do_not_deepen_children_or_non_assign_expr_contexts():
-    three_loops = "def f(a, r, q, s):\n    for _ in a:\n        for _ in a:\n            for _ in a:\n"
+    three_loops = (
+        "def f(a, r, q, s):\n"
+        + "    for _ in a:\n"
+        + "        for _ in a:\n"
+        + "            for _ in a:\n"
+    )
     handler_body = (
         "def f(a, b, c):\n"
         "    try:\n        pass\n"
         "    except Exception:\n"
         "        if a:\n            if b:\n                if c:\n                    pass\n"
     )
-    ternary_chain = "def f(a, r, q, s):\n    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    ternary_chain = (
+        "def f(a, r, q, s):\n" + "    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    )
     aug_assign = three_loops + "                x += 1 if r else 2\n"
     ret_ternary = three_loops + "                return 1 if r else 2\n"
     call_ternary = three_loops + "                g(1 if r else 2)\n"

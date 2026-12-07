@@ -160,14 +160,21 @@ def test_except_and_ternary_count_as_nesting_unlike_finally_or_boolop():
 
 
 def test_except_and_ternary_do_not_deepen_children_or_non_assign_expr_contexts():
-    prefix = "def f(xs, r, q, s):\n    for _ in xs:\n        for _ in xs:\n            for _ in xs:\n"
+    prefix = (
+        "def f(xs, r, q, s):\n"
+        + "    for _ in xs:\n"
+        + "        for _ in xs:\n"
+        + "            for _ in xs:\n"
+    )
     handler_body = (
         "def f(a, b, c):\n"
         "    try:\n        pass\n"
         "    except Exception:\n"
         "        if a:\n            if b:\n                if c:\n                    pass\n"
     )
-    ternary_chain = "def f(a, r, q, s):\n    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    ternary_chain = (
+        "def f(a, r, q, s):\n" + "    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    )
     for clean in (
         handler_body,
         ternary_chain,
