@@ -23,6 +23,7 @@ from archy.cli_app import (
     path_argument,
 )
 from archy.cli_render_common import _gate_to_dict, _gate_to_text
+from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cli_render_github import diff_annotations, github_lines
 from archy.cli_render_history import (
     _cycle_scan_to_dict,
@@ -63,6 +64,7 @@ from archy.scan_config import (
     resolve_exclude_type_checking,
 )
 from archy.score import compute_score
+from archy.score_compare import TOLERANCE, Surface, compare_to_ref
 from archy.simulate import find_simulate
 from archy.smell_diff import measured_for, with_smells
 from archy.trend import render_text as render_trend
@@ -70,11 +72,25 @@ from archy.trend import render_text as render_trend
 
 @main.command()
 @path_argument()
-@format_option()
+@format_option(
+    choices=("text", "json", "markdown"),
+    help="Output format. `markdown` needs --compare-to.",
+)
 @click.option(
     "--internal-only/--all",
     default=True,
     help="Restrict scoring to internal modules (default).",
+)
+@click.option(
+    "--compare-to",
+    default=None,
+    metavar="REF",
+    help=(
+        "Report the findings added and resolved since this git ref (cycles, rule "
+        "violations, function smells), then the score change. A report: it never "
+        "fails on what it finds. Not with --strict, --strict-tolerance, --record "
+        "or --all."
+    ),
 )
 @click.option(
     "--record",
@@ -95,19 +111,37 @@ from archy.trend import render_text as render_trend
 @click.option(
     "--strict-tolerance",
     type=float,
-    default=0.02,
+    default=TOLERANCE,
     show_default=True,
     help="Maximum allowed drop in overall score before --strict fails.",
 )
+@click.pass_context
+@_layer_config_errors
 def score(
+    ctx: click.Context,
     path: Path,
     fmt: str,
     internal_only: bool,
     record: bool,
     strict: bool,
     strict_tolerance: float,
+    compare_to: str | None,
 ) -> None:
     """Compute the composite architecture quality score for PATH."""
+    if compare_to is not None:
+        tolerance_source = ctx.get_parameter_source("strict_tolerance")
+        _refuse_with_compare_to(
+            {
+                "--strict": strict,
+                "--strict-tolerance": tolerance_source is not click.core.ParameterSource.DEFAULT,
+                "--record": record,
+                "--all": not internal_only,
+            }
+        )
+        _echo_comparison(path, compare_to, fmt=fmt)
+        return
+    if fmt == "markdown":
+        raise click.UsageError("--format markdown renders a comparison; pass --compare-to REF.")
     _require(
         0.0 <= strict_tolerance <= 1.0,
         "strict-tolerance",
@@ -141,6 +175,43 @@ def score(
         _record_score(path, s, history_path, internal_only=internal_only)
     if strict and gate is not None and not gate["passed"]:
         sys.exit(1)
+
+
+def _refuse_with_compare_to(given: dict[str, bool]) -> None:
+    if used := [flag for flag, on in given.items() if on]:
+        raise click.UsageError(
+            f"--compare-to only reports a change, so it cannot be combined with {', '.join(used)}."
+        )
+
+
+def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
+    try:
+        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to")
+        compared = compare_to_ref(path, ref, surface)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    comparison, current, graph = compared
+    if fmt == "json":
+        payload = _score_to_dict(
+            current.score,
+            tuple(graph.graph.get("namespace_gaps", ())),
+            unreadable_dirs=comparison.unreadable_dirs,
+            unparsed_files=comparison.unparsed_files,
+        )
+        payload["comparison"] = comparison.model_dump(mode="json")
+        click.echo(json.dumps(payload, indent=2, sort_keys=True))
+    elif fmt == "markdown":
+        click.echo(_compare_to_markdown(comparison))
+    else:
+        click.echo(_compare_to_text(comparison))
+
+
+def _ref_graph_pair(path: Path):
+    """`_load_graph_pair`, raising what `compare_to_ref` reports when the base cannot be scanned."""
+    try:
+        return _load_graph_pair(path)
+    except click.ClickException as exc:
+        raise ValueError(exc.message) from exc
 
 
 def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:

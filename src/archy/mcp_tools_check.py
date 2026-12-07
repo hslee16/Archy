@@ -33,6 +33,7 @@ from archy.mcp_runs import (
     run_cycles,
     run_diff,
     run_score,
+    run_score_comparison,
     run_simulate,
     run_snapshot,
     run_trend,
@@ -47,6 +48,7 @@ from archy.mcp_tool_descriptions import (
     ARCHY_SNAPSHOT_DESCRIPTION,
 )
 from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _SNAPSHOT_ANNOTATIONS, _project_dir
+from archy.score_compare import TOLERANCE
 from archy.simulate import EdgeSpec, SimulateReport
 
 
@@ -68,14 +70,26 @@ def register_archy_score(server: Server) -> None:
         internal_only: bool = True,
         record: bool = False,
         strict: bool = False,
-        strict_tolerance: float = 0.02,
+        strict_tolerance: float = TOLERANCE,
         last_n: int = 10,
+        compare_to: str | None = None,
     ) -> ScorePayload | list[TrendRow]:
         root = _project_dir(path)
+        if view == "history" and compare_to is not None:
+            raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
         if view == "history":
             return run_trend(root, last_n=last_n)
         if view != "current":
             raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
+        if compare_to is not None:
+            gating = {
+                "strict": strict,
+                # A passed default cannot be told from an omitted one over MCP.
+                "strict_tolerance": strict_tolerance != TOLERANCE,
+                "record": record,
+                "internal_only=False": not internal_only,
+            }
+            return run_score_comparison(root, compare_to, gating=gating)
         return run_score(
             root,
             internal_only=internal_only,

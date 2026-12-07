@@ -13,7 +13,7 @@ Which findings count as the same one, and the comparison itself, are
 archy:owns        collect_smells, measured_for, with_smells
 archy:mirrored-by measured_for -> archy.cli_history, archy.mcp_runs_diff,
                   with_smells -> archy.cli_history, archy.diff_since,
-                  archy.mcp_runs_diff
+                  archy.mcp_runs_diff, archy.score_compare
 """
 
 from __future__ import annotations

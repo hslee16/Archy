@@ -12,6 +12,7 @@ archy:owns        checkout_at
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tarfile
@@ -19,6 +20,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import IO
 
 from archy.gitlog import require_commit
 
@@ -28,7 +30,8 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
     """The project folder `root` as it was at `ref`, inside a temporary directory.
 
     Raises ValueError when `root` is not in a git repository, `ref` is not a
-    commit, or git cannot produce the archive; the message names the cause.
+    commit, git cannot produce the archive, or it cannot be extracted; the message
+    names the cause.
     """
     repo = require_commit(root, ref)
     scratch = Path(tempfile.mkdtemp(prefix="archy-at-ref-"))
@@ -50,10 +53,36 @@ def _extract(repo: Path, ref: str, into: Path) -> None:
         if proc.returncode != 0:
             raise ValueError(f"could not read {ref!r} from git: {proc.stderr.strip()}")
         tarball.seek(0)
-        with tarfile.open(fileobj=tarball) as archive:
-            # `data` refuses links and paths that leave `into`; older patch releases
-            # of 3.10 and 3.11 have no filter argument.
-            if hasattr(tarfile, "data_filter"):
-                archive.extractall(into, filter="data")
-            else:
-                archive.extractall(into)
+        try:
+            _unpack(tarball, into)
+        except tarfile.ReadError as exc:
+            # What an empty tree archives to is not a tar `tarfile` can read.
+            raise ValueError(
+                f"could not extract {ref!r} from git: no readable archive (is its tree empty?)"
+            ) from exc
+        except (tarfile.TarError, OSError) as exc:
+            # The filter refusing a member, such as a link that leaves the tree, or the
+            # filesystem refusing one: a name too long, or a file and a directory that
+            # differ only in case. Two such FILES raise nothing; one overwrites the other.
+            raise ValueError(f"could not extract {ref!r} from git: {_cause(exc, into)}") from exc
+
+
+def _cause(exc: Exception, into: Path) -> str:
+    """Why extraction failed, naming a refused file as the repository does, not the copy."""
+    if isinstance(exc, OSError) and exc.filename:
+        name = str(exc.filename)
+        # The `data` filter resolves paths first, so the copy has two spellings (macOS /var).
+        for copy in (os.path.realpath(into), str(into)):
+            name = name.removeprefix(copy + os.sep)
+        return f"{exc.strerror}: {Path(name).as_posix()!r}"
+    return str(exc)
+
+
+def _unpack(tarball: IO[bytes], into: Path) -> None:
+    with tarfile.open(fileobj=tarball) as archive:
+        # `data` refuses links and paths that leave `into`; older patch releases
+        # of 3.10 and 3.11 have no filter argument.
+        if hasattr(tarfile, "data_filter"):
+            archive.extractall(into, filter="data")
+        else:
+            archive.extractall(into)

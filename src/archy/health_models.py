@@ -4,9 +4,10 @@ Apart from the detectors, so that reading or comparing stored findings
 (`archy.smell_compare`) does not import the file scanning.
 
 archy:owns        Finding, SkippedFile, Thresholds
-archy:mirrored-by Finding -> archy.health, archy.smell_compare, archy.smell_diff,
-                  SkippedFile -> archy.health, archy.smell_compare, archy.smell_diff,
-                  Thresholds -> archy.health, archy.smell_compare, archy.smell_diff
+archy:mirrored-by Finding -> archy.cli_render_compare, archy.health,
+                  archy.smell_compare, archy.smell_diff, SkippedFile -> archy.health,
+                  archy.smell_compare, archy.smell_diff, Thresholds -> archy.health,
+                  archy.smell_compare, archy.smell_diff
 """
 
 from __future__ import annotations

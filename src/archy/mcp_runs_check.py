@@ -1,12 +1,14 @@
 """The work behind the check, cycles and score tools.
 
-archy:owns        run_check, run_cycles, run_score
+archy:owns        run_check, run_cycles, run_score, run_score_comparison
 archy:mirrored-by run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_score -> archy.mcp_runs, archy.mcp_tools_check
+                  run_score -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_score_comparison -> archy.mcp_runs, archy.mcp_tools_check
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import (
     Path,
 )
@@ -43,13 +45,16 @@ from archy.mcp_payloads import (
 from archy.mcp_runs_core import (
     _build_graph,
     _load_graph,
+    _load_graph_pair,
     _load_scored,
     score_components,
 )
 from archy.scan_config import (
+    graph_kwargs,
     resolve_exclude_type_checking,
     scan_kwargs,
 )
+from archy.score_compare import Surface, compare_to_ref
 
 
 def run_cycles(
@@ -181,6 +186,32 @@ def run_score(
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+    )
+
+
+def run_score_comparison(
+    path: Path, ref: str, *, gating: Mapping[str, bool] | None = None
+) -> ScorePayload:
+    """`archy_score(compare_to=ref)`: the current score with its `comparison`.
+
+    `gating` names the arguments of a gating or recording call, each with whether
+    the caller used it; any used one is refused, because a comparison only reports.
+    """
+    if used := [name for name, on in (gating or {}).items() if on]:
+        raise ValueError(
+            f"compare_to only reports a change, so it cannot be combined with {', '.join(used)}."
+        )
+    comparison, current, graph = compare_to_ref(
+        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to")
+    )
+    return ScorePayload(
+        overall=current.score.overall,
+        components=score_components(current.score),
+        inputs=current.score.inputs,
+        comparison=comparison,
+        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        unreadable_dirs=comparison.unreadable_dirs,
+        unparsed_files=comparison.unparsed_files,
     )
 
 
