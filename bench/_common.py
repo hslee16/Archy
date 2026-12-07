@@ -5,7 +5,13 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        CloneFailure, checkout_pin, clone_or_update, git_env, load_manifest, worktree_at
+archy:owns        CloneFailure, checkout_pin, clone_or_update, git_env, load_manifest,
+                  worktree_at
+archy:mirrored-by CloneFailure -> bench.coupling_sweep,
+                  bench.duplicates_cochange_sweep, bench.health_repro,
+                  bench.near_duplicates_sweep, checkout_pin -> bench.coupling_sweep,
+                  bench.duplicates_cochange_sweep, bench.health_repro,
+                  bench.near_duplicates_sweep
 """
 
 from __future__ import annotations
