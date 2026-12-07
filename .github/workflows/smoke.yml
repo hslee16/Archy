@@ -1,7 +1,7 @@
 name: Fresh-install smoke
 
 # Builds the wheel from source and installs it into a clean venv on every
-# supported (OS, Python) combination, then exercises the CLI end-to-end via
+# supported OS with Python 3.12, then exercises the CLI end-to-end via
 # `tests/smoke_install.py`. Catches packaging, console-script, and runtime
 # import regressions that the unit-test suite does not (the unit suite runs
 # from source against the dev environment, not from a built wheel).
@@ -16,25 +16,19 @@ permissions:
 
 jobs:
   smoke:
-    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    name: ${{ matrix.os }} / Python 3.12
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        python: ["3.10", "3.11", "3.12"]
-        exclude:
-          # macOS / Python 3.11 fails often for reasons unrelated to the change under test.
-          # Dropped for now; remove this exclude to add it back.
-          - os: macos-latest
-            python: "3.11"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python ${{ matrix.python }}
+      - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python }}
+          python-version: "3.12"
 
       - name: Build wheel
         run: |

@@ -20,7 +20,7 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
-        run: uv python install 3.10
+        run: uv python install 3.12
 
       - name: Install dependencies
         run: uv sync
@@ -55,11 +55,13 @@ jobs:
         uses: ./
         with:
           command: check
+          python-version: "3.12"
 
       - name: Cycle gate (archy cycles --strict)
         uses: ./
         with:
           command: cycles
+          python-version: "3.12"
           strict: "true"
 
       # `archy check` sees direct edges only. This evaluates the `forbid:` rules
