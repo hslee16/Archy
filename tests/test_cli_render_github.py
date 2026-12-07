@@ -285,10 +285,10 @@ def test_diff_annotates_added_sdp_violations(tmp_path: Path, monkeypatch: pytest
         "sub/pkg/stable.py",
         4,
     )
-    assert (
+    assert err.message == (
         "pkg.stable (I=0.00) imports pkg.unstable (I=0.75, gap=+0.75); "
         "not an SDP violation in the baseline"
-    ) == err.message
+    )
     assert warn.level == "warning"
 
 
