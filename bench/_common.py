@@ -5,7 +5,13 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        clone_or_update, git_env, load_manifest, worktree_at
+archy:owns        CloneFailure, checkout_pin, clone_or_update, git_env, load_manifest,
+                  worktree_at
+archy:mirrored-by CloneFailure -> bench.coupling_sweep,
+                  bench.duplicates_cochange_sweep, bench.health_repro,
+                  bench.near_duplicates_sweep, checkout_pin -> bench.coupling_sweep,
+                  bench.duplicates_cochange_sweep, bench.health_repro,
+                  bench.near_duplicates_sweep
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
@@ -36,44 +43,100 @@ def _has_commit(target: Path, sha: str) -> bool:
     return probe.returncode == 0
 
 
-def clone_or_update(proj: dict) -> Path | None:
-    """Clone/checkout a project at its pinned SHA; never raises -- on any failure
-    return None so the caller can skip the project and keep the sweep going. The
-    archy self-entry uses REPO_ROOT directly (its pin may name a tag that does
-    not exist yet during a release PR)."""
-    name = proj["name"]
-    sha = proj["sha"]
-    if name == "archy":
-        return REPO_ROOT
-    target = WORKDIR / name
-    if not target.exists():
-        WORKDIR.mkdir(parents=True, exist_ok=True)
-        res = subprocess.run(
-            ["git", "clone", "--quiet", f"https://github.com/{proj['repo']}.git", str(target)],
-        )
-        if res.returncode != 0:
-            return None
-    if not _has_commit(target, sha):
-        subprocess.run(["git", "-C", str(target), "fetch", "--quiet", "origin"], check=False)
-    # A shallow clone cannot resolve an abbreviated pin, and a plain fetch does not
-    # deepen it, so the checkout below failed and the project was skipped with no
-    # reason given (found piloting #870, against clones cached shallow).
-    if not _has_commit(target, sha):
-        subprocess.run(
-            ["git", "-C", str(target), "fetch", "--quiet", "--unshallow", "origin"],
-            capture_output=True,
-            check=False,
-        )
-    if (
-        subprocess.run(
-            ["git", "-C", str(target), "checkout", "--quiet", sha],
-        ).returncode
-        != 0
-    ):
+@dataclass(frozen=True)
+class CloneFailure:
+    """Why a project could not be checked out at its pin.
+
+    `step` is the git step that failed: "clone", "fetch" (the pin was missing and
+    fetching origin failed), "unshallow" (the clone is shallow and deepening it
+    failed) or "checkout". `stderr` is what git said.
+    """
+
+    step: str
+    stderr: str
+
+    @property
+    def reason(self) -> str:
+        """One line for a ledger row or a SKIP message: the step, then git's last line."""
+        lines = [line for line in self.stderr.splitlines() if line.strip()]
+        return f"{self.step} failed: {lines[-1].strip()}" if lines else f"{self.step} failed"
+
+
+def _clone_url(proj: dict) -> str:
+    return f"https://github.com/{proj['repo']}.git"
+
+
+def _git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
+def _is_shallow(target: Path) -> bool:
+    return _git("-C", str(target), "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+
+
+def _step(step: str, *args: str) -> CloneFailure | None:
+    """Run one git step; the CloneFailure naming it if git exits non-zero."""
+    res = _git(*args)
+    return None if res.returncode == 0 else CloneFailure(step, res.stderr)
+
+
+def _clone(proj: dict, target: Path) -> CloneFailure | None:
+    if target.exists():
         return None
+    WORKDIR.mkdir(parents=True, exist_ok=True)
+    return _step("clone", "clone", "--quiet", _clone_url(proj), str(target))
+
+
+def _fetch_pin(target: Path, sha: str) -> CloneFailure | None:
+    """Fetch origin, then deepen a shallow clone, until the pin is present.
+
+    Returns the failure that left the pin missing, if one did. A shallow clone cannot
+    resolve an abbreviated pin, and a plain fetch does not deepen it, so the checkout
+    failed and the project was skipped with no reason given (found piloting #870,
+    against clones cached shallow). Only a shallow clone is deepened: on a complete
+    one --unshallow is itself an error and would hide the fetch's real cause.
+    """
+    if _has_commit(target, sha):
+        return None
+    failure = _step("fetch", "-C", str(target), "fetch", "--quiet", "origin")
+    if not _has_commit(target, sha) and _is_shallow(target):
+        unshallow = ["-C", str(target), "fetch", "--quiet", "--unshallow", "origin"]
+        failure = _step("unshallow", *unshallow) or failure
+    return None if _has_commit(target, sha) else failure
+
+
+def checkout_pin(proj: dict) -> Path | CloneFailure:
+    """Clone/checkout a project at its pinned SHA; never raises.
+
+    Returns the checkout, or a CloneFailure naming the step that failed and git's
+    stderr, so a sweep can record why a project is missing instead of only that it
+    is. The archy self-entry uses REPO_ROOT directly (its pin may name a tag that
+    does not exist yet during a release PR).
+    """
+    if proj["name"] == "archy":
+        return REPO_ROOT
+    target = WORKDIR / proj["name"]
+    sha = proj["sha"]
+    failure = (
+        _clone(proj, target)
+        or _fetch_pin(target, sha)
+        or _step("checkout", "-C", str(target), "checkout", "--quiet", sha)
+    )
+    if failure is not None:
+        return failure
     subprocess.run(["git", "-C", str(target), "reset", "--hard", "--quiet", sha], check=False)
     subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=False)
     return target
+
+
+def clone_or_update(proj: dict) -> Path | None:
+    """`checkout_pin` for callers that only need to skip a project: None on any failure.
+
+    A sweep that records or prints why a project was skipped should call
+    `checkout_pin` and use `CloneFailure.reason` (#882).
+    """
+    result = checkout_pin(proj)
+    return None if isinstance(result, CloneFailure) else result
 
 
 def git_env() -> dict[str, str]:

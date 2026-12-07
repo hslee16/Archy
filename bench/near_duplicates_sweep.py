@@ -27,7 +27,7 @@ import sys
 import time
 from pathlib import Path
 
-from _common import REPO_ROOT, clone_or_update, load_manifest
+from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.duplicates import compute_near_duplicates
 from archy.graph import parse_project
@@ -58,9 +58,9 @@ def main() -> int:
     for proj in load_manifest():
         name = proj["name"]
         print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
-        root = clone_or_update(proj)
-        if root is None:
-            print("  SKIP (clone failed)", file=sys.stderr)
+        root = checkout_pin(proj)
+        if isinstance(root, CloneFailure):
+            print(f"  SKIP ({root.reason})", file=sys.stderr)
             continue
         if root.resolve() == REPO_ROOT.resolve():
             print("  SKIP (self: repo_cache scan trap)", file=sys.stderr)
