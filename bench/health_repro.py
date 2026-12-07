@@ -124,12 +124,16 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting of `if`, `for`, `while`; `with`, `try` and `elif` add none."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
     deepest = current
     for child in ast.iter_child_nodes(node):
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
+        if isinstance(child, ast.ExceptHandler) or (
+            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
+        ):
+            deepest = max(deepest, current + 1)
         deepest = max(deepest, _depth(child, current + step))
     return deepest
 

@@ -108,6 +108,55 @@ def test_else_then_nested_if_does_add_a_level():
     assert [f.value for f in flagged] == [4]
 
 
+def test_except_and_conditional_expression_add_nesting_unlike_finally_or_boolop():
+    three_loops = "def f(a, r, q):\n    for _ in a:\n        for _ in a:\n            for _ in a:\n"
+    with_except = (
+        three_loops
+        + "                try:\n                    pass\n"
+        + "                except Exception:\n                    pass\n"
+    )
+    with_ternary = three_loops + "                x = 1 if r else 2\n"
+    with_finally = (
+        three_loops
+        + "                try:\n                    pass\n"
+        + "                finally:\n                    pass\n"
+    )
+    with_comp = three_loops + "                x = [i for i in a]\n"
+    with_boolop = three_loops + "                x = r and q\n"
+
+    assert [f.value for f in function_findings(with_except) if f.smell == SMELL_NESTING] == [4]
+    assert [f.value for f in function_findings(with_ternary) if f.smell == SMELL_NESTING] == [4]
+    assert SMELL_NESTING not in _smells(with_finally)
+    assert SMELL_NESTING not in _smells(with_comp)
+    assert SMELL_NESTING not in _smells(with_boolop)
+
+
+def test_except_and_ternary_do_not_deepen_children_or_non_assign_expr_contexts():
+    three_loops = (
+        "def f(a, r, q, s):\n"
+        + "    for _ in a:\n"
+        + "        for _ in a:\n"
+        + "            for _ in a:\n"
+    )
+    handler_body = (
+        "def f(a, b, c):\n"
+        "    try:\n        pass\n"
+        "    except Exception:\n"
+        "        if a:\n            if b:\n                if c:\n                    pass\n"
+    )
+    ternary_chain = (
+        "def f(a, r, q, s):\n" + "    x = 1 if a else 2 if r else 3 if q else 4 if s else 5\n"
+    )
+    aug_assign = three_loops + "                x += 1 if r else 2\n"
+    ret_ternary = three_loops + "                return 1 if r else 2\n"
+    call_ternary = three_loops + "                g(1 if r else 2)\n"
+    expr_ternary = three_loops + "                1 if r else 2\n"
+
+    for clean in (handler_body, ternary_chain, aug_assign, ret_ternary, call_ternary):
+        assert SMELL_NESTING not in _smells(clean)
+    assert [f.value for f in function_findings(expr_ternary) if f.smell == SMELL_NESTING] == [4]
+
+
 def test_complex_conditional_flags_at_two_boolean_operators_in_one_condition():
     one = "def f(a, b):\n    if a and b:\n        pass\n"
     two = "def f(a, b, c):\n    if a and b and c:\n        pass\n"
