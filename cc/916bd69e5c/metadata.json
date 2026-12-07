@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "cc916bd69e5c",
+  "strategy": "manual-commit",
+  "branch": "pr-1367",
+  "checkpoints_count": 8,
+  "files_touched": [
+    ".github/workflows/ci.yml",
+    ".github/workflows/install-e2e.yml",
+    ".github/workflows/install.yml",
+    ".github/workflows/publish.yml",
+    ".github/workflows/score-delta.yml",
+    ".github/workflows/smoke.yml",
+    "README.md",
+    "action.yml",
+    "bench/_common.py",
+    "bench/coupling_sweep.py",
+    "bench/duplicates_cochange_sweep.py",
+    "bench/health_repro.py",
+    "bench/near_duplicates_sweep.py",
+    "src/archy/cli_graph.py",
+    "src/archy/cli_render_github.py",
+    "src/archy/cli_render_history.py",
+    "src/archy/conventions_gates.py",
+    "src/archy/gitlog.py",
+    "src/archy/health.py",
+    "src/archy/smell_compare.py",
+    "tests/test_affected_stdin_quoted.py",
+    "tests/test_bench_checkout_pin.py",
+    "tests/test_cli_ratchet.py",
+    "tests/test_cli_render_github.py",
+    "tests/test_conventions_gates.py",
+    "tests/test_diff_smells.py",
+    "tests/test_diff_summary.py",
+    "tests/test_health.py",
+    "tests/test_health_repro.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/cc/916bd69e5c/0/metadata.json",
+      "transcript": "/cc/916bd69e5c/0/full.jsonl",
+      "content_hash": "/cc/916bd69e5c/0/content_hash.txt",
+      "prompt": "/cc/916bd69e5c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 64,
+    "cache_creation_tokens": 27568,
+    "cache_read_tokens": 2556126,
+    "output_tokens": 9087,
+    "api_call_count": 22
+  }
+}
