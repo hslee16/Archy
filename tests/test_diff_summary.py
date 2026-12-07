@@ -315,7 +315,52 @@ def test_diff_text_lists_sdp_section_and_headline_matches_sections(tmp_path: Pat
     assert "# summary: " in text and "sdp +1/-0" in text
     assert "# violations: +0 added, -0 resolved" in text
     assert "# sdp: +1 added, -0 resolved" in text
-    assert "app.stable (I=" in text and "-> app.unstable (I=" in text
+    assert "  + app/stable.py:1: app.stable (I=" in text
+    assert "-> app.unstable (I=" in text and "gap=+" in text
+
+
+def test_resolved_sdp_violation_and_required_reach_headline(tmp_path: Path):
+    from archy.cli_render_history import _diff_to_text
+
+    pkg = tmp_path / "app"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    for name, body in {
+        "c1": "from app import stable\n",
+        "c2": "from app import stable\n",
+        "c3": "from app import stable\n",
+        "u1": "",
+        "u2": "",
+        "unstable": "from app import u1, u2\n",
+        "stable": "from app import unstable\n",
+    }.items():
+        (pkg / f"{name}.py").write_text(body)
+    cfg_path = tmp_path / "archy.yaml"
+    cfg_path.write_text("layers: {}\nforbid: []\nsdp:\n  enabled: true\n  tolerance: 0.0\n")
+    baseline = take_snapshot(build_graph(tmp_path), config_path=cfg_path)
+
+    (pkg / "stable.py").write_text("")
+    graph = build_graph(tmp_path)
+    report = compute_diff(baseline, take_snapshot(graph, config_path=cfg_path))
+    summary = summarize_diff(report, graph, top_n=2)
+    text = _diff_to_text(report.model_copy(update={"summary": summary}))
+    assert "sdp +0/-1" in summary.headline
+    assert "# sdp: +0 added, -1 resolved" in text
+    assert "  - app.stable -> app.unstable  resolved" in text
+
+
+def test_required_reach_headline_counts_added_violations():
+    from archy.diff import ReachViolationSetDiff
+    from archy.layers_models import ReachViolation, RequiredRule
+
+    rv = ReachViolation(
+        rule=RequiredRule(source="app.**", must_reach="app.reg"),
+        module="app.a",
+        detail="app.a does not reach app.reg",
+    )
+    report = _report(required_violations=ReachViolationSetDiff(added=(rv,), resolved=()))
+    summary = summarize_diff(report, nx.DiGraph())
+    assert "required-reach +1/-0" in summary.headline
 
 
 def _report(**fields: object) -> DiffReport:

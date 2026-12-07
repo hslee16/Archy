@@ -36,7 +36,7 @@ import statistics
 import sys
 from pathlib import Path
 
-from _common import REPO_ROOT, clone_or_update, load_manifest
+from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.coupling import compute_coupling, git_cochange, internal_module_paths
 from archy.graph import build_graph
@@ -102,9 +102,9 @@ def main() -> int:
     for proj in manifest:
         name = proj["name"]
         print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
-        root = clone_or_update(proj)
-        if root is None:
-            print("  SKIP (clone failed)", file=sys.stderr)
+        root = checkout_pin(proj)
+        if isinstance(root, CloneFailure):
+            print(f"  SKIP ({root.reason})", file=sys.stderr)
             continue
         if root.resolve() == REPO_ROOT.resolve():
             # The `archy` self-entry resolves to the repo root, whose whole-repo

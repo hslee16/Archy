@@ -51,7 +51,7 @@ _UNREAD_DETECTOR = 0
 # Bump when the same source can give different records: a detector or threshold
 # rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
 # the records of a sample, so such a change cannot land without it.
-DETECTOR_VERSION = 1
+DETECTOR_VERSION = 2
 
 
 class SmellRecord(BaseModel):

@@ -124,12 +124,16 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting of `if`, `for`, `while`; `with`, `try` and `elif` add none."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
     deepest = current
     for child in ast.iter_child_nodes(node):
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
+        if isinstance(child, ast.ExceptHandler) or (
+            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
+        ):
+            deepest = max(deepest, current + 1)
         deepest = max(deepest, _depth(child, current + step))
     return deepest
 
@@ -443,16 +447,16 @@ def _run_all(args: argparse.Namespace) -> None:
     # `bench/` is not a package, so `_common` imports only once this directory is on
     # `sys.path`; and the `--report` path must work without the clone machinery.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _common import clone_or_update, load_manifest
+    from _common import CloneFailure, checkout_pin, load_manifest
 
     done = _done(args.ledger)
     for proj in load_manifest():
         name = proj["name"]
         if not _should_run(name, args, done):
             continue
-        root = clone_or_update(proj)
-        if root is None:
-            _append(args.ledger, {"project": name, "status": "error", "reason": "clone failed"})
+        root = checkout_pin(proj)
+        if isinstance(root, CloneFailure):
+            _append(args.ledger, {"project": name, "status": "error", "reason": root.reason})
             continue
         try:
             _append(args.ledger, run_project(name, root))

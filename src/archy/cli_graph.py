@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -188,7 +189,7 @@ def affected(
     # a caller can name a few files and pipe the rest (the help text says so).
     file_list = list(files)
     if from_stdin:
-        file_list.extend(Path(line.strip()) for line in sys.stdin if line.strip())
+        file_list.extend(Path(_unquote_git_path(line)) for line in sys.stdin if line.strip())
     if not file_list:
         raise click.UsageError(
             "No changed files provided. Pass files as arguments or use --stdin "
@@ -221,6 +222,40 @@ def affected(
             click.echo(line, err=True)
     else:
         click.echo(_affected_to_text(result))
+
+
+_GIT_ESCAPE_RE = re.compile(rb'\\([0-7]{1,3}|[abfnrtv\\"])')
+_GIT_SIMPLE_ESCAPES = {
+    b"a": b"\a",
+    b"b": b"\b",
+    b"f": b"\f",
+    b"n": b"\n",
+    b"r": b"\r",
+    b"t": b"\t",
+    b"v": b"\v",
+    b"\\": b"\\",
+    b'"': b'"',
+}
+
+
+def _unquote_git_path(line: str) -> str:
+    """Decode git's C-quoted path output (`"caf\\303\\251.py"` -> `café.py`)."""
+    s = line.strip()
+    if len(s) < 2 or not (s.startswith('"') and s.endswith('"')):
+        return s
+    try:
+        raw = s[1:-1].encode("utf-8", errors="strict")
+        unescaped = _GIT_ESCAPE_RE.sub(
+            lambda m: (
+                bytes([int(m.group(1), 8) & 0xFF])
+                if m.group(1)[:1].isdigit()
+                else _GIT_SIMPLE_ESCAPES[m.group(1)]
+            ),
+            raw,
+        )
+        return unescaped.decode("utf-8", errors="strict")
+    except UnicodeError:
+        return s
 
 
 def _require_depth_bound(depth: int | None) -> None:
