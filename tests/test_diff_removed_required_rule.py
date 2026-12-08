@@ -8,9 +8,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import networkx as nx
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.diff import CycleSetDiff, DiffReport, ReachViolationSetDiff, ScoreDelta, ViolationSetDiff
+from archy.diff_summary import summarize_diff
+from archy.layers_models import ReachViolation, RequiredRule
 from tests.git_helpers import git, init_git_repo
 
 LAYERS = "layers:\n  app:\n    modules: [p.**]\n"
@@ -61,7 +65,29 @@ def test_a_removed_rule_is_not_reported_as_now_reaching(tmp_path: Path):
 
 
 def test_an_added_import_is_reported_the_same_way(tmp_path: Path):
-    """The diff cannot tell the two apart, so a real fix reads the same, not as a claim."""
+    """The report row carries no cause, so a real fix reads the same, not as a claim."""
     fixed = _diff(_repo(tmp_path, keep_rule=True, add_import=True), "text")
 
     assert "  - no longer reported: p.m must reach p.must" in fixed.splitlines()
+
+
+def test_the_summary_of_a_whole_rule_row_does_not_say_it_can_be_checked_again():
+    rule = RequiredRule(source="@entrypoints", must_reach="p.must")
+    report = DiffReport(
+        score_delta=ScoreDelta(
+            overall=0, modularity=0, acyclicity=0, depth=0, equality=0, complexity=0
+        ),
+        cycles=CycleSetDiff(),
+        violations=ViolationSetDiff(),
+        required_violations=ReachViolationSetDiff(
+            resolved=(ReachViolation(rule=rule, module=None, detail="dead"),)
+        ),
+    )
+
+    (item,) = summarize_diff(report, nx.DiGraph()).top_improvements
+    assert item.description == (
+        "required-reach report that the rule could not fire is gone "
+        "(@entrypoints must reach p.must)"
+    )
+    assert "checked again" not in item.prompt
+    assert "evaluated again" not in item.prompt

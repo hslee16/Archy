@@ -138,16 +138,15 @@ def _reach_added_prompt(module: str, must_reach: str, reason: str, hypothetical:
 
 
 def _reach_resolved_prompt(module: str, must_reach: str, hypothetical: bool) -> str:
-    # A new import, a deleted module and a removed `required:` rule all resolve
-    # the row, so the prompt says what is known and asks which one it was.
+    # Simulate keeps the config and the modules and changes only edges, so there
+    # the cause is the added import. A real diff resolves the row for other
+    # reasons too (for example a removed or edited rule, or a deleted module), and
+    # the row does not say which, so the prompt asks.
     if hypothetical:
-        return (
-            f"The failure of {module} to reach {must_reach} would no longer be reported. "
-            "Would an import be added, or the rule or the module removed?"
-        )
+        return f"{module} would reach {must_reach}. Confirm that is the intended bootstrap path."
     return (
         f"The failure of {module} to reach {must_reach} is no longer reported. "
-        "Was an import added, or was the rule or the module removed?"
+        "Which change resolved it: an import, or a change to the rule or the module?"
     )
 
 
