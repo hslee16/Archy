@@ -226,9 +226,13 @@ def _probe(path: Path) -> _Probe | None:
     return _Probe(path, _stat_key(stat), parsed_at_ns)
 
 
+def _row_stat_key(row: sqlite3.Row) -> tuple[int, int, str, int]:
+    return row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]
+
+
 def _stat_is_trusted(row: sqlite3.Row, stat_key: tuple[int, int, str, int]) -> bool:
     """Whether `row` matches the stat key and its mtime is not racily clean."""
-    if (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) != stat_key:
+    if _row_stat_key(row) != stat_key:
         return False
     mtime_ns = stat_key[0]
     return mtime_ns + RACY_MARGIN_NS < row["last_parsed_at_ns"]
@@ -275,8 +279,32 @@ class _Synced(NamedTuple):
     reused: bool
 
 
+def _sync_leaf(
+    conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe, leaf: ParseResult
+) -> _Synced:
+    """Keep a row for a stub or extension leaf without reading it (#1293).
+
+    The cold build records a leaf without reading it, so a leaf it cannot read
+    (mode 000, or a directory named like an extension) is still a module. Its
+    parse never depends on its bytes, so the row is matched on the stat key
+    alone and carries no hash. A row the stat key cannot vouch for, or one
+    `load_cached_parse` refuses (another archy build), is rewritten so
+    `archy index status` does not keep counting it stale.
+    """
+    if _reuse_by_stat(row, probe) is not None:
+        return _Synced(leaf, reused=True)
+    conn.execute(
+        _UPSERT_SQL,
+        (str(probe.path), *probe.stat_key, None, _dump_parse(leaf), probe.parsed_at_ns),
+    )
+    return _Synced(leaf, reused=False)
+
+
 def _sync_file(conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe) -> _Synced | None:
     """Reuse or re-parse one file, or `None` if it vanished while being read."""
+    leaf = leaf_parse(probe.path)
+    if leaf is not None:
+        return _sync_leaf(conn, row, probe, leaf)
     cached = _reuse_by_stat(row, probe)
     if cached is not None:
         return _Synced(cached, reused=True)
@@ -314,7 +342,9 @@ def sync(
     row's parse start time; otherwise hash to guard against racily clean stat matches. Reuse the
     row if the hash matches, refreshing its stat key and parse time. Re-parse when neither does,
     or when the row is unusable (see `load_cached_parse`), even if the file is
-    unchanged. Rows for files no longer in `modules` are pruned.
+    unchanged. A stub or extension leaf is matched on the stat key alone and
+    never read, as the cold build never reads it. Rows for files no longer in
+    `modules` are pruned.
     The returned dict is keyed by qualname, ready to hand
     straight to `assemble_graph`.
     """
