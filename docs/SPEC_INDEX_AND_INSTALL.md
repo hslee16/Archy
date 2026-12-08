@@ -95,6 +95,7 @@ Flags mirror CodeGraph's `affected` for muscle-memory portability:
 | `-f, --filter <glob>` | Glob identifying test files | auto-detect `test_*.py`, `*_test.py`, `tests/**` |
 | `-j, --json` | JSON output | off |
 | `-q, --quiet` | Paths only (one per line, no headers) | off |
+| `--print0` | NUL-terminate each output path. Requires `--quiet`. | off |
 
 Output by default groups the impacted set into "tests to run" and "modules touched downstream." `--json` emits both as arrays.
 

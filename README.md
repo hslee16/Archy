@@ -402,12 +402,18 @@ archy affected . src/foo.py --filter "tests/integration/**" --json
   set -o pipefail
   tests=$(mktemp) || exit $?
   trap 'rm -f "$tests"' EXIT
-  git diff --name-only HEAD | archy affected . --stdin --quiet --print0 > "$tests" || exit $?
-  if [ -s "$tests" ]; then xargs -0 pytest < "$tests"; fi
+  git diff --name-only HEAD | archy affected . --stdin --quiet --print0 >| "$tests" || exit $?
+  if [ -s "$tests" ]; then
+    {
+      # stdin is already open, so remove the file before pytest starts.
+      rm -f "$tests" || exit $?
+      xargs -0 pytest
+    } < "$tests"
+  fi
 )
 ```
 
-`--quiet --print0` ends each output path with a NUL byte, so `xargs -0` keeps a path containing spaces together. The temporary file preserves those bytes and lets the block skip `xargs` when the selection is empty. On an empty selection the block runs no test and exits 0, which is not a passing test run. `--quiet` may write nothing to stderr there (a changed module that no test imports), so run without `--quiet` to see why. With no changed files at all, `archy affected` exits 2 and so does the block.
+`--quiet --print0` ends each output path with a NUL byte, so `xargs -0` keeps a path containing spaces together. Avoid piping quiet output directly to `xargs pytest` or `xargs -0 pytest`. With no selected paths, GNU `xargs` can invoke `pytest` with no arguments, which runs the whole suite. The temporary file preserves the NUL bytes and lets the block check for an empty selection before invoking `xargs`. On an empty selection the block runs no test and exits 0, which is not a passing test run. `--quiet` may write nothing to stderr there (a changed module that no test imports), so run without `--quiet` to see why. With no changed files at all, `archy affected` exits 2 and so does the block.
 
 Relative changed paths are tried under `PATH` first. If missing there and `PATH`
 is inside a git work tree, archy retries at the git root and uses the file if it

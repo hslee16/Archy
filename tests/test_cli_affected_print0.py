@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy import cli_graph
 from archy.cli import main
 from tests.cli_helpers import _DELETED_NOTE, _make_app_with_test_module, _repo_with_deleted_module
 
@@ -30,6 +31,18 @@ def test_print0_preserves_path_bytes(tmp_path: Path):
         b"",
     ]
     assert result.stderr == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX paths use surrogateescape")
+def test_print0_preserves_surrogate_escaped_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _make_app_with_test_module(tmp_path)
+    monkeypatch.setattr(cli_graph, "_affected_test_paths", lambda *_: ["test_\udcff.py"])
+
+    args = ["affected", str(tmp_path), "app/core.py", "--quiet", "--print0"]
+    result = CliRunner().invoke(main, args)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout_bytes == b"test_\xff.py\0"
 
 
 def test_print0_keeps_deleted_path_diagnostics_off_stdout(tmp_path: Path):

@@ -154,12 +154,12 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     "--quiet",
     is_flag=True,
     default=False,
-    help="Emit one affected test FILE PATH per line. Use --print0 with xargs -0.",
+    help="Emit one affected test FILE PATH per line.",
 )
 @click.option(
     "--print0",
     is_flag=True,
-    help="Terminate each quiet output path with a NUL byte for xargs -0. Requires --quiet.",
+    help="Terminate each quiet output path with a NUL byte. Requires --quiet.",
 )
 def affected(
     path: Path,
