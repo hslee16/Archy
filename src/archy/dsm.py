@@ -126,9 +126,12 @@ class DSMSummary(BaseModel):
     `response_format="full"`.
 
     `back_edges` are the load-bearing signal: cells whose source sits later
-    in `ordering` than the target (`row > col`), i.e. an edge that points
-    against the chosen order. Unlike `DSMDiff.new_back_edges`, this is a layout
-    measure, not a comparison of strongly connected components.
+    than the target in the SCC-condensed topological ordering, i.e. an edge
+    that points against dependency order. Under `group_by="topological"` that
+    is `row > col`; under `community` and `layer` the same edges are counted,
+    though they need not sit below the diagonal there (#1213), so an acyclic
+    project reports 0 whatever the grouping. Unlike `DSMDiff.new_back_edges`,
+    this is a layout measure, not a comparison of strongly connected components.
     `cross_group_edge_count` is the inter-block coupling
     (edges whose endpoints fall in different groups).
     """
@@ -167,7 +170,8 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
             group_of[pos] = gi
         offset += len(g.members)
 
-    back_edges = [c for c in dsm.cells if c.row > c.col]
+    rank = _dependency_rank(dsm)
+    back_edges = [c for c in dsm.cells if rank[c.row] > rank[c.col]]
     cross_group = sum(1 for c in dsm.cells if group_of.get(c.row) != group_of.get(c.col))
 
     return DSMSummary(
@@ -184,6 +188,25 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
         ),
         cross_group_edge_count=cross_group,
     )
+
+
+def _dependency_rank(dsm: DSM) -> list[int]:
+    """Each ordering position's place in the topological ordering of the same cells.
+
+    Back-edges are read against that order whatever `group_by` laid the matrix
+    out by. Community blocks are not a dependency order, so below the diagonal
+    there names forward edges too, and every edge of an acyclic project could
+    land there (#1213). Under `topological` the rank is the position itself.
+    """
+    if dsm.group_by == "topological":
+        return list(range(len(dsm.ordering)))
+    graph: nx.DiGraph = nx.DiGraph()
+    graph.add_nodes_from(dsm.ordering)
+    graph.add_edges_from((dsm.ordering[c.row], dsm.ordering[c.col]) for c in dsm.cells)
+    topo_pos = {
+        name: i for i, name in enumerate(m for g in _group_by_topological(graph) for m in g.members)
+    }
+    return [topo_pos[name] for name in dsm.ordering]
 
 
 def build_dsm(

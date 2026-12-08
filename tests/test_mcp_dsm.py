@@ -110,6 +110,30 @@ def test_dsm_full_returns_matrix_with_cells(acyclic_project: Path):
     assert result.cells  # pkg.a -> pkg.b is one non-empty cell
 
 
+def test_dsm_default_summary_reports_no_back_edges_on_an_acyclic_project(tmp_path: Path):
+    """#1213: the defaults (summary, community) counted forward edges as cycle signals."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    imports = {
+        "z1": ["a1", "a2"],
+        "a1": ["a2"],
+        "a2": ["b1"],
+        "z2": ["b1", "b2"],
+        "b1": ["b2"],
+        "b2": [],
+    }
+    for mod, targets in imports.items():
+        (pkg / f"{mod}.py").write_text("".join(f"import pkg.{t}\n" for t in targets))
+
+    dumped = _dsm(tmp_path).model_dump()
+
+    assert dumped["group_by"] == "community"
+    assert dumped["cell_count"] == 7
+    assert dumped["back_edge_count"] == 0
+    assert dumped["back_edges"] == ()
+
+
 def test_dsm_summary_localizes_back_edges(tmp_path: Path):
     # A 2-cycle produces a back-edge (source later than target in the ordering);
     # the summary surfaces both the count and the (source, target) name pair.
