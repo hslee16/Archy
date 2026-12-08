@@ -36,21 +36,15 @@ def finding(path: str, function: str, *, smell: str = ARGS, line: int = 1) -> di
     }
 
 
-def report(
-    findings: list[dict],
-    *,
-    suppressed: list[dict] | None = None,
-    files: int = 1,
-    skipped: int = 0,
-    removed: int = 0,
-) -> dict:
-    """The parsed form `load_health` returns."""
+def report(findings: list[dict], *, suppressed: list[dict] | None = None, **counts: int) -> dict:
+    """The parsed form `load_health` returns; counts are files, skipped and removed."""
+    assert set(counts) <= {"files", "skipped", "removed"}, counts
     return {
         "findings": findings,
         "suppressed": suppressed if suppressed is not None else [],
-        "files_scanned": files,
-        "skipped": skipped,
-        "removed": removed,
+        "files_scanned": counts.get("files", 1),
+        "skipped": counts.get("skipped", 0),
+        "removed": counts.get("removed", 0),
     }
 
 

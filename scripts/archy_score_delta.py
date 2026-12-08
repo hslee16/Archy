@@ -161,6 +161,40 @@ def _text(value: object) -> str:
     return cleaned[:MAX_TEXT]
 
 
+def _checked_finding(raw: object) -> dict[str, object] | None:
+    """One finding rebuilt from checked fields, or None if any field has the wrong type."""
+    if not isinstance(raw, dict):
+        return None
+    fields = (raw.get("path"), raw.get("function"), raw.get("smell"), raw.get("unit"))
+    numbers = (raw.get("line"), raw.get("value"), raw.get("threshold"))
+    if not all(isinstance(f, str) for f in fields):
+        return None
+    if not all(isinstance(n, int) and not isinstance(n, bool) for n in numbers):
+        return None
+    return {
+        "path": _text(raw["path"]),
+        "function": _text(raw["function"]),
+        "smell": _text(raw["smell"]),
+        "unit": _text(raw["unit"]),
+        "line": raw["line"],
+        "value": raw["value"],
+        "threshold": raw["threshold"],
+    }
+
+
+def _checked_findings(entries: object) -> list[dict[str, object]] | None:
+    """Every finding in a list rebuilt by `_checked_finding`, or None if one fails."""
+    if not isinstance(entries, list):
+        return None
+    checked: list[dict[str, object]] = []
+    for raw in entries:
+        entry = _checked_finding(raw)
+        if entry is None:
+            return None
+        checked.append(entry)
+    return checked
+
+
 def load_health(path: str) -> dict[str, object] | None:
     """A health report, or None for a missing, oversized, malformed or failed run (`{}`).
 
@@ -179,30 +213,10 @@ def load_health(path: str) -> dict[str, object] | None:
         return None
     checked: dict[str, list[dict[str, object]]] = {}
     for name in ("findings", "suppressed"):
-        entries = data.get(name, [])
-        if not isinstance(entries, list):
+        entries = _checked_findings(data.get(name, []))
+        if entries is None:
             return None
-        checked[name] = []
-        for raw in entries:
-            if not isinstance(raw, dict):
-                return None
-            fields = (raw.get("path"), raw.get("function"), raw.get("smell"), raw.get("unit"))
-            numbers = (raw.get("line"), raw.get("value"), raw.get("threshold"))
-            if not all(isinstance(f, str) for f in fields):
-                return None
-            if not all(isinstance(n, int) and not isinstance(n, bool) for n in numbers):
-                return None
-            checked[name].append(
-                {
-                    "path": _text(raw["path"]),
-                    "function": _text(raw["function"]),
-                    "smell": _text(raw["smell"]),
-                    "unit": _text(raw["unit"]),
-                    "line": raw["line"],
-                    "value": raw["value"],
-                    "threshold": raw["threshold"],
-                }
-            )
+        checked[name] = entries
     files = data.get("files")
     skipped = data.get("skipped")
     removed = data.get("since_removed")
