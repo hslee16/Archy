@@ -231,9 +231,10 @@ def _diff_reach_lines(result: DiffReport) -> list[str]:
     for v in reach.resolved:
         if v.module is None:
             rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
-            lines.append(f"  - rule can be checked again: {rule}")
+            lines.append(f"  - report that the rule could not fire is gone: {rule}")
         else:
-            lines.append(f"  - {v.module} now reaches {v.rule.must_reach}")
+            # A new import, a deleted module and a removed rule all end here.
+            lines.append(f"  - no longer reported: {v.module} must reach {v.rule.must_reach}")
     return lines
 
 

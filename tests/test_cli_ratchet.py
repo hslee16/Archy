@@ -240,7 +240,7 @@ def test_diff_text_lists_every_score_axis_in_order():
 def test_diff_text_names_a_revived_entrypoints_rule_with_its_scope():
     """A dead rule coming back has no module, so the line names the rule, with
     `within`, or two scoped rules read alike. It is not "now reaches": nothing
-    started reaching anything; the rule became checkable."""
+    started reaching anything, and the rule may have been removed (#1372)."""
     rule = RequiredRule(source="@entrypoints", must_reach="core.registry", within="app.**")
     report = DiffReport(
         score_delta=_DELTA,
@@ -251,9 +251,9 @@ def test_diff_text_names_a_revived_entrypoints_rule_with_its_scope():
         ),
     )
 
-    assert "  - rule can be checked again: @entrypoints within app.** must reach core.registry" in (
-        _diff_to_text(report).splitlines()
-    )
+    line = "  - report that the rule could not fire is gone: "
+    line += "@entrypoints within app.** must reach core.registry"
+    assert line in _diff_to_text(report).splitlines()
 
 
 def test_simulate_text_lists_every_score_axis_then_blast_radius():

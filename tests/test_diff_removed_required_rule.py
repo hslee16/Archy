@@ -1,0 +1,67 @@
+"""#1372: a removed `required:` rule resolves its violation row, but no import was added.
+
+`archy diff` must not tell the reader that the module now reaches the target.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from archy.cli import main
+from tests.git_helpers import git, init_git_repo
+
+LAYERS = "layers:\n  app:\n    modules: [p.**]\n"
+REQUIRED = "required:\n  - source: p.m\n    must_reach: p.must\n"
+
+
+def _repo(tmp_path: Path, *, keep_rule: bool, add_import: bool) -> Path:
+    """`p.m` fails its rule at HEAD; the working tree drops the rule or adds the import."""
+    root = tmp_path / "repo"
+    (root / "p").mkdir(parents=True)
+    init_git_repo(root)
+    for name in ("__init__.py", "m.py", "must.py"):
+        (root / "p" / name).write_text("")
+    (root / "archy.yaml").write_text(LAYERS + REQUIRED)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    if not keep_rule:
+        (root / "archy.yaml").write_text(LAYERS)
+    if add_import:
+        (root / "p" / "m.py").write_text("from p import must\n")
+    return root
+
+
+def _diff(root: Path, fmt: str) -> str:
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD", "--format", fmt])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def _reach_items(payload: dict) -> list[dict]:
+    items = payload["summary"]["top_improvements"]
+    return [i for i in items if i["kind"] == "required_reach_violation_resolved"]
+
+
+def test_a_removed_rule_is_not_reported_as_now_reaching(tmp_path: Path):
+    root = _repo(tmp_path, keep_rule=False, add_import=False)
+
+    text = _diff(root, "text")
+    assert "now reaches" not in text
+    assert "  - no longer reported: p.m must reach p.must" in text.splitlines()
+
+    (item,) = _reach_items(json.loads(_diff(root, "json")))
+    assert "now reaches" not in item["description"]
+    assert "now reaches" not in item["prompt"]
+    assert item["description"] == (
+        "required-reach violation no longer reported: p.m must reach p.must"
+    )
+
+
+def test_an_added_import_is_reported_the_same_way(tmp_path: Path):
+    """The diff cannot tell the two apart, so a real fix reads the same, not as a claim."""
+    fixed = _diff(_repo(tmp_path, keep_rule=True, add_import=True), "text")
+
+    assert "  - no longer reported: p.m must reach p.must" in fixed.splitlines()
