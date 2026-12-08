@@ -73,7 +73,9 @@ def resolve_from_import(
             any_unresolved = True
         elif target not in targets:
             targets.append(target)
-    if (any_unresolved or not targets) and base in known and base not in targets:
+    if base not in known or base in targets:
+        return targets
+    if any_unresolved or not targets:
         targets.append(base)
     return targets
 
