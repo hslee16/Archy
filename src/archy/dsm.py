@@ -171,10 +171,11 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
         offset += len(g.members)
 
     rank = _dependency_rank(dsm)
-    # Sorted by rank, so every grouping lists the same capped sample.
+    # Sorted by module name: the set is the same in every grouping, but the
+    # ranks of independent cycles are not, so every grouping lists one sample.
     back_edges = sorted(
         (c for c in dsm.cells if rank[c.row] > rank[c.col]),
-        key=lambda c: (rank[c.row], rank[c.col]),
+        key=lambda c: (dsm.ordering[c.row], dsm.ordering[c.col]),
     )
     cross_group = sum(1 for c in dsm.cells if group_of.get(c.row) != group_of.get(c.col))
 

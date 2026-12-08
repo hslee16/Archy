@@ -148,6 +148,22 @@ def test_summarize_dsm_back_edge_sample_is_the_same_in_every_grouping():
     assert samples["community"] == samples["layer"] == samples["topological"]
 
 
+def test_summarize_dsm_back_edge_sample_is_the_same_with_independent_cycles():
+    """Two cycles with no edge between them can swap ranks between groupings."""
+    small = [f"a{i}" for i in range(4)]
+    large = [f"b{i}" for i in range(5)]
+    graph = _g(*((u, v) for part in (small, large) for u in part for v in part if u != v))
+
+    samples = {
+        group_by: summarize_dsm(build_dsm(graph, group_by=group_by))
+        for group_by in ("community", "layer", "topological")
+    }
+
+    assert {s.back_edge_count for s in samples.values()} == {16}
+    assert samples["community"].back_edges == samples["layer"].back_edges
+    assert samples["layer"].back_edges == samples["topological"].back_edges
+
+
 def test_summarize_dsm_back_edge_sample_is_capped():
     # A fully-connected 8-node graph has many back-edges; the count is exact but
     # the listed sample is bounded.
