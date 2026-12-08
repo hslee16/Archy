@@ -36,13 +36,15 @@ def finding(path: str, function: str, *, smell: str = ARGS, line: int = 1) -> di
     }
 
 
-def report(findings: list[dict], *, files: int = 1, skipped: int = 0, removed: int = 0) -> dict:
-    """The parsed form `load_health` returns."""
+def report(findings: list[dict], *, suppressed: list[dict] | None = None, **counts: int) -> dict:
+    """The parsed form `load_health` returns; counts are files, skipped and removed."""
+    assert set(counts) <= {"files", "skipped", "removed"}, counts
     return {
         "findings": findings,
-        "files_scanned": files,
-        "skipped": skipped,
-        "removed": removed,
+        "suppressed": suppressed if suppressed is not None else [],
+        "files_scanned": counts.get("files", 1),
+        "skipped": counts.get("skipped", 0),
+        "removed": counts.get("removed", 0),
     }
 
 
@@ -79,6 +81,66 @@ def test_a_growing_count_shows_a_signed_delta():
 
     assert "**Findings: 1 → 2 (+1)**" in asd.render_smells(base, head)
     assert "**Findings: 2 → 1 (-1)**" in asd.render_smells(head, base)
+
+
+def test_a_finding_hidden_by_a_disable_comment_is_newly_suppressed_not_fixed():
+    base = report([finding("m.py", "f")])
+    head = report([], suppressed=[finding("m.py", "f", line=2)])
+
+    block = asd.render_smells(base, head)
+
+    # The comment moves f down a line, but does not remove its five parameters.
+    assert "**Findings: 1 → 0 (-1)**" in block
+    assert "Fixed" not in block
+    assert "**Newly suppressed by `# archy: disable` (1):**" in block
+    assert f"- `m.py:2` `f`: {ARGS} (5 parameters, flagged at 5 or more)" in block
+    assert "**New (" not in block
+
+
+def test_a_new_finding_already_suppressed_is_listed_as_newly_suppressed():
+    block = asd.render_smells(report([]), report([], suppressed=[finding("m.py", "f")]))
+
+    assert "**Findings: 0 → 0 (+0)**" in block
+    assert "**Newly suppressed by `# archy: disable` (1):**" in block
+    assert "`m.py:1` `f`" in block
+    assert "**New (" not in block
+    assert "Fixed" not in block
+
+
+def test_a_finding_suppressed_on_both_sides_is_not_listed():
+    base = report([], suppressed=[finding("m.py", "f")])
+    head = report([], suppressed=[finding("m.py", "f", line=2)])
+
+    block = asd.render_smells(base, head)
+
+    assert "**Findings: 0 → 0 (+0)**" in block
+    assert "Newly suppressed" not in block
+    assert "`f`" not in block
+    assert "Fixed" not in block
+
+
+def test_a_real_fix_beside_a_suppression_lists_each_under_its_own_heading():
+    base = report([finding("m.py", "fixed"), finding("m.py", "hidden", line=8)])
+    head = report([], suppressed=[finding("m.py", "hidden", line=9)])
+
+    block = asd.render_smells(base, head)
+
+    assert "**Findings: 2 → 0 (-2)**" in block
+    assert "**Fixed (1):**\n- `m.py:1` `fixed`:" in block
+    assert "**Newly suppressed by `# archy: disable` (1):**\n- `m.py:9` `hidden`:" in block
+    assert "`m.py:8`" not in block
+
+
+def test_no_comparable_base_lists_head_suppressed_findings_without_calling_them_new():
+    block = asd.render_smells(None, report([], suppressed=[finding("m.py", "f")]))
+
+    # Without a base nothing says the suppression is new.
+    assert "no comparable report on the base" in block
+    assert "**Suppressed by `# archy: disable` (1):**" in block
+    assert "Newly suppressed" not in block
+    assert "`m.py:1` `f`" in block
+    assert "nothing to compare" not in block
+    assert "Fixed" not in block
 
 
 def test_a_moved_function_is_one_fixed_and_one_new_and_the_comment_says_so():
@@ -170,6 +232,59 @@ def test_load_health_rebuilds_findings_from_checked_fields(tmp_path: Path):
     assert loaded == report([finding("a.py", "f", line=3)], files=1)
 
 
+def test_load_health_missing_suppressed_key_means_no_suppressed_findings(tmp_path: Path):
+    loaded = asd.load_health(write(tmp_path / "h.json", []))
+
+    assert loaded is not None
+    assert loaded["suppressed"] == []
+
+
+def test_load_health_rebuilds_suppressed_findings_and_ignores_the_reason(tmp_path: Path):
+    hidden = {**finding("m.py", "f", line=2), "reason": "unchecked`\ntext", "extra": "ignored"}
+    path = write(tmp_path / "h.json", [], suppressed=[hidden])
+
+    loaded = asd.load_health(path)
+
+    assert loaded == report([], suppressed=[finding("m.py", "f", line=2)])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        {},
+        "nope",
+        ["not a dict"],
+        [{**finding("m.py", "f"), "line": "2"}],
+        [{**finding("m.py", "f"), "line": True}],
+        [{**finding("m.py", "f"), "value": True}],
+        [{**finding("m.py", "f"), "threshold": False}],
+        [{**finding("m.py", "f"), "path": 3}],
+        [{**finding("m.py", "f"), "function": None}],
+        [{**finding("m.py", "f"), "smell": []}],
+        [{**finding("m.py", "f"), "unit": 5}],
+    ],
+)
+def test_load_health_refuses_malformed_suppressed(tmp_path: Path, bad: object):
+    path = write(tmp_path / "h.json", [], suppressed=bad)
+
+    assert asd.load_health(path) is None
+
+
+def test_suppressed_text_is_cleaned_and_capped_before_listing(tmp_path: Path):
+    hidden = finding("m.py", "f`\nboom" + "x" * asd.MAX_TEXT)
+    head = asd.load_health(write(tmp_path / "h.json", [], suppressed=[hidden]))
+    assert head is not None
+    assert head["suppressed"] == [finding("m.py", "f boom" + "x" * (asd.MAX_TEXT - 6))]
+
+    block = asd.render_smells(report([]), head)
+
+    listed = [ln for ln in block.splitlines() if ln.startswith("- ")]
+    assert len(listed) == 1
+    assert listed[0].count("`") == 4
+    assert listed[0].startswith("- `m.py:1` `f boom")
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -229,3 +344,26 @@ def test_untrusted_text_is_capped_so_one_finding_cannot_flood_the_comment(tmp_pa
     assert isinstance(findings, list)
 
     assert findings[0]["function"] == "f" * asd.MAX_TEXT
+
+
+def test_main_reports_a_suppression_from_health_json_in_the_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    score = tmp_path / "s.json"
+    score.write_text(json.dumps({"overall": 0.5}))
+    base = write(tmp_path / "hb.json", [finding("m.py", "f")])
+    head = write(tmp_path / "hh.json", [], suppressed=[finding("m.py", "f", line=2)])
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    assert (
+        asd.main([str(score), str(score), "abc1234", "--health-base", base, "--health-head", head])
+        == 0
+    )
+
+    block = summary.read_text()
+    assert "**Findings: 1 → 0 (-1)**" in block
+    assert "**Newly suppressed by `# archy: disable` (1):**" in block
+    assert "`m.py:2` `f`" in block
+    assert "Fixed" not in block
