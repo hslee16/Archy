@@ -137,16 +137,18 @@ def _reach_added_prompt(module: str, must_reach: str, reason: str, hypothetical:
     )
 
 
-def _reach_resolved_prompt(module: str, must_reach: str, hypothetical: bool) -> str:
+def _reach_resolved_prompt(module: str, must_reach: str, rule: str, hypothetical: bool) -> str:
     # Simulate keeps the config and the modules and changes only edges, so there
     # the cause is the added import. A real diff resolves the row for other
     # reasons too (for example a removed or edited rule, or a deleted module), and
-    # the row does not say which, so the prompt asks.
+    # the row does not say which, so the prompt asks. It names the old rule
+    # because an edited rule can report the same module again as an added row.
     if hypothetical:
         return f"{module} would reach {must_reach}. Confirm that is the intended bootstrap path."
     return (
-        f"The failure of {module} to reach {must_reach} is no longer reported. "
-        "Which change resolved it: an import, or a change to the rule or the module?"
+        f"The rule `{rule}` no longer reports {module}. Which change resolved it: "
+        "an import, or a change to the rule or the module? "
+        "If the rule changed, read its current violations."
     )
 
 
@@ -348,11 +350,9 @@ def _reach_resolved(v: ReachViolation, hypothetical: bool) -> _Finding:
             "If the rule is still configured, read its current violations."
         )
     else:
-        description = (
-            f"required-reach violation no longer reported: "
-            f"{v.module} must reach {v.rule.must_reach}"
-        )
-        prompt = _reach_resolved_prompt(v.module, v.rule.must_reach, hypothetical)
+        rule = f"{v.rule.describe_source()} must reach {v.rule.must_reach}"
+        description = f"required-reach violation no longer reported: {v.module} (rule: {rule})"
+        prompt = _reach_resolved_prompt(v.module, v.rule.must_reach, rule, hypothetical)
     return _Finding(
         "required_reach_violation_resolved", _reach_modules(v.module), description, prompt
     )

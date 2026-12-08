@@ -21,14 +21,16 @@ LAYERS = "layers:\n  app:\n    modules: [p.**]\n"
 REQUIRED = "required:\n  - source: p.m\n    must_reach: p.must\n"
 
 
-def _repo(tmp_path: Path, *, keep_rule: bool, add_import: bool) -> Path:
+def _repo(
+    tmp_path: Path, *, keep_rule: bool, add_import: bool, base_required: str = REQUIRED
+) -> Path:
     """`p.m` fails its rule at HEAD; the working tree drops the rule or adds the import."""
     root = tmp_path / "repo"
     (root / "p").mkdir(parents=True)
     init_git_repo(root)
     for name in ("__init__.py", "m.py", "must.py"):
         (root / "p" / name).write_text("")
-    (root / "archy.yaml").write_text(LAYERS + REQUIRED)
+    (root / "archy.yaml").write_text(LAYERS + base_required)
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
     if not keep_rule:
@@ -54,13 +56,13 @@ def test_a_removed_rule_is_not_reported_as_now_reaching(tmp_path: Path):
 
     text = _diff(root, "text")
     assert "now reaches" not in text
-    assert "  - no longer reported: p.m must reach p.must" in text.splitlines()
+    assert "  - no longer reported: p.m (rule: p.m must reach p.must)" in text.splitlines()
 
     (item,) = _reach_items(json.loads(_diff(root, "json")))
     assert "now reaches" not in item["description"]
     assert "now reaches" not in item["prompt"]
     assert item["description"] == (
-        "required-reach violation no longer reported: p.m must reach p.must"
+        "required-reach violation no longer reported: p.m (rule: p.m must reach p.must)"
     )
 
 
@@ -68,7 +70,29 @@ def test_an_added_import_is_reported_the_same_way(tmp_path: Path):
     """The report row carries no cause, so a real fix reads the same, not as a claim."""
     fixed = _diff(_repo(tmp_path, keep_rule=True, add_import=True), "text")
 
-    assert "  - no longer reported: p.m must reach p.must" in fixed.splitlines()
+    assert "  - no longer reported: p.m (rule: p.m must reach p.must)" in fixed.splitlines()
+
+
+def test_a_narrowed_rule_names_the_old_rule_on_the_resolved_row(tmp_path: Path):
+    """Narrowing `p.**` to `p.m` resolves the old rule's row and adds the same failure
+    under the new rule; the resolved row must not read as if `p.m` now passes."""
+    broad = "required:\n  - source: p.**\n    must_reach: p.must\n"
+    root = _repo(tmp_path, keep_rule=True, add_import=False, base_required=broad)
+    (root / "archy.yaml").write_text(LAYERS + REQUIRED)
+
+    payload = json.loads(_diff(root, "json"))
+    added = payload["required_violations"]["added"]
+    assert [(v["module"], v["rule"]["source"]) for v in added] == [("p.m", "p.m")]
+    resolved = [i for i in _reach_items(payload) if i["modules"] == ["p.m"]]
+    assert [i["description"] for i in resolved] == [
+        "required-reach violation no longer reported: p.m (rule: p.** must reach p.must)"
+    ]
+    assert "`p.** must reach p.must`" in resolved[0]["prompt"]
+    assert "The failure of" not in resolved[0]["prompt"]
+
+    text = _diff(root, "text").splitlines()
+    assert "  - no longer reported: p.m (rule: p.** must reach p.must)" in text
+    assert "  - no longer reported: p.m (rule: p.m must reach p.must)" not in text
 
 
 def test_the_summary_of_a_whole_rule_row_does_not_say_it_can_be_checked_again():
