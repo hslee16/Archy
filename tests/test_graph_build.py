@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from archy.cycles import find_cycles
 from archy.graph import (
     DEFAULT_IGNORED_DIRS,
     ScanTooLargeError,
@@ -75,6 +76,29 @@ def test_unknown_name_falls_back_to_package_edge(tmp_path: Path, pkg: Path):
     (pkg / "consumer.py").write_text("from pkg import SomethingDefinedInline\n")
     g = build_graph(tmp_path)
     assert g.has_edge("pkg.consumer", "pkg")
+
+
+@pytest.mark.parametrize(
+    "a_imports",
+    [
+        "from . import CONST\nfrom . import util\n",
+        "from . import util, CONST\n",
+        "from pkg import util, CONST\n",
+    ],
+    ids=["two-lines", "one-line-relative", "one-line-absolute"],
+)
+def test_submodule_and_package_name_on_one_line_keeps_package_edge(
+    tmp_path: Path, pkg: Path, a_imports: str
+):
+    # #1203: a name defined in __init__.py next to a submodule on the same
+    # line must still reach the package, or the cycle Python rejects is hidden.
+    (pkg / "__init__.py").write_text("from .a import run\nCONST = 1\n")
+    (pkg / "util.py").write_text("")
+    (pkg / "a.py").write_text(a_imports + "\n\ndef run():\n    pass\n")
+    g = build_graph(tmp_path)
+    internal = {(u, v) for u, v in g.edges if u.startswith("pkg") and v.startswith("pkg")}
+    assert internal == {("pkg", "pkg.a"), ("pkg.a", "pkg"), ("pkg.a", "pkg.util")}
+    assert [sorted(c.modules) for c in find_cycles(g)] == [["pkg", "pkg.a"]]
 
 
 def test_call_to_unimported_name_is_dropped(tmp_path: Path, pkg: Path):

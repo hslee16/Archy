@@ -60,15 +60,20 @@ def resolve_from_import(
     A name the package re-exports routes to the module that defines it. The
     bare package is the fallback only when neither applies, which is when the
     package really is the thing imported, including `from . import NAME` where
-    NAME is defined directly in the `__init__.py`.
+    NAME is defined directly in the `__init__.py`. That holds per name, so
+    `from . import submodule, NAME` reaches both the submodule and the package,
+    the same edges the two-line spelling gives (#1203).
     """
     targets: list[str] = []
     pkg_map = reexports.get(base, {})
+    any_unresolved = False
     for name in imported_names:
         target = _resolve_imported_name(base, name, known, pkg_map)
-        if target is not None:
+        if target is None:
+            any_unresolved = True
+        elif target not in targets:
             targets.append(target)
-    if not targets and base in known:
+    if (any_unresolved or not targets) and base in known and base not in targets:
         targets.append(base)
     return targets
 
