@@ -90,8 +90,8 @@ def _resolve_imported_name(
     `_build_alias_table` (call resolution) each need it and must not drift: an
     import edge and a call edge for the same name that disagreed would put two
     different targets in front of every downstream metric. The None case is
-    deliberately left to the caller, since the edge path drops the name and
-    only falls back when NO name resolved, while the alias path assigns a
+    deliberately left to the caller, since the edge path adds the package once
+    for however many names did not resolve, while the alias path assigns a
     fallback to each unresolved local name.
     """
     submodule = f"{base}.{name}"

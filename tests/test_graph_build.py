@@ -101,6 +101,15 @@ def test_submodule_and_package_name_on_one_line_keeps_package_edge(
     assert [sorted(c.modules) for c in find_cycles(g)] == [["pkg", "pkg.a"]]
 
 
+def test_two_names_reexported_from_one_module_record_the_line_once(tmp_path: Path, pkg: Path):
+    # Two names that land on the same target are one edge with one line, not (1, 1).
+    (pkg / "impl.py").write_text("class Foo: ...\nclass Bar: ...\n")
+    (pkg / "__init__.py").write_text("from .impl import Foo, Bar\n")
+    (pkg / "a.py").write_text("from pkg import Foo, Bar\n")
+    g = build_graph(tmp_path)
+    assert g["pkg.a"]["pkg.impl"]["lines"] == (1,)
+
+
 def test_call_to_unimported_name_is_dropped(tmp_path: Path, pkg: Path):
     (pkg / "a.py").write_text("rogue.do()\n")
     g = build_graph(tmp_path)
