@@ -130,6 +130,24 @@ def test_summarize_dsm_cyclic_project_names_the_same_back_edge_in_every_grouping
     assert dumped["back_edges"] == (("b2", "a1"),)
 
 
+def test_summarize_dsm_back_edge_sample_is_the_same_in_every_grouping():
+    """Past the cap, the listed sample must not depend on the layout."""
+    # Found by search: unsorted, community and topological list different samples.
+    graph = _g(
+        ("m1", "m6"), ("m2", "m3"), ("m3", "m2"), ("m3", "m4"), ("m3", "m7"), ("m4", "m1"),
+        ("m4", "m3"), ("m5", "m1"), ("m5", "m3"), ("m5", "m6"), ("m5", "m7"), ("m6", "m1"),
+        ("m6", "m5"), ("m7", "m1"), ("m7", "m3"), ("m7", "m5"), ("m7", "m6"),
+    )  # fmt: skip
+
+    samples = {
+        group_by: summarize_dsm(build_dsm(graph, group_by=group_by)).back_edges
+        for group_by in ("community", "layer", "topological")
+    }
+
+    assert len(samples["topological"]) == SUMMARY_BACK_EDGE_SAMPLE
+    assert samples["community"] == samples["layer"] == samples["topological"]
+
+
 def test_summarize_dsm_back_edge_sample_is_capped():
     # A fully-connected 8-node graph has many back-edges; the count is exact but
     # the listed sample is bounded.

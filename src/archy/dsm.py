@@ -171,7 +171,11 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
         offset += len(g.members)
 
     rank = _dependency_rank(dsm)
-    back_edges = [c for c in dsm.cells if rank[c.row] > rank[c.col]]
+    # Sorted by rank, so every grouping lists the same capped sample.
+    back_edges = sorted(
+        (c for c in dsm.cells if rank[c.row] > rank[c.col]),
+        key=lambda c: (rank[c.row], rank[c.col]),
+    )
     cross_group = sum(1 for c in dsm.cells if group_of.get(c.row) != group_of.get(c.col))
 
     return DSMSummary(
