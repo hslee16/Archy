@@ -25,7 +25,7 @@ from archy.graph import (
     internal_subgraph,
     parse_project,
 )
-from archy.index import _dump_parse, build_graph_cached
+from archy.index import _dump_parse, build_graph_cached, load_cached_parse
 from archy.mcp_runs import run_score
 from archy.parser import parse_file
 from archy.scan_config import graph_kwargs
@@ -480,3 +480,57 @@ def test_a_stub_leaf_parses_the_same_warm_and_cold(project, tmp_path):
 
     assert {"pkg.stub", "pkg.ext"} <= set(cold.nodes)
     assert graph_to_dict(warm) == graph_to_dict(cold)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+@pytest.mark.parametrize(
+    ("rel", "kind"),
+    [("pkg/e.so", "dir"), ("pkg/s.pyi", "mode-000"), ("pkg/x.so", "mode-000")],
+    ids=["dir-named-like-an-extension", "unreadable-stub", "unreadable-extension"],
+)
+def test_an_unreadable_leaf_is_in_both_graphs(project, tmp_path, rel, kind):
+    # #1293: the cold build never reads a leaf, so the cached one must not either.
+    if kind != "dir" and os.geteuid() == 0:
+        pytest.skip("root reads a mode-000 file")
+    leaf = project / rel
+    if kind == "dir":
+        leaf.mkdir()
+    else:
+        leaf.write_text("import os\n")
+        leaf.chmod(0)
+    try:
+        cold = build_graph(project)
+        warm = build_graph_cached(project, db_path=tmp_path / "index.db")
+        rewarm = build_graph_cached(project, db_path=tmp_path / "index.db")
+    finally:
+        if kind != "dir":
+            leaf.chmod(0o644)
+
+    qualname = rel.removesuffix(".so").removesuffix(".pyi").replace("/", ".")
+    assert qualname in cold.nodes
+    assert graph_to_dict(warm) == graph_to_dict(cold)
+    assert graph_to_dict(rewarm) == graph_to_dict(cold)
+    with sqlite3.connect(tmp_path / "index.db") as conn:
+        rows = {path for (path,) in conn.execute("SELECT path FROM files")}
+    assert str(leaf) in rows
+
+
+def test_a_leaf_row_from_another_build_is_rewritten(project, tmp_path):
+    # A leaf is never read, but its row must stay usable for `archy index status`.
+    _write(project, "pkg/stub.pyi", "x: int\n")
+    db = tmp_path / "index.db"
+    build_graph_cached(project, db_path=db)
+    stub = str(project / "pkg/stub.pyi")
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "UPDATE files SET parse_json = '{}', last_parsed_at_ns = 0 WHERE path = ?", (stub,)
+        )
+
+    warm = build_graph_cached(project, db_path=db)
+
+    assert graph_to_dict(warm) == graph_to_dict(build_graph(project))
+    with sqlite3.connect(db) as conn:
+        (parse_json,) = conn.execute(
+            "SELECT parse_json FROM files WHERE path = ?", (stub,)
+        ).fetchone()
+    assert load_cached_parse(parse_json) is not None
