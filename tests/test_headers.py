@@ -485,3 +485,25 @@ def test_emit_headers_write_keeps_human_prose_starting_with_archy_colon(tmp_path
     assert human_note in updated
     assert "archy:owns        public_fn" in updated
     assert _check(root).exit_code == 0
+
+
+def test_emit_headers_write_keeps_human_prose_starting_with_a_field_name(tmp_path: Path):
+    # A field name glued to more text is prose, not a field: only the exact
+    # name, or the name followed by a space or tab, starts a header field.
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    mod = root / "pkg" / "mod.py"
+    human_note = (
+        "archy:ownsomething is a made-up word here.\n"
+        "archy:gates-are-enforced-in-ci, see the workflow.\n"
+    )
+    mod.write_text(f'"""Module summary.\n\n{human_note}"""\n\n\ndef public_fn():\n    return 1\n')
+
+    result = _write(root)
+
+    assert result.exit_code == 0, result.output
+    updated = mod.read_text()
+    assert human_note in updated
+    assert "archy:owns        public_fn" in updated
+    assert _check(root).exit_code == 0
