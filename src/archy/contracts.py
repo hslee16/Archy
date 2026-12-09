@@ -307,7 +307,12 @@ def _drive_import_linter(
                 name=str(contract.name),
                 contract_type=type(contract).__name__,
                 kept=bool(check.kept),
-                metadata=dict(check.metadata),
+                # import-linter keeps some metadata as sets (layers'
+                # undeclared_modules); sort them so JSON output is stable.
+                metadata={
+                    k: sorted(v, key=str) if isinstance(v, (set, frozenset)) else v
+                    for k, v in check.metadata.items()
+                },
                 warnings=tuple(check.warnings),
                 unmatched_expressions=unmatched,
                 matched_nothing=matched_nothing,

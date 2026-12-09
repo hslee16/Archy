@@ -495,7 +495,9 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
                 "kept": c.kept,
                 "matched_nothing": c.matched_nothing,
                 "unmatched_expressions": list(c.unmatched_expressions),
-                "metadata": c.metadata,
+                # Serialize the opaque metadata the way MCP does: import-linter's
+                # layers metadata holds sets, which json.dumps refuses (#1220).
+                "metadata": c.model_dump(mode="json", include={"metadata"})["metadata"],
                 "warnings": list(c.warnings),
             }
             for c in result.contracts
