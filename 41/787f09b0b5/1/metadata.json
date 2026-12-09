@@ -1,0 +1,53 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "41787f09b0b5",
+  "session_id": "88a14fd3-d74d-4502-bd35-0d0a2771d5c1",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-09T17:59:25.498112Z",
+  "branch": "alee/ci-macos-intel-runner",
+  "checkpoints_count": 2,
+  "files_touched": [
+    ".github/workflows/install.yml",
+    ".github/workflows/smoke.yml",
+    "docs/SPEC_INSTALL_TESTING.md"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "4234f98a916d",
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 57639,
+    "cache_read_tokens": 704574,
+    "output_tokens": 10295,
+    "api_call_count": 11
+  },
+  "session_metrics": {
+    "turn_count": 2
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-09T17:59:25.448666Z",
+    "agent_lines": 3,
+    "agent_removed": 3,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 3,
+    "total_lines_changed": 6,
+    "agent_percentage": 100,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 93,
+      "user_lines_removed": 0,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3,
+        "bench/diff_duplicates_precision.jsonl": 87
+      }
+    }
+  ]
+}

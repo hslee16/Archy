@@ -3,21 +3,31 @@
   "checkpoint_id": "41787f09b0b5",
   "strategy": "manual-commit",
   "branch": "alee/ci-macos-intel-runner",
-  "checkpoints_count": 6,
-  "files_touched": null,
+  "checkpoints_count": 8,
+  "files_touched": [
+    ".github/workflows/install.yml",
+    ".github/workflows/smoke.yml",
+    "docs/SPEC_INSTALL_TESTING.md"
+  ],
   "sessions": [
     {
       "metadata": "/41/787f09b0b5/0/metadata.json",
       "transcript": "/41/787f09b0b5/0/full.jsonl",
       "content_hash": "/41/787f09b0b5/0/content_hash.txt",
       "prompt": "/41/787f09b0b5/0/prompt.txt"
+    },
+    {
+      "metadata": "/41/787f09b0b5/1/metadata.json",
+      "transcript": "/41/787f09b0b5/1/full.jsonl",
+      "content_hash": "/41/787f09b0b5/1/content_hash.txt",
+      "prompt": "/41/787f09b0b5/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 446,
-    "cache_creation_tokens": 315072,
-    "cache_read_tokens": 32625740,
-    "output_tokens": 89863,
-    "api_call_count": 170
+    "input_tokens": 474,
+    "cache_creation_tokens": 372711,
+    "cache_read_tokens": 33330314,
+    "output_tokens": 100158,
+    "api_call_count": 181
   }
 }

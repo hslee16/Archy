@@ -1,0 +1,9 @@
+lets research an open source tool that can determine the usefulness and quality of unit tests. Is there any mature tool that we can adopt for archy? Include functionalties of tools we already use in this repo
+
+---
+
+sure. Lets create a ticket to track and post all results and findings there so we can make an informed decision after the experiment
+
+---
+
+continue
