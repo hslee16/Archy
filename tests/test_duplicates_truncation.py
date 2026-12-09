@@ -21,6 +21,7 @@ from archy.duplicates import (
     compute_near_duplicates,
     with_truncation,
 )
+from archy.graph import parse_project
 from archy.mcp_runs import run_duplicates
 
 
@@ -143,3 +144,14 @@ def test_a_truncated_pass_that_found_something_still_says_so():
 )
 def test_with_truncation(note: str | None, truncated: bool, expected: str | None):
     assert with_truncation(note, truncated) == expected
+
+
+def test_the_budget_warning_points_at_the_caller_of_the_pass(tmp_path: Path):
+    """`stacklevel` aims the warning at whoever called `compute_near_duplicates`."""
+    root = _near_pair_project(tmp_path)
+    modules, parse_results = parse_project(root)[:2]
+
+    with pytest.warns(UserWarning, match="token-comparison budget") as caught:
+        compute_near_duplicates(modules, parse_results, min_size=1, max_comparisons=0)
+
+    assert [w.filename for w in caught] == [__file__]

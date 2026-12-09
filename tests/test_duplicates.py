@@ -441,6 +441,27 @@ def test_evidence_guard_blocks_demotion_for_rarely_touched_file():
     assert out.category == "duplicate"
 
 
+def test_evidence_floor_is_inclusive_and_independent_of_min_support():
+    # /b.py has exactly min_evidence (5) commits: enough history, so it demotes.
+    # A file with 4 commits clears min_support (3) but not min_evidence (5): it stays.
+    group = _primary("/a.py", "/b.py")
+    kwargs = {"pair_support": {}, "min_support": 3, "min_confidence": 0.3, "min_evidence": 5}
+    [at_floor] = demote_independent([group], counts={"/a.py": 20, "/b.py": 5}, **kwargs)
+    [below] = demote_independent([group], counts={"/a.py": 20, "/b.py": 4}, **kwargs)
+    assert at_floor.variant_reason == "independent"
+    assert below.category == "duplicate"
+
+
+def test_functions_with_an_empty_shape_hash_are_never_clustered():
+    modules, results = _project(
+        {
+            "pkg.a": [_fn("f", shape="", size=30, line=1)],
+            "pkg.b": [_fn("g", shape="", size=30, line=5)],
+        }
+    )
+    assert compute_duplicates(modules, results, min_size=30) == []
+
+
 def test_same_file_cluster_is_untouched():
     # Both members in one file -> co-change can't distinguish them; abstain
     # (same_class already covers this case).
