@@ -1,0 +1,79 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e877fa86d953",
+  "session_id": "0099e997-b765-4be6-ad47-2f03430d293c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-09T15:58:30.520498Z",
+  "branch": "alee/release-v0.64.0",
+  "checkpoints_count": 8,
+  "save_step_count": 1,
+  "files_touched": [],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "468aec1c6383",
+  "token_usage": {
+    "input_tokens": 114,
+    "cache_creation_tokens": 107118,
+    "cache_read_tokens": 4149214,
+    "output_tokens": 20948,
+    "api_call_count": 46
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_014A5J7fKfLcaj1JLfyP9ebj",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "468aec1c6383",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 64,
+        "end": 65,
+        "entry_ids": [
+          "777418c2-378b-43f1-9791-4f844dde6323"
+        ],
+        "tool_use_id": "toolu_014A5J7fKfLcaj1JLfyP9ebj"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_014A5J7fKfLcaj1JLfyP9ebj"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 8
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 93,
+      "user_lines_removed": 0,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3,
+        "bench/diff_duplicates_precision.jsonl": 87
+      }
+    },
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 0,
+      "user_lines_removed": 0,
+      "agent_lines_added": 93,
+      "agent_lines_removed": 0
+    }
+  ]
+}
