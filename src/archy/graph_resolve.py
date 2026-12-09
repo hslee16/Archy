@@ -60,15 +60,22 @@ def resolve_from_import(
     A name the package re-exports routes to the module that defines it. The
     bare package is the fallback only when neither applies, which is when the
     package really is the thing imported, including `from . import NAME` where
-    NAME is defined directly in the `__init__.py`.
+    NAME is defined directly in the `__init__.py`. That holds per name, so
+    `from . import submodule, NAME` reaches both the submodule and the package,
+    the same edges the two-line spelling gives (#1203).
     """
     targets: list[str] = []
     pkg_map = reexports.get(base, {})
+    any_unresolved = False
     for name in imported_names:
         target = _resolve_imported_name(base, name, known, pkg_map)
-        if target is not None:
+        if target is None:
+            any_unresolved = True
+        elif target not in targets:
             targets.append(target)
-    if not targets and base in known:
+    if base not in known or base in targets:
+        return targets
+    if any_unresolved or not targets:
         targets.append(base)
     return targets
 
@@ -85,8 +92,8 @@ def _resolve_imported_name(
     `_build_alias_table` (call resolution) each need it and must not drift: an
     import edge and a call edge for the same name that disagreed would put two
     different targets in front of every downstream metric. The None case is
-    deliberately left to the caller, since the edge path drops the name and
-    only falls back when NO name resolved, while the alias path assigns a
+    deliberately left to the caller, since the edge path adds the package once
+    for however many names did not resolve, while the alias path assigns a
     fallback to each unresolved local name.
     """
     submodule = f"{base}.{name}"
