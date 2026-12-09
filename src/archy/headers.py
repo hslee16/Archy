@@ -54,6 +54,7 @@ MARKER = "archy:"
 # Field order is the order a reader needs them, not alphabetical: what does this
 # module own, what moves with it, and does a finding here fail a build.
 _FIELDS = ("owns", "mirrored-by", "gates")
+_FIELD_PREFIXES = tuple(f"{MARKER}{field}" for field in _FIELDS)
 
 
 class ModuleHeader(BaseModel):
@@ -289,6 +290,15 @@ def existing_block(source: str) -> str | None:
     return "\n".join(kept) if kept else None
 
 
+def _is_header_field_line(line: str) -> bool:
+    """Whether `line` starts one of archy's own derived header fields."""
+    stripped = line.strip()
+    return any(
+        stripped == prefix or stripped.startswith((f"{prefix} ", f"{prefix}\t"))
+        for prefix in _FIELD_PREFIXES
+    )
+
+
 def _is_continuation(line: str) -> bool:
     """Whether a line under a marker line is a wrapped part of the same field."""
     # A space or tab, which is all `render_header` indents with. `isspace` also
@@ -320,7 +330,7 @@ def split_block(doc: str) -> tuple[list[str], list[str]]:
     # Not `splitlines`: a form feed or U+2028 inside the prose is not a line end,
     # and rejoining on one would rewrite what a human wrote.
     for line in doc.removesuffix("\n").split("\n") if doc else []:
-        if line.strip().startswith(MARKER):
+        if _is_header_field_line(line):
             in_block = True
             block.append(line.rstrip())
         elif in_block and _is_continuation(line):

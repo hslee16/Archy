@@ -468,3 +468,20 @@ def test_a_new_docstring_goes_after_the_comment_preamble_only(source: str, expec
 def test_three_concatenated_strings_are_still_not_a_single_literal():
     with pytest.raises(ValueError, match="single string literal"):
         apply_header("'a' 'b' 'c'\n", "archy:owns        z")
+
+
+def test_emit_headers_write_keeps_human_prose_starting_with_archy_colon(tmp_path: Path):
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("")
+    mod = root / "pkg" / "mod.py"
+    human_note = "archy: see archy.yaml for the layer rules\n  and keep cross-layer imports out.\n"
+    mod.write_text(f'"""Module summary.\n\n{human_note}"""\n\n\ndef public_fn():\n    return 1\n')
+
+    result = _write(root)
+
+    assert result.exit_code == 0, result.output
+    updated = mod.read_text()
+    assert human_note in updated
+    assert "archy:owns        public_fn" in updated
+    assert _check(root).exit_code == 0
