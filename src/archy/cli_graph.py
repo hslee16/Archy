@@ -6,6 +6,7 @@ archy:owns        affected, dsm, graph, impact, render
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -153,10 +154,12 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     "--quiet",
     is_flag=True,
     default=False,
-    help=(
-        "Emit one affected test FILE PATH per line. "
-        "Designed for `archy affected -q | xargs pytest`."
-    ),
+    help="Emit one affected test FILE PATH per line.",
+)
+@click.option(
+    "--print0",
+    is_flag=True,
+    help="Terminate each quiet output path with a NUL byte. Requires --quiet.",
 )
 def affected(
     path: Path,
@@ -166,6 +169,7 @@ def affected(
     test_filter: str | None,
     as_json: bool,
     quiet: bool,
+    print0: bool,
 ) -> None:
     """Map changed source files to impacted modules and test files.
 
@@ -177,6 +181,8 @@ def affected(
     """
     if as_json and quiet:
         raise click.UsageError("--json and --quiet are mutually exclusive.")
+    if print0 and not quiet:
+        raise click.UsageError("--print0 requires --quiet.")
     _require_depth_bound(depth)
 
     # Positional FILES and --stdin are intentionally MERGED, not exclusive:
@@ -208,7 +214,10 @@ def affected(
         click.echo(json.dumps(_affected_to_dict(result), indent=2, sort_keys=True))
     elif quiet:
         for test_path in _affected_test_paths(g, result):
-            click.echo(test_path)
+            if print0:
+                click.echo(os.fsencode(test_path) + b"\0", nl=False)
+            else:
+                click.echo(test_path)
         for line in _quiet_note_lines(result):
             click.echo(line, err=True)
     else:
@@ -527,7 +536,7 @@ def _dsm_from_path(
 
 
 def _affected_test_paths(graph: nx.DiGraph, result: Affected) -> list[str]:
-    """File paths for the impacted tests, suitable for `xargs pytest`.
+    """File paths for the impacted tests.
 
     Falls back to the qualname if a node has no resolvable path (which
     shouldn't happen for internal nodes, but degrades safely).
