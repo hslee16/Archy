@@ -2547,3 +2547,35 @@ CodeScene Code Health Review (main)	success</event>
 ---
 
 can we increase the timeout for thos jobs?
+
+---
+
+<task-notification>
+<task-id>bbve33f85</task-id>
+<summary>Monitor event: "Wait for the re-run macOS jobs and print each job's conclusion"</summary>
+<event>macos-latest / Python 3.12	success
+ubuntu-latest / Python 3.12	success
+windows-latest / Python 3.12	success</event>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bbve33f85</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/0099e997-b765-4be6-ad47-2f03430d293c/tasks/bbve33f85.output</output-file>
+<status>completed</status>
+<summary>Monitor "Wait for the re-run macOS jobs and print each job's conclusion" stream ended</summary>
+<event>integration + contract (macos-latest)	success
+unit + snapshot (ubuntu)	success
+integration + contract (ubuntu-latest)	success
+integration + contract (windows-latest)	success</event>
+</task-notification>
+
+---
+
+yep
+
+---
+
+try Different runner label
