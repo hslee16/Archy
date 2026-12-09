@@ -11,7 +11,7 @@ import re
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import cast
 
 import click
 import networkx as nx
@@ -187,7 +187,8 @@ def affected(
 
     g = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, file_list)
-    result = _find_affected_or_exit(g, resolved, path, _AffectedScope(depth, test_filter))
+    scope = _AffectedScope(depth=depth, test_filter=test_filter)
+    result = _find_affected_or_exit(g, resolved, path, scope)
     _emit_affected(g, result, output)
 
 
@@ -201,8 +202,10 @@ class _AffectedOutput(BaseModel):
     print0: bool
 
 
-class _AffectedScope(NamedTuple):
+class _AffectedScope(BaseModel):
     """How far `affected` traces and which files count as tests."""
+
+    model_config = ConfigDict(frozen=True)
 
     depth: int | None
     test_filter: str | None
@@ -572,7 +575,7 @@ def _require_dsm_bounds(focus_depth: int, max_nodes: int) -> None:
 
 
 class _DsmQuery(BaseModel):
-    """The six knobs that select and order a DSM, shared by `dsm` and `render`."""
+    """The five knobs that select and order a DSM, shared by `dsm` and `render`."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -586,7 +589,7 @@ class _DsmQuery(BaseModel):
 def _dsm_from_path(path: Path, query: _DsmQuery):
     """Load the graph and build the DSM, for `dsm` and `render` (#422).
 
-    The six knobs were written out at both call sites, so adding a seventh
+    The five knobs were written out at both call sites, so adding a sixth
     meant remembering to edit two places. The `archy.dsm` import stays deferred
     here, as it was at both sites: it pulls the matrix machinery in only for the
     two commands that need it.

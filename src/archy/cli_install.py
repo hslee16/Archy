@@ -10,7 +10,7 @@ import shlex
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING
 
 import click
 from pydantic import BaseModel, ConfigDict
@@ -165,18 +165,14 @@ def _stat_key(file: Path) -> tuple[int, int, str, int] | None:
     return (stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size)
 
 
-class _CacheState(NamedTuple):
-    cached: dict[str, tuple]
-    unusable: set[str]
-
-
-def _is_stale(key: str, current: tuple[int, int, str, int], state: _CacheState) -> bool:
-    return key in state.unusable or state.cached[key] != current
+def _is_stale(
+    key: str, current: tuple[int, int, str, int], cached: dict[str, tuple], unusable: set[str]
+) -> bool:
+    return key in unusable or cached[key] != current
 
 
 def _cache_drift(modules, cached: dict[str, tuple], unusable: set[str]) -> tuple[int, int, int]:
     """Count (stale, missing, unindexed) between the cache and the discovered modules."""
-    state = _CacheState(cached, unusable)
     stale = unindexed = 0
     on_disk: set[str] = set()
     for module in modules:
@@ -187,7 +183,7 @@ def _cache_drift(modules, cached: dict[str, tuple], unusable: set[str]) -> tuple
         on_disk.add(key)
         if key not in cached:
             unindexed += 1
-        elif _is_stale(key, current, state):
+        elif _is_stale(key, current, cached, unusable):
             stale += 1
     missing = sum(1 for key in cached if key not in on_disk)
     return stale, missing, unindexed

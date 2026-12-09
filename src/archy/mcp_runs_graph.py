@@ -10,9 +10,10 @@ archy:mirrored-by run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
+
+from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
 from archy.coupling import (
@@ -224,9 +225,10 @@ def _pagerank_step(graph, pr: dict, out_degree: dict, damping: float) -> dict:
     return new_pr
 
 
-@dataclass(frozen=True)
-class _InternalMetrics:
+class _InternalMetrics(BaseModel):
     """Per-module metrics attached to the internal summary rankings."""
+
+    model_config = ConfigDict(frozen=True)
 
     instability: dict[str, float]
     propagation_cost: dict[str, float]

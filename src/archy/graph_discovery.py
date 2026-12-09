@@ -22,6 +22,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict
+
 from archy.graph_models import (
     _EXTENSION_SUFFIXES_BY_LENGTH,
     DEFAULT_IGNORED_DIRS,
@@ -248,7 +250,7 @@ def _discover_modules(
     _raise_on_qualname_collision(modules, root)
 
     seen = {m.qualname for m in modules}
-    scan = _ScanSpec(root, ignored, extra_roots)
+    scan = _ScanSpec(root=root, ignored=ignored, extra_roots=extra_roots)
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
     modules.sort(key=lambda m: m.qualname)
@@ -285,9 +287,10 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     ]
 
 
-@dataclass(frozen=True, slots=True)
-class _ScanSpec:
+class _ScanSpec(BaseModel):
     """What a scan walks and skips: the root, ignored names and declared extra roots."""
+
+    model_config = ConfigDict(frozen=True)
 
     root: Path
     ignored: frozenset[str]
