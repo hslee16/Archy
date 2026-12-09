@@ -79,3 +79,16 @@ def test_shared_options_parse_explicit_values(command: str, tmp_path: Path):
         values = [context.params[name] for name in SHARED]
 
     assert values == ["claude,codex", "local", tmp_path, True, True]
+
+
+@pytest.mark.parametrize(("command", "done"), [("install", "Wrote"), ("uninstall", "Cleaned up")])
+def test_declining_the_prompt_aborts_cleanly_without_a_summary(
+    command: str, done: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    result = CliRunner().invoke(main, [command, "--target", "all"], input="n\n")
+    assert result.exit_code == 0, result.output
+    assert "Aborted." in result.output
+    assert done not in result.output
+    assert not list(tmp_path.iterdir())

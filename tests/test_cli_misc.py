@@ -123,6 +123,30 @@ def test_index_status_reports_drift_from_the_tree(tmp_path: Path):
     assert "cached_files: 4\nstale: 0\nmissing: 0\nunindexed: 0" in after.output
 
 
+def test_index_status_counts_a_file_that_vanishes_after_discovery_as_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    project = tmp_path / "proj"
+    (project / "pkg").mkdir(parents=True)
+    (project / "pkg" / "__init__.py").write_text("")
+    (project / "pkg" / "b.py").write_text("X = 1\n")
+    assert CliRunner().invoke(main, ["index", "sync", str(project)]).exit_code == 0
+
+    import archy.cli_install as cli_install
+
+    real_discover = cli_install.discover_modules
+
+    def discover_then_delete(*args, **kwargs):
+        modules = real_discover(*args, **kwargs)
+        (project / "pkg" / "b.py").unlink()  # vanishes between discovery and the stat
+        return modules
+
+    monkeypatch.setattr(cli_install, "discover_modules", discover_then_delete)
+    result = CliRunner().invoke(main, ["index", "status", str(project)])
+    assert result.exit_code == 0, result.output
+    assert "cached_files: 2\nstale: 0\nmissing: 1\nunindexed: 0" in result.output
+
+
 @pytest.mark.parametrize("command", ["status", "sync"])
 def test_index_commands_do_not_prescribe_clear_for_a_directory(tmp_path: Path, command: str):
     project = _make_acyclic_project(tmp_path)
