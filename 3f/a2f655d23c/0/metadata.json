@@ -1,0 +1,89 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "3fa2f655d23c",
+  "session_id": "0099e997-b765-4be6-ad47-2f03430d293c",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-09T17:36:41.876314Z",
+  "branch": "alee/codescene-top10",
+  "checkpoints_count": 2,
+  "save_step_count": 1,
+  "files_touched": [
+    "tests/test_mcp_graph.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "b393385d37db",
+  "token_usage": {
+    "input_tokens": 384,
+    "cache_creation_tokens": 292292,
+    "cache_read_tokens": 24590365,
+    "output_tokens": 77690,
+    "api_call_count": 145
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "claude-skill-toolu_014A5J7fKfLcaj1JLfyP9ebj",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "b393385d37db",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 64,
+        "end": 65,
+        "entry_ids": [
+          "777418c2-378b-43f1-9791-4f844dde6323"
+        ],
+        "tool_use_id": "toolu_014A5J7fKfLcaj1JLfyP9ebj"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_014A5J7fKfLcaj1JLfyP9ebj"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 44
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-09T17:36:41.610119Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 0,
+    "human_modified": 54,
+    "human_removed": 36,
+    "total_committed": 0,
+    "total_lines_changed": 90,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 2,
+      "user_lines_added": 60,
+      "user_lines_removed": 45,
+      "agent_lines_added": 87,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3,
+        "tests/test_mcp_graph_branches.py": 54
+      },
+      "user_removed_per_file": {
+        "tests/test_mcp_graph.py": 45
+      }
+    }
+  ]
+}
