@@ -10,6 +10,7 @@ archy:mirrored-by run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
@@ -89,6 +90,10 @@ def run_impact(
     result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
     if not co_change or not result.changed:
         return result
+    return _with_co_changed(path, graph, result)
+
+
+def _with_co_changed(path: Path, graph, result: Impact) -> Impact:
     # Opt-in behavioral overlay: surface modules that co-change with the edited
     # set but have no structural edge (so the blast radius above missed them).
     # Source-only (test co-change is mostly the module's own test) and best-effort
@@ -139,12 +144,7 @@ def run_graph_focus(
     direction: str,
     internal_only: bool,
 ) -> GraphPayload:
-    import networkx as nx
-
-    if direction not in ("in", "out", "both"):
-        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
-    if depth < 0:
-        raise ValueError(f"depth must be >= 0; got {depth}")
+    _validate_direction_depth(direction, depth)
 
     graph = _load_graph(path, internal_only=internal_only)
     resolved, unresolved = resolve_modules(graph, modules, project_root=path)
@@ -155,15 +155,7 @@ def run_graph_focus(
             unresolved_hints=hint_unresolved(graph, unresolved, base=path),
         )
 
-    reachable: set[str] = set(resolved)
-    if direction in ("out", "both"):
-        for seed in resolved:
-            reachable |= set(nx.ego_graph(graph, seed, radius=depth).nodes())
-    if direction in ("in", "both"):
-        reverse = graph.reverse(copy=False)
-        for seed in resolved:
-            reachable |= set(nx.ego_graph(reverse, seed, radius=depth).nodes())
-
+    reachable = _reachable_from(graph, resolved, depth, direction)
     sub = graph.subgraph(reachable).copy()
     sub.graph["root"] = graph.graph.get("root")
     sub.graph["parse_errors"] = graph.graph.get("parse_errors", ())
@@ -172,6 +164,31 @@ def run_graph_focus(
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
     )
+
+
+def _validate_direction_depth(direction: str, depth: int) -> None:
+    if direction not in ("in", "out", "both"):
+        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
+    if depth < 0:
+        raise ValueError(f"depth must be >= 0; got {depth}")
+
+
+def _ego_nodes(graph, seeds, depth: int) -> set[str]:
+    import networkx as nx
+
+    found: set[str] = set()
+    for seed in seeds:
+        found |= set(nx.ego_graph(graph, seed, radius=depth).nodes())
+    return found
+
+
+def _reachable_from(graph, resolved, depth: int, direction: str) -> set[str]:
+    reachable: set[str] = set(resolved)
+    if direction in ("out", "both"):
+        reachable |= _ego_nodes(graph, resolved, depth)
+    if direction in ("in", "both"):
+        reachable |= _ego_nodes(graph.reverse(copy=False), resolved, depth)
+    return reachable
 
 
 def _pagerank(graph, *, damping: float = 0.85, iterations: int = 50, tol: float = 1e-6) -> dict:
@@ -184,19 +201,19 @@ def _pagerank(graph, *, damping: float = 0.85, iterations: int = 50, tol: float 
         return {}
     out_degree = {v: graph.out_degree(v) for v in nodes}
     pr = dict.fromkeys(nodes, 1.0 / n)
-    teleport = (1.0 - damping) / n
     for _ in range(iterations):
-        new_pr = _pagerank_step(graph, pr, out_degree, damping, teleport)
+        new_pr = _pagerank_step(graph, pr, out_degree, damping)
         if sum(abs(new_pr[v] - pr[v]) for v in nodes) < tol:
             return new_pr
         pr = new_pr
     return pr
 
 
-def _pagerank_step(graph, pr: dict, out_degree: dict, damping: float, teleport: float) -> dict:
+def _pagerank_step(graph, pr: dict, out_degree: dict, damping: float) -> dict:
     """One power-iteration step: teleport, redistributed dangling mass, then each
     node's damped share along its out-edges."""
     n = len(pr)
+    teleport = (1.0 - damping) / n
     dangling_mass = damping * sum(pr[v] for v in pr if out_degree[v] == 0) / n
     new_pr = {v: teleport + dangling_mass for v in pr}
     for u in pr:
@@ -205,6 +222,44 @@ def _pagerank_step(graph, pr: dict, out_degree: dict, damping: float, teleport: 
             for v in graph.successors(u):
                 new_pr[v] += share
     return new_pr
+
+
+@dataclass(frozen=True)
+class _InternalMetrics:
+    """Per-module metrics attached to the internal summary rankings."""
+
+    instability: dict[str, float]
+    propagation_cost: dict[str, float]
+    edit_risk: dict[str, float]
+
+
+def _summary_entries(
+    pairs: list[tuple[str, float | int]],
+    top_n: int,
+    metrics: _InternalMetrics | None,
+) -> tuple[GraphSummaryEntry, ...]:
+    return tuple(
+        GraphSummaryEntry(
+            module=name,
+            value=float(value),
+            instability=metrics.instability.get(name) if metrics else None,
+            propagation_cost=metrics.propagation_cost.get(name) if metrics else None,
+            edit_risk=metrics.edit_risk.get(name) if metrics else None,
+        )
+        for name, value in pairs[:top_n]
+    )
+
+
+def _external_edge_count(graph, internal_set: set[str]) -> int:
+    return sum(1 for u, v in graph.edges() if u in internal_set and v not in internal_set)
+
+
+def _external_dep_counts(graph, internal_set: set[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for _, v in graph.edges():
+        if v not in internal_set and graph.nodes[v].get("external"):
+            counts[v] = counts.get(v, 0) + 1
+    return counts
 
 
 def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
@@ -217,55 +272,30 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
 
     internal_view = graph.subgraph(internal)
     coupling_view = without_self_imports(internal_view)
-    instability = compute_instability(coupling_view)
     _, propagation_cost = compute_propagation_cost(internal_view)
     edit_risk = compute_edit_risk(coupling_view)
-
-    internal_edge_count = internal_view.number_of_edges()
-    external_edge_count = sum(
-        1 for u, v in graph.edges() if u in internal_set and v not in internal_set
+    metrics = _InternalMetrics(
+        instability=compute_instability(coupling_view),
+        propagation_cost=propagation_cost,
+        edit_risk=edit_risk,
     )
 
     fan_in = _rank_desc((n, coupling_view.in_degree(n)) for n in internal)
     fan_out = _rank_desc((n, coupling_view.out_degree(n)) for n in internal)
-
-    pagerank = _pagerank(internal_view)
-    pr_sorted = _rank_desc(pagerank.items())
-
+    pr_sorted = _rank_desc(_pagerank(internal_view).items())
     risk_sorted = _rank_desc(edit_risk.items())
-
-    external_counts: dict[str, int] = {}
-    for _, v in graph.edges():
-        if v not in internal_set and graph.nodes[v].get("external"):
-            external_counts[v] = external_counts.get(v, 0) + 1
-    ext_sorted = _rank_desc(external_counts.items())
-
-    def _entries(
-        pairs: list[tuple[str, float | int]],
-        *,
-        with_internal_metrics: bool,
-    ) -> tuple[GraphSummaryEntry, ...]:
-        return tuple(
-            GraphSummaryEntry(
-                module=name,
-                value=float(value),
-                instability=instability.get(name) if with_internal_metrics else None,
-                propagation_cost=propagation_cost.get(name) if with_internal_metrics else None,
-                edit_risk=edit_risk.get(name) if with_internal_metrics else None,
-            )
-            for name, value in pairs[:top_n]
-        )
+    ext_sorted = _rank_desc(_external_dep_counts(graph, internal_set).items())
 
     return GraphSummaryPayload(
         module_count=len(internal),
-        internal_edge_count=internal_edge_count,
-        external_edge_count=external_edge_count,
+        internal_edge_count=internal_view.number_of_edges(),
+        external_edge_count=_external_edge_count(graph, internal_set),
         parse_errors=tuple(graph.graph.get("parse_errors", ())),
-        top_fan_in=_entries(list(fan_in), with_internal_metrics=True),
-        top_fan_out=_entries(list(fan_out), with_internal_metrics=True),
-        top_pagerank=_entries(list(pr_sorted), with_internal_metrics=True),
-        top_edit_risk=_entries(list(risk_sorted), with_internal_metrics=True),
-        external_deps=_entries(list(ext_sorted), with_internal_metrics=False),
+        top_fan_in=_summary_entries(list(fan_in), top_n, metrics),
+        top_fan_out=_summary_entries(list(fan_out), top_n, metrics),
+        top_pagerank=_summary_entries(list(pr_sorted), top_n, metrics),
+        top_edit_risk=_summary_entries(list(risk_sorted), top_n, metrics),
+        external_deps=_summary_entries(list(ext_sorted), top_n, None),
     )
 
 
@@ -317,10 +347,7 @@ def run_graph(
     unused (#779). The messages match the ones the inner paths raise.
     """
     _validate_response_format(response_format)
-    if direction not in ("in", "out", "both"):
-        raise ValueError(f"direction must be 'in', 'out', or 'both'; got {direction!r}")
-    if depth < 0:
-        raise ValueError(f"depth must be >= 0; got {depth}")
+    _validate_direction_depth(direction, depth)
     if max_nodes < 1:
         raise ValueError(f"max_nodes must be >= 1; got {max_nodes}")
     if top_n < 1:
@@ -373,15 +400,23 @@ def run_dsm(
         suggest=suggest_modules,
     )
     if baseline_path is not None:
-        try:
-            before = read_dsm(resolve_against(path, [Path(baseline_path)])[0])
-        except ValueError as exc:
-            return DSMErrorPayload(error=str(exc))
-        if before is None:
-            return DSMErrorPayload(error=f"no DSM snapshot at {baseline_path}")
-        return diff_dsm(before, current)
+        return _dsm_diff_against(path, baseline_path, current)
     if response_format == "summary":
         return summarize_dsm(current)
+    return _dsm_capped(current)
+
+
+def _dsm_diff_against(path: Path, baseline_path: str, current: DSM) -> DSMDiff | DSMErrorPayload:
+    try:
+        before = read_dsm(resolve_against(path, [Path(baseline_path)])[0])
+    except ValueError as exc:
+        return DSMErrorPayload(error=str(exc))
+    if before is None:
+        return DSMErrorPayload(error=f"no DSM snapshot at {baseline_path}")
+    return diff_dsm(before, current)
+
+
+def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
     if len(current.cells) > DEFAULT_MAX_DSM_CELLS:
         return DSMTooLargePayload(
             error=(

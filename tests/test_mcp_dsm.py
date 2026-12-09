@@ -459,3 +459,11 @@ def test_unknown_tool_argument_is_refused(
     call_args = {**args, "path": str(acyclic_project)}
     with pytest.raises(ToolError, match=unknown):
         _call_tool(server, tool_name, call_args)
+
+
+def test_dsm_missing_baseline_snapshot_reports_the_path(acyclic_project: Path, tmp_path: Path):
+    missing = tmp_path / "absent.json"
+    result = _dsm(acyclic_project, baseline_path=str(missing))
+
+    assert isinstance(result, DSMErrorPayload)
+    assert result.model_dump() == {"error": f"no DSM snapshot at {missing}"}
