@@ -1,4 +1,4 @@
-"""Layers contracts must serialize on every CLI JSON and MCP surface (#1220)."""
+"""Contract metadata must serialize on CLI JSON and MCP surfaces (#1220, #1383)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,24 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from grimp import ImportGraph
+from importlinter import Contract, ContractCheck
 
 from archy.cli import main
+from archy.contracts import run_contracts
 from archy.mcp import create_server
+from tests.cli_helpers import _make_two_module_project
 from tests.mcp_helpers import call_tool
+
+
+class FrozenModulesContract(Contract):
+    """A registered custom contract exercising top-level frozenset metadata."""
+
+    def check(self, graph: ImportGraph, verbose: bool) -> ContractCheck:
+        return ContractCheck(kept=True, metadata={"modules": frozenset(graph.modules)})
+
+    def render_broken_contract(self, check: ContractCheck) -> None:
+        pass
 
 
 @pytest.fixture(params=[True, False], ids=["kept", "broken"])
@@ -121,3 +135,84 @@ def test_layers_undeclared_modules_order_is_stable_across_hash_seeds(tmp_path: P
     assert len(orders) == 1, orders
     assert list(next(iter(orders))) == sorted(next(iter(orders)))
     assert len(next(iter(orders))) == 8
+
+
+def test_protected_contract_dataclass_metadata_cli_json(layers_project: tuple[Path, bool]) -> None:
+    """Broken protected contracts contain real import-linter dataclasses (#1383)."""
+    root, kept = layers_project
+    (root / ".importlinter").write_text(
+        "[importlinter]\nroot_package = pkg\n"
+        "[importlinter:contract:protected]\nname = protect a\ntype = protected\n"
+        "protected_modules = pkg.a\nallowed_importers = pkg.a\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(main, ["contracts", str(root), "--format", "json"])
+
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
+    assert result.exit_code == int(not kept), result.output
+    payload = json.loads(result.output)
+    assert payload["verified"] is kept
+    (contract,) = payload["contracts"]
+    assert contract["metadata"] == {
+        "illegal_imports": []
+        if kept
+        else [
+            {
+                "top_level_module": "pkg.a",
+                "original_expression": None,
+                "illegal_links": [{"importer": "pkg.b", "imported": "pkg.a", "line_numbers": [1]}],
+            }
+        ]
+    }
+
+
+def test_acyclic_contract_nested_sets_cli_json(layers_project: tuple[Path, bool]) -> None:
+    """Cycle breakers nest sets in a dict; summary dataclasses contain frozensets."""
+    root, kept = layers_project
+    (root / ".importlinter").write_text(
+        "[importlinter]\nroot_package = pkg\n"
+        "[importlinter:contract:acyclic]\nname = no sibling cycles\n"
+        "type = acyclic_siblings\nancestors = pkg\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(main, ["contracts", str(root), "--format", "json"])
+
+    assert result.exception is None or isinstance(result.exception, SystemExit), result.exception
+    assert result.exit_code == int(not kept), result.output
+    payload = json.loads(result.output)
+    assert payload["verified"] is kept
+    metadata = payload["contracts"][0]["metadata"]
+    if kept:
+        assert metadata == {"cycle_breakers_by_package": {}, "summaries": []}
+    else:
+        (breaker,) = metadata["cycle_breakers_by_package"]["pkg"]
+        # Either direction breaks this two-node cycle; grimp chooses which one.
+        assert sorted(breaker) == ["pkg.a", "pkg.b"]
+        (summary,) = metadata["summaries"]
+        assert summary["package"] == "pkg"
+        assert summary["dependencies"] == [
+            {"downstream": breaker[0], "upstream": breaker[1], "num_imports": 1}
+        ]
+
+
+def test_custom_contract_top_level_frozenset_is_sorted(tmp_path: Path) -> None:
+    """Built-ins only nest frozensets; custom types can return them at the top level."""
+    root = _make_two_module_project(tmp_path, cyclic=False)
+    (root / ".importlinter").write_text(
+        "[importlinter]\nroot_package = pkg\ncontract_types =\n"
+        "    inventory: tests.test_cli_contracts_layers_json.FrozenModulesContract\n"
+        "[importlinter:contract:inventory]\nname = module inventory\ntype = inventory\n",
+        encoding="utf-8",
+    )
+
+    # Check before Pydantic's JSON serializer can mask an unsorted frozenset.
+    (contract,) = run_contracts(root).contracts
+    assert contract.metadata["modules"] == ["pkg", "pkg.a", "pkg.b"]
+
+    result = CliRunner().invoke(main, ["contracts", str(root), "--format", "json"])
+
+    assert result.exit_code == 0, result.exception
+    payload = json.loads(result.output)
+    assert payload["contracts"][0]["metadata"] == {"modules": ["pkg", "pkg.a", "pkg.b"]}
