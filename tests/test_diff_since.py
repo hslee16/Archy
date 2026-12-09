@@ -266,3 +266,70 @@ def test_mcp_strict_against_a_ref_reports_the_new_cycle(repo: Path):
     assert strict["passed"] is False
     assert strict["baseline"] == "HEAD"
     assert [sorted(f["modules"]) for f in strict["findings"]] == [["pkg.a", "pkg.b"]]
+
+
+def _commit_case_pair(tmp_path: Path) -> Path:
+    root = tmp_path / "case-repo"
+    root.mkdir()
+    init_git_repo(root)
+
+    def _hash_object(content: bytes) -> str:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "hash-object", "-w", "--stdin"],
+            input=content,
+            check=True,
+            capture_output=True,
+        )
+        return proc.stdout.decode().strip()
+
+    blob_upper = _hash_object(b"VALUE = 'upper'\n")
+    blob_lower = _hash_object(b"VALUE = 'lower'\n")
+    for path, sha in (("pkg/Case.py", blob_upper), ("pkg/case.py", blob_lower)):
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"100644,{sha},{path}",
+            ],
+            check=True,
+            capture_output=True,
+        )
+    subprocess.run(
+        ["git", "-C", str(root), "commit", "-m", "add case-colliding files"],
+        check=True,
+        capture_output=True,
+    )
+    return root
+
+
+def test_checkout_at_refuses_case_colliding_files_on_case_insensitive_fs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    root = _commit_case_pair(tmp_path)
+    monkeypatch.setattr("archy.gitcheckout._is_case_insensitive", lambda _dir: True)
+
+    with (
+        pytest.raises(ValueError, match="paths differ only in case") as exc_info,
+        checkout_at(root, "HEAD"),
+    ):
+        pass
+
+    message = str(exc_info.value)
+    assert "pkg/Case.py" in message
+    assert "pkg/case.py" in message
+
+
+def test_diff_since_reports_case_collision_error_on_case_insensitive_fs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    root = _commit_case_pair(tmp_path)
+    monkeypatch.setattr("archy.gitcheckout._is_case_insensitive", lambda _dir: True)
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
+
+    assert result.exit_code == 1, result.output
+    assert "paths differ only in case" in result.output
