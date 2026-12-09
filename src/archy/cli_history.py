@@ -1,7 +1,8 @@
 """Commands over a project's score and findings: score, trend, snapshot, diff, cycles, simulate.
 
 archy:owns        cycles, diff, score, simulate, snapshot, trend
-archy:gates       exit 1 (config:result.strict), exit 1 (flag:--strict)
+archy:gates       exit 1 (config:result.strict), exit 1 (hardcoded),
+                  exit 1 (param:strict)
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import click
+from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
     _layer_config_errors,
@@ -129,15 +131,7 @@ def score(
 ) -> None:
     """Compute the composite architecture quality score for PATH."""
     if compare_to is not None:
-        tolerance_source = ctx.get_parameter_source("strict_tolerance")
-        _refuse_with_compare_to(
-            {
-                "--strict": strict,
-                "--strict-tolerance": tolerance_source is not click.core.ParameterSource.DEFAULT,
-                "--record": record,
-                "--all": not internal_only,
-            }
-        )
+        _refuse_with_compare_to(_compare_to_conflicts(ctx, strict, record, internal_only))
         _echo_comparison(path, compare_to, fmt=fmt)
         return
     if fmt == "markdown":
@@ -164,17 +158,30 @@ def score(
         else None
     )
 
-    _echo_score(
-        s,
-        gate,
-        fmt=fmt,
-        strict_tolerance=strict_tolerance,
-        scan=g.graph,
-    )
+    gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
+    _echo_score(s, gate_view, fmt=fmt, scan=g.graph)
     if record:
         _record_score(path, s, history_path, internal_only=internal_only)
-    if strict and gate is not None and not gate["passed"]:
+    if _gate_failed(gate):
         sys.exit(1)
+
+
+def _gate_failed(gate: dict | None) -> bool:
+    """A `--strict` gate ran (it is `None` otherwise) and did not pass."""
+    return gate is not None and not gate["passed"]
+
+
+def _compare_to_conflicts(
+    ctx: click.Context, strict: bool, record: bool, internal_only: bool
+) -> dict[str, bool]:
+    """Each flag `--compare-to` cannot be combined with, and whether it was given."""
+    tolerance_source = ctx.get_parameter_source("strict_tolerance")
+    return {
+        "--strict": strict,
+        "--strict-tolerance": tolerance_source is not click.core.ParameterSource.DEFAULT,
+        "--record": record,
+        "--all": not internal_only,
+    }
 
 
 def _refuse_with_compare_to(given: dict[str, bool]) -> None:
@@ -215,16 +222,34 @@ def _ref_graph_pair(path: Path):
 
 
 def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:
-    if s.inputs.module_count == 0 and (record or strict):
-        # A vacuous 1.000 recorded to history reads as an improvement to every
-        # later `--strict` run, and `--strict` over it passes by construction (#523).
-        raise click.ClickException(
-            f"{zero_modules_reason(path, 'scored')}; refusing to "
-            f"{'record' if record else 'gate against history'}"
-        )
+    if s.inputs.module_count != 0:
+        return
+    if not (record or strict):
+        return
+    # A vacuous 1.000 recorded to history reads as an improvement to every
+    # later `--strict` run, and `--strict` over it passes by construction (#523).
+    raise click.ClickException(
+        f"{zero_modules_reason(path, 'scored')}; refusing to "
+        f"{'record' if record else 'gate against history'}"
+    )
 
 
-def _echo_score(s, gate: dict | None, *, fmt: str, strict_tolerance: float, scan: Mapping) -> None:
+class _GateView(BaseModel):
+    """A `--strict` score gate with the tolerance it was run at, ready to render."""
+
+    model_config = ConfigDict(frozen=True)
+
+    gate: dict[str, object]
+    strict_tolerance: float
+
+    def as_dict(self) -> dict:
+        return _gate_to_dict(self.gate, self.strict_tolerance)
+
+    def as_text(self) -> str:
+        return _gate_to_text(self.gate, self.strict_tolerance)
+
+
+def _echo_score(s, gate: _GateView | None, *, fmt: str, scan: Mapping) -> None:
     """`scan` is the graph's attributes, for what the scan itself has to report."""
     namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
@@ -235,13 +260,13 @@ def _echo_score(s, gate: dict | None, *, fmt: str, strict_tolerance: float, scan
             unparsed_files=tuple(scan.get("unparsed_files", ())),
         )
         if gate is not None:
-            payload["gate"] = _gate_to_dict(gate, strict_tolerance)
+            payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
     click.echo(_score_to_text(s, namespace_gaps))
     if gate is not None:
         click.echo("")
-        click.echo(_gate_to_text(gate, strict_tolerance))
+        click.echo(gate.as_text())
 
 
 def _record_score(path: Path, s, history_path: Path, *, internal_only: bool) -> None:
@@ -370,6 +395,45 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
     return baseline
 
 
+class _DiffRequest(BaseModel):
+    """Where `archy diff` takes its baseline from, and whether it is a `--strict` ratchet."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: Path
+    baseline_path: Path | None
+    since: str | None
+    strict: bool
+
+    @property
+    def target(self) -> Path:
+        return self.baseline_path or default_baseline_path(self.path)
+
+    @property
+    def unanchored_strict(self) -> bool:
+        """`--strict` with neither a committed file nor a git ref to ratchet against."""
+        return self.strict and self.baseline_path is None and self.since is None
+
+    def refuse_unanchored_strict(self) -> None:
+        if not self.unanchored_strict:
+            return
+        # `.archy/baseline.json` is what `archy snapshot` (and the MCP
+        # `archy_snapshot` an agent is told to call per task) overwrites. A
+        # gate reading it would let any re-snapshot grandfather a new cycle.
+        raise click.UsageError(
+            "--strict needs --baseline pointing at a committed file (create one with "
+            f"`{create_baseline_command(self.path, Path('archy-baseline.json'))}`); it never "
+            "reads .archy/baseline.json, which `archy snapshot` overwrites."
+        )
+
+    def read_baseline(self):
+        if self.since is not None:
+            return _baseline_at_ref_or_exit(self.path, self.since, self.baseline_path)
+        return _read_baseline_or_exit(
+            self.path, self.target, self.baseline_path, strict=self.strict
+        )
+
+
 @main.command()
 @path_argument()
 @click.option(
@@ -443,20 +507,9 @@ def diff(
     # list: --top 0 dropped the whole section, --top -1 the last regression).
     # Every other --top flag refuses values below 1.
     _require(top_n >= 1, "top", ">= 1", top_n)
-    if strict and baseline_path is None and since is None:
-        # `.archy/baseline.json` is what `archy snapshot` (and the MCP
-        # `archy_snapshot` an agent is told to call per task) overwrites. A
-        # gate reading it would let any re-snapshot grandfather a new cycle.
-        raise click.UsageError(
-            "--strict needs --baseline pointing at a committed file (create one with "
-            f"`{create_baseline_command(path, Path('archy-baseline.json'))}`); it never "
-            "reads .archy/baseline.json, which `archy snapshot` overwrites."
-        )
-    target = baseline_path or default_baseline_path(path)
-    if since is not None:
-        baseline = _baseline_at_ref_or_exit(path, since, baseline_path)
-    else:
-        baseline = _read_baseline_or_exit(path, target, baseline_path, strict=strict)
+    req = _DiffRequest(path=path, baseline_path=baseline_path, since=since, strict=strict)
+    req.refuse_unanchored_strict()
+    baseline = req.read_baseline()
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
@@ -472,7 +525,7 @@ def diff(
         "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
     if strict:
-        ratchet_file, label = _ratchet_baseline(since, target)
+        ratchet_file, label = _ratchet_baseline(since, req.target)
         update["strict"] = strict_verdict(
             baseline,
             current,
@@ -484,15 +537,19 @@ def diff(
             location_root=Path.cwd(),
         )
     result = result.model_copy(update=update)
-    if fmt == "json":
-        click.echo(result.model_dump_json(indent=2))
-    else:
-        if fmt == "github":
-            for line in github_lines(diff_annotations(result, strict=strict, root=path)):
-                click.echo(line)
-        click.echo(_diff_to_text(result))
+    _echo_diff(result, fmt, path, strict=strict)
     if result.strict is not None and not result.strict.passed:
         sys.exit(1)
+
+
+def _echo_diff(result, fmt: str, path: Path, *, strict: bool) -> None:
+    if fmt == "json":
+        click.echo(result.model_dump_json(indent=2))
+        return
+    if fmt == "github":
+        for line in github_lines(diff_annotations(result, strict=strict, root=path)):
+            click.echo(line)
+    click.echo(_diff_to_text(result))
 
 
 @main.command()
@@ -548,25 +605,34 @@ def cycles(
     no_modules = zero_modules_reason(path, "checked") if internal_module_count(g) == 0 else None
 
     if fmt == "json":
-        # The object shape carries a flag's trace (#520) or a namespace gap (#586),
-        # since a bare `[]` would leave neither visible; otherwise the list stays.
-        payload = (
-            _cycle_scan_to_dict(scan) if exclude or scan.has_scan_notes else _cycles_to_json(found)
-        )
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
+        click.echo(json.dumps(_cycles_payload(scan, exclude), indent=2, sort_keys=True))
         if no_modules is not None and not strict:
             click.echo(f"warning: {no_modules}", err=True)
     else:
-        click.echo(
-            _cycles_to_text(
-                found,
-                min_size,
-                excluded=scan.excluded_type_checking_edges if exclude else None,
-                no_modules=no_modules,
-                namespace_gaps=scan.namespace_gaps,
-            )
-        )
+        click.echo(_cycles_text(scan, min_size, exclude, no_modules))
 
+    _exit_for_cycles(found, no_modules, strict=strict)
+
+
+def _cycles_payload(scan, exclude: bool):
+    """The object shape carries a flag's trace (#520) or a namespace gap (#586),
+    since a bare `[]` would leave neither visible; otherwise the list stays."""
+    if exclude or scan.has_scan_notes:
+        return _cycle_scan_to_dict(scan)
+    return _cycles_to_json(list(scan.cycles))
+
+
+def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> str:
+    return _cycles_to_text(
+        list(scan.cycles),
+        min_size,
+        excluded=scan.excluded_type_checking_edges if exclude else None,
+        no_modules=no_modules,
+        namespace_gaps=scan.namespace_gaps,
+    )
+
+
+def _exit_for_cycles(found: list, no_modules: str | None, *, strict: bool) -> None:
     if strict and no_modules is not None:
         raise click.ClickException(no_modules)
     if strict and found:
@@ -627,6 +693,6 @@ def _parse_edge_spec(spec: str) -> tuple[str, str]:
     CLI; use the MCP `{from, to}` form for those.
     """
     parts = spec.split(":")
-    if len(parts) != 2 or not parts[0] or not parts[1]:
+    if len(parts) != 2 or not all(parts):
         raise click.BadParameter(f"expected SRC:DST, got {spec!r}")
     return (parts[0], parts[1])
