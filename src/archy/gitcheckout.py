@@ -80,9 +80,40 @@ def _cause(exc: Exception, into: Path) -> str:
 
 def _unpack(tarball: IO[bytes], into: Path) -> None:
     with tarfile.open(fileobj=tarball) as archive:
+        members = archive.getmembers()
+        collision = _find_case_collision(members)
+        if collision is not None and _is_case_insensitive(into):
+            first, second = collision
+            raise tarfile.TarError(f"paths differ only in case: {first!r} and {second!r}")
         # `data` refuses links and paths that leave `into`; older patch releases
         # of 3.10 and 3.11 have no filter argument.
         if hasattr(tarfile, "data_filter"):
-            archive.extractall(into, filter="data")
+            archive.extractall(into, members=members, filter="data")
         else:
-            archive.extractall(into)
+            archive.extractall(into, members=members)
+
+
+def _find_case_collision(members: list[tarfile.TarInfo]) -> tuple[str, str] | None:
+    seen: dict[str, str] = {}
+    for member in members:
+        if member.type in (tarfile.XGLTYPE, tarfile.XHDTYPE):
+            continue
+        raw = member.name.rstrip("/")
+        if not raw or raw == ".":
+            continue
+        folded = raw.casefold()
+        previous = seen.get(folded)
+        if previous is not None and previous != raw:
+            return previous, raw
+        seen.setdefault(folded, raw)
+    return None
+
+
+def _is_case_insensitive(directory: Path) -> bool:
+    probe = directory / ".archy-case-probe"
+    upper_probe = directory / ".ARCHY-CASE-PROBE"
+    try:
+        probe.touch()
+        return upper_probe.exists()
+    finally:
+        probe.unlink(missing_ok=True)
