@@ -271,12 +271,18 @@ def _under_type_checking_guard(node, source: bytes) -> bool:
     while parent is not None:
         if parent.type in ("function_definition", "lambda"):
             return False
-        if parent.type == "if_statement" and child == parent.child_by_field_name("consequence"):
-            condition = parent.child_by_field_name("condition")
-            if condition is not None and _is_type_checking_name(condition, source):
-                return True
+        if _is_type_checking_body(parent, child, source):
+            return True
         child, parent = parent, parent.parent
     return False
+
+
+def _is_type_checking_body(parent, child, source: bytes) -> bool:
+    """True if `child` is the `if` body of `parent` and `parent` tests TYPE_CHECKING."""
+    if parent.type != "if_statement" or child != parent.child_by_field_name("consequence"):
+        return False
+    condition = parent.child_by_field_name("condition")
+    return condition is not None and _is_type_checking_name(condition, source)
 
 
 def _is_type_checking_name(node, source: bytes) -> bool:
@@ -312,27 +318,38 @@ def _tests_for_main(node, source: bytes) -> bool:
     if node.type == "parenthesized_expression" and len(node.children) == 3:
         return _tests_for_main(node.children[1], source)
     if node.type == "boolean_operator":
-        operator = node.child_by_field_name("operator")
-        if operator is None or operator.type != "and":
-            return False
-        return any(
-            _tests_for_main(side, source)
-            for side in (node.child_by_field_name("left"), node.child_by_field_name("right"))
-            if side is not None
-        )
-    if node.type != "comparison_operator" or len(node.children) != 3:
+        return _and_operand_tests_for_main(node, source)
+    if node.type == "comparison_operator":
+        return _comparison_tests_for_main(node, source)
+    return False
+
+
+def _and_operand_tests_for_main(node, source: bytes) -> bool:
+    """True if `node` is an `and` with an operand that tests for `__main__`."""
+    operator = node.child_by_field_name("operator")
+    if operator is None or operator.type != "and":
+        return False
+    sides = (node.child_by_field_name("left"), node.child_by_field_name("right"))
+    return any(_tests_for_main(side, source) for side in sides if side is not None)
+
+
+def _comparison_tests_for_main(node, source: bytes) -> bool:
+    """True if `node` is `__name__ == "__main__"` in either operand order."""
+    if len(node.children) != 3:
         return False
     left, op, right = node.children
-    if op.type != "==":
-        return False
+    sides = (left, right)
     return (
-        {left.type, right.type} == {"identifier", "string"}
-        and any(
-            side.type == "identifier" and _node_text(side, source) == "__name__"
-            for side in (left, right)
-        )
-        and any(_is_main_literal(side, source) for side in (left, right))
+        op.type == "=="
+        and {left.type, right.type} == {"identifier", "string"}
+        and any(_is_name_dunder(side, source) for side in sides)
+        and any(_is_main_literal(side, source) for side in sides)
     )
+
+
+def _is_name_dunder(node, source: bytes) -> bool:
+    """True for the bare identifier `__name__`."""
+    return node.type == "identifier" and _node_text(node, source) == "__name__"
 
 
 def _is_main_literal(node, source: bytes) -> bool:
