@@ -87,6 +87,83 @@ def test_summarize_dsm_counts_cross_group_coupling():
     assert summary.cross_group_edge_count == 1
 
 
+# Two communities, each importer ordered after what it imports: greedy
+# modularity puts `z1` after `a1`/`a2`, so its forward edges sit below the
+# diagonal of the community layout although the graph has no cycle.
+_TWO_BLOCKS = (
+    ("z1", "a1"),
+    ("z1", "a2"),
+    ("a1", "a2"),
+    ("z2", "b1"),
+    ("z2", "b2"),
+    ("b1", "b2"),
+    ("a2", "b1"),
+)
+
+
+@pytest.mark.parametrize("group_by", ["community", "layer", "topological"])
+def test_summarize_dsm_acyclic_project_has_no_back_edges_in_any_grouping(group_by: str):
+    """#1213: `community` is the default and counted every below-diagonal cell."""
+    dsm = build_dsm(_g(*_TWO_BLOCKS), group_by=group_by)  # ty: ignore[invalid-argument-type]
+
+    dumped = summarize_dsm(dsm).model_dump()
+
+    assert dumped["back_edge_count"] == 0
+    assert dumped["back_edges"] == ()
+
+
+def test_community_layout_puts_forward_edges_below_the_diagonal():
+    """The comparison case: the fixture above does put cells below the diagonal."""
+    dsm = build_dsm(_g(*_TWO_BLOCKS), group_by="community")
+
+    assert sum(1 for c in dsm.cells if c.row > c.col) == 4
+
+
+@pytest.mark.parametrize("group_by", ["community", "layer", "topological"])
+def test_summarize_dsm_cyclic_project_names_the_same_back_edge_in_every_grouping(group_by: str):
+    """`b2 -> a1` closes the cycle a1 -> a2 -> b1 -> b2 -> a1."""
+    dsm = build_dsm(_g(*_TWO_BLOCKS, ("b2", "a1")), group_by=group_by)  # ty: ignore[invalid-argument-type]
+
+    dumped = summarize_dsm(dsm).model_dump()
+
+    assert dumped["back_edge_count"] == 1
+    assert dumped["back_edges"] == (("b2", "a1"),)
+
+
+def test_summarize_dsm_back_edge_sample_is_the_same_in_every_grouping():
+    """Past the cap, the listed sample must not depend on the layout."""
+    # Found by search: unsorted, community and topological list different samples.
+    graph = _g(
+        ("m1", "m6"), ("m2", "m3"), ("m3", "m2"), ("m3", "m4"), ("m3", "m7"), ("m4", "m1"),
+        ("m4", "m3"), ("m5", "m1"), ("m5", "m3"), ("m5", "m6"), ("m5", "m7"), ("m6", "m1"),
+        ("m6", "m5"), ("m7", "m1"), ("m7", "m3"), ("m7", "m5"), ("m7", "m6"),
+    )  # fmt: skip
+
+    samples = {
+        group_by: summarize_dsm(build_dsm(graph, group_by=group_by)).back_edges
+        for group_by in ("community", "layer", "topological")
+    }
+
+    assert len(samples["topological"]) == SUMMARY_BACK_EDGE_SAMPLE
+    assert samples["community"] == samples["layer"] == samples["topological"]
+
+
+def test_summarize_dsm_back_edge_sample_is_the_same_with_independent_cycles():
+    """Two cycles with no edge between them can swap ranks between groupings."""
+    small = [f"a{i}" for i in range(4)]
+    large = [f"b{i}" for i in range(5)]
+    graph = _g(*((u, v) for part in (small, large) for u in part for v in part if u != v))
+
+    samples = {
+        group_by: summarize_dsm(build_dsm(graph, group_by=group_by))
+        for group_by in ("community", "layer", "topological")
+    }
+
+    assert {s.back_edge_count for s in samples.values()} == {16}
+    assert samples["community"].back_edges == samples["layer"].back_edges
+    assert samples["layer"].back_edges == samples["topological"].back_edges
+
+
 def test_summarize_dsm_back_edge_sample_is_capped():
     # A fully-connected 8-node graph has many back-edges; the count is exact but
     # the listed sample is bounded.
