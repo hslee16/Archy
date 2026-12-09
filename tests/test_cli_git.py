@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -153,3 +154,58 @@ def test_since_refusal_message_and_status(tmp_path: Path, command: list[str], fm
     assert result.output == f"Error: {expected}\n"
     valid = runner.invoke(main, [*command, str(tmp_path), "--since", "HEAD", "--format", fmt])
     assert valid.exit_code == 0, valid.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["hotspots"], ["coupling"], ["what-to-refactor-next"]],
+)
+def test_since_window_reaches_the_json_payload(tmp_path: Path, command: list[str]):
+    """The window the user asked for is echoed back, so a dropped `since` cannot hide."""
+    init_git_repo(tmp_path)
+    (tmp_path / "m.py").write_text("def f(x):\n    return x if x else 1\n", encoding="utf-8")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "initial")
+
+    unwindowed = CliRunner().invoke(main, [*command, str(tmp_path), "--format", "json"])
+    windowed = CliRunner().invoke(
+        main, [*command, str(tmp_path), "--since", "HEAD", "--format", "json"]
+    )
+
+    assert unwindowed.exit_code == 0 and windowed.exit_code == 0, windowed.output
+    assert json.loads(unwindowed.output)["since"] is None
+    assert json.loads(windowed.output)["since"] == "HEAD"
+
+
+def test_coupling_min_confidence_filters_a_pair_the_default_floor_would_keep(tmp_path: Path):
+    """pkg.a and pkg.b share 3 of their 5 commits each (the first plus two together): 0.6."""
+    init_git_repo(tmp_path)
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / "pkg" / name).write_text(f"def {name[0]}(x):\n    return x\n", encoding="utf-8")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "initial")
+    commits = [("a.py", "b.py")] * 2 + [("a.py",)] * 2 + [("b.py",)] * 2
+    for n, touched in enumerate(commits):
+        for name in touched:
+            body = f"def {name[0]}(x):\n    return x + {n}\n"
+            (tmp_path / "pkg" / name).write_text(body, encoding="utf-8")
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "-qm", f"change {n}")
+
+    def pairs(min_confidence: str) -> list[dict]:
+        result = CliRunner().invoke(
+            main,
+            [
+                *["coupling", str(tmp_path), "--min-support", "2"],
+                *["--min-confidence", min_confidence, "--format", "json"],
+                "--include-tests",  # tmp_path's own name looks like a test dir
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        return json.loads(result.output)["pairs"]
+
+    [pair] = pairs("0.5")
+    assert pair["confidence"] == 0.6, "fixture must reach the floor before asserting the filter"
+    assert pairs("0.7") == []

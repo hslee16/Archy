@@ -5,12 +5,16 @@ archy:owns        coupling, duplicates, hotspots, what_to_refactor_next
 
 from __future__ import annotations
 
+import functools
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TypedDict, TypeVar
 
 import click
+import networkx as nx
+from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
     _graph_kwargs_or_exit,
@@ -80,6 +84,105 @@ from archy.scan_config import (
 )
 
 
+class _HotspotsOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    top_n: int
+    since: str | None
+    functions_file: str | None
+    fmt: str
+
+
+class _CouplingOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    top_n: int
+    since: str | None
+    min_support: int
+    min_confidence: float
+    include_tests: bool
+    fmt: str
+
+
+class _DuplicatesOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    min_nodes: int
+    top_n: int
+    min_members: int
+    co_change: bool
+    near_miss: bool
+    fmt: str
+
+
+class _RefactorOptions(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    lens: str
+    top_n: int
+    since: str | None
+    min_risk: float
+    fmt: str
+
+
+class _HotspotsView(TypedDict):
+    """The keyword arguments `_hotspots_to_dict` and `_hotspots_to_text` share."""
+
+    top_n: int
+    since: str | None
+    empty_window: bool
+
+
+class _CouplingView(TypedDict):
+    """The keyword arguments `_coupling_to_dict` and `_coupling_to_text` share."""
+
+    top_n: int
+    since: str | None
+    min_support: int
+    empty_window: bool
+
+
+class _RefactorView(TypedDict):
+    """The keyword arguments `_refactor_to_dict` and `_refactor_to_text` share."""
+
+    top_n: int
+    since: str | None
+    min_risk: float
+    git_available: bool | None
+    lens: str
+    missing_git: str
+    no_commits: bool
+    empty_window: bool
+
+
+_Options = TypeVar("_Options", bound=BaseModel)
+
+
+def _bundled(model: type[_Options]) -> Callable[[Callable[[Path, _Options], None]], Callable]:
+    """Hand a command its click options as one `model`, keeping every option name.
+
+    Click still sees the options attached to the wrapper, so flags, help text and
+    the keyword names it passes are unchanged; the command body gets `(path, opts)`.
+    """
+
+    def decorate(command: Callable[[Path, _Options], None]) -> Callable:
+        @functools.wraps(command)
+        def invoke(path: Path, **options: object) -> None:
+            command(path, model(**options))
+
+        return invoke
+
+    return decorate
+
+
+def _emit(fmt: str, as_dict: Callable[[], dict], as_text: Callable[[], str]) -> None:
+    """Print one command's result as sorted JSON or as text, rendering only the one asked for."""
+    if fmt == "json":
+        click.echo(json.dumps(as_dict(), indent=2, sort_keys=True))
+    else:
+        click.echo(as_text())
+
+
 @main.command()
 @path_argument()
 @click.option(
@@ -102,9 +205,8 @@ from archy.scan_config import (
     ),
 )
 @format_option()
-def hotspots(
-    path: Path, top_n: int, since: str | None, functions_file: str | None, fmt: str
-) -> None:
+@_bundled(_HotspotsOptions)
+def hotspots(path: Path, opts: _HotspotsOptions) -> None:
     """Rank files by cyclomatic complexity x git churn.
 
     Produces a "refactor these first" priority list. CC comes from the
@@ -119,12 +221,24 @@ def hotspots(
     # Validate before any graph/git work so a bad --top fails fast and
     # consistently (a non-positive value otherwise silently truncated the
     # list: --top 0 showed nothing, --top -1 dropped the lowest-score row).
-    _require(top_n >= 1, "top", ">= 1", top_n)
-    if functions_file is not None:
-        _refuse_since_with_functions(since)
-        _hotspots_in_file(path, functions_file, top_n, fmt)
+    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
+    if opts.functions_file is not None:
+        _refuse_since_with_functions(opts.since)
+        _hotspots_in_file(path, opts.functions_file, opts.top_n, opts.fmt)
         return
     g = _load_graph(path, internal_only=True)
+    rows = compute_hotspots(g, churn=_file_churn_or_exit(path, opts.since))
+    empty_window = _empty_since_window(path, opts.since, rows)
+    shared = _HotspotsView(top_n=opts.top_n, since=opts.since, empty_window=empty_window)
+    _emit(
+        opts.fmt,
+        lambda: _hotspots_to_dict(rows, **shared),
+        lambda: _hotspots_to_text(rows, **shared),
+    )
+
+
+def _file_churn_or_exit(path: Path, since: str | None):
+    """Per-file churn for `hotspots`, or the CLI error saying why there is none."""
     try:
         with _since_errors():
             churn = git_churn(path, since=since)
@@ -138,13 +252,7 @@ def hotspots(
             f"{path} is not inside a git repository (or git is unavailable); "
             "`archy hotspots` needs git history to compute per-file churn."
         )
-    rows = compute_hotspots(g, churn=churn)
-    empty_window = _empty_since_window(path, since, rows)
-    if fmt == "json":
-        payload = _hotspots_to_dict(rows, top_n=top_n, since=since, empty_window=empty_window)
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        click.echo(_hotspots_to_text(rows, top_n=top_n, since=since, empty_window=empty_window))
+    return churn
 
 
 def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
@@ -153,11 +261,11 @@ def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
         rows = compute_function_hotspots(path, file)
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
-    if fmt == "json":
-        payload = _function_hotspots_to_dict(file, rows, top_n=top_n)
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        click.echo(_function_hotspots_to_text(file, rows, top_n=top_n))
+    _emit(
+        fmt,
+        lambda: _function_hotspots_to_dict(file, rows, top_n=top_n),
+        lambda: _function_hotspots_to_text(file, rows, top_n=top_n),
+    )
 
 
 def _refuse_since_with_functions(since: str | None) -> None:
@@ -203,15 +311,8 @@ def _refuse_since_with_functions(since: str | None) -> None:
     help="Include test modules (default: source-only; test co-change is mostly noise).",
 )
 @format_option()
-def coupling(
-    path: Path,
-    top_n: int,
-    since: str | None,
-    min_support: int,
-    min_confidence: float,
-    include_tests: bool,
-    fmt: str,
-) -> None:
+@_bundled(_CouplingOptions)
+def coupling(path: Path, opts: _CouplingOptions) -> None:
     """Rank module pairs that co-change in git history but share no import/call edge.
 
     Behavioral (temporal) coupling the structural graph can't see: two modules
@@ -225,45 +326,46 @@ def coupling(
     (never changes `archy score`); a pair means "check the other when you touch
     one," not "these must be merged." Needs git history.
     """
-    _require(top_n >= 1, "top", ">= 1", top_n)
-    _require(min_support >= 1, "min-support", ">= 1", min_support)
+    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
+    _require(opts.min_support >= 1, "min-support", ">= 1", opts.min_support)
     _require(
-        0.0 < min_confidence <= 1.0,
+        0.0 < opts.min_confidence <= 1.0,
         "min-confidence",
         "in (0, 1]",
-        min_confidence,
+        opts.min_confidence,
     )
     g = _load_graph(path, internal_only=True)
-    module_paths = internal_module_paths(g)
-    keep = frozenset(p for p in module_paths if include_tests or not is_test_path(p))
+    cochange = _cochange_or_exit(path, g, opts)
+    rows = compute_coupling(
+        g, cochange, min_support=opts.min_support, min_confidence=opts.min_confidence
+    )
+    empty_window = _empty_since_window(path, opts.since, rows)
+    shared = _CouplingView(
+        top_n=opts.top_n,
+        since=opts.since,
+        min_support=opts.min_support,
+        empty_window=empty_window,
+    )
+    _emit(
+        opts.fmt,
+        lambda: _coupling_to_dict(rows, **shared),
+        lambda: _coupling_to_text(rows, **shared),
+    )
+
+
+def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
+    """Co-change counts over the kept modules, or the CLI error saying why there are none."""
+    keep = frozenset(
+        p for p in internal_module_paths(g) if opts.include_tests or not is_test_path(p)
+    )
     with _since_errors():
-        cochange = git_cochange(path, since=since, keep_paths=keep)
+        cochange = git_cochange(path, since=opts.since, keep_paths=keep)
     if cochange is None:
         raise click.ClickException(
             f"{path} is not inside a git repository, has no commit history, or git "
             "is unavailable; `archy coupling` needs git history to compute co-change."
         )
-    rows = compute_coupling(g, cochange, min_support=min_support, min_confidence=min_confidence)
-    empty_window = _empty_since_window(path, since, rows)
-    if fmt == "json":
-        payload = _coupling_to_dict(
-            rows,
-            top_n=top_n,
-            since=since,
-            min_support=min_support,
-            empty_window=empty_window,
-        )
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        click.echo(
-            _coupling_to_text(
-                rows,
-                top_n=top_n,
-                since=since,
-                min_support=min_support,
-                empty_window=empty_window,
-            )
-        )
+    return cochange
 
 
 @main.command()
@@ -307,15 +409,8 @@ def coupling(
     help="Also find Type-3 (gapped) near-miss clones via token overlap (slower, lower confidence).",
 )
 @format_option()
-def duplicates(
-    path: Path,
-    min_nodes: int,
-    top_n: int,
-    min_members: int,
-    co_change: bool,
-    near_miss: bool,
-    fmt: str,
-) -> None:
+@_bundled(_DuplicatesOptions)
+def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
     """Surface clusters of functions with identical normalized body shape.
 
     Folds identifiers and literals to placeholders, hashes the body's AST shape,
@@ -332,42 +427,57 @@ def duplicates(
     the reader's judgment. Trivial functions below `--min-nodes` are skipped.
     """
     # Validate before any parse work so bad flags fail fast and consistently.
-    _require(min_nodes >= 1, "min-nodes", ">= 1", min_nodes)
-    _require(top_n >= 1, "top", ">= 1", top_n)
-    _require(min_members >= 2, "members", ">= 2", min_members)
+    _require(opts.min_nodes >= 1, "min-nodes", ">= 1", opts.min_nodes)
+    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
+    _require(opts.min_members >= 2, "members", ">= 2", opts.min_members)
+    modules, parse_results = _parse_or_exit(path)
+    rows = classify_variants(
+        compute_duplicates(
+            modules, parse_results, min_size=opts.min_nodes, min_members=opts.min_members
+        )
+    )
+    if opts.co_change:
+        rows = _demote_without_cochange(rows, path, modules)
+    near_truncated = False
+    if opts.near_miss:
+        # Type-3 recall layer (#246): opt-in token-overlap pass over the
+        # singletons the exact hash missed, appended as `near_miss` groups the
+        # renderers show in their own lower-confidence section.
+        found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
+        rows = rows + list(found.groups)
+        near_truncated = found.truncated
+    _emit(
+        opts.fmt,
+        lambda: _truncation_marked(
+            _duplicates_to_dict(rows, top_n=opts.top_n, min_nodes=opts.min_nodes),
+            near_truncated,
+        ),
+        lambda: _text_with_truncation(
+            _duplicates_to_text(rows, top_n=opts.top_n, min_nodes=opts.min_nodes),
+            near_truncated,
+        ),
+    )
+
+
+def _parse_or_exit(path: Path):
+    """Parse the project for the duplicate scan, refusing one that is too large."""
     try:
-        modules, parse_results = parse_project(
+        return parse_project(
             path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
         )
     except ScanTooLargeError as exc:
         raise click.ClickException(str(exc)) from exc
-    rows = classify_variants(
-        compute_duplicates(modules, parse_results, min_size=min_nodes, min_members=min_members)
-    )
-    if co_change:
-        # git-backed precision layer (#242): demote clusters whose copies never
-        # co-change. Best-effort - a non-git tree simply leaves the tiers as-is.
-        cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
-        if cochange is not None:
-            rows = demote_independent(
-                rows, counts=cochange.counts, pair_support=cochange.pair_support
-            )
-    near_truncated = False
-    if near_miss:
-        # Type-3 recall layer (#246): opt-in token-overlap pass over the
-        # singletons the exact hash missed, appended as `near_miss` groups the
-        # renderers show in their own lower-confidence section.
-        found = compute_near_duplicates(modules, parse_results, min_size=min_nodes)
-        rows = rows + list(found.groups)
-        near_truncated = found.truncated
-    if fmt == "json":
-        payload = _truncation_marked(
-            _duplicates_to_dict(rows, top_n=top_n, min_nodes=min_nodes), near_truncated
-        )
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        text = _duplicates_to_text(rows, top_n=top_n, min_nodes=min_nodes)
-        click.echo(_text_with_truncation(text, near_truncated))
+
+
+def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
+    """Git-backed precision layer (#242): demote clusters whose copies never co-change.
+
+    Best-effort: a non-git tree simply leaves the tiers as-is.
+    """
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    if cochange is None:
+        return rows
+    return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
 
 
 @main.command(name="what-to-refactor-next")
@@ -396,9 +506,8 @@ def duplicates(
     help="Structural floor: a module must clear this edit-risk to be surfaced.",
 )
 @format_option()
-def what_to_refactor_next(
-    path: Path, lens: str, top_n: int, since: str | None, min_risk: float, fmt: str
-) -> None:
+@_bundled(_RefactorOptions)
+def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     """Refactor priorities through fused, behavioral or structural lenses.
 
     By default, merges the behavioral lens (`archy hotspots`) and the structural lens
@@ -420,47 +529,37 @@ def what_to_refactor_next(
     the hotspot label and rationale, and a row below both labeling floors has
     no lenses; --lens behavioral leaves those rows out.
     """
-    _require(top_n >= 1, "top", ">= 1", top_n)
-    _require(0.0 <= min_risk <= 1.0, "min-risk", "in [0, 1]", min_risk)
+    _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
+    _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
     g = _load_graph(path, internal_only=True)
     with _since_errors():
-        _validate_since(path, since)
-        churn, no_commits = _refactor_churn(path, lens, since)
-    if lens == "behavioral" and churn is None:
+        _validate_since(path, opts.since)
+        churn, no_commits = _refactor_churn(path, opts.lens, opts.since)
+    missing_git = _missing_git_phrase(path, no_commits)
+    if opts.lens == "behavioral" and churn is None:
         raise click.ClickException(
-            f"{_missing_git_phrase(path, no_commits)}; the behavioral lens needs git "
+            f"{missing_git}; the behavioral lens needs git "
             "history. Use --lens structural for a git-free signal."
         )
-    rows = _rows_for_lens(compute_refactor_priorities(g, churn=churn, min_risk=min_risk), lens)
-    git_available = None if lens == "structural" else churn is not None
-    empty_window = bool(git_available) and _empty_since_window(path, since, rows)
-    if fmt == "json":
-        payload = _refactor_to_dict(
-            rows,
-            top_n=top_n,
-            since=since,
-            min_risk=min_risk,
-            git_available=git_available,
-            lens=lens,
-            missing_git=_missing_git_phrase(path, no_commits),
-            no_commits=no_commits,
-            empty_window=empty_window,
-        )
-        click.echo(json.dumps(payload, indent=2, sort_keys=True))
-    else:
-        click.echo(
-            _refactor_to_text(
-                rows,
-                top_n=top_n,
-                min_risk=min_risk,
-                git_available=git_available,
-                lens=lens,
-                missing_git=_missing_git_phrase(path, no_commits),
-                no_commits=no_commits,
-                empty_window=empty_window,
-                since=since,
-            )
-        )
+    priorities = compute_refactor_priorities(g, churn=churn, min_risk=opts.min_risk)
+    rows = _rows_for_lens(priorities, opts.lens)
+    git_available = None if opts.lens == "structural" else churn is not None
+    empty_window = bool(git_available) and _empty_since_window(path, opts.since, rows)
+    shared = _RefactorView(
+        top_n=opts.top_n,
+        since=opts.since,
+        min_risk=opts.min_risk,
+        git_available=git_available,
+        lens=opts.lens,
+        missing_git=missing_git,
+        no_commits=no_commits,
+        empty_window=empty_window,
+    )
+    _emit(
+        opts.fmt,
+        lambda: _refactor_to_dict(rows, **shared),
+        lambda: _refactor_to_text(rows, **shared),
+    )
 
 
 @contextmanager
