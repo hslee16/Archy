@@ -3,8 +3,8 @@
 A `::error file=F,line=N,title=T::message` line on a job's output becomes an
 annotation on the pull request's Files tab, from a read-only job with no token to
 write comments. Each finding archy can locate (a layer violation, a cycle edge) is
-put at its import line; one it cannot locate (a required-reach rule) is still
-emitted, without a file, so it is never dropped.
+put at its import line; one it cannot locate (a required-reach rule, a layer-presence
+shortfall) is still emitted, without a file, so it is never dropped.
 
 GitHub shows at most 10 annotations of each level per step. A run that hits the cap
 must not look clean because the annotations ran out: a notice after that level's
@@ -200,11 +200,22 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
 
 
 def check_annotations(
-    violations: Iterable[Violation], reach_violations: Iterable[ReachViolation], *, root: Path
+    violations: Iterable[Violation],
+    reach_violations: Iterable[ReachViolation],
+    *,
+    root: Path,
+    sdp_violations: Iterable[SdpViolation] = (),
+    presence_failure: str | None = None,
 ) -> list[Annotation]:
-    """One error per layer violation and unsatisfied required-reach rule `check` found."""
+    """One error per failing finding; callers pass only SDP violations in error mode."""
     bases = _anchor_candidates(root)
-    return [
+    annotations = [
         *(_violation(v, "error", "", root, bases=bases) for v in violations),
         *(_reach(v, "error", "") for v in reach_violations),
+        *(_sdp(v, "error", "", root, bases=bases) for v in sdp_violations),
     ]
+    if presence_failure is not None:
+        annotations.append(
+            Annotation(level="error", title="archy layer presence", message=presence_failure)
+        )
+    return annotations

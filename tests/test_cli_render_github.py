@@ -32,7 +32,9 @@ from archy.diff import (
 )
 from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, SdpViolation, Violation
 from tests.cli_helpers import (
+    _make_absent_layers_project,
     _make_layered_project,
+    _make_sdp_violating_project,
     _make_two_cycle_project,
     _snapshot_findings_only,
     _strict,
@@ -174,6 +176,107 @@ def test_check_annotates_a_layer_violation_at_its_import_line(
         "imports myapp.cli.runner, which breaks core -> cli"
     )
     assert "layer violation(s)" in result.stdout  # the text report still follows
+
+
+@pytest.mark.parametrize("mode", [None, "error", "warn"])
+def test_check_annotates_sdp_only_when_it_fails_the_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str | None
+):
+    _init_git_repo(tmp_path)
+    sub = tmp_path / "services"
+    sub.mkdir()
+    project = _make_sdp_violating_project(sub)
+    (project / "archy.yaml").write_text(
+        "layers: {}\nforbid: []\nsdp:\n  enabled: true\n" + (f"  mode: {mode}\n" if mode else ""),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(sub)
+
+    result = CliRunner().invoke(main, ["check", ".", "--format", "github"])
+
+    assert "1 SDP violation(s)" in result.stdout  # the fixture must exercise SDP
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error ")]
+    if mode == "warn":
+        assert result.exit_code == 0
+        assert errors == []
+    else:
+        assert result.exit_code == 1
+        assert errors == [
+            "::error file=services/myapp/a.py,line=1,title=archy SDP violation::"
+            "myapp.a (I=0.25) imports myapp.b (I=0.75, gap=+0.50)"
+        ]
+
+
+@pytest.mark.parametrize("minimum", [0, 2])
+def test_check_annotates_a_presence_shortfall_without_a_file(tmp_path: Path, minimum: int):
+    project = _make_absent_layers_project(tmp_path)
+    config = project / "archy.yaml"
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            "min_layers_present: 2", f"min_layers_present: {minimum}"
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "github"])
+
+    errors = [line for line in result.stdout.splitlines() if line.startswith("::error ")]
+    if minimum == 2:
+        assert result.exit_code == 1
+        message = "FAIL: 0 layer(s) present, min_layers_present is 2"
+        assert errors == [f"::error title=archy layer presence::{message}"]
+        assert f"#   {message}" in result.stdout
+    else:
+        assert result.exit_code == 0
+        assert errors == []
+
+
+def test_check_sdp_annotations_reuse_anchoring_and_escaping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    sdp = SdpViolation(
+        source="pkg.a\n::error::injected",
+        target="pkg.b",
+        source_instability=0.25,
+        target_instability=0.75,
+        path="pkg/a%,:b.py",
+        lines=(3, 9),
+    )
+
+    notes = check_annotations([], [], sdp_violations=[sdp, sdp], root=tmp_path / "sub")
+
+    assert (
+        github_lines(notes)
+        == [
+            "::error file=sub/pkg/a%25%2C%3Ab.py,line=3,title=archy SDP violation::"
+            "pkg.a%0A::error::injected (I=0.25) imports pkg.b (I=0.75, gap=+0.50)"
+        ]
+        * 2
+    )
+
+
+@pytest.mark.parametrize("path, lines", [("", ()), ("../external.py", (4,))])
+def test_check_sdp_preserves_the_existing_anchor_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, lines: tuple[int, ...]
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    monkeypatch.delenv("GITHUB_WORKSPACE", raising=False)
+    sdp = SdpViolation(
+        source="pkg.a",
+        target="pkg.b",
+        source_instability=0.25,
+        target_instability=0.75,
+        path=path,
+        lines=lines,
+    )
+
+    [note] = check_annotations([], [], sdp_violations=[sdp], root=repo)
+
+    assert (note.path, note.line) == (path, lines[0] if lines else None)
+    assert len(github_lines([note])) == 1
 
 
 def test_a_project_in_a_subdirectory_is_annotated_relative_to_the_working_directory(
