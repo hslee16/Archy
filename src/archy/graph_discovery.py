@@ -19,7 +19,6 @@ import warnings
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -579,12 +578,10 @@ def is_ignored_path(
     return False
 
 
-@dataclass(frozen=True, slots=True)
-class _IgnoreWalk:
-    """The fixed inputs of one `is_ignored_path` call, so each path part is judged alone.
+class _IgnoreWalk(BaseModel):
+    """The fixed inputs of one `is_ignored_path` call, so each path part is judged alone."""
 
-    A dataclass, not a pydantic model: built once per file on the scan's hot path.
-    """
+    model_config = ConfigDict(frozen=True)
 
     user_ignored: frozenset[str]
     path: Path

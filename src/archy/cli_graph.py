@@ -589,10 +589,8 @@ class _DsmQuery(BaseModel):
 def _dsm_from_path(path: Path, query: _DsmQuery):
     """Load the graph and build the DSM, for `dsm` and `render` (#422).
 
-    The five knobs were written out at both call sites, so adding a sixth
-    meant remembering to edit two places. The `archy.dsm` import stays deferred
-    here, as it was at both sites: it pulls the matrix machinery in only for the
-    two commands that need it.
+    The `archy.dsm` import stays deferred here: it pulls the matrix machinery in
+    only for the two commands that need it.
     """
     from archy.dsm import GroupBy, Weight, build_dsm
 
