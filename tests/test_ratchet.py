@@ -191,6 +191,9 @@ def test_a_new_self_import_in_a_formerly_cyclic_module_fails():
 
     assert verdict.passed is False
     assert verdict.findings[0].modules == ("a",)
+    # No edge "closes" a cycle inside one baseline tangle, so the finding falls
+    # back to naming every edge of the cycle: the self-import itself.
+    assert [(e.source, e.target) for e in verdict.findings[0].edges] == [("a", "a")]
 
 
 def test_a_self_import_the_baseline_had_is_carried():
@@ -296,6 +299,9 @@ _ENTRY_GONE = ("required @entrypoints must reach app.registry removed since B",)
         # Zero segments in the middle, where no trailing `**` can absorb it.
         (_layer("app.x"), _layer("app.**.x"), ()),
         (_layer("app.**"), _layer("app.*"), ("app.**",)),
+        # One side runs out of segments first while the other still needs some.
+        (_layer("app.x"), _layer("app.x.y"), ("app.x",)),
+        (_layer("app.x.y"), _layer("app.x"), ("app.x.y",)),
     ],
 )
 def test_which_layer_pattern_changes_are_a_narrowing(before, after, notes):

@@ -53,6 +53,7 @@ archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import cache
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, computed_field
@@ -234,6 +235,42 @@ def _refusal_for_dead_rules(
     return None
 
 
+class _OldCycles(BaseModel):
+    """What the baseline's cycles say about a module or an edge."""
+
+    model_config = ConfigDict(frozen=True)
+
+    cycles: tuple[frozenset[str], ...]
+    edges: frozenset[tuple[str, str]]
+    # Which baseline cycle each module sat in. An edge between two members of
+    # the same one deepened a tangle the baseline already carries; it did not
+    # close the new cycle, so naming it would send the reader to the wrong line.
+    cycle_of: dict[str, int]
+
+    @classmethod
+    def of(cls, baseline_cycles: list[Cycle]) -> _OldCycles:
+        cycles = tuple(frozenset(c.modules) for c in baseline_cycles)
+        return cls(
+            cycles=cycles,
+            edges=frozenset((e.source, e.target) for c in baseline_cycles for e in c.edges),
+            cycle_of={m: i for i, members in enumerate(cycles) for m in members},
+        )
+
+    def closes(self, source: str, target: str) -> bool:
+        if (source, target) in self.edges:
+            return False
+        return self.cycle_of.get(source, -1) != self.cycle_of.get(target, -2)
+
+    def carries(self, cycle: Cycle, seen: set[str]) -> bool:
+        if len(cycle.modules) == 1:
+            # A self-import is its own kind of cycle: carried only if the
+            # baseline had that exact self-edge, not merely because the module
+            # once sat in a larger cycle that has since been broken.
+            [module] = cycle.modules
+            return (module, module) in self.edges
+        return bool(seen) and any(seen <= old for old in self.cycles)
+
+
 def _new_cycles(
     known: set[str],
     baseline_cycles: list[Cycle],
@@ -241,58 +278,36 @@ def _new_cycles(
     module_paths: Mapping[str, str],
 ) -> tuple[list[StrictFinding], int]:
     """The current cycles the baseline does not carry, and how many it does."""
-    old_cycles = [set(c.modules) for c in baseline_cycles]
-    old_cycle_edges = {(e.source, e.target) for c in baseline_cycles for e in c.edges}
-    # Which baseline cycle each module sat in. An edge between two members of
-    # the same one deepened a tangle the baseline already carries; it did not
-    # close the new cycle, so naming it would send the reader to the wrong line.
-    old_cycle_of = {m: i for i, members in enumerate(old_cycles) for m in members}
-
-    def closes(source: str, target: str) -> bool:
-        if (source, target) in old_cycle_edges:
-            return False
-        return old_cycle_of.get(source, -1) != old_cycle_of.get(target, -2)
-
+    old = _OldCycles.of(baseline_cycles)
     findings: list[StrictFinding] = []
     carried_cycles = 0
     for cycle in current_cycles:
         seen = set(cycle.modules) & known
-        if _cycle_is_carried(cycle, seen, old_cycles, old_cycle_edges):
+        if old.carries(cycle, seen):
             carried_cycles += 1
             continue
-        closing = [e for e in cycle.edges if closes(e.source, e.target)]
-        edges = tuple(
-            StrictEdge(
-                source=e.source,
-                target=e.target,
-                locations=_locations(module_paths.get(e.source), e.lines),
-            )
-            for e in sorted(closing or cycle.edges, key=lambda e: (e.source, e.target))
-        )
-        findings.append(
-            StrictFinding(
-                kind="cycle",
-                modules=tuple(sorted(cycle.modules)),
-                edges=edges,
-                detail=_cycle_detail(cycle, seen, old_cycles, edges),
-            )
-        )
+        findings.append(_cycle_finding(cycle, seen, old, module_paths))
     return findings, carried_cycles
 
 
-def _cycle_is_carried(
-    cycle: Cycle,
-    seen: set[str],
-    old_cycles: list[set[str]],
-    old_cycle_edges: set[tuple[str, str]],
-) -> bool:
-    if len(cycle.modules) == 1:
-        # A self-import is its own kind of cycle: carried only if the
-        # baseline had that exact self-edge, not merely because the module
-        # once sat in a larger cycle that has since been broken.
-        [module] = cycle.modules
-        return (module, module) in old_cycle_edges
-    return bool(seen) and any(seen <= old for old in old_cycles)
+def _cycle_finding(
+    cycle: Cycle, seen: set[str], old: _OldCycles, module_paths: Mapping[str, str]
+) -> StrictFinding:
+    closing = [e for e in cycle.edges if old.closes(e.source, e.target)]
+    edges = tuple(
+        StrictEdge(
+            source=e.source,
+            target=e.target,
+            locations=_locations(module_paths.get(e.source), e.lines),
+        )
+        for e in sorted(closing or cycle.edges, key=lambda e: (e.source, e.target))
+    )
+    return StrictFinding(
+        kind="cycle",
+        modules=tuple(sorted(cycle.modules)),
+        edges=edges,
+        detail=_cycle_detail(cycle, seen, old.cycles, edges),
+    )
 
 
 def _new_violations(
@@ -328,29 +343,36 @@ def _new_violations(
 
 
 def _cycle_detail(
-    cycle: Cycle, seen: set[str], old_cycles: list[set[str]], edges: tuple[StrictEdge, ...]
+    cycle: Cycle,
+    seen: set[str],
+    old_cycles: tuple[frozenset[str], ...],
+    edges: tuple[StrictEdge, ...],
 ) -> str:
     # A grown legacy tangle has hundreds of members; listing them buries the
     # cause. The finding's `modules` carries the full list either way.
-    if len(cycle.modules) <= _MAX_EDGES_SHOWN:
-        members = ", ".join(sorted(cycle.modules))
-    else:
-        members = f"{len(cycle.modules)} modules"
-    if not seen:
-        why = "a cycle among modules the baseline never saw"
-    elif sum(1 for old in old_cycles if seen & old) > 1:
-        why = "it merges cycles the baseline kept separate"
-    else:
-        outside = sorted(m for m in seen if not any(m in old for old in old_cycles))
-        pulled = (
-            ", ".join(outside)
-            if len(outside) <= _MAX_EDGES_SHOWN
-            else f"{len(outside)} acyclic modules"
-        )
-        why = f"it pulls {pulled} into a cycle" if outside else "a new cycle"
+    members = _shown_or_count(sorted(cycle.modules), "modules")
+    why = _cycle_why(seen, old_cycles)
     shown = "; ".join(_edge_text(e) for e in edges[:_MAX_EDGES_SHOWN])
     more = f"; +{len(edges) - _MAX_EDGES_SHOWN} more" if len(edges) > _MAX_EDGES_SHOWN else ""
     return f"new import cycle ({why}): {members}. Closing edge(s): {shown}{more}"
+
+
+def _shown_or_count(names: list[str], noun: str) -> str:
+    """The names joined, or a count when there are too many to read."""
+    if len(names) <= _MAX_EDGES_SHOWN:
+        return ", ".join(names)
+    return f"{len(names)} {noun}"
+
+
+def _cycle_why(seen: set[str], old_cycles: tuple[frozenset[str], ...]) -> str:
+    if not seen:
+        return "a cycle among modules the baseline never saw"
+    if sum(1 for old in old_cycles if seen & old) > 1:
+        return "it merges cycles the baseline kept separate"
+    outside = sorted(m for m in seen if not any(m in old for old in old_cycles))
+    if not outside:
+        return "a new cycle"
+    return f"it pulls {_shown_or_count(outside, 'acyclic modules')} into a cycle"
 
 
 def _edge_text(edge: StrictEdge) -> str:
@@ -567,28 +589,26 @@ def _segments_cover(wider: tuple[str, ...], narrower: tuple[str, ...]) -> bool:
     # `**` on the wide side consumes one narrow token and stays. A narrow `**`
     # is one token here because the wide `**` can match the whole run it
     # stands for; the tokens after it still have to line up.
-    memo: dict[tuple[int, int], bool] = {}
-
+    @cache
     def cover(i: int, j: int) -> bool:
-        key = (i, j)
-        if key in memo:
-            return memo[key]
         if j == len(narrower):
-            result = all(part == "**" for part in wider[i:])
-        elif i == len(wider):
-            result = False
-        elif wider[i] == "**":
-            result = cover(i + 1, j) or cover(i, j + 1)
-        elif narrower[j] == "**":
-            result = False
-        elif narrower[j] == "*":
-            result = wider[i] == "*" and cover(i + 1, j + 1)
-        else:
-            result = wider[i] in ("*", narrower[j]) and cover(i + 1, j + 1)
-        memo[key] = result
-        return result
+            return all(part == "**" for part in wider[i:])
+        if i == len(wider):
+            return False
+        if wider[i] == "**":
+            return cover(i + 1, j) or cover(i, j + 1)
+        return _token_covers(wider[i], narrower[j]) and cover(i + 1, j + 1)
 
     return cover(0, 0)
+
+
+def _token_covers(wider: str, narrower: str) -> bool:
+    """One non-`**` wide token against one narrow token."""
+    if narrower == "**":
+        return False
+    if narrower == "*":
+        return wider == "*"
+    return wider in ("*", narrower)
 
 
 def module_paths_for(graph, root: Path) -> dict[str, str]:
