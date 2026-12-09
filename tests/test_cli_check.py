@@ -66,13 +66,16 @@ def test_check_says_so_when_the_config_governs_nothing(tmp_path: Path):
     assert "100%" not in result.output
 
 
-def test_check_fails_when_declared_layers_are_absent(tmp_path: Path):
+@pytest.mark.parametrize("fmt", ["text", "github"])
+def test_check_fails_when_declared_layers_are_absent(tmp_path: Path, fmt: str):
     """The Constraint Decay paper's other half: forbidding edges between layers
     says nothing about whether the layers exist, and a single-module solution
     satisfies every forbid rule by having no cross-layer edges at all."""
     project = _make_absent_layers_project(tmp_path)
-    result = CliRunner().invoke(main, ["check", str(project)])
+    result = CliRunner().invoke(main, ["check", str(project), "--format", fmt])
     assert result.exit_code == 1
+    if fmt == "github":
+        assert any(line.startswith("::error ") for line in result.output.splitlines())
     assert "No layer violations" in result.output  # no forbidden edge exists
     assert "layers present: 0 of 2" in result.output
     assert "min_layers_present is 2" in result.output
@@ -338,21 +341,26 @@ def test_simulate_lists_required_reach_violations_outside_the_ranked_summary(tmp
     assert "app.commands.setup_user does not transitively reach" in result.output
 
 
-def test_check_sdp_error_mode_fails_gate(tmp_path: Path):
+@pytest.mark.parametrize("fmt", ["text", "github"])
+def test_check_sdp_error_mode_fails_gate(tmp_path: Path, fmt: str):
     project = _make_sdp_violating_project(tmp_path)
     (project / "archy.yaml").write_text("layers: {}\nforbid: []\nsdp:\n  enabled: true\n")
-    result = CliRunner().invoke(main, ["check", str(project)])
+    result = CliRunner().invoke(main, ["check", str(project), "--format", fmt])
     assert result.exit_code == 1
+    if fmt == "github":
+        assert any(line.startswith("::error ") for line in result.output.splitlines())
     assert "SDP violation" in result.output
 
 
-def test_check_sdp_warn_mode_reports_but_passes(tmp_path: Path):
+@pytest.mark.parametrize("fmt", ["text", "github"])
+def test_check_sdp_warn_mode_reports_but_passes(tmp_path: Path, fmt: str):
     project = _make_sdp_violating_project(tmp_path)
     (project / "archy.yaml").write_text(
         "layers: {}\nforbid: []\nsdp:\n  enabled: true\n  mode: warn\n"
     )
-    result = CliRunner().invoke(main, ["check", str(project)])
+    result = CliRunner().invoke(main, ["check", str(project), "--format", fmt])
     assert result.exit_code == 0
+    assert "::error" not in result.output
     assert "SDP violation" in result.output
     assert "sdp.mode=warn" in result.output
 

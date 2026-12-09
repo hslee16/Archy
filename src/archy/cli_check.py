@@ -76,8 +76,8 @@ from archy.scan_config import (
     choices=("text", "json", "github"),
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
-        "error per violation, which GitHub shows as an annotation on the pull request's "
-        "diff."
+        "error per finding that fails the check, which GitHub shows as an annotation "
+        "on the pull request's diff."
     ),
 )
 @click.option(
@@ -132,8 +132,20 @@ def check(
         click.echo(json.dumps(_check_payload(run), indent=2, sort_keys=True))
     else:
         if fmt == "github":
+            presence_failure = (
+                f"FAIL: {run.coverage.layers_present} layer(s) present, "
+                f"min_layers_present is {run.config.min_layers_present}"
+                if run.presence_fails
+                else None
+            )
             for line in github_lines(
-                check_annotations(run.violations, run.reach_violations, root=path)
+                check_annotations(
+                    run.violations,
+                    run.reach_violations,
+                    root=path,
+                    sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
+                    presence_failure=presence_failure,
+                )
             ):
                 click.echo(line)
         _echo_check_text(run, show_unlayered=show_unlayered)
