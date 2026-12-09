@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "371d3060720f",
+  "strategy": "manual-commit",
+  "branch": "alee/codescene-top10",
+  "checkpoints_count": 34,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/37/1d3060720f/0/metadata.json",
+      "transcript": "/37/1d3060720f/0/full.jsonl",
+      "content_hash": "/37/1d3060720f/0/content_hash.txt",
+      "prompt": "/37/1d3060720f/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 356,
+    "cache_creation_tokens": 271394,
+    "cache_read_tokens": 20977626,
+    "output_tokens": 70752,
+    "api_call_count": 133
+  }
+}
