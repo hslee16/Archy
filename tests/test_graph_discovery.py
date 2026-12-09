@@ -352,3 +352,115 @@ def test_the_naming_root_is_chosen_in_list_order(
     got = _qualname_under_roots(file, ["a"], [tmp_path.resolve() / r for r in roots])
 
     assert got == name
+
+
+def test_a_compiled_extension_beside_its_py_twin_is_not_a_second_module(tmp_path: Path):
+    """The `.py` already holds the qualname, so the `.so` leaf is skipped, not appended."""
+    from archy.graph import discover_modules
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "fast.py").write_text("")
+    (pkg / "fast.so").write_text("")
+
+    modules = [m for m in discover_modules(tmp_path) if m.qualname == "pkg.fast"]
+
+    assert [m.path.name for m in modules] == ["fast.py"]
+
+
+@pytest.mark.parametrize(
+    ("limit", "raises"),
+    [(3, False), (2, True), (0, False), (-1, False)],
+)
+def test_max_modules_trips_only_when_a_positive_limit_is_exceeded(
+    tmp_path: Path, limit: int, raises: bool
+):
+    """Three modules: a limit of three is met, two is exceeded, zero or less is no limit."""
+    from archy.graph import discover_modules
+    from archy.graph_models import ScanTooLargeError
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    for name in ("__init__", "a", "b"):
+        (pkg / f"{name}.py").write_text("")
+    assert len(discover_modules(tmp_path)) == 3
+
+    if raises:
+        with pytest.raises(ScanTooLargeError):
+            discover_modules(tmp_path, max_modules=limit)
+    else:
+        assert len(discover_modules(tmp_path, max_modules=limit)) == 3
+
+
+def test_a_hard_ignored_name_is_refused_at_any_depth(tmp_path: Path):
+    from archy.graph import is_ignored_path
+    from archy.graph_models import DEFAULT_IGNORED_DIRS
+
+    target = tmp_path / "pkg" / "__pycache__" / "x.py"
+
+    assert is_ignored_path(target, DEFAULT_IGNORED_DIRS, tmp_path)
+
+
+def test_a_hidden_name_outside_the_scan_root_is_not_refused_for_being_hidden(tmp_path: Path):
+    """Nothing can be probed from an outside path, so only the named rules apply to it."""
+    from archy.graph import is_ignored_path
+    from archy.graph_models import DEFAULT_IGNORED_DIRS
+
+    outside = Path("/archy-elsewhere/.notes/x.py")
+
+    assert not is_ignored_path(outside, DEFAULT_IGNORED_DIRS, tmp_path)
+
+
+def test_extra_root_errors_name_the_entry_and_the_config_file(tmp_path: Path):
+    from archy.graph_discovery import validate_extra_roots
+
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "afile").write_text("")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    resolved = project.resolve()
+    cfg = "in archy.yaml"
+
+    def refusal(entry: str, **kwargs: Path) -> str:
+        with pytest.raises(LayerConfigError) as caught:
+            validate_extra_roots(project, [entry], **kwargs)
+        return str(caught.value)
+
+    missing = refusal("gone", config_path=Path("archy.yaml"))
+    assert missing == (
+        f"`roots` entry 'gone' {cfg} does not exist (resolved to "
+        f"{(resolved / 'gone')!r}); create the directory or remove this entry."
+    )
+    assert refusal("afile", config_path=Path("archy.yaml")) == (
+        f"`roots` entry 'afile' {cfg} is not a directory: {resolved / 'afile'}"
+    )
+    assert refusal(str(outside), config_path=Path("archy.yaml")) == (
+        f"`roots` entry {str(outside)!r} {cfg} resolves outside the project "
+        f"directory {resolved}: {outside.resolve()}"
+    )
+    assert "gone' does not exist" in refusal("gone")
+
+
+def test_an_unresolvable_extra_root_reports_the_os_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from archy.graph_discovery import validate_extra_roots
+
+    real_resolve = Path.resolve
+
+    def refuse(self: Path, strict: bool = False) -> Path:
+        if strict:
+            raise PermissionError(13, "Permission denied")
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", refuse)
+
+    with pytest.raises(LayerConfigError) as caught:
+        validate_extra_roots(tmp_path, ["locked"], config_path=Path("archy.yaml"))
+
+    assert str(caught.value) == (
+        f"could not resolve `roots` entry 'locked' in archy.yaml: "
+        f"{tmp_path.resolve() / 'locked'}: [Errno 13] Permission denied"
+    )

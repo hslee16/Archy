@@ -41,6 +41,8 @@ def test_parser_detects_a_top_level_main_guard(source: str):
         'class C:\n    if __name__ == "__main__":\n        pass\n',
         # The inverse test runs on import, not as a script entry.
         'if __name__ != "__main__":\n    pass\n',
+        'if __name__ is "__main__":\n    pass\n',
+        'if __name__ < "__main__":\n    pass\n',
         'if __name__ == "main":\n    pass\n',
         'if name == "__main__":\n    pass\n',
         # `or` runs the body on import too; bytes and f-strings never equal a

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
+from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import _graph_kwargs_or_exit, main, path_argument
 from archy.graph import (
@@ -112,54 +113,80 @@ def index_status(path: Path) -> None:
     initialize an empty database or rebuild one from an older schema version.
     `watching` is an MCP-server-only concept and does not apply to a one-shot CLI call.
     """
-    from archy.index import default_db_path, load_cached_parse
+    from archy.index import default_db_path
 
     db = default_db_path(path)
     if not db.exists():
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
         return
     modules = discover_modules(path, **_graph_kwargs_or_exit(path))
+    rows = _read_cache_rows(db, path)
+    cached = {
+        row["path"]: (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) for row in rows
+    }
+    stale, missing, unindexed = _cache_drift(modules, cached, _unusable_paths(rows))
+    click.echo(
+        f"cache: {db}\ncached_files: {len(cached)}\n"
+        f"stale: {stale}\nmissing: {missing}\nunindexed: {unindexed}"
+    )
+
+
+def _read_cache_rows(db: Path, path: Path) -> list[sqlite3.Row]:
+    """Every cached file row, with SQLite failures turned into one-line errors."""
     conn = _open_index_or_exit(db, path)
     try:
-        rows = conn.execute(
+        return conn.execute(
             "SELECT path, mtime_ns, ctime_ns, ino, size, last_parsed_at_ns, parse_json FROM files"
         ).fetchall()
     except sqlite3.DatabaseError as exc:
         raise _cache_error(db, path, exc) from exc
     finally:
         conn.close()
-    cached = {
-        row["path"]: (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) for row in rows
-    }
-    unusable = {
+
+
+def _unusable_paths(rows: list[sqlite3.Row]) -> set[str]:
+    """Cached paths whose row cannot be reused as is on the next sync."""
+    from archy.index import load_cached_parse
+
+    return {
         row["path"]
         for row in rows
         if load_cached_parse(row["parse_json"]) is None
         or row["mtime_ns"] >= row["last_parsed_at_ns"]
     }
+
+
+def _stat_key(file: Path) -> tuple[int, int, str, int] | None:
+    """The stat key the cache stores, or None when the file vanished."""
+    try:
+        stat = file.stat()
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size)
+
+
+def _is_stale(
+    key: str, current: tuple[int, int, str, int], cached: dict[str, tuple], unusable: set[str]
+) -> bool:
+    return key in unusable or cached[key] != current
+
+
+def _cache_drift(modules, cached: dict[str, tuple], unusable: set[str]) -> tuple[int, int, int]:
+    """Count (stale, missing, unindexed) between the cache and the discovered modules."""
     stale = unindexed = 0
     on_disk: set[str] = set()
     for module in modules:
         key = str(module.path)
-        try:
-            stat = module.path.stat()
-        except OSError:
+        current = _stat_key(module.path)
+        if current is None:
             continue  # vanished since discovery: a cached row for it counts as missing
         on_disk.add(key)
         if key not in cached:
             unindexed += 1
-        elif key in unusable or cached[key] != (
-            stat.st_mtime_ns,
-            stat.st_ctime_ns,
-            str(stat.st_ino),
-            stat.st_size,
-        ):
+        elif _is_stale(key, current, cached, unusable):
             stale += 1
     missing = sum(1 for key in cached if key not in on_disk)
-    click.echo(
-        f"cache: {db}\ncached_files: {len(cached)}\n"
-        f"stale: {stale}\nmissing: {missing}\nunindexed: {unindexed}"
-    )
+    return stale, missing, unindexed
 
 
 def _open_index_or_exit(db: Path, path: Path) -> sqlite3.Connection:
@@ -227,6 +254,25 @@ def _agent_target_options(
     return decorate
 
 
+_SharedOption = str | bool | Path | None
+
+
+class _TargetArgs(BaseModel):
+    """The options `install` and `uninstall` share, grouped into one value."""
+
+    model_config = ConfigDict(frozen=True)
+
+    target: str
+    location: str
+    project_root: Path | None
+    yes: bool
+    no_permissions: bool
+
+    @property
+    def seed_permissions(self) -> bool:
+        return not self.no_permissions
+
+
 def _scope_of(location: str) -> Scope:
     """Translate the CLI location choice without importing the installer at startup."""
     from archy.install import Scope
@@ -253,61 +299,33 @@ def _scope_of(location: str) -> Scope:
     is_flag=True,
     help="With --print-config, print each whole file instead of the diff.",
 )
-def install(
-    target: str,
-    location: str,
-    project_root: Path | None,
-    yes: bool,
-    no_permissions: bool,
-    print_id: str | None,
-    full: bool,
-) -> None:
+def install(print_id: str | None, full: bool, **shared: _SharedOption) -> None:
     """Wire archy's MCP server into your AI coding agents.
 
     Detects installed clients (Claude Code, Cursor, Codex CLI, opencode,
     Continue, Copilot CLI, Gemini CLI), writes each one's MCP config and rules
     file, and seeds Claude's permission allowlist. Re-running is idempotent.
     """
-    from archy.install import (
-        InstallError,
-        preview_config,
-        resolve_targets,
-        run_install,
-    )
+    from archy.install import InstallError
 
-    scope = _scope_of(location)
-    seed_permissions = not no_permissions
-
+    args = _TargetArgs.model_validate(shared)
     if full and print_id is None:
         raise click.UsageError("--full only applies with --print-config.")
 
     try:
         if print_id is not None:
-            previews = preview_config(
-                print_id,
-                scope,
-                project_root=project_root,
-                seed_permissions=seed_permissions,
-            )
-            for preview in previews:
-                click.echo(f"# {preview.path}")
-                click.echo(preview.rendered if full else _config_change(preview))
+            _echo_print_config(print_id, args, full=full)
             return
-
-        adapters = resolve_targets(target)
-
-        if not yes and not _confirm_targets(adapters, location, "configure"):
-            return
-
-        result = run_install(
-            adapters,
-            scope,
-            project_root=project_root,
-            seed_permissions=seed_permissions,
-        )
+        result = _run_install_confirmed(args)
     except InstallError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    if result is None:
+        return
+    _echo_install_result(result)
+
+
+def _echo_install_result(result) -> None:
     paths_written = result.all_paths()
     click.echo(f"Wrote {len(paths_written)} file(s):")
     for path in paths_written:
@@ -315,6 +333,36 @@ def install(
     for note in result.all_notes():
         click.echo(note)
     click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+
+
+def _echo_print_config(print_id: str, args: _TargetArgs, *, full: bool) -> None:
+    """`install --print-config`: show what would be written for one agent."""
+    from archy.install import preview_config
+
+    previews = preview_config(
+        print_id,
+        _scope_of(args.location),
+        project_root=args.project_root,
+        seed_permissions=args.seed_permissions,
+    )
+    for preview in previews:
+        click.echo(f"# {preview.path}")
+        click.echo(preview.rendered if full else _config_change(preview))
+
+
+def _run_install_confirmed(args: _TargetArgs):
+    """Run the install, or return None when the user declines the prompt."""
+    from archy.install import resolve_targets, run_install
+
+    adapters = resolve_targets(args.target)
+    if not args.yes and not _confirm_targets(adapters, args.location, "configure"):
+        return None
+    return run_install(
+        adapters,
+        _scope_of(args.location),
+        project_root=args.project_root,
+        seed_permissions=args.seed_permissions,
+    )
 
 
 @main.command()
@@ -329,61 +377,59 @@ def install(
     is_flag=True,
     help="Show what would be removed or stripped, then exit without changing anything.",
 )
-def uninstall(
-    target: str,
-    location: str,
-    project_root: Path | None,
-    yes: bool,
-    no_permissions: bool,
-    dry_run: bool,
-) -> None:
+def uninstall(dry_run: bool, **shared: _SharedOption) -> None:
     """Remove archy from your AI coding agents.
 
     The inverse of `archy install`: strips archy's MCP stanza, permission
     entries, and instruction block from each client's config (leaving the rest
     untouched) and deletes the files archy owns outright. Idempotent.
     """
-    from archy.install import (
-        InstallError,
-        resolve_targets,
-        run_uninstall,
-    )
-    from archy.install.writer import DryRunWriteSystem
+    from archy.install import InstallError
 
-    scope = _scope_of(location)
-    seed_permissions = not no_permissions
-
+    args = _TargetArgs.model_validate(shared)
     try:
-        adapters = resolve_targets(target)
-
-        if dry_run:
-            ws = DryRunWriteSystem()
-            run_uninstall(
-                adapters,
-                scope,
-                project_root=project_root,
-                seed_permissions=seed_permissions,
-                write_system=ws,
-            )
-            _echo_uninstall_preview(ws)
-            return
-
-        if not yes and not _confirm_targets(adapters, location, "be removed from"):
-            return
-
-        result = run_uninstall(
-            adapters,
-            scope,
-            project_root=project_root,
-            seed_permissions=seed_permissions,
-        )
+        result = _uninstall_dry_run(args) if dry_run else _run_uninstall_confirmed(args)
     except InstallError as exc:
         raise click.ClickException(str(exc)) from exc
 
+    if result is None:
+        return
     touched = result.all_paths()
     click.echo(f"Cleaned up {len(touched)} file(s):")
     for path in touched:
         click.echo(f"  {path}")
+
+
+def _uninstall_dry_run(args: _TargetArgs) -> None:
+    """Echo what `uninstall` would do; always returns None (nothing was removed)."""
+    from archy.install import resolve_targets, run_uninstall
+    from archy.install.writer import DryRunWriteSystem
+
+    adapters = resolve_targets(args.target)
+    ws = DryRunWriteSystem()
+    run_uninstall(
+        adapters,
+        _scope_of(args.location),
+        project_root=args.project_root,
+        seed_permissions=args.seed_permissions,
+        write_system=ws,
+    )
+    _echo_uninstall_preview(ws)
+
+
+def _run_uninstall_confirmed(args: _TargetArgs):
+    """Run the uninstall, or return None when the user declines the prompt."""
+    from archy.install import resolve_targets, run_uninstall
+
+    adapters = resolve_targets(args.target)
+    if not args.yes and not _confirm_targets(adapters, args.location, "be removed from"):
+        return None
+    return run_uninstall(
+        adapters,
+        _scope_of(args.location),
+        project_root=args.project_root,
+        seed_permissions=args.seed_permissions,
+    )
 
 
 def _echo_uninstall_preview(ws: DryRunWriteSystem) -> None:

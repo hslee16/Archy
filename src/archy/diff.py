@@ -315,12 +315,19 @@ def read_snapshot(path: Path) -> Snapshot | None:
 
 def _read_payload(path: Path) -> dict[str, object]:
     """The JSON object in `path`, or the ValueError that says why it is not one."""
+    return _json_object(path, _read_text(path))
+
+
+def _read_text(path: Path) -> str:
     if path.is_dir():
         raise _unreadable_snapshot(path, "it is a directory, not a file")
     try:
-        text = path.read_text()
+        return path.read_text()
     except UnicodeDecodeError as exc:
         raise _unreadable_snapshot(path, f"not valid UTF-8 ({exc.reason})") from exc
+
+
+def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
@@ -651,27 +658,43 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
     )
 
 
+# `lines` and `path` are where a finding sits, not what it is: both are left
+# out so a committed baseline does not churn when code moves or when a file
+# written before `path` existed is compared with one written after (#522).
+_LOCATION_KEYS = ("lines", "path")
+
+
+def _strip_locations(item: object) -> object:
+    if isinstance(item, dict):
+        return {k: _strip_locations(v) for k, v in item.items() if k not in _LOCATION_KEYS}
+    if isinstance(item, list):
+        return [_strip_locations(v) for v in item]
+    return item
+
+
+def _ordered_rows(items: object) -> list[object]:
+    return sorted((_strip_locations(i) for i in _expect_list(items)), key=_canonical)
+
+
+def _findings_cycles(raw: object) -> list[object]:
+    return sorted(
+        (
+            {
+                "modules": sorted(str(m) for m in _expect_list(c["modules"])),
+                "edges": sorted(_expect_list(c["edges"]), key=_canonical),
+            }
+            for c in (_expect_dict(_strip_locations(c)) for c in _expect_list(raw))
+        ),
+        key=_canonical,
+    )
+
+
 def _findings_only(payload: dict[str, object]) -> dict[str, object]:
-    # `lines` and `path` are where a finding sits, not what it is: both are left
-    # out so a committed baseline does not churn when code moves or when a file
-    # written before `path` existed is compared with one written after (#522).
-    location_keys = ("lines", "path")
-
-    def strip(item: object) -> object:
-        if isinstance(item, dict):
-            return {k: strip(v) for k, v in item.items() if k not in location_keys}
-        if isinstance(item, list):
-            return [strip(v) for v in item]
-        return item
-
-    def ordered(items: object) -> list[object]:
-        return sorted((strip(i) for i in _expect_list(items)), key=_canonical)
-
     # SDP violations carry instability ratios that move whenever any module's
     # fan-in or fan-out does, so they would churn the committed file on edits
     # that change no finding. `--strict` does not read them.
     out: dict[str, object] = {
-        key: ordered(value)
+        key: _ordered_rows(value)
         for key, value in payload.items()
         if key not in ("modules", "cycles", "sdp_violations")
     }
@@ -681,16 +704,7 @@ def _findings_only(payload: dict[str, object]) -> dict[str, object]:
         out["required_violations"] = _required_rows_without_detail(out["required_violations"])
     out["findings_only"] = True
     out["modules"] = sorted(str(m) for m in _expect_list(payload["modules"]))
-    out["cycles"] = sorted(
-        (
-            {
-                "modules": sorted(str(m) for m in _expect_list(c["modules"])),
-                "edges": sorted(_expect_list(c["edges"]), key=_canonical),
-            }
-            for c in (_expect_dict(strip(c)) for c in _expect_list(payload["cycles"]))
-        ),
-        key=_canonical,
-    )
+    out["cycles"] = _findings_cycles(payload["cycles"])
     return out
 
 
@@ -749,16 +763,17 @@ def _forbid_from_raw(raw: object) -> list[tuple[str, str]]:
 
 
 def _layers_from_raw(raw: object) -> list[tuple[str, tuple[str, ...]]]:
-    layers: list[tuple[str, tuple[str, ...]]] = []
-    for item in _expect_list(raw):
-        row = _expect_list(item)
-        if len(row) != 2 or not isinstance(row[0], str):
-            raise ValueError(f"layer entry must be [name, patterns], got {item!r}")
-        patterns = _expect_list(row[1])
-        if not all(isinstance(pattern, str) for pattern in patterns):
-            raise ValueError(f"layer patterns must be strings, got {item!r}")
-        layers.append((row[0], tuple(str(pattern) for pattern in patterns)))
-    return layers
+    return [_layer_entry(item) for item in _expect_list(raw)]
+
+
+def _layer_entry(item: object) -> tuple[str, tuple[str, ...]]:
+    row = _expect_list(item)
+    if len(row) != 2 or not isinstance(row[0], str):
+        raise ValueError(f"layer entry must be [name, patterns], got {item!r}")
+    patterns = _expect_list(row[1])
+    if not all(isinstance(pattern, str) for pattern in patterns):
+        raise ValueError(f"layer patterns must be strings, got {item!r}")
+    return (row[0], tuple(str(pattern) for pattern in patterns))
 
 
 def _required_from_raw(raw: object) -> list[tuple[str, str, str | None]]:

@@ -227,11 +227,13 @@ def _sized_functions(
     path_by_qual = {m.qualname: str(m.path) for m in modules}
     for qual, result in parse_results.items():
         path = path_by_qual.get(qual)
-        if path is None:
-            continue
-        for fn in result.functions:
-            if fn.shape_hash and fn.size >= min_size:
-                yield qual, path, fn
+        if path is not None:
+            yield from ((qual, path, fn) for fn in result.functions if _clears_floor(fn, min_size))
+
+
+def _clears_floor(fn: FunctionComplexity, min_size: int) -> bool:
+    """A non-empty shape at or above the size floor."""
+    return bool(fn.shape_hash) and fn.size >= min_size
 
 
 def _member(qual: str, path: str, fn: FunctionComplexity) -> DuplicateMember:
@@ -420,50 +422,71 @@ def _weighed(items: list[_Candidate]) -> list[_Weighed]:
     return [(item.bag, item.bag.total()) for item in items]
 
 
+class _Components:
+    """Union-find over item indices, with path halving."""
+
+    def __init__(self, count: int) -> None:
+        self._parent = list(range(count))
+
+    def find(self, x: int) -> int:
+        parent = self._parent
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(self, a: int, b: int) -> None:
+        self._parent[self.find(a)] = self.find(b)
+
+    def members(self) -> dict[int, list[int]]:
+        """Each root's member indices, in ascending index order."""
+        components: dict[int, list[int]] = {}
+        for idx in range(len(self._parent)):
+            components.setdefault(self.find(idx), []).append(idx)
+        return components
+
+
+def _pairs_in_band(items: list[_Candidate], min_similarity: float) -> Iterator[tuple[int, int]]:
+    """Each `(i, j)`, `i < j`, whose sizes are close enough to reach the floor.
+
+    `items` is sorted by size ascending, so for each `i` the scan over `j` stops
+    at the first size above `size / min_similarity`: no later `j` is in band.
+    """
+    for i in range(len(items)):
+        limit = items[i].fn.size / min_similarity  # sizes above this cannot reach the floor
+        for j in range(i + 1, len(items)):
+            if items[j].fn.size > limit:
+                break
+            yield i, j
+
+
 def _cluster_by_similarity(
     items: list[_Candidate], min_similarity: float, max_comparisons: int
 ) -> tuple[dict[int, list[int]], dict[frozenset[int], float], bool]:
     """Connected components of the pairs at or above `min_similarity`, each edge's weight,
     and whether the comparison budget ran out first (which also warns).
     """
-    parent = list(range(len(items)))
-
-    def find(x: int) -> int:
-        while parent[x] != x:
-            parent[x] = parent[parent[x]]
-            x = parent[x]
-        return x
-
+    components = _Components(len(items))
     edge_weight: dict[frozenset[int], float] = {}
     budget = max_comparisons
     truncated = False
     weighed = _weighed(items)
-    for i in range(len(items)):
-        limit = items[i].fn.size / min_similarity  # sizes above this cannot reach the floor
-        for j in range(i + 1, len(items)):
-            if items[j].fn.size > limit:
-                break  # sorted ascending: no later j is in band either
-            if budget <= 0:
-                truncated = True
-                break
-            budget -= 1
-            sim = _similarity_toward(min_similarity, weighed[i], weighed[j])
-            if sim >= min_similarity:
-                parent[find(i)] = find(j)
-                edge_weight[frozenset((i, j))] = sim
-        if truncated:
+    for i, j in _pairs_in_band(items, min_similarity):
+        if budget <= 0:
+            truncated = True
             break
+        budget -= 1
+        sim = _similarity_toward(min_similarity, weighed[i], weighed[j])
+        if sim >= min_similarity:
+            components.union(i, j)
+            edge_weight[frozenset((i, j))] = sim
     if truncated:
         warnings.warn(
             f"near-miss: hit the {max_comparisons} token-comparison budget; results "
             "may be incomplete.",
             stacklevel=3,
         )
-
-    components: dict[int, list[int]] = {}
-    for idx in range(len(items)):
-        components.setdefault(find(idx), []).append(idx)
-    return components, edge_weight, truncated
+    return components.members(), edge_weight, truncated
 
 
 def _near_miss_group(
@@ -569,26 +592,51 @@ def demote_independent(
     any of whose files is below `min_evidence` commits (too little history to
     call it independent rather than merely stable).
     """
-    out: list[DuplicateGroup] = []
-    for group in groups:
-        if group.category != "duplicate":
-            out.append(group)
-            continue
-        distinct = sorted({m.path for m in group.members})
-        if len(distinct) < 2 or any(counts.get(p, 0) < min_evidence for p in distinct):
-            out.append(group)
-            continue
-        # `distinct` is sorted, so `combinations` yields (a, b) with a < b,
-        # matching `pair_support`'s sorted keys. confidence = support / the rarer
-        # file's commit count (same metric as `coupling`, inlined to avoid the
-        # import cycle). One co-changing pair is enough to call the copies coupled.
-        if _any_pair_co_changes(distinct, counts, pair_support, (min_support, min_confidence)):
-            out.append(group)
-        else:
-            out.append(
-                group.model_copy(update={"category": "variant", "variant_reason": "independent"})
-            )
-    return out
+    floor = _CoChangeFloor(
+        min_support=min_support, min_confidence=min_confidence, min_evidence=min_evidence
+    )
+    return [
+        _as_independent(group) if _is_independent(group, counts, pair_support, floor) else group
+        for group in groups
+    ]
+
+
+class _CoChangeFloor(BaseModel):
+    """The thresholds `demote_independent` applies to co-change history."""
+
+    model_config = ConfigDict(frozen=True)
+
+    min_support: int
+    min_confidence: float
+    min_evidence: int
+
+
+def _as_independent(group: DuplicateGroup) -> DuplicateGroup:
+    return group.model_copy(update={"category": "variant", "variant_reason": "independent"})
+
+
+def _is_independent(
+    group: DuplicateGroup,
+    counts: dict[str, int],
+    pair_support: dict[tuple[str, str], int],
+    floor: _CoChangeFloor,
+) -> bool:
+    """Whether a primary cluster's copies are actively maintained yet never co-change.
+
+    Abstains (False) for an already-demoted cluster, a same-file cluster, and a
+    cluster any of whose files has fewer than `floor.min_evidence` commits.
+    """
+    if group.category != "duplicate":
+        return False
+    distinct = sorted({m.path for m in group.members})
+    if len(distinct) < 2 or any(counts.get(p, 0) < floor.min_evidence for p in distinct):
+        return False
+    # `distinct` is sorted, so `combinations` yields (a, b) with a < b,
+    # matching `pair_support`'s sorted keys. confidence = support / the rarer
+    # file's commit count (same metric as `coupling`, inlined to avoid the
+    # import cycle). One co-changing pair is enough to call the copies coupled.
+    pair_floor = (floor.min_support, floor.min_confidence)
+    return not _any_pair_co_changes(distinct, counts, pair_support, pair_floor)
 
 
 def _any_pair_co_changes(

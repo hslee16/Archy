@@ -15,6 +15,7 @@ from typing import cast
 
 import click
 import networkx as nx
+from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
 from archy.cli_app import _load_graph, _require, format_option, main, path_argument
@@ -179,14 +180,51 @@ def affected(
     Internal-only at launch: third-party and vendored code is not
     traced through. See docs/SPEC_INDEX_AND_INSTALL.md Q3.
     """
-    if as_json and quiet:
-        raise click.UsageError("--json and --quiet are mutually exclusive.")
-    if print0 and not quiet:
-        raise click.UsageError("--print0 requires --quiet.")
+    output = _AffectedOutput(as_json=as_json, quiet=quiet, print0=print0)
+    _require_affected_flags(output)
     _require_depth_bound(depth)
+    file_list = _changed_file_list(files, from_stdin)
 
-    # Positional FILES and --stdin are intentionally MERGED, not exclusive:
-    # a caller can name a few files and pipe the rest (the help text says so).
+    g = _load_graph(path, internal_only=True)
+    resolved = resolve_changed_paths(path, file_list)
+    scope = _AffectedScope(depth=depth, test_filter=test_filter)
+    result = _find_affected_or_exit(g, resolved, path, scope)
+    _emit_affected(g, result, output)
+
+
+class _AffectedOutput(BaseModel):
+    """The output-selecting flags of `affected`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    as_json: bool
+    quiet: bool
+    print0: bool
+
+
+class _AffectedScope(BaseModel):
+    """How far `affected` traces and which files count as tests."""
+
+    model_config = ConfigDict(frozen=True)
+
+    depth: int | None
+    test_filter: str | None
+
+
+def _require_affected_flags(output: _AffectedOutput) -> None:
+    """Refuse the contradictory output-flag combinations of `affected`."""
+    if output.as_json and output.quiet:
+        raise click.UsageError("--json and --quiet are mutually exclusive.")
+    if output.print0 and not output.quiet:
+        raise click.UsageError("--print0 requires --quiet.")
+
+
+def _changed_file_list(files: tuple[Path, ...], from_stdin: bool) -> list[Path]:
+    """Positional FILES merged with stdin lines; refuse when both are empty.
+
+    Positional FILES and --stdin are intentionally MERGED, not exclusive:
+    a caller can name a few files and pipe the rest (the help text says so).
+    """
     file_list = list(files)
     if from_stdin:
         file_list.extend(Path(_unquote_git_path(line)) for line in sys.stdin if line.strip())
@@ -195,33 +233,48 @@ def affected(
             "No changed files provided. Pass files as arguments or use --stdin "
             "(for example: `git diff --name-only | archy affected --stdin`)."
         )
+    return file_list
 
-    g = _load_graph(path, internal_only=True)
-    resolved = resolve_changed_paths(path, file_list)
+
+def _find_affected_or_exit(
+    g: nx.DiGraph,
+    resolved: list[Path],
+    path: Path,
+    scope: _AffectedScope,
+) -> Affected:
+    """Run `find_affected`, turning its `ValueError` into a CLI error."""
     try:
-        result = find_affected(
+        return find_affected(
             g,
             resolved,
             project_root=path,
-            depth=depth,
-            test_filter=test_filter,
+            depth=scope.depth,
+            test_filter=scope.test_filter,
             run_all=resolve_run_all(path),
         )
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
 
-    if as_json:
+
+def _emit_affected(g: nx.DiGraph, result: Affected, output: _AffectedOutput) -> None:
+    """Print the `affected` result as JSON, quiet path lines, or text."""
+    if output.as_json:
         click.echo(json.dumps(_affected_to_dict(result), indent=2, sort_keys=True))
-    elif quiet:
+    elif output.quiet:
         for test_path in _affected_test_paths(g, result):
-            if print0:
-                click.echo(os.fsencode(test_path) + b"\0", nl=False)
-            else:
-                click.echo(test_path)
+            _echo_quiet_path(test_path, output.print0)
         for line in _quiet_note_lines(result):
             click.echo(line, err=True)
     else:
         click.echo(_affected_to_text(result))
+
+
+def _echo_quiet_path(test_path: str, print0: bool) -> None:
+    """One quiet-mode path, NUL-terminated under --print0."""
+    if print0:
+        click.echo(os.fsencode(test_path) + b"\0", nl=False)
+    else:
+        click.echo(test_path)
 
 
 _GIT_ESCAPE_RE = re.compile(rb'\\([0-7]{1,3}|[abfnrtv\\"])')
@@ -241,21 +294,26 @@ _GIT_SIMPLE_ESCAPES = {
 def _unquote_git_path(line: str) -> str:
     """Decode git's C-quoted path output (`"caf\\303\\251.py"` -> `café.py`)."""
     s = line.strip()
-    if len(s) < 2 or not (s.startswith('"') and s.endswith('"')):
+    if not _is_git_quoted(s):
         return s
     try:
         raw = s[1:-1].encode("utf-8", errors="strict")
-        unescaped = _GIT_ESCAPE_RE.sub(
-            lambda m: (
-                bytes([int(m.group(1), 8) & 0xFF])
-                if m.group(1)[:1].isdigit()
-                else _GIT_SIMPLE_ESCAPES[m.group(1)]
-            ),
-            raw,
-        )
-        return unescaped.decode("utf-8", errors="strict")
+        return _GIT_ESCAPE_RE.sub(_git_unescape, raw).decode("utf-8", errors="strict")
     except UnicodeError:
         return s
+
+
+def _is_git_quoted(s: str) -> bool:
+    """True for a string wrapped in a pair of double quotes."""
+    return len(s) >= 2 and s.startswith('"') and s.endswith('"')
+
+
+def _git_unescape(m: re.Match[bytes]) -> bytes:
+    """Decode one escape: an octal byte or a one-letter C escape."""
+    code = m.group(1)
+    if code[:1].isdigit():
+        return bytes([int(code, 8) & 0xFF])
+    return _GIT_SIMPLE_ESCAPES[code]
 
 
 def _require_depth_bound(depth: int | None) -> None:
@@ -364,42 +422,41 @@ def dsm(
     consume the structured view.
     """
     _require_dsm_bounds(focus_depth, max_nodes)
-
-    from archy.dsm import (
-        diff_dsm,
-        read_dsm,
-        render_ascii,
-        render_diff_text,
-        render_json,
-    )
+    from archy.dsm import render_ascii, render_json
 
     current = _dsm_from_path(
         path,
-        group_by=group_by,
-        weight=weight,
-        focus=focus,
-        focus_depth=focus_depth,
-        package=package,
+        _DsmQuery(
+            group_by=group_by,
+            weight=weight,
+            focus=focus,
+            focus_depth=focus_depth,
+            package=package,
+        ),
     )
 
     if diff_path is not None:
-        try:
-            before = read_dsm(diff_path)
-        except ValueError as exc:
-            raise click.ClickException(str(exc)) from exc
-        if before is None:
-            raise click.ClickException(f"no DSM snapshot at {diff_path}.")
-        diff = diff_dsm(before, current)
-        if fmt == "json":
-            click.echo(json.dumps(diff.model_dump(), indent=2, sort_keys=True))
-        else:
-            click.echo(render_diff_text(diff, current, before))
-        return
-
-    if fmt == "json":
+        click.echo(_dsm_diff_output(diff_path, current, fmt))
+    elif fmt == "json":
         click.echo(json.dumps(render_json(current), indent=2, sort_keys=True))
     else:
         click.echo(render_ascii(current, max_nodes=max_nodes))
+
+
+def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:
+    """Render the diff of the snapshot at `diff_path` against `current`."""
+    from archy.dsm import diff_dsm, read_dsm, render_diff_text
+
+    try:
+        before = read_dsm(diff_path)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+    if before is None:
+        raise click.ClickException(f"no DSM snapshot at {diff_path}.")
+    diff = diff_dsm(before, current)
+    if fmt == "json":
+        return json.dumps(diff.model_dump(), indent=2, sort_keys=True)
+    return render_diff_text(diff, current, before)
 
 
 @main.command()
@@ -465,28 +522,42 @@ def render(
     so it stays deferred (docs/SPEC_VISUALIZATION.md).
     """
     if view == "trend":
-        _require(last_n >= 1, "last", ">= 1", last_n)
-        rows, skipped = read_history_with_skipped(path / ".archy" / "history.jsonl")
-        html = render_trend_html(rows, last_n=last_n, skipped=skipped)
+        html = _trend_html(path, last_n)
     else:
-        _require_dsm_bounds(focus_depth, max_nodes)
-
-        matrix = _dsm_from_path(
-            path,
+        query = _DsmQuery(
             group_by=group_by,
             weight=weight,
             focus=focus,
             focus_depth=focus_depth,
             package=package,
         )
-        try:
-            html = render_dsm_html(matrix, max_nodes=max_nodes)
-        except ValueError as exc:
-            raise click.ClickException(str(exc)) from exc
+        html = _dsm_html(path, query, max_nodes)
 
     if out_path is None:
         click.echo(html, nl=False)
-        return
+    else:
+        _write_html(out_path, html)
+
+
+def _trend_html(path: Path, last_n: int) -> str:
+    """The trend view over `.archy/history.jsonl`."""
+    _require(last_n >= 1, "last", ">= 1", last_n)
+    rows, skipped = read_history_with_skipped(path / ".archy" / "history.jsonl")
+    return render_trend_html(rows, last_n=last_n, skipped=skipped)
+
+
+def _dsm_html(path: Path, query: _DsmQuery, max_nodes: int) -> str:
+    """The DSM view, refusing out-of-range bounds before the graph is loaded."""
+    _require_dsm_bounds(query.focus_depth, max_nodes)
+    matrix = _dsm_from_path(path, query)
+    try:
+        return render_dsm_html(matrix, max_nodes=max_nodes)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _write_html(out_path: Path, html: str) -> None:
+    """Write the rendered HTML to `out_path`, reporting failures as CLI errors."""
     try:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(html, encoding="utf-8")
@@ -503,32 +574,34 @@ def _require_dsm_bounds(focus_depth: int, max_nodes: int) -> None:
     _require(max_nodes >= 1, "max-nodes", ">= 1", max_nodes)
 
 
-def _dsm_from_path(
-    path: Path,
-    *,
-    group_by: str,
-    weight: str,
-    focus: str | None,
-    focus_depth: int,
-    package: str | None,
-):
+class _DsmQuery(BaseModel):
+    """The five knobs that select and order a DSM, shared by `dsm` and `render`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    group_by: str
+    weight: str
+    focus: str | None
+    focus_depth: int
+    package: str | None
+
+
+def _dsm_from_path(path: Path, query: _DsmQuery):
     """Load the graph and build the DSM, for `dsm` and `render` (#422).
 
-    The six knobs were written out at both call sites, so adding a seventh
-    meant remembering to edit two places. The `archy.dsm` import stays deferred
-    here, as it was at both sites: it pulls the matrix machinery in only for the
-    two commands that need it.
+    The `archy.dsm` import stays deferred here: it pulls the matrix machinery in
+    only for the two commands that need it.
     """
     from archy.dsm import GroupBy, Weight, build_dsm
 
     try:
         return build_dsm(
             _load_graph(path, internal_only=False),
-            group_by=cast(GroupBy, group_by),
-            weight=cast(Weight, weight),
-            focus=focus,
-            focus_depth=focus_depth,
-            package=package,
+            group_by=cast(GroupBy, query.group_by),
+            weight=cast(Weight, query.weight),
+            focus=query.focus,
+            focus_depth=query.focus_depth,
+            package=query.package,
             suggest=suggest_modules,
         )
     except ValueError as exc:

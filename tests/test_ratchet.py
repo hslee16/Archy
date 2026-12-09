@@ -23,7 +23,13 @@ def _cycle(*edges: tuple[str, str]) -> Cycle:
     )
 
 
+def _ring(size: int) -> tuple[list[str], Cycle]:
+    members = [f"m{i:02d}" for i in range(size)]
+    return members, _cycle(*zip(members, members[1:] + members[:1], strict=True))
+
+
 _ABC = _cycle(("a", "b"), ("b", "c"), ("c", "a"))
+_SELF_LOOP = _cycle(("a", "a"))
 _DE = _cycle(("d", "e"), ("e", "d"))
 _MODULES = ("a", "b", "c", "d", "e", "x", "y")
 
@@ -128,10 +134,9 @@ def test_a_new_edge_inside_the_old_tangle_is_not_named_as_closing():
 def test_a_large_cycle_is_summarized_by_size_in_the_detail():
     """A grown legacy tangle has hundreds of members; the detail gives the
     count and the cause, and `modules` keeps the full list."""
-    ring = [f"m{i:02d}" for i in range(12)]
-    big = _cycle(*zip(ring, ring[1:] + ring[:1], strict=True))
+    members, big = _ring(12)
 
-    [finding] = _verdict([], [big], modules=tuple(ring)).findings
+    [finding] = _verdict([], [big], modules=tuple(members)).findings
 
     assert "12 modules" in finding.detail
     assert "m05" not in finding.detail.split("Closing")[0]
@@ -184,19 +189,19 @@ def test_a_new_self_import_in_a_formerly_cyclic_module_fails():
     """`a` sat in the baseline `a <-> b` cycle; that cycle was broken and `a`
     now imports itself. Its only member is in a baseline cycle, so the subset
     test alone would carry it, but the self-edge is new."""
-    self_loop = Cycle(modules=("a",), edges=(CycleEdge(source="a", target="a", lines=(1,)),))
     baseline = _cycle(("a", "b"), ("b", "a"))
 
-    verdict = _verdict([baseline], [self_loop])
+    verdict = _verdict([baseline], [_SELF_LOOP])
 
     assert verdict.passed is False
     assert verdict.findings[0].modules == ("a",)
+    # No edge "closes" a cycle inside one baseline tangle, so the finding falls
+    # back to naming every edge of the cycle: the self-import itself.
+    assert [(e.source, e.target) for e in verdict.findings[0].edges] == [("a", "a")]
 
 
 def test_a_self_import_the_baseline_had_is_carried():
-    self_loop = Cycle(modules=("a",), edges=(CycleEdge(source="a", target="a", lines=(1,)),))
-
-    assert _verdict([self_loop], [self_loop]).passed is True
+    assert _verdict([_SELF_LOOP], [_SELF_LOOP]).passed is True
 
 
 def test_a_baseline_violation_the_rules_no_longer_cover_refuses():
@@ -225,11 +230,6 @@ def test_a_baseline_violation_the_rules_no_longer_cover_refuses():
     assert "no longer cover 1 baseline violation(s)" in dead.reason
     assert "a -> b, core -> cli" in dead.reason
     assert "archy snapshot app --findings-only --out b.json" in dead.reason
-
-
-def _ring(size: int) -> tuple[list[str], Cycle]:
-    members = [f"m{i:02d}" for i in range(size)]
-    return members, _cycle(*zip(members, members[1:] + members[:1], strict=True))
 
 
 def test_an_edge_between_two_formerly_acyclic_modules_is_named_as_closing():
@@ -296,6 +296,9 @@ _ENTRY_GONE = ("required @entrypoints must reach app.registry removed since B",)
         # Zero segments in the middle, where no trailing `**` can absorb it.
         (_layer("app.x"), _layer("app.**.x"), ()),
         (_layer("app.**"), _layer("app.*"), ("app.**",)),
+        # One side runs out of segments first while the other still needs some.
+        (_layer("app.x"), _layer("app.x.y"), ("app.x",)),
+        (_layer("app.x.y"), _layer("app.x"), ("app.x.y",)),
     ],
 )
 def test_which_layer_pattern_changes_are_a_narrowing(before, after, notes):

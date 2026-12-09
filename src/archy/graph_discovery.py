@@ -21,6 +21,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict
+
 from archy.graph_models import (
     _EXTENSION_SUFFIXES_BY_LENGTH,
     DEFAULT_IGNORED_DIRS,
@@ -44,31 +46,31 @@ def validate_extra_roots(
     origin = f" in {config_path}" if config_path is not None else ""
 
     for entry in extra_roots:
-        candidate = Path(entry)
-        if not candidate.is_absolute():
-            candidate = project / candidate
-        try:
-            resolved = candidate.resolve(strict=True)
-        except (FileNotFoundError, NotADirectoryError):
-            raise LayerConfigError(
-                f"`roots` entry {entry!r}{origin} does not exist "
-                f"(resolved to {candidate.absolute()!r}); "
-                "create the directory or remove this entry."
-            ) from None
-        except OSError as exc:
-            raise LayerConfigError(
-                f"could not resolve `roots` entry {entry!r}{origin}: {candidate}: {exc}"
-            ) from exc
-
+        label = f"`roots` entry {entry!r}{origin}"
+        resolved = _resolve_extra_root(entry, project, label)
         if not resolved.is_dir():
-            raise LayerConfigError(
-                f"`roots` entry {entry!r}{origin} is not a directory: {resolved}"
-            )
+            raise LayerConfigError(f"{label} is not a directory: {resolved}")
         if not resolved.is_relative_to(project):
             raise LayerConfigError(
-                f"`roots` entry {entry!r}{origin} resolves outside the project "
-                f"directory {project}: {resolved}"
+                f"{label} resolves outside the project directory {project}: {resolved}"
             )
+
+
+def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
+    """The strictly resolved path of a configured root, or a `LayerConfigError`."""
+    candidate = Path(entry)
+    if not candidate.is_absolute():
+        candidate = project / candidate
+    try:
+        return candidate.resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError):
+        raise LayerConfigError(
+            f"{label} does not exist "
+            f"(resolved to {candidate.absolute()!r}); "
+            "create the directory or remove this entry."
+        ) from None
+    except OSError as exc:
+        raise LayerConfigError(f"could not resolve {label}: {candidate}: {exc}") from exc
 
 
 def discover_modules(
@@ -84,9 +86,14 @@ def discover_modules(
     and decide which files to (re)parse without committing to a parse up front.
     """
     modules = _discover_modules(root, frozenset(ignored_dirs), tuple(extra_roots))
-    if max_modules is not None and max_modules > 0 and len(modules) > max_modules:
+    if max_modules is not None and _over_limit(len(modules), max_modules):
         raise ScanTooLargeError(len(modules), root, max_modules)
     return modules
+
+
+def _over_limit(count: int, limit: int) -> bool:
+    """True when a positive `limit` is exceeded by `count`; zero or less means no limit."""
+    return limit > 0 and count > limit
 
 
 def _relative_paths(resolved_root: Path, modules: list[Module]) -> dict[str, str]:
@@ -242,7 +249,8 @@ def _discover_modules(
     _raise_on_qualname_collision(modules, root)
 
     seen = {m.qualname for m in modules}
-    modules.extend(_leaf_modules(root, ignored, package_roots, seen, extra_roots))
+    scan = _ScanSpec(root=root, ignored=ignored, extra_roots=extra_roots)
+    modules.extend(_leaf_modules(scan, package_roots, seen))
 
     modules.sort(key=lambda m: m.qualname)
     return modules
@@ -278,16 +286,22 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     ]
 
 
-def _leaf_modules(
-    root: Path,
-    ignored: frozenset[str],
-    package_roots: list[Path],
-    seen: set[str],
-    extra_roots: tuple[str, ...],
-) -> list[Module]:
+class _ScanSpec(BaseModel):
+    """What a scan walks and skips: the root, ignored names and declared extra roots."""
+
+    model_config = ConfigDict(frozen=True)
+
+    root: Path
+    ignored: frozenset[str]
+    extra_roots: tuple[str, ...]
+
+
+def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) -> list[Module]:
     """Extension and stub leaves whose qualname no `.py` module already holds."""
     leaves: list[Module] = []
-    for leaf_path, stem in _iter_extension_and_stub_leaves(root, ignored, extra_roots):
+    for leaf_path, stem in _iter_extension_and_stub_leaves(
+        scan.root, scan.ignored, scan.extra_roots
+    ):
         qualname = _qualname_for_stem(leaf_path, stem, package_roots)
         if qualname is None or qualname in seen:
             continue
@@ -551,20 +565,41 @@ def is_ignored_path(
         current: Path | None = None
     else:
         current = resolved_root
-    user_ignored = ignored - DEFAULT_IGNORED_DIRS
+    walk = _IgnoreWalk(
+        user_ignored=ignored - DEFAULT_IGNORED_DIRS,
+        path=resolved_path,
+        root=resolved_root,
+        extra_roots=extra_roots,
+    )
     for part in rel.parts[:-1]:
         current = None if current is None else current / part
-        if part in HARD_IGNORED_DIRS or part in user_ignored:
-            return True
-        if (
-            current is not None
-            and part.startswith(".")
-            and not _leads_to_declared_root(current, resolved_path, resolved_root, extra_roots)
-        ):
-            return True
-        if part in SOFT_IGNORED_DIRS and _holds_no_package(current):
+        if walk.refuses(part, current):
             return True
     return False
+
+
+class _IgnoreWalk(BaseModel):
+    """The fixed inputs of one `is_ignored_path` call, so each path part is judged alone."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_ignored: frozenset[str]
+    path: Path
+    root: Path
+    extra_roots: tuple[str, ...]
+
+    def refuses(self, part: str, current: Path | None) -> bool:
+        """True when the ancestor directory `part` (at `current`, if probeable) bars the path."""
+        if part in HARD_IGNORED_DIRS or part in self.user_ignored:
+            return True
+        if self._hidden_and_undeclared(part, current):
+            return True
+        return part in SOFT_IGNORED_DIRS and _holds_no_package(current)
+
+    def _hidden_and_undeclared(self, part: str, current: Path | None) -> bool:
+        if current is None or not part.startswith("."):
+            return False
+        return not _leads_to_declared_root(current, self.path, self.root, self.extra_roots)
 
 
 def _leads_to_declared_root(
