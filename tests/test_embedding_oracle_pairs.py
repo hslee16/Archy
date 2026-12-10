@@ -149,9 +149,15 @@ def test_calibrate_includes_every_pair_tied_at_the_cutoff():
     assert calibrate_cutoff({"p": [0.8, 0.8, 0.5]}, target=2.0) == 0.8
 
 
-@pytest.mark.parametrize("scores", [{}, {"p": []}])
-def test_calibrate_refuses_when_there_is_nothing_to_match(scores):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    ("scores", "message"),
+    [
+        ({}, "calibration subset is empty"),
+        ({"p": []}, "calibration subset has no scored function"),
+    ],
+)
+def test_calibrate_refuses_when_there_is_nothing_to_match(scores, message):
+    with pytest.raises(ValueError, match=message):
         calibrate_cutoff(scores, target=1.0)
 
 

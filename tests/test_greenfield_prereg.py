@@ -247,5 +247,5 @@ def test_identical_arms_give_an_interval_containing_zero():
 
 
 def test_wilson_rejects_an_empty_sample():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="no observations"):
         prereg.wilson(0, 0)

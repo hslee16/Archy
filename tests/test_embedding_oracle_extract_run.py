@@ -301,7 +301,7 @@ def test_a_failed_write_leaves_the_previous_file_intact(
         raise OSError("killed mid-rename")
 
     monkeypatch.setattr(mod.os, "replace", fail)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="killed mid-rename"):
         mod._atomic_write(target, b"new")
     assert target.read_bytes() == b"old"  # never a torn file at the target
 
@@ -475,7 +475,7 @@ def test_each_shard_is_recorded_as_soon_as_it_audits(
         return real(name, rs)
 
     monkeypatch.setattr(mod, "run_shard", second_shard_crashes)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="disk full"):
         mod.main([])
     got = json.loads((mod.OUT / "SHARDS.json").read_text())
     assert set(got["shards"]) == {"pilot"}  # pilot is on record although calibration crashed

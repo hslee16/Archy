@@ -391,7 +391,7 @@ def test_archy_dsm_rejects_an_unknown_group_by_or_weight_before_scanning(
         weight="imports",
     )
     base.update(kwargs)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=name):
         run_dsm(
             acyclic_project,
             focus=None,

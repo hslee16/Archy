@@ -110,7 +110,7 @@ def test_affected_depth_caps_traversal(tmp_path: Path):
 def test_affected_depth_zero_is_rejected(tmp_path: Path):
     project = _make_project(tmp_path)
     g = build_graph(project)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=re.escape("depth must be >= 1, got 0")):
         find_affected(g, [project / "app" / "libs" / "db.py"], project_root=project, depth=0)
 
 
