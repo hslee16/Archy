@@ -495,8 +495,8 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
                 "kept": c.kept,
                 "matched_nothing": c.matched_nothing,
                 "unmatched_expressions": list(c.unmatched_expressions),
-                # Serialize the opaque metadata the way MCP does: import-linter's
-                # layers metadata holds sets, which json.dumps refuses (#1220).
+                # The adapter sorts top-level sets, but protected/acyclic metadata
+                # still nests dataclasses and sets. Use MCP's JSON conversion (#1383).
                 "metadata": c.model_dump(mode="json", include={"metadata"})["metadata"],
                 "warnings": list(c.warnings),
             }
