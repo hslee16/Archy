@@ -492,6 +492,35 @@ def test_low_confidence_co_change_still_demotes():
     assert out.variant_reason == "independent"
 
 
+@pytest.mark.parametrize(
+    ("count_a", "count_b", "support", "category"),
+    [
+        # support at the floor (3) with confidence exactly 0.3 (3/10): they co-change, so it stays
+        (10, 10, 3, "duplicate"),
+        # one commit under the support floor, confidence 0.2: independent
+        (10, 10, 2, "variant"),
+        # support at the floor but confidence 3/11 = 0.27, just under 0.3: independent
+        (11, 11, 3, "variant"),
+        # every commit shared (confidence 1.0): co-change, so it stays
+        (10, 10, 10, "duplicate"),
+        # evidence exactly at the floor (5) and no shared commits: enough history to demote
+        (5, 5, 0, "variant"),
+        # one commit under the evidence floor: absence of co-change is lack of data, so it stays
+        (5, 4, 0, "duplicate"),
+    ],
+)
+def test_default_co_change_floors_decide_at_their_boundaries(count_a, count_b, support, category):
+    """Pin the shipped defaults (support 3, confidence 0.3, evidence 5), which the tests above
+    override with explicit values. Each row sits on one side of one floor, so moving a default
+    or flipping an inclusive comparison to a strict one changes a row's category."""
+    group = _primary("/a.py", "/b.py")
+    pair = {("/a.py", "/b.py"): support} if support else {}
+    [out] = demote_independent(
+        [group], counts={"/a.py": count_a, "/b.py": count_b}, pair_support=pair
+    )
+    assert out.category == category
+
+
 def _feat(src: bytes, line: int = 1):
     return extract_function_features(src)[line]
 
