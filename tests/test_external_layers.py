@@ -217,8 +217,13 @@ def test_an_internal_package_that_happens_to_share_a_segment_is_not_refused(tmp_
     """Only a first segment that is an EXTERNAL node is judged. `myapp.orm.**` has
     an internal first segment, so it is an ordinary pattern, however deep."""
     root = _project(tmp_path, domain_imports_orm=True, orm_pattern="myapp.orm.**")
+    graph = build_graph(root)
 
-    find_violations(build_graph(root), load_config(root / "archy.yaml"))
+    # The fixture reaches the branch: the ORM is imported, but only as an external node.
+    assert "myapp.orm" not in graph
+    assert EXTERNAL in graph
+    # `myapp.orm.**` matches no module, so the forbid rule `domain -> orm` has nothing to find.
+    assert find_violations(graph, load_config(root / "archy.yaml")) == []
 
 
 @pytest.mark.parametrize("field", ["source", "must_reach"])

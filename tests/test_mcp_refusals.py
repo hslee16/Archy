@@ -109,12 +109,23 @@ def test_a_bad_graph_argument_is_refused_without_focus(
 
 
 def test_the_graph_defaults_and_boundary_values_are_still_accepted(project: Path):
-    for arguments in (
-        {},
-        {"response_format": "full"},
-        {"depth": 0, "max_nodes": 1, "top_n": 1, "direction": "in"},
+    # The fixture is two modules (`pkg`, `pkg.a`) and no imports.
+    for arguments, shape in (
+        ({}, {"module_count": 2, "internal_edge_count": 0}),
+        ({"response_format": "full"}, {"nodes": 2, "edges": 0}),
+        (
+            {"depth": 0, "max_nodes": 1, "top_n": 1, "direction": "in"},
+            {"module_count": 2, "internal_edge_count": 0},
+        ),
     ):
         _content, payload = _call_tool(
             create_server(), "archy_graph", {"path": str(project), **arguments}
         )
         assert payload is not None
+        result = payload["result"]
+        got = (
+            {"nodes": len(result["nodes"]), "edges": len(result["edges"])}
+            if "nodes" in result
+            else {k: result[k] for k in shape}
+        )
+        assert got == shape

@@ -660,7 +660,12 @@ def test_known_tool_arguments_still_run(acyclic_project: Path):
         "archy_graph",
         {"path": str(acyclic_project), "focus": ["pkg.a"]},
     )
+    # `pkg.a` imports `pkg.b` and nothing imports `pkg.a`, so the focus is those two and the
+    # one edge between them; `pkg` itself is out of reach.
     assert structured is not None
+    result = structured["result"]
+    assert [n["id"] for n in result["nodes"]] == ["pkg.a", "pkg.b"]
+    assert [(e["source"], e["target"]) for e in result["edges"]] == [("pkg.a", "pkg.b")]
 
 
 def test_graph_summary_fan_in_ignores_a_self_import(tmp_path: Path):

@@ -107,7 +107,11 @@ def test_dsm_default_is_compact_summary(acyclic_project: Path):
 def test_dsm_full_returns_matrix_with_cells(acyclic_project: Path):
     result = _dsm(acyclic_project, response_format="full")
     assert isinstance(result, DSM)
-    assert result.cells  # pkg.a -> pkg.b is one non-empty cell
+    # `pkg.a` imports `pkg.b` once, so there is exactly one cell and it weighs 1. Read through
+    # `ordering` so the answer does not depend on how the groups happen to be arranged.
+    assert [(result.ordering[c.row], result.ordering[c.col], c.weight) for c in result.cells] == [
+        ("pkg.a", "pkg.b", 1.0)
+    ]
 
 
 def test_dsm_default_summary_reports_no_back_edges_on_an_acyclic_project(tmp_path: Path):
