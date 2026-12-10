@@ -140,8 +140,7 @@ dropped or `None` argument, `or True`, `continue` to `break`); `--since origin/m
 `--files src/archy/x.py`. It needs Python 3.12+ (it makes its own environment) and a
 list of tests that fail only inside mutmut's copy, `bench/mutmut_deselect.txt`: when a run
 stops at "failed to collect stats", add the test there with the reason. Neither `mutate.py` nor
-`mutmut_run.py` is a CI
-gate (#1388).
+`mutmut_run.py` is a CI gate (#1388).
 
 **A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
 refactor that is meant to change no output: `uv run python bench/equivalence.py --base
