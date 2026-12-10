@@ -14,10 +14,11 @@ from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
+from pydantic import ValidationError
 
 from archy.cli import main
 from archy.conventions import compute_conventions
-from archy.conventions_models import SurfaceFamily
+from archy.conventions_models import Gate, SurfaceFamily
 from archy.graph import discover_modules
 from archy.headers import (
     MARKER,
@@ -558,3 +559,172 @@ def test_emit_headers_write_keeps_human_prose_starting_with_a_field_name(tmp_pat
     assert human_note in updated
     assert "archy:owns        public_fn" in updated
     assert _check(root).exit_code == 0
+
+
+# --------------------------------------------------------------------------- #
+# Edge cases of the renderer and the parsers (#1397, #1405 to #1408)
+# --------------------------------------------------------------------------- #
+
+
+def test_the_default_wrap_width_is_88():
+    """Two values of 34 and 35 characters make an 89-character line: one over the width."""
+    header = ModuleHeader(module="m", path="m.py", owns=("a" * 34, "b" * 35))
+
+    lines = render_header(header).splitlines()
+
+    assert lines == [f"{MARKER}owns        {'a' * 34},", f"{' ' * 18}{'b' * 35}"]
+    assert [len(line) for line in lines] == [53, 53]
+
+
+def test_a_header_is_an_immutable_value():
+    header = ModuleHeader(module="m", path="m.py", owns=("a",))
+
+    with pytest.raises(ValidationError):
+        header.owns = ("z",)
+
+
+def test_a_first_value_longer_than_the_width_is_kept_whole_with_the_rest_on_its_line():
+    """No `, ` fits inside the width, so there is nowhere to cut: the line stays long."""
+    header = ModuleHeader(module="m", path="m.py", owns=("a" * 100, "b"))
+
+    assert render_header(header) == f"{MARKER}owns        {'a' * 100}, b"
+
+
+@pytest.mark.parametrize(
+    ("doc", "block", "prose"),
+    [
+        # a tab is as good as a space for a wrapped line
+        ("archy:owns        a,\n\tb\nprose", ["archy:owns        a,", "\tb"], ["prose"]),
+        # prose that opens with a blank line keeps it
+        ("\nProse\n", [], ["", "Prose"]),
+        # an indented block line loses its trailing whitespace only
+        ("    archy:owns a   ", ["    archy:owns a"], []),
+    ],
+)
+def test_split_block_edge_cases(doc: str, block: list[str], prose: list[str]):
+    assert split_block(doc) == (block, prose)
+
+
+_BLOCK = "archy:owns        z"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # CRLF: the offsets must be counted in physical lines across a multi-line docstring
+        (
+            '# c\r\n"""d\r\ne\r\n"""\r\nx = 1\r\n',
+            '# c\r\n"""d\r\ne\r\n\narchy:owns        z\n"""\r\nx = 1\r\n',
+        ),
+        # CR-only
+        ('# c\r"""d"""\rx = 1\r', '# c\r"""d\n\narchy:owns        z\n"""\rx = 1\r'),
+        # a comment preamble with no docstring, in each line ending
+        ("# c\r\nx = 1\r\n", '# c\r\n"""archy:owns        z\n"""\n\nx = 1\r\n'),
+        ("# c\rx = 1\r", '# c\r"""archy:owns        z\n"""\n\nx = 1\r'),
+        # an indented comment is still a comment, so the docstring goes below it
+        ("  # c\nx = 1\n", '  # c\n"""archy:owns        z\n"""\n\nx = 1\n'),
+        # a second string statement is not part of the docstring's span
+        ('"""d"""\n"""e"""\nx = 1\n', '"""d\n\narchy:owns        z\n"""\n"""e"""\nx = 1\n'),
+    ],
+    ids=[
+        "crlf-multiline",
+        "cr-only",
+        "crlf-preamble",
+        "cr-preamble",
+        "indented-comment",
+        "two-strings",
+    ],
+)
+def test_apply_header_counts_line_endings_and_spans_exactly(source: str, expected: str):
+    assert apply_header(source, _BLOCK) == expected
+
+
+def _gated(root: Path, **overrides):
+    """Headers for `root` with the report's gates and surfaces replaced."""
+    report = compute_conventions(root).model_copy(update=overrides)
+    return {h.module: h for h in compute_headers(report, root, discover_modules(root))}
+
+
+def _gate(code: int | None, control: str) -> Gate:
+    return Gate(
+        module="myapp.core.rules",
+        function="find_violations",
+        category="gate",
+        kind="sys.exit",
+        code=code,
+        control=control,
+        is_command=False,
+    )
+
+
+def test_a_gate_is_labelled_by_its_code_and_its_control_when_it_has_them(tmp_path: Path):
+    root = _project(tmp_path)
+    gates = (_gate(3, "flag:--strict"), _gate(3, ""), _gate(None, "hardcoded"), _gate(None, ""))
+
+    header = _gated(root, gates=gates)["myapp.core.rules"]
+
+    assert header.gates == (
+        "exit 3",
+        "exit 3 (flag:--strict)",
+        "non-zero exit",
+        "non-zero exit (hardcoded)",
+    )
+
+
+def test_a_consumer_family_lists_every_surface_separated_by_commas(tmp_path: Path):
+    root = _project(tmp_path)
+    surfaces = ("myapp.cli.run", "myapp.core.report", "myapp.core.rules")
+    family = SurfaceFamily(
+        kind="consumer", stem="load", module="myapp.core.rules", surfaces=surfaces
+    )
+
+    header = _gated(root, surfaces=(family,))["myapp.core.rules"]
+
+    assert header.mirrored_by == ("load -> myapp.cli.run, myapp.core.report, myapp.core.rules",)
+
+
+def test_a_module_with_a_broken_encoding_cookie_still_gets_its_header(tmp_path: Path):
+    """An unknown codec name is read as UTF-8 rather than losing the module (#649)."""
+    root = _project(tmp_path)
+    (root / "myapp" / "core" / "odd.py").write_bytes(
+        b"# coding: nonesuch\ndef public_fn():\n    pass\n"
+    )
+
+    assert _gated(root)["myapp.core.odd"].owns == ("public_fn",)
+
+
+def test_include_tests_adds_the_test_modules_to_the_census(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / "tests").mkdir()
+    (root / "tests" / "__init__.py").write_text("")
+    (root / "tests" / "test_rules.py").write_text("def test_it():\n    assert True\n")
+    report = compute_conventions(root)
+    modules = discover_modules(root)
+
+    without = {h.module for h in compute_headers(report, root, modules)}
+    with_tests = {h.module for h in compute_headers(report, root, modules, include_tests=True)}
+
+    assert "tests.test_rules" not in without
+    assert "tests.test_rules" in with_tests
+
+
+def test_one_unreadable_module_does_not_stop_the_ones_after_it(tmp_path: Path):
+    root = _project(tmp_path)
+    modules = discover_modules(root)
+    (root / "myapp" / "cli" / "run.py").unlink()  # sorts before myapp.core.rules
+
+    headers = {h.module for h in compute_headers(compute_conventions(root), root, modules)}
+
+    assert "myapp.cli.run" not in headers
+    assert "myapp.core.rules" in headers
+
+
+def test_a_path_is_relative_inside_the_root_and_absolute_outside_it(tmp_path: Path):
+    root = _project(tmp_path)
+    inner = root / "myapp" / "core"
+    report = compute_conventions(root)
+
+    headers = {h.module: h.path for h in compute_headers(report, inner, discover_modules(root))}
+
+    assert headers["myapp.core.rules"] == "rules.py"
+    assert headers["myapp.cli.run"] == str((root / "myapp" / "cli" / "run.py").resolve())
