@@ -26,6 +26,7 @@ from archy.headers import (
     compute_headers,
     existing_block,
     render_header,
+    split_block,
 )
 
 
@@ -119,6 +120,24 @@ def test_modules_with_nothing_derived_get_no_header(tmp_path: Path):
     (tmp_path / "myapp" / "nothing.py").write_text("_x = 1\n")
 
     assert [h.module for h in _headers(tmp_path)] == []
+
+
+@pytest.mark.parametrize(
+    ("fields", "empty"),
+    [
+        ({}, True),
+        ({"owns": ("a",)}, False),
+        # Each of the other two alone is enough to say something. Both used to
+        # be reachable only through a header that also owned a symbol, so a
+        # module with just a mirror or just a gate was untested (#1396).
+        ({"mirrored_by": ("m",)}, False),
+        ({"gates": ("g",)}, False),
+    ],
+)
+def test_a_header_is_empty_only_when_every_field_is(
+    fields: dict[str, tuple[str, ...]], empty: bool
+):
+    assert ModuleHeader(module="m", path="m.py", **fields).is_empty() is empty
 
 
 def test_write_preserves_prose_a_human_wrote(tmp_path: Path):
@@ -385,6 +404,38 @@ def test_write_names_refused_modules_and_continues(tmp_path: Path, fmt: str, doc
         assert "wrote 1 header(s) into 2 scanned module(s)" in result.output
     assert (pkg / "bad.py").read_text() == source
     assert existing_block((pkg / "good.py").read_text()) == "archy:owns        good_fn"
+
+
+def test_an_unparseable_module_does_not_stop_the_headers_for_the_rest(tmp_path: Path):
+    """One file `ast` cannot parse gets no header and no exception (#1395).
+
+    The command runs over a whole tree, so a syntax error in one module must not
+    take the others down with it. Both flags are exercised because `--check` and
+    `--write` each derive every header before they report.
+    """
+    root = _project(tmp_path)
+    broken = root / "myapp" / "core" / "broken.py"
+    broken.write_text("def broken(:\n")
+
+    checked = _check(root)
+    written = _write(root)
+
+    assert checked.exit_code == 1 and "myapp.core.rules" in checked.output, checked.output
+    assert "myapp.core.broken" not in checked.output
+    assert written.exit_code == 0, written.output
+    assert written.exception is None
+    assert broken.read_text() == "def broken(:\n"
+    assert existing_block((root / "myapp" / "core" / "rules.py").read_text()) is not None
+    assert _check(root).exit_code == 0
+
+
+def test_a_docstring_that_opens_with_an_indented_line_is_all_prose():
+    """No field line has been seen yet, so an indented line cannot continue one.
+
+    Starting inside the block would classify a human's first line as derived, and
+    a refresh then deletes it (#1396).
+    """
+    assert split_block("  indented first line\nprose") == ([], ["  indented first line", "prose"])
 
 
 def test_render_wraps_long_lists_under_the_value_column(tmp_path: Path):
