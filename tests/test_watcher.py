@@ -193,23 +193,45 @@ def test_debounced_fire_runs_sync(project: Path, tmp_path: Path):
         m.stop()
 
 
+class _RecordedTimer:
+    """A `threading.Timer` that never runs by itself: the test decides which one fires."""
+
+    made: list[_RecordedTimer]
+
+    def __init__(self, interval: float, function) -> None:
+        self.function = function
+        self.cancelled = False
+        self.daemon = False
+        type(self).made.append(self)
+
+    def start(self) -> None:
+        pass
+
+    def cancel(self) -> None:
+        self.cancelled = True
+
+
 def test_reset_timer_coalesces(project: Path, tmp_path: Path, monkeypatch):
-    # Short debounce so the test is fast; rapid events should collapse into one
-    # sync, not one per event.
-    monkeypatch.setattr(watcher_mod, "DEBOUNCE_SECONDS", 0.15)
+    """Five rapid events leave ONE pending timer, and firing it runs exactly one sync.
+
+    Timers are recorded, not run, so nothing depends on how fast the runner is. Without
+    the `cancel()` in `_reset_timer` all five stay pending and five syncs would follow.
+    """
+    _RecordedTimer.made = []
+    monkeypatch.setattr(watcher_mod.threading, "Timer", _RecordedTimer)
     m = _manager(project, tmp_path)
+    syncs: list[int] = []
+    monkeypatch.setattr(m, "sync_now", lambda: syncs.append(1))
     try:
         for _ in range(5):
             m._reset_timer()
-            time.sleep(0.02)  # all within the debounce window
-        # Only one timer is ever pending.
-        assert m._timer is not None
-        # The sync runs on the timer thread after the debounce, and a slow runner
-        # can take longer than any fixed sleep, so poll for convergence.
-        deadline = time.time() + 5
-        while time.time() < deadline and m.last_synced_at is None:
-            time.sleep(0.05)
-        assert m.last_synced_at is not None
+        # The fixture reached the thing: five events made five timers.
+        assert len(_RecordedTimer.made) == 5
+        pending = [t for t in _RecordedTimer.made if not t.cancelled]
+        assert pending == [_RecordedTimer.made[-1]]
+        for timer in pending:
+            timer.function()
+        assert syncs == [1]
     finally:
         m.stop()
 
