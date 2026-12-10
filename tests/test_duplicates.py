@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from archy.cli import main
 from archy.complexity import (
     FunctionComplexity,
+    FunctionFeatures,
     compute_function_complexity,
     extract_function_features,
     extract_token_bags,
@@ -24,6 +25,7 @@ from archy.duplicates import (
     _any_pair_co_changes,
     _Candidate,
     _cluster_by_similarity,
+    _is_exact,
     _is_vendored_path,
     _jaccard,
     _near_miss_group,
@@ -248,6 +250,48 @@ def test_same_class_false_for_module_level_functions():
 def test_same_class_false_across_modules():
     members = (_member("pkg.a", "Foo.bar"), _member("pkg.b", "Foo.bar"))
     assert _same_class(members) is False
+
+
+def test_same_class_false_across_sibling_nested_classes():
+    # Both live in `Outer`, but in different inner classes: only the last dot is dropped.
+    members = (_member("pkg.a", "Outer.A.m"), _member("pkg.a", "Outer.B.m"))
+    assert _same_class(members) is False
+    assert _same_class((_member("pkg.a", "Outer.A.m"), _member("pkg.a", "Outer.A.n"))) is True
+
+
+def _feats(*, decorators=(), trivial=False, body="x") -> FunctionFeatures:
+    return FunctionFeatures(decorators=decorators, is_trivial=trivial, concrete_hash=body)
+
+
+@pytest.mark.parametrize(
+    ("feats", "expected"),
+    [
+        # one unreadable member among otherwise identical bodies is not an exact clone
+        ([None, _feats()], False),
+        ([_feats(), None], False),
+        # no members, or none readable, is not an exact clone either
+        ([], False),
+        ([None], False),
+        ([None, None], False),
+        # identical readable bodies are exact; differing ones, or an empty hash, are not
+        ([_feats(), _feats()], True),
+        ([_feats(body="x"), _feats(body="y")], False),
+        ([_feats(body=""), _feats(body="")], False),
+    ],
+)
+def test_is_exact_needs_every_member_readable_and_one_non_empty_hash(feats, expected):
+    assert _is_exact(feats) is expected
+
+
+def test_trivial_property_members_are_classified_as_property_not_trivial():
+    """The `property` signal precedes `trivial`, so the reason names the decorator."""
+    group = _path_group("pkg/a.py", "pkg/b.py")
+    prop = _feats(decorators=("property",), trivial=True)
+    assert _variant_reason(group, [prop, prop]) == "property"
+    # the same two bodies without the decorator fall through to `trivial`
+    assert _variant_reason(group, [_feats(trivial=True), _feats(trivial=True)]) == "trivial"
+    # a property with a real body is neither
+    assert _variant_reason(group, [_feats(decorators=("property",))] * 2) is None
 
 
 def test_classify_variants_overload_reason(tmp_path: Path):
