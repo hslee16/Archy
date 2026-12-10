@@ -50,10 +50,15 @@ RUN_TIMEOUT = 6 * 3600
 NOT_MEASURED = ("timeout", "suspicious", "segfault", "no tests", "not checked", "interrupted")
 
 
+def _is_module(path: Path) -> bool:
+    parts = path.with_suffix("").parts
+    return path.suffix == ".py" and parts[:2] == ("src", "archy") and parts[-1] != "__init__"
+
+
 def module_glob(path: str | Path) -> str:
     """The mutmut name glob for one file under `src/archy`; ValueError for any other."""
     parts = Path(path).with_suffix("").parts
-    if Path(path).suffix != ".py" or parts[:2] != ("src", "archy") or parts[-1] == "__init__":
+    if not _is_module(Path(path)):
         raise ValueError(
             f"{path}: not a module under src/archy (a package __init__ is unsupported)"
         )
@@ -147,23 +152,63 @@ def _arguments(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _mutmut(copy: Path) -> str:
+    return str(copy / ".venv/bin/mutmut")
+
+
+def _survivor(copy: Path, name: str) -> str:
+    """One survivor and the lines before and after, as printed."""
+    shown = _run([_mutmut(copy), "show", name], copy).stdout
+    diff = [
+        f"          {line}"
+        for line in shown.splitlines()
+        if line[:1] in "+-" and line[:3] not in {"---", "+++"}
+    ]
+    return "\n".join([f"SURVIVED  {name}", *diff])
+
+
 def _report(copy: Path, found: dict[str, list[str]]) -> int:
-    killed, survived = len(found.get("killed", [])), found.get("survived", [])
+    survived = found.get("survived", [])
     unmeasured = {st: ns for st, ns in found.items() if any(word in st for word in NOT_MEASURED)}
     missed = sum(len(ns) for ns in unmeasured.values())
-    print(f"{killed} killed, {len(survived)} survived, {missed} not measured")
+    print(f"{len(found.get('killed', []))} killed, {len(survived)} survived, {missed} not measured")
     for name in survived:
-        shown = _run([str(copy / ".venv/bin/mutmut"), "show", name], copy).stdout
-        diff = [
-            line
-            for line in shown.splitlines()
-            if line[:1] in "+-" and line[:3] not in {"---", "+++"}
-        ]
-        print(f"SURVIVED  {name}")
-        print("\n".join(f"          {line}" for line in diff))
+        print(_survivor(copy, name))
     for status, names in unmeasured.items():
         print(f"NOT MEASURED ({status}): " + ", ".join(names))
     return 1 if unmeasured else 0
+
+
+def _prepare(copy: Path, python: str) -> str | None:
+    """Fill `copy` and build its environment; the reason it could not, or None."""
+    top = copy_tree(Path.cwd(), copy)
+    commit_copy(copy)
+    with (copy / "pyproject.toml").open("a", encoding="utf-8") as handle:
+        handle.write(build_config(top, deselected()))
+    interpreter = str(copy / ".venv/bin/python")
+    install = ["uv", "pip", "install", "--python", interpreter, "-e", ".[contracts]"]
+    for cmd in (
+        ["uv", "venv", "--python", python, str(copy / ".venv")],
+        [*install, "--group", "dev", MUTMUT],
+    ):
+        done = _run(cmd, copy)
+        if done.returncode:
+            return " ".join(done.stderr.strip().splitlines()[-1:]) or "setup failed"
+    return None
+
+
+def _mutate(copy: Path, globs: list[str]) -> str | None:
+    """Run mutmut over `globs`; the reason it stopped, or None."""
+    ran = _run([_mutmut(copy), "run", *globs], copy, RUN_TIMEOUT)
+    if not ran.returncode:
+        return None
+    failed = [ln for ln in (ran.stdout + ran.stderr).splitlines() if ln.startswith("FAILED")]
+    return "\n".join(
+        [
+            *(failed or ["mutmut stopped"]),
+            "A test fails inside the copy: see bench/mutmut_deselect.txt.",
+        ]
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -178,37 +223,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     copy = Path(tempfile.mkdtemp(prefix="archy-mutmut-"))
     try:
-        top = copy_tree(Path.cwd(), copy)
-        commit_copy(copy)
-        with (copy / "pyproject.toml").open("a", encoding="utf-8") as handle:
-            handle.write(build_config(top, deselected()))
-        setup = [
-            ["uv", "venv", "--python", args.python, str(copy / ".venv")],
-            [
-                "uv",
-                "pip",
-                "install",
-                "--python",
-                str(copy / ".venv/bin/python"),
-                "-e",
-                ".[contracts]",
-                "--group",
-                "dev",
-                MUTMUT,
-            ],
-        ]
-        for cmd in setup:
-            done = _run(cmd, copy)
-            if done.returncode:
-                print(done.stderr.strip().splitlines()[-1:] or "setup failed", file=sys.stderr)
-                return 1
-        ran = _run([str(copy / ".venv/bin/mutmut"), "run", *globs], copy, RUN_TIMEOUT)
-        if ran.returncode:
-            tail = [ln for ln in (ran.stdout + ran.stderr).splitlines() if ln.startswith("FAILED")]
-            print("\n".join(tail or ["mutmut stopped"]), file=sys.stderr)
-            print("A test fails inside the copy: see bench/mutmut_deselect.txt.", file=sys.stderr)
+        stopped = _prepare(copy, args.python) or _mutate(copy, globs)
+        if stopped:
+            print(stopped, file=sys.stderr)
             return 1
-        results = _run([str(copy / ".venv/bin/mutmut"), "results", "--all", "true"], copy).stdout
+        results = _run([_mutmut(copy), "results", "--all", "true"], copy).stdout
         return _report(copy, tally(results, globs))
     finally:
         if args.keep:
