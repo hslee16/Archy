@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from archy.install import paths
 
 
@@ -40,5 +38,9 @@ def test_user_profile_falls_back_to_home(monkeypatch, tmp_path):
     assert paths.user_profile() == tmp_path / "profile"
 
 
-def test_home_is_a_path():
-    assert isinstance(paths.home(), Path)
+def test_home_is_the_user_home_directory(monkeypatch, tmp_path):
+    # `Path.home()` reads USERPROFILE on Windows and HOME elsewhere; set both so
+    # the answer is one this test chose.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert paths.home() == tmp_path
