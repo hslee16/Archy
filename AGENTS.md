@@ -134,6 +134,14 @@ perfection: five consecutive review rounds each found a test the previous round
 had just declared sound, including tests written specifically to close this
 class of gap. `bench/mutate.py` does it in bulk, and `--since origin/main` limits it to the lines
 a branch changed; by hand is fine for one test.
+`bench/mutmut_run.py` does it with mutmut in a throwaway copy, in minutes where `mutate.py`
+takes hours, and it mutates kinds `mutate.py` has no operator for (a swapped method, a
+dropped or `None` argument, `or True`, `continue` to `break`); `--since origin/main` or
+`--files src/archy/x.py`. It needs Python 3.12+ (it makes its own environment) and a
+list of tests that fail only inside mutmut's copy, `bench/mutmut_deselect.txt`: when a run
+stops at "failed to collect stats", add the test there with the reason. Neither `mutate.py` nor
+`mutmut_run.py` is a CI
+gate (#1388).
 
 **A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
 refactor that is meant to change no output: `uv run python bench/equivalence.py --base
