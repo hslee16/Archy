@@ -804,6 +804,56 @@ def test_near_miss_clusters_gapped_clone(tmp_path: Path):
     assert {m.qualified_name for m in g.members} == {"alpha", "beta"}
 
 
+_LOOP = (
+    "    for it in items:\n"
+    "        if it > 0:\n"
+    "            total = total + it\n"
+    "            kept.append(it)\n"
+)
+
+
+def _big_near_body(name: str, extra: str = "") -> str:
+    """A function of six `_LOOP`s, so it is much larger than `_NEAR_BODY`."""
+    head = f"def {name}(items):\n    total = 0\n    kept = []\n"
+    return head + _LOOP * 6 + extra + "    return total, kept\n"
+
+
+def test_near_miss_groups_rank_by_similarity_before_size(tmp_path: Path):
+    """The more similar pair ranks first even though the other pair is four times the size.
+
+    Pair A is `_NEAR_BODY` plus one inserted statement (Jaccard 52/61 = 0.852, redundancy 61).
+    Pair B is a much larger function plus five inserted statements, so it is the less similar
+    pair (0.838) and the bigger one (redundancy 259). Sorting by redundancy would put B first.
+    """
+    pkg = _make_pkg(tmp_path)
+    (pkg / "a.py").write_text(_NEAR_BODY.format(n="a_one"))
+    (pkg / "b.py").write_text(_near_variant("a_two"))
+    extra = (
+        "    seen = set()\n"
+        "    seen.add(total)\n"
+        "    count = len(seen)\n"
+        "    other = [count]\n"
+        "    more = other\n"
+    )
+    (pkg / "c.py").write_text(_big_near_body("b_one"))
+    (pkg / "d.py").write_text(_big_near_body("b_two", extra))
+    modules, results = parse_project(tmp_path)
+
+    groups = compute_near_duplicates(modules, results, min_size=10, min_similarity=0.8).groups
+
+    # the fixture reaches the branch: similarity and size disagree about the order
+    by_name = {g.members[0].qualified_name: g for g in groups}
+    sim_a, sim_b = by_name["a_one"].similarity, by_name["b_one"].similarity
+    assert sim_a is not None
+    assert sim_b is not None
+    assert sim_a > sim_b
+    assert by_name["a_one"].redundancy < by_name["b_one"].redundancy
+    assert [g.members[0].qualified_name for g in groups] == ["a_one", "b_one"]
+    assert by_name["a_one"].similarity == pytest.approx(52 / 61)
+    # a near-miss is never byte-identical, and `_near_miss_group` never sets the flag
+    assert [g.exact for g in groups] == [False, False]
+
+
 def test_near_miss_members_order_by_module_then_line_then_name(tmp_path: Path):
     """Same order as the exact pass: module, then line, then name.
 
@@ -918,6 +968,16 @@ def test_a_near_miss_group_reports_its_weakest_edge_and_its_median_size():
     assert group.size == 12
     assert group.member_count == 3
     assert group.redundancy == 12 * 2
+
+
+def test_a_two_member_near_miss_group_ranks_by_its_larger_member():
+    """With two members the median index is 1, so the group is as big as the larger one."""
+    items = [_cand("a", 10, {"x": 1}), _cand("b", 14, {"x": 1})]
+
+    group = _near_miss_group(items, [0, 1], {frozenset({0, 1}): 0.9}, 0.5)
+
+    assert group.size == 14
+    assert group.redundancy == 14
 
 
 def test_variant_signals_apply_in_their_documented_order_and_abstain_without_evidence():
