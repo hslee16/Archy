@@ -18,7 +18,9 @@ coverage it records, and archy supports 3.10), mutmut's config is appended to th
 `pyproject.toml`, and the copy is removed afterwards unless `--keep`.
 
 A survivor is a change no test noticed; it still needs a human to say whether it is a
-gap or an equivalent mutant. `timeout`, `suspicious` and `segfault` are NOT MEASURED, and
+gap or an equivalent mutant. `timeout`, `suspicious` and `segfault` are NOT MEASURED (a
+`segfault` here is a real SIGSEGV in mutmut's forked worker, seen on macOS in about a quarter of
+the mutants of `cycles.py`, `coupling.py` and `score_compare.py`, #1423), and
 so is any mutant mutmut did not reach: they are named, and the run exits 1, never counted
 as killed. A run whose own tests fail inside the copy stops at "failed to collect stats":
 add the test to `bench/mutmut_deselect.txt` with the reason, never to a skip list here.
