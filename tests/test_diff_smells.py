@@ -625,6 +625,35 @@ SAMPLE = (
     "\n\ndef exc(a):\n    for x in a:\n        for y in x:\n            for z in y:\n"
     "                try:\n                    pass\n                except Exception:\n"
     "                    pass\n"
+    # One function at each threshold and one just under it (#1364), so moving a default
+    # in either direction changes the records. `five` has 5 parameters (the limit),
+    # `four` 4; `edge71` has 71 code lines (the limit), `edge70` 70.
+    "\n\ndef five(a, b, c, d, e):\n    pass\n"
+    "\n\ndef four(a, b, c, d):\n    pass\n"
+    "\n\ndef edge71():\n"
+    + "    y = 1\n" * 70
+    + "\n\ndef edge70():\n"
+    + "    y = 1\n" * 69
+    # Depth 3 is under the nesting limit, and `with`, `try`/`finally` and a comprehension
+    # inside it must not add a level; one boolean operator is under the limit of two.
+    + "\n\ndef three(a):\n    if a:\n        for x in a:\n            while x:\n"
+    "                pass\n"
+    "\n\ndef with_(a):\n    if a:\n        for x in a:\n            while x:\n"
+    "                with x:\n                    pass\n"
+    "\n\ndef fin(a):\n    if a:\n        for x in a:\n            while x:\n"
+    "                try:\n                    pass\n                finally:\n"
+    "                    pass\n"
+    "\n\ndef comp(a):\n    if a:\n        for x in a:\n            while x:\n"
+    "                y = [z for z in x if z]\n"
+    "\n\ndef one_op(a, b):\n    if a and b:\n        pass\n"
+    # An `except` handler is a level but not a nesting construct: after 3 loops it is the
+    # fourth, and an `if` inside it does not make a fifth. A ternary assigned inside 3
+    # loops is the fourth level too, and a ternary inside a ternary adds none.
+    "\n\ndef handler(a):\n    for x in a:\n        for y in x:\n            for z in y:\n"
+    "                try:\n                    pass\n                except Exception:\n"
+    "                    if z:\n                        pass\n"
+    "\n\ndef tern(a):\n    for x in a:\n        for y in x:\n            for z in y:\n"
+    "                v = 1 if z else (2 if a else 3)\n"
 )
 
 
@@ -642,6 +671,17 @@ PINNED = [
     ("big", "Large Method", 72, "p", True, "c975d00dacb2a2e6133f7138189cadf7"),
     ("chain", "Deep, Nested Complexity", 4, "a", False, "4f628ca2aff95a84703841e20a03b233"),
     ("exc", "Deep, Nested Complexity", 4, "a", False, "a243e14d58cf1db2a18b1f1a32b830ab"),
+    (
+        "five",
+        "Excess Number of Function Arguments",
+        5,
+        "a,b,c,d,e",
+        True,
+        "33f5f79c4d972e62e01eca000e6230e9",
+    ),
+    ("edge71", "Large Method", 71, "", True, "89bb634aa53bfe7c6e10e92dad0ae70f"),
+    ("handler", "Deep, Nested Complexity", 4, "a", False, "d4e98488369c05de43d311201c2993b3"),
+    ("tern", "Deep, Nested Complexity", 4, "a", False, "cdfd09c561ed4038b96d54ac55aef745"),
 ]
 
 
