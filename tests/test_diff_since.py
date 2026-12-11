@@ -333,3 +333,29 @@ def test_diff_since_reports_case_collision_error_on_case_insensitive_fs(
 
     assert result.exit_code == 1, result.output
     assert "paths differ only in case" in result.output
+
+
+def test_a_ref_with_an_empty_tree_is_refused_in_one_line_not_a_traceback(tmp_path: Path):
+    """#1371: `git archive` of an empty tree is not a readable tar; the base holds nothing."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    init_git_repo(root)
+    git(root, "commit", "-q", "--allow-empty", "-m", "empty")
+    (root / "pkg").mkdir()
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "a.py").write_text("X = 1\n")
+    _commit(root, "code")
+    assert _git_out(root, "ls-tree", "-r", "HEAD~1").strip() == ""
+
+    with (
+        pytest.raises(ValueError, match="could not extract 'HEAD~1' from git: no readable"),
+        checkout_at(root, "HEAD~1"),
+    ):
+        pass
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD~1"])
+
+    assert result.exit_code == 1, result.output
+    assert "no readable archive" in result.output
+    assert "Traceback" not in result.output
+    assert isinstance(result.exception, SystemExit)
