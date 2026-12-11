@@ -19,7 +19,8 @@ import pytest
 # shadow stdlib/installed imports, mirroring tests/test_embedding_oracle_pairs.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (path set by the helpers)
+import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (path set above)
+from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (path set above)
     CALIBRATION_N,
     DATA,
     EXTRACT_VERSION,
@@ -44,6 +45,16 @@ from tests.embedding_oracle_extract_helpers import (
 )
 
 
+def _pin_sha(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
+
+
+def _wire_main(monkeypatch: pytest.MonkeyPatch, rows: object) -> None:
+    """Pin the two inputs `main` reads before it extracts: the git sha and the ledger rows."""
+    _pin_sha(monkeypatch)
+    monkeypatch.setattr(mod, "_rows", lambda names: rows)
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     root = tmp_path / "work"
@@ -63,8 +74,6 @@ def test_reason_class_groups_a_drop_by_its_text_before_the_colon() -> None:
 @pytest.fixture
 def pilot_pr(repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict:
     """A real two-commit repository wired in as the clone, with a ledger row for it."""
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     base = commit(repo, {"pkg/__init__.py": "", "pkg/a.py": big("existing")})
     head = commit(repo, {"pkg/b.py": big("fresh")})
     monkeypatch.setattr(mod, "OUT", tmp_path / "out")
@@ -73,8 +82,6 @@ def pilot_pr(repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dic
 
 
 def test_run_shard_reports_agreement_and_disagreement_with_the_ledger(pilot_pr: dict) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     agree = mod.run_shard("pilot", [pilot_pr])
     assert agree["reproduction"] == {"7": {"ledger": "measured", "mine": "measured"}}
     assert agree["reproduction_mismatches"] == {}
@@ -89,10 +96,7 @@ def test_run_shard_reports_agreement_and_disagreement_with_the_ledger(pilot_pr: 
 def test_main_exits_3_on_a_reproduction_mismatch_and_0_otherwise(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
-    monkeypatch.setattr(mod, "_rows", lambda names: {"pilot": [pilot_pr]})
+    _wire_main(monkeypatch, {"pilot": [pilot_pr]})
     assert mod.main(["--shard", "pilot"]) == 0
     manifest = json.loads((mod.OUT / "SHARDS.json").read_text())
     assert manifest["ok"] is True
@@ -163,8 +167,6 @@ def test_the_reuse_set_is_the_preregistered_one() -> None:
 def test_git_sha_marks_tracked_changes_dirty_and_ignores_untracked_files(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     sha = commit(repo, {"bench/x.py": "a = 1\n", "src/y.py": "b = 1\n"})
     monkeypatch.setattr(mod, "REPO_ROOT", repo)
     assert git_sha() == sha  # clean
@@ -195,8 +197,6 @@ def test_only_a_result_a_rerun_would_reproduce_is_final(result: dict, final: boo
 def test_pr_result_caches_final_results_and_retries_the_rest(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     calls: list[int] = []
     answers = iter([{"dropped": "git: transient"}, {"fns": [], "texts": {}}])
 
@@ -239,8 +239,6 @@ def _entry(**override: object) -> dict:
 def test_pr_result_refuses_a_cache_entry_it_cannot_trust(
     entry: object, why: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     monkeypatch.setattr(mod, "_measure", lambda row: {"fns": [], "texts": {"fresh": "x"}})
     path = tmp_path / "9.json"
     row = {"key": "9", "base": "b", "head": "h"}
@@ -263,8 +261,6 @@ def test_pr_result_refuses_a_cache_entry_it_cannot_trust(
 def test_one_prs_failure_is_a_drop_and_never_an_exception(
     exc: Exception, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     def boom(row: dict) -> Path:
         raise exc
 
@@ -277,8 +273,6 @@ def test_one_prs_failure_is_a_drop_and_never_an_exception(
 def test_an_interrupt_exits_cleanly_and_says_how_to_resume(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     def interrupted(name: str, rows: object) -> dict:
         raise KeyboardInterrupt
 
@@ -291,8 +285,6 @@ def test_an_interrupt_exits_cleanly_and_says_how_to_resume(
 def test_a_failed_write_leaves_the_previous_file_intact(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     target = tmp_path / "x.json"
     mod._atomic_write(target, b"old")
     assert target.read_bytes() == b"old" and not list(tmp_path.glob("*.tmp"))
@@ -334,12 +326,9 @@ def test_parity_with_the_ledger_firings_is_exact_on_path_name_line_and_newness(
 def test_main_exits_3_on_a_parity_mismatch_even_when_the_classes_agree(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
     ghost = {"path": "pkg/zzz.py", "qualified_name": "ghost", "line": 1, "new": True}
     row = {**pilot_pr, "firings": [{"members": [ghost]}]}
-    monkeypatch.setattr(mod, "_rows", lambda names: {"pilot": [row]})
+    _wire_main(monkeypatch, {"pilot": [row]})
     assert mod.main(["--shard", "pilot"]) == 3  # the ledger says measured, and so do we
     manifest = json.loads((mod.OUT / "SHARDS.json").read_text())
     assert manifest["ok"] is False
@@ -352,7 +341,6 @@ def ledgers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
     """Ledgers on disk, wired in as the data directory and the pilot ledger; returns the
     measured rows. One repository holds 20 of the 60 measured PRs, so the cap of 5 binds in a
     draw of 40; two more rows are unmeasured and must never be drawn."""
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
 
     def row(i: int) -> dict:
         repo = "r/big" if i < 20 else f"r/{i}"
@@ -376,8 +364,6 @@ def ledgers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
 
 
 def test_rows_wires_pilot_and_calibration_from_the_ledgers(ledgers: list[dict]) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     got = mod._rows(["pilot", "calibration"])
     assert [r["key"] for r in got["pilot"]] == [9000, 9001, 9002]
     cal = {str(r["key"]) for r in got["calibration"]}
@@ -389,8 +375,6 @@ def test_rows_wires_pilot_and_calibration_from_the_ledgers(ledgers: list[dict]) 
 
 
 def test_the_cli_has_no_way_to_name_the_evaluation_subset(ledgers: list[dict]) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
     assert len(ledgers) == 60  # reached: the ledgers are wired in
     with pytest.raises(SystemExit):  # argparse refuses any other shard name
         mod.main(["--shard", "evaluation"])
@@ -400,10 +384,7 @@ def test_the_cli_has_no_way_to_name_the_evaluation_subset(ledgers: list[dict]) -
 def test_the_manifest_keeps_blocks_it_does_not_own_and_drops_the_legacy_sha(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
-    monkeypatch.setattr(mod, "_rows", lambda names: {"pilot": [pilot_pr]})
+    _wire_main(monkeypatch, {"pilot": [pilot_pr]})
     mod.OUT.mkdir(parents=True)
     kept = {"extractor_version": EXTRACT_VERSION}
     prior = {
@@ -422,10 +403,7 @@ def test_the_manifest_keeps_blocks_it_does_not_own_and_drops_the_legacy_sha(
 def test_a_manifest_that_mixes_extractor_versions_is_not_ok(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
-    monkeypatch.setattr(mod, "_rows", lambda names: {"pilot": [pilot_pr]})
+    _wire_main(monkeypatch, {"pilot": [pilot_pr]})
     mod.OUT.mkdir(parents=True)
     stale = {"extractor_version": "1"}  # the other shard was written by an older version
     (mod.OUT / "SHARDS.json").write_text(json.dumps({"shards": {"calibration": stale}}))
@@ -437,11 +415,8 @@ def test_a_manifest_that_mixes_extractor_versions_is_not_ok(
 def test_an_interrupted_run_leaves_the_manifest_not_ok(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
     rows = {"pilot": [pilot_pr], "calibration": [pilot_pr]}
-    monkeypatch.setattr(mod, "_rows", lambda names: rows)
+    _wire_main(monkeypatch, rows)
     assert mod.main([]) == 0  # both shards good first
     good = json.loads((mod.OUT / "SHARDS.json").read_text())
     assert good["ok"] is True  # the fixture reaches a good manifest to spoil
@@ -462,11 +437,8 @@ def test_an_interrupted_run_leaves_the_manifest_not_ok(
 def test_each_shard_is_recorded_as_soon_as_it_audits(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
     rows = {"pilot": [pilot_pr], "calibration": [pilot_pr]}
-    monkeypatch.setattr(mod, "_rows", lambda names: rows)
+    _wire_main(monkeypatch, rows)
     real = mod.run_shard
 
     def second_shard_crashes(name: str, rs: list[dict]) -> dict:
@@ -488,9 +460,7 @@ def test_each_shard_is_recorded_as_soon_as_it_audits(
 def test_the_manifest_states_how_much_the_parity_check_covered(
     pilot_pr: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (bench/ on sys.path)
-
-    monkeypatch.setattr(mod, "git_sha", lambda: "sha")
+    _pin_sha(monkeypatch)
     new = {"path": "pkg/b.py", "qualified_name": "fresh", "line": 1, "new": True}
     old = {"path": "pkg/a.py", "qualified_name": "existing", "line": 1, "new": False}
     with_firing = {**pilot_pr, "firings": [{"members": [new, old]}]}
