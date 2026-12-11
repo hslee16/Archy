@@ -83,8 +83,7 @@ def run_impact(
     max_chains: int = DEFAULT_MAX_CHAINS,
     co_change: bool = False,
 ) -> Impact:
-    if not files:
-        raise ValueError("pass at least one file (got files=[])")
+    _require_files(files)
     if max_chains == 0:
         raise ValueError("--max-chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
@@ -123,8 +122,7 @@ def run_affected(
     depth: int | None,
     test_filter: str | None,
 ) -> Affected:
-    if not files:
-        raise ValueError("pass at least one file (got files=[])")
+    _require_files(files)
     graph = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, files)
     return find_affected(
@@ -158,13 +156,22 @@ def run_graph_focus(
 
     reachable = _reachable_from(graph, resolved, depth, direction)
     sub = graph.subgraph(reachable).copy()
-    sub.graph["root"] = graph.graph.get("root")
-    sub.graph["parse_errors"] = graph.graph.get("parse_errors", ())
+    _carry_graph_meta(graph, sub)
     return _graph_payload_from(
         sub,
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
     )
+
+
+def _require_files(files: list[Path]) -> None:
+    if not files:
+        raise ValueError("pass at least one file (got files=[])")
+
+
+def _require_at_least_one(name: str, value: int) -> None:
+    if value < 1:
+        raise ValueError(f"{name} must be >= 1; got {value}")
 
 
 def _validate_direction_depth(direction: str, depth: int) -> None:
@@ -265,8 +272,7 @@ def _external_dep_counts(graph, internal_set: set[str]) -> dict[str, int]:
 
 
 def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
-    if top_n <= 0:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    _require_at_least_one("top_n", top_n)
 
     graph = _load_graph(path, internal_only=False)
     internal = [n for n, d in graph.nodes(data=True) if not d.get("external")]
@@ -307,8 +313,7 @@ def run_graph_dump(
     internal_only: bool,
     max_nodes: int,
 ) -> GraphPayload | GraphTooLargePayload:
-    if max_nodes < 1:
-        raise ValueError(f"max_nodes must be >= 1; got {max_nodes}")
+    _require_at_least_one("max_nodes", max_nodes)
     graph = _load_graph(path, internal_only=internal_only)
     node_count = graph.number_of_nodes()
     if node_count > max_nodes:
@@ -350,10 +355,8 @@ def run_graph(
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
-    if max_nodes < 1:
-        raise ValueError(f"max_nodes must be >= 1; got {max_nodes}")
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    _require_at_least_one("max_nodes", max_nodes)
+    _require_at_least_one("top_n", top_n)
     if focus:
         return run_graph_focus(
             path,
@@ -437,9 +440,14 @@ def _empty_subgraph(graph):
     import networkx as nx
 
     empty: nx.DiGraph = nx.DiGraph()
-    empty.graph["root"] = graph.graph.get("root")
-    empty.graph["parse_errors"] = graph.graph.get("parse_errors", ())
+    _carry_graph_meta(graph, empty)
     return empty
+
+
+def _carry_graph_meta(source, target) -> None:
+    """Copy the two graph attributes a payload reads onto a subgraph built from `source`."""
+    target.graph["root"] = source.graph.get("root")
+    target.graph["parse_errors"] = source.graph.get("parse_errors", ())
 
 
 def _graph_payload_from(

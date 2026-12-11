@@ -424,16 +424,7 @@ def dsm(
     _require_dsm_bounds(focus_depth, max_nodes)
     from archy.dsm import render_ascii, render_json
 
-    current = _dsm_from_path(
-        path,
-        _DsmQuery(
-            group_by=group_by,
-            weight=weight,
-            focus=focus,
-            focus_depth=focus_depth,
-            package=package,
-        ),
-    )
+    current = _dsm_from_path(path, _DsmQuery.from_command())
 
     if diff_path is not None:
         click.echo(_dsm_diff_output(diff_path, current, fmt))
@@ -524,14 +515,7 @@ def render(
     if view == "trend":
         html = _trend_html(path, last_n)
     else:
-        query = _DsmQuery(
-            group_by=group_by,
-            weight=weight,
-            focus=focus,
-            focus_depth=focus_depth,
-            package=package,
-        )
-        html = _dsm_html(path, query, max_nodes)
+        html = _dsm_html(path, _DsmQuery.from_command(), max_nodes)
 
     if out_path is None:
         click.echo(html, nl=False)
@@ -584,6 +568,12 @@ class _DsmQuery(BaseModel):
     focus: str | None
     focus_depth: int
     package: str | None
+
+    @classmethod
+    def from_command(cls) -> _DsmQuery:
+        """The query the running command was given: a sixth knob is one new field here."""
+        params = click.get_current_context().params
+        return cls(**{name: params[name] for name in cls.model_fields})
 
 
 def _dsm_from_path(path: Path, query: _DsmQuery):
