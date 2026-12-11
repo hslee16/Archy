@@ -139,8 +139,11 @@ takes hours, and it mutates kinds `mutate.py` has no operator for (a swapped met
 dropped or `None` argument, `or True`, `continue` to `break`); `--since origin/main` or
 `--files src/archy/x.py`. It needs Python 3.12+ (it makes its own environment) and a
 list of tests that fail only inside mutmut's copy, `bench/mutmut_deselect.txt`: when a run
-stops at "failed to collect stats", add the test there with the reason. Neither `mutate.py` nor
-`mutmut_run.py` is a CI gate (#1388).
+stops at "failed to collect stats", add the test there with the reason. On macOS some mutants
+end as a real `SIGSEGV` (exit code -11) in mutmut's forked worker, about a quarter of those in
+`cycles.py`, `coupling.py` and `score_compare.py` and most in the functions that run `git`
+(#1423); they are reported as not measured, the run exits 1, and they are not a clean result: use
+`mutate.py` for those functions. Neither `mutate.py` nor `mutmut_run.py` is a CI gate (#1388).
 
 **A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
 refactor that is meant to change no output: `uv run python bench/equivalence.py --base
