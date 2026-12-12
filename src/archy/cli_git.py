@@ -73,7 +73,7 @@ from archy.mcp_runs_git import (
     _rows_for_lens,
     _validate_since,
 )
-from archy.path_kinds import is_test_path
+from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,
@@ -356,7 +356,9 @@ def coupling(path: Path, opts: _CouplingOptions) -> None:
 def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     """Co-change counts over the kept modules, or the CLI error saying why there are none."""
     keep = frozenset(
-        p for p in internal_module_paths(g) if opts.include_tests or not is_test_path(p)
+        p
+        for p in internal_module_paths(g)
+        if opts.include_tests or not is_test_path(project_relative_path(p, path))
     )
     with _since_errors():
         cochange = git_cochange(path, since=opts.since, keep_paths=keep)
@@ -434,7 +436,8 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
     rows = classify_variants(
         compute_duplicates(
             modules, parse_results, min_size=opts.min_nodes, min_members=opts.min_members
-        )
+        ),
+        root=path,
     )
     if opts.co_change:
         rows = _demote_without_cochange(rows, path, modules)

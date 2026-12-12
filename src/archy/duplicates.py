@@ -85,7 +85,7 @@ from archy.complexity import (
 )
 from archy.graph_models import Module
 from archy.parser import ParseResult
-from archy.path_kinds import is_test_path
+from archy.path_kinds import is_test_path, project_relative_path
 
 _V = TypeVar("_V")
 
@@ -536,13 +536,17 @@ def _same_class(members: tuple[DuplicateMember, ...]) -> bool:
     return len(scopes) == 1
 
 
-def classify_variants(groups: list[DuplicateGroup]) -> list[DuplicateGroup]:
+def classify_variants(
+    groups: list[DuplicateGroup], *, root: Path | None = None
+) -> list[DuplicateGroup]:
     """Finalize each group's `category` / `variant_reason` from member source.
 
     Demotes likely-intentional clusters (issue #242) to the `"variant"` tier:
     `@overload` stubs, trivial `@property` shims, pure-boilerplate bodies, and
     same-class sibling methods. Reads each member file at most once; a member
     whose file cannot be read is treated as featureless (its signals abstain).
+    For members under `root`, path signals use project-relative paths;
+    member paths stay unchanged for source reads and returned results.
     """
     features_by_path: dict[str, dict[int, FunctionFeatures]] = {}
 
@@ -552,7 +556,7 @@ def classify_variants(groups: list[DuplicateGroup]) -> list[DuplicateGroup]:
     classified: list[DuplicateGroup] = []
     for group in groups:
         feats = [features_for(m.path).get(m.line) for m in group.members]
-        reason = _variant_reason(group, feats)
+        reason = _variant_reason(group, feats, root=root)
         classified.append(
             group.model_copy(
                 update={
@@ -690,12 +694,14 @@ def _has_decorator(feat: FunctionFeatures | None, suffix: str) -> bool:
     return feat is not None and any(d.rsplit(".", 1)[-1] == suffix for d in feat.decorators)
 
 
-def _variant_reason(group: DuplicateGroup, feats: list[FunctionFeatures | None]) -> str | None:
+def _variant_reason(
+    group: DuplicateGroup, feats: list[FunctionFeatures | None], *, root: Path | None = None
+) -> str | None:
     """Which de-noise signal (if any) makes this cluster a likely-intentional variant.
 
     Precedence: overload -> property -> vendored -> test -> trivial -> same_class.
     The decorator and `is_trivial` signals read member source; `vendored` / `test`
-    are pure-path (issue #247) and so fire even when a member file is unreadable.
+    are path-based (issue #247) and so fire even when a member file is unreadable.
     Every signal requires *all* members to qualify: a cross-tier cluster (one test
     or vendored member sharing a body with real source) stays primary, since that
     is a genuine "your source duplicates isolated code" finding worth surfacing.
@@ -704,19 +710,25 @@ def _variant_reason(group: DuplicateGroup, feats: list[FunctionFeatures | None])
     """
     present = [f for f in feats if f is not None]
     for reason, holds in _VARIANT_SIGNALS:
-        if holds(group, feats, present):
+        if holds(group, feats, present, root):
             return reason
     return None
 
 
 def _all_overloads(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
     return bool(present) and all(_has_decorator(f, "overload") for f in feats)
 
 
 def _all_trivial_properties(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
     return (
         bool(present)
@@ -726,25 +738,37 @@ def _all_trivial_properties(
 
 
 def _all_vendored(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
-    return all(_is_vendored_path(m.path) for m in group.members)
+    return all(_is_vendored_path(project_relative_path(m.path, root)) for m in group.members)
 
 
 def _all_in_tests(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
-    return all(is_test_path(m.path) for m in group.members)
+    return all(is_test_path(project_relative_path(m.path, root)) for m in group.members)
 
 
 def _all_trivial(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
     return bool(present) and all(f.is_trivial for f in present)
 
 
 def _is_same_class_group(
-    group: DuplicateGroup, feats: list[FunctionFeatures | None], present: list[FunctionFeatures]
+    group: DuplicateGroup,
+    feats: list[FunctionFeatures | None],
+    present: list[FunctionFeatures],
+    root: Path | None = None,
 ) -> bool:
     return group.same_class
 

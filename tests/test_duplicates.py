@@ -22,7 +22,9 @@ from archy.duplicates import (
     DuplicateGroup,
     DuplicateMember,
     NearDuplicates,
+    _all_in_tests,
     _all_trivial,
+    _all_vendored,
     _any_pair_co_changes,
     _Candidate,
     _cluster_by_similarity,
@@ -428,6 +430,39 @@ def test_all_vendored_members_demote_to_variant():
     [out] = classify_variants([group])
     assert out.category == "variant"
     assert out.variant_reason == "vendored"
+
+
+@pytest.mark.parametrize(
+    "marker,signal,reason",
+    [
+        ("tests", _all_in_tests, "test"),
+        ("test", _all_in_tests, "test"),
+        ("third_party", _all_vendored, "vendored"),
+        ("site-packages", _all_vendored, "vendored"),
+        ("_vendor", _all_vendored, "vendored"),
+        ("vendored", _all_vendored, "vendored"),
+        ("module_utils", _all_vendored, "vendored"),
+    ],
+)
+def test_variant_path_signals_use_project_relative_paths(tmp_path: Path, marker, signal, reason):
+    root = tmp_path / marker / "myproj"
+    source = str(root / "app" / "a.py")
+    marked = str(root / marker / "b.py")
+    plain = _path_group(source, str(root / "app" / "b.py"))
+    isolated = _path_group(str(root / marker / "a.py"), marked)
+    mixed = _path_group(source, marked)
+    outside = _path_group(str(tmp_path / marker / "other" / "a.py"), marked)
+    assert signal(plain, [], [], root) is False
+    assert signal(isolated, [], [], root) is True
+    assert signal(mixed, [], [], root) is False
+    assert signal(outside, [], [], root) is True
+    [out] = classify_variants([plain], root=root)
+    assert out.category == "duplicate"
+    assert out.variant_reason is None
+    assert out.members == plain.members
+    [demoted] = classify_variants([isolated], root=root)
+    assert demoted.category == "variant"
+    assert demoted.variant_reason == reason
 
 
 def test_cross_tier_test_and_source_stays_primary():

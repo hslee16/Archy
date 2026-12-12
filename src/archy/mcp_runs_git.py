@@ -94,7 +94,8 @@ def run_duplicates(
         path, max_modules=resolve_max_modules(path), **graph_kwargs(path)
     )
     rows = classify_variants(
-        compute_duplicates(modules, results, min_size=min_nodes, min_members=members)
+        compute_duplicates(modules, results, min_size=min_nodes, min_members=members),
+        root=path,
     )
     if co_change:
         cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))

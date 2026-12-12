@@ -64,7 +64,7 @@ from archy.mcp_runs_core import (
     _validate_weight,
     resolve_against,
 )
-from archy.path_kinds import is_test_path
+from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 from archy.scan_config import resolve_run_all
@@ -100,7 +100,9 @@ def _with_co_changed(path: Path, graph, result: Impact) -> Impact:
     # (no git -> empty). Exclude modules already in `impacted` - the point is the
     # HIDDEN dependents. Only this path reads git history; resolving `files`
     # may also ask git for the work-tree root.
-    source_paths = frozenset(p for p in internal_module_paths(graph) if not is_test_path(p))
+    source_paths = frozenset(
+        p for p in internal_module_paths(graph) if not is_test_path(project_relative_path(p, path))
+    )
     cochange = git_cochange(path, keep_paths=source_paths)
     if cochange is None:
         return result
