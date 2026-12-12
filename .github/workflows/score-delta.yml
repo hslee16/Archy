@@ -43,14 +43,22 @@ jobs:
       # Smells in the files this PR changed (#1119): the head with `--since` the base, and
       # the base on those same files, both by this PR's archy so the delta is the code.
       # Tests are included on both sides so the two reports cover the same kind of file.
-      # A run that fails leaves `{}`, which the renderer says in words.
+      # Failed head analysis keeps its diagnostic artifact and fails the final gate.
       - name: Report smells in the changed files, head and base
+        id: health-delta
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/score"
-          uv run archy health . --since "$BASE_SHA" --include-tests --format json > "$out/health_head.json" || echo '{}' > "$out/health_head.json"
+          if uv run archy health . --since "$BASE_SHA" --include-tests --format json > "$out/health_head.json"; then
+            :
+          else
+            status=$?
+            echo '{}' > "$out/health_head.json"
+            exit "$status"
+          fi
           # Only files that exist on the base can be read there; a new file has no base findings.
           files=()
           while IFS= read -r f; do
@@ -79,3 +87,8 @@ jobs:
           name: score-delta
           path: ${{ runner.temp }}/score/
           retention-days: 1
+
+
+      - name: Require successful head health analysis
+        if: ${{ always() && steps.health-delta.outcome == 'failure' }}
+        run: exit 1
