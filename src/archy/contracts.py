@@ -299,9 +299,12 @@ def _drive_import_linter(
     finally:
         os.chdir(prior_cwd)
 
+    derived_from_archy_yaml = config_path is None and derived_from is not None
     contracts: list[ContractCheck] = []
     for contract, check in report.get_contracts_and_checks():
-        unmatched, matched_nothing = _expression_coverage(contract, report.graph)
+        unmatched, matched_nothing = _expression_coverage(
+            contract, report.graph, derived_from_archy_yaml=derived_from_archy_yaml
+        )
         contracts.append(
             ContractCheck(
                 name=str(contract.name),
@@ -320,7 +323,7 @@ def _drive_import_linter(
         )
     return ContractsResult(
         source=str(config_path) if config_path is not None else derived_from,
-        derived_from_archy_yaml=config_path is None and derived_from is not None,
+        derived_from_archy_yaml=derived_from_archy_yaml,
         unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
         kept=int(report.kept_count),
         broken=int(report.broken_count),
@@ -430,13 +433,19 @@ def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
     return found
 
 
-def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[str, ...], bool]:
+def _expression_coverage(
+    contract: object, graph: ImportGraph, *, derived_from_archy_yaml: bool = False
+) -> tuple[tuple[str, ...], bool]:
     """`(expressions matching no module, whether the contract could not fail)`.
 
     A contract whose `source_modules` (or any other populated module-expression
     field) resolves to nothing holds no matter what the code does, and
     import-linter reports it as kept. That is #435: the verdict is
     indistinguishable from a contract that was evaluated and held.
+
+    With `derived_from_archy_yaml`, an EMPTY field counts too: a contract
+    derived from an archy.yaml forbid rule names both layers, so a layer whose
+    patterns are empty is a rule that cannot fire (#1223).
 
     Fields are read off the contract class's declared `*Field` descriptors, so
     every contract type that names modules is covered without this function
@@ -458,8 +467,12 @@ def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[st
         value = getattr(contract, name, None)
         expressions = [e for e in _as_iterable(value) if isinstance(e, ModuleExpression)]
         if not expressions:
+            # A derived Forbidden contract names both layers explicitly. An
+            # empty side is a rule that cannot fire, not an unused option (#1223).
+            if derived_from_archy_yaml:
+                matched_nothing = True
             # An optional field the config never populated governs nothing and
-            # claims nothing. Only a field the author DID fill in can lie.
+            # claims nothing in a hand-written import-linter contract.
             continue
         counts = _match_counts(graph, expressions)
         unmatched.extend(str(expression) for expression, count in counts if count == 0)

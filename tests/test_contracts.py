@@ -361,6 +361,32 @@ def test_a_contract_naming_an_absent_module_is_a_config_error(
         run_contracts(tmp_path)
 
 
+@pytest.mark.parametrize("empty_layer", ["store", "api"])
+@pytest.mark.parametrize("definition", ["{modules: []}", "{}"])
+def test_empty_forbid_layer_is_unverifiable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, empty_layer: str, definition: str
+) -> None:
+    """#1223: a named forbid side claims protection even without patterns."""
+    _purge_top(monkeypatch)
+    _write_two_module_fixture(tmp_path)
+    (tmp_path / "archy.yaml").write_text(
+        "layers:\n"
+        f"  store: {definition if empty_layer == 'store' else '{modules: [top.store.**]}'}\n"
+        f"  api: {definition if empty_layer == 'api' else '{modules: [top.api.**]}'}\n"
+        "forbid: [{from: store, to: api}]\n"
+    )
+
+    with pytest.warns(UserWarning, match="best-effort fallback"):
+        result = run_contracts(tmp_path)
+
+    assert len(result.contracts) == 1
+    assert result.contracts[0].kept
+    assert result.contracts[0].matched_nothing
+    assert result.contracts[0].unmatched_expressions == ()
+    assert result.unverifiable == 1
+    assert not result.verified
+
+
 def _write_layers_config(root: Path, *, layers: tuple[str, ...]) -> None:
     """A `.importlinter` layers contract over the two-module fixture.
 
@@ -417,6 +443,32 @@ def test_an_optional_layer_that_is_absent_is_not_reported_as_unverifiable(
     assert not contract.matched_nothing
     assert contract.unmatched_expressions == ()
     assert result.verified
+
+
+def test_handwritten_layers_without_containers_stays_verified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unpopulated optional expression field is not an empty named forbid side."""
+    _purge_top(monkeypatch)
+    _write_two_module_fixture(tmp_path)
+    (tmp_path / ".importlinter").write_text(
+        "[importlinter]\n"
+        "root_package = top\n"
+        "[importlinter:contract:layered]\n"
+        "name = top is layered\n"
+        "type = layers\n"
+        "layers =\n"
+        "    top.store\n"
+        "    top.api\n"
+    )
+
+    result = run_contracts(tmp_path)
+
+    assert len(result.contracts) == 1
+    assert result.contracts[0].contract_type == "LayersContract"
+    assert result.contracts[0].matched_nothing is False
+    assert result.unverifiable == 0
+    assert result.verified is True
 
 
 def test_the_unverifiable_facts_survive_model_dump(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import (
@@ -106,6 +107,48 @@ def test_check_contracts_still_claims_the_check_when_every_contract_was_real(tmp
     assert payload["contracts"]["unverifiable"] == 0
     assert payload["transitive_checked"] is True
     assert payload["transitive_unverified_reason"] is None
+
+
+@pytest.mark.parametrize("empty_layer", ["store", "api"])
+@pytest.mark.parametrize("definition", ["{modules: []}", "{}"])
+@pytest.mark.parametrize("surface", ["text", "json", "check"])
+def test_empty_forbid_layer_on_cli(tmp_path: Path, empty_layer: str, definition: str, surface: str):
+    """#1223: neither standalone contracts nor check may claim verification."""
+    root = _write_transitive_violation_project(tmp_path, store_pattern="top.store.**")
+    (root / "archy.yaml").write_text(
+        "layers:\n"
+        f"  store: {definition if empty_layer == 'store' else '{modules: [top.store.**]}'}\n"
+        f"  api: {definition if empty_layer == 'api' else '{modules: [top.api.**]}'}\n"
+        "forbid: [{from: store, to: api}]\n"
+    )
+    args = ["check" if surface == "check" else "contracts", str(root)]
+    if surface == "check":
+        args.append("--contracts")
+    if surface != "text":
+        args.extend(["--format", "json"])
+
+    result = CliRunner().invoke(main, args)
+
+    if surface == "text":
+        assert result.exit_code == 1, result.output
+        assert "1 unverifiable" in result.output
+        assert "?? store layer must not reach api layer" in result.output
+        assert "could not have failed" in result.output
+        assert "OK store" not in result.output
+    else:
+        payload = json.loads(result.output)
+        if surface == "check":
+            assert empty_layer in payload["coverage"]["empty_layers"]
+            assert payload["transitive_checked"] is False
+            assert "could not have failed" in payload["transitive_unverified_reason"]
+            payload = payload["contracts"]
+        else:
+            assert result.exit_code == 1, result.output
+        assert payload["all_kept"] is True
+        assert payload["verified"] is False
+        assert payload["unverifiable"] == 1
+        assert len(payload["contracts"]) == 1
+        assert payload["contracts"][0]["matched_nothing"] is True
 
 
 def test_contracts_missing_config_exits_one(tmp_path: Path):

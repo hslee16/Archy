@@ -13,6 +13,7 @@ from archy.mcp import (
 from archy.mcp_payloads import ContractsPayload
 from archy.mcp_runs import (
     run_brief,
+    run_contracts,
 )
 from tests.mcp_helpers import _myapp_core_cli, _write_brief_project, _write_core_cli_forbid_config
 from tests.mcp_helpers import call_tool as _call_tool
@@ -131,6 +132,38 @@ def test_check_contracts_flag_nests_contract_results(tmp_path: Path):
     # reports the transitive check as done, so the flag is not just False.
     assert result["transitive_checked"] is True
     assert result["transitive_unverified_reason"] is None
+
+
+@pytest.mark.parametrize("empty_layer", ["core", "cli"])
+@pytest.mark.parametrize("definition", ["{modules: []}", "{}"])
+def test_empty_forbid_layer_on_mcp(tmp_path: Path, empty_layer: str, definition: str):
+    """#1223: the serialized payload and tool verdict must reject a vacuous rule."""
+    _myapp_core_cli(tmp_path, api="from myapp.cli import runner\n")
+    (tmp_path / "archy.yaml").write_text(
+        "layers:\n"
+        f"  core: {definition if empty_layer == 'core' else '{modules: [myapp.core.**]}'}\n"
+        f"  cli: {definition if empty_layer == 'cli' else '{modules: [myapp.cli.**]}'}\n"
+        "forbid: [{from: core, to: cli}]\n"
+    )
+
+    dumped = run_contracts(tmp_path, config_filename=None).model_dump()
+    assert dumped["available"] is True
+    assert dumped["error"] is None
+    assert dumped["all_kept"] is True
+    assert dumped["verified"] is False
+    assert dumped["unverifiable"] == 1
+    assert len(dumped["contracts"]) == 1
+    assert dumped["contracts"][0]["matched_nothing"] is True
+
+    server = create_server()
+    _content, wire = _call_tool(server, "archy_check", {"path": str(tmp_path), "contracts": True})
+    assert isinstance(wire, dict)
+    result = wire["result"]
+    assert result["contracts"]["verified"] is False
+    assert result["contracts"]["unverifiable"] == 1
+    assert result["contracts"]["contracts"][0]["matched_nothing"] is True
+    assert result["transitive_checked"] is False
+    assert "could not have failed" in result["transitive_unverified_reason"]
 
 
 def test_brief_bounds_ranked_sections_and_reports_what_it_dropped(tmp_path: Path):
