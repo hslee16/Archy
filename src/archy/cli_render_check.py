@@ -561,20 +561,58 @@ def _contract_lines(c) -> list[str]:
 
 
 def _invalid_chain_lines(c) -> list[str]:
-    # `metadata` is `dict[str, object]` (import-linter's per-contract-
-    # type shape); cast each level explicitly at the read sites rather
-    # than typing the import-linter wire format.
+    unavailable = ["    ! import chain details unavailable for this contract metadata"]
+    # Forbidden and Independence share group keys; Layers uses dependency keys.
+    if "invalid_chains" in c.metadata:
+        groups = c.metadata["invalid_chains"]
+        importer_key, imported_key, paths_key = "downstream_module", "upstream_module", "chains"
+    else:
+        groups = c.metadata.get("invalid_dependencies")
+        importer_key, imported_key, paths_key = "importer", "imported", "routes"
+    if not isinstance(groups, list):
+        return unavailable
     lines: list[str] = []
-    chains = cast(list[dict[str, object]], c.metadata.get("invalid_chains") or [])
-    for chain in chains:
-        upstream = chain.get("upstream_module", "?")
-        downstream = chain.get("downstream_module", "?")
+    # An exhaustive Layers contract also breaks on modules left out of every
+    # layer; import-linter then reports them here, with or without chains.
+    undeclared = None if "invalid_chains" in c.metadata else c.metadata.get("undeclared_modules")
+    if isinstance(undeclared, (list, set, tuple, frozenset)):
+        lines.extend(f"    ! not in any layer: {module}" for module in sorted(map(str, undeclared)))
+    for group in groups:
+        if not isinstance(group, dict):
+            return unavailable
+        group = cast(dict[str, object], group)
+        downstream, upstream = group.get(importer_key), group.get(imported_key)
+        paths = group.get(paths_key)
+        if not isinstance(downstream, str) or not isinstance(upstream, str):
+            return unavailable
+        if not isinstance(paths, list) or not paths:
+            return unavailable
         lines.append(f"    {downstream} -> {upstream}")
-        paths = cast(list[list[dict[str, object]]], chain.get("chains") or [])
-        # Multi-step paths are worth showing; single-step paths are already in
-        # the line above.
-        for path in (p for p in paths if len(p) > 1):
-            nodes = [str(path[0].get("importer", "?"))]
-            nodes.extend(str(step.get("imported", "?")) for step in path)
-            lines.append(f"      via {' -> '.join(nodes)}")
-    return lines
+        for path in paths:
+            # Independence and Layers wrap steps in a DetailedChain dict.
+            steps = cast(dict[str, object], path).get("chain") if isinstance(path, dict) else path
+            nodes = _import_chain_nodes(steps)
+            if nodes is None:
+                return unavailable
+            # Keep Forbidden's text identical to before: its single-step paths
+            # stay summed up by the line above. Wrapped routes always print.
+            if isinstance(path, dict) or len(nodes) > 2:
+                lines.append(f"      via {' -> '.join(nodes)}")
+    return lines or unavailable
+
+
+def _import_chain_nodes(steps: object) -> list[str] | None:
+    if not isinstance(steps, list) or not steps:
+        return None
+    nodes: list[str] = []
+    for step in steps:
+        if not isinstance(step, dict):
+            return None
+        step = cast(dict[str, object], step)
+        importer, imported = step.get("importer"), step.get("imported")
+        if not isinstance(importer, str) or not isinstance(imported, str):
+            return None
+        if not nodes:
+            nodes.append(importer)
+        nodes.append(imported)
+    return nodes
