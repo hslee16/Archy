@@ -22,9 +22,11 @@ from archy.health import (
     compute_health,
     function_findings,
 )
+from archy.health_models import DEFAULT_MIN_CODE_LINES
 from archy.mcp import create_server
 from archy.mcp_compat import ToolError
 from archy.mcp_runs import run_health
+from archy.mcp_tool_descriptions import ARCHY_HEALTH_DESCRIPTION
 from tests.mcp_helpers import call_tool
 
 
@@ -66,6 +68,14 @@ def test_large_method_flags_at_70_code_lines_not_69():
     flagged = [f for f in function_findings(_body(70)) if f.smell == SMELL_LARGE]
     assert [(f.value, f.threshold) for f in flagged] == [(70, 70)]
     assert flagged[0].model_dump()["threshold"] == 70
+
+
+def test_large_method_threshold_is_the_one_the_descriptions_state():
+    phrase = f"{DEFAULT_MIN_CODE_LINES} or more code lines"
+    assert phrase in ARCHY_HEALTH_DESCRIPTION
+    root = Path(__file__).resolve().parent.parent
+    for rel in ("README.md", "skills/archy/SKILL.md", "plugins/claude/skills/archy/SKILL.md"):
+        assert phrase in (root / rel).read_text(encoding="utf-8"), rel
 
 
 def test_blank_and_comment_lines_are_not_code_lines():
