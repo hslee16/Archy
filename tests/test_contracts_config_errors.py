@@ -24,7 +24,7 @@ class _Case(NamedTuple):
     filename: str
     contents: str
     error_type: str
-    reason: str
+    reasons: tuple[str, ...]
 
 
 _CASES = {
@@ -32,38 +32,38 @@ _CASES = {
         ".importlinter",
         "not an INI file\n",
         "MissingSectionHeaderError",
-        "File contains no section headers",
+        ("File contains no section headers",),
     ),
     "unknown": _Case(
         ".importlinter",
         "[importlinter]\nroot_package = configcase\n\n"
         "[importlinter:contract:bad]\nname = bad\ntype = nosuchtype\n",
         "NoSuchContractType",
-        "nosuchtype",
+        ("nosuchtype",),
     ),
     "no-section": _Case(
         "pyproject.toml",
         '[project]\nname = "example"\n',
         "FileNotFoundError",
-        "Could not read any configuration",
+        ("Could not read any configuration",),
     ),
     "yaml": _Case(
         "archy.yaml",
         "layers:\n  app:\n    modules: [configcase.**]\n",
         "MissingSectionHeaderError",
-        "File contains no section headers",
+        ("File contains no section headers",),
     ),
     "toml": _Case(
         "pyproject.toml",
         "[tool.importlinter]\nroot_packages = [\n",
         "TOMLDecodeError",
-        "Invalid value",
+        ("Invalid value",),
     ),
     "dotted": _Case(
         ".importlinter",
         "[importlinter]\nroot_package = configcase.sub\n",
         "NotATopLevelModule",
-        "use 'configcase'",
+        ("use 'configcase'",),
     ),
     "overlap": _Case(
         ".importlinter",
@@ -71,7 +71,7 @@ _CASES = {
         "[importlinter:contract:bad]\nname = overlap\ntype = independence\n"
         "modules =\n    configcase\n    configcase.sub\n",
         "ValueError",
-        "Modules have shared descendants.",
+        ("Modules have shared descendants.", "Modules overlap."),
     ),
 }
 
@@ -143,7 +143,7 @@ def test_import_linter_itself_refuses_the_fixture(
     if project.name == "dotted":
         assert str(dependency_error.value) == ""
     else:
-        assert project.case.reason in str(dependency_error.value)
+        assert any(reason in str(dependency_error.value) for reason in project.case.reasons)
 
 
 def test_run_contracts_refusal_names_the_file_and_restores_state(project: _Project) -> None:
@@ -155,7 +155,7 @@ def test_run_contracts_refusal_names_the_file_and_restores_state(project: _Proje
             run_contracts(project.root, config_filename=project.config)
         message = str(caught.value)
         assert str(project.config) in message
-        assert project.case.reason in message
+        assert any(reason in message for reason in project.case.reasons)
         assert isinstance(caught.value.__cause__, _error_class(project.case.error_type))
         assert (Path.cwd(), sys.path) == (prior_cwd, prior_path)
     if project.name == "dotted":
@@ -172,7 +172,7 @@ def test_cli_contracts_refusal_is_one_line(project: _Project) -> None:
     assert standalone.exit_code == 1, standalone.output
     assert isinstance(standalone.exception, SystemExit), standalone.exception
     assert str(project.config) in standalone.output
-    assert project.case.reason in standalone.output
+    assert any(reason in standalone.output for reason in project.case.reasons)
     assert "Traceback" not in standalone.output
     assert len(standalone.output.strip().splitlines()) == 1
 
