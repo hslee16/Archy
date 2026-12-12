@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json as _json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from click.testing import CliRunner
 from pydantic import ValidationError
 
 from archy.cli import main
+from archy.cli_git import _cochange_or_exit, _CouplingOptions
 from archy.coupling import (
     CoChangeData,
     CouplingPair,
@@ -18,7 +20,10 @@ from archy.coupling import (
     git_cochange,
     internal_module_paths,
 )
+from archy.impact import Impact
 from archy.mcp_runs import run_impact
+from archy.mcp_runs_git import run_duplicates
+from archy.mcp_runs_graph import _with_co_changed
 
 # --------------------------------------------------------------------------- #
 # compute_coupling unit tests (constructed graph + CoChangeData, no disk)
@@ -425,3 +430,114 @@ def test_run_impact_co_change_without_git_is_empty(tmp_path: Path):
     (pkg / "a.py").write_text("VALUE = 1\n")
     result = run_impact(tmp_path, files=[pkg / "a.py"], co_change=True)
     assert result.co_changed == ()
+
+
+@pytest.mark.parametrize("include_tests", [False, True])
+def test_cli_cochange_classifies_relative_to_scan_root(tmp_path: Path, monkeypatch, include_tests):
+    root = tmp_path / "tests" / "myproj"
+    source = str(root / "app" / "a.py")
+    test = str(root / "tests" / "a.py")
+    outside = str(tmp_path / "tests" / "other" / "a.py")
+    graph = _graph({"app.a": source, "tests.a": test, "other.a": outside})
+
+    def cochange(path, *, since, keep_paths):
+        return CoChangeData(dict.fromkeys(keep_paths, 7), {})
+
+    monkeypatch.setattr("archy.cli_git.git_cochange", cochange)
+    opts = _CouplingOptions(
+        top_n=20,
+        since=None,
+        min_support=5,
+        min_confidence=0.5,
+        include_tests=include_tests,
+        fmt="json",
+    )
+    result = _cochange_or_exit(root, graph, opts)
+    expected = {source, test, outside} if include_tests else {source}
+    assert result.counts == dict.fromkeys(expected, 7)
+
+
+def test_mcp_cochange_classifies_relative_to_scan_root(tmp_path: Path, monkeypatch):
+    root = tmp_path / "tests" / "myproj"
+    paths = {
+        "app.a": str(root / "app" / "a.py"),
+        "app.b": str(root / "app" / "b.py"),
+        "tests.a": str(root / "tests" / "a.py"),
+        "other.a": str(tmp_path / "tests" / "other" / "a.py"),
+    }
+    graph = _graph(paths)
+
+    def cochange(path, *, keep_paths):
+        counts = dict.fromkeys(keep_paths, 7)
+        pairs = {_key(paths["app.a"], p): 7 for p in keep_paths if p != paths["app.a"]}
+        return CoChangeData(counts, pairs)
+
+    monkeypatch.setattr("archy.mcp_runs_graph.git_cochange", cochange)
+    impact = Impact(changed=("app.a",), impacted=(), unresolved=())
+    result = _with_co_changed(root, graph, impact)
+    assert [(h.coupled_to, h.module, h.support) for h in result.co_changed] == [
+        ("app.a", "app.b", 7)
+    ]
+
+
+@pytest.mark.parametrize(
+    "parent",
+    [
+        "plain",
+        "tests",
+        "test",
+        "third_party",
+        "site-packages",
+        "_vendor",
+        "vendored",
+        "module_utils",
+    ],
+)
+def test_checkout_parent_does_not_change_coupling_or_duplicates(tmp_path: Path, parent: str):
+    plain = tmp_path / "control" / "myproj"
+    plain.mkdir(parents=True)
+    _init_repo(plain)
+    app = plain / "app"
+    app.mkdir()
+    (app / "__init__.py").write_text("", encoding="utf-8")
+    body = (
+        "def collect(xs):\n    out = []\n    for x in xs:\n"
+        "        if x > 0:\n            out.append(x)\n    return out\n"
+    )
+    for i in range(7):
+        for name in ("a.py", "b.py"):
+            (app / name).write_text(f"# revision {i}\n{body}", encoding="utf-8")
+        _git(plain, "add", "-A")
+        _git(plain, "commit", "-q", "-m", f"both {i}")
+    checkout = tmp_path / parent / "myproj"
+    shutil.copytree(plain, checkout)
+
+    for root in (plain, checkout):
+        result = CliRunner().invoke(main, ["coupling", str(root), "--format", "json"])
+        assert result.exit_code == 0, result.output
+        payload = _json.loads(result.output)
+        assert payload["total"] == 1
+        [pair] = payload["pairs"]
+        assert {pair["module_a"], pair["module_b"]} == {"app.a", "app.b"}
+        assert pair["support"] == 7
+
+        impact = run_impact(root, files=[root / "app" / "a.py"], co_change=True)
+        assert [(h.coupled_to, h.module, h.support) for h in impact.co_changed] == [
+            ("app.a", "app.b", 7)
+        ]
+
+        duplicates = CliRunner().invoke(
+            main, ["duplicates", str(root), "--min-nodes", "5", "--format", "json"]
+        )
+        assert duplicates.exit_code == 0, duplicates.output
+        duplicate_payload = _json.loads(duplicates.output)
+        assert duplicate_payload["total"] == 1
+        assert duplicate_payload["variant_total"] == 0
+        assert duplicate_payload["exact_total"] == 1
+
+        mcp_payload = run_duplicates(
+            root, response_format="full", min_nodes=5, top_n=20, members=2
+        ).model_dump()
+        assert mcp_payload["total"] == 1
+        assert mcp_payload["variant_total"] == 0
+        assert mcp_payload["exact_total"] == 1
