@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -89,7 +88,7 @@ def test_annotations_are_not_mutated():
 def test_a_mutant_that_does_not_apply_raises(change: dict[str, str], reason: str):
     source = "f(a == b)\n"
     (mutant,) = _mutants.mutants(M, source)
-    mutant = replace(mutant, new="= =") if change == {"new": "="} else replace(mutant, **change)
+    mutant = mutant.model_copy(update={"new": "= ="} if change == {"new": "="} else change)
 
     with pytest.raises(_mutants.NotApplied, match=reason):
         _mutants.apply(source, mutant)
