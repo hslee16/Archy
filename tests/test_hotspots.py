@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.gitlog import InvalidSinceError, resolve_since_log_args
 from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
 
 
@@ -63,8 +65,7 @@ def test_compute_hotspots_ties_break_on_churn_then_module():
     _node(g, "pkg.c", path="/repo/c.py", cc_sum=10)
     churn = {"/repo/a.py": 4, "/repo/b.py": 4, "/repo/c.py": 2}
     rows = compute_hotspots(g, churn=churn)
-    # Scores: c=20, a=20, b=20. churn: c=2 < a=b=4 -> a,b ahead of c;
-    # a before b alphabetically.
+    # All three scores tie, so the tie-break (more churn first, then name) is under test.
     assert [r.module for r in rows] == ["pkg.a", "pkg.b", "pkg.c"]
 
 
@@ -89,6 +90,17 @@ def test_git_churn_distinguishes_fresh_repo_from_no_repo(tmp_path: Path):
     assert head.returncode != 0
     with pytest.raises(NoCommitsError):
         git_churn(repo)
+
+
+def _log_lines(repo: Path, rev_range: str) -> list[str]:
+    """The non-empty `git log --oneline` lines of a revision range."""
+    out = subprocess.run(
+        ["git", "-C", str(repo), "log", "--oneline", rev_range],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return [line for line in out.stdout.splitlines() if line]
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -178,7 +190,8 @@ def _make_hotspot_project(repo: Path) -> None:
     pkg = repo / "pkg"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
-    # `hot.py` has high CC (multiple branches) and will be touched twice
+    # `hot.py` needs both more complexity and more churn than the rest, or the ranking
+    # assertions below would hold for any order.
     (pkg / "hot.py").write_text(
         "def f(x):\n"
         "    if x:\n"
@@ -210,12 +223,11 @@ def test_cli_hotspots_text_smoke(tmp_path: Path):
 
 
 def test_cli_hotspots_json(tmp_path: Path):
-    import json as _json
 
     _make_hotspot_project(tmp_path)
     result = CliRunner().invoke(main, ["hotspots", str(tmp_path), "--format", "json"])
     assert result.exit_code == 0, result.output
-    payload = _json.loads(result.output)
+    payload = json.loads(result.output)
     assert payload["total"] >= 1
     top = payload["hotspots"][0]
     assert top["module"] == "pkg.hot"
@@ -233,12 +245,11 @@ def test_cli_hotspots_errors_when_not_in_git_repo(tmp_path: Path):
 
 
 def test_cli_hotspots_top_limits_rows(tmp_path: Path):
-    import json as _json
 
     _make_hotspot_project(tmp_path)
     result = CliRunner().invoke(main, ["hotspots", str(tmp_path), "--top", "1", "--format", "json"])
     assert result.exit_code == 0, result.output
-    payload = _json.loads(result.output)
+    payload = json.loads(result.output)
     assert len(payload["hotspots"]) <= 1
 
 
@@ -248,7 +259,6 @@ def test_git_churn_since_tag_counts_only_after_tag(tmp_path: Path):
     Assert the fixture has commits on both sides of the tag before asserting
     the filtered churn, so a fixture drift cannot make the test vacuously green.
     """
-    import json as _json
 
     repo = tmp_path
     _init_repo(repo)
@@ -264,20 +274,8 @@ def test_git_churn_since_tag_counts_only_after_tag(tmp_path: Path):
     _git(repo, "add", ".")
     _git(repo, "commit", "-q", "-m", "after tag")
 
-    before = subprocess.run(
-        ["git", "-C", str(repo), "log", "--oneline", "v1.0.0"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    after = subprocess.run(
-        ["git", "-C", str(repo), "log", "--oneline", "v1.0.0..HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert len([line for line in before.stdout.splitlines() if line]) >= 1
-    assert len([line for line in after.stdout.splitlines() if line]) == 1
+    assert len(_log_lines(repo, "v1.0.0")) >= 1
+    assert len(_log_lines(repo, "v1.0.0..HEAD")) == 1
 
     full = git_churn(repo)
     assert full is not None
@@ -293,15 +291,13 @@ def test_git_churn_since_tag_counts_only_after_tag(tmp_path: Path):
         main, ["hotspots", str(repo), "--since", "v1.0.0", "--format", "json"]
     )
     assert result.exit_code == 0, result.output
-    payload = _json.loads(result.output)
+    payload = json.loads(result.output)
     assert payload["total"] >= 1
     assert payload["note"] is None
 
 
 def test_git_churn_since_garbage_refuses(tmp_path: Path):
     """#663: a typo must refuse, not silently match 0 commits."""
-    from archy.gitlog import InvalidSinceError
-
     repo = tmp_path
     _init_repo(repo)
     (repo / "a.py").write_text("x = 1\n")
@@ -318,8 +314,6 @@ def test_git_churn_since_garbage_refuses(tmp_path: Path):
 
 def test_git_churn_since_one_minute_ago_is_accepted(tmp_path: Path):
     """#663/#737: relative dates near now must not trip the garbage-now heuristic."""
-    from archy.gitlog import resolve_since_log_args
-
     repo = tmp_path
     _init_repo(repo)
     (repo / "a.py").write_text("x = 1\n")
@@ -334,26 +328,19 @@ def test_git_churn_since_one_minute_ago_is_accepted(tmp_path: Path):
 
 def test_cli_hotspots_since_empty_window_note(tmp_path: Path):
     """#663: when the window holds 0 commits, JSON note says so."""
-    import json as _json
 
     repo = tmp_path
     _make_hotspot_project(repo)
     _git(repo, "tag", "v-at-head")
 
     # Confirm the window is empty before asserting the note.
-    after = subprocess.run(
-        ["git", "-C", str(repo), "log", "--oneline", "v-at-head..HEAD"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    assert after.stdout.strip() == ""
+    assert _log_lines(repo, "v-at-head..HEAD") == []
 
     result = CliRunner().invoke(
         main, ["hotspots", str(repo), "--since", "v-at-head", "--format", "json"]
     )
     assert result.exit_code == 0, result.output
-    payload = _json.loads(result.output)
+    payload = json.loads(result.output)
     assert payload["total"] == 0
     assert payload["note"] is not None
     assert "No commits in the --since window" in payload["note"]
@@ -362,7 +349,6 @@ def test_cli_hotspots_since_empty_window_note(tmp_path: Path):
 
 def test_cli_hotspots_json_note_matches_text_when_empty(tmp_path: Path):
     """#1248: empty hotspot results carry the same explanation in JSON `note` as in text."""
-    import json as _json
 
     repo = tmp_path
     _init_repo(repo)
@@ -388,7 +374,7 @@ def test_cli_hotspots_json_note_matches_text_when_empty(tmp_path: Path):
         json_res = CliRunner().invoke(main, [*args, "--format", "json"])
         assert text_res.exit_code == 0, text_res.output
         assert json_res.exit_code == 0, json_res.output
-        payload = _json.loads(json_res.output)
+        payload = json.loads(json_res.output)
         assert payload["hotspots"] == []
         assert payload["total"] == 0
         assert payload["note"] == expected
