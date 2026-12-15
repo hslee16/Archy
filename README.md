@@ -599,9 +599,10 @@ Inputs (all optional unless noted):
 | `baseline` | `archy-baseline.json` | `diff`: the committed baseline to ratchet against |
 | `history-branch` | `archy-history` | `history`: the orphan branch that holds the score history |
 | `history-last` | `10` | `history`: how many recent records the job summary shows |
-| `token` | `github.token` | `history` with `record: true`: needs `contents: write` |
+| `token` | `github.token` | `history` with `record: true`: needs `contents: write`. `score` with `comment: true`: needs `pull-requests: write` |
 | `strict-tolerance` | `0.02` | `score --strict` tolerance |
 | `compare-to` | _(empty)_ | `score`: a git ref; writes what was added and resolved since it, then the score change, to the job summary (needs `fetch-depth: 0`). A report: it never fails the step, replaces `strict`, and cannot be combined with `record` |
+| `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
 | `record` | `false` | `score`: append result to `.archy/history.jsonl`. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
 | `config` | (auto) | `check`: path to `archy.yaml` |
 | `python-version` | `3.10` | Python to install |
