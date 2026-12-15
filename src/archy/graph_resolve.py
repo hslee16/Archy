@@ -28,14 +28,15 @@ def _resolve_targets(
     submodules (pkg.a, pkg.b) or two names from pkg's namespace. We can't
     tell statically without semantic analysis, so we emit edges to every
     imported name that resolves to a known internal module, and otherwise
-    fall back to the base's longest internal prefix or top-level package.
+    fall back to the base's longest internal prefix or top-level package, except that
+    a prefix which holds the importer yields no edge (#1201).
     """
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, source_module)
         if base is None:
             return []
         return _expand_with_imported_names(
-            base, ref.imported_names, internal_qualnames, reexport_maps
+            base, ref.imported_names, internal_qualnames, reexport_maps, source_module.qualname
         )
 
     return _absolute_import(ref, source_module.qualname, internal_qualnames, reexport_maps)[1]
@@ -132,6 +133,7 @@ def _expand_with_imported_names(
     imported_names: tuple[str, ...],
     internal_qualnames: set[str],
     reexport_maps: dict[str, dict[str, str]],
+    source: str = "",
 ) -> list[str]:
     # `from X import a, b` is statically ambiguous (a, b may be submodules or
     # symbols in X's namespace). Prefer known submodules even when X is an
@@ -148,7 +150,18 @@ def _expand_with_imported_names(
     # Fallback: try the longest internal prefix first (e.g. an external
     # path that happens to share a prefix with an internal package). If no
     # internal prefix matches, attribute the edge to the top-level package.
-    return [_external_target(base, internal_qualnames)]
+    target = _external_target(base, internal_qualnames)
+    # A module that is not in the tree (a generated `_version.py`, an unbuilt extension)
+    # must not become an edge to a package that holds the importer: it is a false
+    # self-import, and a false cycle with every sibling that the package imports (#1201).
+    if target != base and target in internal_qualnames and _holds(target, source):
+        return []
+    return [target]
+
+
+def _holds(package: str, module: str) -> bool:
+    """Whether `module` is `package` or lives under it."""
+    return module == package or module.startswith(f"{package}.")
 
 
 def _resolve_relative_base(
@@ -393,7 +406,7 @@ def _absolute_import(
     """
     base = _src_layout_base(ref.module, internal_qualnames)
     targets = _expand_with_imported_names(
-        base, ref.imported_names, internal_qualnames, reexport_maps
+        base, ref.imported_names, internal_qualnames, reexport_maps, source
     )
     if base == ref.module:
         return base, targets
@@ -401,7 +414,7 @@ def _absolute_import(
     if others:
         return base, others
     return ref.module, _expand_with_imported_names(
-        ref.module, ref.imported_names, internal_qualnames, reexport_maps
+        ref.module, ref.imported_names, internal_qualnames, reexport_maps, source
     )
 
 
