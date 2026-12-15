@@ -1,0 +1,29 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "6c89dea2081c",
+  "strategy": "manual-commit",
+  "branch": "alee/discovery-single-walk",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "src/archy/cli_app.py",
+    "src/archy/graph.py",
+    "src/archy/graph_discovery.py",
+    "src/archy/index.py",
+    "tests/test_graph_cache.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/6c/89dea2081c/0/metadata.json",
+      "transcript": "/6c/89dea2081c/0/full.jsonl",
+      "content_hash": "/6c/89dea2081c/0/content_hash.txt",
+      "prompt": "/6c/89dea2081c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 156,
+    "cache_creation_tokens": 119313,
+    "cache_read_tokens": 6114310,
+    "output_tokens": 23957,
+    "api_call_count": 70
+  }
+}
