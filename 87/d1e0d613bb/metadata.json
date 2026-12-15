@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "87d1e0d613bb",
+  "strategy": "manual-commit",
+  "branch": "alee/missing-submodule-1201",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/87/d1e0d613bb/0/metadata.json",
+      "transcript": "/87/d1e0d613bb/0/full.jsonl",
+      "content_hash": "/87/d1e0d613bb/0/content_hash.txt",
+      "prompt": "/87/d1e0d613bb/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 996,
+    "cache_creation_tokens": 595630,
+    "cache_read_tokens": 87554431,
+    "output_tokens": 193666,
+    "api_call_count": 458
+  }
+}
