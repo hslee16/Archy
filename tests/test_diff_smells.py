@@ -628,15 +628,13 @@ SAMPLE = (
     "                    pass\n"
     # One function at each threshold and one just under it (#1364), so moving a default
     # in either direction changes the records. `five` has 5 parameters (the limit),
-    # `four` 4; `edge71` has 71 code lines (the limit), `edge70` 70.
+    # `four` 4; `edge70` has 70 code lines (the limit), `edge69` 69.
     "\n\ndef five(a, b, c, d, e):\n    pass\n"
     "\n\ndef four(a, b, c, d):\n    pass\n"
-    "\n\ndef edge71():\n"
-    + "    y = 1\n" * 70
-    + "\n\ndef edge70():\n"
+    "\n\ndef edge70():\n"
     + "    y = 1\n" * 69
-    # Depth 3 is under the nesting limit, and `with`, `try`/`finally` and a comprehension
-    # inside it must not add a level; one boolean operator is under the limit of two.
+    + "\n\ndef edge69():\n"
+    + "    y = 1\n" * 68
     + "\n\ndef three(a):\n    if a:\n        for x in a:\n            while x:\n"
     "                pass\n"
     "\n\ndef with_(a):\n    if a:\n        for x in a:\n            while x:\n"
@@ -647,9 +645,9 @@ SAMPLE = (
     "\n\ndef comp(a):\n    if a:\n        for x in a:\n            while x:\n"
     "                y = [z for z in x if z]\n"
     "\n\ndef one_op(a, b):\n    if a and b:\n        pass\n"
-    # An `except` handler is a level but not a nesting construct: after 3 loops it is the
-    # fourth, and an `if` inside it does not make a fifth. A ternary assigned inside 3
-    # loops is the fourth level too, and a ternary inside a ternary adds none.
+    # An `except` handler counts as a level (#1337) but does not deepen what is inside it:
+    # after 3 loops it is the fourth, and an `if` inside it is the fourth too. A ternary
+    # assigned inside 3 loops is the fourth level too, and a ternary inside a ternary adds none.
     "\n\ndef handler(a):\n    for x in a:\n        for y in x:\n            for z in y:\n"
     "                try:\n                    pass\n                except Exception:\n"
     "                    if z:\n                        pass\n"
@@ -680,7 +678,7 @@ PINNED = [
         True,
         "33f5f79c4d972e62e01eca000e6230e9",
     ),
-    ("edge71", "Large Method", 71, "", True, "89bb634aa53bfe7c6e10e92dad0ae70f"),
+    ("edge70", "Large Method", 70, "", True, "0390531ccda49fb102c4c2e2e9d271ca"),
     ("handler", "Deep, Nested Complexity", 4, "a", False, "d4e98488369c05de43d311201c2993b3"),
     ("tern", "Deep, Nested Complexity", 4, "a", False, "cdfd09c561ed4038b96d54ac55aef745"),
 ]
