@@ -20,6 +20,7 @@ import warnings
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from fnmatch import fnmatch
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -374,7 +375,7 @@ def _stub_leaves(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
 ) -> dict[tuple[Path, str], Path]:
     chosen: dict[tuple[Path, str], Path] = {}
-    for path in sorted(root.rglob("*.pyi")):
+    for path in sorted(_pruned_rglob(root, "*.pyi", ignored, extra_roots)):
         if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         if path.with_suffix(".py").is_file():
@@ -396,7 +397,7 @@ def _extension_leaves(
     # WHY: EXTENSION_SUFFIXES lists only this host's tags, so a Windows .pyd
     # (or non-host .so) would be missed on POSIX without these broad globs.
     for pattern in ("*.so", "*.pyd"):
-        for path in sorted(root.rglob(pattern)):
+        for path in sorted(_pruned_rglob(root, pattern, ignored, extra_roots)):
             if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
                 continue
             stem = _extension_module_stem(path.name)
@@ -513,7 +514,7 @@ def _is_extension_or_stub_leaf(path: Path) -> bool:
 def _package_dirs(root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]) -> set[Path]:
     return {
         path.parent.resolve()
-        for path in root.rglob("__init__.py")
+        for path in _pruned_rglob(root, "__init__.py", ignored, extra_roots)
         if not is_ignored_path(path, ignored, root, extra_roots=extra_roots)
     }
 
@@ -543,10 +544,52 @@ def _find_package_roots(
     return roots
 
 
+def _pruned_rglob(
+    root: Path, pattern: str, ignored: frozenset[str], extra_roots: tuple[str, ...]
+) -> list[Path]:
+    """`root.rglob(pattern)` that does not descend into directories the scan always refuses (#1199).
+
+    `rglob` walks an excluded directory to the bottom and the caller then drops
+    each file one `resolve()` at a time, which cost 13 s on a checkout holding
+    50,000 excluded files. Only a directory that bars EVERY path below it is cut,
+    by the same per-part rule `is_ignored_path` applies, so callers keep their own
+    `is_ignored_path` filter and an answer that differs from `rglob`'s plus that
+    filter cannot come from here. A hidden directory is kept when a declared root
+    lies in it, and a soft-skipped one when it is a package (#518, #743).
+
+    Like `rglob`, this does not follow a symlinked directory, and it also yields a
+    directory whose name matches `pattern` (a package called `x.py`).
+    """
+    walk = _IgnoreWalk(
+        user_ignored=ignored - DEFAULT_IGNORED_DIRS, path=root, root=root, extra_roots=extra_roots
+    )
+    declared = _declared_roots(root, extra_roots)
+    found: list[Path] = []
+    for folder, subfolders, files in os.walk(root):
+        subfolders[:] = [
+            name for name in subfolders if not _bars_every_path(walk, folder, name, declared)
+        ]
+        found.extend(Path(folder, name) for name in (*subfolders, *files) if fnmatch(name, pattern))
+    return found
+
+
+def _bars_every_path(walk: _IgnoreWalk, folder: str, name: str, declared: set[Path]) -> bool:
+    """True when no path below the directory `name` in `folder` can be scanned."""
+    if name in HARD_IGNORED_DIRS or name in walk.user_ignored:
+        return True
+    directory = Path(folder, name)
+    if name in SOFT_IGNORED_DIRS and _holds_no_package(directory):
+        return True
+    if name.startswith("."):
+        resolved = directory.resolve()
+        return not any(root.is_relative_to(resolved) for root in declared)
+    return False
+
+
 def _iter_python_files(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
 ) -> Iterable[Path]:
-    for path in sorted(root.rglob("*.py")):
+    for path in sorted(_pruned_rglob(root, "*.py", ignored, extra_roots)):
         if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         yield path
