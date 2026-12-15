@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "a8c85a5fdd11",
+  "strategy": "manual-commit",
+  "branch": "alee/action-score-delta",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/a8/c85a5fdd11/0/metadata.json",
+      "transcript": "/a8/c85a5fdd11/0/full.jsonl",
+      "content_hash": "/a8/c85a5fdd11/0/content_hash.txt",
+      "prompt": "/a8/c85a5fdd11/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 18,
+    "cache_creation_tokens": 9767,
+    "cache_read_tokens": 590870,
+    "output_tokens": 1806,
+    "api_call_count": 7
+  }
+}
