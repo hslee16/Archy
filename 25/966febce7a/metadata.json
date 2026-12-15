@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "25966febce7a",
+  "strategy": "manual-commit",
+  "branch": "alee/tidy-hotspots-coupling-tests-1451",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/25/966febce7a/0/metadata.json",
+      "transcript": "/25/966febce7a/0/full.jsonl",
+      "content_hash": "/25/966febce7a/0/content_hash.txt",
+      "prompt": "/25/966febce7a/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 928,
+    "cache_creation_tokens": 556326,
+    "cache_read_tokens": 79612714,
+    "output_tokens": 179812,
+    "api_call_count": 424
+  }
+}
