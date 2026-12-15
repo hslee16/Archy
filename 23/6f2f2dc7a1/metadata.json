@@ -1,0 +1,27 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "236f2f2dc7a1",
+  "strategy": "manual-commit",
+  "branch": "alee/discovery-prune-1199",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "bench/equivalence_scenarios.json",
+    "src/archy/graph_discovery.py",
+    "tests/test_graph_discovery_prune.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/23/6f2f2dc7a1/0/metadata.json",
+      "transcript": "/23/6f2f2dc7a1/0/full.jsonl",
+      "content_hash": "/23/6f2f2dc7a1/0/content_hash.txt",
+      "prompt": "/23/6f2f2dc7a1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 636,
+    "cache_creation_tokens": 336852,
+    "cache_read_tokens": 55153816,
+    "output_tokens": 119381,
+    "api_call_count": 280
+  }
+}
