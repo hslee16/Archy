@@ -186,6 +186,9 @@ def _init_repo(repo: Path) -> None:
     _git(repo, "config", "user.email", "t@t.t")
     _git(repo, "config", "user.name", "t")
     _git(repo, "config", "commit.gpgsign", "false")
+    # Detached auto-maintenance can hold `.git/objects/maintenance.lock` mid-copy (#1449).
+    _git(repo, "config", "maintenance.auto", "false")
+    _git(repo, "config", "gc.auto", "0")
 
 
 def _write(repo: Path, name: str, body: str) -> None:
@@ -541,3 +544,19 @@ def test_checkout_parent_does_not_change_coupling_or_duplicates(tmp_path: Path, 
         assert mcp_payload["total"] == 1
         assert mcp_payload["variant_total"] == 0
         assert mcp_payload["exact_total"] == 1
+
+
+def test_the_test_repo_helper_turns_git_auto_maintenance_off(tmp_path: Path):
+    """A detached `git maintenance` holds `.git/objects/maintenance.lock` mid-copy (#1449)."""
+    _init_repo(tmp_path)
+
+    def setting(key: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), "config", "--get", key],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+
+    assert setting("maintenance.auto") == "false"
+    assert setting("gc.auto") == "0"

@@ -100,6 +100,9 @@ def _init_repo(repo: Path) -> None:
     _git(repo, "config", "user.email", "t@t.t")
     _git(repo, "config", "user.name", "t")
     _git(repo, "config", "commit.gpgsign", "false")
+    # Detached auto-maintenance can hold `.git/objects/maintenance.lock` mid-copy (#1449).
+    _git(repo, "config", "maintenance.auto", "false")
+    _git(repo, "config", "gc.auto", "0")
 
 
 def test_git_churn_counts_commits_per_file(tmp_path: Path):
