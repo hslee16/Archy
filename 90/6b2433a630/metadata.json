@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "906b2433a630",
+  "strategy": "manual-commit",
+  "branch": "alee/action-sticky-comment",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "action.yml"
+  ],
+  "sessions": [
+    {
+      "metadata": "/90/6b2433a630/0/metadata.json",
+      "transcript": "/90/6b2433a630/0/full.jsonl",
+      "content_hash": "/90/6b2433a630/0/content_hash.txt",
+      "prompt": "/90/6b2433a630/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 212,
+    "cache_creation_tokens": 149507,
+    "cache_read_tokens": 9194633,
+    "output_tokens": 37481,
+    "api_call_count": 93
+  }
+}
