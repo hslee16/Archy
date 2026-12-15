@@ -33,6 +33,7 @@ DEFAULTS = {
     "INPUT_STRICT": "true",
     "INPUT_STRICT_TOLERANCE": "0.02",
     "INPUT_RECORD": "false",
+    "INPUT_COMPARE_TO": "",
     "INPUT_CONFIG": "",
     "INPUT_BASELINE": "archy-baseline.json",
     "INPUT_HISTORY_BRANCH": "archy-history",
@@ -89,13 +90,19 @@ def test_the_run_step_actually_reads_inputs_from_the_environment():
     assert 'archy score "${args[@]}"' in RUN_STEP["run"]
 
 
-@pytest.mark.parametrize("field", ["INPUT_PATH", "INPUT_CONFIG", "INPUT_BASELINE"])
+@pytest.mark.parametrize(
+    "field", ["INPUT_PATH", "INPUT_CONFIG", "INPUT_BASELINE", "INPUT_COMPARE_TO"]
+)
 def test_a_hostile_value_is_passed_as_one_argument_and_never_executed(tmp_path: Path, field: str):
     marker = tmp_path / "pwned"
     payload = f'x"; touch {marker}; echo "$(touch {marker})`touch {marker}`'
     env = {**DEFAULTS, field: payload}
     # Pick the command whose argv carries the field.
-    env["INPUT_COMMAND"] = {"INPUT_PATH": "score", "INPUT_CONFIG": "check"}.get(field, "diff")
+    env["INPUT_COMMAND"] = {
+        "INPUT_PATH": "score",
+        "INPUT_COMPARE_TO": "score",
+        "INPUT_CONFIG": "check",
+    }.get(field, "diff")
     if field == "INPUT_CONFIG":
         env["INPUT_PATH"] = "."
     result = _run(RUN_STEP, tmp_path, env)
@@ -105,7 +112,9 @@ def test_a_hostile_value_is_passed_as_one_argument_and_never_executed(tmp_path: 
     assert payload in _argv(tmp_path, "archy")
 
 
-@pytest.mark.parametrize("field", ["INPUT_PATH", "INPUT_CONFIG", "INPUT_BASELINE"])
+@pytest.mark.parametrize(
+    "field", ["INPUT_PATH", "INPUT_CONFIG", "INPUT_BASELINE", "INPUT_COMPARE_TO"]
+)
 def test_a_value_starting_with_a_dash_is_refused_as_option_injection(tmp_path: Path, field: str):
     result = _run(RUN_STEP, tmp_path, {**DEFAULTS, field: "--out=/etc/passwd"})
     assert result.returncode == 2
@@ -130,6 +139,30 @@ def test_an_invalid_enumerated_input_is_refused_before_archy_runs(
     tmp_path: Path, field: str, value: str
 ):
     result = _run(RUN_STEP, tmp_path, {**DEFAULTS, field: value})
+    assert result.returncode == 2
+    assert _argv(tmp_path, "archy") == []
+
+
+def test_compare_to_reports_to_the_job_summary_and_replaces_strict(tmp_path: Path):
+    summary = tmp_path / "summary.md"
+    env = {**DEFAULTS, "INPUT_COMPARE_TO": "origin/main", "GITHUB_STEP_SUMMARY": str(summary)}
+    result = _run(RUN_STEP, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    # INPUT_STRICT is "true" here, and the report must not carry --strict.
+    assert _argv(tmp_path, "archy") == [
+        "score",
+        ".",
+        "--compare-to",
+        "origin/main",
+        "--format",
+        "markdown",
+    ]
+    assert summary.exists()
+
+
+def test_compare_to_with_record_is_refused_before_archy_runs(tmp_path: Path):
+    env = {**DEFAULTS, "INPUT_COMPARE_TO": "origin/main", "INPUT_RECORD": "true"}
+    result = _run(RUN_STEP, tmp_path, env)
     assert result.returncode == 2
     assert _argv(tmp_path, "archy") == []
 
