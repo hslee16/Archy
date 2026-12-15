@@ -42,7 +42,7 @@ from archy.graph import (
     discover_with_unreadable,
     leaf_parse,
 )
-from archy.parser import ParseResult, parse_file
+from archy.parser import ParseResult, parse_file_bytes
 
 # Bump whenever the persisted `ParseResult` shape changes so stale rows are
 # dropped rather than silently deserialized with defaults. v2 added
@@ -149,8 +149,8 @@ def _read_version(conn: sqlite3.Connection) -> int | None:
     return int(row["version"]) if row else None
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _sha256(source: bytes) -> str:
+    return hashlib.sha256(source).hexdigest()
 
 
 _REFRESH_STAT_SQL = (
@@ -197,11 +197,6 @@ def load_cached_parse(parse_json: str) -> ParseResult | None:
     if row.built_by != _BUILT_BY:
         return None
     return ParseResult(**{name: getattr(row, name) for name in ParseResult.model_fields})
-
-
-def _parse(path: Path) -> ParseResult:
-    """What a cold build would parse for `path`, so a cached row cannot differ."""
-    return leaf_parse(path) or parse_file(path)
 
 
 class _Probe(NamedTuple):
@@ -260,12 +255,9 @@ def _reuse_by_hash(
     return cached
 
 
-def _reparse(conn: sqlite3.Connection, probe: _Probe, sha: str) -> ParseResult | None:
-    """Parse the file and write its row, or `None` if it can no longer be read."""
-    try:
-        result = _parse(probe.path)
-    except OSError:
-        return None  # vanished after hashing; skip this build
+def _reparse(conn: sqlite3.Connection, probe: _Probe, source: bytes, sha: str) -> ParseResult:
+    """Parse the bytes that were hashed and write the row that describes both (#1292)."""
+    result = parse_file_bytes(source)
     conn.execute(
         _UPSERT_SQL,
         (str(probe.path), *probe.stat_key, sha, _dump_parse(result), probe.parsed_at_ns),
@@ -308,14 +300,16 @@ def _sync_file(conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe)
     if cached is not None:
         return _Synced(cached, reused=True)
     try:
-        sha = _sha256(probe.path)
+        # One read feeds the hash and the parse, so a row cannot pair the hash
+        # of one content with the parse of another (#1292).
+        source = probe.path.read_bytes()
     except OSError:
         return None  # vanished after stat; skip this build, re-parsed next time
+    sha = _sha256(source)
     cached = _reuse_by_hash(conn, row, probe, sha)
     if cached is not None:
         return _Synced(cached, reused=True)
-    result = _reparse(conn, probe, sha)
-    return None if result is None else _Synced(result, reused=False)
+    return _Synced(_reparse(conn, probe, source, sha), reused=False)
 
 
 def _read_rows(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:

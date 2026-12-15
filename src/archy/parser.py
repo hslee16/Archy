@@ -4,10 +4,9 @@ Robust to syntax errors: tree-sitter produces a partial tree with ERROR nodes,
 and we still recover whatever imports parsed cleanly.
 
 archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
-                  parse_source
+                  parse_file_bytes, parse_source
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
-                  ImportRef -> archy.graph_assemble, archy.graph_resolve,
-                  parse_file -> archy.graph, archy.index
+                  ImportRef -> archy.graph_assemble, archy.graph_resolve
 """
 
 from __future__ import annotations
@@ -192,7 +191,15 @@ class ParseResult(BaseModel):
 
 
 def parse_file(path: Path) -> ParseResult:
-    source = path.read_bytes()
+    return parse_file_bytes(path.read_bytes())
+
+
+def parse_file_bytes(source: bytes) -> ParseResult:
+    """Parse the bytes of a file, honouring its PEP 263 cookie.
+
+    Split from `parse_file` so a caller that hashes the bytes parses those same
+    bytes and not a second read of a file that may have changed (#1292).
+    """
     try:
         encoding, _ = tokenize.detect_encoding(io.BytesIO(source).readline)
     except (SyntaxError, ValueError):

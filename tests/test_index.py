@@ -282,7 +282,7 @@ def test_old_unchanged_file_uses_stat_shortcut(tmp_path: Path, monkeypatch: pyte
         row = conn.execute("SELECT last_parsed_at_ns FROM files").fetchone()
         assert path.stat().st_mtime_ns < row["last_parsed_at_ns"]
 
-        def unexpected_hash(path: Path) -> str:
+        def unexpected_hash(source: bytes) -> str:
             pytest.fail("an old unchanged file should reuse its stat key without hashing")
 
         monkeypatch.setattr(index_module, "_sha256", unexpected_hash)
@@ -304,13 +304,13 @@ def test_racy_stat_match_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         real_hash = index_module._sha256
         hashed = []
 
-        def record_hash(path: Path) -> str:
-            hashed.append(path)
-            return real_hash(path)
+        def record_hash(source: bytes) -> str:
+            hashed.append(source)
+            return real_hash(source)
 
         monkeypatch.setattr(index_module, "_sha256", record_hash)
         results, stats = sync(conn, modules)
-        assert hashed == [path]
+        assert hashed == [path.read_bytes()]
         assert results["a"].imports[0].module == "b"
         assert (stats.reparsed, stats.unchanged) == (0, 1)
 
@@ -330,19 +330,19 @@ def test_stat_key_mismatch_hash_refresh(
         real_hash = index_module._sha256
         hashed = []
 
-        def record_hash(path: Path) -> str:
-            hashed.append(path)
-            return real_hash(path)
+        def record_hash(source: bytes) -> str:
+            hashed.append(source)
+            return real_hash(source)
 
         monkeypatch.setattr(index_module, "_sha256", record_hash)
         _, stats = sync(conn, modules)
-        assert hashed == [path]
+        assert hashed == [path.read_bytes()]
         assert (stats.reparsed, stats.unchanged) == (0, 1)
         row = conn.execute("SELECT mtime_ns, ctime_ns, ino, size FROM files").fetchone()
         stat = path.stat()
         assert tuple(row) == (stat.st_mtime_ns, stat.st_ctime_ns, str(stat.st_ino), stat.st_size)
         sync(conn, modules)
-        assert hashed == [path], "the refreshed stat key should now take the shortcut"
+        assert hashed == [path.read_bytes()], "the refreshed stat key should now take the shortcut"
 
 
 def test_touched_file_regains_stat_shortcut(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -359,15 +359,15 @@ def test_touched_file_regains_stat_shortcut(tmp_path: Path, monkeypatch: pytest.
         real_hash = index_module._sha256
         hashed = []
 
-        def record_hash(path: Path) -> str:
-            hashed.append(path)
-            return real_hash(path)
+        def record_hash(source: bytes) -> str:
+            hashed.append(source)
+            return real_hash(source)
 
         monkeypatch.setattr(index_module, "_sha256", record_hash)
         for _ in range(3):
             _, stats = sync(conn, modules)
             assert (stats.reparsed, stats.unchanged) == (0, 1)
-        assert hashed == [path]
+        assert hashed == [path.read_bytes()]
 
 
 def test_mtime_inside_racy_margin_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -383,13 +383,13 @@ def test_mtime_inside_racy_margin_is_hashed(tmp_path: Path, monkeypatch: pytest.
         real_hash = index_module._sha256
         hashed = []
 
-        def record_hash(path: Path) -> str:
-            hashed.append(path)
-            return real_hash(path)
+        def record_hash(source: bytes) -> str:
+            hashed.append(source)
+            return real_hash(source)
 
         monkeypatch.setattr(index_module, "_sha256", record_hash)
         sync(conn, modules)
-        assert hashed == [path]
+        assert hashed == [path.read_bytes()]
 
 
 @pytest.mark.parametrize("ino", [2**63 - 1, 2**63, 2**64 + 5], ids=["max", "over", "wide"])
@@ -560,17 +560,17 @@ def test_sync_skips_file_that_vanishes_after_discovery(project: Path, tmp_path: 
 
 
 def test_build_graph_cached_survives_vanished_file(project: Path, tmp_path: Path, monkeypatch):
-    """If a file vanishes after hashing but before parse, sync drops it; the
+    """If a file vanishes after the stat but before it is read, sync drops it; the
     cached build must keep assemble_graph's module list aligned with the parse
     results so it does not KeyError on the dropped module."""
-    real_parse_file = index_module.parse_file
+    real_read_bytes = Path.read_bytes
 
-    def flaky_parse_file(path: Path):
-        if path.name == "b.py":
-            raise FileNotFoundError(path)
-        return real_parse_file(path)
+    def flaky_read_bytes(self: Path) -> bytes:
+        if self.name == "b.py":
+            raise FileNotFoundError(self)
+        return real_read_bytes(self)
 
-    monkeypatch.setattr(index_module, "parse_file", flaky_parse_file)
+    monkeypatch.setattr(Path, "read_bytes", flaky_read_bytes)
 
     g = build_graph_cached(project, db_path=tmp_path / "index.db")  # must not raise
 
