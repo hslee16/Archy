@@ -483,6 +483,10 @@ def _pair_score_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
         ours = mcp_runs_core._load_scored_pair(root)[2]
         if ours != score:
             return f"{label} snapshot score: warm {ours.overall} cold {score.overall}"
+    # `simulate` reads a score only if one is kept, and must then read the same one.
+    known = mcp_runs_core._load_graph_pair_and_known_score(root)[2]
+    if known is not None and known != score:
+        return f"known score for simulate: warm {known.overall} cold {score.overall}"
     return ""
 
 

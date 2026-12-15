@@ -47,6 +47,7 @@ from archy.diff_summary import DiffSummary, summarize_diff
 from archy.dsm import build_dsm, diff_dsm
 from archy.graph import UnresolvedHint, hint_unresolved, resolve_modules
 from archy.reach import compute_propagation_cost
+from archy.score import Score
 
 
 class EdgeSpec(BaseModel):
@@ -153,6 +154,7 @@ def find_simulate(
     config_path: Path | None = None,
     project_root: Path | None = None,
     reach_graph: nx.DiGraph | None = None,
+    before_score: Score | None = None,
 ) -> SimulateReport:
     """Apply `add`/`remove` edge specs to a copy of `graph` and report the diff.
 
@@ -190,8 +192,14 @@ def find_simulate(
 
     # Neither snapshot leaves this function and `score_delta` has no
     # call-weighted field, so that diagnostic is not computed (#813).
+    # `before_score` is the unchanged graph's score when a caller already has it
+    # (#814); it differs from this call's only in the call-weighted diagnostic.
     before = take_snapshot(
-        graph, config_path=config_path, reach_graph=reach_graph, call_weighted=False
+        graph,
+        config_path=config_path,
+        reach_graph=reach_graph,
+        call_weighted=False,
+        score=before_score,
     )
     after = take_snapshot(
         hypo, config_path=config_path, reach_graph=hypo_reach, call_weighted=False
