@@ -246,10 +246,9 @@ def take_snapshot(
     if config is not None:
         # The graph with externals, as `check` judges it: a `forbid` into an external
         # layer (#527) has no edge to match in the internal-only graph (#1311).
-        violations = tuple(find_violations(graph if reach_graph is None else reach_graph, config))
-        reach_violations = tuple(
-            find_reach_violations(graph if reach_graph is None else reach_graph, config)
-        )
+        judged = graph if reach_graph is None else reach_graph
+        violations = tuple(find_violations(judged, config))
+        reach_violations = tuple(find_reach_violations(judged, config))
         if config.sdp.enabled:
             sdp_violations = tuple(find_sdp_violations(graph, tolerance=config.sdp.tolerance))
         rules = _rules_fingerprint(config)
