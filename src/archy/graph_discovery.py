@@ -1,13 +1,15 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
 archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
-                  discover_modules, is_ignored_path, scanning_ref,
-                  unreadable_directories, validate_extra_roots, warn_unparsed
+                  discover_modules, discover_with_unreadable, is_ignored_path,
+                  scanning_ref, unreadable_directories, validate_extra_roots,
+                  warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   _relative_paths -> archy.graph, archy.graph_assemble,
+                  discover_with_unreadable -> archy.graph, archy.index,
                   is_ignored_path -> archy.graph, archy.health, archy.watcher,
                   scanning_ref -> archy.diff_since, archy.graph,
-                  unreadable_directories -> archy.graph, archy.index, archy.watcher
+                  unreadable_directories -> archy.graph, archy.watcher
 """
 
 from __future__ import annotations
@@ -85,10 +87,28 @@ def discover_modules(
     Exposed so the persistent index (`archy.index`) can enumerate the module set
     and decide which files to (re)parse without committing to a parse up front.
     """
-    modules = _discover_modules(root, frozenset(ignored_dirs), tuple(extra_roots))
+    modules, _unreadable = discover_with_unreadable(
+        root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
+    )
+    return modules
+
+
+def discover_with_unreadable(
+    root: Path,
+    *,
+    ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
+    extra_roots: Iterable[str] = (),
+    max_modules: int | None = None,
+) -> tuple[list[Module], tuple[str, ...]]:
+    """`discover_modules` plus the unreadable directories it already walked to find (#814).
+
+    A caller that needs both (the graph builders) would otherwise walk the tree a
+    second time through `unreadable_directories`, and the answer is the same walk.
+    """
+    modules, unreadable = _discover(root, frozenset(ignored_dirs), tuple(extra_roots))
     if max_modules is not None and _over_limit(len(modules), max_modules):
         raise ScanTooLargeError(len(modules), root, max_modules)
-    return modules
+    return modules, unreadable
 
 
 def _over_limit(count: int, limit: int) -> bool:
@@ -210,11 +230,11 @@ def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool
     return listed and not os.access(folder, os.X_OK)
 
 
-def _discover_modules(
+def _discover(
     root: Path,
     ignored: frozenset[str],
     extra_roots: tuple[str, ...],
-) -> list[Module]:
+) -> tuple[list[Module], tuple[str, ...]]:
     """Find Python source files and assign dotted module qualnames.
 
     Package roots are directories containing __init__.py whose parent
@@ -227,7 +247,8 @@ def _discover_modules(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    for name in unreadable_directories(root, ignored, extra_roots):
+    unreadable = unreadable_directories(root, ignored, extra_roots)
+    for name in unreadable:
         warnings.warn(
             f"cannot read directory {name!r}, so no result covers what is in it; "
             "make it readable or add it to `exclude:`",
@@ -253,7 +274,7 @@ def _discover_modules(
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
     modules.sort(key=lambda m: m.qualname)
-    return modules
+    return modules, unreadable
 
 
 def _package_modules(

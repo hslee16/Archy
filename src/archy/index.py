@@ -39,9 +39,8 @@ from archy.graph import (
     DEFAULT_IGNORED_DIRS,
     Module,
     assemble_graph,
-    discover_modules,
+    discover_with_unreadable,
     leaf_parse,
-    unreadable_directories,
 )
 from archy.parser import ParseResult, parse_file
 
@@ -393,7 +392,9 @@ def build_graph_cached(
     connection is opened at `db_path` (default `<root>/.archy/index.db`) and
     closed before returning.
     """
-    modules = discover_modules(root, ignored_dirs=ignored_dirs, extra_roots=extra_roots)
+    modules, unreadable = discover_with_unreadable(
+        root, ignored_dirs=ignored_dirs, extra_roots=extra_roots
+    )
     own_conn = conn is None
     if conn is None:
         conn = open_index(db_path or default_db_path(root))
@@ -404,5 +405,4 @@ def build_graph_cached(
             conn.close()
     # A module whose file vanished mid-sync is absent from parse_results;
     # assemble_graph drops such modules, so passing the full list is safe.
-    unreadable = unreadable_directories(root, frozenset(ignored_dirs), tuple(extra_roots))
     return assemble_graph(root, modules, parse_results, unreadable_dirs=unreadable)

@@ -16,7 +16,9 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
-from archy import mcp_runs_core, watcher
+from archy import graph as graph_module
+from archy import graph_discovery, mcp_runs_core, watcher
+from archy import index as index_module
 from archy.graph import (
     assemble_from_inputs,
     assembly_inputs,
@@ -534,3 +536,36 @@ def test_a_leaf_row_from_another_build_is_rewritten(project, tmp_path):
             "SELECT parse_json FROM files WHERE path = ?", (stub,)
         ).fetchone()
     assert load_cached_parse(parse_json) is not None
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda root: build_graph(root), id="build_graph"),
+        pytest.param(
+            lambda root: build_graph_cached(root, db_path=root / ".archy" / "t.db"),
+            id="build_graph_cached",
+        ),
+    ],
+)
+def test_one_build_walks_the_tree_for_unreadable_directories_once(
+    project: Path, monkeypatch: pytest.MonkeyPatch, build: Callable[[Path], nx.DiGraph]
+):
+    # Discovery already walks the tree to find unreadable directories, so a build
+    # that asks again pays for a second full walk (#814). Count the walks.
+    real = graph_discovery.unreadable_directories
+    walks: list[Path] = []
+
+    def counting(
+        root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
+    ) -> tuple[str, ...]:
+        walks.append(root)
+        return real(root, ignored, extra_roots)
+
+    # Each module imported the name, so patch every binding a build could reach.
+    for module in (graph_discovery, graph_module, index_module):
+        if hasattr(module, "unreadable_directories"):
+            monkeypatch.setattr(module, "unreadable_directories", counting)
+    graph = build(project)
+    assert graph.number_of_nodes() > 0, "the fixture must have modules, or nothing was walked"
+    assert len(walks) == 1
