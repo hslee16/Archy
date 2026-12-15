@@ -25,6 +25,7 @@ makes the run exit 1. The operators are listed in `bench/_mutants.py`.
     uv run python bench/mutate.py 60 7        # ... with seed 7
     uv run python bench/mutate.py --since origin/main   # only lines this branch changed
     uv run python bench/mutate.py --files src/archy/headers.py   # only these files
+    uv run python bench/mutate.py --functions build_graph        # only inside those functions
 
 `--since REF` and `--files` run every mutant they reach, with no sampling unless
 `N` is also given, so a refactor's tests can be checked in one command (#894).
@@ -45,6 +46,7 @@ archy:gates       non-zero exit (hardcoded)
 from __future__ import annotations
 
 import argparse
+import ast
 import os
 import random
 import re
@@ -351,11 +353,60 @@ def _arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("seed", nargs="?", type=int, default=1)
     parser.add_argument("--since", metavar="REF", help="only lines changed relative to REF")
     parser.add_argument("--files", nargs="+", type=Path, help="only these files")
+    parser.add_argument(
+        "--functions",
+        nargs="+",
+        metavar="NAME",
+        help="only inside functions or methods with these names (intersected with the rest)",
+    )
     return parser.parse_args(argv)
+
+
+def _function_lines(path: Path, names: set[str]) -> tuple[set[int], set[str]]:
+    """The 0-based lines inside functions named in `names`, and which names were found."""
+    lines: set[int] = set()
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in names:
+            found.add(node.name)
+            lines.update(range(node.lineno - 1, (node.end_lineno or node.lineno)))
+    return lines, found
+
+
+def _narrow_to_functions(
+    reach: dict[Path, set[int]] | None, names: set[str]
+) -> dict[Path, set[int]]:
+    """`reach` cut down to the bodies of functions called `names`.
+
+    A name that matches nothing is refused, not reached as nothing.
+
+    Silently reaching nothing would read as "no survivors", which a typo also
+    produces, so every name must be found somewhere in the files in reach.
+    """
+    paths = sorted(SRC.rglob("*.py")) if reach is None else sorted(reach)
+    narrowed: dict[Path, set[int]] = {}
+    found: set[str] = set()
+    for path in paths:
+        inside, seen = _function_lines(path, names)
+        found |= seen
+        keep = inside if reach is None else inside & reach[path]
+        if keep:
+            narrowed[path] = keep
+    if missing := sorted(names - found):
+        raise ValueError(f"no function named {', '.join(missing)} in the files in reach")
+    return narrowed
 
 
 def _reach(args: argparse.Namespace) -> dict[Path, set[int]] | None:
     """The lines to mutate, or None for the whole of `SRC`."""
+    reach = _file_reach(args)
+    if args.functions:
+        return _narrow_to_functions(reach, set(args.functions))
+    return reach
+
+
+def _file_reach(args: argparse.Namespace) -> dict[Path, set[int]] | None:
+    """`_reach` before `--functions`."""
     if args.since is None and args.files is None:
         return None
     named = {Path(f) for f in args.files or ()}

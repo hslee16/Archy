@@ -6,6 +6,7 @@ nothing runs the project's suite.
 
 from __future__ import annotations
 
+import argparse
 import subprocess
 import sys
 from pathlib import Path
@@ -142,3 +143,34 @@ def test_since_runs_every_reached_candidate_unsampled(repo: Path, monkeypatch, c
     assert "- return x == 3" in out and "+ return x != 3" in out  # the applied change is shown
     assert (repo / "src" / "archy" / "m.py").read_text() == EDITED  # restored
     assert subprocess.run(["git", "diff", "--quiet", "--", "src"], cwd=repo).returncode == 0
+
+
+def _args(**given: object) -> argparse.Namespace:
+    return argparse.Namespace(**{"since": None, "files": None, "functions": None, **given})
+
+
+def test_functions_reach_only_the_body_of_the_named_function(repo: Path):
+    # `a` is lines 0-1 and `b` lines 4-5 (0-based); `c` in untouched.py is line 0-1.
+    reach = mutate._reach(_args(functions=["a"]))
+    assert reach == {M: {0, 1}}
+    assert {(m.path, m.line) for m in mutate.candidates(reach)} == {(M, 1)}
+
+
+def test_functions_intersect_with_since(repo: Path):
+    # Only `b` was edited, so naming `a` as well must still reach `b`'s line alone.
+    reach = mutate._reach(_args(since="HEAD", functions=["a", "b"]))
+    assert reach == {M: {5}}
+    # And a function that exists but was not edited reaches nothing from --since.
+    assert mutate._reach(_args(since="HEAD", functions=["a"])) == {}
+
+
+def test_a_function_name_that_matches_nothing_is_refused_not_empty(repo: Path):
+    with pytest.raises(ValueError, match="no function named nope"):
+        mutate._reach(_args(functions=["a", "nope"]))
+
+
+def test_a_method_is_found_by_its_own_name(repo: Path):
+    (repo / "src" / "archy" / "k.py").write_text(
+        "class K:\n    def meth(self, x):\n        return x == 1\n"
+    )
+    assert mutate._reach(_args(functions=["meth"])) == {Path("src/archy/k.py"): {1, 2}}
