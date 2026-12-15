@@ -668,3 +668,25 @@ def test_simulate_never_scores_the_whole_graph_just_to_keep_a_score(project, wor
     before = len(in_diff)
     _simulate(project)
     assert len(in_diff) - before == 1
+
+
+def test_a_server_call_walks_the_tree_for_unreadable_directories_once(project, monkeypatch):
+    # The MCP path goes through IndexManager, not build_graph: discovery already
+    # walked the tree for them, and asking again was a second full walk per call (#814).
+    real = graph_discovery.unreadable_directories
+    walks: list[Path] = []
+
+    def counting(
+        root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
+    ) -> tuple[str, ...]:
+        walks.append(root)
+        return real(root, ignored, extra_roots)
+
+    for module in (graph_discovery, graph_module, index_module, watcher):
+        if hasattr(module, "unreadable_directories"):
+            monkeypatch.setattr(module, "unreadable_directories", counting)
+    _score(project)
+    # The first call creates the manager, whose scan-size guard discovers once more.
+    assert len(walks) == 2, "first call: one for the size guard, one for the build"
+    _score(project)
+    assert len(walks) == 3, "a warm server call must walk exactly once"

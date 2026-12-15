@@ -47,9 +47,8 @@ from archy.graph import (
     Module,
     assemble_from_inputs,
     assembly_inputs,
-    discover_modules,
+    discover_with_unreadable,
     is_ignored_path,
-    unreadable_directories,
 )
 from archy.index import SyncStats, default_db_path, open_index, sync
 from archy.parser import ParseResult
@@ -120,13 +119,14 @@ class IndexManager:
         self._observer: _ObserverLike | None = None
 
     # --- graph building (tool-call thread) -------------------------------
-    def _sync_locked(self) -> tuple[list, dict, SyncStats]:
-        modules = discover_modules(
+    def _sync_locked(self) -> tuple[list, dict, SyncStats, tuple[str, ...]]:
+        """Discover, sync, and return the unreadable directories discovery already found (#814)."""
+        modules, unreadable = discover_with_unreadable(
             self.root, ignored_dirs=self._ignored_dirs, extra_roots=self._extra_roots
         )
         results, stats = sync(self._conn, modules)
         self.last_synced_at = _now()
-        return modules, results, stats
+        return modules, results, stats, unreadable
 
     def build_graph(self) -> nx.DiGraph:
         """The graph of the tree as it is now; the caller's own copy to change."""
@@ -139,8 +139,7 @@ class IndexManager:
         tree gets the same one, and a change to any input starts an empty one.
         """
         with self._lock:
-            modules, results, _ = self._sync_locked()
-            unreadable = unreadable_directories(self.root, self._ignored_dirs, self._extra_roots)
+            modules, results, _, unreadable = self._sync_locked()
             parsed = [m for m in modules if m.qualname in results]
             inputs = assembly_inputs(self.root, parsed, unreadable_dirs=unreadable)
             key = (_parsed_digest(modules, results), inputs)
@@ -160,13 +159,13 @@ class IndexManager:
         `assemble_graph` rolls up into per-module aggregates and discards.
         """
         with self._lock:
-            modules, results, _ = self._sync_locked()
+            modules, results, _, _ = self._sync_locked()
             return modules, results
 
     def sync_now(self) -> SyncStats:
         """Run a sync without assembling a graph (used by the debounce fire)."""
         with self._lock:
-            _, _, stats = self._sync_locked()
+            _, _, stats, _ = self._sync_locked()
             return stats
 
     def cached_file_count(self) -> int:
