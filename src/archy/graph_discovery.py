@@ -591,9 +591,20 @@ def _iter_python_files(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
 ) -> Iterable[Path]:
     for path in sorted(_pruned_rglob(root, "*.py", ignored, extra_roots)):
-        if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
+        if _is_directory(path) or is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         yield path
+
+
+def _is_directory(path: Path) -> bool:
+    """True for a directory called like a module (`x.py/`), which `rglob` also yields (#1444).
+
+    A path that cannot be probed is not one: it stays, and is reported as unreadable.
+    """
+    try:
+        return stat.S_ISDIR(os.stat(path).st_mode)
+    except OSError:
+        return False
 
 
 def is_ignored_path(

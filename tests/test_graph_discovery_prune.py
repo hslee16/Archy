@@ -117,6 +117,19 @@ def test_discovery_of_the_fixture_is_unchanged(tree):
     modules = discover_modules(tree, ignored_dirs=EXCLUDE, extra_roots=EXTRA)
     names = sorted(m.qualname for m in modules)
     assert "pkg.a" in names and "pkg.sub.b" in names
-    # `skipme.py/` leaks as a module today, before and after pruning (#1444); pin that
-    # it is the only trace of an excluded directory, so pruning cannot add another.
-    assert [n for n in names if n.startswith(("skipme", "build"))] == ["skipme"]
+    # A directory called `skipme.py` is not a module, excluded or not (#1444).
+    assert [n for n in names if n.startswith(("skipme", "build"))] == []
+
+
+def test_a_directory_called_like_a_module_is_not_one(tmp_path):
+    """`plain.py/` is not excluded, yet only the file inside it is a module (#1444)."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "plain.py").mkdir()
+    (tmp_path / "plain.py" / "inner.py").write_text("")
+    (tmp_path / "real.py").write_text("")
+
+    names = sorted(m.qualname for m in discover_modules(tmp_path))
+
+    assert "real" in names, "a real file is still a module"
+    assert "plain" not in names
