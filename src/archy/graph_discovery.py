@@ -599,7 +599,8 @@ def _iter_python_files(
 def _is_directory(path: Path) -> bool:
     """True for a directory called like a module (`x.py/`), which `rglob` also yields (#1444).
 
-    A path that cannot be probed is not one: it stays, and is reported as unreadable.
+    A path that cannot be probed is not one: it stays, and the parse step skips it if it
+    cannot be read (an unreadable parent directory is reported by the walk).
     """
     try:
         return stat.S_ISDIR(os.stat(path).st_mode)
