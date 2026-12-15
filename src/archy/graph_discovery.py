@@ -566,10 +566,11 @@ def _pruned_rglob(
     declared = _declared_roots(root, extra_roots)
     found: list[Path] = []
     for folder, subfolders, files in os.walk(root):
+        # Matched before cutting: `rglob` yields a cut directory's own name too.
+        found.extend(Path(folder, name) for name in (*subfolders, *files) if fnmatch(name, pattern))
         subfolders[:] = [
             name for name in subfolders if not _bars_every_path(walk, folder, name, declared)
         ]
-        found.extend(Path(folder, name) for name in (*subfolders, *files) if fnmatch(name, pattern))
     return found
 
 

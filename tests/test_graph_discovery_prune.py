@@ -54,6 +54,7 @@ def tree(tmp_path: Path) -> Path:
         ".agent/work/src/h.py",
         "x.py/__init__.py",  # a directory whose name matches *.py
         "x.py/i.py",
+        "skipme.py/k.py",  # an excluded name that also matches the pattern
         "real/j.py",
     ):
         _write(root, rel)
@@ -61,7 +62,7 @@ def tree(tmp_path: Path) -> Path:
     return root
 
 
-EXCLUDE = frozenset(DEFAULT_IGNORED_DIRS | {"skipme"})
+EXCLUDE = frozenset(DEFAULT_IGNORED_DIRS | {"skipme", "skipme.py"})
 EXTRA = (".agent/work/src",)
 
 
@@ -116,4 +117,6 @@ def test_discovery_of_the_fixture_is_unchanged(tree):
     modules = discover_modules(tree, ignored_dirs=EXCLUDE, extra_roots=EXTRA)
     names = sorted(m.qualname for m in modules)
     assert "pkg.a" in names and "pkg.sub.b" in names
-    assert not [n for n in names if n.startswith(("skipme", "build"))]
+    # `skipme.py/` leaks as a module today, before and after pruning (#1444); pin that
+    # it is the only trace of an excluded directory, so pruning cannot add another.
+    assert [n for n in names if n.startswith(("skipme", "build"))] == ["skipme"]
