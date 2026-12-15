@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "86e1d211dac2",
+  "strategy": "manual-commit",
+  "branch": "alee/mcp-snapshot-reuse-score",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "src/archy/mcp_runs_core.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/86/e1d211dac2/0/metadata.json",
+      "transcript": "/86/e1d211dac2/0/full.jsonl",
+      "content_hash": "/86/e1d211dac2/0/content_hash.txt",
+      "prompt": "/86/e1d211dac2/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 406,
+    "cache_creation_tokens": 242708,
+    "cache_read_tokens": 26388246,
+    "output_tokens": 74145,
+    "api_call_count": 181
+  }
+}
