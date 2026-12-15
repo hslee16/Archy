@@ -218,8 +218,8 @@ def take_snapshot(
     `graph` is expected to be internal-only: that is what `compute_score` and
     `find_cycles` want, and every caller strips external nodes before calling.
 
-    `reach_graph` exists because required-reach rules are the one check that
-    needs those external nodes. `must_reach: sqlalchemy` is a legitimate rule,
+    `reach_graph` exists because required-reach rules, and `forbid` rules into an
+    external layer, need those external nodes. `must_reach: sqlalchemy` is a legitimate rule,
     and against an internal-only graph the target matches nothing, so the rule
     reports as dead. That is not a cosmetic difference: `archy check` (which
     keeps externals) called it satisfied while `snapshot` called it dead on the
@@ -244,7 +244,9 @@ def take_snapshot(
     config = _load_config_if_present(config_path)
     rules = None
     if config is not None:
-        violations = tuple(find_violations(graph, config))
+        # The graph with externals, as `check` judges it: a `forbid` into an external
+        # layer (#527) has no edge to match in the internal-only graph (#1311).
+        violations = tuple(find_violations(graph if reach_graph is None else reach_graph, config))
         reach_violations = tuple(
             find_reach_violations(graph if reach_graph is None else reach_graph, config)
         )
