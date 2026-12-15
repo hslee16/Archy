@@ -58,6 +58,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph_pair,
+    _load_graph_pair_and_known_score,
     _load_scored_pair,
     _rank_desc,
     score_components,
@@ -273,7 +274,7 @@ def run_diff(
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
-    graph, full = _load_graph_pair(path)
+    graph, full, known = _load_graph_pair_and_known_score(path)
     return find_simulate(
         graph,
         add=[e.as_pair() for e in add],
@@ -281,6 +282,7 @@ def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> 
         config_path=discover_config(path),
         project_root=path,
         reach_graph=full,
+        before_score=known,
     )
 
 

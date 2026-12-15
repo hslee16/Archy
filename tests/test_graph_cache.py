@@ -30,10 +30,11 @@ from archy.graph import (
     parse_project,
 )
 from archy.index import _dump_parse, build_graph_cached, load_cached_parse
-from archy.mcp_runs import run_diff, run_score, run_snapshot
+from archy.mcp_runs import run_diff, run_score, run_simulate, run_snapshot
 from archy.parser import parse_file
 from archy.scan_config import graph_kwargs
 from archy.score import compute_score
+from archy.simulate import EdgeSpec, find_simulate
 
 
 def _write(root: Path, rel: str, body: str) -> None:
@@ -623,3 +624,47 @@ def test_snapshot_rescores_after_the_tree_changed(project, work, monkeypatch):
     assert work.scored == 2 and not in_snapshot
     assert after.score == _cold_score(project)
     assert after.score != before.score, "the fixture edit must change the score"
+
+
+_EDGE = EdgeSpec.model_validate({"from": "pkg.c", "to": "pkg.b"})
+
+
+def _simulate(root: Path):
+    # pkg.c imports pkg.a; adding c -> b is a real, resolvable hypothetical edge.
+    return run_simulate(root, add=[_EDGE], remove=[])
+
+
+def _cold_simulate(root: Path):
+    cold = _cold(root)
+    return find_simulate(
+        internal_subgraph(cold), add=[_EDGE.as_pair()], remove=[], reach_graph=cold
+    )
+
+
+def _has_known_score(root: Path) -> bool:
+    return mcp_runs_core._load_graph_pair_and_known_score(root)[2] is not None
+
+
+def test_simulate_reuses_a_score_that_is_already_kept(project, work, monkeypatch):
+    in_diff = _snapshot_scored_by_diff(monkeypatch)
+    _score(project)
+    assert work.scored == 1
+    report = _simulate(project)
+    # Only the hypothetical side is scored; the unchanged side comes from the cache.
+    assert (work.scored, len(in_diff)) == (1, 1)
+    assert report.score_delta == _cold_simulate(project).score_delta
+
+
+def test_simulate_never_scores_the_whole_graph_just_to_keep_a_score(project, work, monkeypatch):
+    # Simulate skips the call-weighted pass (#813); filling the cache for it would undo that.
+    in_diff = _snapshot_scored_by_diff(monkeypatch)
+    cold = _simulate(project)
+    assert work.scored == 0, "the cached, call-weighted score must not be computed here"
+    assert len(in_diff) == 2
+    assert not _has_known_score(project)
+    assert cold.score_delta == _cold_simulate(project).score_delta
+    # And once a score call has kept it, simulate scores only the hypothetical side.
+    _score(project)
+    before = len(in_diff)
+    _simulate(project)
+    assert len(in_diff) - before == 1

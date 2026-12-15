@@ -5,7 +5,7 @@ For each repository, one server-side index manager (with its watcher) and one
 `.archy/index.db` live through a sequence of working-tree states. After each
 transition the graph is asked for twice through the MCP tools' own warm path and
 compared with a cold `build_graph`, the score (with and without externals, each
-asked for twice) and the score `snapshot` and `diff` reuse with a cold
+asked for twice) and the score `snapshot`, `diff` and `simulate` reuse with a cold
 `compute_score`, and the cached file rows with `discover_modules` (the inventory,
 not only the answers).
 
@@ -483,6 +483,10 @@ def _pair_score_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
         ours = mcp_runs_core._load_scored_pair(root)[2]
         if ours != score:
             return f"{label} snapshot score: warm {ours.overall} cold {score.overall}"
+    # `simulate` reads a score only if one is kept, and must then read the same one.
+    known = mcp_runs_core._load_graph_pair_and_known_score(root)[2]
+    if known is not None and known != score:
+        return f"known score for simulate: warm {known.overall} cold {score.overall}"
     return ""
 
 

@@ -300,6 +300,19 @@ def _load_scored_pair(path: Path) -> tuple[nx.DiGraph, nx.DiGraph, Score]:
     return internal, full, _derived_score(derived, ("score", True), internal)
 
 
+def _load_graph_pair_and_known_score(
+    path: Path,
+) -> tuple[nx.DiGraph, nx.DiGraph, Score | None]:
+    """`_load_graph_pair` plus the internal graph's score IF one is already kept (#814).
+
+    Never computes it: a caller that would not otherwise score the whole graph
+    (`simulate` skips the costly call-weighted pass) must not pay for it here.
+    """
+    full, derived = _load_with_derived(path)
+    known = derived.get(("score", True))
+    return internal_subgraph(full), full, known if isinstance(known, Score) else None
+
+
 def _load_graph_pair(path: Path):
     """Return `(internal_only, full)` from ONE scan. Mirrors cli._load_graph_pair.
 
