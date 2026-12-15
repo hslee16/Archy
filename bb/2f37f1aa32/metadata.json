@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "bb2f37f1aa32",
+  "strategy": "manual-commit",
+  "branch": "alee/mutate-killer-894",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/bb/2f37f1aa32/0/metadata.json",
+      "transcript": "/bb/2f37f1aa32/0/full.jsonl",
+      "content_hash": "/bb/2f37f1aa32/0/content_hash.txt",
+      "prompt": "/bb/2f37f1aa32/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 768,
+    "cache_creation_tokens": 443527,
+    "cache_read_tokens": 67146148,
+    "output_tokens": 148080,
+    "api_call_count": 344
+  }
+}
