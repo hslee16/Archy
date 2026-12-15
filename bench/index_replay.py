@@ -5,9 +5,9 @@ For each repository, one server-side index manager (with its watcher) and one
 `.archy/index.db` live through a sequence of working-tree states. After each
 transition the graph is asked for twice through the MCP tools' own warm path and
 compared with a cold `build_graph`, the score (with and without externals, each
-asked for twice) with a cold `compute_score`, and the cached file rows with
-`discover_modules` (the inventory, not only
-the answers).
+asked for twice) and the score `snapshot` and `diff` reuse with a cold
+`compute_score`, and the cached file rows with `discover_modules` (the inventory,
+not only the answers).
 
 The states are real first-parent commits, chosen for renames, deletions,
 additions and package/module swaps, followed by scripted edits for what history
@@ -476,6 +476,16 @@ def _score_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
     return ""
 
 
+def _pair_score_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
+    """The score `snapshot` and `diff` take from `_load_scored_pair`, asked for twice (#814)."""
+    score = compute_score(internal_subgraph(cold))
+    for label in ("first", "second"):
+        ours = mcp_runs_core._load_scored_pair(root)[2]
+        if ours != score:
+            return f"{label} snapshot score: warm {ours.overall} cold {score.overall}"
+    return ""
+
+
 def _inventory_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
     inventory = {str(m.path) for m in discover_modules(root, **kwargs)}
     rows = _cached_paths(root)
@@ -489,7 +499,7 @@ def _failed(match: bool, detail: str, *, refused: bool) -> dict:
 
 
 def _first_mismatch(root: Path, warm: _Warm, cold, kwargs: dict) -> str:
-    checks = (_graph_mismatch, _score_mismatch, _inventory_mismatch)
+    checks = (_graph_mismatch, _score_mismatch, _pair_score_mismatch, _inventory_mismatch)
     found = (check(root, warm, cold, kwargs) for check in checks)
     return next(filter(None, found), "")
 

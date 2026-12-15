@@ -206,7 +206,12 @@ class DiffReport(BaseModel):
 
 
 def take_snapshot(
-    graph, config_path: Path | None = None, *, reach_graph=None, call_weighted: bool = True
+    graph,
+    config_path: Path | None = None,
+    *,
+    reach_graph=None,
+    call_weighted: bool = True,
+    score: Score | None = None,
 ) -> CapturedSnapshot:
     """Capture score, cycles, layer, SDP, and required-reach violations from a graph.
 
@@ -225,8 +230,13 @@ def take_snapshot(
 
     Pass `call_weighted=False` only for a snapshot that is never written or
     reported (see `compute_score`).
+
+    `score` is that graph's score when the caller already has it (the MCP server
+    keeps one per index generation, #814); it is used as given, so it must have
+    been computed from `graph` with call-weighting on.
     """
-    score = compute_score(graph, call_weighted=call_weighted)
+    if score is None:
+        score = compute_score(graph, call_weighted=call_weighted)
     cycles = tuple(find_cycles(graph, min_size=2))
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()

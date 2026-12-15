@@ -16,9 +16,11 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
+from archy import diff as diff_module
 from archy import graph as graph_module
 from archy import graph_discovery, mcp_runs_core, watcher
 from archy import index as index_module
+from archy.diff import DiffReport
 from archy.graph import (
     assemble_from_inputs,
     assembly_inputs,
@@ -28,7 +30,7 @@ from archy.graph import (
     parse_project,
 )
 from archy.index import _dump_parse, build_graph_cached, load_cached_parse
-from archy.mcp_runs import run_score
+from archy.mcp_runs import run_diff, run_score, run_snapshot
 from archy.parser import parse_file
 from archy.scan_config import graph_kwargs
 from archy.score import compute_score
@@ -569,3 +571,55 @@ def test_one_build_walks_the_tree_for_unreadable_directories_once(
     graph = build(project)
     assert graph.number_of_nodes() > 0, "the fixture must have modules, or nothing was walked"
     assert len(walks) == 1
+
+
+def _snapshot_scored_by_diff(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Count the calls `take_snapshot` makes to `compute_score` itself."""
+    calls: list[int] = []
+    real = diff_module.compute_score
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(diff_module, "compute_score", counting)
+    return calls
+
+
+def _cold_score(root: Path):
+    return compute_score(internal_subgraph(_cold(root)))
+
+
+def test_snapshot_and_diff_reuse_the_score_of_an_unchanged_tree(project, work, monkeypatch):
+    in_snapshot = _snapshot_scored_by_diff(monkeypatch)
+    _score(project)
+    assert work.scored == 1
+
+    snapshot = run_snapshot(project)
+    assert snapshot.score == _cold_score(project), "the reused score must equal a cold one"
+    report = run_diff(project, baseline=None, since=None, strict=False)
+    # Baseline and current come from one tree, so every axis must be exactly unchanged.
+    assert isinstance(report, DiffReport), report
+    assert report.score_delta is not None
+    assert report.score_delta.model_dump() == dict.fromkeys(report.score_delta.model_dump(), 0.0)
+    assert (work.scored, len(in_snapshot)) == (1, 0), "neither call may score again"
+
+
+def test_snapshot_scores_once_for_a_tree_nobody_scored_first(project, work, monkeypatch):
+    in_snapshot = _snapshot_scored_by_diff(monkeypatch)
+    first = run_snapshot(project)
+    assert (work.scored, len(in_snapshot)) == (1, 0)
+    assert first.score == _cold_score(project)
+    run_snapshot(project)
+    assert work.scored == 1
+
+
+def test_snapshot_rescores_after_the_tree_changed(project, work, monkeypatch):
+    in_snapshot = _snapshot_scored_by_diff(monkeypatch)
+    before = run_snapshot(project)
+    # A new import edge, so the score has a reason to move.
+    _write(project, "pkg/c.py", "from pkg import a, b\n")
+    after = run_snapshot(project)
+    assert work.scored == 2 and not in_snapshot
+    assert after.score == _cold_score(project)
+    assert after.score != before.score, "the fixture edit must change the score"

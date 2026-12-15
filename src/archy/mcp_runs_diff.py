@@ -58,6 +58,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph_pair,
+    _load_scored_pair,
     _rank_desc,
     score_components,
 )
@@ -133,9 +134,9 @@ def _build_invariant_brief(
 
 
 def run_snapshot(path: Path) -> SnapshotPayload:
-    graph, full = _load_graph_pair(path)
+    graph, full, score = _load_scored_pair(path)
     config_path = discover_config(path)
-    snap = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    snap = take_snapshot(graph, config_path=config_path, reach_graph=full, score=score)
     snap = with_smells(snap, path, graph_kwargs(path))
     target = default_baseline_path(path)
     write_snapshot(snap, target)
@@ -168,9 +169,9 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False) -> _Compar
     baseline from a file and one from a git ref cannot drift apart on them.
     `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
-    graph, full = _load_graph_pair(path)
+    graph, full, score = _load_scored_pair(path)
     config_path = discover_config(path)
-    current = take_snapshot(graph, config_path=config_path, reach_graph=full)
+    current = take_snapshot(graph, config_path=config_path, reach_graph=full, score=score)
     current = measured_for(
         baseline.smells,
         current,

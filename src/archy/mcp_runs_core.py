@@ -279,6 +279,26 @@ def _load_scored(path: Path, *, internal_only: bool) -> tuple[nx.DiGraph, Score]
     return graph, score
 
 
+def _load_scored_pair(path: Path) -> tuple[nx.DiGraph, nx.DiGraph, Score]:
+    """`_load_graph_pair` plus the internal graph's score, reused on an unchanged tree (#814).
+
+    `snapshot` and `diff` score the internal graph on every call otherwise. The
+    score is the one `_load_scored` keeps under the same key, so a `score` call
+    and a `snapshot` call on one tree compute it once between them.
+    """
+
+    def cold(root: Path, **kwargs) -> tuple[nx.DiGraph, dict[object, object]]:
+        return build_graph(root, **kwargs), {}
+
+    kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
+    full, derived = _warm_or_cold(path, kwargs, IndexManager.build_with_derived, cold)
+    internal = internal_subgraph(full)
+    score = derived.get(("score", True))
+    if not isinstance(score, Score):
+        score = derived[("score", True)] = compute_score(internal)
+    return internal, full, score
+
+
 def _load_graph_pair(path: Path):
     """Return `(internal_only, full)` from ONE scan. Mirrors cli._load_graph_pair.
 
