@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "3ff6dfd3188d",
+  "strategy": "manual-commit",
+  "branch": "alee/dir-named-py-1444",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/3f/f6dfd3188d/0/metadata.json",
+      "transcript": "/3f/f6dfd3188d/0/full.jsonl",
+      "content_hash": "/3f/f6dfd3188d/0/content_hash.txt",
+      "prompt": "/3f/f6dfd3188d/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 818,
+    "cache_creation_tokens": 487639,
+    "cache_read_tokens": 70076844,
+    "output_tokens": 157985,
+    "api_call_count": 369
+  }
+}
