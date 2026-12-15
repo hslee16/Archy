@@ -40,10 +40,14 @@ def _resolve_targets(
         )
 
     source = source_module.qualname
-    sibling = _initless_sibling(ref.module, source, internal_qualnames)
-    if sibling != ref.module:
-        ref = ref.model_copy(update={"module": sibling})
+    ref = _read_as_sibling(ref, source, internal_qualnames)
     return _absolute_import(ref, source, internal_qualnames, reexport_maps)[1]
+
+
+def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
+    """`ref`, or a copy naming the sibling module when `_initless_sibling` finds one."""
+    sibling = _initless_sibling(ref.module, source, internal_qualnames)
+    return ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
 
 
 def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) -> str:
@@ -327,24 +331,34 @@ def _build_alias_table(
             if base is None:
                 continue
         else:
-            sibling = _initless_sibling(ref.module, source_module.qualname, internal_qualnames)
-            effective = ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
+            effective = _read_as_sibling(ref, source_module.qualname, internal_qualnames)
             base, _ = _absolute_import(
                 effective, source_module.qualname, internal_qualnames, reexport_maps
             )
         if ref.imported_names:
             table.update(_from_import_bindings(effective, base, internal_qualnames, reexport_maps))
             continue
-        binding = _plain_import_binding(effective, base, source_module.qualname, internal_qualnames)
+        binding = _sibling_aware_binding(
+            ref, effective, base, source_module.qualname, internal_qualnames
+        )
         if binding is not None:
-            name, target = binding
-            if effective is not ref and not ref.imported_aliases:
-                # `import helpers` binds `helpers`, not the folder-qualified spelling.
-                head = ref.module.partition(".")[0]
-                name = head
-                target = f"{effective.module[: -len(ref.module)]}{head}"
-            table[name] = target
+            table[binding[0]] = binding[1]
     return table
+
+
+def _sibling_aware_binding(
+    ref: ImportRef, effective: ImportRef, base: str, source: str, internal_qualnames: set[str]
+) -> tuple[str, str] | None:
+    """`_plain_import_binding` for `effective`, keeping the name `ref` wrote.
+
+    `import helpers` read as `tests.helpers` still binds `helpers`, to the sibling,
+    not `tests`.
+    """
+    binding = _plain_import_binding(effective, base, source, internal_qualnames)
+    if binding is None or effective is ref or ref.imported_aliases:
+        return binding
+    head = ref.module.partition(".")[0]
+    return head, f"{effective.module[: -len(ref.module)]}{head}"
 
 
 def _from_import_bindings(
