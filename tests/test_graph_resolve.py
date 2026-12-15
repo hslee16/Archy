@@ -803,11 +803,11 @@ def test_an_import_of_a_module_missing_from_the_tree_adds_no_edge_to_its_parent(
     `pkg/__init__.py` imports `pkg._version`, which collapsed onto `pkg` and made a
     self-loop; `pkg.core` importing it made a `pkg <-> pkg.core` cycle.
     """
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text(
+    pkg = _mkpkg(
+        tmp_path,
+        "pkg",
         "try:\n    from ._version import __version__\nexcept ImportError:\n    pass\n"
-        "from .core import run\n"
+        "from .core import run\n",
     )
     (pkg / "core.py").write_text("from ._version import version\ndef run(): pass\n")
 
@@ -826,16 +826,11 @@ def test_an_import_of_a_missing_module_from_outside_its_package_still_reaches_th
     tmp_path: Path,
 ):
     """Only an importer inside the package loses the edge; another package keeps it."""
-    pkg = tmp_path / "pkg"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    other = tmp_path / "other"
-    other.mkdir()
-    (other / "__init__.py").write_text("")
+    _mkpkg(tmp_path, "pkg")
+    other = _mkpkg(tmp_path, "other")
     (other / "m.py").write_text("from pkg._generated import value\n")
     # A package whose name merely starts with `pkg` is not inside it.
-    (tmp_path / "pkgx").mkdir()
-    (tmp_path / "pkgx" / "__init__.py").write_text("from pkg._generated import value\n")
+    _mkpkg(tmp_path, "pkgx", "from pkg._generated import value\n")
 
     edges = build_graph(tmp_path).edges
 
