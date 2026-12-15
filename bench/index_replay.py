@@ -5,7 +5,7 @@ For each repository, one server-side index manager (with its watcher) and one
 `.archy/index.db` live through a sequence of working-tree states. After each
 transition the graph is asked for twice through the MCP tools' own warm path and
 compared with a cold `build_graph`, the score (with and without externals, each
-asked for twice) and the score `snapshot` and `diff` reuse with a cold
+asked for twice) and the score `snapshot`, `diff` and `simulate` reuse with a cold
 `compute_score`, and the cached file rows with `discover_modules` (the inventory,
 not only the answers).
 
