@@ -6,6 +6,7 @@ are the real ones, pointed at it.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -68,13 +69,13 @@ def _main(monkeypatch, *files: str) -> int:
 def _record_runs(monkeypatch) -> list[tuple[str, ...]]:
     """The test files each pytest run was given; `()` is the whole suite."""
     runs: list[tuple[str, ...]] = []
-    real = mutate.run
+    real = mutate.run_capturing
 
-    def recording(cmd: list[str], timeout: int) -> str:
+    def recording(cmd: list[str], timeout: int) -> tuple[str, str]:
         runs.append(tuple(Path(arg).name for arg in cmd[len(PYTEST) :]))
         return real(cmd, timeout)
 
-    monkeypatch.setattr(mutate, "run", recording)
+    monkeypatch.setattr(mutate, "run_capturing", recording)
     return runs
 
 
@@ -94,7 +95,13 @@ def test_a_strong_test_kills_and_a_weak_one_lets_two_through(repo: Path, monkeyp
     assert "# 2 survived, 4 caught, 0 inconclusive, 0 not measured, 0 not applied" in out
     assert out.count("SURVIVED  src/pkg/weak.py:2") == 2
     assert "+ return x >= 10" in out and "+ return x > 11" in out
-    assert "strong.py:2" not in out
+    # A caught mutant names the test that failed, not only that one did.
+    killed = [ln for ln in out.splitlines() if ln.startswith("KILLED")]
+    assert len(killed) == 4
+    # The bare node id: pytest's " - message" tail is cut off.
+    assert all(re.search(r" by tests/test_\w+\.py::test_\w+$", ln) for ln in killed)
+    assert sum("strong.py:2" in ln and "test_behaviour.py::" in ln for ln in killed) == 3
+    assert sum("weak.py:2" in ln and "test_weak.py::" in ln for ln in killed) == 1
     # The selection is what `affected` named, without the helper.
     assert set(runs) == {(), ("test_behaviour.py",), ("test_weak.py",)}
     # The whole suite: once as the baseline, once per mutant its selection let through.
@@ -160,6 +167,11 @@ def test_a_selection_red_before_any_mutation_is_not_measured(repo: Path):
     )
 
 
+def _stage(verdict: str) -> tuple[str, str]:
+    """Like pytest: only a failing run has a FAILED line to name."""
+    return verdict, "t::x" if verdict == "fail" else ""
+
+
 @pytest.mark.parametrize(
     ("verdicts", "outcome"),
     [
@@ -173,10 +185,12 @@ def test_a_selection_red_before_any_mutation_is_not_measured(repo: Path):
 )
 def test_the_outcome_of_a_run(repo: Path, monkeypatch, verdicts: list[str], outcome: str):
     left = list(verdicts)
-    monkeypatch.setattr(mutate, "run", lambda cmd, timeout: left.pop(0))
+    monkeypatch.setattr(mutate, "run_capturing", lambda cmd, timeout: _stage(left.pop(0)))
     mutant = mutate.candidates({Path("src/pkg/weak.py"): {1}})[0]
 
-    assert mutate._try(mutant, ["tests/test_weak.py"])[0] == outcome
+    got, detail = mutate._try(mutant, ["tests/test_weak.py"])
+    assert got == outcome
+    assert (detail == "t::x") == (outcome == "KILLED")  # only a catch names a test
     assert left == []
     assert _unchanged(repo)
 

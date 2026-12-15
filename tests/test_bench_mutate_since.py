@@ -123,9 +123,9 @@ def test_since_runs_every_reached_candidate_unsampled(repo: Path, monkeypatch, c
     monkeypatch.setattr(mutate, "_refusal", lambda: None)
     tested: list[str] = []
 
-    def verdict(tests: list[str]) -> str:
+    def verdict(tests: list[str]) -> tuple[str, str]:
         tested.append((repo / "src" / "archy" / "m.py").read_text())
-        return "pass"  # nothing notices the mutation
+        return "pass", ""  # nothing notices the mutation
 
     monkeypatch.setattr(mutate, "_selection", lambda path: ["tests/test_m.py"])
     monkeypatch.setattr(mutate, "_verdict", verdict)

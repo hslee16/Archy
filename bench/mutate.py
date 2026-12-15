@@ -39,7 +39,7 @@ tool to reach for when auditing a test file or before trusting a gate, not a
 gate itself. A kill-rate threshold would need pre-registering rather than
 fitting to whatever today's number happens to be.
 
-archy:owns        Unmeasured, candidates, changed_lines, main, run
+archy:owns        Unmeasured, candidates, changed_lines, main, run, run_capturing
 archy:gates       non-zero exit (hardcoded)
 """
 
@@ -54,6 +54,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from contextlib import suppress
 from fnmatch import fnmatch
@@ -137,23 +138,34 @@ def run(cmd: list[str], timeout: int) -> str:
     was busy would silently suppress a real survivor. It gets its own bucket so
     an inconclusive run looks inconclusive.
     """
+    return run_capturing(cmd, timeout)[0]
+
+
+def run_capturing(cmd: list[str], timeout: int) -> tuple[str, str]:
+    """`run`'s verdict, and the first line pytest reported as FAILED ("" if none)."""
     # Its own process group: `uv run` has pytest as a child, and killing only
     # `uv` would leave that running against the next mutant (#1059).
-    with subprocess.Popen(
-        cmd,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        env=_environment(),
-        start_new_session=True,
-    ) as proc:
+    with (
+        tempfile.TemporaryFile("w+", encoding="utf-8") as out,
+        subprocess.Popen(
+            cmd,
+            stdout=out,
+            stderr=subprocess.DEVNULL,
+            env=_environment(),
+            start_new_session=True,
+        ) as proc,
+    ):
         try:
             code = proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            return "timeout"
+            return "timeout", ""
         finally:
             # Also reached by Ctrl-C, which a separate group does not receive.
             _kill_group(proc)
-    return {0: "pass", 1: "fail", 2: "fail"}.get(code, f"exit {code}")
+        out.seek(0)
+        failed = next((ln for ln in out.read().splitlines() if ln.startswith("FAILED ")), "")
+    verdict = {0: "pass", 1: "fail", 2: "fail"}.get(code, f"exit {code}")
+    return verdict, failed.removeprefix("FAILED ").split(" - ")[0]
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -287,12 +299,12 @@ def _selection(path: Path) -> list[str] | str:
     return tests
 
 
-def _verdict(tests: list[str]) -> str:
-    """The affected tests first, then the whole suite if those pass."""
-    verdict = run([*FULL_SUITE, *tests], FULL_SUITE_TIMEOUT)
+def _verdict(tests: list[str]) -> tuple[str, str]:
+    """The affected tests first, then the whole suite if those pass; and the test that failed."""
+    verdict, killer = run_capturing([*FULL_SUITE, *tests], FULL_SUITE_TIMEOUT)
     if verdict == "pass":
-        verdict = run(FULL_SUITE, FULL_SUITE_TIMEOUT)
-    return verdict
+        verdict, killer = run_capturing(FULL_SUITE, FULL_SUITE_TIMEOUT)
+    return verdict, killer
 
 
 _OUTCOMES = {"pass": "SURVIVED", "fail": "KILLED", "timeout": "TIMEOUT"}
@@ -312,11 +324,13 @@ def _try(mutant: Mutant, tests: list[str] | str) -> tuple[str, str]:
         # writing and testing still reaches the restore below. Outside it,
         # a Ctrl-C in that window left the tree corrupted.
         _write_source(mutant.path, changed)
-        verdict = _verdict(tests)
+        verdict, killer = _verdict(tests)
     finally:
         _write_source(mutant.path, original)
     if verdict not in _OUTCOMES:
         return "NOT MEASURED", f"pytest ended with {verdict}"
+    if verdict == "fail":
+        return "KILLED", killer or "an interrupted run (no FAILED line)"
     return _OUTCOMES[verdict], _diff(original, changed, mutant)
 
 
@@ -332,13 +346,15 @@ def _diff(original: str, changed: str, mutant: Mutant) -> str:
 
 
 def _report(mutant: Mutant, outcome: str, detail: str) -> None:
-    """Say everything about a mutant except that it was caught, which is only counted."""
+    """Say everything about a mutant; a caught one gets one line naming the test that failed."""
     head = f"{outcome:<9} {mutant.path}:{mutant.line + 1}  [{mutant.label}]"
     if outcome == "SURVIVED":
         print(f"{head}\n{detail}")
     elif outcome == "TIMEOUT":
         print(f"{head}  (not counted either way)")
-    elif outcome != "KILLED":
+    elif outcome == "KILLED":
+        print(f"{head}  by {detail}")
+    else:
         print(f"{head}  {detail}")
 
 
