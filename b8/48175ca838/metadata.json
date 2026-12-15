@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "b848175ca838",
+  "strategy": "manual-commit",
+  "branch": "alee/initless-sibling-import-1210",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/b8/48175ca838/0/metadata.json",
+      "transcript": "/b8/48175ca838/0/full.jsonl",
+      "content_hash": "/b8/48175ca838/0/content_hash.txt",
+      "prompt": "/b8/48175ca838/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1062,
+    "cache_creation_tokens": 640435,
+    "cache_read_tokens": 96751670,
+    "output_tokens": 212724,
+    "api_call_count": 491
+  }
+}
