@@ -25,6 +25,7 @@ ACTION = yaml.safe_load((ROOT / "action.yml").read_text())
 STEPS = {step["name"]: step for step in ACTION["runs"]["steps"]}
 RUN_STEP = next(s for n, s in STEPS.items() if n.startswith("Run archy"))
 PYTHON_STEP = STEPS["Set up Python"]
+COMMENT_STEP = STEPS["Post the score comment"]
 
 # Every input the run step reads, with the defaults the action declares.
 DEFAULTS = {
@@ -52,6 +53,18 @@ def _fake_bin(tmp_path: Path) -> Path:
         script = bin_dir / tool
         script.write_text(f'#!/bin/bash\nprintf \'%s\\n\' "$@" >> "{tmp_path}/{tool}.argv"\n')
         script.chmod(0o755)
+    # `gh` logs one call per line, and answers the comment listing with the id
+    # in FAKE_GH_EXISTING_ID (nothing when unset) and fails when FAKE_GH_FAIL is set.
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/bin/bash\n"
+        f'echo "$*" >> "{tmp_path}/gh.calls"\n'
+        '[[ -n "${FAKE_GH_FAIL:-}" ]] && exit 1\n'
+        '[[ "$*" == *--paginate* ]] && { echo "${FAKE_GH_EXISTING_ID:-}"; exit 0; }\n'
+        '[[ -n "${FAKE_GH_FAIL_WRITE:-}" ]] && exit 1\n'
+        "exit 0\n"
+    )
+    gh.chmod(0o755)
     return bin_dir
 
 
@@ -165,6 +178,79 @@ def test_compare_to_with_record_is_refused_before_archy_runs(tmp_path: Path):
     result = _run(RUN_STEP, tmp_path, env)
     assert result.returncode == 2
     assert _argv(tmp_path, "archy") == []
+
+
+COMMENT_ENV = {
+    "GH_TOKEN": "t",
+    "PR_NUMBER": "7",
+    "REPO": "owner/repo",
+    "RUNNER_TEMP_DIR": "",  # set per test to a real directory
+}
+
+
+def _comment(
+    tmp_path: Path, **overrides: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    runner = tmp_path / "runner"
+    runner.mkdir(exist_ok=True)
+    (runner / "archy-score-compare.md").write_text("the report\n")
+    env = {**COMMENT_ENV, "RUNNER_TEMP_DIR": str(runner), **overrides}
+    result = _run(COMMENT_STEP, tmp_path, env)
+    calls = tmp_path / "gh.calls"
+    return result, calls.read_text().splitlines() if calls.exists() else []
+
+
+def test_the_comment_is_posted_once_when_none_exists(tmp_path: Path):
+    result, calls = _comment(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 2, calls
+    assert "--paginate repos/owner/repo/issues/7/comments" in calls[0]
+    assert calls[1].startswith("api -X POST repos/owner/repo/issues/7/comments")
+    body = (tmp_path / "runner" / "archy-score-comment.md").read_text()
+    assert body.splitlines()[0] == "<!-- archy-score-compare -->"
+    assert "the report" in body
+
+
+def test_the_existing_comment_is_updated_in_place(tmp_path: Path):
+    result, calls = _comment(tmp_path, FAKE_GH_EXISTING_ID="4242")
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 2, calls
+    assert calls[1].startswith("api -X PATCH repos/owner/repo/issues/comments/4242")
+
+
+@pytest.mark.parametrize("pr", ["", "7; id", "abc"])
+def test_no_comment_is_attempted_off_a_pull_request_event(tmp_path: Path, pr: str):
+    result, calls = _comment(tmp_path, PR_NUMBER=pr)
+    assert result.returncode == 0, result.stderr
+    assert calls == []
+
+
+def test_a_hostile_repository_is_refused_before_gh_runs(tmp_path: Path):
+    result, calls = _comment(tmp_path, REPO="a/b; id")
+    assert result.returncode == 2
+    assert calls == []
+
+
+def test_a_comment_that_cannot_be_written_warns_and_does_not_fail_the_job(tmp_path: Path):
+    result, calls = _comment(tmp_path, FAKE_GH_FAIL="1")
+    assert result.returncode == 0, result.stderr
+    assert "::warning::" in result.stdout
+    assert calls, "gh must have been tried, or the warning path was never reached"
+
+
+@pytest.mark.parametrize("existing", ["", "4242"])
+def test_a_write_that_fails_warns_and_does_not_fail_the_job(tmp_path: Path, existing: str):
+    # The listing succeeds and only the POST or PATCH is refused (a fork PR's token).
+    result, calls = _comment(tmp_path, FAKE_GH_FAIL_WRITE="1", FAKE_GH_EXISTING_ID=existing)
+    assert result.returncode == 0, result.stderr
+    assert "::warning::" in result.stdout
+    assert len(calls) == 2, "the write must have been attempted"
+
+
+def test_the_comment_step_runs_only_for_score_with_compare_to_and_comment_true():
+    condition = COMMENT_STEP["if"]
+    for needle in ("'score'", "compare-to", "comment == 'true'"):
+        assert needle in condition
 
 
 def test_valid_inputs_still_build_the_same_command(tmp_path: Path):
