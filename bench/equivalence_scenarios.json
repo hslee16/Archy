@@ -1894,5 +1894,25 @@
       "--format",
       "json"
     ]
+  },
+  {
+    "name": "graph excluded, soft-skipped and hidden directories",
+    "corpus": "bench/fixtures/prune_tree",
+    "args": [
+      "graph",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "score excluded, soft-skipped and hidden directories",
+    "corpus": "bench/fixtures/prune_tree",
+    "args": [
+      "score",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
   }
 ]
