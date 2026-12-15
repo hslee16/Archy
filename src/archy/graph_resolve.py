@@ -39,7 +39,33 @@ def _resolve_targets(
             base, ref.imported_names, internal_qualnames, reexport_maps, source_module.qualname
         )
 
-    return _absolute_import(ref, source_module.qualname, internal_qualnames, reexport_maps)[1]
+    source = source_module.qualname
+    sibling = _initless_sibling(ref.module, source, internal_qualnames)
+    if sibling != ref.module:
+        ref = ref.model_copy(update={"module": sibling})
+    return _absolute_import(ref, source, internal_qualnames, reexport_maps)[1]
+
+
+def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) -> str:
+    """`import helpers` in an init-less `tests/` is the sibling `tests/helpers.py` (#1210).
+
+    pytest puts such a directory on `sys.path`, so a bare name that is nothing in the
+    project resolves beside the importer. Only a directory that is not itself a package
+    gets it, and only when the name's first part is a module that directory holds; a
+    name the project already defines keeps its meaning.
+    """
+    head = module.partition(".")[0]
+    if (
+        not head
+        or head in internal_qualnames
+        or _external_target(module, internal_qualnames) != head
+    ):
+        return module
+    folder = source.rpartition(".")[0]
+    if not folder or folder in internal_qualnames:
+        return module
+    sibling = f"{folder}.{head}"
+    return f"{folder}.{module}" if sibling in internal_qualnames else module
 
 
 def resolve_from_import(
@@ -295,20 +321,29 @@ def _build_alias_table(
     """
     table: dict[str, str] = {}
     for ref in imports:
+        effective = ref
         if ref.is_relative:
             base = _resolve_relative_base(ref.module, source_module)
             if base is None:
                 continue
         else:
+            sibling = _initless_sibling(ref.module, source_module.qualname, internal_qualnames)
+            effective = ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
             base, _ = _absolute_import(
-                ref, source_module.qualname, internal_qualnames, reexport_maps
+                effective, source_module.qualname, internal_qualnames, reexport_maps
             )
         if ref.imported_names:
-            table.update(_from_import_bindings(ref, base, internal_qualnames, reexport_maps))
+            table.update(_from_import_bindings(effective, base, internal_qualnames, reexport_maps))
             continue
-        binding = _plain_import_binding(ref, base, source_module.qualname, internal_qualnames)
+        binding = _plain_import_binding(effective, base, source_module.qualname, internal_qualnames)
         if binding is not None:
-            table[binding[0]] = binding[1]
+            name, target = binding
+            if effective is not ref and not ref.imported_aliases:
+                # `import helpers` binds `helpers`, not the folder-qualified spelling.
+                head = ref.module.partition(".")[0]
+                name = head
+                target = f"{effective.module[: -len(ref.module)]}{head}"
+            table[name] = target
     return table
 
 
