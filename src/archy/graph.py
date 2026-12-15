@@ -120,13 +120,14 @@ def _parse_project(
     extra_roots: Iterable[str] = (),
     max_modules: int | None = None,
 ) -> tuple[list[Module], dict[str, ParseResult], tuple[str, ...]]:
-    """Discover and parse modules under `root`, returning `(modules, parse_results)`.
+    """Discover and parse modules under `root`, returning `(modules, parse_results, unreadable)`.
 
     The discover + size-guard + per-file parse half of `build_graph`, split out
     so function-grained diagnostics (e.g. `archy.duplicates`) can read the
     individual `ParseResult.functions` rows that `assemble_graph` rolls up into
     per-module aggregates and discards. `parse_results` is keyed by module
     qualname; modules whose file vanished between discovery and parse are absent.
+    `unreadable` is the unreadable directories the same discovery walk found (#814).
     """
     ignored = frozenset(ignored_dirs)
     modules, unreadable = _discover(root, ignored, tuple(extra_roots))
