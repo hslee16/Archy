@@ -107,13 +107,14 @@ def test_ranked_by_confidence_then_support():
 
 
 def test_deterministic_module_ordering_and_paired_fields():
-    # Pair key order is (/a, /z) but modules sort z-first? No: names decide.
-    g = _graph({"z.mod": "/z.py", "a.mod": "/a.py"})
-    co = _cochange({"/z.py": 10, "/a.py": 5}, {("/a.py", "/z.py"): 5})
+    # Path order (/a, /z) is the reverse of qualname order (a.mod, z.mod), so only the
+    # qualname decides which side is `module_a`.
+    g = _graph({"a.mod": "/z.py", "z.mod": "/a.py"})
+    co = _cochange({"/z.py": 5, "/a.py": 10}, {("/a.py", "/z.py"): 5})
     [pair] = compute_coupling(g, co, min_support=1, min_confidence=0.0)
     # module_a is the alphabetically-first qualname, with its own path + count.
-    assert pair.module_a == "a.mod" and pair.path_a == "/a.py" and pair.count_a == 5
-    assert pair.module_b == "z.mod" and pair.path_b == "/z.py" and pair.count_b == 10
+    assert pair.module_a == "a.mod" and pair.path_a == "/z.py" and pair.count_a == 5
+    assert pair.module_b == "z.mod" and pair.path_b == "/a.py" and pair.count_b == 10
 
 
 def test_internal_module_paths_skips_external_and_pathless():
@@ -402,7 +403,7 @@ def test_coupling_pair_is_frozen_model():
         count_b=6,
     )
     with pytest.raises(ValidationError):
-        p.support = 4  # frozen
+        p.support = 4
 
 
 # --------------------------------------------------------------------------- #
