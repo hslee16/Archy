@@ -28,7 +28,8 @@ def _resolve_targets(
     submodules (pkg.a, pkg.b) or two names from pkg's namespace. We can't
     tell statically without semantic analysis, so we emit edges to every
     imported name that resolves to a known internal module, and otherwise
-    fall back to the base's longest internal prefix or top-level package.
+    fall back to the base's longest internal prefix or top-level package, except that
+    a prefix which holds the importer yields no edge (#1201).
     """
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, source_module)
