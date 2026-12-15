@@ -26,8 +26,9 @@ import io
 import itertools
 import tokenize
 from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 COMPARISONS = {
     "==": ("!=", "equality flipped"),
@@ -43,8 +44,9 @@ BOOLEANS = {"and": ("or", "and -> or"), "or": ("and", "or -> and")}
 _ANNOTATIONS = ("annotation", "returns")  # the fields that hold one
 
 
-@dataclass(frozen=True)
-class Mutant:
+class Mutant(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     path: Path
     line: int  # 0-based first line of the replaced span
     last: int  # 0-based last line of it
@@ -88,7 +90,16 @@ class _Source:
     def mutant(self, start: int, end: int, new: str, label: str) -> Mutant:
         line = self.text.count("\n", 0, start)
         last = line + self.text.count("\n", start, end)
-        return Mutant(self.path, line, last, start, end, self.text[start:end], new, label)
+        return Mutant(
+            path=self.path,
+            line=line,
+            last=last,
+            start=start,
+            end=end,
+            old=self.text[start:end],
+            new=new,
+            label=label,
+        )
 
     def operator(
         self, left: ast.expr, right: ast.expr, table: dict[str, tuple[str, str]]

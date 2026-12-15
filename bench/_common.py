@@ -22,10 +22,10 @@ import subprocess
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
+from pydantic import BaseModel, ConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
@@ -43,14 +43,15 @@ def _has_commit(target: Path, sha: str) -> bool:
     return probe.returncode == 0
 
 
-@dataclass(frozen=True)
-class CloneFailure:
+class CloneFailure(BaseModel):
     """Why a project could not be checked out at its pin.
 
     `step` is the git step that failed: "clone", "fetch" (the pin was missing and
     fetching origin failed), "unshallow" (the clone is shallow and deepening it
     failed) or "checkout". `stderr` is what git said.
     """
+
+    model_config = ConfigDict(frozen=True)
 
     step: str
     stderr: str
@@ -77,7 +78,7 @@ def _is_shallow(target: Path) -> bool:
 def _step(step: str, *args: str) -> CloneFailure | None:
     """Run one git step; the CloneFailure naming it if git exits non-zero."""
     res = _git(*args)
-    return None if res.returncode == 0 else CloneFailure(step, res.stderr)
+    return None if res.returncode == 0 else CloneFailure(step=step, stderr=res.stderr)
 
 
 def _clone(proj: dict, target: Path) -> CloneFailure | None:

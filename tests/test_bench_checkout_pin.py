@@ -131,6 +131,6 @@ def test_clone_or_update_keeps_returning_none_on_failure(upstream, tmp_path):
 
 
 def test_reason_is_the_step_and_gits_last_line():
-    failure = CloneFailure("fetch", "fatal: one\n\nfatal: could not read from remote\n")
+    failure = CloneFailure(step="fetch", stderr="fatal: one\n\nfatal: could not read from remote\n")
     assert failure.reason == "fetch failed: fatal: could not read from remote"
-    assert CloneFailure("checkout", "").reason == "checkout failed"
+    assert CloneFailure(step="checkout", stderr="").reason == "checkout failed"
