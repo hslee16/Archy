@@ -27,6 +27,10 @@ inputs:
     description: For "score", also append the result to .archy/history.jsonl. For "history", record this commit's score on the history branch (run it on merges to the default branch only; a pull request never records).
     required: false
     default: "false"
+  compare-to:
+    description: For "score", a git ref (for example `origin/main`). Writes the findings added and resolved since that ref, then the score change, to the job summary. A report, so it never fails the step and replaces strict and record. The checkout needs that ref's history (set `fetch-depth` to 0).
+    required: false
+    default: ""
   config:
     description: For "check", path to archy.yaml. Auto-discovered if empty.
     required: false
@@ -101,6 +105,7 @@ runs:
         INPUT_STRICT: ${{ inputs.strict }}
         INPUT_STRICT_TOLERANCE: ${{ inputs.strict-tolerance }}
         INPUT_RECORD: ${{ inputs.record }}
+        INPUT_COMPARE_TO: ${{ inputs.compare-to }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_BASELINE: ${{ inputs.baseline }}
         INPUT_HISTORY_BRANCH: ${{ inputs.history-branch }}
@@ -115,7 +120,7 @@ runs:
         fail() { echo "$1" >&2; exit 2; }
         # A value starting with `-` would be read by archy as an option, which
         # is argument injection even with the shell out of the picture.
-        for v in INPUT_PATH INPUT_CONFIG INPUT_BASELINE; do
+        for v in INPUT_PATH INPUT_CONFIG INPUT_BASELINE INPUT_COMPARE_TO; do
           [[ "${!v}" == -* ]] && fail "Invalid ${v#INPUT_}: must not start with '-'"
         done
         [[ "$INPUT_STRICT" == "true" || "$INPUT_STRICT" == "false" ]] \
@@ -130,6 +135,14 @@ runs:
           || fail "Invalid history-last: $INPUT_HISTORY_LAST"
         case "$INPUT_COMMAND" in
           score)
+            if [[ -n "$INPUT_COMPARE_TO" ]]; then
+              [[ "$INPUT_RECORD" == "false" ]] \
+                || fail "compare-to cannot be combined with record: true"
+              summary="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
+              archy score "$INPUT_PATH" --compare-to "$INPUT_COMPARE_TO" \
+                --format markdown | tee -a "$summary"
+              exit 0
+            fi
             args=("$INPUT_PATH")
             if [[ "$INPUT_STRICT" == "true" ]]; then
               args+=(--strict --strict-tolerance "$INPUT_STRICT_TOLERANCE")
