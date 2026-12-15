@@ -67,7 +67,7 @@ def _scan_warnings_on_stderr() -> Iterator[None]:
 class _ArchyGroup(click.Group):
     """Render a module-name collision as the usual one-line `Error:` (#531).
 
-    Every command that scans reaches `_discover_modules`, so catching the error
+    Every command that scans reaches `_discover`, so catching the error
     once here beats a handler at each of the ~10 call sites that would drift.
     """
 
