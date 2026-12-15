@@ -32,12 +32,18 @@ from __future__ import annotations
 
 import ast
 import os
+import warnings
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.gitlog import changed_python_since
-from archy.graph_discovery import is_ignored_path, unreadable_directories, warn_unreadable
+from archy.graph_discovery import (
+    UNREADABLE_MESSAGE,
+    UnreadableDirectoryWarning,
+    is_ignored_path,
+    unreadable_directories,
+)
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_churn import commits_per_file
@@ -431,7 +437,10 @@ def compute_health(
         frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
         tuple(scan_kwargs.get("extra_roots", ())),
     )
-    warn_unreadable(unreadable)
+    for name in unreadable:
+        warnings.warn(
+            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=2
+        )
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]

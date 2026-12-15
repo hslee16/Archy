@@ -3,8 +3,9 @@
 archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
                   discover_modules, discover_with_unreadable, is_ignored_path,
                   scanning_ref, unreadable_directories, validate_extra_roots,
-                  warn_unparsed, warn_unreadable
+                  warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
+                  UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
@@ -148,6 +149,13 @@ class ScanWarning(UserWarning):
     """Something the scan could not read in full; the CLI prints each as one stderr line."""
 
 
+# Shared with `archy health`, which walks on its own (#1253).
+UNREADABLE_MESSAGE = (
+    "cannot read directory {name!r}, so no result covers what is in it; "
+    "make it readable or add it to `exclude:`"
+)
+
+
 class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
 
@@ -225,17 +233,6 @@ def unreadable_directories(
     return tuple(sorted(unreadable))
 
 
-def warn_unreadable(unreadable: tuple[str, ...], *, stacklevel: int = 2) -> None:
-    """One `UnreadableDirectoryWarning` per directory the scan could not list (#1032)."""
-    for name in unreadable:
-        warnings.warn(
-            f"cannot read directory {name!r}, so no result covers what is in it; "
-            "make it readable or add it to `exclude:`",
-            UnreadableDirectoryWarning,
-            stacklevel=stacklevel,
-        )
-
-
 def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool:
     """Listable but not searchable: the names are there and nothing opens."""
     listed = bool(subfolders or files)
@@ -260,7 +257,12 @@ def _discover(
     """
     validate_extra_roots(root, extra_roots)
     unreadable = unreadable_directories(root, ignored, extra_roots)
-    warn_unreadable(unreadable, stacklevel=3)
+    for name in unreadable:
+        warnings.warn(
+            UNREADABLE_MESSAGE.format(name=name),
+            UnreadableDirectoryWarning,
+            stacklevel=2,
+        )
     package_roots = _find_package_roots(root, ignored, extra_roots)
     modules, outside = _package_modules(root, ignored, package_roots, extra_roots)
 
