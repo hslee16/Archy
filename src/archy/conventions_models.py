@@ -377,6 +377,8 @@ class ModuleView(BaseModel):
     gates: tuple[Gate, ...]
     census_complete: bool = True
     unparsed_modules: tuple[UnparsedModule, ...] = ()
+    # Directories the scan could not list (#1253): a module inside one is not in any list.
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class ModulePartition(BaseModel):

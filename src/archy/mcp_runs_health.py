@@ -43,4 +43,5 @@ def run_health(
         suppressed=report.suppressed,
         since=report.since,
         since_removed=report.since_removed,
+        unreadable_dirs=report.unreadable_dirs,
     )

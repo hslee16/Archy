@@ -21,6 +21,10 @@ def _health_to_text(report: HealthReport) -> str:
     )
     lines.extend(f"skipped: {s.path}: {s.reason}" for s in report.skipped)
     lines.extend(f"removed since {report.since}: {path}" for path in report.since_removed)
+    lines.extend(
+        f"unreadable: {path}: not listed, so nothing in it was measured"
+        for path in report.unreadable_dirs
+    )
     density = report.findings_per_kloc
     per_kloc = "n/a" if density is None else f"{density}"
     summary = (
@@ -34,6 +38,8 @@ def _health_to_text(report: HealthReport) -> str:
         summary += f"; {report.suppressed_total} suppressed by archy directive(s), listed above"
     if report.skipped:
         summary += f"; {len(report.skipped)} file(s) skipped and left out of the totals"
+    if report.unreadable_dirs:
+        summary += f"; {len(report.unreadable_dirs)} directory(ies) not readable and left out"
     out = [*lines, summary] if lines else [summary]
     out.extend(f"# {note}" for note in report.notes)
     return "\n".join(out)
