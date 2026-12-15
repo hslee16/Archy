@@ -1,0 +1,29 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "61bd6bd08029",
+  "strategy": "manual-commit",
+  "branch": "alee/simulate-reuse-score",
+  "checkpoints_count": 4,
+  "files_touched": [
+    "bench/index_replay.py",
+    "src/archy/mcp_runs_core.py",
+    "src/archy/mcp_runs_diff.py",
+    "src/archy/simulate.py",
+    "tests/test_graph_cache.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/61/bd6bd08029/0/metadata.json",
+      "transcript": "/61/bd6bd08029/0/full.jsonl",
+      "content_hash": "/61/bd6bd08029/0/content_hash.txt",
+      "prompt": "/61/bd6bd08029/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 462,
+    "cache_creation_tokens": 257987,
+    "cache_read_tokens": 32414566,
+    "output_tokens": 84073,
+    "api_call_count": 205
+  }
+}
