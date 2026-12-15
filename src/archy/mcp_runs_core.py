@@ -258,25 +258,46 @@ def _strip_external(graph: nx.DiGraph) -> None:
     graph.remove_nodes_from({n for n, d in graph.nodes(data=True) if d.get("external")})
 
 
+def _load_with_derived(path: Path) -> tuple[nx.DiGraph, dict[object, object]]:
+    """The full graph and the per-generation dict of values derived from it (#814)."""
+
+    def cold(root: Path, **kwargs) -> tuple[nx.DiGraph, dict[object, object]]:
+        return build_graph(root, **kwargs), {}
+
+    kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
+    return _warm_or_cold(path, kwargs, IndexManager.build_with_derived, cold)
+
+
+def _derived_score(derived: dict[object, object], key: object, graph: nx.DiGraph) -> Score:
+    """The score kept under `key`, computed from `graph` and kept when there is none."""
+    score = derived.get(key)
+    if not isinstance(score, Score):
+        score = derived[key] = compute_score(graph)
+    return score
+
+
 def _load_scored(path: Path, *, internal_only: bool) -> tuple[nx.DiGraph, Score]:
     """`_load_graph` and its score, which a repeat call on an unchanged tree reuses.
 
     Scoring is most of a warm call's time (#814). The score is kept with the
     graph it was computed from, so the two cannot come from different trees.
     """
-
-    def cold(root: Path, **kwargs) -> tuple[nx.DiGraph, dict[object, object]]:
-        return build_graph(root, **kwargs), {}
-
-    kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
-    graph, derived = _warm_or_cold(path, kwargs, IndexManager.build_with_derived, cold)
+    graph, derived = _load_with_derived(path)
     if internal_only:
         _strip_external(graph)
-    key = ("score", internal_only)
-    score = derived.get(key)
-    if not isinstance(score, Score):
-        score = derived[key] = compute_score(graph)
-    return graph, score
+    return graph, _derived_score(derived, ("score", internal_only), graph)
+
+
+def _load_scored_pair(path: Path) -> tuple[nx.DiGraph, nx.DiGraph, Score]:
+    """`_load_graph_pair` plus the internal graph's score, reused on an unchanged tree (#814).
+
+    `snapshot` and `diff` score the internal graph on every call otherwise. The
+    score is the one `_load_scored` keeps under the same key, so a `score` call
+    and a `snapshot` call on one tree compute it once between them.
+    """
+    full, derived = _load_with_derived(path)
+    internal = internal_subgraph(full)
+    return internal, full, _derived_score(derived, ("score", True), internal)
 
 
 def _load_graph_pair(path: Path):
