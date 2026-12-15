@@ -93,6 +93,7 @@ from archy.graph import (
     DEFAULT_IGNORED_DIRS,
     Module,
     discover_modules,
+    discover_with_unreadable,
     suggest_files,
     suggest_modules,
 )
@@ -185,7 +186,7 @@ def compute_module_view(
     aside would be a false negative of exactly the kind this function exists to
     prevent. `include_tests` decides `status`, not the search.
     """
-    modules = discover_modules(
+    modules, unreadable = discover_with_unreadable(
         root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
     )
     shadows = _shadow_roots(m.qualname for m in modules)
@@ -207,7 +208,7 @@ def compute_module_view(
             module, root=root, modules=modules, facts=facts, unparsed=unparsed
         )
     return _collected_module_view(
-        module, facts[module], facts, shadows, unparsed, include_tests=include_tests
+        module, facts[module], facts, shadows, unparsed, unreadable, include_tests=include_tests
     )
 
 
@@ -217,6 +218,7 @@ def _collected_module_view(
     facts: dict[str, _ModuleFacts],
     shadows: frozenset[str],
     unparsed: tuple[UnparsedModule, ...],
+    unreadable: tuple[str, ...],
     *,
     include_tests: bool,
 ) -> ModuleView:
@@ -241,8 +243,9 @@ def _collected_module_view(
         exports_complete=f.exports_complete,
         suffix_families=tuple(fams),
         gates=tuple(gates) + tuple(errors),
-        census_complete=not unparsed,
+        census_complete=not (unparsed or unreadable),
         unparsed_modules=unparsed,
+        unreadable_dirs=unreadable,
     )
 
 

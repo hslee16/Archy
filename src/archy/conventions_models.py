@@ -357,8 +357,10 @@ class ModuleView(BaseModel):
     either ``__all__`` is built in a way not read statically, so the names
     listed are only those that were (#755), or the module did not parse and
     ``exports`` is null. When some modules could not be parsed,
-    ``census_complete`` is false and ``unparsed_modules`` names each skip so
-    absence from `imported_by` is not mistaken for a negative (#666). `status`
+    or a directory could not be listed (#1253), ``census_complete`` is false;
+    ``unparsed_modules`` names each parse skip and ``unreadable_dirs`` each
+    unlistable directory, so absence from `imported_by` is not mistaken for a
+    negative (#666). `status`
     matters for the same reason: a module that was set aside must say so, or
     its absence reads as "nothing to report" when the truth is "not looked at".
     """
@@ -377,6 +379,8 @@ class ModuleView(BaseModel):
     gates: tuple[Gate, ...]
     census_complete: bool = True
     unparsed_modules: tuple[UnparsedModule, ...] = ()
+    # Directories the scan could not list (#1253): a module inside one is not in any list.
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class ModulePartition(BaseModel):

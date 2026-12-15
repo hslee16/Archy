@@ -56,16 +56,15 @@ def _completeness_line(view: ModuleView) -> str:
             "  🔴 every list above except exports is COMPLETE for this module; "
             "__all__ is built dynamically, so absence from exports is not an answer"
         )
-    skipped = view.unparsed_modules
-    detail = (
-        "; ".join(f"{u.module} ({u.path}): {u.reason} [Python {u.python}]" for u in skipped)
-        or "(unparsed modules not listed)"
-    )
-    return (
-        "  ⚠ lists may be INCOMPLETE: "
-        f"{len(skipped)} module(s) could not be parsed and were skipped: "
-        f"{detail}"
-    )
+    reasons: list[str] = []
+    if skipped := view.unparsed_modules:
+        detail = "; ".join(
+            f"{u.module} ({u.path}): {u.reason} [Python {u.python}]" for u in skipped
+        )
+        reasons.append(f"{len(skipped)} module(s) could not be parsed and were skipped: {detail}")
+    if view.unreadable_dirs:
+        reasons.append("directories not readable: " + ", ".join(view.unreadable_dirs))
+    return "  ⚠ lists may be INCOMPLETE: " + "; ".join(reasons or ["(unparsed modules not listed)"])
 
 
 def _module_view_to_text(view: ModuleView) -> str:

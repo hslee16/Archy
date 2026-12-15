@@ -728,7 +728,8 @@ def test_the_walk_does_not_enter_ignored_directories(
         tmp_path, ignored_dirs=DEFAULT_IGNORED_DIRS | {"vendor"}, extra_roots=(".w/src",)
     )
     assert [f.path for f in report.files] == [".w/src/s.py", "kept.py", "pkg/build/__init__.py"]
-    assert sorted(entered) == [".", ".w", ".w/src", "pkg", "pkg/build"]
+    # The unreadable-directory check walks the tree as well (#1253), so a folder repeats.
+    assert sorted(set(entered)) == [".", ".w", ".w/src", "pkg", "pkg/build"]
 
 
 def test_skipped_files_from_either_side_are_listed_in_path_order(tmp_path: Path):

@@ -32,12 +32,18 @@ from __future__ import annotations
 
 import ast
 import os
+import warnings
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.gitlog import changed_python_since
-from archy.graph_discovery import is_ignored_path
+from archy.graph_discovery import (
+    UNREADABLE_MESSAGE,
+    UnreadableDirectoryWarning,
+    is_ignored_path,
+    unreadable_directories,
+)
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_churn import commits_per_file
@@ -100,6 +106,9 @@ class HealthReport(BaseModel):
     # named here rather than silently absent.
     since: str | None = None
     since_removed: tuple[str, ...] = ()
+    # Directories the walk could not list (#1253): nothing in them was measured, so a
+    # clean report does not cover them. The same list `archy score` carries.
+    unreadable_dirs: tuple[str, ...] = ()
 
     @computed_field
     @property
@@ -423,6 +432,15 @@ def compute_health(
     `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
     """
     known = python_files(root, scan_kwargs)
+    unreadable = unreadable_directories(
+        root,
+        frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
+        tuple(scan_kwargs.get("extra_roots", ())),
+    )
+    for name in unreadable:
+        warnings.warn(
+            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=2
+        )
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]
@@ -472,4 +490,5 @@ def compute_health(
         suppressed=tuple(suppressed),
         since=since,
         since_removed=removed,
+        unreadable_dirs=unreadable,
     )

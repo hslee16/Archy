@@ -5,10 +5,12 @@ archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
                   scanning_ref, unreadable_directories, validate_extra_roots,
                   warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
+                  UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
-                  discover_with_unreadable -> archy.graph, archy.index, archy.watcher,
-                  is_ignored_path -> archy.graph, archy.health, archy.watcher,
-                  scanning_ref -> archy.diff_since, archy.graph
+                  discover_with_unreadable -> archy.conventions, archy.graph,
+                  archy.index, archy.watcher, is_ignored_path -> archy.graph,
+                  archy.health, archy.watcher, scanning_ref -> archy.diff_since,
+                  archy.graph, unreadable_directories -> archy.graph, archy.health
 """
 
 from __future__ import annotations
@@ -147,6 +149,13 @@ class ScanWarning(UserWarning):
     """Something the scan could not read in full; the CLI prints each as one stderr line."""
 
 
+# Shared with `archy health`, which walks on its own (#1253).
+UNREADABLE_MESSAGE = (
+    "cannot read directory {name!r}, so no result covers what is in it; "
+    "make it readable or add it to `exclude:`"
+)
+
+
 class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
 
@@ -250,8 +259,7 @@ def _discover(
     unreadable = unreadable_directories(root, ignored, extra_roots)
     for name in unreadable:
         warnings.warn(
-            f"cannot read directory {name!r}, so no result covers what is in it; "
-            "make it readable or add it to `exclude:`",
+            UNREADABLE_MESSAGE.format(name=name),
             UnreadableDirectoryWarning,
             stacklevel=2,
         )
