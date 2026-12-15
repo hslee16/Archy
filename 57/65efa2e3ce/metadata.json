@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "5765efa2e3ce",
+  "strategy": "manual-commit",
+  "branch": "alee/diff-external-forbid-1311",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/57/65efa2e3ce/0/metadata.json",
+      "transcript": "/57/65efa2e3ce/0/full.jsonl",
+      "content_hash": "/57/65efa2e3ce/0/content_hash.txt",
+      "prompt": "/57/65efa2e3ce/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1402,
+    "cache_creation_tokens": 934892,
+    "cache_read_tokens": 132812265,
+    "output_tokens": 285863,
+    "api_call_count": 661
+  }
+}
