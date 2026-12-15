@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "542f080504aa",
+  "strategy": "manual-commit",
+  "branch": "alee/discovery-prune-1199",
+  "checkpoints_count": 5,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/54/2f080504aa/0/metadata.json",
+      "transcript": "/54/2f080504aa/0/full.jsonl",
+      "content_hash": "/54/2f080504aa/0/content_hash.txt",
+      "prompt": "/54/2f080504aa/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 646,
+    "cache_creation_tokens": 339960,
+    "cache_read_tokens": 56844180,
+    "output_tokens": 122302,
+    "api_call_count": 285
+  }
+}
