@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +24,7 @@ from tests.cli_helpers import (
     _make_three_module_project,
     _repo_with_deleted_module,
     _seed_history,
+    run_archy,
 )
 
 
@@ -414,14 +414,7 @@ def test_file_path_option_given_a_directory_is_a_clean_error(
     folder = tmp_path / "somedir"
     folder.mkdir()
 
-    # The real entry point, for the same reason as the malformed-baseline test:
-    # CliRunner would hide a Traceback in Result.exception.
-    proc = subprocess.run(
-        [str(Path(sys.executable).parent / "archy"), command, str(project), option, str(folder)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = run_archy(command, str(project), option, str(folder))
     output = proc.stdout + proc.stderr
 
     assert proc.returncode == 2

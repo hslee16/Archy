@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -29,6 +27,7 @@ from tests.cli_helpers import (
     _make_project_with_generated_dir,
     _make_three_module_project,
     _repo_with_deleted_module,
+    run_archy,
 )
 
 
@@ -466,14 +465,8 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
     """
     project = _make_three_module_project(tmp_path)
     bad = tmp_path / "bad.json"
-    archy = str(Path(sys.executable).parent / "archy")
     if kind == "graph":
-        graph = subprocess.run(
-            [archy, "graph", str(project), "--format", "json"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        graph = run_archy("graph", str(project), "--format", "json")
         assert graph.returncode == 0, graph.stderr
         payload = json.loads(graph.stdout)
         assert "ordering" not in payload
@@ -483,12 +476,7 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
         if kind == "{}":
             assert "ordering" not in json.loads(kind)
 
-    proc = subprocess.run(
-        [archy, "dsm", str(project), "--diff", str(bad)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = run_archy("dsm", str(project), "--diff", str(bad))
     output = proc.stdout + proc.stderr
     message = f"{bad} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
 

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -39,6 +37,7 @@ from tests.cli_helpers import (
     _make_two_cycle_project,
     _snapshot_findings_only,
     _strict,
+    run_archy,
 )
 
 
@@ -433,21 +432,7 @@ def test_diff_malformed_baseline_is_a_clean_error(
     else:
         baseline.write_text(contents)
 
-    # The real entry point, not CliRunner. CliRunner swallows an uncaught
-    # exception into Result.exception and leaves output empty, so "Traceback"
-    # would stay absent and the test would miss the bug it exists to catch.
-    proc = subprocess.run(
-        [
-            str(Path(sys.executable).parent / "archy"),
-            "diff",
-            str(project),
-            "--baseline",
-            str(baseline),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    proc = run_archy("diff", str(project), "--baseline", str(baseline))
     output = proc.stdout + proc.stderr
 
     message = f"{baseline} is not a readable archy snapshot; re-run `archy snapshot`: {reason}"
