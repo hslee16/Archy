@@ -287,6 +287,25 @@ def test_score_strict_json_includes_gate_block(tmp_path: Path):
     assert payload["gate"]["tolerance"] == 0.02
 
 
+def test_score_strict_json_gate_names_the_baseline_row(tmp_path: Path):
+    """The CLI gate carries the same previous_commit/previous_timestamp as the MCP one (#642).
+
+    `_seed_history` writes commit "deadbee" at 2026-05-09T13:45:07Z; with no
+    history the same keys must be present and null, so the shape never varies.
+    """
+    project = _make_acyclic_project(tmp_path)
+    cold = CliRunner().invoke(main, ["score", str(project), "--strict", "--format", "json"])
+    assert json.loads(cold.output)["gate"]["previous_commit"] is None
+    assert "no prior score recorded" in json.loads(cold.output)["gate"]["reason"]
+
+    _seed_history(project, overall=0.5)
+    result = CliRunner().invoke(main, ["score", str(project), "--strict", "--format", "json"])
+    gate = json.loads(result.output)["gate"]
+    assert gate["previous"] == 0.5
+    assert gate["previous_commit"] == "deadbee"
+    assert gate["previous_timestamp"] == "2026-05-09T13:45:07Z"
+
+
 def test_trend_json_output(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     runner = CliRunner()

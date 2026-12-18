@@ -62,6 +62,8 @@ def _gate_to_dict(gate: dict, tolerance: float) -> dict:
     delta = gate["delta"]
     return {
         "previous": gate["previous"],
+        "previous_commit": gate["previous_commit"],
+        "previous_timestamp": gate["previous_timestamp"],
         "current": gate["current"],
         "delta": delta,
         "tolerance": tolerance,
