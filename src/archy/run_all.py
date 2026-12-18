@@ -5,7 +5,8 @@ project lists such files in archy.yaml. There is no default list. Patterns are
 recursive globs over whole files, relative to the directory holding archy.yaml.
 
 archy:owns        RunAllHits, RunAllMatch, RunAllRule, compile_glob
-archy:mirrored-by RunAllRule -> archy.affected, archy.scan_config
+archy:mirrored-by RunAllRule -> archy.affected, archy.scan_config,
+                  compile_glob -> archy.affected, archy.health
 """
 
 from __future__ import annotations

@@ -44,7 +44,7 @@ from archy.layers import (
     discover_config,
     load_config,
 )
-from archy.layers_config import health_thresholds
+from archy.layers_config import health_rules
 from archy.mcp_payloads import (
     BriefLayer,
     DiffErrorPayload,
@@ -178,7 +178,7 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False) -> _Compar
         baseline.smells,
         current,
         lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=at_ref),
-        health_thresholds(path),
+        health_rules(path),
     )
     report = compute_diff(baseline, current)
     report = report.model_copy(

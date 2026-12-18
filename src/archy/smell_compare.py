@@ -34,6 +34,7 @@ from collections.abc import Callable, Hashable
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 
 from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
+from archy.smell_thresholds import HealthRules, PathLimits, as_rules
 
 NO_SMELL_DATA = (
     "the baseline records no smell data (an older archy wrote it); re-run `archy snapshot`, "
@@ -76,9 +77,21 @@ class SmellInventory(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     thresholds: Thresholds
+    # The `health.paths` sections the scan measured under (#873); empty for a baseline
+    # taken before they existed, which is the same measurement as having none.
+    sections: tuple[PathLimits, ...] = ()
     detector: int = DETECTOR_VERSION
     records: tuple[SmellRecord, ...] = ()
     skipped: tuple[SkippedFile, ...] = ()
+
+    @classmethod
+    def empty(cls, rules: HealthRules) -> SmellInventory:
+        """An inventory with no records, carrying `rules` as the limits it stands for."""
+        return cls(thresholds=rules.default, sections=rules.sections)
+
+    @property
+    def rules(self) -> HealthRules:
+        return HealthRules(default=self.thresholds, sections=self.sections)
 
 
 class SmellDiff(BaseModel):
@@ -120,10 +133,12 @@ def smells_from_raw(raw: object) -> SmellInventory | None:
         raise ValueError("smell data does not match a snapshot") from exc
 
 
-def unreadable_baseline(baseline: SmellInventory | None, limits: Thresholds | None = None) -> bool:
+def unreadable_baseline(
+    baseline: SmellInventory | None, limits: Thresholds | HealthRules | None = None
+) -> bool:
     """Whether no tree measured now, at `limits` (the defaults), could be compared with it."""
     return baseline is None or bool(
-        _measured_differently(baseline, SmellInventory(thresholds=limits or Thresholds()))
+        _measured_differently(baseline, SmellInventory.empty(as_rules(limits)))
     )
 
 
@@ -152,7 +167,7 @@ def compare_smells(
 def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
     if baseline.detector != current.detector:
         return OTHER_DETECTOR
-    if named := current.thresholds.differences(baseline.thresholds):
+    if named := current.rules.differences(baseline.rules):
         return OTHER_THRESHOLDS.format(diff="; ".join(named))
     return None
 

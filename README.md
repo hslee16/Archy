@@ -735,7 +735,13 @@ health:
   smells:
     "Large Method": {threshold: 100}          # flagged from 100 code lines, not 70
     "Complex Conditional": {enabled: false}   # off; reported as loosened
+  paths:                                      # limits for some files, first matching glob wins
+    "tests/**":
+      smells:
+        "Excess Number of Function Arguments": {threshold: 9}
 ```
+
+A `paths:` section starts from the project-wide limits and changes only what it names (`enabled: true` switches a smell back on). Globs are relative to the scanned directory, use `*`, `**` and `?`, and a glob that matches no Python file is refused, since a section that cannot apply looks exactly like one that works. Each loosened rule in a section is listed with its glob (`tests/**: Large Method: ...`). Changing any limit or section after a `snapshot` makes `diff` refuse the smell comparison and name the section.
 
 **Namespace packages (`roots:`).** archy discovers packages by walking `__init__.py` files. PEP 420 namespace packages (no `__init__.py`) are invisible by default. Declare them as roots so descendants get qualified names:
 
