@@ -226,3 +226,56 @@ def test_a_multi_line_change_is_shown_whole(repo: Path):
         "- a)",
         "+ return (None)",
     ]
+
+
+def _write_weak(repo: Path) -> None:
+    (repo / "src" / "pkg" / "weak.py").write_text("def is_big(x):\n    return x > 11\n")
+
+
+def test_a_change_staged_under_src_is_refused_like_a_dirty_one(repo: Path, monkeypatch, capsys):
+    """`git diff --quiet` compares the index with the tree, so a staged mutation passes it."""
+    _write_weak(repo)
+    git(repo, "add", "src/pkg/weak.py")
+    runs = _record_runs(monkeypatch)
+
+    code = _main(monkeypatch, "strong")
+
+    assert code == 2
+    assert "uncommitted changes" in capsys.readouterr().out
+    assert runs == []  # not even the baseline
+
+
+def test_a_new_file_under_src_is_refused_like_a_dirty_one(repo: Path, monkeypatch, capsys):
+    (repo / "src" / "pkg" / "fresh.py").write_text("X = 1\n")
+    runs = _record_runs(monkeypatch)
+
+    code = _main(monkeypatch, "strong")
+
+    assert code == 2
+    assert "uncommitted changes" in capsys.readouterr().out
+    assert runs == []
+
+
+def test_a_clean_tree_with_changes_outside_src_still_runs(repo: Path, monkeypatch, capsys):
+    (repo / "notes.txt").write_text("not source\n")
+    git(repo, "add", "notes.txt")
+
+    assert _main(monkeypatch, "strong") == 0
+
+
+def test_a_run_with_an_inconclusive_mutant_does_not_exit_zero(repo: Path, monkeypatch, capsys):
+    """A timeout measured nothing about that mutant; exiting 0 would read as all clear."""
+    real = mutate.run_capturing
+    source = repo / "src" / "pkg" / "strong.py"
+    original = source.read_text()
+
+    def hang_on_mutants(cmd: list[str], timeout: int) -> tuple[str, str]:
+        return real(cmd, timeout) if source.read_text() == original else ("timeout", "")
+
+    monkeypatch.setattr(mutate, "run_capturing", hang_on_mutants)
+
+    code = _main(monkeypatch, "strong")
+
+    out = capsys.readouterr().out
+    assert "# 0 survived, 0 caught, 3 inconclusive, 0 not measured, 0 not applied" in out
+    assert code == 1

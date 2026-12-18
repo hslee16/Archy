@@ -62,7 +62,7 @@ def test_each_run_sees_no_cached_bytecode_and_writes_none(tmp_path, monkeypatch)
             return 0
 
     def clean_git(cmd, **kwargs):
-        return subprocess.CompletedProcess(cmd, 0)
+        return subprocess.CompletedProcess(cmd, 0, stdout="")
 
     installed = []
     monkeypatch.setattr(mutate, "_affected_tests", lambda path: ["tests/test_thing.py"])

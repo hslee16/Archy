@@ -225,7 +225,14 @@ def _clean_tree() -> bool:
     permanent relative to git. Refusing to start is the only cheap defence, and
     it also catches two runs overlapping.
     """
-    return subprocess.run(["git", "diff", "--quiet", "--", str(SRC)]).returncode == 0
+    # `git diff` compares the index with the tree: a change that is staged, or a new
+    # file, would pass it. `status` names both.
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "--untracked-files=all", "--", str(SRC)],
+        capture_output=True,
+        text=True,
+    )
+    return status.returncode == 0 and not status.stdout.strip()
 
 
 def _refusal() -> str | None:
@@ -482,7 +489,7 @@ def main() -> int:
     if not _clean_tree():
         print(f"# WARNING: {SRC} is dirty after the run; a restore did not complete.")
         return 1
-    return 1 if tally["NOT MEASURED"] or tally["NOT APPLIED"] else 0
+    return 1 if tally["NOT MEASURED"] or tally["NOT APPLIED"] or tally["TIMEOUT"] else 0
 
 
 if __name__ == "__main__":
