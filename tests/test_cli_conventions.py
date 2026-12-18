@@ -193,3 +193,14 @@ def test_json_output_is_indented_by_two_with_sorted_keys(tmp_path: Path, command
     assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     assert result.stdout == json.dumps(payload, indent=2, sort_keys=True) + "\n"
+
+
+@pytest.mark.parametrize("bad", ["0", "-1"])
+def test_brief_top_rejects_invalid_values(tmp_path: Path, bad: str):
+    """`--top 0` used to print an empty briefing and exit 0."""
+    _make_empty_package_project(tmp_path)
+
+    result = CliRunner().invoke(main, ["brief", str(tmp_path), "--top", bad])
+
+    assert result.exit_code == 1
+    assert f"--top must be >= 1; got {bad}" in result.output

@@ -791,7 +791,9 @@ def test_cli_duplicates_rejects_bad_flags(tmp_path: Path):
     assert (
         CliRunner().invoke(main, ["duplicates", str(tmp_path), "--min-nodes", "0"]).exit_code != 0
     )
-    assert CliRunner().invoke(main, ["duplicates", str(tmp_path), "--members", "1"]).exit_code != 0
+    members = CliRunner().invoke(main, ["duplicates", str(tmp_path), "--members", "1"])
+    assert members.exit_code != 0
+    assert "--members must be >= 2; got 1" in members.output  # the clean error, not a traceback
 
 
 def test_cli_duplicates_isinstance_check():

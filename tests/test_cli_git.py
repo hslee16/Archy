@@ -209,3 +209,25 @@ def test_coupling_min_confidence_filters_a_pair_the_default_floor_would_keep(tmp
     [pair] = pairs("0.5")
     assert pair["confidence"] == 0.6, "fixture must reach the floor before asserting the filter"
     assert pairs("0.7") == []
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--top", "0"], "--top must be >= 1; got 0"),
+        (["--top", "-1"], "--top must be >= 1; got -1"),
+        (["--members", "1"], "--members must be >= 2; got 1"),
+        (["--members", "0"], "--members must be >= 2; got 0"),
+    ],
+)
+def test_duplicates_rejects_out_of_range_flags_with_the_clean_error(
+    tmp_path: Path, args: list[str], message: str
+):
+    """`--members 1` used to reach `duplicates.py` and print a raw ValueError traceback."""
+    _make_empty_package_project(tmp_path)
+
+    result = CliRunner().invoke(main, ["duplicates", str(tmp_path), *args])
+
+    assert result.exit_code == 1
+    assert message in result.output
+    assert "Traceback" not in result.output
