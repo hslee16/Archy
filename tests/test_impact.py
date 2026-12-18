@@ -228,6 +228,26 @@ def test_nonempty_or_unresolved_impact_has_no_caveat(chain):
     assert nothing.model_dump()["empty_caveat"] is None
 
 
+def test_nothing_resolved_needs_an_unresolved_file_and_no_changed_module(chain):
+    project, graph = chain
+    db = project / "app" / "libs" / "db.py"
+    bogus = project / "README.md"
+
+    only_unresolved = find_impact(graph, [bogus])
+    assert only_unresolved.changed == () and only_unresolved.unresolved  # fixture reaches it
+    assert only_unresolved.nothing_resolved is True
+    assert only_unresolved.model_dump()["nothing_resolved"] is True
+
+    mixed = find_impact(graph, [db, bogus])
+    assert mixed.changed and mixed.unresolved  # fixture reaches it
+    assert mixed.nothing_resolved is False
+
+    # No input at all is not "nothing resolved": nothing was asked, nothing failed.
+    no_input = find_impact(graph, [])
+    assert no_input.changed == () and no_input.unresolved == ()
+    assert no_input.nothing_resolved is False
+
+
 # --- unresolved file hints ----------------------------------------------------
 
 
