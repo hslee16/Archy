@@ -22,8 +22,8 @@ Usage:
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --only archy anyio
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --report
 
-archy:owns        cs_flags, jaccard, main, report, run_project, smells_in_source,
-                  spearman
+archy:owns        cs_cyclomatic, cs_flags, jaccard, main, report, run_project,
+                  smells_in_source, spearman
 """
 
 from __future__ import annotations
