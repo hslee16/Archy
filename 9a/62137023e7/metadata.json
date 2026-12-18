@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "9a62137023e7",
+  "strategy": "manual-commit",
+  "branch": "alee/complex-method-count",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "README.md",
+    "src/archy/health.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/9a/62137023e7/0/metadata.json",
+      "transcript": "/9a/62137023e7/0/full.jsonl",
+      "content_hash": "/9a/62137023e7/0/content_hash.txt",
+      "prompt": "/9a/62137023e7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 31911,
+    "cache_read_tokens": 1784286,
+    "output_tokens": 3531,
+    "api_call_count": 12
+  }
+}
