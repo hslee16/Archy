@@ -38,7 +38,7 @@ branches of any nested function or lambda counted into the enclosing function:
 | `for`, `while`, `except` clause | 1 each |
 | `raise` | 1 |
 | each `and` / `or` operand after the first, in any expression | 1 each |
-| a comprehension or generator expression (its `for` and `if` clauses together) | 1 |
+| each `for` clause of a comprehension or generator expression (its `if` filters count 0) | 1 each |
 
 Not counted: `else:` of `for`, `while` or `try`; conditional expressions; `match`
 and `case`; `assert`; `with`; `try`/`finally`; `break`, `continue`, `return`;
@@ -50,7 +50,7 @@ Functions measured: top-level functions and methods of top-level classes, as in
 the first round, since `cs` did not flag a function nested inside another function
 for argument count and nothing says it does here.
 
-Where the rule came from: synthetic probes on 2026-12-18, `cs review` on a function
+Where the rule came from: synthetic probes on 2026-12-18 (the comprehension row was settled by a second probe the same day, before this document was committed), `cs review` on a function
 holding 12 repeats of one construct (cc is then 13 per single count, 25 per double),
 recorded in the epic #1461. It was then compared once with `cs` output on library
 code, which is **not** a result (see Disclosure).
@@ -163,7 +163,9 @@ leak:
 | `try` / `except`, with and without `else` | 13 |
 | `try` / `finally`, `with`, ternary, `assert`, nested `def` alone | below 9 |
 | nested `def` holding one `if` | 13 |
-| `[i for i in x]`, `[i for i in x if i]` | 13 |
+| `[i for i in x]`, `[i for i in x if i]`, `[i for i in x if i if z]`, a generator, a dict comprehension | 13 |
+| `[i for x in a for i in x]`, `[i for x in a if x for i in x if i]`, a comprehension nested in a comprehension | 25 |
+| `if` / `elif` / `elif` | 37 |
 | `if a and b and c` | 37 |
 | `y = a and b` | 13 |
 | `for` containing `if` and `break` | 25 |
