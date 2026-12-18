@@ -249,11 +249,61 @@ def parse_source(source: bytes) -> ParseResult:
         imports=tuple(imports),
         dynamic_imports=dynamic,
         opaque_imports=opaque,
-        has_errors=tree.root_node.has_error,
+        has_errors=_has_real_errors(tree.root_node),
         calls=tuple(calls),
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
     )
+
+
+# Newer syntax the pinned tree-sitter-python (0.25.0) cannot parse yet. It leaves an ERROR
+# node in front of the construct and recovers the rest, so the edges are right but the
+# file would be flagged as a parse failure. Delete the matching branch once a grammar bump
+# parses it (tree-sitter-python #335, #336).
+_LAZY_IMPORTS = ("import_statement", "import_from_statement")
+_DEFAULT_NAMES = ("identifier", "list_splat", "dictionary_splat")
+
+
+def _is_pep810_lazy(node) -> bool:
+    """`lazy import x` / `lazy from x import y`: an ERROR holding only the word `lazy`."""
+    if node.text != b"lazy":  # one child that is the word `lazy`, so no `len` check needed
+        return False
+    follower = node.next_named_sibling
+    if follower is None:
+        return False
+    if follower.type == "block":  # `if x:` then `lazy import y`: the import is in the block
+        follower = follower.named_children[0] if follower.named_children else follower
+    return follower.type in _LAZY_IMPORTS
+
+
+def _is_pep696_default(node) -> bool:
+    """A type parameter default, `class C[T = int]`: an ERROR holding the name and the `=`."""
+    if node.parent is None or node.parent.type != "type_parameter":
+        return False
+    kids = node.children
+    if not 2 <= len(kids) <= 3:  # name, `=`, and a `*` of an unpacked default
+        return False
+    return kids[0].type in _DEFAULT_NAMES and kids[1].type == "="
+
+
+def _is_known_gap(node) -> bool:
+    return _is_pep810_lazy(node) or _is_pep696_default(node)
+
+
+def _error_sites(root):
+    """Every ERROR or MISSING node under `root`, not descending into one."""
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type == "ERROR" or node.is_missing:
+            yield node
+        elif node.has_error:
+            stack.extend(node.children)
+
+
+def _has_real_errors(root) -> bool:
+    """Does the tree hold a syntax error other than the known grammar gaps above?"""
+    return any(not _is_known_gap(node) for node in _error_sites(root))
 
 
 def _mark_guarded(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:

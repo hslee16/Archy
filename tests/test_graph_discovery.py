@@ -464,3 +464,12 @@ def test_an_unresolvable_extra_root_reports_the_os_error(
         f"could not resolve `roots` entry 'locked' in archy.yaml: "
         f"{tmp_path.resolve() / 'locked'}: [Errno 13] Permission denied"
     )
+
+
+def test_a_lazy_only_package_has_no_parse_errors(tmp_path: Path, pkg: Path):
+    """PEP 810 `lazy import` must not put the module in `parse_errors` (#526)."""
+    (pkg / "dep.py").write_text("")
+    (pkg / "lazy_user.py").write_text("lazy import pkg.dep\n")
+    g = build_graph(tmp_path)
+    assert g.has_edge("pkg.lazy_user", "pkg.dep")
+    assert not g.graph["parse_errors"]

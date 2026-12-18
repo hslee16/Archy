@@ -323,3 +323,71 @@ def test_import_type_checking_flag(source: str, expected: bool):
 def test_type_checking_flag_marks_every_name_of_a_guarded_from_import():
     refs = parse_source(b"if TYPE_CHECKING:\n    import a, b\n").imports
     assert [(r.module, r.type_checking) for r in refs] == [("a", True), ("b", True)]
+
+
+# PEP 810 `lazy import` and PEP 696 type-parameter defaults (#526). The pinned
+# tree-sitter-python leaves an ERROR node for each and recovers the rest, so the edges are
+# right and only `has_errors` is wrong.
+
+
+def _error_nodes(source: bytes) -> list[bytes]:
+    from tree_sitter import Parser
+
+    from archy.complexity import PY_LANGUAGE
+
+    found: list[bytes] = []
+    stack = [Parser(PY_LANGUAGE).parse(source).root_node]
+    while stack:
+        node = stack.pop()
+        if node.type == "ERROR":
+            found.append(node.text or b"")
+        stack.extend(node.children)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("source", "modules"),
+    [
+        (b"lazy import os\n", ["os"]),
+        (b"lazy from a.b import c\n", ["a.b"]),
+        (b"lazy import a.b as x, c\n", ["a.b", "c"]),
+        (b"lazy from . import z\n", ["."]),
+        (b"lazy from x import (\n    y,\n    z,\n)\n", ["x"]),
+        (b"if flag:\n    lazy import os\n", ["os"]),
+        (b"class D[T = str]: ...\n", []),
+        (b"def f[T = int](x): ...\n", []),
+        (b"class E[*Ts = *tuple[int]]: ...\n", []),
+    ],
+)
+def test_a_known_grammar_gap_is_not_a_parse_error(source: bytes, modules: list[str]):
+    # The fixture must really trip the pinned grammar, or this test stops testing when a
+    # grammar bump fixes it: delete the shim in parser.py then.
+    assert _error_nodes(source)
+
+    result = parse_source(source)
+
+    assert not result.has_errors
+    assert [r.module for r in result.imports] == modules
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        b"lazy import os\ndef f(:\n",  # the exemption is the one node, not the file
+        b"def f(:\n",
+        b"lazy import 1\n",  # an ERROR on the import itself
+        b"class G[T = ]: ...\n",  # a default with no value
+        b"lazy def f(): pass\n",  # `lazy` before something that is not an import
+        b"class G[T U]: ...\n",  # a name with no `=`
+        b"foo import os\n",  # an ERROR before an import that is not the word `lazy`
+        b"class G[T \\ int]: ...\n",  # a name beside something that is not `=`
+    ],
+)
+def test_a_real_syntax_error_beside_a_grammar_gap_still_counts(source: bytes):
+    assert parse_source(source).has_errors
+
+
+@pytest.mark.parametrize("source", [b"lazy = 1\n", b"lazy\n", b"x = lazy\nimport os\n"])
+def test_the_word_lazy_elsewhere_is_ordinary_code(source: bytes):
+    assert not parse_source(source).has_errors
+    assert not _error_nodes(source)  # no exemption was needed, so none was taken
