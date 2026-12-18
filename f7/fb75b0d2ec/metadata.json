@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "f7fb75b0d2ec",
+  "strategy": "manual-commit",
+  "branch": "alee/complex-method-prereg",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/health_repro.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f7/fb75b0d2ec/0/metadata.json",
+      "transcript": "/f7/fb75b0d2ec/0/full.jsonl",
+      "content_hash": "/f7/fb75b0d2ec/0/content_hash.txt",
+      "prompt": ""
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 4,
+    "cache_creation_tokens": 1213,
+    "cache_read_tokens": 710936,
+    "output_tokens": 987,
+    "api_call_count": 2
+  }
+}
