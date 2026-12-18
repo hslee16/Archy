@@ -173,6 +173,24 @@ def test_git_churn_folds_renamed_file_history_onto_current_path(tmp_path: Path):
     assert a_key not in churn
 
 
+def test_git_churn_follows_a_rename_back_and_a_later_move(tmp_path: Path):
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "core.py").write_text("v = 1\n")
+    _git(repo, "add", "core.py")
+    _git(repo, "commit", "-qm", "create core")
+    for old, new in (("core.py", "engine.py"), ("engine.py", "core.py")):
+        _git(repo, "mv", old, new)
+        _git(repo, "commit", "-qm", f"rename {old} to {new}")
+
+    assert git_churn(repo) == {str((repo / "core.py").resolve()): 3}
+
+    # An older rename out of core.py must not hide its most recent destination.
+    _git(repo, "mv", "core.py", "final.py")
+    _git(repo, "commit", "-qm", "move core again")
+    assert git_churn(repo) == {str((repo / "final.py").resolve()): 4}
+
+
 def test_git_churn_filters_non_python(tmp_path: Path):
     repo = tmp_path
     _init_repo(repo)

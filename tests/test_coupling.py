@@ -251,6 +251,28 @@ def test_git_cochange_folds_rename_into_pair(tmp_path: Path):
     assert data.pair_support[_key(renamed, b)] == 2
 
 
+def test_git_cochange_keeps_pair_support_across_a_rename_back(tmp_path: Path):
+    repo = tmp_path
+    _init_repo(repo)
+    _write(repo, "core.py", "x = 0\n")
+    _write(repo, "peer.py", "y = 0\n")
+    _git(repo, "add", "core.py", "peer.py")
+    _git(repo, "commit", "-qm", "init both")
+    _git(repo, "mv", "core.py", "engine.py")
+    _git(repo, "commit", "-qm", "rename core")
+    _write(repo, "engine.py", "x = 1\n")
+    _write(repo, "peer.py", "y = 1\n")
+    _git(repo, "commit", "-qam", "change both under the temporary name")
+    _git(repo, "mv", "engine.py", "core.py")
+    _git(repo, "commit", "-qm", "rename back")
+
+    data = git_cochange(repo)
+    assert data is not None
+    core, peer = _p(repo, "core.py"), _p(repo, "peer.py")
+    assert data.counts == {core: 4, peer: 2}
+    assert data.pair_support == {_key(core, peer): 2}
+
+
 def test_git_cochange_skips_sweeping_commit(tmp_path: Path):
     repo = tmp_path
     _init_repo(repo)

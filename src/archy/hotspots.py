@@ -176,7 +176,7 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
             old, new = parts[1], parts[2]
             raw_counts[new] += 1
             if status[:1] == "R":
-                renames[old] = new
+                renames[old] = fold_rename(renames, new)
         elif len(parts) >= 2:
             raw_counts[parts[1]] += 1
 

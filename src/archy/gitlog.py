@@ -238,9 +238,10 @@ def since_window_empty(repo_root: Path, since: str) -> bool:
 def fold_rename(renames: dict[str, str], path: str) -> str:
     """Follow ``path`` through the rename chain to its current name.
 
-    ``renames`` maps each pre-rename path to its immediate successor; a file
-    moved twice is followed transitively. The ``seen`` guard never loops on a
-    pathological cycle (a path renamed back to itself across history).
+    Both log readers walk newest first. Fold the destination before recording
+    each older rename: for a -> b -> a, we already know b ends at a when we
+    read a -> b. This leaves a self-link at a instead of a cycle that resolves
+    differently depending on the starting path.
     """
     seen = {path}
     while path in renames:
