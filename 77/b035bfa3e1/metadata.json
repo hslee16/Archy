@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "77b035bfa3e1",
+  "strategy": "manual-commit",
+  "branch": "alee/coverage-pins",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "tests/test_impact.py",
+    "tests/test_simulate.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/77/b035bfa3e1/0/metadata.json",
+      "transcript": "/77/b035bfa3e1/0/full.jsonl",
+      "content_hash": "/77/b035bfa3e1/0/content_hash.txt",
+      "prompt": "/77/b035bfa3e1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 28,
+    "cache_creation_tokens": 19475,
+    "cache_read_tokens": 2117113,
+    "output_tokens": 5962,
+    "api_call_count": 14
+  }
+}
