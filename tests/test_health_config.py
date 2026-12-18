@@ -1,8 +1,8 @@
 """The `health:` block of archy.yaml (#873 phase 2): thresholds, `enabled`, and what is reported.
 
-Sources are sized by hand. `wide` has five parameters (one Excess Number of Function
-Arguments finding at the default 5); `big(n)` has n code lines in its body plus the
-`def` line, so `big(70)` is 71 code lines.
+Sources are sized by hand. `WIDE` has five parameters, so one Excess Number of
+Function Arguments finding at the default of 5. `COND` has a three-operand `and`, which
+is two boolean operators, so one Complex Conditional finding at the default of 2.
 """
 
 from __future__ import annotations
@@ -85,48 +85,46 @@ def test_a_malformed_health_block_is_refused_with_the_reason(
         load_config(root / "archy.yaml")
 
 
-def test_a_raised_threshold_stops_a_function_being_flagged_and_is_reported_as_loosened():
+def _health_on(tmp_path: Path, source: str, thresholds: Thresholds | None = None):
+    (tmp_path / "m.py").write_text(source)
+    return compute_health(tmp_path, thresholds=thresholds)
+
+
+def test_a_raised_threshold_stops_a_function_being_flagged_and_is_reported_as_loosened(
+    tmp_path: Path,
+):
     source = WIDE
-    default = compute_health_on(source)
+    default = _health_on(tmp_path, source)
     assert [f.smell for f in default.findings] == [SMELL_ARGUMENTS]
     assert default.loosened == ()
-    loosened = compute_health_on(source, Thresholds(min_arguments=6))
+    loosened = _health_on(tmp_path, source, Thresholds(min_arguments=6))
     assert loosened.findings == ()
     assert loosened.loosened == (
         f"{SMELL_ARGUMENTS}: flagged from 6 parameters (default: flagged from 5 parameters)",
     )
 
 
-def test_a_function_exactly_at_a_raised_threshold_is_still_flagged():
-    report = compute_health_on(WIDE, Thresholds(min_arguments=5))
+def test_a_function_exactly_at_a_raised_threshold_is_still_flagged(tmp_path: Path):
+    report = _health_on(tmp_path, WIDE, Thresholds(min_arguments=5))
     assert len(report.findings) == 1
     assert report.loosened == ()
 
 
-def test_a_switched_off_smell_is_not_flagged_and_is_named_as_loosened():
-    on = compute_health_on(COND)
+def test_a_switched_off_smell_is_not_flagged_and_is_named_as_loosened(tmp_path: Path):
+    on = _health_on(tmp_path, COND)
     assert [f.smell for f in on.findings] == [SMELL_CONDITIONAL]
-    off = compute_health_on(COND, Thresholds(disabled=(SMELL_CONDITIONAL,)))
+    off = _health_on(tmp_path, COND, Thresholds(disabled=(SMELL_CONDITIONAL,)))
     assert off.findings == ()
     assert off.loosened == (
         f"{SMELL_CONDITIONAL}: switched off (default: flagged from 2 boolean operators)",
     )
 
 
-def test_a_lowered_threshold_flags_more_and_is_not_a_loosening():
-    report = compute_health_on("def f(a, b, c):\n    return a\n", Thresholds(min_arguments=3))
+def test_a_lowered_threshold_flags_more_and_is_not_a_loosening(tmp_path: Path):
+    report = _health_on(tmp_path, "def f(a, b, c):\n    return a\n", Thresholds(min_arguments=3))
     assert [f.smell for f in report.findings] == [SMELL_ARGUMENTS]
     assert report.findings[0].threshold == 3
     assert report.loosened == ()
-
-
-def compute_health_on(source: str, thresholds: Thresholds | None = None):
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        (root / "m.py").write_text(source)
-        return compute_health(root, thresholds=thresholds)
 
 
 def test_the_cli_reads_the_block_and_prints_the_loosened_rule_in_text_and_json(tmp_path: Path):
