@@ -1,0 +1,91 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "14bbd826ffc2",
+  "session_id": "8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-18T16:49:18.833679Z",
+  "branch": "alee/health-config-block",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "README.md",
+    "archy.yaml",
+    "src/archy/cli_health.py",
+    "src/archy/cli_history.py",
+    "src/archy/cli_render_health.py",
+    "src/archy/health.py",
+    "src/archy/health_models.py",
+    "src/archy/layers_config.py",
+    "src/archy/layers_models.py",
+    "src/archy/mcp_runs_diff.py",
+    "src/archy/mcp_runs_health.py",
+    "src/archy/smell_compare.py",
+    "src/archy/smell_diff.py",
+    "src/archy/smell_thresholds.py",
+    "tests/test_diff_smells.py",
+    "tests/test_diff_smells_baseline.py",
+    "tests/test_health_config.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "892ecd5b9040",
+  "token_usage": {
+    "input_tokens": 166,
+    "cache_creation_tokens": 131529,
+    "cache_read_tokens": 8400346,
+    "output_tokens": 42422,
+    "api_call_count": 79
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-18T16:22:59.532677Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "195c753605b7",
+      "timestamp": "2026-12-18T16:22:59.532677Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 3
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-18T16:49:18.796179Z",
+    "agent_lines": 472,
+    "agent_removed": 43,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 472,
+    "total_lines_changed": 515,
+    "agent_percentage": 100,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 6,
+      "user_lines_removed": 0,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3
+      }
+    }
+  ]
+}
