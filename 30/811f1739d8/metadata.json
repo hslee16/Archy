@@ -1,0 +1,39 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "30811f1739d8",
+  "strategy": "manual-commit",
+  "branch": "alee/complex-method-count",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "README.md",
+    "plugins/claude/skills/archy/SKILL.md",
+    "skills/archy/SKILL.md",
+    "src/archy/cli_health.py",
+    "src/archy/cli_render_history.py",
+    "src/archy/health.py",
+    "src/archy/health_cc.py",
+    "src/archy/health_models.py",
+    "src/archy/mcp_payloads.py",
+    "src/archy/mcp_tool_descriptions.py",
+    "src/archy/smell_thresholds.py",
+    "tests/test_diff_smells.py",
+    "tests/test_health.py",
+    "tests/test_health_cc.py",
+    "tests/test_score_compare.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/30/811f1739d8/0/metadata.json",
+      "transcript": "/30/811f1739d8/0/full.jsonl",
+      "content_hash": "/30/811f1739d8/0/content_hash.txt",
+      "prompt": "/30/811f1739d8/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 39859,
+    "cache_read_tokens": 4260057,
+    "output_tokens": 18450,
+    "api_call_count": 38
+  }
+}

@@ -1,0 +1,152 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "30811f1739d8",
+  "session_id": "8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-18T20:24:48.786175Z",
+  "branch": "alee/complex-method-count",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "README.md",
+    "plugins/claude/skills/archy/SKILL.md",
+    "skills/archy/SKILL.md",
+    "src/archy/cli_health.py",
+    "src/archy/cli_render_history.py",
+    "src/archy/health.py",
+    "src/archy/health_cc.py",
+    "src/archy/health_models.py",
+    "src/archy/mcp_payloads.py",
+    "src/archy/mcp_tool_descriptions.py",
+    "src/archy/smell_thresholds.py",
+    "tests/test_diff_smells.py",
+    "tests/test_health.py",
+    "tests/test_health_cc.py",
+    "tests/test_score_compare.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "aa7c353647c6",
+  "checkpoint_transcript_start": 2550,
+  "transcript_lines_at_start": 2550,
+  "token_usage": {
+    "input_tokens": 76,
+    "cache_creation_tokens": 39859,
+    "cache_read_tokens": 4260057,
+    "output_tokens": 18450,
+    "api_call_count": 38
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-18T16:22:59.532677Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "195c753605b7",
+      "timestamp": "2026-12-18T16:22:59.532677Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_011fL9ASDLjgnz46acbYN167",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "aa7c353647c6",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 710,
+        "end": 711,
+        "entry_ids": [
+          "6b7c4ee8-ea37-4fc9-9df1-7059ee5134d3"
+        ],
+        "tool_use_id": "toolu_011fL9ASDLjgnz46acbYN167"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_011fL9ASDLjgnz46acbYN167"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 15
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-18T20:24:48.682893Z",
+    "agent_lines": 0,
+    "agent_removed": 0,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 37,
+    "total_committed": 0,
+    "total_lines_changed": 37,
+    "agent_percentage": 0,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 234,
+      "user_lines_removed": 37,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3,
+        "README.md": 3,
+        "plugins/claude/skills/archy/SKILL.md": 2,
+        "skills/archy/SKILL.md": 2,
+        "src/archy/cli_health.py": 4,
+        "src/archy/cli_render_history.py": 1,
+        "src/archy/health.py": 15,
+        "src/archy/health_cc.py": 52,
+        "src/archy/health_models.py": 6,
+        "src/archy/mcp_payloads.py": 2,
+        "src/archy/mcp_tool_descriptions.py": 5,
+        "src/archy/smell_thresholds.py": 5,
+        "tests/test_diff_smells.py": 4,
+        "tests/test_health.py": 3,
+        "tests/test_health_cc.py": 121,
+        "tests/test_score_compare.py": 3
+      },
+      "user_removed_per_file": {
+        "README.md": 3,
+        "plugins/claude/skills/archy/SKILL.md": 2,
+        "skills/archy/SKILL.md": 2,
+        "src/archy/cli_health.py": 4,
+        "src/archy/cli_render_history.py": 1,
+        "src/archy/health.py": 6,
+        "src/archy/health_models.py": 3,
+        "src/archy/mcp_payloads.py": 1,
+        "src/archy/mcp_tool_descriptions.py": 5,
+        "src/archy/smell_thresholds.py": 1,
+        "tests/test_diff_smells.py": 4,
+        "tests/test_health.py": 2,
+        "tests/test_score_compare.py": 3
+      }
+    }
+  ]
+}
