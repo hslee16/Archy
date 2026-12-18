@@ -37,7 +37,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from archy.complexity import compute_function_complexity
@@ -483,24 +483,25 @@ def _dropped_split(rows: list[dict]) -> dict[str, int]:
     return split
 
 
-def _value_agreement(rows: list[dict]) -> tuple[int, int, dict[int, int]]:
-    """(shared flags with a `cs` value, those whose value is equal, archy minus cs counts).
-
-    Only functions both sides flag and for which `cs` printed `cc = N` are measured:
-    `cs` prints the value for a Complex Method and not for a Brain Method.
-    """
-    shared = equal = 0
-    spread: dict[int, int] = {}
+def _shared_values(rows: list[dict]) -> Iterator[tuple[int, int]]:
+    """(archy value, `cs` value) for each function both sides flag and `cs` printed a value for."""
     for r in rows:
         for path, theirs in r.get("cs_cc", {}).items():
             mine = r.get("archy_cc", {}).get(path, {})
-            for key, value in theirs.items():
-                if key not in mine:
-                    continue
-                shared += 1
-                equal += mine[key] == value
-                spread[mine[key] - value] = spread.get(mine[key] - value, 0) + 1
-    return shared, equal, dict(sorted(spread.items()))
+            yield from ((mine[key], value) for key, value in theirs.items() if key in mine)
+
+
+def _value_agreement(rows: list[dict]) -> tuple[int, int, dict[int, int]]:
+    """(shared flags with a `cs` value, those whose value is equal, archy minus cs counts).
+
+    `cs` prints the value for a Complex Method and not for a Brain Method, so a Brain
+    Method is not measured here.
+    """
+    pairs = list(_shared_values(rows))
+    spread: dict[int, int] = {}
+    for ours, theirs in pairs:
+        spread[ours - theirs] = spread.get(ours - theirs, 0) + 1
+    return len(pairs), sum(o == t for o, t in pairs), dict(sorted(spread.items()))
 
 
 def _per_project_line(r: dict) -> str:
