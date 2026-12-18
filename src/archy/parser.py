@@ -290,19 +290,20 @@ def _is_known_gap(node) -> bool:
     return _is_pep810_lazy(node) or _is_pep696_default(node)
 
 
-def _has_real_errors(root) -> bool:
-    """Does the tree hold a syntax error other than the known grammar gaps above?"""
+def _error_sites(root):
+    """Every ERROR or MISSING node under `root`, not descending into one."""
     stack = [root]
     while stack:
         node = stack.pop()
-        if not (node.has_error or node.is_missing):
-            continue
         if node.type == "ERROR" or node.is_missing:
-            if not _is_known_gap(node):
-                return True
-            continue
-        stack.extend(node.children)
-    return False
+            yield node
+        elif node.has_error:
+            stack.extend(node.children)
+
+
+def _has_real_errors(root) -> bool:
+    """Does the tree hold a syntax error other than the known grammar gaps above?"""
+    return any(not _is_known_gap(node) for node in _error_sites(root))
 
 
 def _mark_guarded(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
