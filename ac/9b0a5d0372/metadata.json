@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "ac9b0a5d0372",
+  "strategy": "manual-commit",
+  "branch": "alee/distribution-code-search",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/ac/9b0a5d0372/0/metadata.json",
+      "transcript": "/ac/9b0a5d0372/0/full.jsonl",
+      "content_hash": "/ac/9b0a5d0372/0/content_hash.txt",
+      "prompt": "/ac/9b0a5d0372/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 936,
+    "cache_creation_tokens": 656241,
+    "cache_read_tokens": 89749457,
+    "output_tokens": 263051,
+    "api_call_count": 448
+  }
+}
