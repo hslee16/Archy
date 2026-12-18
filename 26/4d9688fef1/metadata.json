@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "264d9688fef1",
+  "strategy": "manual-commit",
+  "branch": "alee/mutate-exit-and-dirty-tree",
+  "checkpoints_count": 5,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/26/4d9688fef1/0/metadata.json",
+      "transcript": "/26/4d9688fef1/0/full.jsonl",
+      "content_hash": "/26/4d9688fef1/0/content_hash.txt",
+      "prompt": "/26/4d9688fef1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 774,
+    "cache_creation_tokens": 548790,
+    "cache_read_tokens": 68079207,
+    "output_tokens": 213549,
+    "api_call_count": 368
+  }
+}
