@@ -131,8 +131,10 @@ def _github_token() -> str | None:
 
 
 # --------------------------------------------------------------------------
-# Sources. Each returns a dict whose values are all populated or all null, plus
-# an `error` that is null on success. None of them raise.
+# Sources. Each returns a dict with an `error` that is null on success, and none of
+# them raise. On failure the data fields are null, except that a partial pull
+# (`pypi` after one pass, `community.maintainers`) can leave some set: read `error`
+# before trusting a field.
 # --------------------------------------------------------------------------
 
 

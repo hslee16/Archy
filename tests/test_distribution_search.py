@@ -49,6 +49,17 @@ def test_config_hit_needs_layers_and_forbid(text: str, expected: bool):
     assert ds.config_hit(text) is expected
 
 
+def test_every_hook_id_archy_ships_counts():
+    shipped = {
+        line.split(":", 1)[1].strip()
+        for line in (Path(__file__).resolve().parent.parent / ".pre-commit-hooks.yaml")
+        .read_text()
+        .splitlines()
+        if line.startswith("- id:")
+    }
+    assert shipped and shipped == set(ds.HOOK_IDS)
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
