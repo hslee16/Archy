@@ -12,11 +12,11 @@
 # subcommand by passing it after the image name.
 #
 # Build: docker build -t archy .
-# Release flow: bump ARCHY_VERSION when archy ships a new tag.
+# Release flow: bump ARCHY_VERSION with pyproject.toml; tests/test_docker_action_pins.py fails CI if they differ.
 
 FROM python:3.11-slim
 
-ARG ARCHY_VERSION=0.19.0
+ARG ARCHY_VERSION=0.65.1
 
 RUN pip install --no-cache-dir "archy==${ARCHY_VERSION}"
 
