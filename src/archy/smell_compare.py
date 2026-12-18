@@ -43,7 +43,11 @@ FINDINGS_ONLY_NO_SMELLS = (
     "a --findings-only baseline records no smells; compare with a git ref "
     "(`--since REF`, MCP `since`)"
 )
-OTHER_THRESHOLDS = "the baseline used different smell thresholds; re-run `archy snapshot`"
+# Names each smell the two sides set differently, so the reason is not just "different".
+OTHER_THRESHOLDS = (
+    "the baseline used different smell thresholds than `archy.yaml` sets now ({diff}); "
+    "re-run `archy snapshot`"
+)
 OTHER_DETECTOR = "the baseline used a different smell detector; re-run `archy snapshot`"
 # Stands for any stored version that is not this one, a missing one included.
 _UNREAD_DETECTOR = 0
@@ -116,10 +120,10 @@ def smells_from_raw(raw: object) -> SmellInventory | None:
         raise ValueError("smell data does not match a snapshot") from exc
 
 
-def unreadable_baseline(baseline: SmellInventory | None) -> bool:
-    """Whether no tree measured now, at the default thresholds, could be compared with it."""
+def unreadable_baseline(baseline: SmellInventory | None, limits: Thresholds | None = None) -> bool:
+    """Whether no tree measured now, at `limits` (the defaults), could be compared with it."""
     return baseline is None or bool(
-        _measured_differently(baseline, SmellInventory(thresholds=Thresholds()))
+        _measured_differently(baseline, SmellInventory(thresholds=limits or Thresholds()))
     )
 
 
@@ -148,8 +152,8 @@ def compare_smells(
 def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
     if baseline.detector != current.detector:
         return OTHER_DETECTOR
-    if baseline.thresholds != current.thresholds:
-        return OTHER_THRESHOLDS
+    if named := current.thresholds.differences(baseline.thresholds):
+        return OTHER_THRESHOLDS.format(diff="; ".join(named))
     return None
 
 

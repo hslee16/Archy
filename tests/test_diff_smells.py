@@ -25,7 +25,6 @@ from archy.smell_compare import (
     FINDINGS_ONLY_NO_SMELLS,
     NO_SMELL_DATA,
     OTHER_DETECTOR,
-    OTHER_THRESHOLDS,
     SmellDiff,
     SmellInventory,
     compare_smells,
@@ -204,7 +203,12 @@ def test_snapshots_without_comparable_smell_data_say_so_and_report_nothing(tmp_p
     cases = [
         (compare_smells(None, current), NO_SMELL_DATA),
         (compare_smells(None, current, findings_only=True), FINDINGS_ONLY_NO_SMELLS),
-        (compare_smells(other, current), OTHER_THRESHOLDS),
+        (
+            compare_smells(other, current),
+            f"the baseline used different smell thresholds than `archy.yaml` sets now ({ARGS}: "
+            "flagged from 5 parameters now, flagged from 9 parameters in the baseline); "
+            "re-run `archy snapshot`",
+        ),
     ]
     for diff, reason in cases:
         dumped = diff.model_dump()

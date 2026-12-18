@@ -53,20 +53,25 @@ from archy.health_directives import (
     directives_in,
     stray_directives,
 )
-from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
+from archy.health_models import (
+    COMPLEX_METHOD_NOTE,
+    SMELL_ARGUMENTS,
+    SMELL_CONDITIONAL,
+    SMELL_LARGE,
+    SMELL_NESTING,
+    SMELLS,
+    Finding,
+    SkippedFile,
+    Thresholds,
+)
 
 # Released as names of this module, so they stay importable from it.
 from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
 from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.layers_config import health_thresholds
 from archy.path_kinds import is_test_path
-
-SMELL_ARGUMENTS = "Excess Number of Function Arguments"
-SMELL_LARGE = "Large Method"
-SMELL_NESTING = "Deep, Nested Complexity"
-SMELL_CONDITIONAL = "Complex Conditional"
-SMELLS = (SMELL_ARGUMENTS, SMELL_LARGE, SMELL_NESTING, SMELL_CONDITIONAL)
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
@@ -109,6 +114,9 @@ class HealthReport(BaseModel):
     # Directories the walk could not list (#1253): nothing in them was measured, so a
     # clean report does not cover them. The same list `archy score` carries.
     unreadable_dirs: tuple[str, ...] = ()
+    # Rules the `health:` block of archy.yaml loosened (#873), each with the default
+    # it replaces: a smell switched off or flagged from a higher value.
+    loosened: tuple[str, ...] = ()
 
     @computed_field
     @property
@@ -281,6 +289,9 @@ def file_findings(
 ) -> FileFindings:
     """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
 
+    Measured against `thresholds` (the defaults when None); a smell `thresholds.disabled`
+    names is not reported.
+
     Raises SyntaxError if it won't parse, and DirectiveError (a ValueError) for a
     directive naming no smell, wherever it sits. A directive that suppresses nothing,
     sits above no function, or follows code on its line, is named in `notes`, and
@@ -301,7 +312,7 @@ def file_findings(
         off = {d.smell for d in above}
         flagged: set[str] = set()
         for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
-            if value < threshold:
+            if value < threshold or smell in limits.disabled:
                 continue
             finding = Finding(
                 path=path,
@@ -429,8 +440,11 @@ def compute_health(
     refused, and a ref with no changed Python file gives an empty report that says
     so. `churn` adds each file's commit count and the `findings_per_commit` number;
     it needs git history and raises ValueError without it. `scan_kwargs` are the
-    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
+    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`). The limits come from
+    the `health:` block of the archy.yaml governing `root`; a loosened one is named in
+    the report's `loosened`.
     """
+    limits = health_thresholds(root)
     known = python_files(root, scan_kwargs)
     unreadable = unreadable_directories(
         root,
@@ -465,7 +479,7 @@ def compute_health(
     for rel in sorted(known):
         try:
             source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel)
+            found = file_findings(source, rel, limits)
         except DirectiveError:
             raise
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
@@ -491,4 +505,5 @@ def compute_health(
         since=since,
         since_removed=removed,
         unreadable_dirs=unreadable,
+        loosened=limits.loosened(),
     )

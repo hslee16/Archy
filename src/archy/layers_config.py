@@ -1,6 +1,8 @@
 """Reading and validating `archy.yaml`: layers, forbid and required rules, scan options.
 
-archy:owns        discover_config, load_config
+archy:owns        discover_config, health_thresholds, load_config
+archy:mirrored-by health_thresholds -> archy.cli_history, archy.health,
+                  archy.mcp_runs_diff, archy.smell_diff
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from archy.layers_models import (
     SdpConfig,
 )
 from archy.layers_patterns import file_glob_problem, validate_layer_pattern, validate_pattern
+from archy.smell_thresholds import SMELL_FIELD, SMELLS, Thresholds
 
 # The keys `load_config` reads at each level, spelled out so a key it does NOT read
 # is an error rather than a silent no-op (#525). `forbidden:` for `forbid:` used to
@@ -41,6 +44,7 @@ _TOP_LEVEL_KEYS = (
     "min_layers_present",
     "exclude_type_checking_imports",
     "affected",
+    "health",
 )
 
 
@@ -57,6 +61,10 @@ _SDP_KEYS = ("enabled", "tolerance", "mode")
 
 
 _AFFECTED_KEYS = ("run_all_when_changed",)
+
+_HEALTH_KEYS = ("smells",)
+
+_SMELL_RULE_KEYS = ("threshold", "enabled")
 
 
 # `exclude:` entries are compared as whole directory names, so an entry with any of
@@ -149,6 +157,7 @@ def load_config(path: Path) -> LayerConfig:
         raw.get("exclude_type_checking_imports"), "exclude_type_checking_imports", path
     )
     run_all_when_changed = _parse_run_all_when_changed(raw.get("affected"), path)
+    health = _parse_health(raw.get("health"), path)
     return LayerConfig(
         layers=tuple(layers),
         forbid=tuple(forbid),
@@ -160,6 +169,7 @@ def load_config(path: Path) -> LayerConfig:
         min_layers_present=min_layers_present,
         exclude_type_checking_imports=exclude_type_checking,
         run_all_when_changed=run_all_when_changed,
+        health=health,
     )
 
 
@@ -187,6 +197,52 @@ def _parse_exclude(raw: object, path: Path) -> list[str]:
     exclude = _parse_str_list(raw, "exclude", path)
     _reject_path_like_excludes(exclude, path)
     return exclude
+
+
+def _parse_health(raw: object, path: Path) -> Thresholds:
+    """Validate `health: {smells: {<smell>: {threshold: N, enabled: false}}}` (#873).
+
+    Absent means the defaults. A smell name that matches none is an error naming
+    the near misses, so a misspelled rule cannot look like a rule that was set.
+    """
+    if raw is None:
+        return Thresholds()
+    body = _as_str_dict(raw, "`health`", path)
+    _reject_unknown_keys(body, _HEALTH_KEYS, "`health`", path)
+    smells = _as_str_dict(body.get("smells", {}), "`health.smells`", path)
+    _reject_unknown_keys(smells, SMELLS, "`health.smells`", path)
+    updates: dict[str, int] = {}
+    disabled: list[str] = []
+    for smell in SMELLS:
+        if smell not in smells:
+            continue
+        limit, enabled = _parse_smell_rule(smell, smells[smell], path)
+        if not enabled:
+            disabled.append(smell)
+        if limit is not None:
+            updates[SMELL_FIELD[smell][0]] = limit
+    return Thresholds(disabled=tuple(disabled), **updates)
+
+
+def _parse_smell_rule(smell: str, raw: object, path: Path) -> tuple[int | None, bool]:
+    """One `health.smells` entry: its `threshold` (None when absent) and whether it is `enabled`."""
+    where = f"`health.smells` entry {smell!r}"
+    rule = _as_str_dict(raw, where, path)
+    _reject_unknown_keys(rule, _SMELL_RULE_KEYS, where, path)
+    enabled = _parse_optional_bool(rule.get("enabled"), f"health.smells.{smell}.enabled", path)
+    if "threshold" not in rule:
+        return None, enabled is not False
+    limit = _positive_int(rule["threshold"], smell, path)
+    return limit, enabled is not False
+
+
+def _positive_int(value: object, smell: str, path: Path) -> int:
+    # `type(...) is int` rather than isinstance: True is an int, and is not a threshold.
+    if type(value) is int and value >= 1:
+        return value
+    raise LayerConfigError(
+        f"`threshold` of {smell!r} must be a positive whole number in {path}, got {value!r}"
+    )
 
 
 def _parse_run_all_when_changed(raw: object, path: Path) -> tuple[str, ...]:
@@ -282,6 +338,16 @@ def discover_config(start: Path) -> Path | None:
         if candidate.exists():
             return candidate
     return None
+
+
+def health_thresholds(start: Path) -> Thresholds:
+    """The smell thresholds the `health:` block of the archy.yaml governing `start` sets.
+
+    No config, or no `health:` block, means the defaults. A malformed config
+    propagates, as for every other reader here.
+    """
+    config_path = discover_config(start)
+    return load_config(config_path).health if config_path is not None else Thresholds()
 
 
 def _parse_layers(raw: object, path: Path) -> list[LayerSpec]:

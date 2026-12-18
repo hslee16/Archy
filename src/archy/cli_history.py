@@ -61,6 +61,7 @@ from archy.history import git_metadata, read_with_skipped, row_from_score, score
 from archy.layers import (
     discover_config,
 )
+from archy.layers_config import health_thresholds
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -517,6 +518,7 @@ def diff(
         baseline.smells,
         current,
         lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
+        health_thresholds(path),
     )
     result = compute_diff(baseline, current)
     update: dict[str, object] = {

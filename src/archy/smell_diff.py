@@ -31,6 +31,7 @@ from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
 from archy.health import file_findings, python_files
 from archy.health_models import Finding, SkippedFile, Thresholds
+from archy.layers_config import health_thresholds
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 
 _CACHED_FILES = 8192
@@ -52,11 +53,15 @@ def with_smells(
     can never hold would otherwise report every smell in it as gained.
     """
     only = git_visible_python(root) if git_visible else None
-    return snapshot.model_copy(update={"smells": collect_smells(root, only=only, **scan_kwargs)})
+    smells = collect_smells(root, only=only, thresholds=health_thresholds(root), **scan_kwargs)
+    return snapshot.model_copy(update={"smells": smells})
 
 
 def measured_for(
-    baseline: SmellInventory | None, snapshot: _Snap, measure: Callable[[_Snap], _Snap]
+    baseline: SmellInventory | None,
+    snapshot: _Snap,
+    measure: Callable[[_Snap], _Snap],
+    thresholds: Thresholds | None = None,
 ) -> _Snap:
     """`snapshot` ready to compare with `baseline`: `measure(snapshot)`, unless
     `baseline` cannot be compared anyway and the tree need not be measured.
@@ -64,8 +69,9 @@ def measured_for(
     The empty inventory it then carries is never read: `compare_smells` gives the
     reason from the baseline alone.
     """
-    if unreadable_baseline(baseline):
-        return snapshot.model_copy(update={"smells": SmellInventory(thresholds=Thresholds())})
+    limits = thresholds or Thresholds()
+    if unreadable_baseline(baseline, limits):
+        return snapshot.model_copy(update={"smells": SmellInventory(thresholds=limits)})
     return measure(snapshot)
 
 

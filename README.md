@@ -728,6 +728,15 @@ max_modules: 25000   # raise the ceiling for a genuinely large monorepo
 # max_modules: 0     # disable the guard entirely
 ```
 
+**Smell thresholds (`health:`).** `archy health`, `snapshot` and `diff` flag the four smells at CodeScene's Python thresholds. A `health:` block changes them, per smell and project-wide: `threshold` is the smallest value flagged, and `enabled: false` switches the smell off. There are no weights. A raised threshold or a switched-off smell is never silent: `archy health` lists it as `loosened:` (and `loosened` in JSON and MCP) with the default it replaces. A lowered threshold flags more and is not a loosening. A smell name that matches none is refused with the nearest names. A baseline taken under other thresholds is not compared: `diff` gives no smell verdict, names each smell set differently, and says to re-take the snapshot.
+
+```yaml
+health:
+  smells:
+    "Large Method": {threshold: 100}          # flagged from 100 code lines, not 70
+    "Complex Conditional": {enabled: false}   # off; reported as loosened
+```
+
 **Namespace packages (`roots:`).** archy discovers packages by walking `__init__.py` files. PEP 420 namespace packages (no `__init__.py`) are invisible by default. Declare them as roots so descendants get qualified names:
 
 ```yaml

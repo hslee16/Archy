@@ -3,10 +3,9 @@
 Apart from the detectors, so that reading or comparing stored findings
 (`archy.smell_compare`) does not import the file scanning.
 
-archy:owns        Finding, SkippedFile, Thresholds
+archy:owns        Finding, SkippedFile
 archy:mirrored-by Finding -> archy.cli_render_compare, archy.health,
                   archy.smell_compare, archy.smell_diff, SkippedFile -> archy.health,
-                  archy.smell_compare, archy.smell_diff, Thresholds -> archy.health,
                   archy.smell_compare, archy.smell_diff
 """
 
@@ -14,30 +13,24 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
-# Thresholds as `cs rules-config list-thresholds --language python` reports them
-# for Python (read in #870; `docs/research/CODESCENE_HEALTH_MODEL.md`). The
-# values here are the smallest value flagged, so "more than 4 arguments" is 5.
-DEFAULT_MIN_ARGUMENTS = 5  # cs: Excess Number of Function Arguments, more than 4
-DEFAULT_MIN_CODE_LINES = 70  # cs: Large Method, at least 70 lines of code
-DEFAULT_MIN_NESTING = 4  # cs: Deep, Nested Complexity, depth of 4 or more
-DEFAULT_MIN_BOOL_OPS = 2  # cs: Complex Conditional, 2 or more boolean operators
+# Released as names of this module, so they stay importable from it.
+from archy.smell_thresholds import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
+from archy.smell_thresholds import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
+from archy.smell_thresholds import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.smell_thresholds import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.smell_thresholds import SMELL_ARGUMENTS as SMELL_ARGUMENTS
+from archy.smell_thresholds import SMELL_CONDITIONAL as SMELL_CONDITIONAL
+from archy.smell_thresholds import SMELL_FIELD as SMELL_FIELD
+from archy.smell_thresholds import SMELL_LARGE as SMELL_LARGE
+from archy.smell_thresholds import SMELL_NESTING as SMELL_NESTING
+from archy.smell_thresholds import SMELLS as SMELLS
+from archy.smell_thresholds import Thresholds as Thresholds
 
 COMPLEX_METHOD_NOTE = (
     "Complex Method is not reported: it did not reproduce CodeScene's count "
     "(Jaccard 0.673 against the 0.80 bar, #870), because the two tools count "
     "different constructs (#886). Cyclomatic complexity is an `archy score` axis."
 )
-
-
-class Thresholds(BaseModel):
-    """The smallest value each detector flags; the defaults are `cs`'s Python thresholds."""
-
-    model_config = ConfigDict(frozen=True)
-
-    min_arguments: int = DEFAULT_MIN_ARGUMENTS
-    min_code_lines: int = DEFAULT_MIN_CODE_LINES
-    min_nesting: int = DEFAULT_MIN_NESTING
-    min_bool_ops: int = DEFAULT_MIN_BOOL_OPS
 
 
 class Finding(BaseModel):
