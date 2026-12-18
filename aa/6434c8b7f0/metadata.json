@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "aa6434c8b7f0",
+  "strategy": "manual-commit",
+  "branch": "alee/complex-method-result",
+  "checkpoints_count": 5,
+  "files_touched": [
+    "docs/research/COMPLEX_METHOD_RESULT.md"
+  ],
+  "sessions": [
+    {
+      "metadata": "/aa/6434c8b7f0/0/metadata.json",
+      "transcript": "/aa/6434c8b7f0/0/full.jsonl",
+      "content_hash": "/aa/6434c8b7f0/0/content_hash.txt",
+      "prompt": "/aa/6434c8b7f0/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 68,
+    "cache_creation_tokens": 68947,
+    "cache_read_tokens": 3365279,
+    "output_tokens": 10947,
+    "api_call_count": 33
+  }
+}
