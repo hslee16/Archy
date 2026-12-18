@@ -112,6 +112,8 @@ When cutting a new version (Nx.y.z):
       both version fields in `server.json`; `tests/test_server_json.py` fails CI
       if you forget. After the release, confirm the LIVE entry moved, because a
       green job is not the same fact as a changed listing.
+- [ ] Bump `ARG ARCHY_VERSION` in the `Dockerfile` to the new version;
+      `tests/test_docker_action_pins.py` fails CI if you forget.
 - [ ] Update `Current version` columns in the table above.
 - [ ] Glama: log in, navigate to https://glama.ai/mcp/servers/hslee16/archy, edit metadata to match the new tagline / short description if anything changed.
 - [ ] mcp.so / PulseMCP / official registry / awesome-mcp-servers / awesome-claude-code-toolkit: only refresh when there is a substantive change (new MCP tool, new core feature). Patch releases skip these.

@@ -1,5 +1,5 @@
 name: archy
-description: Run archy (architectural sensor) against a Python project. Supports score, check, cycles, and diff.
+description: Run archy (architectural sensor) against a Python project. Supports score, check, cycles, diff, and history.
 author: archy
 
 branding:
