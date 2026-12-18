@@ -3,9 +3,11 @@
   "checkpoint_id": "43035c62742b",
   "strategy": "manual-commit",
   "branch": "alee/dockerfile-pin",
-  "checkpoints_count": 1,
+  "checkpoints_count": 2,
   "files_touched": [
-    "action.yml"
+    "Dockerfile",
+    "action.yml",
+    "docs/MCP_DIRECTORIES.md"
   ],
   "sessions": [
     {
@@ -13,13 +15,19 @@
       "transcript": "/43/035c62742b/0/full.jsonl",
       "content_hash": "/43/035c62742b/0/content_hash.txt",
       "prompt": "/43/035c62742b/0/prompt.txt"
+    },
+    {
+      "metadata": "/43/035c62742b/1/metadata.json",
+      "transcript": "/43/035c62742b/1/full.jsonl",
+      "content_hash": "/43/035c62742b/1/content_hash.txt",
+      "prompt": "/43/035c62742b/1/prompt.txt"
     }
   ],
   "token_usage": {
-    "input_tokens": 1414,
-    "cache_creation_tokens": 939853,
-    "cache_read_tokens": 134050108,
-    "output_tokens": 287218,
-    "api_call_count": 666
+    "input_tokens": 2518,
+    "cache_creation_tokens": 1753679,
+    "cache_read_tokens": 240331496,
+    "output_tokens": 580487,
+    "api_call_count": 1198
   }
 }
