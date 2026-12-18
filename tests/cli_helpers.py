@@ -258,8 +258,7 @@ def _make_app_with_test_module(tmp_path: Path) -> None:
     Shared between the `archy affected` CLI tests that need a single
     test module mapped to a single source module.
     """
-    pkg = _make_pkg(tmp_path, "app")
-    (pkg / "core.py").write_text("")
+    _make_app_with_core_module(tmp_path)
     tests = _make_pkg(tmp_path, "tests")
     (tests / "test_core.py").write_text("from app.core import x\n")
 
