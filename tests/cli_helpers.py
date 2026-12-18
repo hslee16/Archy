@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -554,3 +556,18 @@ def _make_guarded_project(tmp_path: Path, b_source: str = _GUARDED_B) -> Path:
     (pkg / "a.py").write_text("from pkg import b\n")
     (pkg / "b.py").write_text(b_source)
     return tmp_path
+
+
+def run_archy(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run the installed `archy` entry point as a real subprocess.
+
+    CliRunner swallows an uncaught exception into Result.exception and leaves
+    output empty, so a test asserting "Traceback" is absent would pass while the
+    command crashed. Use this when the test is about a clean error.
+    """
+    return subprocess.run(
+        [str(Path(sys.executable).parent / "archy"), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
