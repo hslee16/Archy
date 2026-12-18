@@ -1,0 +1,108 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "d840a04a339b",
+  "session_id": "8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-18T18:21:57.753438Z",
+  "branch": "alee/complex-method-prereg",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "bench/health_repro.py"
+  ],
+  "agent": "Claude Code",
+  "model": "claude-sonnet-5-5",
+  "turn_id": "6c2985ae2405",
+  "checkpoint_transcript_start": 2089,
+  "transcript_lines_at_start": 2089,
+  "token_usage": {
+    "input_tokens": 10,
+    "cache_creation_tokens": 2510,
+    "cache_read_tokens": 1431667,
+    "output_tokens": 1536,
+    "api_call_count": 4
+  },
+  "skill_events_version": 1,
+  "skill_events": [
+    {
+      "id": "prompt-skill-claude-code-loop-2026-12-18T16:22:59.532677Z",
+      "event_type": "prompt_invocation",
+      "skill": {
+        "name": "loop"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "prompt_slash_command",
+        "confidence": "explicit"
+      },
+      "turn_id": "195c753605b7",
+      "timestamp": "2026-12-18T16:22:59.532677Z",
+      "native": {
+        "command": "/loop"
+      },
+      "collapse": {
+        "target": "user_message",
+        "label": "/loop",
+        "default_collapsed": true
+      }
+    },
+    {
+      "id": "claude-skill-toolu_011fL9ASDLjgnz46acbYN167",
+      "event_type": "tool_invocation",
+      "skill": {
+        "name": "deepwork:review"
+      },
+      "source": {
+        "agent": "claude-code",
+        "signal": "skill_tool_use",
+        "confidence": "explicit"
+      },
+      "turn_id": "6c2985ae2405",
+      "transcript_anchor": {
+        "unit": "line",
+        "start": 710,
+        "end": 711,
+        "entry_ids": [
+          "6b7c4ee8-ea37-4fc9-9df1-7059ee5134d3"
+        ],
+        "tool_use_id": "toolu_011fL9ASDLjgnz46acbYN167"
+      },
+      "native": {
+        "tool_name": "Skill",
+        "tool_use_id": "toolu_011fL9ASDLjgnz46acbYN167"
+      },
+      "collapse": {
+        "target": "tool_pair",
+        "label": "Skill: deepwork:review",
+        "default_collapsed": true
+      }
+    }
+  ],
+  "session_metrics": {
+    "turn_count": 9
+  },
+  "initial_attribution": {
+    "calculated_at": "2026-12-18T18:21:57.680743Z",
+    "agent_lines": 15,
+    "agent_removed": 14,
+    "human_added": 0,
+    "human_modified": 0,
+    "human_removed": 0,
+    "total_committed": 15,
+    "total_lines_changed": 29,
+    "agent_percentage": 100,
+    "metric_version": 2
+  },
+  "prompt_attributions": [
+    {
+      "checkpoint_number": 1,
+      "user_lines_added": 6,
+      "user_lines_removed": 0,
+      "agent_lines_added": 0,
+      "agent_lines_removed": 0,
+      "user_added_per_file": {
+        ".cursor/mcp.json": 3,
+        ".gemini/settings.json": 3
+      }
+    }
+  ]
+}
