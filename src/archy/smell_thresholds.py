@@ -24,12 +24,14 @@ DEFAULT_MIN_ARGUMENTS = 5  # cs: Excess Number of Function Arguments, more than 
 DEFAULT_MIN_CODE_LINES = 70  # cs: Large Method, at least 70 lines of code
 DEFAULT_MIN_NESTING = 4  # cs: Deep, Nested Complexity, depth of 4 or more
 DEFAULT_MIN_BOOL_OPS = 2  # cs: Complex Conditional, 2 or more boolean operators
+DEFAULT_MIN_CYCLOMATIC = 9  # cs: Complex Method, cyclomatic complexity of 9 or more (#1160)
 
 SMELL_ARGUMENTS = "Excess Number of Function Arguments"
 SMELL_LARGE = "Large Method"
 SMELL_NESTING = "Deep, Nested Complexity"
 SMELL_CONDITIONAL = "Complex Conditional"
-SMELLS = (SMELL_ARGUMENTS, SMELL_LARGE, SMELL_NESTING, SMELL_CONDITIONAL)
+SMELL_COMPLEX_METHOD = "Complex Method (CodeScene count)"
+SMELLS = (SMELL_ARGUMENTS, SMELL_LARGE, SMELL_NESTING, SMELL_CONDITIONAL, SMELL_COMPLEX_METHOD)
 
 # Which `Thresholds` field limits each smell, and what its value counts.
 SMELL_FIELD = {
@@ -37,6 +39,7 @@ SMELL_FIELD = {
     SMELL_LARGE: ("min_code_lines", "code lines"),
     SMELL_NESTING: ("min_nesting", "levels of nesting"),
     SMELL_CONDITIONAL: ("min_bool_ops", "boolean operators"),
+    SMELL_COMPLEX_METHOD: ("min_cyclomatic", "cyclomatic complexity"),
 }
 
 
@@ -54,6 +57,7 @@ class Thresholds(BaseModel):
     min_code_lines: int = DEFAULT_MIN_CODE_LINES
     min_nesting: int = DEFAULT_MIN_NESTING
     min_bool_ops: int = DEFAULT_MIN_BOOL_OPS
+    min_cyclomatic: int = DEFAULT_MIN_CYCLOMATIC
     disabled: tuple[str, ...] = ()
 
     def limit(self, smell: str) -> int:

@@ -750,10 +750,10 @@ def test_markdown_does_not_link_archys_ticket_numbers_to_the_readers_issues(repo
     c = _json(repo)["comparison"]
     markdown = _text(repo, "markdown")
 
-    assert any("#870" in note for note in c["notes"])  # the note is there, and JSON keeps it bare
-    assert "`#870`" in markdown and "`#886`" in markdown
+    assert any("#1160" in note for note in c["notes"])  # the note is there, and JSON keeps it bare
+    assert "`#1160`" in markdown
     assert not re.search(r"#\d", _outside_code_spans(markdown))
-    assert "#870" in _text(repo, "text") and "`#870`" not in _text(repo, "text")
+    assert "#1160" in _text(repo, "text") and "`#1160`" not in _text(repo, "text")
 
 
 def test_a_negated_ref_is_refused_like_any_other_non_commit(repo: Path):

@@ -4,12 +4,12 @@ A diagnostic, not a score axis: it is never folded into `archy score`. Each
 finding names the function, the line, the smell, the measured value and the
 value it is flagged from, so a verdict always carries its reason.
 
-Only the four detectors that reproduced CodeScene's `cs review` in the
-pre-registered check (#870, `bench/health_repro_results.md`, pooled Jaccard of at
-least 0.918 against the 0.80 bar) are reported. Complex Method missed it (0.673,
-the two tools count different constructs, #886) and is left out on purpose;
-cyclomatic complexity is already an `archy score` axis. A report says so in
-``notes``, so its absence is never read as "no complex methods".
+Only detectors that reproduced CodeScene's `cs review` in a pre-registered check are
+reported: four in #870 (`bench/health_repro_results.md`, pooled Jaccard of at least
+0.918 against the 0.80 bar) and Complex Method in #1160 (`docs/research/COMPLEX_METHOD_RESULT.md`,
+0.978 against 0.90). Complex Method uses CodeScene's own count (`archy.health_cc`), not the
+cyclomatic axis of `archy score`, which missed it at 0.673 (#870, #886); a report's
+``notes`` says so.
 
 What a report claims: "these functions are over these thresholds". It does not
 claim healthier code, fewer defects or better agent runs. The one project number,
@@ -46,6 +46,7 @@ from archy.graph_discovery import (
 )
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
+from archy.health_cc import cs_cyclomatic
 from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
@@ -56,6 +57,7 @@ from archy.health_directives import (
 from archy.health_models import (
     COMPLEX_METHOD_NOTE,
     SMELL_ARGUMENTS,
+    SMELL_COMPLEX_METHOD,
     SMELL_CONDITIONAL,
     SMELL_LARGE,
     SMELL_NESTING,
@@ -69,6 +71,7 @@ from archy.health_models import (
 from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
 from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
 from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
@@ -282,6 +285,12 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
             _max_condition_bool_ops(fn),
             limits.min_bool_ops,
             "boolean operators",
+        ),
+        (
+            SMELL_COMPLEX_METHOD,
+            cs_cyclomatic(fn),
+            limits.min_cyclomatic,
+            "cyclomatic complexity",
         ),
     )
 

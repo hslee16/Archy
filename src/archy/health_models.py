@@ -17,8 +17,10 @@ from pydantic import BaseModel, ConfigDict, computed_field
 from archy.smell_thresholds import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
 from archy.smell_thresholds import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.smell_thresholds import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.smell_thresholds import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.smell_thresholds import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
 from archy.smell_thresholds import SMELL_ARGUMENTS as SMELL_ARGUMENTS
+from archy.smell_thresholds import SMELL_COMPLEX_METHOD as SMELL_COMPLEX_METHOD
 from archy.smell_thresholds import SMELL_CONDITIONAL as SMELL_CONDITIONAL
 from archy.smell_thresholds import SMELL_FIELD as SMELL_FIELD
 from archy.smell_thresholds import SMELL_LARGE as SMELL_LARGE
@@ -27,9 +29,10 @@ from archy.smell_thresholds import SMELLS as SMELLS
 from archy.smell_thresholds import Thresholds as Thresholds
 
 COMPLEX_METHOD_NOTE = (
-    "Complex Method is not reported: it did not reproduce CodeScene's count "
-    "(Jaccard 0.673 against the 0.80 bar, #870), because the two tools count "
-    "different constructs (#886). Cyclomatic complexity is an `archy score` axis."
+    "Complex Method is reported as `Complex Method (CodeScene count)`, a separate "
+    "figure from the cyclomatic axis of `archy score`: it counts the constructs "
+    "CodeScene counts (pooled Jaccard 0.978 against `cs review` on 25 projects, "
+    "#1160), so it can disagree with `archy complexity`."
 )
 
 
