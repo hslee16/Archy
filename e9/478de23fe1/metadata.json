@@ -1,0 +1,30 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e9478de23fe1",
+  "strategy": "manual-commit",
+  "branch": "alee/health-config-block",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "src/archy/cli_health.py",
+    "src/archy/health.py",
+    "src/archy/layers_config.py",
+    "src/archy/mcp_runs_health.py",
+    "src/archy/smell_diff.py",
+    "tests/test_health_config.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/e9/478de23fe1/0/metadata.json",
+      "transcript": "/e9/478de23fe1/0/full.jsonl",
+      "content_hash": "/e9/478de23fe1/0/content_hash.txt",
+      "prompt": "/e9/478de23fe1/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 30,
+    "cache_creation_tokens": 12782,
+    "cache_read_tokens": 3050610,
+    "output_tokens": 7786,
+    "api_call_count": 14
+  }
+}
