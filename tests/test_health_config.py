@@ -85,9 +85,10 @@ def test_a_malformed_health_block_is_refused_with_the_reason(
         load_config(root / "archy.yaml")
 
 
-def _health_on(tmp_path: Path, source: str, thresholds: Thresholds | None = None):
-    (tmp_path / "m.py").write_text(source)
-    return compute_health(tmp_path, thresholds=thresholds)
+def _health_on(tmp_path: Path, source: str, health: str = ""):
+    sub = tmp_path / f"p{len(list(tmp_path.iterdir()))}"
+    sub.mkdir()
+    return compute_health(_project(sub, health, source))
 
 
 def test_a_raised_threshold_stops_a_function_being_flagged_and_is_reported_as_loosened(
@@ -97,7 +98,7 @@ def test_a_raised_threshold_stops_a_function_being_flagged_and_is_reported_as_lo
     default = _health_on(tmp_path, source)
     assert [f.smell for f in default.findings] == [SMELL_ARGUMENTS]
     assert default.loosened == ()
-    loosened = _health_on(tmp_path, source, Thresholds(min_arguments=6))
+    loosened = _health_on(tmp_path, source, _rules(f"    {SMELL_ARGUMENTS}: {{threshold: 6}}\n"))
     assert loosened.findings == ()
     assert loosened.loosened == (
         f"{SMELL_ARGUMENTS}: flagged from 6 parameters (default: flagged from 5 parameters)",
@@ -105,7 +106,7 @@ def test_a_raised_threshold_stops_a_function_being_flagged_and_is_reported_as_lo
 
 
 def test_a_function_exactly_at_a_raised_threshold_is_still_flagged(tmp_path: Path):
-    report = _health_on(tmp_path, WIDE, Thresholds(min_arguments=5))
+    report = _health_on(tmp_path, WIDE, _rules(f"    {SMELL_ARGUMENTS}: {{threshold: 5}}\n"))
     assert len(report.findings) == 1
     assert report.loosened == ()
 
@@ -113,7 +114,7 @@ def test_a_function_exactly_at_a_raised_threshold_is_still_flagged(tmp_path: Pat
 def test_a_switched_off_smell_is_not_flagged_and_is_named_as_loosened(tmp_path: Path):
     on = _health_on(tmp_path, COND)
     assert [f.smell for f in on.findings] == [SMELL_CONDITIONAL]
-    off = _health_on(tmp_path, COND, Thresholds(disabled=(SMELL_CONDITIONAL,)))
+    off = _health_on(tmp_path, COND, _rules(f"    {SMELL_CONDITIONAL}: {{enabled: false}}\n"))
     assert off.findings == ()
     assert off.loosened == (
         f"{SMELL_CONDITIONAL}: switched off (default: flagged from 2 boolean operators)",
@@ -121,7 +122,11 @@ def test_a_switched_off_smell_is_not_flagged_and_is_named_as_loosened(tmp_path: 
 
 
 def test_a_lowered_threshold_flags_more_and_is_not_a_loosening(tmp_path: Path):
-    report = _health_on(tmp_path, "def f(a, b, c):\n    return a\n", Thresholds(min_arguments=3))
+    report = _health_on(
+        tmp_path,
+        "def f(a, b, c):\n    return a\n",
+        _rules(f"    {SMELL_ARGUMENTS}: {{threshold: 3}}\n"),
+    )
     assert [f.smell for f in report.findings] == [SMELL_ARGUMENTS]
     assert report.findings[0].threshold == 3
     assert report.loosened == ()

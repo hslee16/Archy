@@ -13,16 +13,6 @@ import click
 from archy.cli_app import _graph_kwargs_or_exit, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
-from archy.health_models import Thresholds
-from archy.layers import LayerConfigError
-from archy.layers_config import health_thresholds
-
-
-def _thresholds_or_exit(path: Path) -> Thresholds:
-    try:
-        return health_thresholds(path)
-    except LayerConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
 
 
 @main.command()
@@ -82,7 +72,6 @@ def health(
             include_tests=include_tests,
             since=since,
             churn=churn,
-            thresholds=_thresholds_or_exit(path),
             **_graph_kwargs_or_exit(path),
         )
     except ValueError as exc:

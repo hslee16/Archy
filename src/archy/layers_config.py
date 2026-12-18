@@ -1,8 +1,8 @@
 """Reading and validating `archy.yaml`: layers, forbid and required rules, scan options.
 
 archy:owns        discover_config, health_thresholds, load_config
-archy:mirrored-by health_thresholds -> archy.cli_health, archy.cli_history,
-                  archy.mcp_runs_diff, archy.mcp_runs_health, archy.smell_diff
+archy:mirrored-by health_thresholds -> archy.cli_history, archy.health,
+                  archy.mcp_runs_diff, archy.smell_diff
 """
 
 from __future__ import annotations
@@ -230,14 +230,19 @@ def _parse_smell_rule(smell: str, raw: object, path: Path) -> tuple[int | None, 
     rule = _as_str_dict(raw, where, path)
     _reject_unknown_keys(rule, _SMELL_RULE_KEYS, where, path)
     enabled = _parse_optional_bool(rule.get("enabled"), f"health.smells.{smell}.enabled", path)
-    limit = rule.get("threshold")
-    if limit is None and "threshold" not in rule:
+    if "threshold" not in rule:
         return None, enabled is not False
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-        raise LayerConfigError(
-            f"`threshold` of {smell!r} must be a positive whole number in {path}, got {limit!r}"
-        )
+    limit = _positive_int(rule["threshold"], smell, path)
     return limit, enabled is not False
+
+
+def _positive_int(value: object, smell: str, path: Path) -> int:
+    # `type(...) is int` rather than isinstance: True is an int, and is not a threshold.
+    if type(value) is int and value >= 1:
+        return value
+    raise LayerConfigError(
+        f"`threshold` of {smell!r} must be a positive whole number in {path}, got {value!r}"
+    )
 
 
 def _parse_run_all_when_changed(raw: object, path: Path) -> tuple[str, ...]:

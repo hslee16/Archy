@@ -46,7 +46,6 @@ def with_smells(
     scan_kwargs: dict,
     *,
     git_visible: bool = False,
-    thresholds: Thresholds | None = None,
 ) -> _Snap:
     """`snapshot` carrying the smells under `root`, the tree it was taken from.
 
@@ -54,8 +53,7 @@ def with_smells(
     can never hold would otherwise report every smell in it as gained.
     """
     only = git_visible_python(root) if git_visible else None
-    limits = thresholds if thresholds is not None else health_thresholds(root)
-    smells = collect_smells(root, only=only, thresholds=limits, **scan_kwargs)
+    smells = collect_smells(root, only=only, thresholds=health_thresholds(root), **scan_kwargs)
     return snapshot.model_copy(update={"smells": smells})
 
 

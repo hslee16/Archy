@@ -70,6 +70,7 @@ from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
 from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.layers_config import health_thresholds
 from archy.path_kinds import is_test_path
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
@@ -428,7 +429,6 @@ def compute_health(
     include_tests: bool = False,
     since: str | None = None,
     churn: bool = False,
-    thresholds: Thresholds | None = None,
     **scan_kwargs,
 ) -> HealthReport:
     """Findings for the project at `root`, or for the files (or directories) in `files`.
@@ -440,11 +440,11 @@ def compute_health(
     refused, and a ref with no changed Python file gives an empty report that says
     so. `churn` adds each file's commit count and the `findings_per_commit` number;
     it needs git history and raises ValueError without it. `scan_kwargs` are the
-    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`). `thresholds` are the
-    limits to measure with (the `health:` block); a loosened one is named in the
-    report's `loosened`.
+    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`). The limits come from
+    the `health:` block of the archy.yaml governing `root`; a loosened one is named in
+    the report's `loosened`.
     """
-    limits = thresholds or Thresholds()
+    limits = health_thresholds(root)
     known = python_files(root, scan_kwargs)
     unreadable = unreadable_directories(
         root,
