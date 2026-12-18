@@ -22,6 +22,7 @@ from archy.smell_compare import SmellInventory, compare_smells
 from archy.smell_diff import collect_smells
 from archy.smell_thresholds import HealthRules, PathLimits, Thresholds
 
+BASE_CONFIG = "layers: {}\nforbid: []\n"
 WIDE = "def wide(a, b, c, d, e):\n    return a\n"
 COND = "def cond(a, b, c):\n    if a and b and c:\n        return 1\n"
 
@@ -30,7 +31,7 @@ def _project(tmp_path: Path, health: str = "", source: str = WIDE) -> Path:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
     (tmp_path / "pkg" / "m.py").write_text(source)
-    (tmp_path / "archy.yaml").write_text(f"layers: {{}}\nforbid: []\n{health}")
+    (tmp_path / "archy.yaml").write_text(BASE_CONFIG + health)
     return tmp_path
 
 
@@ -216,7 +217,7 @@ def test_editing_the_block_after_a_snapshot_makes_diff_refuse_and_name_the_chang
     root = _project(tmp_path)
     _run("snapshot", str(root))
     (root / "archy.yaml").write_text(
-        "layers: {}\nforbid: []\n" + _rules(f"    {SMELL_ARGUMENTS}: {{threshold: 6}}\n")
+        BASE_CONFIG + _rules(f"    {SMELL_ARGUMENTS}: {{threshold: 6}}\n")
     )
     smells = json.loads(_run("diff", str(root), "--format", "json"))["smells"]
     assert smells["compared"] is False
@@ -259,13 +260,10 @@ def _two_trees(tmp_path: Path, health: str) -> Path:
     """`pkg/m.py` and `tests/test_m.py`, both holding a six-parameter function."""
     six = "def six(a, b, c, d, e, f):\n    return a\n"
     tmp_path.mkdir(parents=True, exist_ok=True)
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "__init__.py").write_text("")
-    (tmp_path / "pkg" / "m.py").write_text(six)
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "tests" / "test_m.py").write_text(six + COND)
-    (tmp_path / "archy.yaml").write_text("layers: {}\nforbid: []\n" + health)
-    return tmp_path
+    root = _project(tmp_path, health, six)
+    (root / "tests").mkdir()
+    (root / "tests" / "test_m.py").write_text(six + COND)
+    return root
 
 
 def test_a_section_starts_from_the_project_limits_and_changes_only_what_it_names(tmp_path: Path):
@@ -373,9 +371,7 @@ def test_the_serialized_report_carries_the_section_lines(tmp_path: Path):
 def test_a_changed_section_makes_diff_refuse_and_names_the_glob(tmp_path: Path):
     root = _two_trees(tmp_path, SECTIONS)
     _run("snapshot", str(root))
-    (root / "archy.yaml").write_text(
-        "layers: {}\nforbid: []\n" + SECTIONS.replace("threshold: 9", "threshold: 8")
-    )
+    (root / "archy.yaml").write_text(BASE_CONFIG + SECTIONS.replace("threshold: 9", "threshold: 8"))
     smells = json.loads(_run("diff", str(root), "--format", "json"))["smells"]
     assert smells["compared"] is False
     assert (
