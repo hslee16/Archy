@@ -382,17 +382,26 @@ def _outside_hits(query: str, headers: dict[str, str], fetch: Callable) -> list[
     return [i for i in items if i["repository"]["owner"]["login"].lower() not in OWN_OWNERS]
 
 
+def _repos_matching(search: tuple, headers: dict[str, str], fetch: Callable) -> list[str]:
+    """The outside repos with a hit of this search that its strict matcher accepts."""
+    _, query, path_ok, matches = search
+    hits = _outside_hits(query, headers, fetch)
+    return [
+        hit["repository"]["full_name"]
+        for hit in hits
+        if path_ok(hit["path"]) and matches(_file_text(hit, headers, fetch))
+    ]
+
+
 def _surfaces_by_repo(
     headers: dict[str, str], fetch: Callable, pause: float
 ) -> dict[str, set[str]]:
     """Each outside repo whose file a strict matcher accepted, with the surfaces it has."""
     surfaces: dict[str, set[str]] = {}
-    for k, (surface, query, path_ok, matches) in enumerate(CODE_SEARCHES):
-        if k:
-            time.sleep(pause)
-        for item in _outside_hits(query, headers, fetch):
-            if path_ok(item["path"]) and matches(_file_text(item, headers, fetch)):
-                surfaces.setdefault(item["repository"]["full_name"], set()).add(surface)
+    for k, search in enumerate(CODE_SEARCHES):
+        time.sleep(pause if k else 0)
+        for repo in _repos_matching(search, headers, fetch):
+            surfaces.setdefault(repo, set()).add(search[0])
     return surfaces
 
 

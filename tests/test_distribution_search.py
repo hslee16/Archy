@@ -212,3 +212,13 @@ def test_the_row_and_the_summary_carry_it():
     assert "1 outside repos: alice/app" in distribution.summarize(row)
     row["code_search"] = {"count": None, "repos": None, "error": "no token"}
     assert "code search null -- no token" in distribution.summarize(row)
+
+
+def test_searches_are_spaced_but_the_first_does_not_wait(monkeypatch):
+    """Code search allows about 10 requests a minute: a pause between searches, none before."""
+    slept: list[float] = []
+    monkeypatch.setattr(distribution.time, "sleep", slept.append)
+
+    distribution.pull_code_search("token", fetch=lambda url, headers=None: {"items": []}, pause=3)
+
+    assert slept == [0, 3, 3, 3]  # four searches: nothing before the first
