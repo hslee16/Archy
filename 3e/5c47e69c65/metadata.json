@@ -1,0 +1,25 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "3e5c47e69c65",
+  "strategy": "manual-commit",
+  "branch": "alee/health-config-block",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "tests/test_health_config.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/3e/5c47e69c65/0/metadata.json",
+      "transcript": "/3e/5c47e69c65/0/full.jsonl",
+      "content_hash": "/3e/5c47e69c65/0/content_hash.txt",
+      "prompt": "/3e/5c47e69c65/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 8,
+    "cache_creation_tokens": 14731,
+    "cache_read_tokens": 799934,
+    "output_tokens": 2719,
+    "api_call_count": 4
+  }
+}
