@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "fd10444b6ac6",
+  "strategy": "manual-commit",
+  "branch": "alee/parser-lazy-and-pep696-not-errors",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/fd/10444b6ac6/0/metadata.json",
+      "transcript": "/fd/10444b6ac6/0/full.jsonl",
+      "content_hash": "/fd/10444b6ac6/0/content_hash.txt",
+      "prompt": "/fd/10444b6ac6/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 872,
+    "cache_creation_tokens": 607472,
+    "cache_read_tokens": 79963957,
+    "output_tokens": 241039,
+    "api_call_count": 416
+  }
+}
