@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "650c6a71ecff",
+  "strategy": "manual-commit",
+  "branch": "alee/dry-app-test-helper",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/65/0c6a71ecff/0/metadata.json",
+      "transcript": "/65/0c6a71ecff/0/full.jsonl",
+      "content_hash": "/65/0c6a71ecff/0/content_hash.txt",
+      "prompt": "/65/0c6a71ecff/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 988,
+    "cache_creation_tokens": 684777,
+    "cache_read_tokens": 98697669,
+    "output_tokens": 273224,
+    "api_call_count": 474
+  }
+}
