@@ -61,12 +61,16 @@ class Thresholds(BaseModel):
         return f"flagged from {self.limit(smell)} {SMELL_FIELD[smell][1]}"
 
     def differences(self, baseline: Thresholds) -> tuple[str, ...]:
-        """One line per smell set differently here and in `baseline`."""
+        """One line per smell set differently here and in `baseline`.
+
+        A smell switched off on both sides is the same measurement whatever its dormant
+        limit says, so it is not listed.
+        """
         return tuple(
             f"{smell}: {self.describe(smell)} now, {baseline.describe(smell)} in the baseline"
             for smell in SMELLS
-            if self.limit(smell) != baseline.limit(smell)
-            or (smell in self.disabled) != (smell in baseline.disabled)
+            if (smell in self.disabled) != (smell in baseline.disabled)
+            or (smell not in self.disabled and self.limit(smell) != baseline.limit(smell))
         )
 
     def loosened(self) -> tuple[str, ...]:

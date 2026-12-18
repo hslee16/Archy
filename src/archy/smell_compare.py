@@ -152,10 +152,8 @@ def compare_smells(
 def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
     if baseline.detector != current.detector:
         return OTHER_DETECTOR
-    if baseline.thresholds != current.thresholds:
-        return OTHER_THRESHOLDS.format(
-            diff="; ".join(current.thresholds.differences(baseline.thresholds))
-        )
+    if named := current.thresholds.differences(baseline.thresholds):
+        return OTHER_THRESHOLDS.format(diff="; ".join(named))
     return None
 
 

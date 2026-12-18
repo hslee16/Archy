@@ -18,7 +18,7 @@ from archy.health import SMELL_ARGUMENTS, SMELL_CONDITIONAL, SMELL_LARGE, comput
 from archy.layers import LayerConfigError, load_config
 from archy.layers_config import health_thresholds
 from archy.mcp_runs import run_health
-from archy.smell_compare import compare_smells
+from archy.smell_compare import SmellInventory, compare_smells
 from archy.smell_diff import collect_smells
 from archy.smell_thresholds import Thresholds
 
@@ -229,3 +229,13 @@ def test_an_unchanged_block_after_a_snapshot_still_compares(tmp_path: Path):
     assert smells["compared"] is True
     assert [f["function"] for f in smells["gained"]] == ["wider"]
     assert smells["gained"][0]["threshold"] == 6
+
+
+def test_a_dormant_limit_on_a_smell_switched_off_on_both_sides_is_not_a_difference():
+    off = (SMELL_ARGUMENTS,)
+    before = Thresholds(min_arguments=6, disabled=off)
+    after = Thresholds(min_arguments=9, disabled=off)
+    assert after.differences(before) == ()
+    assert compare_smells(
+        SmellInventory(thresholds=before), SmellInventory(thresholds=after)
+    ).compared

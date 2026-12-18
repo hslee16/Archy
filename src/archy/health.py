@@ -288,6 +288,9 @@ def file_findings(
 ) -> FileFindings:
     """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
 
+    Measured against `thresholds` (the defaults when None); a smell `thresholds.disabled`
+    names is not reported.
+
     Raises SyntaxError if it won't parse, and DirectiveError (a ValueError) for a
     directive naming no smell, wherever it sits. A directive that suppresses nothing,
     sits above no function, or follows code on its line, is named in `notes`, and
