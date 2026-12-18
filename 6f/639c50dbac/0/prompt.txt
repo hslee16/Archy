@@ -1,0 +1,66 @@
+continue working on tickets. Oldest first
+
+---
+
+make sure that our replications of codesense metrics are close to codesense as possible. Research how each metric is calculated and lets try to match. Use the internet. As a side quest - lets see how codesense metrics relate with archy's core metrics
+
+---
+
+continue working on tickets. Oldest first
+
+---
+
+<task-notification>
+<task-id>a92798268b72e1de7</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e/tasks/a92798268b72e1de7.output</output-file>
+<status>completed</status>
+<summary>Agent "Research CodeScene metric definitions" finished</summary>
+<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>
+<result>I wrote the findings to `/private/tmp/claude-501/-Users-hosanglee-archy/8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e/scratchpad/codescene_research.md`. It has one section per metric, plus sections on how LoC is counted, hotspots, and a list of gaps. Every claim carries a URL and is labelled CONFIRMED (CodeScene's own material), OBSERVED (third party) or UNCONFIRMED. I did not run `cs` probes of my own.
+
+**Main finding.** CodeScene publishes its thresholds and smell names but not the algorithms. It does not say what counts as a branch, how lines are counted, how a bump is delimited, or how smells become a score. The score is a trained model, so any formula has to be fitted to `cs review` output.
+
+The best single source is the vendor's per-language default-rules JSON (zip, linked from helpcenter article 6084507). It lists every Python threshold and 23 rule names. Python values include CC 9, large method 70 lines, arguments over 4, nesting 4, bumpy road 2 bumps at depth 2, and file lines 600/3000/6000.
+
+| Metric | Known precisely | Still unknown | Best source |
+|---|---|---|---|
+| Complex Method | CC warn 9, alert 100; Tornhill says their ML weights CC "very low" | Which constructs count (`raise` yes, ternary and `case` no is only third-party observed) | codescene.io/docs/guides/technical/code-health.html |
+| Bumpy Road | Fires at 2 or more bumps, each nested to depth 2; a cs run reported "bumps = 2" for two nested regions | Whether `for`/`try`/`with` nest, whether adjacent chunks merge, any size rule | codescene.com/blog/bumpy-road-code-complexity-in-context/ |
+| Deep Nested | Fires at depth 4 | Base level, which constructs nest | default-rules zip |
+| Complex Conditional | Fires at 2 or more logical operators in one branch condition; alert 10 | Whether `not` counts, how conditions in ternaries or comprehensions are handled | code-health.html |
+| Large Method | 70 lines (fires at 70), alert 500 | Whether blanks, comments or docstrings are counted | default-rules zip |
+| Arguments | More than 4; constructor more than 5 | Handling of `self`/`cls`, defaults, `*args` | arxiv.org/pdf/2610.33343 Table E4 |
+| Brain Method | Combines LoC, CC, deep nesting and a "centrality score" | Centrality definition and sub-thresholds | code-health.html |
+| Overall Code Complexity | Mean CC of 4 or more per file | Which functions are averaged | arxiv.org/pdf/2610.33343 Table E4 |
+| Low Cohesion | LCOM4 per the docs; PR bot text shows "threshold = 3"; it is a critical rule | Python link edges, per class or per file | PR docs plus bot text in public PRs |
+| File LoC | 600 / 3000 / 6000 for Python | Counting method; a 1,500-line synthetic file did not fire it | default-rules zip |
+| Number of Functions | No tunable threshold; PR bot shows 75 for TS and Rust, 110 for C | The Python value (the user's synthetic probe fired at about 333) | PR bot output |
+| Duplication | At least 10 lines, over 75% "structural similarity", within a file | The similarity measure | helpcenter article 6840742 |
+| Primitive Obsession / String Heavy | Primitive Obsession: 30% of a file's function arguments (Go 40). String Heavy: no published threshold | Type set, minimum-size gates (observed 7 functions and about 11 arguments) | default-rules zip |
+| Global Conditionals | Module-scope conditionals, no threshold | Whether `__main__` guards are exempt | arxiv.org/pdf/2610.33343 Table E4 |
+| Assertion blocks | 4 consecutive asserts is a large block; duplicated blocks have no published threshold | Which Python test frameworks are recognized | default-rules zip |
+| Code Health score | File score 1.0 to 10.0; project score is the LoC-weighted mean of file scores; a file counts as declining at a drop of 0.1 or more | The penalty formula and weights | helpcenter articles 9204152 and 8038123 |
+| Bands | Healthy 9 or above, warning 4 to 9, alert below 4; Code Red (2022) used 8.0 and 4.0 | Nothing material | arxiv.org/pdf/2408.10754 |
+| Hotspots | Commit frequency with LoC as complexity proxy (older docs); current docs pair churn with Code Health | The cutoff and the ranking weights | codescene.io/docs/guides/technical/hotspots.html |
+
+Two cautions for the reimplementation:
+
+- The `codehealth-mcp` repo ships polynomials mapping Code Health to defects and time. These are outcome regressions, not the score formula.
+- The docs' weighted-average example prints 2.18, but the arithmetic gives 2.172.</result>
+<usage><subagent_tokens>237400</subagent_tokens><tool_uses>96</tool_uses><duration_ms>748637</duration_ms></usage>
+</task-notification>
+
+---
+
+<task-notification>
+<task-id>bs8aljimn</task-id>
+<tool-use-id>REDACTED</tool-use-id>
+<output-file>/private/tmp/claude-501/-Users-hosanglee-archy/8a36cfd6-f5ce-4b4c-8d40-ac5003fe437e/tasks/bs8aljimn.output</output-file>
+<status>completed</status>
+<summary>Background command "Wait for fit rerun" completed (exit code 0)</summary>
+</task-notification>
+
+---
+
+continue working on tickets. Oldest first
