@@ -216,21 +216,28 @@ def _parse_health(raw: object, path: Path) -> Thresholds:
     for smell in SMELLS:
         if smell not in smells:
             continue
-        where = f"`health.smells` entry {smell!r}"
-        rule = _as_str_dict(smells[smell], where, path)
-        _reject_unknown_keys(rule, _SMELL_RULE_KEYS, where, path)
-        enabled = _parse_optional_bool(rule.get("enabled"), f"health.smells.{smell}.enabled", path)
-        if enabled is False:
+        limit, enabled = _parse_smell_rule(smell, smells[smell], path)
+        if not enabled:
             disabled.append(smell)
-        if "threshold" in rule:
-            limit = rule["threshold"]
-            if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
-                raise LayerConfigError(
-                    f"`threshold` of {smell!r} must be a positive whole number in {path}, "
-                    f"got {limit!r}"
-                )
+        if limit is not None:
             updates[SMELL_FIELD[smell][0]] = limit
     return Thresholds(disabled=tuple(disabled), **updates)
+
+
+def _parse_smell_rule(smell: str, raw: object, path: Path) -> tuple[int | None, bool]:
+    """One `health.smells` entry: its `threshold` (None when absent) and whether it is `enabled`."""
+    where = f"`health.smells` entry {smell!r}"
+    rule = _as_str_dict(raw, where, path)
+    _reject_unknown_keys(rule, _SMELL_RULE_KEYS, where, path)
+    enabled = _parse_optional_bool(rule.get("enabled"), f"health.smells.{smell}.enabled", path)
+    limit = rule.get("threshold")
+    if limit is None and "threshold" not in rule:
+        return None, enabled is not False
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+        raise LayerConfigError(
+            f"`threshold` of {smell!r} must be a positive whole number in {path}, got {limit!r}"
+        )
+    return limit, enabled is not False
 
 
 def _parse_run_all_when_changed(raw: object, path: Path) -> tuple[str, ...]:
