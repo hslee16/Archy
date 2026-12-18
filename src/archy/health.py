@@ -298,7 +298,7 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
 def file_findings(
     source: str, path: str = "<source>", thresholds: Thresholds | None = None
 ) -> FileFindings:
-    """Every smell the four detectors find in `source`, split by `# archy: disable=` directives.
+    """Every smell the detectors find in `source`, split by `# archy: disable=` directives.
 
     Measured against `thresholds` (the defaults when None); a smell `thresholds.disabled`
     names is not reported.
