@@ -270,7 +270,7 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
     lines = [
         "",
         f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{suppressed} "
-        "(report only, never fails the diff; Complex Method is not covered)",
+        "(report only, never fails the diff)",
     ]
     for mark, note, findings in (
         ("+", "", smells.gained),

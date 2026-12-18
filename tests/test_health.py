@@ -271,9 +271,10 @@ def test_unparseable_file_is_skipped_with_a_reason_and_not_counted_clean(tmp_pat
     assert report.code_lines == 2
 
 
-def test_the_report_says_complex_method_is_left_out(tmp_path: Path):
+def test_the_report_says_what_the_complex_method_figure_is(tmp_path: Path):
     (tmp_path / "m.py").write_text("def f():\n    return 1\n")
-    assert any("Complex Method is not reported" in n for n in compute_health(tmp_path).notes)
+    notes = compute_health(tmp_path).notes
+    assert any("CodeScene count" in n and "archy score" in n for n in notes)
 
 
 def _project(tmp_path: Path) -> Path:

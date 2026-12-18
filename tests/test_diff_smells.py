@@ -302,8 +302,8 @@ def test_cli_text_lists_cleared_hidden_and_skipped(project: Path):
     (project / "pkg" / "bad.py").write_text("def (:\n")
     lines = _invoke("diff", str(project)).splitlines()
     assert (
-        "# smells: +0 gained, -1 cleared, 1 newly suppressed (report only, never fails the diff; "
-        "Complex Method is not covered)" in lines
+        "# smells: +0 gained, -1 cleared, 1 newly suppressed (report only, never fails the diff)"
+        in lines
     )
     assert f"  - pkg/m.py:1 f: {REASON}  cleared" in lines
     headline = "smells +0/-1; smells newly suppressed 1"
@@ -377,8 +377,8 @@ def test_a_change_that_only_adds_suppressions_says_so_on_every_surface(project: 
     lines = _invoke("diff", str(project), *cli).splitlines()
     assert f"# summary: {headline}" in lines
     assert (
-        "# smells: +0 gained, -0 cleared, 2 newly suppressed (report only, never fails the "
-        "diff; Complex Method is not covered)" in lines
+        "# smells: +0 gained, -0 cleared, 2 newly suppressed (report only, never fails the diff)"
+        in lines
     )
 
     _, structured = call_tool(server, "archy_diff", args)
