@@ -91,6 +91,9 @@ def test_render_text_includes_table_columns_and_sparkline():
     assert "ccccccc" in out
     for column in ["score", "mod", "acy", "dep", "eq"]:
         assert column in out
+    # The rows carry UTC timestamps with the zone stripped; the header says so.
+    assert "when (UTC)" in out
+    assert "2026-05-10 10:00" in out
 
 
 def test_render_text_truncates_to_last_n():

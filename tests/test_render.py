@@ -188,6 +188,15 @@ def test_trend_without_history_explains_how_to_record() -> None:
     assert "archy score --record" in html
 
 
+def test_trend_table_labels_the_zone_of_the_when_column() -> None:
+    rows = [_row("2026-01-02T03:04:05Z", 0.5)]
+    html = render_trend_html(rows, last_n=10)
+
+    # The timestamp is UTC with the zone stripped, so the header says which zone.
+    assert "<th>when (UTC)</th>" in html
+    assert "2026-01-02 03:04" in html
+
+
 def test_trend_plots_every_axis() -> None:
     rows = [_row("2026-01-01T00:00:00Z", 0.5), _row("2026-01-02T00:00:00Z", 0.6)]
     html = render_trend_html(rows, last_n=10)

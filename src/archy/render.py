@@ -425,7 +425,7 @@ def _chart(label: str, values: list[float | None]) -> str:
 
 def _trend_table(window: list[HistoryRow]) -> str:
     head = (
-        "<tr><th>when</th><th>commit</th><th>scope</th><th>score</th><th>mod</th><th>acy</th>"
+        "<tr><th>when (UTC)</th><th>commit</th><th>scope</th><th>score</th><th>mod</th><th>acy</th>"
         "<th>dep</th><th>eq</th><th>cpx</th></tr>"
     )
     rows: list[str] = []
