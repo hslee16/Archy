@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "27f50c48e103",
+  "strategy": "manual-commit",
+  "branch": "alee/score-gate-json-baseline",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/archy/cli_render_common.py",
+    "tests/test_cli_score.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/27/f50c48e103/0/metadata.json",
+      "transcript": "/27/f50c48e103/0/full.jsonl",
+      "content_hash": "/27/f50c48e103/0/content_hash.txt",
+      "prompt": "/27/f50c48e103/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1062,
+    "cache_creation_tokens": 789215,
+    "cache_read_tokens": 103566273,
+    "output_tokens": 286028,
+    "api_call_count": 511
+  }
+}
