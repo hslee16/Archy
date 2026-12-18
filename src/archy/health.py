@@ -23,7 +23,7 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
-                  file_findings, function_findings, python_files
+                  file_findings, function_findings, limits_for, python_files
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health
 """
@@ -70,8 +70,10 @@ from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
 from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
-from archy.layers_config import health_thresholds
+from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
+from archy.run_all import compile_glob
+from archy.smell_thresholds import HealthRules
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
@@ -374,6 +376,29 @@ def _relative(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def limits_for(rules: HealthRules, rel: str) -> Thresholds:
+    """The limits for the project-relative file `rel`: its first matching section, else default."""
+    for section in rules.sections:
+        if compile_glob(section.glob).fullmatch(rel):
+            return section.thresholds
+    return rules.default
+
+
+def _refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
+    """Raise ValueError naming a `health.paths` glob that matches no file of the project.
+
+    A section that matches nothing looks exactly like a section that is working, so it is
+    refused rather than ignored (AGENTS.md: a rule set that cannot fire).
+    """
+    for section in rules.sections:
+        pattern = compile_glob(section.glob)
+        if not any(pattern.fullmatch(rel) for rel in known):
+            raise ValueError(
+                f"`health.paths` glob {section.glob!r} in archy.yaml matches no Python file "
+                "of the project, so its limits would never apply; fix the glob or remove it"
+            )
+
+
 def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
     """Every `.py` file under `root` the scan may read, by project-relative path.
 
@@ -444,8 +469,9 @@ def compute_health(
     the `health:` block of the archy.yaml governing `root`; a loosened one is named in
     the report's `loosened`.
     """
-    limits = health_thresholds(root)
+    rules = health_rules(root)
     known = python_files(root, scan_kwargs)
+    _refuse_dead_sections(rules, known)
     unreadable = unreadable_directories(
         root,
         frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
@@ -479,7 +505,7 @@ def compute_health(
     for rel in sorted(known):
         try:
             source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel, limits)
+            found = file_findings(source, rel, limits_for(rules, rel))
         except DirectiveError:
             raise
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
@@ -505,5 +531,5 @@ def compute_health(
         since=since,
         since_removed=removed,
         unreadable_dirs=unreadable,
-        loosened=limits.loosened(),
+        loosened=rules.loosened(),
     )

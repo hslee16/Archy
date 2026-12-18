@@ -4,7 +4,13 @@ Held in the policy layer, below `archy.health_models`, because `archy.yaml` sets
 the config reader has to name the smells and build a `Thresholds`, and policy may not
 import analysis. `archy.health_models` re-exports every name here.
 
-archy:owns        Thresholds
+archy:owns        HealthRules, PathLimits, Thresholds, as_rules
+archy:mirrored-by HealthRules -> archy.health, archy.layers_config,
+                  archy.layers_models, archy.smell_compare, archy.smell_diff,
+                  PathLimits -> archy.layers_config, archy.smell_compare,
+                  Thresholds -> archy.health, archy.health_models, archy.layers_config,
+                  archy.smell_compare, archy.smell_diff,
+                  as_rules -> archy.smell_compare, archy.smell_diff
 """
 
 from __future__ import annotations
@@ -85,3 +91,60 @@ class Thresholds(BaseModel):
             for smell in SMELLS
             if smell in self.disabled or self.limit(smell) > base.limit(smell)
         )
+
+
+class PathLimits(BaseModel):
+    """The limits one `health.paths` section sets for the files its glob matches.
+
+    `thresholds` is the full resolved set: the project-wide limits with the section's own
+    entries applied on top, so a file's limits never need a second lookup.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    glob: str
+    thresholds: Thresholds
+
+
+class HealthRules(BaseModel):
+    """The whole `health:` block: project-wide limits and the path sections over them.
+
+    The first section whose glob matches a file sets that file's limits; a file no section
+    matches uses `default`. Order is the order in `archy.yaml`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    default: Thresholds = Thresholds()
+    sections: tuple[PathLimits, ...] = ()
+
+    def loosened(self) -> tuple[str, ...]:
+        """Every loosening against the defaults, project-wide first, then each section."""
+        return (
+            *self.default.loosened(),
+            *(f"{s.glob}: {line}" for s in self.sections for line in s.thresholds.loosened()),
+        )
+
+    def differences(self, baseline: HealthRules) -> tuple[str, ...]:
+        """One line per setting that differs here and in `baseline`, named by its section."""
+        lines = list(self.default.differences(baseline.default))
+        before = {s.glob: s.thresholds for s in baseline.sections}
+        now = {s.glob: s.thresholds for s in self.sections}
+        for glob, limits in now.items():
+            if glob not in before:
+                lines.append(f"{glob}: a section now, none in the baseline")
+            else:
+                lines.extend(f"{glob}: {x}" for x in limits.differences(before[glob]))
+        lines.extend(
+            f"{glob}: no section now, one in the baseline" for glob in before if glob not in now
+        )
+        if not lines and [s.glob for s in self.sections] != [s.glob for s in baseline.sections]:
+            lines.append("the order of the path sections changed")
+        return tuple(lines)
+
+
+def as_rules(limits: Thresholds | HealthRules | None) -> HealthRules:
+    """`limits` as the whole block: bare thresholds are the project-wide set, None the defaults."""
+    if isinstance(limits, HealthRules):
+        return limits
+    return HealthRules(default=limits or Thresholds())

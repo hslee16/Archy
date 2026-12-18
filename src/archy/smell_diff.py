@@ -29,10 +29,11 @@ from pydantic import BaseModel
 
 from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
-from archy.health import file_findings, python_files
+from archy.health import file_findings, limits_for, python_files
 from archy.health_models import Finding, SkippedFile, Thresholds
-from archy.layers_config import health_thresholds
+from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
+from archy.smell_thresholds import HealthRules, as_rules
 
 _CACHED_FILES = 8192
 
@@ -53,7 +54,7 @@ def with_smells(
     can never hold would otherwise report every smell in it as gained.
     """
     only = git_visible_python(root) if git_visible else None
-    smells = collect_smells(root, only=only, thresholds=health_thresholds(root), **scan_kwargs)
+    smells = collect_smells(root, only=only, thresholds=health_rules(root), **scan_kwargs)
     return snapshot.model_copy(update={"smells": smells})
 
 
@@ -61,7 +62,7 @@ def measured_for(
     baseline: SmellInventory | None,
     snapshot: _Snap,
     measure: Callable[[_Snap], _Snap],
-    thresholds: Thresholds | None = None,
+    thresholds: Thresholds | HealthRules | None = None,
 ) -> _Snap:
     """`snapshot` ready to compare with `baseline`: `measure(snapshot)`, unless
     `baseline` cannot be compared anyway and the tree need not be measured.
@@ -69,9 +70,9 @@ def measured_for(
     The empty inventory it then carries is never read: `compare_smells` gives the
     reason from the baseline alone.
     """
-    limits = thresholds or Thresholds()
-    if unreadable_baseline(baseline, limits):
-        return snapshot.model_copy(update={"smells": SmellInventory(thresholds=limits)})
+    rules = as_rules(thresholds)
+    if unreadable_baseline(baseline, rules):
+        return snapshot.model_copy(update={"smells": SmellInventory.empty(rules)})
     return measure(snapshot)
 
 
@@ -79,15 +80,17 @@ def collect_smells(
     root: Path,
     *,
     only: frozenset[str] | None = None,
-    thresholds: Thresholds | None = None,
+    thresholds: Thresholds | HealthRules | None = None,
     **scan_kwargs,
 ) -> SmellInventory:
     """The smells under `root`. A file that cannot be measured is recorded in
     `skipped` with the reason; it never raises, because `diff` fails nothing here.
 
-    `scan_kwargs` are the `archy.yaml` scan options (`ignored_dirs`, `extra_roots`).
+    `thresholds` are the limits to measure with: one set for every file, or the whole
+    `health:` block with its path sections. `scan_kwargs` are the `archy.yaml` scan
+    options (`ignored_dirs`, `extra_roots`).
     """
-    limits = thresholds or Thresholds()
+    rules = as_rules(thresholds)
     records: list[SmellRecord] = []
     skipped: list[SkippedFile] = []
     for rel, file in sorted(python_files(root, scan_kwargs).items()):
@@ -95,12 +98,17 @@ def collect_smells(
             continue
         try:
             source = _SourceKey(file.read_text(encoding="utf-8"))
-            records.extend(_source_records(source, rel, limits))
+            records.extend(_source_records(source, rel, limits_for(rules, rel)))
         # ValueError covers a directive naming no smell and undecodable bytes;
         # RecursionError, an expression too deep for the nesting walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
-    return SmellInventory(thresholds=limits, records=tuple(records), skipped=tuple(skipped))
+    return SmellInventory(
+        thresholds=rules.default,
+        sections=rules.sections,
+        records=tuple(records),
+        skipped=tuple(skipped),
+    )
 
 
 class _SourceKey:
