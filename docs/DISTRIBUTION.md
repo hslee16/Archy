@@ -28,6 +28,16 @@ reason. Rate limits and network failures behave the same way. The script never
 crashes on a source being unavailable, and never substitutes a stale number for
 a current one.
 
+The `code_search` block is the one source that can see a user who never files an
+issue: GitHub code search for a real `archy.yaml` (with `layers:` and `forbid:`),
+an archy pre-commit hook, a workflow that uses the archy action, and an `.mcp.json`
+server that runs archy. A hit counts only when a strict matcher accepts the file
+(`bench/distribution_search.py`), so a name that merely contains "archy" does not,
+and the maintainer's own repos are left out. It needs a token (code search rejects
+anonymous calls) and records a null with the reason without one. The named repos
+are inspectable and can be invited to `ADOPTERS.md`; it is a usage-signal figure and
+never reaches the score.
+
 ## Cadence: monthly, minimum
 
 **The GitHub traffic endpoints keep a 14-day rolling window.** Views, clones,

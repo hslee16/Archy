@@ -34,22 +34,27 @@ The script reads ``GITHUB_TOKEN`` / ``GH_TOKEN``, else falls back to
 ``gh auth token``. Without one it degrades cleanly: every other source still
 lands and the traffic block records its null.
 
-archy:owns        append, build_row, main, pull_adopters, pull_community, pull_pypi,
-                  pull_repo, pull_traffic, summarize
+archy:owns        append, build_row, main, pull_adopters, pull_code_search,
+                  pull_community, pull_pypi, pull_repo, pull_traffic, summarize
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
+
+from distribution_search import OWN_OWNERS, config_hit, hook_hit, mcp_hit, workflow_hit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / "bench" / "distribution.jsonl"
@@ -335,6 +340,85 @@ def pull_adopters() -> dict[str, object]:
     return out
 
 
+# Code search is limited to about 10 requests a minute, so searches are spaced out.
+SEARCH_PAUSE_SECONDS = 7.0
+
+
+def _basename(path: str) -> str:
+    return path.rsplit("/", 1)[-1]
+
+
+# (surface, query, does the hit's path name the right kind of file, matcher on its text).
+# Raw hits are mostly noise, so a hit counts only when the matcher accepts the file (#536).
+CODE_SEARCHES: tuple[tuple[str, str, Callable[[str], bool], Callable[[str], bool]], ...] = (
+    ("config", "filename:archy.yaml forbid", lambda p: _basename(p) == "archy.yaml", config_hit),
+    (
+        "hook",
+        "archy-check filename:.pre-commit-config.yaml",
+        lambda p: _basename(p) == ".pre-commit-config.yaml",
+        hook_hit,
+    ),
+    (
+        "workflow",
+        "hslee16/archy path:.github/workflows",
+        lambda p: p.startswith(".github/workflows/"),
+        workflow_hit,
+    ),
+    ("mcp", "archy filename:.mcp.json", lambda p: _basename(p) == ".mcp.json", mcp_hit),
+)
+
+
+def _file_text(item: dict, headers: dict[str, str], fetch: Callable) -> str:
+    """The text of one search hit, through the contents API."""
+    payload = fetch(item["url"], headers)
+    return base64.b64decode(payload["content"]).decode("utf-8", errors="replace")
+
+
+def _outside_hits(query: str, headers: dict[str, str], fetch: Callable) -> list[dict]:
+    url = f"https://api.github.com/search/code?q={urllib.parse.quote(query)}&per_page=30"
+    items = fetch(url, headers).get("items", [])
+    return [i for i in items if i["repository"]["owner"]["login"].lower() not in OWN_OWNERS]
+
+
+def _surfaces_by_repo(
+    headers: dict[str, str], fetch: Callable, pause: float
+) -> dict[str, set[str]]:
+    """Each outside repo whose file a strict matcher accepted, with the surfaces it has."""
+    surfaces: dict[str, set[str]] = {}
+    for k, (surface, query, path_ok, matches) in enumerate(CODE_SEARCHES):
+        if k:
+            time.sleep(pause)
+        for item in _outside_hits(query, headers, fetch):
+            if path_ok(item["path"]) and matches(_file_text(item, headers, fetch)):
+                surfaces.setdefault(item["repository"]["full_name"], set()).add(surface)
+    return surfaces
+
+
+def pull_code_search(
+    token: str | None, fetch: Callable = _http_json, pause: float = SEARCH_PAUSE_SECONDS
+) -> dict[str, object]:
+    """Outside repos that really configure archy, found by GitHub code search.
+
+    The only source that sees a user who never files an issue. Needs a token (code search
+    rejects anonymous calls) and records a null with the reason without one, and on a
+    403/429. A repo is kept only when a strict matcher accepts the file, so a name that
+    merely contains "archy" does not count. Deduplicated by repo; the maintainer's own
+    repos are left out.
+    """
+    out: dict[str, object] = {"count": None, "repos": None, "error": None}
+    if not token:
+        out["error"] = "no token: code search rejects unauthenticated calls"
+        return out
+    try:
+        surfaces = _surfaces_by_repo(_gh_headers(token), fetch, pause)
+    except Exception as exc:
+        out["error"] = _err(exc)
+        return out
+    out["repos"] = [{"repo": r, "surfaces": sorted(surfaces[r])} for r in sorted(surfaces)]
+    out["count"] = len(surfaces)
+    return out
+
+
 def build_row(repo: str, package: str) -> dict[str, object]:
     token = _github_token()
     return {
@@ -347,6 +431,7 @@ def build_row(repo: str, package: str) -> dict[str, object]:
         "github": pull_repo(repo, token),
         "community": pull_community(repo, token),
         "adopters": pull_adopters(),
+        "code_search": pull_code_search(token),
     }
 
 
@@ -404,7 +489,15 @@ def summarize(row: dict[str, object]) -> str:
     lines.append(
         f"  adopters    {ad['count']:>6,}" if ad["count"] is not None else "  adopters    null"
     )
+    lines.append(_code_search_line(row["code_search"]))
     return "\n".join(lines)
+
+
+def _code_search_line(found: dict) -> str:
+    if found["count"] is None:
+        return f"  code search null -- {found['error']}"
+    names = ", ".join(r["repo"] for r in found["repos"]) or "none"
+    return f"  code search {found['count']:>5,} outside repos: {names}"
 
 
 def main() -> int:
