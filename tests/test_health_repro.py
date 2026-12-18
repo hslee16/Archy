@@ -368,3 +368,122 @@ def test_the_report_splits_dropped_files_by_reason_and_names_old_rows_unrecorded
     ]
     # With only new rows there is nothing unrecorded to show.
     assert "unrecorded" not in hr.report([new])
+
+
+# The CodeScene count (#1160, docs/research/COMPLEX_METHOD_PREREG.md). Each expectation is the
+# per-instance count `cs review` reported for 12 repeats of the construct on 2026-12-18: the
+# function's cc was 1 plus that many times 12.
+
+
+def cc(body: str) -> int:
+    import ast
+
+    tree = ast.parse("def f(x, z, a, b, c):\n" + body + "    return 0\n")
+    return hr.cs_cyclomatic(tree.body[0])
+
+
+def test_a_function_with_no_branch_has_cc_one():
+    assert cc("") == 1
+
+
+def test_if_else_elif_and_the_else_after_an_elif_each_count_once():
+    assert cc("    if x:\n        y = 1\n") == 2
+    assert cc("    if x:\n        y = 1\n    else:\n        y = 2\n") == 3
+    assert cc("    if x:\n        y = 1\n    elif z:\n        y = 2\n") == 3
+    assert (
+        cc("    if x:\n        y = 1\n    elif z:\n        y = 2\n    else:\n        y = 3\n") == 4
+    )
+    assert (
+        cc("    if x:\n        y = 1\n    elif z:\n        y = 2\n    elif a:\n        y = 3\n")
+        == 4
+    )
+
+
+def test_loops_except_and_raise_count_but_their_else_does_not():
+    assert cc("    for i in x:\n        y = 1\n") == 2
+    assert cc("    for i in x:\n        y = 1\n    else:\n        y = 2\n") == 2
+    assert cc("    while x:\n        y = 1\n    else:\n        y = 2\n") == 2
+    assert cc("    try:\n        y = 1\n    except E:\n        y = 2\n") == 2
+    assert (
+        cc("    try:\n        y = 1\n    except E:\n        y = 2\n    else:\n        y = 3\n") == 2
+    )
+    assert cc("    raise E\n") == 2
+
+
+def test_every_boolean_operand_after_the_first_counts_wherever_it_sits():
+    assert cc("    y = a and b\n") == 2
+    assert cc("    if a and b and c:\n        y = 1\n") == 4
+
+
+def test_each_comprehension_for_counts_and_its_filters_do_not():
+    assert cc("    y = [i for i in x]\n") == 2
+    assert cc("    y = [i for i in x if i if z]\n") == 2
+    assert cc("    y = [i for x in a for i in x]\n") == 3
+    assert cc("    y = [[j for j in i] for i in x]\n") == 3
+    assert cc("    y = sum(i for i in x)\n") == 2
+
+
+def test_constructs_cs_does_not_count_leave_cc_unchanged():
+    assert cc("    y = 1 if x else 2\n") == 1
+    assert cc("    assert x\n") == 1
+    assert cc("    with x:\n        y = 1\n") == 1
+    assert cc("    try:\n        y = 1\n    finally:\n        y = 2\n") == 1
+    assert cc("    if 0 < x < 5:\n        y = 1\n") == 2
+    assert cc("    if not x:\n        y = 1\n") == 2
+    assert cc("    for i in x:\n        if i:\n            break\n") == 3
+
+
+def test_a_nested_function_counts_its_branches_into_the_outer_one():
+    assert cc("    def g(q):\n        if q:\n            return 1\n") == 2
+    assert cc("    def g():\n        return 1\n") == 1
+
+
+def test_the_codescene_count_is_flagged_at_nine_and_not_at_eight():
+    eight = "def f(x):\n" + "    if x:\n        x = 1\n" * 8 + "    return x\n"
+    seven = "def f(x):\n" + "    if x:\n        x = 1\n" * 7 + "    return x\n"
+    assert {n for n, _ in hr.smells_in_source(eight)[hr.SMELL_CS_COUNT]} == {"f"}
+    assert hr.smells_in_source(seven)[hr.SMELL_CS_COUNT] == set()
+
+
+def test_a_brain_method_feeds_the_codescene_count_but_not_the_native_complex_method():
+    review = [
+        {
+            "path": "a.py",
+            "review": [
+                {"category": "Brain Method", "functions": [{"title": "f", "start-line": 2}]},
+                {
+                    "category": "Complex Method",
+                    "functions": [{"title": "g", "start-line": 9, "details": "cc = 11"}],
+                },
+            ],
+        }
+    ]
+    result = hr.cs_flags(review, {"a.py": [("f", 2, 8), ("g", 9, 20)]})
+    flags = result["flags"]["a.py"]
+    assert flags[hr.SMELL_CS_COUNT] == {("f", 2), ("g", 9)}
+    assert flags["Complex Method"] == {("g", 9)}
+    assert result["values"] == {"a.py": {"g:9": 11}}
+
+
+def test_value_agreement_counts_only_shared_flags_with_a_cs_value():
+    rows = [
+        {
+            "cs_cc": {"a.py": {"f:1": 12, "g:5": 10, "h:9": 9}},
+            "archy_cc": {"a.py": {"f:1": 12, "g:5": 11, "z:20": 30}},
+        }
+    ]
+    assert hr._value_agreement(rows) == (2, 1, {0: 1, 1: 1})
+
+
+def test_the_file_level_measure_ignores_the_codescene_count():
+    smells = {s: [] for s in hr.COUNTS}
+    smells["Large Method"] = [("f", 1)]
+    smells[hr.SMELL_CS_COUNT] = [("f", 1), ("g", 5)]
+    row = {
+        "project": "p",
+        "archy": {"a.py": smells},
+        "cs": {"a.py": {s: [] for s in hr.COUNTS}},
+        "scores": {"a.py": 8.0},
+    }
+    _, xs, ys = hr._pool([row])
+    assert (xs, ys) == ([1.0], [8.0])

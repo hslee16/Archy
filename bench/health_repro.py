@@ -22,8 +22,8 @@ Usage:
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --only archy anyio
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --report
 
-archy:owns        cs_flags, jaccard, main, report, run_project, smells_in_source,
-                  spearman
+archy:owns        cs_cyclomatic, cs_flags, jaccard, main, report, run_project,
+                  smells_in_source, spearman
 """
 
 from __future__ import annotations
@@ -32,11 +32,12 @@ import argparse
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from archy.complexity import compute_function_complexity
@@ -56,6 +57,17 @@ SMELLS = (
     "Deep, Nested Complexity",
     "Complex Conditional",
 )
+# Complex Method under CodeScene's own count (#1160, docs/research/COMPLEX_METHOD_PREREG.md),
+# compared with the union of `cs`'s Complex Method and Brain Method lists: `cs` files a
+# function that is a Brain Method under that name only.
+SMELL_CS_COUNT = "Complex Method (CodeScene count)"
+COUNTS = (*SMELLS, SMELL_CS_COUNT)
+# `cs` category -> the keys of the flag sets it feeds.
+CS_CATEGORIES = {
+    **{s: (s,) for s in SMELLS},
+    "Complex Method": ("Complex Method", SMELL_CS_COUNT),
+    "Brain Method": (SMELL_CS_COUNT,),
+}
 EXCLUDED_SEGMENTS = {"tests", "test", "docs", "examples", "migrations", "vendor"}
 MATCH_WINDOW = 3  # decorators start a function on a different line in the two tools
 PER_PROJECT_SECONDS = 30 * 60
@@ -149,6 +161,37 @@ def _complex_condition(fn: Func) -> bool:
     return False
 
 
+def cs_cyclomatic(fn: Func) -> int:
+    """`cs`'s cyclomatic count under the rule fixed in the pre-registration.
+
+    1, plus each `if` (an `elif` is one) and each `else:` of an `if`, each `for`,
+    `while`, `except` clause and `raise`, each `and`/`or` operand after the first, and
+    each `for` clause of a comprehension. Nested functions count into the outer one.
+    """
+    total = 1
+    stack: list[ast.AST] = [fn]
+    while stack:
+        node = stack.pop()
+        for child in ast.iter_child_nodes(node):
+            total += _cs_weight(child)
+            stack.append(child)
+    return total
+
+
+def _cs_weight(node: ast.AST) -> int:
+    if isinstance(node, ast.If):
+        # `else:` counts, but an `elif` is the nested `If` and already counted as one.
+        has_else = bool(node.orelse) and not (
+            len(node.orelse) == 1 and isinstance(node.orelse[0], ast.If)
+        )
+        return 1 + has_else
+    if isinstance(node, ast.BoolOp):
+        return len(node.values) - 1
+    return isinstance(
+        node, (ast.For, ast.AsyncFor, ast.While, ast.ExceptHandler, ast.Raise, ast.comprehension)
+    )
+
+
 def _is_complex_method(fn: Func, cc: dict[tuple[str, int], int]) -> bool:
     return any(
         v >= CC_AT_LEAST
@@ -176,10 +219,12 @@ def smells_in_source(source: str) -> Flags:
     cc = {
         (f.name, f.line): f.cyclomatic for f in compute_function_complexity(source.encode("utf-8"))
     }
-    out: Flags = {s: set() for s in SMELLS}
+    out: Flags = {s: set() for s in COUNTS}
     for fn, is_method in _functions(tree):
         for smell in _function_smells(fn, is_method=is_method, lines=lines, cc=cc):
             out[smell].add((fn.name, fn.lineno))
+        if cs_cyclomatic(fn) >= CC_AT_LEAST:
+            out[SMELL_CS_COUNT].add((fn.name, fn.lineno))
     return out
 
 
@@ -213,24 +258,29 @@ def _finding_key(path: str, tables: dict, finding: dict) -> tuple[str, int] | No
 def cs_flags(cs_review: list[dict], tables: dict[str, list[tuple[str, int, int]]]) -> dict:
     """{path: Flags} from `cs review --output-format json`, plus unresolved findings."""
     flags: dict[str, Flags] = {}
+    values: dict[str, dict[str, int]] = {}
     unresolved: list[tuple[str, str, str]] = []
     for entry in cs_review:
         path = entry["path"]
-        per_file: Flags = {s: set() for s in SMELLS}
+        per_file: Flags = {s: set() for s in COUNTS}
         findings = [
             (issue["category"], f)
             for issue in entry.get("review", [])
-            if issue["category"] in per_file
+            if issue["category"] in CS_CATEGORIES
             for f in issue.get("functions", [])
         ]
         for category, f in findings:
             key = _finding_key(path, tables, f)
             if key is None:
                 unresolved.append((path, category, f["title"]))
-            else:
-                per_file[category].add(key)
+                continue
+            for target in CS_CATEGORIES[category]:
+                per_file[target].add(key)
+            found = re.search(r"cc = (\d+)", f.get("details", ""))
+            if category == "Complex Method" and found:
+                values.setdefault(path, {})[f"{key[0]}:{key[1]}"] = int(found.group(1))
         flags[path] = per_file
-    return {"flags": flags, "unresolved": unresolved}
+    return {"flags": flags, "unresolved": unresolved, "values": values}
 
 
 def jaccard(a: set, b: set) -> float | None:
@@ -307,6 +357,13 @@ def _measure_file(path: str) -> tuple[Flags, list[tuple[str, int, int]]] | str:
         return SYNTAX_ERROR
 
 
+def _cs_counts(path: str) -> dict[str, int]:
+    """`name:line` -> the CodeScene-style count, for each function at or above the threshold."""
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"))
+    counted = ((fn, cs_cyclomatic(fn)) for fn, _ in _functions(tree))
+    return {f"{fn.name}:{fn.lineno}": n for fn, n in counted if n >= CC_AT_LEAST}
+
+
 def _serializable(flags: dict[str, Flags]) -> dict[str, dict[str, list[tuple[str, int]]]]:
     """Sets become sorted lists so the ledger row is JSON and diffs cleanly."""
     return {p: {s: sorted(v) for s, v in f.items()} for p, f in flags.items()}
@@ -362,6 +419,8 @@ def run_project(name: str, root: Path) -> dict:
         "scores": scores,
         "archy": _serializable(mine),
         "cs": _serializable(theirs["flags"]),
+        "cs_cc": theirs["values"],
+        "archy_cc": {p: _cs_counts(p) for p in mine},
         "unresolved": theirs["unresolved"],
     }
 
@@ -381,15 +440,17 @@ def _done(ledger: Path) -> set[str]:
 
 def _pool(rows: list[dict]) -> tuple[dict[str, tuple[set, set]], list[float], list[float]]:
     """Per-smell (archy, cs) flag sets, and the per-file smell count with its cs score."""
-    pooled: dict[str, tuple[set, set]] = {s: (set(), set()) for s in SMELLS}
+    pooled: dict[str, tuple[set, set]] = {s: (set(), set()) for s in COUNTS}
     xs: list[float] = []
     ys: list[float] = []
     for r in rows:
         for path in r["archy"]:
-            for s in SMELLS:
-                pooled[s][0].update((r["project"], path, *fn) for fn in r["archy"][path][s])
-                pooled[s][1].update((r["project"], path, *fn) for fn in r["cs"][path][s])
-            xs.append(float(sum(len(v) for v in r["archy"][path].values())))
+            for s in COUNTS:
+                # A row written before the CodeScene count existed has no such list.
+                pooled[s][0].update((r["project"], path, *fn) for fn in r["archy"][path].get(s, ()))
+                pooled[s][1].update((r["project"], path, *fn) for fn in r["cs"][path].get(s, ()))
+            # The file-level measure is over the five original detectors, as pre-registered.
+            xs.append(float(sum(len(r["archy"][path][s]) for s in SMELLS)))
             ys.append(r["scores"][path])
     return pooled, xs, ys
 
@@ -422,6 +483,35 @@ def _dropped_split(rows: list[dict]) -> dict[str, int]:
     return split
 
 
+def _shared_values(rows: list[dict]) -> Iterator[tuple[int, int]]:
+    """(archy value, `cs` value) for each function both sides flag and `cs` printed a value for."""
+    for r in rows:
+        for path, theirs in r.get("cs_cc", {}).items():
+            mine = r.get("archy_cc", {}).get(path, {})
+            yield from ((mine[key], value) for key, value in theirs.items() if key in mine)
+
+
+def _value_agreement(rows: list[dict]) -> tuple[int, int, dict[int, int]]:
+    """(shared flags with a `cs` value, those whose value is equal, archy minus cs counts).
+
+    `cs` prints the value for a Complex Method and not for a Brain Method, so a Brain
+    Method is not measured here.
+    """
+    pairs = list(_shared_values(rows))
+    spread: dict[int, int] = {}
+    for ours, theirs in pairs:
+        spread[ours - theirs] = spread.get(ours - theirs, 0) + 1
+    return len(pairs), sum(o == t for o, t in pairs), dict(sorted(spread.items()))
+
+
+def _per_project_line(r: dict) -> str:
+    mine = {(p, *fn) for p, f in r["archy"].items() for fn in f.get(SMELL_CS_COUNT, ())}
+    theirs = {(p, *fn) for p, f in r["cs"].items() for fn in f.get(SMELL_CS_COUNT, ())}
+    j = jaccard(mine, theirs)
+    shown = "n/a" if j is None else f"{j:.3f}"
+    return f"  {r['project']:24} archy {len(mine):5}  cs {len(theirs):5}  jaccard {shown}"
+
+
 def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     """The pooled result. `exclude` drops the pilot projects, which the
     pre-registration keeps out of the result."""
@@ -432,8 +522,16 @@ def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     split = _dropped_split(kept)
     dropped = ", ".join(f"{reason} {n}" for reason, n in split.items() if n or reason != UNRECORDED)
     lines.append(f"dropped: {sum(split.values())} ({dropped})")
-    lines += [_agreement_line(s, *pooled[s]) for s in SMELLS]
+    lines += [_agreement_line(s, *pooled[s]) for s in COUNTS]
     lines.append(f"file-level spearman (archy smell count vs cs score): {spearman(xs, ys)}")
+    shared, equal, spread = _value_agreement(kept)
+    if shared:
+        lines.append(
+            f"{SMELL_CS_COUNT}: value equal on {equal} of {shared} shared flags "
+            f"({equal / shared:.3f}); archy minus cs: {spread}"
+        )
+        lines.append(f"{SMELL_CS_COUNT}, per project:")
+        lines += [_per_project_line(r) for r in kept]
     return "\n".join(lines)
 
 
