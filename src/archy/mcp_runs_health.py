@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.health import compute_health
+from archy.layers_config import health_thresholds
 from archy.mcp_payloads import HealthPayload
 from archy.scan_config import graph_kwargs
 
@@ -33,6 +34,7 @@ def run_health(
         include_tests=include_tests,
         since=since,
         churn=churn,
+        thresholds=health_thresholds(path),
         **graph_kwargs(path),
     )
     return HealthPayload(
@@ -44,4 +46,5 @@ def run_health(
         since=report.since,
         since_removed=report.since_removed,
         unreadable_dirs=report.unreadable_dirs,
+        loosened=report.loosened,
     )

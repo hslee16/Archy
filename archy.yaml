@@ -52,6 +52,7 @@ layers:
       - "archy.layers_match"
       - "archy.layers_models"
       - "archy.layers_patterns"
+      - "archy.smell_thresholds"
   analysis:
     modules:
       - "archy.affected"

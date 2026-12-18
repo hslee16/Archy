@@ -25,6 +25,7 @@ def _health_to_text(report: HealthReport) -> str:
         f"unreadable: {path}: not listed, so nothing in it was measured"
         for path in report.unreadable_dirs
     )
+    lines.extend(f"loosened: {rule}" for rule in report.loosened)
     density = report.findings_per_kloc
     per_kloc = "n/a" if density is None else f"{density}"
     summary = (
@@ -36,6 +37,8 @@ def _health_to_text(report: HealthReport) -> str:
         summary += f"; {report.findings_per_commit} findings per commit (churn-weighted)"
     if report.suppressed:
         summary += f"; {report.suppressed_total} suppressed by archy directive(s), listed above"
+    if report.loosened:
+        summary += f"; {len(report.loosened)} rule(s) loosened by archy.yaml, listed above"
     if report.skipped:
         summary += f"; {len(report.skipped)} file(s) skipped and left out of the totals"
     if report.unreadable_dirs:

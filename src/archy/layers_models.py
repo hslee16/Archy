@@ -14,6 +14,7 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph_models import LayerConfigError as LayerConfigError
+from archy.smell_thresholds import Thresholds
 
 
 class LayerSpec(BaseModel):
@@ -170,6 +171,9 @@ class LayerConfig(BaseModel):
     # dependency direction with a presence floor of "at least 3 of 4 layers", so
     # this is that floor, generalised.
     min_layers_present: int | None = None
+    # `health:` block (#873): the smell thresholds `archy health`, `snapshot` and `diff`
+    # measure with. The defaults are CodeScene's; a change is reported as one.
+    health: Thresholds = Thresholds()
     # `archy cycles` default for leaving out edges that exist only under
     # `if TYPE_CHECKING:` (#520). None = unset, which means off, so a config that
     # never asked keeps its old exit codes. The CLI flag and the MCP argument

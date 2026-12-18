@@ -82,7 +82,10 @@ UNCOMPARABLE = {
     "findings-only": FINDINGS_ONLY_NO_SMELLS,
     "no-smells": NO_SMELL_DATA,
     "other-detector": OTHER_DETECTOR,
-    "other-thresholds": OTHER_THRESHOLDS,
+    "other-thresholds": OTHER_THRESHOLDS.format(
+        diff="Excess Number of Function Arguments: flagged from 5 parameters now, "
+        "flagged from 9 parameters in the baseline"
+    ),
 }
 
 
