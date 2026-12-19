@@ -79,6 +79,7 @@ from archy.simulate import (
     SimulateReport,
     find_simulate,
 )
+from archy.since_change import since_change
 from archy.smell_diff import (
     measured_for,
     with_smells,
@@ -225,6 +226,8 @@ def _diff_at_ref(
     except ValueError as exc:
         return DiffErrorPayload(error=str(exc))
     compared = _compare(path, snapshot, at_ref=True)
+    report = compared.report.model_copy(update={"since_change": since_change(path, since)})
+    compared = compared._replace(report=report)
     if not strict:
         return compared.report
     return _with_strict(compared, target=None, label=since)

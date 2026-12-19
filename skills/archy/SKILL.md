@@ -217,6 +217,8 @@ Decision rule:
 
 `scan_mismatch` is set when the baseline was written under a different graph-semantics number than this scan. Read an added cycle with that in mind: the resolver changed, not necessarily your code. A note only; it changes no verdict.
 
+With `since`, `since_change.files` is how many Python files differ from the ref; `0` means nothing was compared (the edit was not saved, or the ref is wrong), not that the change is clean.
+
 Loop back to step 4 after each correction.
 
 When `score_delta.acyclicity` drops or `cycles.added` is non-empty, follow with a DSM diff to localize the offending edge. Save the full DSM JSON before editing (`archy_dsm(path=".", group_by="topological", response_format="full")` and redirect to a file -- a diff baseline needs the full matrix, not the summary), then diff against it after:
