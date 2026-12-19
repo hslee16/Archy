@@ -50,6 +50,7 @@ from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph import DEFAULT_IGNORED_DIRS, build_graph
@@ -243,8 +244,6 @@ def _discovered_config(project_dir: Path) -> Path | None:
 
 
 def _cfg_has_section(path: Path) -> bool:
-    import configparser
-
     parser = configparser.ConfigParser()
     try:
         parser.read(path, encoding="utf-8")
@@ -254,8 +253,6 @@ def _cfg_has_section(path: Path) -> bool:
 
 
 def _toml_has_section(path: Path) -> bool:
-    import tomli
-
     try:
         data = tomli.loads(path.read_text(encoding="utf-8"))
     except (tomli.TOMLDecodeError, UnicodeDecodeError):

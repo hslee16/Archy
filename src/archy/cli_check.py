@@ -99,7 +99,7 @@ from archy.scan_config import (
     "contracts_config",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Explicit .importlinter path for --contracts (default: discovered, else derived "
+    help="Explicit import-linter config path for --contracts (default: discovered, else derived "
     "from the `forbid:` rules of the config being checked).",
 )
 @_layer_config_errors
