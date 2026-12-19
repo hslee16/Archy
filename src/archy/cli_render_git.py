@@ -47,14 +47,16 @@ def _with_shallow_footer(lines: list[str], shallow: bool) -> list[str]:
     return [*lines, "", f"# {SHALLOW_HISTORY_NOTE}"] if shallow else lines
 
 
-def _hotspots_note(rows: list[Hotspot], *, since: str | None, empty_window: bool) -> str | None:
-    """Explain an empty hotspot list; name an empty --since window explicitly."""
+def _hotspots_note(rows: list[Hotspot], *, since: str | None, flags: _HistoryFlags) -> str | None:
+    """Explain an empty hotspot list (naming an empty --since window) and a shallow clone."""
     if rows:
-        return None
-    if empty_window and since:
-        return empty_window_note(since)
+        return with_shallow_note(None, flags.shallow)
+    if flags.empty_window and since:
+        return with_shallow_note(empty_window_note(since), flags.shallow)
     suffix = f" since {since}" if since else ""
-    return f"No hotspots found{suffix} (need both cc_sum > 0 and churn > 0)."
+    return with_shallow_note(
+        f"No hotspots found{suffix} (need both cc_sum > 0 and churn > 0).", flags.shallow
+    )
 
 
 def _hotspots_to_dict(
@@ -69,9 +71,7 @@ def _hotspots_to_dict(
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "hotspots": [r.model_dump() for r in rows[:top_n]],
-        "note": with_shallow_note(
-            _hotspots_note(rows, since=since, empty_window=flags.empty_window), flags.shallow
-        ),
+        "note": _hotspots_note(rows, since=since, flags=flags),
         "shallow_history": flags.shallow,
     }
 
@@ -119,9 +119,7 @@ def _hotspots_to_text(
     flags: _HistoryFlags = _NO_FLAGS,
 ) -> str:
     if not rows:
-        note = with_shallow_note(
-            _hotspots_note(rows, since=since, empty_window=flags.empty_window), flags.shallow
-        )
+        note = _hotspots_note(rows, since=since, flags=flags)
         return f"# {note}"
     shown = rows[:top_n]
     lines = [
@@ -160,6 +158,16 @@ def _coupling_note(
     )
 
 
+def _coupling_note_flagged(
+    rows: list[CouplingPair], *, min_support: int, since: str | None, flags: _HistoryFlags
+) -> str | None:
+    """`_coupling_note` plus the shallow-history caveat."""
+    note = _coupling_note(
+        rows, min_support=min_support, since=since, empty_window=flags.empty_window
+    )
+    return with_shallow_note(note, flags.shallow)
+
+
 def _coupling_to_dict(
     rows: list[CouplingPair],
     *,
@@ -174,12 +182,7 @@ def _coupling_to_dict(
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "pairs": [r.model_dump() for r in rows[:top_n]],
-        "note": with_shallow_note(
-            _coupling_note(
-                rows, min_support=min_support, since=since, empty_window=flags.empty_window
-            ),
-            flags.shallow,
-        ),
+        "note": _coupling_note_flagged(rows, min_support=min_support, since=since, flags=flags),
         "shallow_history": flags.shallow,
     }
 
@@ -193,12 +196,7 @@ def _coupling_to_text(
     flags: _HistoryFlags = _NO_FLAGS,
 ) -> str:
     if not rows:
-        note = with_shallow_note(
-            _coupling_note(
-                rows, min_support=min_support, since=since, empty_window=flags.empty_window
-            ),
-            flags.shallow,
-        )
+        note = _coupling_note_flagged(rows, min_support=min_support, since=since, flags=flags)
         return f"# {note}"
     shown = rows[:top_n]
     lines = [
@@ -352,6 +350,32 @@ def _duplicates_to_text(rows: list[DuplicateGroup], *, top_n: int, min_nodes: in
     return "\n".join(out)
 
 
+def _refactor_note_flagged(
+    *,
+    has_rows: bool,
+    since: str | None,
+    min_risk: float,
+    git_available: bool | None,
+    lens: str,
+    missing_git: str,
+    no_commits: bool,
+    flags: _HistoryFlags,
+) -> str | None:
+    """The fused/lens note for this run plus the shallow-history caveat."""
+    note = _refactor_note(
+        _RefactorNoteInputs(
+            lens=lens,
+            missing_git=missing_git,
+            has_rows=has_rows,
+            min_risk=min_risk,
+            git_available=git_available,
+            no_commits=no_commits,
+            empty_window_since=since if flags.empty_window else None,
+        )
+    )
+    return with_shallow_note(note, flags.shallow)
+
+
 def _refactor_to_dict(
     rows: list[RefactorPriority],
     *,
@@ -375,19 +399,15 @@ def _refactor_to_dict(
             | (dict.fromkeys(("cc_sum", "churn", "hotspot_score")) if lens == "structural" else {})
             for r in rows[:top_n]
         ],
-        "note": with_shallow_note(
-            _refactor_note(
-                _RefactorNoteInputs(
-                    lens=lens,
-                    missing_git=missing_git,
-                    has_rows=bool(rows),
-                    min_risk=min_risk,
-                    git_available=git_available,
-                    no_commits=no_commits,
-                    empty_window_since=since if flags.empty_window else None,
-                )
-            ),
-            flags.shallow,
+        "note": _refactor_note_flagged(
+            has_rows=bool(rows),
+            since=since,
+            min_risk=min_risk,
+            git_available=git_available,
+            lens=lens,
+            missing_git=missing_git,
+            no_commits=no_commits,
+            flags=flags,
         ),
         "shallow_history": flags.shallow,
         # The per-function mode (`archy hotspots --functions`, #902) shares the MCP
@@ -410,19 +430,15 @@ def _refactor_to_text(
     since: str | None = None,
 ) -> str:
     if not rows:
-        note = with_shallow_note(
-            _refactor_note(
-                _RefactorNoteInputs(
-                    lens=lens,
-                    missing_git=missing_git,
-                    has_rows=False,
-                    min_risk=min_risk,
-                    git_available=git_available,
-                    no_commits=no_commits,
-                    empty_window_since=since if flags.empty_window else None,
-                )
-            ),
-            flags.shallow,
+        note = _refactor_note_flagged(
+            has_rows=False,
+            since=since,
+            min_risk=min_risk,
+            git_available=git_available,
+            lens=lens,
+            missing_git=missing_git,
+            no_commits=no_commits,
+            flags=flags,
         )
         return f"# {note}"
     shown = rows[:top_n]
