@@ -1,0 +1,29 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "9cc1391c13dd",
+  "strategy": "manual-commit",
+  "branch": "alee/contracts-discovery",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "plugins/claude/skills/archy/SKILL.md",
+    "skills/archy/SKILL.md",
+    "src/archy/cli_check.py",
+    "src/archy/contracts.py",
+    "src/archy/mcp_tool_descriptions.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/9c/c1391c13dd/0/metadata.json",
+      "transcript": "/9c/c1391c13dd/0/full.jsonl",
+      "content_hash": "/9c/c1391c13dd/0/content_hash.txt",
+      "prompt": "/9c/c1391c13dd/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3856,
+    "cache_creation_tokens": 3283741,
+    "cache_read_tokens": 389304934,
+    "output_tokens": 958215,
+    "api_call_count": 1897
+  }
+}
