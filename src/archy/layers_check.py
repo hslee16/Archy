@@ -207,19 +207,23 @@ def _empty_layer_hints(
     stay dead until the config is edited. Candidates are the in-scope internal
     modules, so a hint cannot point at a module the rules would not govern.
     """
-    hints: list[EmptyLayerHint] = []
-    for layer in config.layers:
-        if sizes[layer.name]:
-            continue
-        for pattern in layer.patterns:
-            if "*" in pattern:
-                continue
-            near = suggest_modules(layer_of, pattern)
-            if near:
-                hints.append(
-                    EmptyLayerHint(layer=layer.name, pattern=pattern, did_you_mean=tuple(near))
-                )
-    return tuple(hints)
+    return tuple(
+        hint
+        for layer in config.layers
+        if not sizes[layer.name]
+        for hint in _literal_pattern_hints(layer.name, layer.patterns, layer_of)
+    )
+
+
+def _literal_pattern_hints(
+    layer: str, patterns: tuple[str, ...], known: dict[str, str | None]
+) -> tuple[EmptyLayerHint, ...]:
+    """A glob has no single intended spelling to name, so only literal patterns get one."""
+    return tuple(
+        EmptyLayerHint(layer=layer, pattern=pattern, did_you_mean=tuple(near))
+        for pattern in patterns
+        if "*" not in pattern and (near := suggest_modules(known, pattern))
+    )
 
 
 def check_external_patterns(graph: nx.DiGraph, config: LayerConfig) -> None:
