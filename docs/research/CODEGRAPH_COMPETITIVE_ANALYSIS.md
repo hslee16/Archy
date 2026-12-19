@@ -14,6 +14,11 @@ archy's headline. §3c and §6 were re-verified on 2026-11-09 against
 optave/codegraph, agent-arch and colbymchenry/codegraph v1.6.2. Every number below is measured, not asserted; where a number
 could not be pulled it says so.
 
+> **Tool counts are as of the 2026-07-24 fact-gathering.** archy registered 13
+> MCP tools then and registers 15 now. The "2 of 13" and "11 of 13" figures below were not
+> redone: whether the newer tools have a codegraph counterpart was not
+> re-measured, so read them as the 2026-07-24 numbers (#863).
+
 ## Summary
 
 **The scope is defensible and the differentiation is real, but it is not the
