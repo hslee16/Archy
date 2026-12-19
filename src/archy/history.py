@@ -1,3 +1,4 @@
+
 """JSONL persistence for archy score runs - one row per `archy score --record`.
 
 Each row captures the score, its components, the git context (commit and
@@ -73,6 +74,7 @@ def append(history_path: Path, row: HistoryRow) -> None:
                 record = b"\n" + record
         fh.write(record)
 
+
 def read(history_path: Path) -> list[HistoryRow]:
     return read_with_skipped(history_path)[0]
 
@@ -80,12 +82,15 @@ def read(history_path: Path) -> list[HistoryRow]:
 def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
     if not history_path.exists():
         return [], 0
+
     rows: list[HistoryRow] = []
     skipped = 0
+
     for raw_line in history_path.read_text(encoding="utf-8").splitlines():
         line = raw_line.strip()
         if not line:
             continue
+
         try:
             data = json.loads(line)
         except json.JSONDecodeError:
@@ -93,11 +98,13 @@ def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
             # append-only and a half-flushed write should not break trend.
             skipped += 1
             continue
+
         row = _row_from_dict(data)
         if row is not None:
             rows.append(row)
         else:
             skipped += 1
+
     return rows, skipped
 
 
@@ -110,6 +117,7 @@ def row_from_score(
     now: dt.datetime | None = None,
 ) -> HistoryRow:
     moment = now or dt.datetime.now(dt.timezone.utc)
+
     return HistoryRow(
         timestamp=moment.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         commit=commit,
@@ -141,7 +149,12 @@ _TOLERANCE_EPSILON = 1e-9
 
 
 def score_gate(
-    history_path: Path, current: float, tolerance: float, *, internal_only: bool, record: bool
+    history_path: Path,
+    current: float,
+    tolerance: float,
+    *,
+    internal_only: bool,
+    record: bool,
 ) -> dict:
     """Prefer a known scope match, even when a legacy row is newer.
 
@@ -150,23 +163,39 @@ def score_gate(
     Legacy fallback preserves old histories, with the uncertainty on the wire.
     """
     rows, skipped = read_with_skipped(history_path)
-    previous = next((r for r in reversed(rows) if r.internal_only is internal_only), None)
+    previous = next(
+        (r for r in reversed(rows) if r.internal_only is internal_only),
+        None,
+    )
+
     if previous is None:
-        previous = next((r for r in reversed(rows) if r.internal_only is None), None)
+        previous = next(
+            (r for r in reversed(rows) if r.internal_only is None),
+            None,
+        )
+
     scope = "internal-only" if internal_only else "all modules"
     project = shlex.quote(str(history_path.parent.parent))
     flag = "--internal-only" if internal_only else "--all"
     advice = f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+
     if record:
         advice = "This run records one."
+
     reason = f"Compared with the most recent {scope} score."
+
     if previous is not None and previous.internal_only is None:
-        reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
+        reason = (
+            f"Legacy baseline: scope unknown; comparison may include a scope "
+            f"switch. {advice}"
+        )
     elif previous is None:
         missing = f"no recorded score for {scope}" if rows else "no prior score recorded"
         skipped_note = f" ({skipped} unreadable record(s) skipped)" if skipped else ""
         reason = f"{missing}{skipped_note}; nothing to compare. {advice}"
+
     delta = current - previous.overall if previous is not None else None
+
     return {
         "previous": previous.overall if previous else None,
         "previous_commit": previous.commit if previous else None,
@@ -175,7 +204,9 @@ def score_gate(
         "delta": delta,
         "tolerance": tolerance,
         "passed": (
-            delta >= -tolerance - _TOLERANCE_EPSILON if delta is not None else record or not rows
+            delta >= -tolerance - _TOLERANCE_EPSILON
+            if delta is not None
+            else record or not rows
         ),
         "reason": reason,
     }
@@ -192,11 +223,14 @@ def git_metadata(path: Path) -> tuple[str | None, str | None]:
     """
     if not path.exists():
         return None, None
+
     commit = _git(path, "rev-parse", "HEAD")
     branch = _git(path, "rev-parse", "--abbrev-ref", "HEAD")
+
     if branch == "HEAD":
         # Detached HEAD - leave branch unset rather than misreporting it.
         branch = None
+
     return commit, branch
 
 
@@ -214,8 +248,10 @@ def _git(path: Path, *args: str) -> str | None:
         )
     except (FileNotFoundError, subprocess.SubprocessError):
         return None
+
     if result.returncode != 0:
         return None
+
     out = result.stdout.strip()
     return out or None
 
@@ -249,14 +285,18 @@ def _row_from_dict(data: object) -> HistoryRow | None:
     top = _as_str_keyed(data)
     if top is None:
         return None
+
     score = _as_str_keyed(top.get("score"))
     inputs = _as_str_keyed(top.get("inputs"))
     timestamp = top.get("timestamp")
+
     if score is None or inputs is None or not isinstance(timestamp, str):
         return None
+
     internal_only = top.get("internal_only")
     if internal_only is not None and not isinstance(internal_only, bool):
         return None
+
     try:
         return HistoryRow(
             timestamp=timestamp,
@@ -287,9 +327,11 @@ def _row_from_dict(data: object) -> HistoryRow | None:
 def _as_float(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"expected number, got {type(value).__name__}")
+
     out = float(value)
     if not math.isfinite(out):
         raise ValueError(f"expected finite number, got {value!r}")
+
     return out
 
 
@@ -302,27 +344,34 @@ def _as_int(value: object) -> int:
     # still corruption and is rejected.
     if isinstance(value, bool):
         return int(value)
+
     if isinstance(value, int):
         return value
+
     if isinstance(value, float) and value.is_integer():
         return int(value)
+
     raise TypeError(f"expected int, got {type(value).__name__}")
 
 
 def _as_str_keyed(value: object) -> dict[str, object] | None:
     if not isinstance(value, dict):
         return None
+
     out: dict[str, object] = {}
+
     for key, val in value.items():
         if not isinstance(key, str):
             return None
         out[key] = val
+
     return out
 
 
 def _optional_str(value: object) -> str | None:
     if value is None:
         return None
+
     return value if isinstance(value, str) else None
 
 
@@ -334,9 +383,12 @@ def _optional_float(value: object) -> float | None:
     # row, which is the inconsistency this resolves.
     if value is None:
         return None
+
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise TypeError(f"expected number or absent, got {type(value).__name__}")
+
     out = float(value)
     if not math.isfinite(out):
         raise ValueError(f"expected finite number or absent, got {value!r}")
+
     return out
