@@ -38,9 +38,13 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
     repo = require_commit(root, ref)
     scratch = Path(tempfile.mkdtemp(prefix="archy-at-ref-"))
     try:
-        _extract(repo, ref, scratch)
-        overlay_unarchived(repo, ref, scratch)
-        yield scratch / root.resolve().relative_to(repo.resolve())
+        # Under the repository's own directory name: a root that is itself a package
+        # takes its top-level module name from that directory (#1232).
+        top = scratch / repo.resolve().name
+        top.mkdir()
+        _extract(repo, ref, top)
+        overlay_unarchived(repo, ref, top)
+        yield top / root.resolve().relative_to(repo.resolve())
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 
