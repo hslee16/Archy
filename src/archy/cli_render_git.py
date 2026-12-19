@@ -350,32 +350,6 @@ def _duplicates_to_text(rows: list[DuplicateGroup], *, top_n: int, min_nodes: in
     return "\n".join(out)
 
 
-def _refactor_note_flagged(
-    *,
-    has_rows: bool,
-    since: str | None,
-    min_risk: float,
-    git_available: bool | None,
-    lens: str,
-    missing_git: str,
-    no_commits: bool,
-    flags: _HistoryFlags,
-) -> str | None:
-    """The fused/lens note for this run plus the shallow-history caveat."""
-    note = _refactor_note(
-        _RefactorNoteInputs(
-            lens=lens,
-            missing_git=missing_git,
-            has_rows=has_rows,
-            min_risk=min_risk,
-            git_available=git_available,
-            no_commits=no_commits,
-            empty_window_since=since if flags.empty_window else None,
-        )
-    )
-    return with_shallow_note(note, flags.shallow)
-
-
 def _refactor_to_dict(
     rows: list[RefactorPriority],
     *,
@@ -399,15 +373,19 @@ def _refactor_to_dict(
             | (dict.fromkeys(("cc_sum", "churn", "hotspot_score")) if lens == "structural" else {})
             for r in rows[:top_n]
         ],
-        "note": _refactor_note_flagged(
-            has_rows=bool(rows),
-            since=since,
-            min_risk=min_risk,
-            git_available=git_available,
-            lens=lens,
-            missing_git=missing_git,
-            no_commits=no_commits,
-            flags=flags,
+        "note": with_shallow_note(
+            _refactor_note(
+                _RefactorNoteInputs(
+                    lens=lens,
+                    missing_git=missing_git,
+                    has_rows=bool(rows),
+                    min_risk=min_risk,
+                    git_available=git_available,
+                    no_commits=no_commits,
+                    empty_window_since=since if flags.empty_window else None,
+                )
+            ),
+            flags.shallow,
         ),
         "shallow_history": flags.shallow,
         # The per-function mode (`archy hotspots --functions`, #902) shares the MCP
@@ -430,15 +408,19 @@ def _refactor_to_text(
     since: str | None = None,
 ) -> str:
     if not rows:
-        note = _refactor_note_flagged(
-            has_rows=False,
-            since=since,
-            min_risk=min_risk,
-            git_available=git_available,
-            lens=lens,
-            missing_git=missing_git,
-            no_commits=no_commits,
-            flags=flags,
+        note = with_shallow_note(
+            _refactor_note(
+                _RefactorNoteInputs(
+                    lens=lens,
+                    missing_git=missing_git,
+                    has_rows=False,
+                    min_risk=min_risk,
+                    git_available=git_available,
+                    no_commits=no_commits,
+                    empty_window_since=since if flags.empty_window else None,
+                )
+            ),
+            flags.shallow,
         )
         return f"# {note}"
     shown = rows[:top_n]
