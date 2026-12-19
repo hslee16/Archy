@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "63bb4f453a37",
+  "strategy": "manual-commit",
+  "branch": "alee/readme-simulate",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/63/bb4f453a37/0/metadata.json",
+      "transcript": "/63/bb4f453a37/0/full.jsonl",
+      "content_hash": "/63/bb4f453a37/0/content_hash.txt",
+      "prompt": "/63/bb4f453a37/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1912,
+    "cache_creation_tokens": 1491039,
+    "cache_read_tokens": 190262736,
+    "output_tokens": 467581,
+    "api_call_count": 935
+  }
+}
