@@ -254,24 +254,33 @@ def _cross_imports(module: str, used: set[str], owner: dict[str, str]) -> dict[s
     return wanted
 
 
+def _visit(
+    node: str, edges: dict[str, set[str]], state: dict[str, int], stack: list[str]
+) -> list[str] | None:
+    state[node] = 1
+    stack.append(node)
+    for nxt in sorted(edges.get(node, ())):
+        if found := _step(nxt, edges, state, stack):
+            return found
+    stack.pop()
+    state[node] = 2
+    return None
+
+
+def _step(
+    nxt: str, edges: dict[str, set[str]], state: dict[str, int], stack: list[str]
+) -> list[str] | None:
+    """The cycle closed by the edge into `nxt`, or the one found below it, else None."""
+    if state.get(nxt) == 1:
+        return [*stack[stack.index(nxt) :], nxt]
+    return None if nxt in state else _visit(nxt, edges, state, stack)
+
+
 def _find_cycle(edges: dict[str, set[str]]) -> list[str] | None:
+    """A cycle as the modules along it, the first repeated at the end, or None."""
     state: dict[str, int] = {}
-    stack: list[str] = []
-
-    def visit(node: str) -> list[str] | None:
-        state[node] = 1
-        stack.append(node)
-        for nxt in sorted(edges.get(node, ())):
-            if state.get(nxt) == 1:
-                return [*stack[stack.index(nxt) :], nxt]
-            if nxt not in state and (found := visit(nxt)):
-                return found
-        stack.pop()
-        state[node] = 2
-        return None
-
     for start in sorted(edges):
-        if start not in state and (found := visit(start)):
+        if start not in state and (found := _visit(start, edges, state, [])):
             return found
     return None
 
