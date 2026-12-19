@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "b7463eefa7d9",
+  "strategy": "manual-commit",
+  "branch": "alee/dsm-diff-names",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/b7/463eefa7d9/0/metadata.json",
+      "transcript": "/b7/463eefa7d9/0/full.jsonl",
+      "content_hash": "/b7/463eefa7d9/0/content_hash.txt",
+      "prompt": "/b7/463eefa7d9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3624,
+    "cache_creation_tokens": 3052445,
+    "cache_read_tokens": 367026752,
+    "output_tokens": 905608,
+    "api_call_count": 1783
+  }
+}
