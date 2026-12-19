@@ -23,7 +23,9 @@ from archy.mcp_payloads import (
     GraphTooLargePayload,
 )
 from archy.mcp_runs import (
+    require_since_alone,
     run_affected,
+    run_affected_since,
     run_dsm,
     run_graph,
     run_impact,
@@ -46,16 +48,20 @@ def register_archy_impact(server: Server) -> None:
     )
     def archy_impact(
         path: str,
-        files: list[str],
+        files: list[str] | None = None,
         mode: str = "blast",
         max_chains: int = DEFAULT_MAX_CHAINS,
         depth: int | None = None,
         test_filter: str | None = None,
         co_change: bool = False,
+        since: str | None = None,
     ) -> Impact | Affected:
         root = _project_dir(path)
         validate_impact_mode(mode)
-        resolved = [Path(f) for f in files]
+        if since is not None:
+            require_since_alone(mode, files)
+            return run_affected_since(root, since=since, depth=depth, test_filter=test_filter)
+        resolved = [Path(f) for f in files or []]
         if mode == "affected":
             return run_affected(
                 root,

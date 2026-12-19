@@ -16,10 +16,11 @@ what "the same file" is, so their outputs line up module-for-module.
 "now" (matching 0 commits). :func:`resolve_since_log_args` turns a real ref into
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
-archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
-                  git_visible_python, is_ancestor_of_head, is_shallow_history,
-                  normalize_py_path, require_commit, resolve_changed_paths,
-                  resolve_repo_root, resolve_since_log_args, since_window_empty
+archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
+                  changed_python_since, fold_rename, git_visible_python,
+                  is_ancestor_of_head, is_shallow_history, normalize_py_path,
+                  require_commit, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
@@ -235,7 +236,10 @@ def normalize_py_path(repo_root: Path, path: str) -> str | None:
 
 
 class ChangedPython(NamedTuple):
-    """The `.py` files that differ from a ref: still present, and gone from their old path."""
+    """The files that differ from a ref (`.py` only, unless from `changed_files_since`):
+
+    still present, and gone from their old path.
+    """
 
     present: tuple[str, ...]
     removed: tuple[str, ...]
@@ -252,6 +256,19 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
     naming it, never answered with an empty list. Raises ValueError when `root`
     is not in a git repository or `ref` is not a commit.
     """
+    return _changed_since(root, ref, suffix=".py")
+
+
+def changed_files_since(root: Path, ref: str) -> ChangedPython:
+    """`changed_python_since` for every file type, so a non-Python file can still trigger a rule.
+
+    `affected.run_all_when_changed` may name `pyproject.toml` or a CI file, and a
+    `.py`-only list would never show it as changed.
+    """
+    return _changed_since(root, ref, suffix="")
+
+
+def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     repo = require_commit(root, ref)
     diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
     untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
@@ -268,8 +285,8 @@ def changed_python_since(root: Path, ref: str) -> ChangedPython:
         path = next(fields)
         (removed if status == "D" else present).add(path)
     return ChangedPython(
-        present=_project_relative_py(repo, root, present),
-        removed=_project_relative_py(repo, root, removed),
+        present=_project_relative(repo, root, present, suffix),
+        removed=_project_relative(repo, root, removed, suffix),
     )
 
 
@@ -287,12 +304,12 @@ def _git_z(repo: Path, *args: str) -> list[str]:
     return [part for part in _run_git(repo, *args).stdout.split("\0") if part]
 
 
-def _project_relative_py(repo: Path, root: Path, paths: set[str]) -> tuple[str, ...]:
-    """Repo-relative `.py` paths as paths relative to `root`, dropping any outside it."""
+def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> tuple[str, ...]:
+    """Repo-relative paths ending in `suffix`, made relative to `root`; outside it, dropped."""
     base = root.resolve()
     kept: set[str] = set()
     for rel in paths:
-        if not rel.endswith(".py"):
+        if not rel.endswith(suffix):
             continue
         try:
             kept.add((repo / rel).resolve().relative_to(base).as_posix())

@@ -1,8 +1,11 @@
 """The work behind the graph, dsm, impact and affected tools.
 
-archy:owns        run_affected, run_dsm, run_graph, run_graph_dump, run_graph_focus,
-                  run_graph_summary, run_impact
-archy:mirrored-by run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
+archy:owns        require_since_alone, run_affected, run_affected_since, run_dsm,
+                  run_graph, run_graph_dump, run_graph_focus, run_graph_summary,
+                  run_impact
+archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
+                  run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
+                  run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_dsm -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_graph -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_impact -> archy.mcp_runs, archy.mcp_tools_graph
@@ -16,6 +19,7 @@ from typing import cast
 from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
+from archy.affected_since import changed_since, trust_git_deletions
 from archy.coupling import (
     DEFAULT_MIN_CONFIDENCE,
     DEFAULT_MIN_SUPPORT,
@@ -125,10 +129,27 @@ def run_affected(
     test_filter: str | None,
 ) -> Affected:
     _require_files(files)
-    graph = _load_graph(path, internal_only=True)
-    resolved = resolve_changed_paths(path, files)
+    return _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+
+
+def run_affected_since(
+    path: Path,
+    *,
+    since: str,
+    depth: int | None,
+    test_filter: str | None,
+) -> Affected:
+    """`run_affected` with the changed files read from git, as `affected --since`."""
+    files, removed = changed_since(path, since)
+    result = _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+    return trust_git_deletions(result, removed)
+
+
+def _affected(
+    path: Path, resolved: list[Path], depth: int | None, test_filter: str | None
+) -> Affected:
     return find_affected(
-        graph,
+        _load_graph(path, internal_only=True),
         resolved,
         project_root=path,
         depth=depth,
@@ -164,6 +185,14 @@ def run_graph_focus(
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
     )
+
+
+def require_since_alone(mode: str, files: list[str] | None) -> None:
+    """Refuse `since` beside `files`, or outside `mode='affected'`, naming the conflict."""
+    if mode != "affected":
+        raise ValueError(f"since needs mode='affected'; got mode={mode!r}")
+    if files:
+        raise ValueError("since reads the changed files from git; do not pass files with it")
 
 
 def _require_files(files: list[Path]) -> None:
