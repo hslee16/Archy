@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e14c848c4456",
+  "strategy": "manual-commit",
+  "branch": "alee/refactor-empty-window",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/e1/4c848c4456/0/metadata.json",
+      "transcript": "/e1/4c848c4456/0/full.jsonl",
+      "content_hash": "/e1/4c848c4456/0/content_hash.txt",
+      "prompt": "/e1/4c848c4456/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3684,
+    "cache_creation_tokens": 3099093,
+    "cache_read_tokens": 377231511,
+    "output_tokens": 920417,
+    "api_call_count": 1813
+  }
+}
