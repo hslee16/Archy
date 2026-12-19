@@ -21,6 +21,7 @@ COVERAGE_FIELDS = {
     "module_ratio",
     "edge_ratio",
     "empty_layers",
+    "empty_layer_hints",
     "modules_outside_declared_roots",
     "governs_nothing",
     "governs_no_edges",

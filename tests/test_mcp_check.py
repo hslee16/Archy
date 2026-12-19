@@ -17,6 +17,7 @@ from archy.mcp_runs import (
     run_cycles,
     run_simulate,
 )
+from tests.cli_helpers import _make_typo_layer_project
 from tests.mcp_helpers import (
     _list_tools,
     _make_sdp_violating_project,
@@ -414,6 +415,18 @@ def test_check_payload_carries_the_exact_pattern_hint(tmp_path: Path):
     assert hints["store"]["pattern"] == "app.store"
     assert hints["store"]["suggestion"] == "app.store.**"
     assert "app.store.repository" in hints["store"]["unlayered_descendants"]
+
+
+def test_check_payload_names_the_module_an_empty_layers_pattern_probably_meant(tmp_path: Path):
+    """The agent-facing surface, on the SERIALIZED form (`model_dump()` drops properties)."""
+    project = _make_typo_layer_project(tmp_path)
+
+    dumped = run_check(project, config_path=None).model_dump()
+
+    assert dumped["coverage"]["empty_layers"] == ("ghost",)
+    assert dumped["coverage"]["empty_layer_hints"] == (
+        {"layer": "ghost", "pattern": "app.cc", "did_you_mean": ("app.c",)},
+    )
 
 
 def test_check_says_it_only_saw_direct_edges(tmp_path: Path):

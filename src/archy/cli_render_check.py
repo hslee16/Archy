@@ -165,6 +165,14 @@ def _coverage_to_json(coverage: LayerCoverage) -> dict:
             }
             for hint in coverage.exact_pattern_hints
         ],
+        "empty_layer_hints": [
+            {
+                "layer": hint.layer,
+                "pattern": hint.pattern,
+                "did_you_mean": list(hint.did_you_mean),
+            }
+            for hint in coverage.empty_layer_hints
+        ],
     }
 
 
@@ -183,6 +191,11 @@ def _presence_to_text(coverage: LayerCoverage, minimum: int | None) -> str:
         lines.append(
             f"#   layers present: {coverage.layers_present} of {total} declared; "
             f"empty: {', '.join(empty)}"
+        )
+        lines.extend(
+            f"#   layer {hint.layer!r} matches no module: {hint.pattern!r}; "
+            f"did you mean {', '.join(hint.did_you_mean)}?"
+            for hint in coverage.empty_layer_hints
         )
     if minimum is not None and coverage.layers_present < minimum:
         lines.append(
