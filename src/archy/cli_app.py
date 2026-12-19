@@ -1,6 +1,6 @@
 """The `archy` command group and the helpers every command shares.
 
-archy:owns        format_option, main, path_argument, since_option
+archy:owns        Refusal, format_option, main, path_argument, since_option
 archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_health, archy.cli_install,
                   _layer_config_errors -> archy.cli_check, archy.cli_history,
                   _load_graph -> archy.cli_git, archy.cli_graph, archy.cli_history,
@@ -41,6 +41,17 @@ from archy.scan_config import (
 )
 
 
+class Refusal(click.ClickException):
+    """A command that could not check: a bad config, ref, baseline or scan size (#1189).
+
+    Exit 2, so a caller reading only the exit code can tell "the gate is broken" from
+    exit 1, which is a finding. It is what ruff, ESLint and Prettier do, and what Click
+    already does for a mistyped flag (`UsageError`).
+    """
+
+    exit_code = 2
+
+
 @contextmanager
 def _scan_warnings_on_stderr() -> Iterator[None]:
     """Print each `ScanWarning` once, as a plain line on stderr.
@@ -76,11 +87,11 @@ class _ArchyGroup(click.Group):
             with _scan_warnings_on_stderr():
                 return super().invoke(ctx)
         except QualnameCollisionError as exc:
-            raise click.ClickException(str(exc)) from exc
+            raise Refusal(str(exc)) from exc
         except PermissionError as exc:
             # Such as a scan root that can be listed but not entered (#1099).
             # A traceback exits 1 too, but reads as a crash in archy.
-            raise click.ClickException(f"permission denied: {exc.filename or exc}") from exc
+            raise Refusal(f"permission denied: {exc.filename or exc}") from exc
         except OSError as exc:
             if exc.errno != errno.EPIPE:
                 raise
@@ -132,7 +143,7 @@ def since_option(
 def _require(ok: bool, flag: str, constraint: str, value: object) -> None:
     """Raise a uniform ClickException for a failed CLI option bound-check."""
     if not ok:
-        raise click.ClickException(f"--{flag} must be {constraint}; got {value}")
+        raise Refusal(f"--{flag} must be {constraint}; got {value}")
 
 
 def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
@@ -155,7 +166,7 @@ def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
         try:
             command(*args, **kwargs)
         except LayerConfigError as exc:
-            raise click.ClickException(str(exc)) from exc
+            raise Refusal(str(exc)) from exc
 
     return wrapper
 
@@ -171,7 +182,7 @@ def _graph_kwargs_or_exit(path: Path) -> dict:
     try:
         return graph_kwargs(path)
     except LayerConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _scan_args_or_exit(path: Path) -> dict:
@@ -179,7 +190,7 @@ def _scan_args_or_exit(path: Path) -> dict:
     try:
         return scan_args(path)
     except LayerConfigError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:
@@ -191,7 +202,7 @@ def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:
     except (ScanTooLargeError, LayerConfigError) as exc:
         # Too large a scan, or a configured root that is not a directory
         # (raised while scanning): both keep the same one-line Error.
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     if internal_only:
         external = {n for n, d in g.nodes(data=True) if d.get("external")}
         g.remove_nodes_from(external)

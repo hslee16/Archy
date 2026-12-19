@@ -557,7 +557,7 @@ def _make_overlapping_layers_project(tmp_path: Path, *, with_edge: bool) -> Path
 
 
 def _assert_one_line_overlap_error(result: Result) -> None:
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "Traceback" not in result.output
     assert "matches multiple layers" in result.output
     assert "pkg.core.x" in result.output

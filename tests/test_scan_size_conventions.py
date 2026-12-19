@@ -42,7 +42,7 @@ def project(tmp_path: Path) -> Path:
         (pkg / f"m{i}.py").write_text("X = 1\n", encoding="utf-8")
     (tmp_path / "archy.yaml").write_text("max_modules: 2\n", encoding="utf-8")
     score = CliRunner().invoke(main, ["score", str(tmp_path)])
-    assert score.exit_code == 1
+    assert score.exit_code == 2
     assert "Found 6 modules" in score.output and "limit 2" in score.output
     return tmp_path
 
@@ -69,7 +69,7 @@ def _message(project: Path) -> str:
 @pytest.mark.parametrize("fmt", ["text", "json"])
 def test_cli_refuses_before_parsing(project: Path, no_census, args: list[str], fmt: str):
     result = CliRunner().invoke(main, [args[0], str(project), *args[1:], "--format", fmt])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output == f"Error: {_message(project)}\n"
 
 
@@ -150,7 +150,7 @@ def test_brief_coverage_refuses_if_tree_grows_after_census(project: Path, monkey
 
     monkeypatch.setattr("archy.cli_conventions.compute_conventions", growing_census)
     result = CliRunner().invoke(main, ["brief", str(project)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith(f"Error: Found 11 modules under {project} (limit 10).")
 
 
@@ -165,7 +165,7 @@ def test_brief_with_malformed_config_keeps_the_default_ceiling(project: Path, mo
         lambda *a, **k: pytest.fail("oversized tree reached the census parser"),
     )
     result = CliRunner().invoke(main, ["brief", str(project)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith(f"Error: Found 6 modules under {project} (limit 2).")
     with pytest.raises(ScanTooLargeError):
         run_brief(project, top_n=8, with_contracts=False, include_tests=False)

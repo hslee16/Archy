@@ -104,6 +104,6 @@ def test_a_malformed_rule_is_refused_with_its_reason(
 
     result = CliRunner().invoke(main, ["diff", str(tmp_path), "--baseline", str(path)])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith("Error: ")
     assert result.output.rstrip().endswith(reason)

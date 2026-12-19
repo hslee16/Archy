@@ -16,7 +16,7 @@ from archy.conventions_namespace import _dotted
 _EXIT_CALLS = frozenset({"sys.exit", "os._exit", "exit"})
 
 
-_EXIT_RAISES = frozenset({"SystemExit", "ClickException", "UsageError", "Abort", "Exit"})
+_EXIT_RAISES = frozenset({"SystemExit", "ClickException", "Refusal", "UsageError", "Abort", "Exit"})
 
 
 # `--name`, `--on/--no-on` (click allows spaces round the slash) or `--name/-n`,

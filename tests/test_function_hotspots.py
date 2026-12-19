@@ -179,10 +179,10 @@ def test_cli_refuses_a_commit_window_and_a_missing_file(busy_vs_stable: Path):
     since = CliRunner().invoke(
         main, ["hotspots", str(busy_vs_stable), "--functions", "m.py", "--since", "2020-01-01"]
     )
-    assert since.exit_code == 1
+    assert since.exit_code == 2
     assert "--since does not apply to a per-function ranking" in since.output
     missing = CliRunner().invoke(main, ["hotspots", str(busy_vs_stable), "--functions", "n.py"])
-    assert missing.exit_code == 1
+    assert missing.exit_code == 2
     assert "No file 'n.py'" in missing.output
 
 

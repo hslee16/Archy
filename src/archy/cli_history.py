@@ -16,6 +16,7 @@ import click
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
+    Refusal,
     _layer_config_errors,
     _load_graph,
     _load_graph_pair,
@@ -201,7 +202,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to")
         compared = compare_to_ref(path, ref, surface)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     comparison, current, graph = compared
     if fmt == "json":
         payload = _score_to_dict(
@@ -233,7 +234,7 @@ def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:
         return
     # A vacuous 1.000 recorded to history reads as an improvement to every
     # later `--strict` run, and `--strict` over it passes by construction (#523).
-    raise click.ClickException(
+    raise Refusal(
         f"{zero_modules_reason(path, 'scored')}; refusing to "
         f"{'record' if record else 'gate against history'}"
     )
@@ -403,7 +404,7 @@ def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
     try:
         return read_snapshot(target)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _capture_current(path: Path) -> CapturedSnapshot:
@@ -426,7 +427,7 @@ def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot
     if baseline is not None and baseline.findings_only:
         return baseline
     what = "not there" if baseline is None else "a full snapshot"
-    raise click.ClickException(
+    raise Refusal(
         f"--shrink-only rewrites a --findings-only baseline, and {target} is {what}; "
         f"create one with `{create_baseline_command(path, target)}`."
     )
@@ -459,7 +460,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
     try:
         return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _ratchet_baseline(since: str | None, target: Path) -> tuple[Path | None, str]:
@@ -474,9 +475,7 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
         raise click.UsageError(problem)
     baseline = _read_snapshot_or_exit(target)
     if baseline is None:
-        raise click.ClickException(
-            missing_baseline_hint(path, target, committed=baseline_path is not None)
-        )
+        raise Refusal(missing_baseline_hint(path, target, committed=baseline_path is not None))
     return baseline
 
 
@@ -739,7 +738,7 @@ def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> 
 
 def _exit_for_cycles(found: list, no_modules: str | None, *, strict: bool) -> None:
     if strict and no_modules is not None:
-        raise click.ClickException(no_modules)
+        raise Refusal(no_modules)
     if strict and found:
         sys.exit(1)
 

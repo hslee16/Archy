@@ -16,7 +16,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _require, _scan_args_or_exit, format_option, main, path_argument
+from archy.cli_app import Refusal, _require, _scan_args_or_exit, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
     _no_verdict_error,
@@ -153,8 +153,8 @@ def conventions(
     was set aside and why. Pass `--include-tests` to census them too.
 
     Advisory on content. A bad `--top`/`--min-family`, a malformed
-    archy.yaml or an oversized scan exits 1; a usage error exits 2;
-    `--emit-headers --check` also exits 1 on stale headers.
+    archy.yaml or an oversized scan is a refusal and exits 2, as does a usage
+    error; `--emit-headers --check` exits 1 on stale headers.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(min_family >= 2, "min-family", ">= 2", min_family)
@@ -188,7 +188,7 @@ def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str)
             include_tests=include_tests,
         )
     except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     click.echo(
         json.dumps(view.model_dump(), indent=2, sort_keys=True)
         if fmt == "json"
@@ -205,7 +205,7 @@ def _census_or_exit(path: Path, *, min_family: int, include_tests: bool) -> Conv
             include_tests=include_tests,
         )
     except (ScanTooLargeError, LayerConfigError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 @main.command()
@@ -239,7 +239,7 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     the briefing arrives without being asked for, which means one invocation a
     hook or a harness can make.
 
-    Advisory on content. An oversized scan exits 1. A malformed archy.yaml
+    Advisory on content. An oversized scan is a refusal and exits 2. A malformed archy.yaml
     leaves coverage absent with its reason; the census still runs on the
     default scan arguments and the default ceiling (#929).
 
@@ -302,7 +302,7 @@ def _collect_briefing(path: Path, *, with_contracts: bool, include_tests: bool) 
             path, **kw, max_modules=max_modules, include_tests=include_tests
         )
     except ScanTooLargeError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
     config_path = discover_config(path)
     layers = _LayerRead()
@@ -325,7 +325,7 @@ def _read_layers(config_path: Path, scan: Callable[[], nx.DiGraph]) -> _LayerRea
         config = load_config(config_path)
         return _LayerRead(config=config, coverage=compute_coverage(scan(), config))
     except ScanTooLargeError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     except LayerConfigError as exc:
         # Reached for a parse failure now that the scan above tolerates one,
         # and for a coverage validation failure after a clean parse. Either way
@@ -434,7 +434,7 @@ def _derive_headers_or_exit(
         modules = discover_modules(path, **_scan_args_or_exit(path))
         return compute_headers(report, path, modules, include_tests=include_tests)
     except (ScanTooLargeError, LayerConfigError) as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _headers_failed(run: _HeaderRun, *, check: bool) -> bool:

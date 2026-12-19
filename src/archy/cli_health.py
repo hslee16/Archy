@@ -10,7 +10,7 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import _graph_kwargs_or_exit, format_option, main, path_argument
+from archy.cli_app import Refusal, _graph_kwargs_or_exit, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
 
@@ -75,7 +75,7 @@ def health(
             **_graph_kwargs_or_exit(path),
         )
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     if fmt == "json":
         click.echo(json.dumps(_health_to_dict(report), indent=2, sort_keys=True))
     else:

@@ -331,7 +331,7 @@ def test_diff_since_reports_case_collision_error_on_case_insensitive_fs(
 
     result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "paths differ only in case" in result.output
 
 
@@ -355,7 +355,7 @@ def test_a_ref_with_an_empty_tree_is_refused_in_one_line_not_a_traceback(tmp_pat
 
     result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD~1"])
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "no readable archive" in result.output
     assert "Traceback" not in result.output
     assert isinstance(result.exception, SystemExit)

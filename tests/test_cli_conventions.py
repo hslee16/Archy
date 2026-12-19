@@ -202,5 +202,5 @@ def test_brief_top_rejects_invalid_values(tmp_path: Path, bad: str):
 
     result = CliRunner().invoke(main, ["brief", str(tmp_path), "--top", bad])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert f"--top must be >= 1; got {bad}" in result.output

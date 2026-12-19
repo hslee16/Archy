@@ -13,7 +13,7 @@ from archy.cli import main
 def test_render_empty_out_is_one_line_error(tmp_path: Path):
     (tmp_path / "m.py").write_text("x = 1\n", encoding="utf-8")
     result = CliRunner().invoke(main, ["render", str(tmp_path), "--out", ""])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert isinstance(result.exception, SystemExit)
     assert result.stderr.startswith("Error: ")
     assert result.stderr.count("\n") == 1
@@ -26,7 +26,7 @@ def test_render_out_under_file_parent_is_one_line_error(tmp_path: Path):
     blocker.write_text("file", encoding="utf-8")
     target = blocker / "out.html"
     result = CliRunner().invoke(main, ["render", str(tmp_path), "--out", str(target)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert isinstance(result.exception, SystemExit)
     assert result.stderr.startswith("Error: ")
     assert result.stderr.count("\n") == 1
@@ -42,7 +42,7 @@ def test_render_undecodable_out_is_one_line_error(tmp_path: Path, monkeypatch: p
 
     monkeypatch.setattr(Path, "write_text", fail_encode)
     result = CliRunner().invoke(main, ["render", str(tmp_path), "--out", str(target)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert isinstance(result.exception, SystemExit)
     assert result.stderr.startswith("Error: ")
     assert result.stderr.count("\n") == 1

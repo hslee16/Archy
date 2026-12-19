@@ -68,7 +68,7 @@ def test_malformed_archy_yaml_is_one_line_error_not_traceback(tmp_path: Path, bu
     yaml_path = tmp_path / "archy.yaml"
     yaml_path.write_text("layers: [\n")
     result = CliRunner().invoke(main, build_args(tmp_path))
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "Traceback" not in result.output
     assert "archy.yaml" in result.output
 
@@ -295,7 +295,7 @@ def test_affected_filter_with_regex_metachars_does_not_crash(tmp_path: Path):
     # `[` matches nothing here, so it is refused (#660); the refusal is the clean
     # exit a ClickException gives, where a `re.error` would surface as itself.
     assert isinstance(result.exception, SystemExit), result.exception
-    assert result.exit_code == 1
+    assert result.exit_code == 2
 
 
 @pytest.mark.parametrize("output_flags", [(), ("--json",), ("--quiet",)])
@@ -319,7 +319,7 @@ def test_affected_refuses_a_filter_that_matches_no_file(
     assert "test_core" in sound.stdout
 
     refused = CliRunner().invoke(main, [*args, test_filter])
-    assert refused.exit_code == 1
+    assert refused.exit_code == 2
     assert refused.stderr == f"Error: {message}\n"
     assert refused.stdout == ""
 
@@ -483,7 +483,7 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
     output = proc.stdout + proc.stderr
     message = f"{bad} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
 
-    assert proc.returncode == 1
+    assert proc.returncode == 2
     assert "Traceback" not in output
     assert str(bad) in output
     assert output == f"Error: {message}\n"
@@ -515,7 +515,7 @@ def test_dsm_refuses_a_name_that_matches_nothing(
     project = _make_three_module_project(tmp_path)
     assert _dsm_json(project)["ordering"]  # the unfiltered project is not empty
     result = CliRunner().invoke(main, ["dsm", str(project), flag, value, "--format", "json"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert f"Error: {message}" in result.output
 
 
@@ -544,7 +544,7 @@ def test_dsm_refusal_names_the_near_misses(tmp_path: Path, flag: str, value: str
     (pkg / "core.py").write_text("")
     (pkg / "util.py").write_text("from myapp.core import thing\n")
     result = CliRunner().invoke(main, ["dsm", str(tmp_path), flag, value, "--format", "json"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output == f"Error: {message}\n"
     exact = CliRunner().invoke(main, ["dsm", str(tmp_path), "--focus", "myapp.core"])
     assert exact.exit_code == 0, exact.output
@@ -691,7 +691,7 @@ def test_dsm_bounds_precede_graph_errors(
     if bad_config:
         (tmp_path / "archy.yaml").write_text("layers: [", encoding="utf-8")
     result = CliRunner().invoke(main, [command, str(tmp_path), *flags])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output == f"Error: {message}\n"
 
 
@@ -719,7 +719,7 @@ def test_load_graph_errors_stay_one_line(
 
     monkeypatch.setattr(cli_app, source, refuse)
     result = CliRunner().invoke(main, ["graph", str(tmp_path)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.stdout == ""
     assert result.stderr == f"Error: {error}\n"
 

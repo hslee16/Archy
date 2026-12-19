@@ -17,6 +17,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
+    Refusal,
     _load_graph,
     _require,
     _scan_args_or_exit,
@@ -246,12 +247,12 @@ def _file_churn_or_exit(path: Path, since: str | None):
         with _since_errors():
             churn = git_churn(path, since=since)
     except NoCommitsError as exc:
-        raise click.ClickException(
+        raise Refusal(
             f"{path} is a git repository with no commit history yet; "
             "`archy hotspots` needs commits to compute per-file churn."
         ) from exc
     if churn is None:
-        raise click.ClickException(
+        raise Refusal(
             f"{path} is not inside a git repository (or git is unavailable); "
             "`archy hotspots` needs git history to compute per-file churn."
         )
@@ -263,7 +264,7 @@ def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
     try:
         rows = compute_function_hotspots(path, file)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     _emit(
         fmt,
         lambda: _function_hotspots_to_dict(file, rows, top_n=top_n),
@@ -273,7 +274,7 @@ def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
 
 def _refuse_since_with_functions(since: str | None) -> None:
     if since is not None:
-        raise click.ClickException(function_hotspots_since_refusal("--since"))
+        raise Refusal(function_hotspots_since_refusal("--since"))
 
 
 @main.command()
@@ -366,7 +367,7 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     with _since_errors():
         cochange = git_cochange(path, since=opts.since, keep_paths=keep)
     if cochange is None:
-        raise click.ClickException(
+        raise Refusal(
             f"{path} is not inside a git repository, has no commit history, or git "
             "is unavailable; `archy coupling` needs git history to compute co-change."
         )
@@ -470,7 +471,7 @@ def _parse_or_exit(path: Path):
     try:
         return parse_project(path, **_scan_args_or_exit(path))
     except ScanTooLargeError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
@@ -523,7 +524,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     note says which.
 
     --lens behavioral keeps hotspot-labeled rows ranked by CC x churn, and
-    exits 1 without git history, as `archy hotspots` does.
+    refuses with exit 2 without git history, as `archy hotspots` does.
     --lens structural skips churn and ranks by edit-risk; inside a git
     repository --since is still validated.
     The default fused lens preserves the combined ranking.
@@ -541,7 +542,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         churn, no_commits = _refactor_churn(path, opts.lens, opts.since)
     missing_git = _missing_git_phrase(path, no_commits)
     if opts.lens == "behavioral" and churn is None:
-        raise click.ClickException(
+        raise Refusal(
             f"{missing_git}; the behavioral lens needs git "
             "history. Use --lens structural for a git-free signal."
         )
@@ -574,7 +575,7 @@ def _since_errors() -> Iterator[None]:
     try:
         yield
     except InvalidSinceError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _empty_since_window(path: Path, since: str | None, rows: object) -> bool:

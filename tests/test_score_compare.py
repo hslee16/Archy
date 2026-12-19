@@ -302,7 +302,7 @@ def test_a_current_tree_with_no_module_is_not_an_improvement(tmp_path: Path):
 def test_a_ref_that_is_not_a_commit_is_refused(repo: Path):
     result = _run(repo, "--compare-to", "no-such-ref", "--format", "markdown")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "'no-such-ref' is not a git ref" in result.output
     assert "Architecture compared" not in result.output
     with pytest.raises(ValueError, match="'no-such-ref' is not a git ref"):
@@ -314,7 +314,7 @@ def test_outside_git_the_refusal_names_the_option_that_was_passed(tmp_path: Path
 
     result = _run(tmp_path, "--compare-to", "HEAD")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "--compare-to compares against a git ref" in result.output
     with pytest.raises(ValueError, match="compare_to compares against a git ref"):
         run_score_comparison(tmp_path, "HEAD")
@@ -428,7 +428,7 @@ def test_a_broken_current_config_is_an_error_and_not_a_comparison(tmp_path: Path
 
     result = _run(root, "--compare-to", "HEAD")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith("Error:")
 
 
@@ -447,7 +447,7 @@ def test_overlapping_layers_in_the_current_tree_are_a_one_line_error(tmp_path: P
 
     result = _run(root, "--compare-to", "HEAD")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith("Error:") and "pkg.m" in result.output
 
 
@@ -699,7 +699,7 @@ def test_diff_since_a_ref_that_cannot_be_extracted_is_a_one_line_error(tmp_path:
 
     result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output.startswith("Error: could not extract 'HEAD' from git")
     assert reason in result.output
     assert isinstance(result.exception, SystemExit)
@@ -738,7 +738,7 @@ def test_a_name_this_filesystem_cannot_hold_is_a_reason_and_not_a_traceback(tmp_
 
     assert c["compared"] is False
     assert "could not extract 'HEAD' from git" in c["not_compared"]
-    assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
+    assert result.exit_code == 2 and isinstance(result.exception, SystemExit)
     assert result.output.startswith("Error: could not extract 'HEAD' from git")
     # The refused file is named as the repository has it, not inside the temporary copy.
     for message in (c["not_compared"], result.output):
@@ -759,7 +759,7 @@ def test_markdown_does_not_link_archys_ticket_numbers_to_the_readers_issues(repo
 def test_a_negated_ref_is_refused_like_any_other_non_commit(repo: Path):
     result = _run(repo, "--compare-to", "^HEAD")
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "'^HEAD' is not a git ref" in result.output
     assert "NOT COMPARED" not in result.output
     with pytest.raises(Exception, match=r"'\^HEAD' is not a git ref"):

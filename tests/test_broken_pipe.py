@@ -81,5 +81,5 @@ def test_full_output_and_finding_codes_are_unchanged(tmp_path: Path):
         capture_output=True,
         check=False,
     )
-    assert check.returncode == 1
+    assert check.returncode == 2
     assert b"Traceback" not in check.stdout + check.stderr
