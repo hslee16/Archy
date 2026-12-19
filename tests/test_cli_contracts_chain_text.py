@@ -45,6 +45,20 @@ def _lines_under(lines: list[str], header: str) -> list[str]:
     return lines[lines.index(header) + 1 :]
 
 
+def _blocks_under(lines: list[str], header: str) -> list[tuple[str, ...]]:
+    """Each edge line under `header` with its via lines, in a canonical order.
+
+    import-linter orders broken pairs and routes by the hash seed, so only the set is stable.
+    """
+    blocks: list[list[str]] = []
+    for line in _lines_under(lines, header):
+        if line.startswith("      via ") and blocks:
+            blocks[-1].append(line)
+        else:
+            blocks.append([line])
+    return sorted((block[0], *sorted(block[1:])) for block in blocks)
+
+
 def test_broken_forbidden_contract_prints_its_chain(tmp_path: Path) -> None:
     """Pins the existing forbidden lines exactly, so reading other shapes leaves them alone."""
     root = _write_transitive_violation_project(tmp_path, store_pattern="top.store.**")
@@ -66,24 +80,36 @@ def test_broken_independence_contract_prints_its_chains(tmp_path: Path) -> None:
 
     lines = _contracts_text(root).splitlines()
 
-    assert "X  independent  [IndependenceContract]" in lines
-    assert "    pkg.a -> pkg.b" in lines
-    assert "    pkg.c -> pkg.a" in lines
-    assert "      via pkg.c -> pkg.shared -> pkg.a" in lines
+    assert _blocks_under(lines, "X  independent  [IndependenceContract]") == [
+        ("    pkg.a -> pkg.b",),
+        ("    pkg.c -> pkg.a", "      via pkg.c -> pkg.shared -> pkg.a"),
+    ]
 
 
 def test_broken_layers_contract_prints_its_chains(tmp_path: Path) -> None:
+    """Two broken pairs, one of them with two multi-step routes, so every pair and route shows."""
     root = _write_contract_project(
         tmp_path,
-        "name = a above b\ntype = layers\nlayers =\n    pkg.a\n    pkg.b\n",
-        {"a": "", "b": "import pkg.a\nimport pkg.shared\n", "shared": "import pkg.a\n"},
+        "name = abc\ntype = layers\nlayers =\n    pkg.a\n    pkg.b\n    pkg.c\n",
+        {
+            "a": "",
+            "b": "",
+            "c": "import pkg.b\nimport pkg.s\nimport pkg.t\n",
+            "s": "import pkg.a\n",
+            "t": "import pkg.u\n",
+            "u": "import pkg.a\n",
+        },
     )
 
     lines = _contracts_text(root).splitlines()
 
-    assert _lines_under(lines, "X  a above b  [LayersContract]") == [
-        "    pkg.b -> pkg.a",
-        "      via pkg.b -> pkg.shared -> pkg.a",
+    assert _blocks_under(lines, "X  abc  [LayersContract]") == [
+        (
+            "    pkg.c -> pkg.a",
+            "      via pkg.c -> pkg.s -> pkg.a",
+            "      via pkg.c -> pkg.t -> pkg.u -> pkg.a",
+        ),
+        ("    pkg.c -> pkg.b",),
     ]
 
 
@@ -100,6 +126,7 @@ def test_unknown_metadata_shape_gets_one_note_line() -> None:
     assert lines[0] == "X  c  [CustomContract]"
     assert len(lines) == 2, lines
     assert lines[1].startswith("    ! "), lines
+    assert "--format json" in lines[1], lines
 
 
 def _hostile_values() -> list[object]:

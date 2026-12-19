@@ -596,28 +596,25 @@ def _chain_lines(metadata: dict[str, object]) -> list[str]:
 
 
 def _forbidden_lines(groups: object) -> list[str]:
-    return _module_pair_lines(groups, lambda group: _items(group.get("chains")))
+    return _pair_lines(groups, ("downstream_module", "upstream_module", "chains"), _items)
 
 
 def _independence_lines(groups: object) -> list[str]:
-    return _module_pair_lines(groups, lambda group: _route_paths(group.get("chains")))
+    return _pair_lines(groups, ("downstream_module", "upstream_module", "chains"), _route_paths)
 
 
 def _layers_lines(dependencies: object) -> list[str]:
-    lines: list[str] = []
-    for dependency in _dicts(dependencies):
-        importer, imported = dependency.get("importer", "?"), dependency.get("imported", "?")
-        lines.extend(_edge_lines(importer, imported, _route_paths(dependency.get("routes"))))
-    return lines
+    return _pair_lines(dependencies, ("importer", "imported", "routes"), _route_paths)
 
 
-def _module_pair_lines(
-    groups: object, paths_of: Callable[[dict[str, object]], list[object]]
+def _pair_lines(
+    pairs: object, keys: tuple[str, str, str], paths_of: Callable[[object], list[object]]
 ) -> list[str]:
+    importer_key, imported_key, paths_key = keys
     lines: list[str] = []
-    for group in _dicts(groups):
-        importer, imported = group.get("downstream_module", "?"), group.get("upstream_module", "?")
-        lines.extend(_edge_lines(importer, imported, paths_of(group)))
+    for pair in _dicts(pairs):
+        importer, imported = pair.get(importer_key, "?"), pair.get(imported_key, "?")
+        lines.extend(_edge_lines(importer, imported, paths_of(pair.get(paths_key))))
     return lines
 
 
@@ -646,4 +643,4 @@ def _dicts(value: object) -> list[dict[str, object]]:
 def _items(value: object) -> list[object]:
     # The metadata is import-linter's wire format, not archy's: a level of the
     # wrong type reads as empty instead of crashing the whole report.
-    return list(value) if isinstance(value, (list, tuple)) else []
+    return list(value) if isinstance(value, list) else []
