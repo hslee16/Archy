@@ -171,7 +171,7 @@ def _cc_stats(graph: nx.DiGraph) -> tuple[int, int, int, float]:
     attributes attached by `build_graph` so we don't re-parse anything.
     External modules have no CC data; they're skipped via the missing-key
     default rather than a node-type check, which keeps subgraph callers
-    (e.g. archy_graph_focus) honest.
+    (e.g. `archy_graph` with `focus`) honest.
     """
     n = 0
     total = 0

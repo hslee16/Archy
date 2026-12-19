@@ -277,7 +277,7 @@ def graph_to_dict(graph: nx.DiGraph) -> dict:
     reverse-reach fraction), and `edit_risk` (geometric-mean composite of
     propagation cost, normalized fan-in, and instability) are attached to
     internal nodes only; external modules have no meaningful values within
-    the project. When called on a subgraph (e.g. by `archy_graph_focus`),
+    the project. When called on a subgraph (e.g. by `archy_graph` with `focus`),
     values are computed relative to that subgraph's scope, not the full
     project. For the canonical project-wide propagation cost, read
     `archy score`'s `inputs.propagation_cost`.
