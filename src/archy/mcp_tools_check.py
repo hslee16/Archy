@@ -25,6 +25,7 @@ from archy.mcp_payloads import (
     TrendRow,
 )
 from archy.mcp_runs import (
+    apply_strict_smells,
     contracts_verdict,
     resolve_against,
     run_brief,
@@ -208,9 +209,14 @@ def register_archy_diff(server: Server) -> None:
         description=ARCHY_DIFF_DESCRIPTION,
     )
     def archy_diff(
-        path: str, baseline: str | None = None, strict: bool = False, since: str | None = None
+        path: str,
+        baseline: str | None = None,
+        strict: bool = False,
+        since: str | None = None,
+        strict_smells: bool = False,
     ) -> DiffReport | DiffErrorPayload:
-        return run_diff(_project_dir(path), baseline=baseline, strict=strict, since=since)
+        report = run_diff(_project_dir(path), baseline=baseline, strict=strict, since=since)
+        return apply_strict_smells(report, strict=strict) if strict_smells else report
 
 
 def register_archy_simulate(server: Server) -> None:

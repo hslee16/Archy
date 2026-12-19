@@ -70,6 +70,7 @@ from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
 from archy.simulate import find_simulate
 from archy.smell_diff import measured_for, with_smells
+from archy.strict_smells import with_smell_findings
 from archy.trend import render_text as render_trend
 
 
@@ -496,6 +497,17 @@ class _DiffRequest(BaseModel):
         ".archy/baseline.json) or --since (a git ref)."
     ),
 )
+@click.option(
+    "--strict-smells",
+    is_flag=True,
+    default=False,
+    help=(
+        "With --strict, also exit 1 on a function smell the baseline does not carry. "
+        "Off by default: a gained smell is only reported (a warning under --format "
+        "github). With a baseline that cannot compare smells the verdict says so "
+        "and the other gates decide."
+    ),
+)
 @_layer_config_errors
 def diff(
     path: Path,
@@ -504,6 +516,7 @@ def diff(
     fmt: str,
     top_n: int,
     strict: bool,
+    strict_smells: bool,
 ) -> None:
     """Compare current state against a baseline snapshot, or against a git ref (--since).
 
@@ -512,7 +525,8 @@ def diff(
     cycles/violations that have been resolved since the baseline.
 
     Also lists the function smells (see `archy health`) gained and cleared since
-    the baseline. That part is a report: it never changes the exit code.
+    the baseline. That part is a report: it never changes the exit code, unless
+    --strict-smells is also given.
 
     With --strict, it is a ratchet for a codebase that already has cycles or
     violations: findings the baseline records are carried, new ones fail.
@@ -522,6 +536,8 @@ def diff(
     # list: --top 0 dropped the whole section, --top -1 the last regression).
     # Every other --top flag refuses values below 1.
     _require(top_n >= 1, "top", ">= 1", top_n)
+    if strict_smells and not strict:
+        raise click.UsageError("--strict-smells applies to --strict; add --strict.")
     req = _DiffRequest(path=path, baseline_path=baseline_path, since=since, strict=strict)
     req.refuse_unanchored_strict()
     baseline = req.read_baseline()
@@ -552,6 +568,8 @@ def diff(
             config_path=config_path,
             location_root=Path.cwd(),
         )
+        if strict_smells:
+            update["strict"] = with_smell_findings(update["strict"], result.smells)
     result = result.model_copy(update=update)
     _echo_diff(result, fmt, path, strict=strict)
     if result.strict is not None and not result.strict.passed:

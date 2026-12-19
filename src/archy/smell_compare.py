@@ -31,7 +31,7 @@ identity (no similarity threshold is involved).
 archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, compare_smells,
                   smells_from_raw, unreadable_baseline
 archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary, archy.score_compare,
-                  SmellInventory -> archy.diff, archy.smell_diff
+                  archy.strict_smells, SmellInventory -> archy.diff, archy.smell_diff
 """
 
 from __future__ import annotations

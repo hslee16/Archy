@@ -19,6 +19,10 @@ inputs:
     description: For "score", "cycles" and "diff", pass --strict so the step fails on regression / cycles / new findings.
     required: false
     default: "true"
+  strict-smells:
+    description: For "diff" with strict, also fail the step on a function smell the baseline does not carry (--strict-smells). A gained smell is otherwise only a warning annotation. Needs a baseline written with `archy snapshot --findings-only --with-smells`; with any other baseline the step says the smells were not compared and the other gates decide.
+    required: false
+    default: "false"
   strict-tolerance:
     description: Tolerance for "score --strict" (default 0.02).
     required: false
@@ -107,6 +111,7 @@ runs:
         INPUT_COMMAND: ${{ inputs.command }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_STRICT_SMELLS: ${{ inputs.strict-smells }}
         INPUT_STRICT_TOLERANCE: ${{ inputs.strict-tolerance }}
         INPUT_RECORD: ${{ inputs.record }}
         INPUT_COMPARE_TO: ${{ inputs.compare-to }}
@@ -129,6 +134,8 @@ runs:
         done
         [[ "$INPUT_STRICT" == "true" || "$INPUT_STRICT" == "false" ]] \
           || fail "Invalid strict: $INPUT_STRICT (expected true or false)"
+        [[ "$INPUT_STRICT_SMELLS" == "true" || "$INPUT_STRICT_SMELLS" == "false" ]] \
+          || fail "Invalid strict-smells: $INPUT_STRICT_SMELLS (expected true or false)"
         [[ "$INPUT_RECORD" == "true" || "$INPUT_RECORD" == "false" ]] \
           || fail "Invalid record: $INPUT_RECORD (expected true or false)"
         [[ "$INPUT_STRICT_TOLERANCE" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
@@ -176,6 +183,9 @@ runs:
             args=("$INPUT_PATH" --baseline "$INPUT_BASELINE")
             if [[ "$INPUT_STRICT" == "true" ]]; then
               args+=(--strict)
+              if [[ "$INPUT_STRICT_SMELLS" == "true" ]]; then
+                args+=(--strict-smells)
+              fi
             fi
             archy diff "${args[@]}" --format github
             ;;

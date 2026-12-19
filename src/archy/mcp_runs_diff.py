@@ -1,7 +1,8 @@
 """The work behind the snapshot, diff, simulate and trend tools.
 
-archy:owns        run_diff, run_simulate, run_snapshot, run_trend
-archy:mirrored-by run_diff -> archy.mcp_runs, archy.mcp_tools_check,
+archy:owns        apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
+archy:mirrored-by apply_strict_smells -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_diff -> archy.mcp_runs, archy.mcp_tools_check,
                   run_simulate -> archy.mcp_runs, archy.mcp_tools_check,
                   run_snapshot -> archy.mcp_runs, archy.mcp_tools_check,
                   run_trend -> archy.mcp_runs, archy.mcp_tools_check
@@ -82,6 +83,7 @@ from archy.smell_diff import (
     measured_for,
     with_smells,
 )
+from archy.strict_smells import with_smell_findings
 
 _BRIEF_LOAD_BEARING_N = 5
 
@@ -273,6 +275,21 @@ def run_diff(
     if not strict:
         return compared.report
     return _with_strict(compared, target=target, label=baseline or str(target))
+
+
+def apply_strict_smells(
+    report: DiffReport | DiffErrorPayload, *, strict: bool
+) -> DiffReport | DiffErrorPayload:
+    """`report` with each gained smell a `strict` finding (`strict_smells=True`, #1511).
+
+    Refused without `strict`: the smells would have no verdict to join.
+    """
+    if not strict:
+        return DiffErrorPayload(error="`strict_smells` applies to `strict=True`; set both.")
+    if isinstance(report, DiffErrorPayload) or report.strict is None:
+        return report
+    verdict = with_smell_findings(report.strict, report.smells)
+    return report.model_copy(update={"strict": verdict})
 
 
 def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:

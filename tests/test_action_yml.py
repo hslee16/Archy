@@ -32,6 +32,7 @@ DEFAULTS = {
     "INPUT_COMMAND": "score",
     "INPUT_PATH": ".",
     "INPUT_STRICT": "true",
+    "INPUT_STRICT_SMELLS": "false",
     "INPUT_STRICT_TOLERANCE": "0.02",
     "INPUT_RECORD": "false",
     "INPUT_COMPARE_TO": "",
@@ -353,3 +354,27 @@ def test_check_and_diff_ask_for_pr_annotations_and_the_others_do_not(
     # `--format github` goes last, after every user-controlled value, as one flag and one value.
     assert (argv[-2:] == ["--format", "github"]) is annotates
     assert ("github" in argv) is annotates
+
+
+@pytest.mark.parametrize(
+    ("strict", "smells", "passes_flag"),
+    [("true", "true", True), ("true", "false", False), ("false", "true", False)],
+)
+def test_diff_passes_strict_smells_only_with_strict_and_the_input(
+    tmp_path: Path, strict: str, smells: str, passes_flag: bool
+):
+    env = {
+        **DEFAULTS,
+        "INPUT_COMMAND": "diff",
+        "INPUT_STRICT": strict,
+        "INPUT_STRICT_SMELLS": smells,
+    }
+    result = _run(RUN_STEP, tmp_path, env)
+    assert result.returncode == 0, result.stderr
+    assert ("--strict-smells" in _argv(tmp_path, "archy")) is passes_flag
+
+
+def test_a_strict_smells_value_other_than_a_boolean_is_refused(tmp_path: Path):
+    result = _run(RUN_STEP, tmp_path, {**DEFAULTS, "INPUT_STRICT_SMELLS": "yes; id"})
+    assert result.returncode == 2
+    assert _argv(tmp_path, "archy") == []
