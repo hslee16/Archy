@@ -94,13 +94,13 @@ def tenant_or_default() -> str:
 # request happened to arrive.
 layers:
   api:
-    modules: ["shipping.api"]
+    modules: ["shipping.api.**"]
   service:
-    modules: ["shipping.service"]
+    modules: ["shipping.service.**"]
   store:
-    modules: ["shipping.store"]
+    modules: ["shipping.store.**"]
   common:
-    modules: ["shipping.common"]
+    modules: ["shipping.common.**"]
 
 forbid:
   - {from: store, to: api}
@@ -195,6 +195,10 @@ def main() -> int:
         code, out = run(root, "check", "--config", str(root / "archy.yaml"))
         show("check .", code, out)
         expect(code == 0, "baseline `archy check` should pass")
+        # A config of bare qualnames passes too, while governing nothing: the rules
+        # must be able to fire for "check misses it" to be about transitivity.
+        expect("Did you mean" not in out, "the fixture's layer patterns must cover their modules")
+        expect("internal edges (100%)" in out, "every internal edge is governed")
         code_c, out_c = run(root, "contracts")
         show("contracts .", code_c, out_c)
         expect(code_c == 0, "baseline `archy contracts` should pass")
