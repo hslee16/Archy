@@ -47,6 +47,15 @@ inputs:
     description: For "diff", the committed baseline file, relative to the workflow's working directory. Create it with `archy snapshot <path> --findings-only --out <baseline>`, using the same `path` input.
     required: false
     default: "archy-baseline.json"
+  since:
+    description: >-
+      For "diff", compare against the project as it was at this git ref instead of a baseline file
+      (`archy diff --since`), so no committed baseline is needed. `base` means the merge base of the
+      pull request and its base commit, and needs a `pull_request` event. When empty on a
+      pull request and the baseline file does not exist, `base` is used. A ref the checkout does not
+      hold is refused with the `fetch-depth` line to add, never passed.
+    required: false
+    default: ""
   history-branch:
     description: For "history", the orphan branch that holds the score history (one file per month under history/).
     required: false
@@ -117,6 +126,8 @@ runs:
         INPUT_COMPARE_TO: ${{ inputs.compare-to }}
         INPUT_CONFIG: ${{ inputs.config }}
         INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_SINCE: ${{ inputs.since }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         INPUT_HISTORY_BRANCH: ${{ inputs.history-branch }}
         INPUT_HISTORY_LAST: ${{ inputs.history-last }}
         INPUT_PYTHON_VERSION: ${{ inputs.python-version }}
@@ -129,7 +140,7 @@ runs:
         fail() { echo "$1" >&2; exit 2; }
         # A value starting with `-` would be read by archy as an option, which
         # is argument injection even with the shell out of the picture.
-        for v in INPUT_PATH INPUT_CONFIG INPUT_BASELINE INPUT_COMPARE_TO; do
+        for v in INPUT_PATH INPUT_CONFIG INPUT_BASELINE INPUT_COMPARE_TO INPUT_SINCE; do
           [[ "${!v}" == -* ]] && fail "Invalid ${v#INPUT_}: must not start with '-'"
         done
         [[ "$INPUT_STRICT" == "true" || "$INPUT_STRICT" == "false" ]] \
@@ -144,6 +155,21 @@ runs:
           || fail "Invalid history-branch: $INPUT_HISTORY_BRANCH"
         [[ "$INPUT_HISTORY_LAST" =~ ^[1-9][0-9]*$ ]] \
           || fail "Invalid history-last: $INPUT_HISTORY_LAST"
+        [[ -z "$INPUT_SINCE" || "$INPUT_COMMAND" == "diff" ]] \
+          || fail "since applies to the diff command"
+        # The merge base of the pull request and its base commit, not the moving tip
+        # of the base branch, so a stale branch is not blamed for someone else's change.
+        # A checkout that cannot reach it is a refusal: a pass would be a gate that
+        # compared nothing.
+        merge_base() {
+          [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40,64}$ ]] \
+            || fail "since: base needs a pull_request event"
+          git -C "$INPUT_PATH" cat-file -e "$PR_BASE_SHA^{commit}" 2>/dev/null \
+            || git -C "$INPUT_PATH" fetch --no-tags --depth=1 origin "$PR_BASE_SHA" 2>/dev/null \
+            || true
+          git -C "$INPUT_PATH" merge-base HEAD "$PR_BASE_SHA" 2>/dev/null \
+            || fail "Cannot find the merge base of HEAD and $PR_BASE_SHA: the checkout is shallow. Add 'fetch-depth: 0' to actions/checkout."
+        }
         case "$INPUT_COMMAND" in
           score)
             if [[ -n "$INPUT_COMPARE_TO" ]]; then
@@ -180,7 +206,18 @@ runs:
             archy cycles "${args[@]}"
             ;;
           diff)
-            args=("$INPUT_PATH" --baseline "$INPUT_BASELINE")
+            since="$INPUT_SINCE"
+            if [[ -z "$since" && -n "$PR_BASE_SHA" && ! -e "$INPUT_BASELINE" ]]; then
+              since=base
+            fi
+            if [[ "$since" == "base" ]]; then
+              since=$(merge_base)
+            fi
+            if [[ -n "$since" ]]; then
+              args=("$INPUT_PATH" --since "$since")
+            else
+              args=("$INPUT_PATH" --baseline "$INPUT_BASELINE")
+            fi
             if [[ "$INPUT_STRICT" == "true" ]]; then
               args+=(--strict)
               if [[ "$INPUT_STRICT_SMELLS" == "true" ]]; then

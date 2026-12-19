@@ -9,12 +9,15 @@ bash with a fake `archy` on PATH that records its argv.
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.git_helpers import git, init_git_repo
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="runs the action's bash scripts under a POSIX shell"
@@ -38,6 +41,8 @@ DEFAULTS = {
     "INPUT_COMPARE_TO": "",
     "INPUT_CONFIG": "",
     "INPUT_BASELINE": "archy-baseline.json",
+    "INPUT_SINCE": "",
+    "PR_BASE_SHA": "",
     "INPUT_HISTORY_BRANCH": "archy-history",
     "INPUT_HISTORY_LAST": "10",
     "INPUT_PYTHON_VERSION": "3.12",
@@ -111,7 +116,7 @@ def test_a_hostile_value_is_passed_as_one_argument_and_never_executed(tmp_path: 
     marker = tmp_path / "pwned"
     payload = f'x"; touch {marker}; echo "$(touch {marker})`touch {marker}`'
     env = {**DEFAULTS, field: payload}
-    # Pick the command whose argv carries the field.
+    # Each field reaches argv only through its own command; `config` also needs `check`.
     env["INPUT_COMMAND"] = {
         "INPUT_PATH": "score",
         "INPUT_COMPARE_TO": "score",
@@ -378,3 +383,140 @@ def test_a_strict_smells_value_other_than_a_boolean_is_refused(tmp_path: Path):
     result = _run(RUN_STEP, tmp_path, {**DEFAULTS, "INPUT_STRICT_SMELLS": "yes; id"})
     assert result.returncode == 2
     assert _argv(tmp_path, "archy") == []
+
+
+def _head(repo: Path) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    )
+    return out.stdout.strip()
+
+
+def _commit_file(repo: Path, name: str, message: str) -> str:
+    """Write an empty `name`, commit it, and return the new HEAD."""
+    (repo / name).write_text("")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return _head(repo)
+
+
+def _clone(repo: Path, dest: Path, *extra: str) -> Path:
+    subprocess.run(
+        ["git", "clone", "-q", *extra, "--branch", "feature", f"file://{repo}", str(dest)],
+        check=True,
+        capture_output=True,
+    )
+    return dest
+
+
+def _pull_request(tmp_path: Path) -> tuple[Path, str, str]:
+    """A repo with a base commit and a branch commit; returns (repo, base sha, branch sha)."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_git_repo(repo)
+    base = _commit_file(repo, "a.py", "base")
+    git(repo, "checkout", "-q", "-b", "feature")
+    return repo, base, _commit_file(repo, "b.py", "feature")
+
+
+def _diff_env(repo: Path, **extra: str) -> dict[str, str]:
+    return {**DEFAULTS, "INPUT_COMMAND": "diff", "INPUT_PATH": str(repo), **extra}
+
+
+requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+
+
+@requires_git
+def test_a_pull_request_with_no_baseline_file_compares_against_the_merge_base(tmp_path: Path):
+    repo, base, _ = _pull_request(tmp_path)
+    git(repo, "checkout", "-q", "-b", "moved", base)
+    tip = _commit_file(repo, "c.py", "the base branch moved on")
+    git(repo, "checkout", "-q", "feature")
+    assert tip != base, "the fixture needs a base branch that moved past the merge base"
+
+    result = _run(RUN_STEP, tmp_path, _diff_env(repo, PR_BASE_SHA=tip))
+
+    assert result.returncode == 0, result.stderr
+    argv = _argv(tmp_path, "archy")
+    assert argv[argv.index("--since") + 1] == base
+    assert "--baseline" not in argv
+
+
+@requires_git
+def test_a_baseline_file_that_exists_still_wins_on_a_pull_request(tmp_path: Path):
+    repo, base, _ = _pull_request(tmp_path)
+    (tmp_path / "archy-baseline.json").write_text("{}")
+
+    result = _run(RUN_STEP, tmp_path, _diff_env(repo, PR_BASE_SHA=base))
+
+    assert result.returncode == 0, result.stderr
+    argv = _argv(tmp_path, "archy")
+    assert "--baseline" in argv
+    assert "--since" not in argv
+
+
+@requires_git
+def test_an_explicit_since_replaces_the_baseline(tmp_path: Path):
+    repo, _, _ = _pull_request(tmp_path)
+    (tmp_path / "archy-baseline.json").write_text("{}")
+
+    result = _run(RUN_STEP, tmp_path, _diff_env(repo, INPUT_SINCE="origin/main"))
+
+    assert result.returncode == 0, result.stderr
+    argv = _argv(tmp_path, "archy")
+    assert argv[argv.index("--since") + 1] == "origin/main"
+    assert "--baseline" not in argv
+
+
+@requires_git
+def test_a_shallow_checkout_is_refused_with_the_fetch_depth_line(tmp_path: Path):
+    repo, base, _ = _pull_request(tmp_path)
+    clone = _clone(repo, tmp_path / "clone", "--depth", "1")
+
+    result = _run(RUN_STEP, tmp_path, _diff_env(clone, PR_BASE_SHA=base))
+
+    assert result.returncode == 2
+    assert "fetch-depth: 0" in result.stderr
+    assert _argv(tmp_path, "archy") == []
+
+
+@requires_git
+def test_a_full_clone_resolves_the_merge_base(tmp_path: Path):
+    """The control for the shallow refusal: the same call on a full clone succeeds."""
+    repo, base, _ = _pull_request(tmp_path)
+    clone = _clone(repo, tmp_path / "clone")
+
+    result = _run(RUN_STEP, tmp_path, _diff_env(clone, PR_BASE_SHA=base))
+
+    assert result.returncode == 0, result.stderr
+    argv = _argv(tmp_path, "archy")
+    assert argv[argv.index("--since") + 1] == base
+
+
+def test_since_base_outside_a_pull_request_is_refused(tmp_path: Path):
+    result = _run(RUN_STEP, tmp_path, _diff_env(tmp_path, INPUT_SINCE="base"))
+
+    assert result.returncode == 2
+    assert "pull_request" in result.stderr
+    assert _argv(tmp_path, "archy") == []
+
+
+def test_since_is_refused_for_a_command_that_cannot_use_it(tmp_path: Path):
+    result = _run(RUN_STEP, tmp_path, {**DEFAULTS, "INPUT_SINCE": "HEAD"})
+
+    assert result.returncode == 2
+    assert "diff command" in result.stderr
+    assert _argv(tmp_path, "archy") == []
+
+
+def test_a_since_starting_with_a_dash_is_refused(tmp_path: Path):
+    result = _run(RUN_STEP, tmp_path, _diff_env(tmp_path, INPUT_SINCE="--help"))
+
+    assert result.returncode == 2
+    assert _argv(tmp_path, "archy") == []
+
+
+def test_the_pre_commit_ratchet_without_a_baseline_file_is_declared():
+    hooks = {h["id"]: h for h in yaml.safe_load((ROOT / ".pre-commit-hooks.yaml").read_text())}
+
+    assert hooks["archy-no-new-cycles-since-head"]["entry"] == "archy diff . --strict --since HEAD"

@@ -19,7 +19,15 @@ import yaml
 OWN_OWNERS = frozenset({"hslee16", "governingdocs"})
 
 # Hook ids archy ships in `.pre-commit-hooks.yaml`.
-HOOK_IDS = frozenset({"archy-check", "archy-score-strict", "archy-cycles", "archy-no-new-cycles"})
+HOOK_IDS = frozenset(
+    {
+        "archy-check",
+        "archy-score-strict",
+        "archy-cycles",
+        "archy-no-new-cycles",
+        "archy-no-new-cycles-since-head",
+    }
+)
 
 _ARCHY_REPO = re.compile(r"github\.com[/:]hslee16/archy(?:\.git)?\b", re.IGNORECASE)
 _USES_ARCHY = re.compile(r"^\s*-?\s*uses:\s*['\"]?hslee16/archy[@/'\"\s]", re.IGNORECASE | re.M)
