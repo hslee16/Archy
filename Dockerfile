@@ -16,7 +16,7 @@
 
 FROM python:3.11-slim
 
-ARG ARCHY_VERSION=0.66.0
+ARG ARCHY_VERSION=0.67.0
 
 RUN pip install --no-cache-dir "archy==${ARCHY_VERSION}"
 
