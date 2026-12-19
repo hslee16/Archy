@@ -46,7 +46,8 @@ archy defers sentrux's redundancy axis; see
    require improving every axis. This is what motivates geometric mean
    over arithmetic mean (see [Aggregation](#aggregation)).
 3. **Computation must be static.** archy never runs the code under
-   analysis. Every sub-metric is derivable from the import graph alone.
+   analysis. Every sub-metric is derivable statically: four from the import
+   graph, complexity from the parsed AST of the same files.
 
 ## What the scores are for
 
@@ -259,8 +260,9 @@ depth = 1 / (1 + max_depth / 8)
 ```
 
 The 8-module midpoint is a tunable taste choice inherited from
-sentrux: a chain of 8 modules gives a depth score of 0.5. Below ~4 the
-metric saturates near 1.0; above ~16 it asymptotes to 0.
+sentrux: a chain of 8 modules gives a depth score of 0.5. Each extra
+link costs less than the one before: depth 1 scores 0.889, 4 scores
+0.667, 8 scores 0.5, 16 scores 0.333, and it approaches 0 only slowly.
 
 **What moves it:**
 
@@ -668,9 +670,10 @@ There is no universal "good architecture score." The systematic-
 mapping literature on software-metric thresholds is explicit that
 thresholds must be derived empirically from a benchmark population
 rather than asserted from intuition.[^thresholds-empirical] The bands
-below are derived from archy's 29-project benchmark spanning small
+below are derived from archy's 28-project benchmark (the bench manifest's 29th,
+home-assistant, is scale-only) spanning small
 CLI tools (click, msgspec) to very large frameworks (pytorch at
-2,325 modules, django, numpy, sqlalchemy, dagster), with diversity
+2,252 modules, django, numpy, sqlalchemy, dagster), with diversity
 across web / async / scientific / ML
 / ORM / plugin-host / devops / workflow-orchestration / build-tooling
 / syntax-highlighting / generated-SDK domains. The mix is weighted
@@ -730,7 +733,7 @@ Two things to note when reading these bands:
    spanning 0.10 (msgspec, where most of the 10-module surface is in
    one SCC) to 1.0 (archy, no cycles at all). Whether a project lands
    in the "healthy" or "typical" band is largely determined by how
-   concentrated its cycles are: datasette at 0.881 sits high because
+   concentrated its cycles are: datasette at 0.831 sits high because
    its cycles cover only a small fraction of its 59 modules; flask at
    0.208 falls into the lower band because a large share of its 24
    modules are in cycles. The metric correctly penalizes
