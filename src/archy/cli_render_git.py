@@ -7,6 +7,8 @@ archy:mirrored-by _coupling_to_text -> archy.cli, archy.cli_git,
 
 from __future__ import annotations
 
+from pydantic import BaseModel, ConfigDict
+
 from archy.coupling import (
     CouplingPair,
 )
@@ -20,7 +22,29 @@ from archy.mcp_runs_git import _refactor_note, _RefactorNoteInputs
 from archy.refactor import (
     RefactorPriority,
 )
-from archy.refactor_notes import empty_window_note, function_hotspots_note
+from archy.refactor_notes import (
+    SHALLOW_HISTORY_NOTE,
+    empty_window_note,
+    function_hotspots_note,
+    with_shallow_note,
+)
+
+
+class _HistoryFlags(BaseModel):
+    """What the git history did to this answer: an empty --since window, a shallow clone."""
+
+    model_config = ConfigDict(frozen=True)
+
+    empty_window: bool = False
+    shallow: bool = False
+
+
+_NO_FLAGS = _HistoryFlags()
+
+
+def _with_shallow_footer(lines: list[str], shallow: bool) -> list[str]:
+    """`lines` plus the shallow-history caveat as a trailing comment line (#756)."""
+    return [*lines, "", f"# {SHALLOW_HISTORY_NOTE}"] if shallow else lines
 
 
 def _hotspots_note(rows: list[Hotspot], *, since: str | None, empty_window: bool) -> str | None:
@@ -38,14 +62,17 @@ def _hotspots_to_dict(
     *,
     top_n: int,
     since: str | None,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
 ) -> dict:
     return {
         "since": since,
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "hotspots": [r.model_dump() for r in rows[:top_n]],
-        "note": _hotspots_note(rows, since=since, empty_window=empty_window),
+        "note": with_shallow_note(
+            _hotspots_note(rows, since=since, empty_window=flags.empty_window), flags.shallow
+        ),
+        "shallow_history": flags.shallow,
     }
 
 
@@ -89,10 +116,12 @@ def _hotspots_to_text(
     *,
     top_n: int,
     since: str | None,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
 ) -> str:
     if not rows:
-        note = _hotspots_note(rows, since=since, empty_window=empty_window)
+        note = with_shallow_note(
+            _hotspots_note(rows, since=since, empty_window=flags.empty_window), flags.shallow
+        )
         return f"# {note}"
     shown = rows[:top_n]
     lines = [
@@ -102,7 +131,7 @@ def _hotspots_to_text(
     ]
     for r in shown:
         lines.append(f"  {r.score:>5}  {r.churn:>5}  {r.cc_sum:>6}  {r.module}")
-    return "\n".join(lines)
+    return "\n".join(_with_shallow_footer(lines, flags.shallow))
 
 
 def _coupling_note(
@@ -137,7 +166,7 @@ def _coupling_to_dict(
     top_n: int,
     since: str | None,
     min_support: int,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
 ) -> dict:
     return {
         "since": since,
@@ -145,9 +174,13 @@ def _coupling_to_dict(
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "pairs": [r.model_dump() for r in rows[:top_n]],
-        "note": _coupling_note(
-            rows, min_support=min_support, since=since, empty_window=empty_window
+        "note": with_shallow_note(
+            _coupling_note(
+                rows, min_support=min_support, since=since, empty_window=flags.empty_window
+            ),
+            flags.shallow,
         ),
+        "shallow_history": flags.shallow,
     }
 
 
@@ -157,10 +190,15 @@ def _coupling_to_text(
     top_n: int,
     since: str | None,
     min_support: int,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
 ) -> str:
     if not rows:
-        note = _coupling_note(rows, min_support=min_support, since=since, empty_window=empty_window)
+        note = with_shallow_note(
+            _coupling_note(
+                rows, min_support=min_support, since=since, empty_window=flags.empty_window
+            ),
+            flags.shallow,
+        )
         return f"# {note}"
     shown = rows[:top_n]
     lines = [
@@ -170,7 +208,7 @@ def _coupling_to_text(
     ]
     for r in shown:
         lines.append(f"  {r.confidence:>4.2f}  {r.support:>7}  {r.module_a} <-> {r.module_b}")
-    return "\n".join(lines)
+    return "\n".join(_with_shallow_footer(lines, flags.shallow))
 
 
 def _duplicates_note(
@@ -324,7 +362,7 @@ def _refactor_to_dict(
     lens: str = "fused",
     missing_git: str = "",
     no_commits: bool = False,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
 ) -> dict:
     return {
         "since": since,
@@ -337,17 +375,21 @@ def _refactor_to_dict(
             | (dict.fromkeys(("cc_sum", "churn", "hotspot_score")) if lens == "structural" else {})
             for r in rows[:top_n]
         ],
-        "note": _refactor_note(
-            _RefactorNoteInputs(
-                lens=lens,
-                missing_git=missing_git,
-                has_rows=bool(rows),
-                min_risk=min_risk,
-                git_available=git_available,
-                no_commits=no_commits,
-                empty_window_since=since if empty_window else None,
-            )
+        "note": with_shallow_note(
+            _refactor_note(
+                _RefactorNoteInputs(
+                    lens=lens,
+                    missing_git=missing_git,
+                    has_rows=bool(rows),
+                    min_risk=min_risk,
+                    git_available=git_available,
+                    no_commits=no_commits,
+                    empty_window_since=since if flags.empty_window else None,
+                )
+            ),
+            flags.shallow,
         ),
+        "shallow_history": flags.shallow,
         # The per-function mode (`archy hotspots --functions`, #902) shares the MCP
         # payload, so these two keys exist here, empty, to keep the surfaces identical.
         "function_file": None,
@@ -364,20 +406,23 @@ def _refactor_to_text(
     lens: str = "fused",
     missing_git: str = "",
     no_commits: bool = False,
-    empty_window: bool = False,
+    flags: _HistoryFlags = _NO_FLAGS,
     since: str | None = None,
 ) -> str:
     if not rows:
-        note = _refactor_note(
-            _RefactorNoteInputs(
-                lens=lens,
-                missing_git=missing_git,
-                has_rows=False,
-                min_risk=min_risk,
-                git_available=git_available,
-                no_commits=no_commits,
-                empty_window_since=since if empty_window else None,
-            )
+        note = with_shallow_note(
+            _refactor_note(
+                _RefactorNoteInputs(
+                    lens=lens,
+                    missing_git=missing_git,
+                    has_rows=False,
+                    min_risk=min_risk,
+                    git_available=git_available,
+                    no_commits=no_commits,
+                    empty_window_since=since if flags.empty_window else None,
+                )
+            ),
+            flags.shallow,
         )
         return f"# {note}"
     shown = rows[:top_n]
@@ -392,7 +437,7 @@ def _refactor_to_text(
     lines = [header, ""]
     for i, r in enumerate(shown, 1):
         lines.extend(_refactor_row_lines(i, r, lens))
-    return "\n".join(lines)
+    return "\n".join(_with_shallow_footer(lines, flags.shallow))
 
 
 def _refactor_row_lines(i: int, r: RefactorPriority, lens: str) -> list[str]:

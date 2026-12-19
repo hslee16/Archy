@@ -1,10 +1,12 @@
 """Shared wording for fused refactor-priority notes.
 
 archy:owns        FusedNoteInputs, empty_window_note, function_hotspots_note,
-                  function_hotspots_since_refusal, fused_refactor_note
+                  function_hotspots_since_refusal, fused_refactor_note,
+                  with_shallow_note
 archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.mcp_runs_git,
                   function_hotspots_note -> archy.cli_render_git, archy.mcp_runs_git,
-                  function_hotspots_since_refusal -> archy.cli_git, archy.mcp_runs_git
+                  function_hotspots_since_refusal -> archy.cli_git, archy.mcp_runs_git,
+                  with_shallow_note -> archy.cli_render_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -18,6 +20,19 @@ def empty_window_note(since: str) -> str:
         f"No commits in the --since window ({since}). "
         "Widen the window or omit --since to use full history."
     )
+
+
+SHALLOW_HISTORY_NOTE = (
+    "History is shallow (git clone --depth): churn and co-change are truncated, so this "
+    "ranks mostly on complexity. Run `git fetch --unshallow` for real numbers."
+)
+
+
+def with_shallow_note(note: str | None, shallow: bool) -> str | None:
+    """`note` with the shallow-history caveat added when the clone is shallow."""
+    if not shallow:
+        return note
+    return SHALLOW_HISTORY_NOTE if note is None else f"{note} {SHALLOW_HISTORY_NOTE}"
 
 
 FUNCTION_HOTSPOT_BASIS = (
