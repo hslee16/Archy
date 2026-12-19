@@ -570,3 +570,30 @@ def test_diff_reports_a_match_time_layer_error_without_a_traceback(
     result = CliRunner().invoke(main, ["diff", str(project), "--baseline", str(baseline), *extra])
 
     _assert_one_line_overlap_error(result)
+
+
+def test_simulate_headline_says_nothing_simulated_on_json_and_mcp_payload(tmp_path: Path):
+    """The headline is the field named "read this first". With no edge resolved it
+    carried `overall +0.000` on CLI JSON and MCP while only the text said otherwise (#795)."""
+    from archy.mcp_runs_diff import run_simulate
+    from archy.simulate import EdgeSpec
+
+    project = _make_acyclic_project(tmp_path)
+    args = ["simulate", str(project), "--add", "pkg.a:pkg.bb", "--format", "json"]
+    payload = json.loads(CliRunner().invoke(main, args).output)
+    assert payload["applied"]["coverage"] == "none"  # the branch is reached
+    mcp = run_simulate(
+        project, add=[EdgeSpec.model_validate({"from": "pkg.a", "to": "pkg.bb"})], remove=[]
+    ).model_dump(by_alias=True)
+    assert mcp["applied"]["coverage"] == "none"
+    for headline in (payload["summary"]["headline"], mcp["summary"]["headline"]):
+        assert "nothing simulated" in headline
+        assert "+0.000" not in headline
+
+
+def test_simulate_headline_stays_numeric_when_an_edge_resolved(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    args = ["simulate", str(project), "--add", "pkg.b:pkg.a", "--format", "json"]
+    payload = json.loads(CliRunner().invoke(main, args).output)
+    assert payload["applied"]["coverage"] == "complete"
+    assert "nothing simulated" not in payload["summary"]["headline"]
