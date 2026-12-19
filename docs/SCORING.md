@@ -153,8 +153,14 @@ This maps the canonical `[-0.5, 1.0]` range onto `[0, 1]`.
   digit thousands of modules) the heuristic is stable enough that
   Q changes track real structural changes, not solver noise.
 - Modularity has a known [resolution limit][resolution-limit]: it
-  cannot detect communities smaller than roughly `√m`. For very small
-  codebases this metric saturates at 1.0 and stops being informative.
+  cannot detect communities smaller than roughly `√m`. Only an
+  edgeless graph (or one with fewer than two modules) scores `1.0`
+  vacuously; on very small non-empty graphs (a single edge, a 3-chain,
+  or a star), greedy agglomeration places every node in one community
+  with `Q = 0`, which normalizes to `0.333`. So the first import in a
+  project drops modularity from `1.0` to `0.333`, and the metric stops
+  being informative until the graph is large enough to form separate
+  communities.
 
 **Call-weighted Q diagnostic.** The same algorithm is rerun on a graph
 whose edges are weighted by `call_count` (with weight=1 fallback for
@@ -259,8 +265,8 @@ that runs in linear time.[^longest-path]
 depth = 1 / (1 + max_depth / 8)
 ```
 
-The 8-module midpoint is a tunable taste choice inherited from
-sentrux: a chain of 8 modules gives a depth score of 0.5. Each extra
+The 8-edge midpoint is a tunable taste choice inherited from
+sentrux: a chain of 8 edges (9 modules) gives a depth score of 0.5. Each extra
 link costs less than the one before: depth 1 scores 0.889, 4 scores
 0.667, 8 scores 0.5, 16 scores 0.333, and it approaches 0 only slowly.
 
