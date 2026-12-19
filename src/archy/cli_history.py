@@ -345,14 +345,28 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
         "`diff --strict` baseline."
     ),
 )
+@click.option(
+    "--with-smells",
+    is_flag=True,
+    default=False,
+    help=(
+        "With --findings-only, also record the function smells so `diff --baseline` can "
+        "compare them. Opt-in: a function's body fingerprint changes on every edit, so "
+        "the committed file changes more often."
+    ),
+)
 @_layer_config_errors
-def snapshot(path: Path, out_path: Path | None, findings_only: bool) -> None:
+def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
+    if with_smells and not findings_only:
+        raise click.UsageError(
+            "--with-smells applies to --findings-only; a full snapshot records smells already."
+        )
     g, full = _load_graph_pair(path)
     snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
-    snap = _smells_to_store(snap, path, findings_only=findings_only)
+    snap = _smells_to_store(snap, path, findings_only=findings_only and not with_smells)
     target = out_path or default_baseline_path(path)
-    write_snapshot(snap, target, findings_only=findings_only)
+    write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
 
