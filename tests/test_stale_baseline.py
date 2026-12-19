@@ -192,13 +192,13 @@ def test_shrink_only_keeps_what_is_still_present(project: Path):
 def test_shrink_only_needs_a_findings_only_baseline(project: Path):
     missing = project / "nope.json"
     assert "is not there" in _run(
-        "snapshot", str(project), "--shrink-only", "--out", str(missing), code=1
+        "snapshot", str(project), "--shrink-only", "--out", str(missing), code=2
     )
 
     full = project / "full.json"
     _run("snapshot", str(project), "--out", str(full))
     assert "a full snapshot" in _run(
-        "snapshot", str(project), "--shrink-only", "--out", str(full), code=1
+        "snapshot", str(project), "--shrink-only", "--out", str(full), code=2
     )
 
 

@@ -29,7 +29,7 @@ def test_affected_stdin_skips_blank_lines(tmp_path: Path):
 
 def test_render_trend_refuses_last_zero(tmp_path: Path):
     result = CliRunner().invoke(main, ["render", str(tmp_path), "--view", "trend", "--last", "0"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "last" in result.output
 
 

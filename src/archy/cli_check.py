@@ -1,7 +1,7 @@
 """Commands that check a project against its rules: `check` and `contracts`.
 
 archy:owns        check, contracts
-archy:gates       exit 1 (hardcoded), non-zero exit (hardcoded)
+archy:gates       exit 1 (hardcoded), exit 2 (hardcoded), non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _layer_config_errors, format_option, main, path_argument
+from archy.cli_app import Refusal, _layer_config_errors, format_option, main, path_argument
 from archy.cli_render_check import (
     ContractsOutcome,
     _contracts_handoff_to_text,
@@ -177,7 +177,7 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
     if config_path is None:
         discovered = discover_config(path)
         if discovered is None:
-            raise click.ClickException(
+            raise Refusal(
                 f"no archy.yaml found near {path}; pass --config or create one at the project root."
             )
         config_path = discovered
@@ -188,7 +188,7 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
     try:
         g = build_graph(path, **scan_kwargs(config))
     except ScanTooLargeError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     violations = find_violations(g, config)
     reach_violations = find_reach_violations(g, config)
 
@@ -325,11 +325,9 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     try:
         result = run_contracts(path, config_filename=config_filename)
     except (ContractsNotAvailable, ContractsConfigError) as exc:
-        # Exit 1 (not 2) so config/availability errors share the failure code
-        # used by `check`/`score` gate failures; CI treats any non-zero
-        # uniformly, and POSIX reserves 2 for argument/usage misuse.
+        # Exit 2: the contracts could not be checked, which is not a finding (#1189).
         click.echo(str(exc), err=True)
-        sys.exit(1)
+        sys.exit(2)
 
     if fmt == "json":
         click.echo(json.dumps(_contracts_to_dict(result), indent=2, sort_keys=True))

@@ -243,7 +243,7 @@ def test_a_required_rule_below_an_external_name_is_refused_not_called_dead(
 
     result = CliRunner().invoke(main, ["check", str(root)])
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert f"{EXTERNAL}.orm" in result.output
     assert "can never match" in result.output
     assert "no module imports it" not in result.output

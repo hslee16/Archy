@@ -169,7 +169,7 @@ def test_run_contracts_refusal_names_the_file_and_restores_state(project: _Proje
 def test_cli_contracts_refusal_is_one_line(project: _Project) -> None:
     argv = ["contracts", str(project.root), "--config", str(project.config)]
     standalone = CliRunner().invoke(main, argv)
-    assert standalone.exit_code == 1, standalone.output
+    assert standalone.exit_code == 2, standalone.output
     assert isinstance(standalone.exception, SystemExit), standalone.exception
     assert str(project.config) in standalone.output
     assert any(reason in standalone.output for reason in project.case.reasons)

@@ -290,6 +290,8 @@ The usual way to break an import cycle is to move the back-import under `if TYPE
 
 Reads `archy.yaml` from the repo root. Exits 1 on any violation. See [Layer rules](#layer-rules-archy-check) below.
 
+**Exit codes.** Every gate command uses the same three: `0` nothing to report, `1` a finding (a violation, a new cycle, a score drop), `2` archy could not check (a config error, an unresolvable `--since` ref, a missing or malformed baseline, a scan over `max_modules`, a root that cannot be read). Before the release that carries #1189, several of the `2` cases exited 1, so a script that tested for exactly `1` to mean "findings" should now treat `2` as a separate "could not check". CI that fails on any non-zero code, including the GitHub Action and the pre-commit hooks, is unaffected.
+
 ```bash
 archy check path/to/project
 archy check path/to/project --format json

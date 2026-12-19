@@ -337,7 +337,7 @@ def test_cli_json_carries_the_reason_and_the_computed_numbers(tmp_path: Path):
 def test_cli_refuses_an_unmatched_file_with_a_nonzero_exit(tmp_path: Path):
     root = _project(tmp_path)
     result = CliRunner().invoke(main, ["health", str(root), "--file", "pkg/wid.py"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "pkg/wide.py" in result.output
 
 

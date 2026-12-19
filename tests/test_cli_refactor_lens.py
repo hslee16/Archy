@@ -53,7 +53,7 @@ def _expected_modules(lens: str, has_git: bool) -> list[str]:
 
 def _assert_behavioral_refusal(result) -> None:
     # Like `archy hotspots`: the CLI refuses rather than exiting 0 on a note.
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "the behavioral lens needs git history" in result.output
     assert "--lens structural" in result.output
 
@@ -120,7 +120,7 @@ def test_cli_refactor_structural_validates_since(tmp_path: Path):
     _init_git_repo(tmp_path)
     args = ["what-to-refactor-next", str(tmp_path), "--lens", "structural"]
     result = CliRunner().invoke(main, [*args, "--since", "not-a-date-or-ref"])
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "not-a-date-or-ref" in result.output
     assert "No such option" not in result.output
 
@@ -215,5 +215,5 @@ def test_cli_refactor_behavioral_no_commits_is_refused(tmp_path: Path):
     result = CliRunner().invoke(
         main, ["what-to-refactor-next", str(tmp_path), "--lens", "behavioral"]
     )
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "has no commit history yet" in result.output

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
-from archy.cli_app import _load_graph, _require, format_option, main, path_argument
+from archy.cli_app import Refusal, _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
@@ -91,9 +91,7 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     dependents.
     """
     if max_chains == 0:
-        raise click.ClickException(
-            "--max-chains must be negative (for all) or positive (for a limit); got 0"
-        )
+        raise Refusal("--max-chains must be negative (for all) or positive (for a limit); got 0")
 
     g = _load_graph(path, internal_only=True)
     result = find_impact(
@@ -244,7 +242,7 @@ def _changed_files_or_since(
     try:
         return changed_since(path, since)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _changed_file_list(files: tuple[Path, ...], from_stdin: bool) -> list[Path]:
@@ -281,7 +279,7 @@ def _find_affected_or_exit(
             run_all=resolve_run_all(path),
         )
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _emit_affected(g: nx.DiGraph, result: Affected, output: _AffectedOutput) -> None:
@@ -469,9 +467,9 @@ def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:
     try:
         before = read_dsm(diff_path)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
     if before is None:
-        raise click.ClickException(f"no DSM snapshot at {diff_path}.")
+        raise Refusal(f"no DSM snapshot at {diff_path}.")
     diff = diff_dsm(before, current)
     if fmt == "json":
         return json.dumps(diff.model_dump(), indent=2, sort_keys=True)
@@ -565,7 +563,7 @@ def _dsm_html(path: Path, query: _DsmQuery, max_nodes: int) -> str:
     try:
         return render_dsm_html(matrix, max_nodes=max_nodes)
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _write_html(out_path: Path, html: str) -> None:
@@ -576,7 +574,7 @@ def _write_html(out_path: Path, html: str) -> None:
     except (OSError, UnicodeError) as exc:
         safe_path = str(out_path).encode("utf-8", "backslashreplace").decode("utf-8")
         safe_exc = str(exc).encode("utf-8", "backslashreplace").decode("utf-8")
-        raise click.ClickException(f"cannot write {safe_path}: {safe_exc}") from exc
+        raise Refusal(f"cannot write {safe_path}: {safe_exc}") from exc
     click.echo(f"Wrote {out_path}", err=True)
 
 
@@ -623,7 +621,7 @@ def _dsm_from_path(path: Path, query: _DsmQuery):
             suggest=suggest_modules,
         )
     except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+        raise Refusal(str(exc)) from exc
 
 
 def _affected_test_paths(graph: nx.DiGraph, result: Affected) -> list[str]:

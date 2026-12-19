@@ -82,7 +82,7 @@ def test_cycles_text_says_nothing_was_checked(empty_project: Path):
 
 def test_cycles_strict_refuses_with_the_reason(empty_project: Path):
     result = CliRunner().invoke(main, ["cycles", str(empty_project), "--strict"])
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "nothing was checked" in result.stderr
 
 
@@ -97,7 +97,7 @@ def test_cycles_json_strict_refuses_once_not_twice(empty_project: Path):
     result = CliRunner().invoke(
         main, ["cycles", str(empty_project), "--format", "json", "--strict"]
     )
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert result.stderr.count("nothing was checked") == 1
 
 
@@ -128,7 +128,7 @@ def test_score_json_carries_the_reason_and_keeps_overall_numeric(empty_project: 
 @pytest.mark.parametrize("flag", ["--record", "--strict"])
 def test_score_refuses_to_record_or_gate_over_nothing(empty_project: Path, flag: str):
     result = CliRunner().invoke(main, ["score", str(empty_project), flag])
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert "nothing was scored" in result.stderr
     assert not (empty_project / ".archy").exists()
 

@@ -402,7 +402,7 @@ def test_diff_with_a_missing_committed_baseline_says_how_to_create_it(tmp_path: 
         main, ["diff", str(project), "--strict", "--baseline", str(missing)]
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert f"archy snapshot {project} --findings-only --out {missing}" in result.output
 
 
@@ -436,7 +436,7 @@ def test_diff_malformed_baseline_is_a_clean_error(
     output = proc.stdout + proc.stderr
 
     message = f"{baseline} is not a readable archy snapshot; re-run `archy snapshot`: {reason}"
-    assert proc.returncode == 1
+    assert proc.returncode == 2
     assert "Traceback" not in output
     assert str(baseline) in output
     assert output == f"Error: {message}\n"

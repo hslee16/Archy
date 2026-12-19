@@ -189,7 +189,7 @@ def test_standalone_contracts_refuses_another_copy(tmp_path: Path, monkeypatch: 
 
     result = CliRunner().invoke(main, ["contracts", str(package)])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "which is not the copy scanned under" in result.stderr
 
 

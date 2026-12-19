@@ -29,7 +29,7 @@ def test_check_and_contracts_still_report_malformed_yaml(tmp_path: Path):
     (tmp_path / "archy.yaml").write_text("layers: [\n")
     for cmd in (["check", str(tmp_path)], ["contracts", str(tmp_path)]):
         result = CliRunner().invoke(main, cmd)
-        assert result.exit_code == 1, (cmd, result.output)
+        assert result.exit_code == 2, (cmd, result.output)
         assert "Traceback" not in result.output
         assert "archy.yaml" in result.output
 
@@ -114,7 +114,7 @@ def test_contracts_missing_config_exits_one(tmp_path: Path):
     # than a traceback.
     _make_empty_package_project(tmp_path)
     result = CliRunner().invoke(main, ["contracts", str(tmp_path)])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.exception is None or isinstance(result.exception, SystemExit)
 
 

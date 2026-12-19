@@ -308,7 +308,7 @@ def test_git_churn_since_garbage_refuses(tmp_path: Path):
         git_churn(repo, since="garbage-ref")
 
     result = CliRunner().invoke(main, ["hotspots", str(repo), "--since", "garbage-ref"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "garbage-ref" in result.output
 
 

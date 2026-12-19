@@ -576,7 +576,7 @@ def test_check_malformed_config_keeps_exact_error(
 
     result = CliRunner().invoke(main, args)
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert result.output == f"Error: config root must be a mapping in {config}\n"
 
 

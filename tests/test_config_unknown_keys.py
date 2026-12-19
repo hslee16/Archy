@@ -167,7 +167,7 @@ def typo_project(tmp_path: Path) -> Path:
 
 def test_check_fails_loudly_on_the_typo_and_finds_the_violation_once_fixed(typo_project: Path):
     typo = CliRunner().invoke(main, ["check", str(typo_project)])
-    assert typo.exit_code == 1, typo.output
+    assert typo.exit_code == 2, typo.output
     assert "Error:" in typo.stderr and "did you mean `forbid`?" in typo.stderr
     assert "No layer violations" not in typo.output
 

@@ -95,7 +95,7 @@ def test_affected_no_longer_prints_zero_tests(workspace: Path):
     result = CliRunner().invoke(
         main, ["affected", str(workspace), str(workspace / "packages/alpha/src/alpha/core.py")]
     )
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "0 test(s)" not in result.output
     assert result.output.startswith("Error: ")
     assert "packages/alpha/tests/test_core.py" in result.output

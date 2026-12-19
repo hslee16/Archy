@@ -93,7 +93,7 @@ def test_a_non_python_file_can_trigger_the_whole_suite(repo: Path):
 
 def test_a_ref_that_is_not_a_commit_is_refused_with_the_reason(repo: Path):
     result = CliRunner().invoke(main, ["affected", str(repo), "--since", "no-such-ref"])
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert "'no-such-ref' is not a git ref that resolves to a commit" in result.output
 
 

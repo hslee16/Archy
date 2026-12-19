@@ -281,7 +281,7 @@ def test_a_root_that_cannot_be_entered_is_one_line_not_a_traceback(tmp_path: Pat
     finally:
         root.chmod(0o755)
 
-    assert result.exit_code == 1, result.output
+    assert result.exit_code == 2, result.output
     assert isinstance(result.exception, SystemExit), result.exception
     assert "Error: permission denied: " in result.stderr
     assert str(root.resolve()) in result.stderr or str(root) in result.stderr

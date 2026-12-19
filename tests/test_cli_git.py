@@ -149,7 +149,7 @@ def test_since_refusal_message_and_status(tmp_path: Path, command: list[str], fm
         main, [*command, str(tmp_path), "--since", "no-such-ref", "--format", fmt]
     )
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     expected = "invalid --since value 'no-such-ref': not a git ref and not a date git understands"
     assert result.output == f"Error: {expected}\n"
     valid = runner.invoke(main, [*command, str(tmp_path), "--since", "HEAD", "--format", fmt])
@@ -228,6 +228,6 @@ def test_duplicates_rejects_out_of_range_flags_with_the_clean_error(
 
     result = CliRunner().invoke(main, ["duplicates", str(tmp_path), *args])
 
-    assert result.exit_code == 1
+    assert result.exit_code == 2
     assert message in result.output
     assert "Traceback" not in result.output
