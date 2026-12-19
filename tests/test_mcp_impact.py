@@ -9,12 +9,14 @@ from pathlib import Path
 
 import pytest
 
+from archy.affected import Affected
 from archy.gitlog import resolve_changed_paths
 from archy.graph import build_graph
 from archy.mcp import (
     _advertise_serialization_output_schemas,
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_affected,
     run_impact,
@@ -48,7 +50,6 @@ def test_archy_impact_rejects_max_chains_zero(acyclic_project: Path):
     Without the matching MCP guard, max_chains=0 silently returns impacted
     modules with empty chains (chains_omitted > 0) and no refusal.
     """
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     path = str(acyclic_project)
@@ -80,7 +81,6 @@ def test_run_affected_refuses_empty_files(acyclic_project: Path):
 
 def test_archy_impact_refuses_empty_files_on_the_wire(acyclic_project: Path):
     """MCP tool boundary carries the refusal as ToolError in both modes (#794 / #636)."""
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     path = str(acyclic_project)
@@ -123,9 +123,9 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
     changed one.
 
     `pkg.a` does `from pkg.b import thing` on line 1, so editing `pkg/b.py`
-    reaches `pkg.a` in exactly one hop. The old test asserted only
-    `isinstance(result, Impact)`, which the `-> Impact` annotation guarantees on
-    every return path, so an entirely empty `Impact` passed it (#441).
+    reaches `pkg.a` in exactly one hop. Asserting the chain contents, not just
+    `isinstance(result, Impact)`, is what stops an entirely empty `Impact` from
+    passing (#441).
     """
     result = run_impact(acyclic_project, files=[Path("pkg/b.py")])
 
@@ -137,9 +137,8 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
     assert chain.via == ("pkg.a", "pkg.b")
     assert [(h.source, h.target, h.lines) for h in chain.hops] == [("pkg.a", "pkg.b", (1,))]
 
-    # The old comment claimed this covered `mode='blast'` routing, but
-    # `run_impact` has no `mode` parameter, so nothing here went through it.
-    # Route through the tool so the claim the test makes is one it tests.
+    # `run_impact` has no `mode` parameter, so only the tool path exercises
+    # `mode='blast'` routing.
     _, structured = _call_tool(
         create_server(),
         "archy_impact",
@@ -152,10 +151,6 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
 
 
 def test_impact_mode_affected_returns_test_split(tmp_path: Path):
-    # v0.36 (#227): archy_impact(mode='affected') replaces archy_affected and
-    # returns the CI-shaped tests/modules split.
-    from archy.affected import Affected
-
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
@@ -250,7 +245,6 @@ def test_archy_impact_refuses_a_test_filter_that_matches_no_file(
     tmp_path: Path, test_filter: str, message: str
 ):
     """#660: the agent was told nothing imports the code when its filter matched no file."""
-    from archy.mcp_compat import ToolError
 
     args = _project_with_a_test_of_a(tmp_path)
     files = [Path("pkg/a.py")]
@@ -280,7 +274,6 @@ def test_archy_impact_keeps_the_static_caveat_when_a_sound_filter_selects_nothin
 
 
 def test_impact_tool_validates_mode(acyclic_project: Path):
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     with pytest.raises(ToolError):
@@ -293,8 +286,6 @@ def test_impact_tool_validates_mode(acyclic_project: Path):
 
 def test_impact_affected_expands_conftest(tmp_path: Path):
     """archy_impact(mode=affected) must expand conftest.py to the tests it serves."""
-    from archy.affected import Affected
-
     app = tmp_path / "app"
     app.mkdir()
     (app / "__init__.py").write_text("")

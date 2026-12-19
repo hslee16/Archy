@@ -9,12 +9,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
-from archy.gitlog import resolve_changed_paths
+from archy.cli import main
+from archy.gitlog import InvalidSinceError, resolve_changed_paths
 from archy.mcp import (
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
+    _duplicates_note,
     run_duplicates,
     run_what_to_refactor_next,
 )
@@ -39,7 +43,6 @@ def test_mcp_refusal_names_the_parameter_the_caller_sent(
     An agent acts on this text. `compute_duplicates` says `min_members`, which
     `archy_duplicates` does not take. Add a row for any other tool's refusal.
     """
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     listed = next(item for item in _list_tools(server) if item.name == tool)
@@ -79,8 +82,6 @@ def test_run_duplicates_says_why_it_found_nothing(acyclic_project: Path):
 
 
 def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_duplicates():
-    from archy.mcp_runs import _duplicates_note
-
     quiet = _duplicates_note(0, 0, 20)
     with_variants = _duplicates_note(0, 2, 20)
 
@@ -95,10 +96,6 @@ def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_
 
 def test_refactor_structural_lens_reports_unconsulted_signals(tmp_path: Path):
     """Two commits touch a.py; one branch gives CC 2, so fused measures (2, 2)."""
-    from click.testing import CliRunner
-
-    from archy.cli import main
-
     _init_git_repo(tmp_path)
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -162,8 +159,6 @@ def test_refactor_refuses_a_garbage_since_even_for_the_structural_lens(tmp_path:
     Otherwise `since="2025-O1-01"` reads as "nothing to prioritize" instead of as a
     mistake. The refusal needs a repository: with none there is no ref to resolve.
     """
-    from archy.gitlog import InvalidSinceError
-
     _hub_project(tmp_path, spokes=1)
     _init_git_repo(tmp_path)
     _git(tmp_path, "add", ".")
@@ -212,17 +207,17 @@ def test_refactor_validates_lens(acyclic_project: Path):
 
 
 def test_refactor_behavioral_lens_shape_and_ranking(tmp_path: Path):
-    # v0.36 (#227): the behavioral lens replaces archy_hotspots. It surfaces only
-    # CC x churn hotspots, ranked by hotspot_score (== cc_sum * churn).
+    # The behavioral lens surfaces only CC x churn hotspots, ranked by
+    # hotspot_score (== cc_sum * churn).
     _init_hotspot_repo(tmp_path)
     payload = run_what_to_refactor_next(
         tmp_path, lens="behavioral", top_n=20, since=None, min_risk=0.0
     )
     assert payload.note is None
     assert payload.since is None
-    # `shown` is `len(entries)` and `priorities` IS `entries`, so comparing them
-    # was an identity of the constructor (#441). The fixture has exactly two
-    # modules carrying functions, both under the top_n of 20, so both are shown.
+    # The fixture has exactly two modules carrying functions, both under the
+    # top_n of 20, so both are shown. Literals, not a comparison of two fields
+    # that derive from one value.
     assert payload.total == 2
     assert payload.shown == 2
     assert [e.module for e in payload.priorities] == ["pkg.hot", "pkg.cold"]
@@ -296,7 +291,6 @@ def test_what_to_refactor_next_fuses_both_lenses(tmp_path: Path):
     assert payload.git_available is True
     assert payload.note is None
     # Only `pkg.hot` clears both floors, so the fused ranking is one row long.
-    # `shown == len(priorities)` was an identity of the constructor (#441).
     assert payload.total == 1
     assert payload.shown == 1
     top = payload.priorities[0]

@@ -9,6 +9,7 @@ import pytest
 from archy.mcp import (
     create_server,
 )
+from archy.mcp_compat import ToolError
 from tests.conventions_helpers import _src_import_project
 from tests.mcp_helpers import call_tool as _call_tool
 
@@ -69,7 +70,6 @@ def test_conventions_tool_threads_include_tests_to_the_census(acyclic_project: P
 def test_conventions_tool_rejects_an_unknown_module(acyclic_project: Path):
     # A verdict without a reason is not actionable: an unknown name must fail
     # loudly rather than return an empty view that reads as "imports nothing".
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     with pytest.raises(ToolError):
@@ -83,7 +83,6 @@ def test_conventions_tool_rejects_an_unknown_module(acyclic_project: Path):
 def test_conventions_tool_rejects_a_nonsense_min_family(acyclic_project: Path):
     # Tier-2 usage error: an invalid argument value raises rather than
     # returning a confusing empty report (#229 error model).
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     with pytest.raises(ToolError):

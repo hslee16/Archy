@@ -12,6 +12,7 @@ from archy.mcp import (
     DiffErrorPayload,
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_payloads import ForbiddenEdge
 from archy.mcp_runs import (
     run_diff,
@@ -62,7 +63,6 @@ def test_error_model_tier2_raises_tier3_returns_in_band(acyclic_project: Path):
     # argument value) surfaces as isError (call_tool raises ToolError), while a
     # tier-3 recoverable condition (no archy.yaml, no baseline) comes back as a
     # normal in-band result the agent branches on.
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     path = str(acyclic_project)
@@ -87,8 +87,6 @@ def test_score_history_view_rejects_a_nonexistent_project_path(tmp_path: Path):
     missing = tmp_path / "no-such-project"
     assert not missing.exists()
 
-    from archy.mcp_compat import ToolError
-
     with pytest.raises(ToolError):
         _call_tool(
             create_server(),
@@ -104,8 +102,6 @@ def test_score_rejects_a_file_as_the_project_path(tmp_path: Path):
     # after mkdir failed, with the file left in place.
     project = tmp_path / "not-a-directory"
     project.write_text("x = 1\n")
-
-    from archy.mcp_compat import ToolError
 
     with pytest.raises(ToolError):
         _call_tool(create_server(), "archy_score", {"path": str(project)})
@@ -164,7 +160,6 @@ def test_archy_score_rejects_strict_tolerance_outside_unit_interval(acyclic_proj
     that, so delta is negative and still greater than -1. Tolerance 0.0 must
     fail that drop. Tolerance 1.0 must pass it.
     """
-    from archy.mcp_compat import ToolError
 
     _seed_score_history(acyclic_project, 0.99)
     server = create_server()

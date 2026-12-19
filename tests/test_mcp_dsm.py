@@ -15,6 +15,7 @@ from archy.mcp import (
     DSMTooLargePayload,
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_dsm,
     run_graph,
@@ -78,20 +79,13 @@ def test_tool_result_conforms_to_output_schema(
 @pytest.mark.parametrize("runner", [run_graph, run_dsm])
 def test_response_format_rejects_unknown_value(acyclic_project: Path, runner):
     # Both heavy tools validate the enum up front, before any graph work.
-    kwargs = (
-        dict(internal_only=True, max_nodes=500, top_n=20)
-        if runner is run_graph
-        else dict(
-            group_by="community",
-            weight="imports",
-            focus=None,
-            focus_depth=1,
-            package=None,
-            baseline_path=None,
-        )
-    )
     with pytest.raises(ValueError, match="response_format must be"):
-        runner(acyclic_project, response_format="xml", **kwargs)
+        if runner is run_graph:
+            run_graph(
+                acyclic_project, response_format="xml", internal_only=True, max_nodes=500, top_n=20
+            )
+        else:
+            _dsm(acyclic_project, "xml")
 
 
 def test_dsm_default_is_compact_summary(acyclic_project: Path):
@@ -290,7 +284,6 @@ def test_archy_dsm_refuses_a_name_that_matches_nothing(
     acyclic_project: Path, kwargs: dict, message: str
 ):
     """The tool used to return a clean-looking empty summary for a typo (#625)."""
-    from archy.mcp_compat import ToolError
 
     assert _dsm(acyclic_project).module_count > 0  # the unfiltered project is not empty
     with pytest.raises(ValueError, match=message):
@@ -314,7 +307,6 @@ def test_archy_dsm_refuses_a_name_that_matches_nothing(
 )
 def test_archy_dsm_refusal_names_the_near_misses(acyclic_project: Path, kwargs: dict, message: str):
     """The agent is told the right name, so its next call is right (#643)."""
-    from archy.mcp_compat import ToolError
 
     with pytest.raises(ValueError) as caught:
         _dsm(acyclic_project, **kwargs)
@@ -326,22 +318,12 @@ def test_archy_dsm_refusal_names_the_near_misses(acyclic_project: Path, kwargs: 
 
 def test_archy_dsm_rejects_negative_focus_depth(acyclic_project: Path):
     """MCP archy_dsm must reject focus_depth < 0 the way the CLI does."""
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     path = str(acyclic_project)
     message = "focus_depth must be >= 0; got -1"
     with pytest.raises(ValueError) as caught:
-        run_dsm(
-            acyclic_project,
-            response_format="summary",
-            group_by="community",
-            weight="imports",
-            focus=None,
-            focus_depth=-1,
-            package=None,
-            baseline_path=None,
-        )
+        _dsm(acyclic_project, focus_depth=-1)
     assert str(caught.value) == message
     with pytest.raises(ToolError, match=message):
         _call_tool(
@@ -351,16 +333,7 @@ def test_archy_dsm_rejects_negative_focus_depth(acyclic_project: Path):
         )
 
     # focus_depth=0 is a valid CLI bound and must still succeed.
-    summary = run_dsm(
-        acyclic_project,
-        response_format="summary",
-        group_by="community",
-        weight="imports",
-        focus=None,
-        focus_depth=0,
-        package=None,
-        baseline_path=None,
-    )
+    summary = _dsm(acyclic_project, focus_depth=0)
     assert isinstance(summary, DSMSummary)
     assert summary.module_count >= 0
 
@@ -419,7 +392,6 @@ def test_archy_dsm_names_the_allowed_group_by_or_weight_values(
     """The refusal must name the allowed values, not leak a raw pydantic error
     ("1 validation error for DSM ... https://errors.pydantic.dev/...", #645).
     """
-    from archy.mcp_compat import ToolError
 
     with pytest.raises(ValueError) as caught:
         _dsm(acyclic_project, **kwargs)
@@ -461,7 +433,6 @@ def test_unknown_tool_argument_is_refused(
     acyclic_project: Path, tool_name: str, args: dict, unknown: str
 ):
     """A misspelled or invented argument must raise ToolError naming the key (#662)."""
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     call_args = {**args, "path": str(acyclic_project)}

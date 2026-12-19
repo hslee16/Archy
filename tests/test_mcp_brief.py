@@ -10,6 +10,7 @@ import pytest
 from archy.mcp import (
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_payloads import ContractsPayload
 from archy.mcp_runs import (
     run_brief,
@@ -218,7 +219,6 @@ def test_brief_payload_has_the_cli_json_field_names(tmp_path: Path):
 
 
 def test_brief_rejects_a_nonsense_top_n(tmp_path: Path):
-    from archy.mcp_compat import ToolError
 
     project = _write_brief_project(tmp_path, with_config=False)
     with pytest.raises(ToolError):
