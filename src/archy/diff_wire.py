@@ -1,9 +1,9 @@
-"""Readers a snapshot file is parsed with: each refuses a value of the wrong JSON type.
+"""Readers a snapshot file is parsed with, and the sort key its rows use.
 
-Split from `archy.diff` so that module stays under CodeScene's 600-line file limit;
-nothing here knows what a snapshot is.
-
-archy:owns        canonical, expect_dict, expect_float, expect_int, expect_list
+Each `expect_*` refuses a value of the wrong JSON type; `canonical` is the stable
+JSON text rows are ordered by. Split from `archy.diff` to bring that module back
+under CodeScene's "Lines of Code in a Single File" limit; nothing here knows what
+a snapshot is.
 """
 
 from __future__ import annotations
