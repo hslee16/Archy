@@ -28,7 +28,7 @@ Usage:
     python archy_history.py --project . [--record] [--branch archy-history]
 
 archy:owns        Client, Conflict, HistoryError, Remote, append_row, commits_in,
-                  fetch_all, head_commit, main, month_path, render, run, score_row
+                  fetch_all, main, month_path, render, row_commit, run, score_row
 archy:mirrored-by Client also in scripts.archy_score_delta
 """
 
@@ -177,18 +177,19 @@ def _message(payload: object) -> str:
     return str(payload.get("message", "")) if isinstance(payload, dict) else ""
 
 
+def row_commit(line: str) -> str | None:
+    """The commit archy scored, which may differ from the workflow's GITHUB_SHA."""
+    try:
+        row = json.loads(line)
+    except json.JSONDecodeError:
+        return None
+    commit = row.get("commit") if isinstance(row, dict) else None
+    return commit if isinstance(commit, str) else None
+
+
 def commits_in(text: str) -> set[str]:
     """Every commit a history file already has a row for."""
-    seen: set[str] = set()
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        commit = row.get("commit") if isinstance(row, dict) else None
-        if isinstance(commit, str):
-            seen.add(commit)
-    return seen
+    return {commit for line in text.splitlines() if (commit := row_commit(line)) is not None}
 
 
 def month_path(row_line: str) -> str:
@@ -249,14 +250,6 @@ def append_row(
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, capture_output=True, text=True, check=False)
-
-
-def head_commit(project: Path) -> str | None:
-    sha = os.environ.get("GITHUB_SHA")
-    if sha:
-        return sha
-    out = run("git", "-C", str(project), "rev-parse", "HEAD")
-    return out.stdout.strip() or None if out.returncode == 0 else None
 
 
 def score_row(project: Path) -> str:
@@ -320,11 +313,13 @@ def main(argv: list[str] | None = None) -> int:
         history.parent.mkdir(parents=True, exist_ok=True)
         history.write_text(text, encoding="utf-8")
         if record:
-            commit = head_commit(project)
+            row_line = score_row(project)
+            commit = row_commit(row_line)
             if commit is not None and commit in commits_in(text):
+                # score --record also appended locally. Keep the rendered trend deduplicated.
+                history.write_text(text, encoding="utf-8")
                 print(f"history already has a row for {commit[:7]}")
             else:
-                row_line = score_row(project)
                 print(append_row(client, args.branch, row_line, commit), "history row")
     except HistoryError as exc:
         print(f"::warning::archy history: {exc}")

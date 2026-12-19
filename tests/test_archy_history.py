@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -298,39 +299,30 @@ def test_an_unparseable_line_in_history_does_not_hide_the_good_ones():
     assert ah.commits_in(text) == {COMMIT_A, COMMIT_B}
 
 
-FAKE_ARCHY = """#!/bin/bash
-# A stand-in for the real CLI: no install needed, and the output is deterministic.
-cmd="$1"; shift
-case "$cmd" in
-  score)
-    path="$1"; mkdir -p "$path/.archy"
-    row='{"commit": "'"${GITHUB_SHA}"'", "timestamp": "2026-10-28T12:00:00Z"}'
-    printf '%s\\n' "$row" >> "$path/.archy/history.jsonl"
-    ;;
-  trend)
-    n=$(wc -l < "$1/.archy/history.jsonl" | tr -d ' ')
-    echo "TREND-TABLE rows=$n"
-    ;;
-  render)
-    out=""
-    while [ $# -gt 0 ]; do
-      [ "$1" = "--out" ] && out="$2"
-      shift
-    done
-    echo "<html>trend</html>" > "$out"
-    ;;
-esac
-"""
+def fake_archy(
+    executable: str, command: str, project: str, *args: str
+) -> subprocess.CompletedProcess[str]:
+    """The checkout is always B, independent of the event that started the workflow."""
+    assert executable == "archy"
+    history = Path(project) / ".archy" / "history.jsonl"
+    stdout = ""
+    if command == "score":
+        assert "--record" in args
+        with history.open("a", encoding="utf-8") as stream:
+            stream.write(row(COMMIT_B) + "\n")
+    elif command == "trend":
+        count = len(history.read_text().splitlines()) if history.exists() else 0
+        stdout = f"TREND-TABLE rows={count}\n"
+    elif command == "render":
+        Path(args[args.index("--out") + 1]).write_text("<html>trend</html>", encoding="utf-8")
+    else:
+        pytest.fail(f"unexpected archy command: {command}")
+    return subprocess.CompletedProcess([executable, command, project, *args], 0, stdout, "")
 
 
 @pytest.fixture
 def cli_env(tmp_path: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch) -> Path:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    fake = bin_dir / "archy"
-    fake.write_text(FAKE_ARCHY)
-    fake.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setattr(ah, "run", fake_archy)
     monkeypatch.setenv("GITHUB_API_URL", gh.url)
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setenv("GITHUB_SHA", COMMIT_B)
@@ -364,6 +356,26 @@ def test_main_does_not_record_twice_for_a_rerun_of_the_same_commit(cli_env: Path
     ah.main(main_args(cli_env, "--record"))
     assert not puts(gh)
     assert len(gh.text(OCT).splitlines()) == 1
+
+
+@pytest.mark.parametrize("event_recorded", [False, True])
+def test_record_uses_the_scored_commit_when_checkout_differs_from_the_event(
+    cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, event_recorded: bool
+):
+    # The workflow was triggered by A, but actions/checkout selected B.
+    monkeypatch.setenv("GITHUB_SHA", COMMIT_A)
+    if event_recorded:
+        gh.set_file(OCT, row(COMMIT_A) + "\n")
+
+    for _ in range(3):
+        assert ah.main(main_args(cli_env, "--record")) == 0
+
+    expected = [COMMIT_A, COMMIT_B] if event_recorded else [COMMIT_B]
+    assert commits_of(gh) == expected
+    assert commits_in_text((cli_env / ".archy" / "history.jsonl").read_text()) == expected
+    if not event_recorded:
+        [commit] = gh.created_commits
+        assert commit["message"] == "archy: record score for bbbbbbb"
 
 
 def test_main_never_records_on_a_pull_request(
