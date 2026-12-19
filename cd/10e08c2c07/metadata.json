@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "cd10e08c2c07",
+  "strategy": "manual-commit",
+  "branch": "alee/codegraph-doc-tool-count",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/cd/10e08c2c07/0/metadata.json",
+      "transcript": "/cd/10e08c2c07/0/full.jsonl",
+      "content_hash": "/cd/10e08c2c07/0/content_hash.txt",
+      "prompt": "/cd/10e08c2c07/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2250,
+    "cache_creation_tokens": 1797197,
+    "cache_read_tokens": 226640297,
+    "output_tokens": 531879,
+    "api_call_count": 1103
+  }
+}
