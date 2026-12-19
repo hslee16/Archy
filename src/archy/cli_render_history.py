@@ -17,7 +17,7 @@ from archy.cli_render_common import (
     _score_delta_lines,
     _summary_to_text,
 )
-from archy.cycles import Cycle, CycleScan
+from archy.cycles import Cycle, CycleEdge, CycleScan
 from archy.diff import (
     CapturedSnapshot,
     DiffReport,
@@ -139,6 +139,8 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
                     "lines": list(e.lines),
                     "path": e.path,
                     "deferred": e.deferred,
+                    "kinds": list(e.kinds),
+                    "call_lines": list(e.call_lines),
                 }
                 for e in c.edges
             ],
@@ -389,6 +391,13 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     ]
 
 
+def _edge_lines(e: CycleEdge) -> str:
+    """`(line: 3)` for an import edge; `(call at line: 3)` when only a call makes the edge."""
+    if e.lines or not e.call_lines:
+        return _format_lines(e.lines)
+    return f"(call at {_format_lines(e.call_lines)[1:]}"
+
+
 def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
     """One cycle's block of `archy cycles` text: modules, edges, and the notes on them."""
     kind = "" if c.import_time else " (deferred: no import-time path)"
@@ -398,8 +407,8 @@ def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
     for e in c.edges:
         mark = "  [deferred]" if e.deferred else ""
         lines.append(
-            f"  {_location(e.path, e.lines)}{e.source} -> {e.target}  "
-            f"{_format_lines(e.lines)}{mark}"
+            f"  {_location(e.path, e.lines or e.call_lines)}{e.source} -> {e.target}  "
+            f"{_edge_lines(e)}{mark}"
         )
     if excluded is None and c.type_checking_edges:
         lines.append(

@@ -256,9 +256,16 @@ def _impact_to_text(result: Impact) -> str:
     return "\n".join(lines)
 
 
+def _edge_counts(g: nx.DiGraph) -> str:
+    """`N import edge(s)`, plus `M call-only edge(s)` when a call alone makes some (#1205)."""
+    call_only = sum(1 for _u, _v, kinds in g.edges(data="kinds") if kinds == ("call",))
+    imports = g.number_of_edges() - call_only
+    return f"{imports} import edge(s)" + (f", {call_only} call-only edge(s)" if call_only else "")
+
+
 def _graph_to_text(g: nx.DiGraph) -> str:
     internal = sorted(n for n, d in g.nodes(data=True) if not d.get("external"))
-    lines = [f"# {len(internal)} internal module(s), {g.number_of_edges()} import edge(s)"]
+    lines = [f"# {len(internal)} internal module(s), {_edge_counts(g)}"]
     for n in internal:
         lines.append(n)
         for t in sorted(g.successors(n)):

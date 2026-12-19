@@ -1,7 +1,8 @@
 """Strongly-connected-component cycle detection over an import graph.
 
 archy:owns        Cycle, CycleEdge, CycleScan, find_cycles, scan_cycles
-archy:mirrored-by CycleScan -> archy.cli_render_history, archy.mcp_runs_check,
+archy:mirrored-by CycleEdge -> archy.cli_render_history, archy.diff,
+                  CycleScan -> archy.cli_render_history, archy.mcp_runs_check,
                   archy.mcp_tools_check, find_cycles -> archy.diff, archy.score,
                   bench.acyclicity_dilution, bench.delta_direction,
                   scan_cycles -> archy.cli_history, archy.mcp_runs_check
@@ -27,6 +28,10 @@ class CycleEdge(BaseModel):
     # True when every import behind this edge is inside a function or a PEP 810
     # `lazy import`, so it does not run while the module is imported (#1191).
     deferred: bool = False
+    # `("import",)`, `("call",)` or both, and the call-site lines: a call-only edge
+    # has no import `lines`, so without these it printed `(line: ?)` (#1205).
+    kinds: tuple[str, ...] = ()
+    call_lines: tuple[int, ...] = ()
 
 
 class Cycle(BaseModel):
@@ -148,6 +153,8 @@ def find_cycles(graph: nx.DiGraph, *, min_size: int = 2) -> list[Cycle]:
                             lines=tuple(data.get("lines", ())),
                             path=graph.graph.get("relative_paths", {}).get(u, ""),
                             deferred=bool(data.get("deferred", False)),
+                            kinds=tuple(data.get("kinds", ())),
+                            call_lines=tuple(data.get("call_lines", ())),
                         )
                     )
         edges.sort(key=lambda e: (e.source, e.target))

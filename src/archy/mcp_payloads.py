@@ -377,6 +377,12 @@ class GraphEdge(BaseModel):
     target: str
     is_relative: bool
     lines: tuple[int, ...]
+    # What the edge is made of (#1205): `import`, `call` or both, the lines of its
+    # call sites, and whether every import behind it sits under TYPE_CHECKING.
+    # A call-only edge has no `lines`, so these are the only place its line is.
+    kinds: tuple[str, ...] = ()
+    call_lines: tuple[int, ...] = ()
+    type_checking_only: bool = False
 
 
 class GraphPayload(BaseModel):
