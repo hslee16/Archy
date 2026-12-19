@@ -221,4 +221,6 @@ def test_an_ignored_hangup_stays_ignored():
     [(0, "pass"), (1, "fail"), (2, "fail"), (3, "exit 3"), (4, "exit 4"), (5, "exit 5")],
 )
 def test_a_finished_run_reports_its_exit_status(code, verdict):
-    assert mutate.run([sys.executable, "-c", f"raise SystemExit({code})"], 30) == verdict
+    # What pytest prints last, so the run reads as pytest's and not as `uv` failing.
+    script = f"print('1 failed in 0.1s'); raise SystemExit({code})"
+    assert mutate.run([sys.executable, "-c", script], 30) == verdict

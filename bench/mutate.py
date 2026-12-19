@@ -73,6 +73,9 @@ FULL_SUITE_TIMEOUT = 900
 # Quiet mode prints one test file per line, and nothing when it resolved nothing.
 AFFECTED = ["uv", "run", "archy", "affected", ".", "--quiet"]
 
+# pytest's closing line ("3 passed in 0.12s", "1 error in 0.30s"), present whenever it ran.
+_PYTEST_SUMMARY = re.compile(r"\bin \d+(?:\.\d+)?s\b")
+
 _HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -131,7 +134,9 @@ def run(cmd: list[str], timeout: int) -> str:
 
     pytest exits 1 for a failed test and 2 when interrupted, which is how a mutant
     that breaks an import ends. Anything else (no tests collected, a usage or
-    internal error, death by signal) says nothing about the mutant.
+    internal error, death by signal) says nothing about the mutant, and neither
+    does a 1 or 2 without pytest's closing summary line: that is `uv` failing
+    before pytest started.
 
     A timeout is NOT a catch, and folding it into one would make every number
     here flatter than the truth: a suite that did not finish because the machine
@@ -163,8 +168,13 @@ def run_capturing(cmd: list[str], timeout: int) -> tuple[str, str]:
             # Also reached by Ctrl-C, which a separate group does not receive.
             _kill_group(proc)
         out.seek(0)
-        failed = next((ln for ln in out.read().splitlines() if ln.startswith("FAILED ")), "")
+        text = out.read()
+        failed = next((ln for ln in text.splitlines() if ln.startswith("FAILED ")), "")
     verdict = {0: "pass", 1: "fail", 2: "fail"}.get(code, f"exit {code}")
+    if verdict == "fail" and not _PYTEST_SUMMARY.search(text):
+        # `uv` exits 1 or 2 itself (no environment, a broken lock file) before pytest
+        # starts; with no pytest summary line that is not a mutant being caught.
+        verdict = f"exit {code}"
     return verdict, failed.removeprefix("FAILED ").split(" - ")[0]
 
 
