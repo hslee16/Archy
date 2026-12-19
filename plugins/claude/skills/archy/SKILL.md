@@ -142,7 +142,7 @@ Use this instead of the default `mode="blast"` when the question is "given this 
 
 Changed paths (CLI arguments/`--stdin` and MCP `files`) are relative to the
 project `path` first. A missing relative path is retried at the git work-tree
-root, if available, and used if it exists there and lies inside `path`. Thus git-root-relative paths
+root, if available, then the server's working directory, and used if it exists there and lies inside `path`. A named file that exists in the working directory but outside `path` is refused. Thus git-root-relative paths
 also work when `path` is a subdirectory such as `services/api`. Absolute paths
 are unchanged; without git or outside a work tree, resolution stays relative to
 `path`. To generate project-relative paths instead, run

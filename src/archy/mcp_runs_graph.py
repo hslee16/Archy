@@ -72,6 +72,7 @@ from archy.mcp_runs_core import (
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
+from archy.run_all import refuse_outside_unless_run_all
 from archy.scan_config import resolve_run_all
 
 # Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
@@ -89,6 +90,7 @@ def run_impact(
     co_change: bool = False,
 ) -> Impact:
     _require_files(files)
+    refuse_outside_unless_run_all(path, files, None)
     if max_chains == 0:
         raise ValueError("--max-chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
@@ -130,6 +132,7 @@ def run_affected(
     test_filter: str | None,
 ) -> Affected:
     _require_files(files)
+    refuse_outside_unless_run_all(path, files, resolve_run_all(path))
     return _affected(path, resolve_changed_paths(path, files), depth, test_filter)
 
 
