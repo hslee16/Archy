@@ -40,6 +40,7 @@ from archy.cli_render_history import (
 from archy.cycles import scan_cycles
 from archy.diff import (
     CapturedSnapshot,
+    Snapshot,
     compute_diff,
     create_baseline_command,
     default_baseline_path,
@@ -70,6 +71,7 @@ from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
 from archy.simulate import find_simulate
 from archy.smell_diff import measured_for, with_smells
+from archy.stale_baseline import shrunk, with_stale_baseline
 from archy.strict_smells import with_smell_findings
 from archy.trend import render_text as render_trend
 
@@ -327,6 +329,15 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
         click.echo(render_trend(rows, last_n=last_n, skipped=skipped))
 
 
+_SHRINK_ONLY = "archy.snapshot.shrink_only"
+
+
+def _remember_shrink_only(ctx: click.Context, _param: click.Parameter, value: bool) -> bool:
+    """Keep `--shrink-only` out of `snapshot`'s signature: it is one more mode of that command."""
+    ctx.meta[_SHRINK_ONLY] = value
+    return value
+
+
 @main.command()
 @path_argument()
 @click.option(
@@ -356,6 +367,18 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
         "the committed file changes more often."
     ),
 )
+@click.option(
+    "--shrink-only",
+    is_flag=True,
+    default=False,
+    expose_value=False,
+    callback=_remember_shrink_only,
+    help=(
+        "Rewrite the committed --findings-only baseline at --out (or the default path) "
+        "without the findings that no longer exist, and never add one. It locks in a "
+        "fix: a finding left in the file would pass as carried if it came back."
+    ),
+)
 @_layer_config_errors
 def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
@@ -363,13 +386,61 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
         raise click.UsageError(
             "--with-smells applies to --findings-only; a full snapshot records smells already."
         )
-    g, full = _load_graph_pair(path)
-    snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    if click.get_current_context().meta.get(_SHRINK_ONLY):
+        _shrink_baseline(path, out_path or default_baseline_path(path), with_smells)
+        return
+    snap = _capture_current(path)
     snap = _smells_to_store(snap, path, findings_only=findings_only and not with_smells)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
+
+
+def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
+    """`read_snapshot`, with an unreadable file reported as the command's error."""
+    try:
+        return read_snapshot(target)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _capture_current(path: Path) -> CapturedSnapshot:
+    """The tree at `path` as a snapshot, under the rules `archy.yaml` there declares."""
+    g, full = _load_graph_pair(path)
+    return take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+
+
+def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot:
+    """The findings-only baseline at `target`, or an error.
+
+    `--with-smells` is a usage error; a missing or full-snapshot file is an error naming the
+    command that creates the baseline.
+    """
+    if with_smells:
+        raise click.UsageError(
+            "--shrink-only only removes findings; --with-smells would record new ones."
+        )
+    baseline = _read_snapshot_or_exit(target)
+    if baseline is not None and baseline.findings_only:
+        return baseline
+    what = "not there" if baseline is None else "a full snapshot"
+    raise click.ClickException(
+        f"--shrink-only rewrites a --findings-only baseline, and {target} is {what}; "
+        f"create one with `{create_baseline_command(path, target)}`."
+    )
+
+
+def _shrink_baseline(path: Path, target: Path, with_smells: bool) -> None:
+    """`snapshot --shrink-only`: drop the findings `target` records that are fixed (#1182)."""
+    baseline = _baseline_to_shrink(path, target, with_smells)
+    current = _capture_current(path)
+    kept, dropped = shrunk(baseline, current)
+    if not dropped:
+        click.echo(f"# {target} has no fixed findings to remove")
+        return
+    write_snapshot(kept, target, findings_only=True, with_smells=kept.smells is not None)
+    click.echo(f"# {dropped} fixed finding(s) removed from {target}")
 
 
 def _smells_to_store(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
@@ -400,10 +471,7 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
         problem := strict_baseline_problem(path, target, suggested=Path("archy-baseline.json"))
     ):
         raise click.UsageError(problem)
-    try:
-        baseline = read_snapshot(target)
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+    baseline = _read_snapshot_or_exit(target)
     if baseline is None:
         raise click.ClickException(
             missing_baseline_hint(path, target, committed=baseline_path is not None)
@@ -571,6 +639,7 @@ def diff(
         if strict_smells:
             update["strict"] = with_smell_findings(update["strict"], result.smells)
     result = result.model_copy(update=update)
+    result = with_stale_baseline(result, baseline, root=path, target=None if since else req.target)
     _echo_diff(result, fmt, path, strict=strict)
     if result.strict is not None and not result.strict.passed:
         sys.exit(1)

@@ -83,6 +83,7 @@ from archy.smell_diff import (
     measured_for,
     with_smells,
 )
+from archy.stale_baseline import with_stale_baseline
 from archy.strict_smells import with_smell_findings
 
 _BRIEF_LOAD_BEARING_N = 5
@@ -166,10 +167,13 @@ class _Comparison(NamedTuple):
     root: Path
 
 
-def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False) -> _Comparison:
+def _compare(
+    path: Path, baseline: Snapshot, *, at_ref: bool = False, target: Path | None = None
+) -> _Comparison:
     """The current tree against `baseline`.
 
-    The one place that fills a diff report's `summary` and scan notes, so a
+    The one place that fills a diff report's `summary`, scan notes and
+    `stale_baseline` (when `target` is the baseline file), so a
     baseline from a file and one from a git ref cannot drift apart on them.
     `run_diff` and `_diff_at_ref` add `strict` themselves.
     """
@@ -190,6 +194,7 @@ def _compare(path: Path, baseline: Snapshot, *, at_ref: bool = False) -> _Compar
             "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }
     )
+    report = with_stale_baseline(report, baseline, root=path, target=target)
     return _Comparison(report, baseline, current, full, config_path, path)
 
 
@@ -271,7 +276,7 @@ def run_diff(
     if isinstance(stored, DiffErrorPayload):
         return stored
     snapshot, target = stored
-    compared = _compare(path, snapshot)
+    compared = _compare(path, snapshot, target=target)
     if not strict:
         return compared.report
     return _with_strict(compared, target=target, label=baseline or str(target))

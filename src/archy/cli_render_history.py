@@ -174,6 +174,8 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_sdp_lines(result),
         *_diff_smell_lines(result),
     ]
+    if result.stale_baseline is not None:
+        lines.extend(["", f"# stale baseline: {result.stale_baseline.note}"])
     if result.strict is not None:
         lines.append("")
         verdict = "PASS" if result.strict.passed else "FAIL"

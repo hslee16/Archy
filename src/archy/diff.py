@@ -14,8 +14,8 @@ and so the baseline shape is the same one the CLI emits.
 
 archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
                   DiffSummaryItem, ReachViolationSetDiff, ScoreDelta,
-                  SdpViolationSetDiff, Snapshot, ViolationSetDiff, compute_diff,
-                  create_baseline_command, default_baseline_path,
+                  SdpViolationSetDiff, Snapshot, StaleBaseline, ViolationSetDiff,
+                  compute_diff, create_baseline_command, default_baseline_path,
                   missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
                   snapshot_to_dict, strict_baseline_problem, strict_verdict,
                   take_snapshot, write_snapshot
@@ -26,16 +26,16 @@ archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_histor
                   ReachViolationSetDiff -> archy.score_compare, archy.simulate,
                   ScoreDelta -> archy.cli_render_common, archy.score_compare,
                   archy.simulate, SdpViolationSetDiff -> archy.score_compare,
-                  archy.simulate, Snapshot -> archy.diff_since, archy.mcp_runs_diff,
-                  archy.score_compare, ViolationSetDiff -> archy.score_compare,
-                  archy.simulate, create_baseline_command -> archy.cli_history,
-                  archy.mcp_runs_diff, default_baseline_path -> archy.cli_history,
-                  archy.mcp_runs_diff, missing_baseline_hint -> archy.cli_history,
-                  archy.mcp_runs_diff, read_snapshot -> archy.cli_history,
-                  archy.mcp_runs_diff, strict_baseline_problem -> archy.cli_history,
-                  archy.mcp_runs_diff, strict_verdict -> archy.cli_history,
-                  archy.mcp_runs_diff, write_snapshot -> archy.cli_history,
-                  archy.mcp_runs_diff
+                  archy.simulate, Snapshot -> archy.cli_history, archy.diff_since,
+                  archy.mcp_runs_diff, archy.score_compare, archy.stale_baseline,
+                  ViolationSetDiff -> archy.score_compare, archy.simulate,
+                  create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
+                  default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
+                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
+                  read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
+                  write_snapshot -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
@@ -158,6 +158,21 @@ class ReachViolationSetDiff(BaseModel):
     resolved: tuple[ReachViolation, ...] = ()
 
 
+class StaleBaseline(BaseModel):
+    """Findings a committed baseline still records that the tree no longer has (#1182).
+
+    Left in the file they are carried, so the fix is never locked in: bring the
+    violation back and `diff --strict` passes it as carried. `command` is the one
+    safe step that drops them.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    findings: int
+    command: str
+    note: str
+
+
 class DiffSummaryItem(BaseModel):
     model_config = ConfigDict(frozen=True)
 
@@ -205,6 +220,8 @@ class DiffReport(BaseModel):
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None
+    # Set only for a committed `--findings-only` baseline read from a file (#1182).
+    stale_baseline: StaleBaseline | None = None
 
 
 def take_snapshot(
