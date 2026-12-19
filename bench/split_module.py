@@ -40,21 +40,25 @@ import argparse
 import ast
 import sys
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 
 class SplitError(Exception):
     """A spec or a plan that must not be written; the message says what to change."""
 
 
-@dataclass
-class Segment:
+class Segment(BaseModel):
     """One top-level definition: its names and its source lines, comments included."""
 
-    names: list[str]
-    lines: list[str]
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    names: tuple[str, ...]
+    lines: tuple[str, ...]
     node: ast.stmt
 
 
@@ -96,15 +100,16 @@ def _is_type_checking(node: ast.If) -> bool:
     return ast.unparse(node.test) in {"TYPE_CHECKING", "typing.TYPE_CHECKING"}
 
 
-@dataclass
-class Source:
+class Source(BaseModel):
     """A parsed source: its imports, its definitions and the lines nothing accounts for."""
 
-    imports: list[ast.stmt]
-    type_checking: list[ast.stmt]
-    segments: list[Segment]
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    imports: tuple[ast.stmt, ...]
+    type_checking: tuple[ast.stmt, ...]
+    segments: tuple[Segment, ...]
     future: bool
-    stray: list[str]
+    stray: tuple[str, ...]
 
 
 def _span(node: ast.stmt) -> range:
@@ -150,7 +155,13 @@ def _read_source(path: Path) -> Source:
         kind = _kind(node)
         if kind == "definition":
             start = _start_line(node, lines)
-            segments.append(Segment(_names_of(node), lines[start - 1 : _span(node).stop - 1], node))
+            segments.append(
+                Segment(
+                    names=tuple(_names_of(node)),
+                    lines=tuple(lines[start - 1 : _span(node).stop - 1]),
+                    node=node,
+                )
+            )
             covered.update(range(start, _span(node).stop))
             continue
         covered.update(_span(node))
@@ -165,7 +176,13 @@ def _read_source(path: Path) -> Source:
         for i, line in enumerate(lines, start=1)
         if i not in covered and line.strip()
     ]
-    return Source(imports, checking, segments, future, stray)
+    return Source(
+        imports=tuple(imports),
+        type_checking=tuple(checking),
+        segments=tuple(segments),
+        future=future,
+        stray=tuple(stray),
+    )
 
 
 def _assign(spec: dict, defined: set[str]) -> dict[str, str]:
@@ -197,7 +214,7 @@ def _owners(spec: dict, source: Source) -> dict[str, str]:
     return owner
 
 
-def _used_names(segments: list[Segment]) -> set[str]:
+def _used_names(segments: Sequence[Segment]) -> set[str]:
     used: set[str] = set()
     for seg in segments:
         for node in ast.walk(seg.node):
@@ -217,7 +234,7 @@ def _render_import(node: ast.stmt, keep: list[ast.alias]) -> str:
     return f"import {parts}"
 
 
-def _kept_imports(nodes: list[ast.stmt], used: set[str]) -> list[str]:
+def _kept_imports(nodes: Sequence[ast.stmt], used: set[str]) -> list[str]:
     out: list[str] = []
     for node in nodes:
         assert isinstance(node, (ast.Import, ast.ImportFrom))
@@ -272,7 +289,7 @@ def _refuse_cycle(cross: dict[str, dict[str, list[str]]]) -> None:
 
 
 def _module_text(
-    head: list[str], imports: list[str], checking: list[str], segments: list[Segment]
+    head: list[str], imports: list[str], checking: list[str], segments: Sequence[Segment]
 ) -> str:
     if checking:
         imports = [*imports, "from typing import TYPE_CHECKING"]

@@ -62,7 +62,7 @@ def _spec(**modules: list[str]) -> dict:
     }
 
 
-def _split(tmp_path: Path) -> dict:
+def _split() -> dict:
     spec = _spec(consts=["LIMIT", "suffix", "sep"], logic=["Model", "collect"])
     spec["facade"] = {"names": ["Model", "collect"]}
     return spec
@@ -72,7 +72,7 @@ def test_definitions_move_verbatim_with_their_comment_decorator_and_imports(
     tmp_path: Path,
 ) -> None:
     base = _package(tmp_path)
-    split_module.write_plan(split_module.plan_split(_split(base), base))
+    split_module.write_plan(split_module.plan_split(_split(), base))
 
     consts = (base / "pkg" / "consts.py").read_text()
     logic = (base / "pkg" / "logic.py").read_text()
@@ -91,7 +91,7 @@ def test_definitions_move_verbatim_with_their_comment_decorator_and_imports(
 
 def test_the_split_package_still_runs_through_the_facade(tmp_path: Path) -> None:
     base = _package(tmp_path)
-    split_module.write_plan(split_module.plan_split(_split(base), base))
+    split_module.write_plan(split_module.plan_split(_split(), base))
     out = subprocess.run(
         [sys.executable, "-c", "import pkg.big as b; print(b.collect(None))"],
         cwd=base,
@@ -173,7 +173,7 @@ def test_a_chained_assignment_cannot_be_split_across_modules(tmp_path: Path) -> 
 
 def test_a_facade_name_the_source_does_not_define_is_refused(tmp_path: Path) -> None:
     base = _package(tmp_path)
-    spec = _split(base)
+    spec = _split()
     spec["facade"] = {"names": ["ghost"]}
     with pytest.raises(split_module.SplitError, match="facade: 'ghost'"):
         split_module.plan_split(spec, base)
@@ -182,7 +182,7 @@ def test_a_facade_name_the_source_does_not_define_is_refused(tmp_path: Path) -> 
 def test_a_line_missing_from_the_output_fails_the_proof(tmp_path: Path) -> None:
     base = _package(tmp_path)
     source = split_module._read_source(base / "pkg" / "big.py")
-    plan = split_module.plan_split(_split(base), base)
+    plan = split_module.plan_split(_split(), base)
     split_module._assert_nothing_lost(source, plan.files)  # the whole output passes
     dropped = {p: t.replace("    return name[-LIMIT:]\n", "") for p, t in plan.files.items()}
     assert dropped != plan.files
