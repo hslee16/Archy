@@ -9,8 +9,8 @@ baseline that had never seen it, and `--strict` failed a clean tree for good.
 The baseline gets those Python files from where they sit: a tracked
 export-ignored file from the ref itself, an ignored or submodule file from disk.
 A disk copy never replaces a file already written, so a file tracked at the ref keeps
-its content there even when it has since been untracked and ignored. The scan reads Python and `archy.yaml` only, so nothing
-else is copied.
+its content there even when it has since been untracked and ignored. The scan reads
+Python and `archy.yaml` only, so nothing else is copied.
 
 archy:owns        overlay_unarchived
 """
@@ -46,22 +46,25 @@ def _names(raw: bytes) -> list[str]:
 
 def overlay_unarchived(repo: Path, ref: str, into: Path) -> None:
     """Add to `into` (the extracted `ref`) the files its archive left out."""
-    tree = _git(repo, "ls-tree", "-r", "-z", ref)
-    submodules: list[str] = []
-    tracked: list[str] = []
-    for entry in _names(tree):
-        meta, _, name = entry.partition("\t")
-        mode = meta.split(" ", 1)[0]
-        (submodules if mode == _SUBMODULE_MODE else tracked).append(name)
+    tracked, submodules = _tree_entries(repo, ref)
     for name in tracked:
         if _wanted(name) and not (into / name).exists():
             _write(into / name, _git(repo, "show", f"{ref}:{name}"))
     ignored = _names(_git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard"))
-    for name in ignored:
+    on_disk = [*ignored, *(n for sub in submodules for n in _walk(repo, sub))]
+    for name in on_disk:
         _copy_from_disk(repo, name, into)
-    for submodule in submodules:
-        for name in _walk(repo, submodule):
-            _copy_from_disk(repo, name, into)
+
+
+def _tree_entries(repo: Path, ref: str) -> tuple[list[str], list[str]]:
+    """`(files, submodule paths)` in the tree at `ref`."""
+    files: list[str] = []
+    submodules: list[str] = []
+    for entry in _names(_git(repo, "ls-tree", "-r", "-z", ref)):
+        meta, _, name = entry.partition("\t")
+        is_submodule = meta.split(" ", 1)[0] == _SUBMODULE_MODE
+        (submodules if is_submodule else files).append(name)
+    return files, submodules
 
 
 def _walk(repo: Path, relative_dir: str) -> list[str]:
@@ -76,10 +79,10 @@ def _walk(repo: Path, relative_dir: str) -> list[str]:
 
 def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
     target = into / name
-    source = repo / name
-    if _wanted(name) and not target.exists() and source.is_file():
-        with contextlib.suppress(OSError):
-            _write(target, source.read_bytes())
+    if not _wanted(name) or target.exists():
+        return
+    with contextlib.suppress(OSError):
+        _write(target, (repo / name).read_bytes())
 
 
 def _write(target: Path, data: bytes) -> None:
