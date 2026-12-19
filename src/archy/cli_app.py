@@ -1,12 +1,12 @@
 """The `archy` command group and the helpers every command shares.
 
 archy:owns        format_option, main, path_argument, since_option
-archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_conventions, archy.cli_git,
-                  archy.cli_health, archy.cli_install,
+archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_health, archy.cli_install,
                   _layer_config_errors -> archy.cli_check, archy.cli_history,
                   _load_graph -> archy.cli_git, archy.cli_graph, archy.cli_history,
                   _require -> archy.cli_conventions, archy.cli_git, archy.cli_graph,
-                  archy.cli_history
+                  archy.cli_history, _scan_args_or_exit -> archy.cli_conventions,
+                  archy.cli_git, archy.cli_install
 archy:gates       exit 141 (hardcoded)
 """
 
@@ -37,7 +37,7 @@ from archy.layers import (
 )
 from archy.scan_config import (
     graph_kwargs,
-    resolve_max_modules,
+    scan_args,
 )
 
 
@@ -174,16 +174,23 @@ def _graph_kwargs_or_exit(path: Path) -> dict:
         raise click.ClickException(str(exc)) from exc
 
 
+def _scan_args_or_exit(path: Path) -> dict:
+    """`scan_args` for CLI callers: one config read, LayerConfigError as a one-line Error."""
+    try:
+        return scan_args(path)
+    except LayerConfigError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
 def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:
     try:
         g = build_graph(
             path,
-            **_graph_kwargs_or_exit(path),
-            max_modules=resolve_max_modules(path),
+            **_scan_args_or_exit(path),
         )
     except (ScanTooLargeError, LayerConfigError) as exc:
-        # Too large a scan, or a bad config (resolve_max_modules loads it too):
-        # both keep the same one-line Error.
+        # Too large a scan, or a configured root that is not a directory
+        # (raised while scanning): both keep the same one-line Error.
         raise click.ClickException(str(exc)) from exc
     if internal_only:
         external = {n for n, d in g.nodes(data=True) if d.get("external")}

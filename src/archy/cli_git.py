@@ -17,9 +17,9 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
-    _graph_kwargs_or_exit,
     _load_graph,
     _require,
+    _scan_args_or_exit,
     format_option,
     main,
     path_argument,
@@ -79,9 +79,6 @@ from archy.refactor import (
     compute_refactor_priorities,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
-from archy.scan_config import (
-    resolve_max_modules,
-)
 
 
 class _HotspotsOptions(BaseModel):
@@ -465,9 +462,7 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
 def _parse_or_exit(path: Path):
     """Parse the project for the duplicate scan, refusing one that is too large."""
     try:
-        return parse_project(
-            path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
-        )
+        return parse_project(path, **_scan_args_or_exit(path))
     except ScanTooLargeError as exc:
         raise click.ClickException(str(exc)) from exc
 

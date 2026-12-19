@@ -15,13 +15,10 @@ from typing import TYPE_CHECKING
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _graph_kwargs_or_exit, main, path_argument
+from archy.cli_app import _graph_kwargs_or_exit, _scan_args_or_exit, main, path_argument
 from archy.graph import (
     ScanTooLargeError,
     discover_modules,
-)
-from archy.scan_config import (
-    resolve_max_modules,
 )
 
 if TYPE_CHECKING:
@@ -61,11 +58,12 @@ def index_sync(path: Path) -> None:
     db = default_db_path(path)
     conn = _open_index_or_exit(db, path)
     try:
-        modules = discover_modules(path, **_graph_kwargs_or_exit(path))
+        scan = _scan_args_or_exit(path)
+        limit = scan.pop("max_modules")
+        modules = discover_modules(path, **scan)
         # Apply the same scan-size backstop as the graph commands: `index sync`
         # reparses every changed file, so a stray 40k-file vendored dir would
         # wedge here too even though it never builds the graph (#216).
-        limit = resolve_max_modules(path)
         if limit and len(modules) > limit:
             raise click.ClickException(str(ScanTooLargeError(len(modules), path.resolve(), limit)))
         try:

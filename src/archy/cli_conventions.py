@@ -16,7 +16,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _graph_kwargs_or_exit, _require, format_option, main, path_argument
+from archy.cli_app import _require, _scan_args_or_exit, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
     _no_verdict_error,
@@ -184,8 +184,7 @@ def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str)
         view = compute_module_view(
             path,
             module,
-            **_graph_kwargs_or_exit(path),
-            max_modules=resolve_max_modules(path),
+            **_scan_args_or_exit(path),
             include_tests=include_tests,
         )
     except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
@@ -201,8 +200,7 @@ def _census_or_exit(path: Path, *, min_family: int, include_tests: bool) -> Conv
     try:
         return compute_conventions(
             path,
-            **_graph_kwargs_or_exit(path),
-            max_modules=resolve_max_modules(path),
+            **_scan_args_or_exit(path),
             min_family=min_family,
             include_tests=include_tests,
         )
@@ -433,9 +431,7 @@ def _derive_headers_or_exit(
     report: ConventionsReport, path: Path, *, include_tests: bool
 ) -> tuple[ModuleHeader, ...]:
     try:
-        modules = discover_modules(
-            path, **_graph_kwargs_or_exit(path), max_modules=resolve_max_modules(path)
-        )
+        modules = discover_modules(path, **_scan_args_or_exit(path))
         return compute_headers(report, path, modules, include_tests=include_tests)
     except (ScanTooLargeError, LayerConfigError) as exc:
         raise click.ClickException(str(exc)) from exc
