@@ -159,6 +159,9 @@ def contracts_unverified(
     """
     if not config.forbid or violations:
         return False
+    # The hint and edge-gap clauses are implied by `unlayered_modules` (hints are
+    # derived from it, and an edge is ungoverned only when an endpoint is
+    # unlayered). They stay as documentation of what a run cannot vouch for (#808).
     return (
         coverage.governs_nothing
         or coverage.governs_no_edges
