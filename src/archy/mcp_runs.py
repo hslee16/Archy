@@ -22,7 +22,13 @@ from archy.mcp_runs_core import (
     resolve_against,
     validate_impact_mode,
 )
-from archy.mcp_runs_diff import run_diff, run_simulate, run_snapshot, run_trend
+from archy.mcp_runs_diff import (
+    apply_strict_smells,
+    run_diff,
+    run_simulate,
+    run_snapshot,
+    run_trend,
+)
 from archy.mcp_runs_git import (
     _duplicates_note,
     run_duplicates,
@@ -50,6 +56,7 @@ __all__ = [
     "_manager_cache_key",
     "_manager_for",
     "_pagerank",
+    "apply_strict_smells",
     "contracts_verdict",
     "resolve_against",
     "run_affected",

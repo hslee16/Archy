@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.cycles import Cycle
 from archy.diff import DiffReport
 from archy.gitlog import resolve_repo_root
+from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 
 # GitHub's documented limit: 10 annotations per level (error, warning, notice) per step.
@@ -175,16 +176,28 @@ def _cycle(c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]) -> Anno
     )
 
 
+def _smell(f: Finding, level: str, root: Path, *, bases: tuple[Path, ...]) -> Annotation:
+    return Annotation(
+        level=level,
+        title="archy new smell",
+        message=f"{f.function}: {f.reason}",
+        path=_anchored(f.path, root, bases=bases),
+        line=f.line,
+    )
+
+
 def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[Annotation]:
     """One annotation per finding the diff reports as added.
 
     An error only under `--strict`, the one case where the command fails on it;
     otherwise a warning, so the annotation never claims a failure the exit code
-    does not carry.
+    does not carry. A gained smell is an error only under `--strict-smells`, which
+    is when the strict verdict carries a finding of kind `smell`.
     """
     level = "error" if strict else "warning"
     tail = "; the baseline has no such edge"
     bases = _anchor_candidates(root)
+    smell_level = "error" if _smells_fail(result) else "warning"
     return [
         *(_violation(v, level, tail, root, bases=bases) for v in result.violations.added),
         *(
@@ -196,7 +209,17 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             _sdp(v, "warning", "; not an SDP violation in the baseline", root, bases=bases)
             for v in result.sdp_violations.added
         ),
+        *(_smell(f, smell_level, root, bases=bases) for f in _gained_smells(result)),
     ]
+
+
+def _smells_fail(result: DiffReport) -> bool:
+    return result.strict is not None and any(f.kind == "smell" for f in result.strict.findings)
+
+
+def _gained_smells(result: DiffReport) -> tuple[Finding, ...]:
+    """The smells gained since the baseline; none when they were not compared."""
+    return () if result.smells is None else result.smells.gained
 
 
 def check_annotations(

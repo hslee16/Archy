@@ -48,6 +48,8 @@ only the rules that could have fired.
 archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
                   apply_rules_fingerprint, evaluate_strict, module_paths_for,
                   weakened_rules
+archy:mirrored-by StrictFinding -> archy.diff, archy.strict_smells,
+                  StrictVerdict -> archy.diff, archy.strict_smells
 """
 
 from __future__ import annotations
@@ -84,7 +86,7 @@ class StrictFinding(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    kind: str  # "cycle", "violation", "required", or "rule"
+    kind: str  # "cycle", "violation", "required", "rule", or "smell"
     modules: tuple[str, ...]
     # For a cycle: its edges that no baseline cycle has (the ones that closed
     # it). For a violation: the forbidden edge itself.
@@ -117,6 +119,9 @@ class StrictVerdict(BaseModel):
     # evaluate them.
     forbid_rules_checkable: int = 0
     required_rules: int = 0
+    # Set under `--strict-smells` when the smells could not be compared, so the
+    # verdict does not read as "no new smell" for a gate that never looked (#1511).
+    smells_unchecked: str | None = None
 
     @computed_field
     @property
@@ -139,7 +144,7 @@ class StrictVerdict(BaseModel):
         )
         lines = self._finding_lines(carried) if self.findings else [self._pass_line(carried)]
         scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
-        extra = (scope, self.rules_hint)
+        extra = (scope, self.rules_hint, self.smells_unchecked)
         return "\n".join([*lines, *(line for line in extra if line)])
 
     def _pass_line(self, carried: str) -> str:
