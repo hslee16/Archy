@@ -59,7 +59,14 @@ NETWORK_MODULES = frozenset(
 
 # The only modules allowed to run a subprocess, and the only program they run.
 SUBPROCESS_MODULES = frozenset(
-    {"coupling.py", "gitcheckout.py", "gitlog.py", "hotspots.py", "history.py"}
+    {
+        "coupling.py",
+        "gitcheckout.py",
+        "gitcheckout_overlay.py",
+        "gitlog.py",
+        "hotspots.py",
+        "history.py",
+    }
 )
 GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive", "blame", "diff", "ls-files"})
 # `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.

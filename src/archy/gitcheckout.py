@@ -3,8 +3,9 @@
 `git archive` writes the tree at the ref into a temporary directory, so the
 working tree, the index and `.git` are never touched, and there is no worktree
 registration to clean up if the run is interrupted: the one thing to remove is the
-directory, and it is removed on every exit path. Submodules are not in an archive,
-which is the same as not scanning them. The whole repository is extracted, not
+directory, and it is removed on every exit path. An archive leaves out export-ignored
+files, gitignored files and submodule contents, all of which the current scan reads, so
+`gitcheckout_overlay` adds their Python files back (#1231). The whole repository is extracted, not
 just the project folder, so a config or package above the project still resolves.
 
 archy:owns        checkout_at
@@ -22,6 +23,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
+from archy.gitcheckout_overlay import overlay_unarchived
 from archy.gitlog import require_commit
 
 
@@ -37,6 +39,7 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
     scratch = Path(tempfile.mkdtemp(prefix="archy-at-ref-"))
     try:
         _extract(repo, ref, scratch)
+        overlay_unarchived(repo, ref, scratch)
         yield scratch / root.resolve().relative_to(repo.resolve())
     finally:
         shutil.rmtree(scratch, ignore_errors=True)

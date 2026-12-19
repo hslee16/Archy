@@ -47,13 +47,18 @@ def with_smells(
     scan_kwargs: dict,
     *,
     git_visible: bool = False,
+    exclude: frozenset[str] = frozenset(),
 ) -> _Snap:
     """`snapshot` carrying the smells under `root`, the tree it was taken from.
 
     Set `git_visible` for a working tree compared with a git ref: a file the ref
-    can never hold would otherwise report every smell in it as gained.
+    can never hold would otherwise report every smell in it as gained. `exclude`
+    names files (relative to `root`) to leave out: the same files, seen from a
+    ref's side, that `git_visible` drops from the working tree.
     """
     only = git_visible_python(root) if git_visible else None
+    if exclude:
+        only = frozenset(python_files(root, scan_kwargs)) - exclude if only is None else only
     smells = collect_smells(root, only=only, thresholds=health_rules(root), **scan_kwargs)
     return snapshot.model_copy(update={"smells": smells})
 
