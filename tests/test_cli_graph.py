@@ -722,3 +722,19 @@ def test_load_graph_errors_stay_one_line(
     assert result.exit_code == 1
     assert result.stdout == ""
     assert result.stderr == f"Error: {error}\n"
+
+
+def test_dot_output_escapes_quotes_and_backslashes_in_ids():
+    """A `"` or `\\` in a node name must not end the DOT string early (#781)."""
+    import networkx as nx
+
+    from archy.cli_graph import _graph_to_dot
+
+    g = nx.DiGraph()
+    g.add_node('pkg.q"x.m')
+    g.add_node("pkg.a\\b")
+    g.add_edge('pkg.q"x.m', "pkg.a\\b")
+    dot = _graph_to_dot(g)
+    assert '"pkg.q\\"x.m"[];' in dot
+    assert '"pkg.a\\\\b"[];' in dot
+    assert '"pkg.q\\"x.m" -> "pkg.a\\\\b";' in dot

@@ -611,12 +611,17 @@ def _affected_test_paths(graph: nx.DiGraph, result: Affected) -> list[str]:
     return out
 
 
+def _dot_id(name: str) -> str:
+    """A name as a quoted DOT id: backslash first, then the quote (#781)."""
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def _graph_to_dot(g: nx.DiGraph) -> str:
     lines = ["digraph imports {", '  rankdir="LR";']
     for n, d in sorted(g.nodes(data=True)):
         style = ' style="dashed" color="gray"' if d.get("external") else ""
-        lines.append(f'  "{n}"[{style.strip()}];')
+        lines.append(f"  {_dot_id(n)}[{style.strip()}];")
     for u, v in sorted(g.edges()):
-        lines.append(f'  "{u}" -> "{v}";')
+        lines.append(f"  {_dot_id(u)} -> {_dot_id(v)};")
     lines.append("}")
     return "\n".join(lines)
