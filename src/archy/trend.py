@@ -32,7 +32,7 @@ def render_text(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str
         "",
         summary,
         "",
-        f"{'when':<17} {'commit':<8} {'scope':<13} {'score':>6} "
+        f"{'when (UTC)':<17} {'commit':<8} {'scope':<13} {'score':>6} "
         f"{'mod':>5} {'acy':>5} {'dep':>5} {'eq':>5} {'cpx':>5}",
         f"{'-' * 17} {'-' * 8} {'-' * 13} {'-' * 6} "
         f"{'-' * 5} {'-' * 5} {'-' * 5} {'-' * 5} {'-' * 5}",
