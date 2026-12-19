@@ -91,8 +91,8 @@ class SurfaceFamily(BaseModel):
     `kind='helper'`  -- one function per output surface in a single module
                         (`_x_to_text` / `_x_to_json`), `surfaces` are the
                         differing trailing segments.
-    `kind='mirrored'` -- one name defined in several modules, `surfaces`
-                        are those modules.
+    `kind='mirrored'` -- one CLASS name defined in several modules,
+                        `surfaces` are those modules.
     `kind='consumer'` -- one definition imported by several modules, which is
                         the shape a stem-keyed census cannot see: `module` is
                         the defining module and `surfaces` are the importers.
