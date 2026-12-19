@@ -233,12 +233,14 @@ _T = TypeVar("_T")
 def _warm_or_cold(
     path: Path,
     kwargs: dict,
-    warm: Callable[[IndexManager], _T],
+    warm: Callable[..., _T],
     cold: Callable[..., _T],
 ) -> _T:
-    """`warm(manager)` via the per-root IndexManager, else `cold(path, ...)`.
+    """`warm(manager, max_modules=...)` via the per-root IndexManager, else `cold(path, ...)`.
 
-    `kwargs` carries `max_modules` and the scan options to both routes.
+    `kwargs` carries `max_modules` and the scan options to both routes; the warm
+    callable takes `max_modules` because the manager checks the scan-size guard
+    inside its own sync (#1252), where the discovery walk already happened.
 
     The cold path runs for a subtree that gets no manager (see `_manager_for`)
     and on a cache failure (`sqlite3.Error`, `OSError`). A `ScanTooLargeError`
