@@ -512,6 +512,9 @@ def _graph_payload_from(
             target=e["target"],
             is_relative=bool(e.get("is_relative", False)),
             lines=tuple(e.get("lines", ())),
+            kinds=tuple(e.get("kinds", ())),
+            call_lines=tuple(e.get("call_lines", ())),
+            type_checking_only=bool(e.get("type_checking_only", False)),
         )
         for e in data["edges"]
     )
