@@ -21,7 +21,8 @@ from archy.gitlog import git_visible_python
 from archy.graph import scanning_ref
 from archy.health import python_files
 from archy.layers import discover_config
-from archy.smell_diff import with_smells
+from archy.layers_config import health_rules
+from archy.smell_diff import collect_smells
 
 # `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
 LoadPair = Callable[[Path], tuple]
@@ -45,4 +46,6 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
     with checkout_at(path, ref) as base, scanning_ref(ref):
         graph, full = load_pair(base)
         snapshot = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
-        return with_smells(snapshot, base, scan(base), exclude=_never_in_a_ref(path, scan))
+        only = frozenset(python_files(base, scan(base))) - _never_in_a_ref(path, scan)
+        smells = collect_smells(base, only=only, thresholds=health_rules(base), **scan(base))
+        return snapshot.model_copy(update={"smells": smells})

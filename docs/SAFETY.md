@@ -13,7 +13,7 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 | | |
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
-| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
+| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
 | Your analysed code | Parsed with tree-sitter, never imported or executed. |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
@@ -59,7 +59,7 @@ Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log ...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`
 or `archive --format=tar <ref>`, with the arguments the test allows for each, and
-all six subcommands are actually exercised. `blame` is what
+all eight subcommands are actually exercised. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
 `archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
 that differ from a ref (`archy health --since REF`), and `ls-files --cached` the files
 a ref could hold (`archy diff --since REF`). `archive` is what

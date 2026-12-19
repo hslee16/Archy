@@ -68,7 +68,9 @@ SUBPROCESS_MODULES = frozenset(
         "history.py",
     }
 )
-GIT_SUBCOMMANDS = frozenset({"rev-parse", "log", "archive", "blame", "diff", "ls-files"})
+GIT_SUBCOMMANDS = frozenset(
+    {"rev-parse", "log", "archive", "blame", "diff", "ls-files", "ls-tree", "show"}
+)
 # `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.
 GIT_ARCHIVE_ARGS = frozenset({"--format=tar", "HEAD"})
 # Flags/operands after the subcommand. A write flag such as --output= must not
@@ -87,7 +89,11 @@ GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1
 # `blame` reads line history, `diff` and `ls-files` list paths: none can write.
 GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
 GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
-GIT_LS_FILES_ARGS = frozenset({"--cached", "--others", "--exclude-standard", "-z", "--", "*.py"})
+GIT_LS_FILES_ARGS = frozenset(
+    {"--cached", "--others", "--ignored", "--exclude-standard", "-z", "--", "*.py"}
+)
+# `ls-tree` lists a tree and `show REF:PATH` prints one blob: neither writes.
+GIT_LS_TREE_ARGS = frozenset({"-r", "-z", "HEAD"})
 
 
 def _snapshot(root: Path) -> dict[str, str]:
@@ -124,6 +130,9 @@ def sandbox(tmp_path, monkeypatch):
     (proj / "pkg" / "__init__.py").write_text("")
     (proj / "pkg" / "a.py").write_text("from pkg import b\n\n\ndef f():\n    return b.g()\n")
     (proj / "pkg" / "b.py").write_text("def g():\n    return 1\n")
+    # `export-ignore` keeps it out of `git archive`, so `diff --since` reads it with `show` (#1231).
+    (proj / "pkg" / "legacy.py").write_text("def old():\n    return 0\n")
+    (proj / ".gitattributes").write_text("pkg/legacy.py export-ignore\n")
     (proj / "archy.yaml").write_text(
         "layers:\n  low:\n    modules: ['pkg.b']\n  high:\n    modules: ['pkg.a']\n"
         "forbid:\n  - {from: low, to: high}\n"
@@ -502,11 +511,14 @@ def _assert_read_only_git(recorded: list[list[str]]) -> None:
             ]
         elif argv[3] == "archive":
             bad = [a for a in rest if a not in GIT_ARCHIVE_ARGS]
-        elif argv[3] in {"blame", "diff", "ls-files"}:
+        elif argv[3] == "show":
+            bad = [a for a in rest if not a.startswith("HEAD:")]
+        elif argv[3] in {"blame", "diff", "ls-files", "ls-tree"}:
             allowed = {
                 "blame": GIT_BLAME_ARGS,
                 "diff": GIT_DIFF_ARGS,
                 "ls-files": GIT_LS_FILES_ARGS,
+                "ls-tree": GIT_LS_TREE_ARGS,
             }[argv[3]]
             bad = [a for a in rest if a not in allowed]
         else:
