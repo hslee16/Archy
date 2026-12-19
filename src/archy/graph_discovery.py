@@ -2,16 +2,14 @@
 
 archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
                   discover_modules, discover_with_unreadable, is_ignored_path,
-                  is_scanning_ref, scanning_ref, unreadable_directories,
-                  validate_extra_roots, warn_unparsed
+                  unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.watcher, is_scanning_ref -> archy.graph,
-                  archy.mcp_runs_core, scanning_ref -> archy.diff_since, archy.graph,
-                  unreadable_directories -> archy.graph, archy.health
+                  archy.health, archy.watcher, unreadable_directories -> archy.graph,
+                  archy.health
 """
 
 from __future__ import annotations
@@ -20,9 +18,7 @@ import errno
 import os
 import stat
 import warnings
-from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Iterable
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -38,6 +34,7 @@ from archy.graph_models import (
     QualnameCollisionError,
     ScanTooLargeError,
 )
+from archy.graph_ref_scan import current_ref
 
 
 def validate_extra_roots(
@@ -165,33 +162,14 @@ class UnparsedFileWarning(ScanWarning):
     """Files that did not parse cleanly, so edges from them may be missing (#1187)."""
 
 
-# The ref being scanned when it is not the working tree (`diff --since`). A
-# context variable, not a swap of the warning filters, which are process-wide.
-_scanned_ref: ContextVar[str | None] = ContextVar("archy_scanned_ref", default=None)
-
 _UNPARSED_NAMED = 10
-
-
-@contextmanager
-def scanning_ref(ref: str) -> Iterator[None]:
-    """Say `at REF` in scan warnings: a file broken there may be fine on disk now."""
-    token = _scanned_ref.set(ref)
-    try:
-        yield
-    finally:
-        _scanned_ref.reset(token)
-
-
-def is_scanning_ref() -> bool:
-    """True inside `scanning_ref`: the tree being read is a one-off checkout of a git ref."""
-    return _scanned_ref.get() is not None
 
 
 def warn_unparsed(files: tuple[str, ...]) -> None:
     """One warning naming `files`, the first few of a long list; none when it is empty."""
     if not files:
         return
-    ref = _scanned_ref.get()
+    ref = current_ref()
     where = "" if ref is None else f" at {ref}"
     more = len(files) - _UNPARSED_NAMED
     tail = f", and {more} more" if more > 0 else ""
