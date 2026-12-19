@@ -4,7 +4,7 @@ The rule is the one pre-registered in `docs/research/COMPLEX_METHOD_PREREG.md`
 (#1463) and met every threshold in `docs/research/COMPLEX_METHOD_RESULT.md`. It is a
 separately named figure: `archy.complexity` and `archy score` do not use it.
 
-archy:owns        cs_cyclomatic
+archy:owns        cs_cyclomatic, is_elif
 """
 
 from __future__ import annotations
@@ -40,12 +40,20 @@ def cs_cyclomatic(fn: ast.AST) -> int:
     return total
 
 
+def is_elif(parent: ast.If, child: ast.AST) -> bool:
+    # An `elif` is an `If` that is the sole `orelse` entry and sits at the same
+    # column as its parent `if`; `else:` then a nested `if` sits deeper.
+    return (
+        isinstance(child, ast.If)
+        and parent.orelse == [child]
+        and child.col_offset == parent.col_offset
+    )
+
+
 def _weight(node: ast.AST) -> int:
     if isinstance(node, ast.If):
         # `else:` counts, but an `elif` is the nested `If` and is already counted as one.
-        has_else = bool(node.orelse) and not (
-            len(node.orelse) == 1 and isinstance(node.orelse[0], ast.If)
-        )
+        has_else = bool(node.orelse) and not is_elif(node, node.orelse[0])
         return 1 + has_else
     if isinstance(node, ast.BoolOp):
         return len(node.values) - 1
