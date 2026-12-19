@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "9760742b6bd7",
+  "strategy": "manual-commit",
+  "branch": "alee/install-deny-guard-pins",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "tests/install/unit/test_merge.py",
+    "tests/install/unit/test_runner.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/97/60742b6bd7/0/metadata.json",
+      "transcript": "/97/60742b6bd7/0/full.jsonl",
+      "content_hash": "/97/60742b6bd7/0/content_hash.txt",
+      "prompt": "/97/60742b6bd7/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1276,
+    "cache_creation_tokens": 932638,
+    "cache_read_tokens": 122959881,
+    "output_tokens": 332252,
+    "api_call_count": 618
+  }
+}
