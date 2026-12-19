@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "c821d089b4cd",
+  "strategy": "manual-commit",
+  "branch": "alee/simulate-headline",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/c8/21d089b4cd/0/metadata.json",
+      "transcript": "/c8/21d089b4cd/0/full.jsonl",
+      "content_hash": "/c8/21d089b4cd/0/content_hash.txt",
+      "prompt": "/c8/21d089b4cd/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1982,
+    "cache_creation_tokens": 1533708,
+    "cache_read_tokens": 195428840,
+    "output_tokens": 479949,
+    "api_call_count": 969
+  }
+}
