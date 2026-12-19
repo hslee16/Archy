@@ -123,6 +123,11 @@ class ImportRef(BaseModel):
     so it is not a runtime dependency, which is what lets `archy cycles` offer
     to leave such edges out. An `else:` or `elif` branch, a function-local
     import, and any other spelling of the guard are plain imports (#520).
+
+    `deferred` is True when the statement does not run while its module is
+    imported: it sits inside a function or lambda body (it runs on call), or it
+    is a PEP 810 `lazy import`. It is a label only; the edge still counts as a
+    dependency (#1191).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -133,6 +138,7 @@ class ImportRef(BaseModel):
     line: int  # 1-indexed
     imported_aliases: tuple[str | None, ...] = ()
     type_checking: bool = False
+    deferred: bool = False
 
 
 class CallRef(BaseModel):
@@ -225,9 +231,9 @@ def parse_source(source: bytes) -> ParseResult:
 
     imports: list[ImportRef] = []
     for node in captures.get("import", []):
-        imports.extend(_mark_guarded(_handle_import(node, source), node, source))
+        imports.extend(_mark_import(_handle_import(node, source), node, source))
     for node in captures.get("from_import", []):
-        imports.extend(_mark_guarded(_handle_from_import(node, source), node, source))
+        imports.extend(_mark_import(_handle_from_import(node, source), node, source))
 
     imports.sort(key=lambda ref: (ref.line, ref.module))
 
@@ -304,6 +310,44 @@ def _error_sites(root):
 def _has_real_errors(root) -> bool:
     """Does the tree hold a syntax error other than the known grammar gaps above?"""
     return any(not _is_known_gap(node) for node in _error_sites(root))
+
+
+def _mark_import(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
+    """`_mark_guarded`, then flag the refs `deferred` when `node` runs only on call or lazily."""
+    refs = _mark_guarded(refs, node, source)
+    if not refs or not _is_deferred(node):
+        return refs
+    return [ref.model_copy(update={"deferred": True}) for ref in refs]
+
+
+def _is_deferred(node) -> bool:
+    """True if `node` is inside a function or lambda body, or is a PEP 810 `lazy import`.
+
+    A class body runs at import time, so it does not defer. Unsure answers False,
+    so a doubtful import still counts as an import-time edge (#1191).
+    """
+    parent = node.parent
+    while parent is not None:
+        if parent.type in ("function_definition", "lambda"):
+            return True
+        parent = parent.parent
+    return _follows_lazy_marker(node)
+
+
+def _follows_lazy_marker(node) -> bool:
+    """The grammar leaves `lazy` as an ERROR node just before the import it modifies."""
+    if _is_first_in_block(node):
+        node = node.parent  # `if x:` then `lazy import y`: the marker precedes the block
+    marker = node.prev_named_sibling
+    if marker is None:
+        return False
+    return marker.type == "ERROR" and marker.text == b"lazy"
+
+
+def _is_first_in_block(node) -> bool:
+    return (
+        node.parent is not None and node.parent.type == "block" and node.prev_named_sibling is None
+    )
 
 
 def _mark_guarded(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
@@ -547,7 +591,7 @@ def _dynamic_import(node, source: bytes) -> ImportRef | None:
     ref = ImportRef(
         module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
     )
-    [marked] = _mark_guarded([ref], node, source)
+    [marked] = _mark_import([ref], node, source)
     return marked
 
 

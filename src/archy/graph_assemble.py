@@ -367,6 +367,8 @@ def _add_or_extend_edge(
         data["type_checking_only"] = bool(data.get("type_checking_only", False)) and (
             ref.type_checking
         )
+        # `and` again: one eager import makes the edge an import-time one (#1191).
+        data["deferred"] = bool(data.get("deferred", False)) and ref.deferred
         _add_kind(data, "import")
     else:
         graph.add_edge(
@@ -376,6 +378,7 @@ def _add_or_extend_edge(
             lines=(ref.line,),
             kinds=("import",),
             type_checking_only=ref.type_checking,
+            deferred=ref.deferred,
         )
 
 
@@ -409,6 +412,7 @@ def _add_or_extend_call_edge(
             call_lines=[call.line],
             call_count=1,
             type_checking_only=False,
+            deferred=False,
         )
 
 

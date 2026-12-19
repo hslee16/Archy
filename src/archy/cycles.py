@@ -24,6 +24,9 @@ class CycleEdge(BaseModel):
     # Repo-relative path of `source`'s file, where `lines` are (#522). "" when the
     # graph cannot say; the default keeps an old snapshot loading.
     path: str = ""
+    # True when every import behind this edge is inside a function or a PEP 810
+    # `lazy import`, so it does not run while the module is imported (#1191).
+    deferred: bool = False
 
 
 class Cycle(BaseModel):
@@ -35,6 +38,11 @@ class Cycle(BaseModel):
     # whose count is not zero may be breakable by leaving those edges out, which
     # is what `exclude_type_checking` does (#520).
     type_checking_edges: int = 0
+    # How many of `edges` are deferred, and whether the cycle can fail at import
+    # time: False only when dropping the deferred edges leaves no cycle (#1191).
+    # A label and an ordering; the cycle still counts.
+    deferred_edges: int = 0
+    import_time: bool = True
 
 
 class CycleScan(BaseModel):
@@ -99,8 +107,16 @@ def scan_cycles(
     )
 
 
+def _has_eager_cycle(modules: set[str], edges: list[CycleEdge]) -> bool:
+    """Is there a cycle among `modules` made only of edges that run at import time?"""
+    eager = nx.DiGraph()
+    eager.add_nodes_from(modules)
+    eager.add_edges_from((e.source, e.target) for e in edges if not e.deferred)
+    return not nx.is_directed_acyclic_graph(eager)
+
+
 def find_cycles(graph: nx.DiGraph, *, min_size: int = 2) -> list[Cycle]:
-    """Return cycles in the graph, sorted largest-first then by qualname.
+    """Return cycles in the graph: import-time ones first, then largest-first, then by qualname.
 
     A cycle is either a strongly-connected component of size >= min_size or
     a singleton SCC whose only node has a self-edge. Self-loops are always
@@ -131,12 +147,21 @@ def find_cycles(graph: nx.DiGraph, *, min_size: int = 2) -> list[Cycle]:
                             target=v,
                             lines=tuple(data.get("lines", ())),
                             path=graph.graph.get("relative_paths", {}).get(u, ""),
+                            deferred=bool(data.get("deferred", False)),
                         )
                     )
         edges.sort(key=lambda e: (e.source, e.target))
         guarded = sum(
             1 for e in edges if graph[e.source][e.target].get("type_checking_only", False)
         )
-        cycles.append(Cycle(modules=modules, edges=tuple(edges), type_checking_edges=guarded))
-    cycles.sort(key=lambda c: (-len(c.modules), c.modules[0]))
+        cycles.append(
+            Cycle(
+                modules=modules,
+                edges=tuple(edges),
+                type_checking_edges=guarded,
+                deferred_edges=sum(1 for e in edges if e.deferred),
+                import_time=_has_eager_cycle(component_set, edges),
+            )
+        )
+    cycles.sort(key=lambda c: (not c.import_time, -len(c.modules), c.modules[0]))
     return cycles
