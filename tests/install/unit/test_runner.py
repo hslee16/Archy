@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from archy.install import runner
-from archy.install.base import Scope
-from archy.install.registry import adapter_ids
+from archy.install.base import TOOL_NAMES, Scope, permission_patterns
+from archy.install.registry import adapter_ids, get_adapter
 from archy.install.runner import (
     detect_all,
     print_config,
@@ -14,7 +17,7 @@ from archy.install.runner import (
     run_install,
     run_uninstall,
 )
-from archy.install.writer import DryRunWriteSystem, InstallError
+from archy.install.writer import DryRunWriteSystem, InstallError, RealWriteSystem
 
 
 def test_resolve_all_returns_every_adapter():
@@ -105,20 +108,19 @@ def test_run_uninstall_on_clean_machine_touches_nothing(simulate_os):
     assert ws.records == []
 
 
+def _write_claude_settings(simulate_os, payload: dict) -> Path:
+    """Write `~/.claude/settings.json` under a simulated Linux home and return its path."""
+    settings = simulate_os("linux").home / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps(payload, indent=2) + "\n")
+    return settings
+
+
 def test_run_install_reports_denied_claude_tools(simulate_os):
     """Install skips tools in permissions.deny and names them in result notes (#542)."""
-    import json
-
-    from archy.install.base import TOOL_NAMES, permission_patterns
-    from archy.install.registry import get_adapter
-    from archy.install.writer import RealWriteSystem
-
-    fake = simulate_os("linux")
     denied = permission_patterns()[0]
     assert denied.endswith(TOOL_NAMES[0])
-    settings = fake.home / ".claude" / "settings.json"
-    settings.parent.mkdir(parents=True)
-    settings.write_text(json.dumps({"permissions": {"deny": [denied]}}, indent=2) + "\n")
+    settings = _write_claude_settings(simulate_os, {"permissions": {"deny": [denied]}})
     assert denied in json.loads(settings.read_text())["permissions"]["deny"]
 
     result = run_install(
@@ -132,3 +134,25 @@ def test_run_install_reports_denied_claude_tools(simulate_os):
     assert denied not in allow
     assert any(denied in note for note in result.all_notes())
     assert any(p in allow for p in permission_patterns() if p != denied)
+
+
+def test_run_install_refuses_a_permissions_block_that_is_not_an_object(simulate_os):
+    settings = _write_claude_settings(simulate_os, {"permissions": []})
+    with pytest.raises(InstallError):
+        run_install([get_adapter("claude")], Scope.GLOBAL, write_system=RealWriteSystem())
+    # A refusal must leave the file as the user wrote it, never half-merged.
+    assert json.loads(settings.read_text()) == {"permissions": []}
+
+
+def test_run_uninstall_emits_no_denied_notes_even_when_a_tool_is_denied(simulate_os):
+    """The 'left denied' note explains an install skip; uninstall says nothing of it."""
+    denied = permission_patterns()[0]
+    _write_claude_settings(simulate_os, {"permissions": {"deny": [denied]}})
+    claude = [get_adapter("claude")]
+    installed = run_install(claude, Scope.GLOBAL, write_system=RealWriteSystem())
+    # Fixture check: the note this test expects to be absent on uninstall does exist on install.
+    assert any(denied in note for note in installed.all_notes())
+
+    result = run_uninstall(claude, Scope.GLOBAL, write_system=RealWriteSystem())
+    assert result.all_paths(), "uninstall must have changed files, or the empty notes prove nothing"
+    assert result.all_notes() == []
