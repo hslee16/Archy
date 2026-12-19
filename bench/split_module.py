@@ -41,7 +41,6 @@ import ast
 import sys
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 
@@ -62,12 +61,13 @@ class Segment(BaseModel):
     node: ast.stmt
 
 
-@dataclass
-class Plan:
+class Plan(BaseModel):
     """The files a split would write, keyed by path."""
 
-    files: dict[Path, str] = field(default_factory=dict)
-    removed: list[Path] = field(default_factory=list)
+    model_config = ConfigDict(frozen=True)
+
+    files: dict[Path, str]
+    removed: tuple[Path, ...]
 
 
 def _names_of(node: ast.stmt) -> list[str]:
@@ -312,7 +312,7 @@ def _facade_text(docstring: str, names: list[str], owner: dict[str, str], packag
         if name not in owner:
             raise SplitError(f"facade: {name!r} is not a definition of the source")
         by_module.setdefault(owner[name], []).append(name)
-    lines = [f'"""{docstring}"""', "", "from __future__ import annotations", ""]
+    lines = _head(docstring, future=True)
     for module in sorted(by_module):
         parts = ", ".join(f"{n} as {n}" for n in by_module[module])
         lines.append(f"from {package}.{module} import {parts}")
@@ -366,21 +366,18 @@ def plan_split(spec: dict, base: Path) -> Plan:
     by_module = {m: [s for s in source.segments if owner[s.names[0]] == m] for m in spec["modules"]}
     cross = {m: _cross_imports(m, _used_names(segs), owner) for m, segs in by_module.items()}
     _refuse_cycle(cross)
-    plan = Plan()
+    files: dict[Path, str] = {}
     for module, segs in by_module.items():
         head = _head(spec["modules"][module]["docstring"], source.future)
         imports, checking = _imports_for(source, _used_names(segs))
         imports += [f"from {package}.{o} import {', '.join(n)}" for o, n in cross[module].items()]
-        plan.files[source_path.with_name(f"{module}.py")] = _module_text(
-            head, imports, checking, segs
-        )
-    _assert_nothing_lost(source, plan.files)
+        files[source_path.with_name(f"{module}.py")] = _module_text(head, imports, checking, segs)
+    _assert_nothing_lost(source, files)
     facade = _facade_for(spec, owner, package)
     if facade is None:
-        plan.removed.append(source_path)
-    else:
-        plan.files[source_path] = facade
-    return plan
+        return Plan(files=files, removed=(source_path,))
+    files[source_path] = facade
+    return Plan(files=files, removed=())
 
 
 def write_plan(plan: Plan) -> None:
