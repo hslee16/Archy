@@ -10,6 +10,7 @@ from archy.history import (
     git_metadata,
     read,
     row_from_score,
+    score_gate,
 )
 from archy.score import Score, ScoreInputs
 
@@ -260,3 +261,19 @@ def test_git_metadata_on_fresh_repo(tmp_path: Path):
     assert commit is not None
     assert len(commit) == 40
     assert branch == "main"
+
+
+def test_score_gate_passes_a_drop_equal_to_a_decimal_tolerance(tmp_path: Path):
+    """Previous = current + 0.02 in floats is a delta of -0.020000000000000018, not -0.02 (#749)."""
+    current, tolerance = 0.6293916741966014, 0.02
+    previous = current + tolerance
+    history = tmp_path / "history.jsonl"
+    append(
+        history, row_from_score(_score(previous), commit="abc", branch="main", internal_only=True)
+    )
+    gate = score_gate(history, current, tolerance, internal_only=True, record=False)
+    # The fixture must reach the edge: the delta is strictly below -tolerance in floats.
+    assert gate["delta"] < -tolerance
+    assert gate["passed"] is True
+    past = score_gate(history, current, tolerance - 1e-6, internal_only=True, record=False)
+    assert past["passed"] is False

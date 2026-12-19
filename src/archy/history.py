@@ -132,6 +132,11 @@ def has_mixed_scopes(rows: list[HistoryRow]) -> bool:
     return {True, False} <= {r.internal_only for r in rows}
 
 
+# A drop written as 0.02 in decimal is -0.020000000000000018 in binary, so an
+# exact `>= -tolerance` fails a drop that only equals the tolerance (#749).
+_TOLERANCE_EPSILON = 1e-9
+
+
 def score_gate(
     history_path: Path, current: float, tolerance: float, *, internal_only: bool, record: bool
 ) -> dict:
@@ -166,7 +171,9 @@ def score_gate(
         "current": current,
         "delta": delta,
         "tolerance": tolerance,
-        "passed": delta >= -tolerance if delta is not None else record or not rows,
+        "passed": (
+            delta >= -tolerance - _TOLERANCE_EPSILON if delta is not None else record or not rows
+        ),
         "reason": reason,
     }
 
