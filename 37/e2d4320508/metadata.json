@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "37e2d4320508",
+  "strategy": "manual-commit",
+  "branch": "alee/min-layers-boundary",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/37/e2d4320508/0/metadata.json",
+      "transcript": "/37/e2d4320508/0/full.jsonl",
+      "content_hash": "/37/e2d4320508/0/content_hash.txt",
+      "prompt": "/37/e2d4320508/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2100,
+    "cache_creation_tokens": 1631993,
+    "cache_read_tokens": 208497881,
+    "output_tokens": 503591,
+    "api_call_count": 1028
+  }
+}
