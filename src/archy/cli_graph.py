@@ -18,6 +18,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
+from archy.affected_since import changed_since, trust_git_deletions
 from archy.cli_app import _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
@@ -125,6 +126,16 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     ),
 )
 @click.option(
+    "--since",
+    "since",
+    metavar="REF",
+    default=None,
+    help="Take the changed files from git: everything that differs between REF and the "
+    "working tree, untracked files included. A deleted file and the old name of a renamed "
+    "one are reported as deleted, never as a typo. Not combinable with FILES or --stdin. "
+    "REF must resolve to a commit.",
+)
+@click.option(
     "-d",
     "--depth",
     type=int,
@@ -166,6 +177,7 @@ def affected(
     path: Path,
     files: tuple[Path, ...],
     from_stdin: bool,
+    since: str | None,
     depth: int | None,
     test_filter: str | None,
     as_json: bool,
@@ -183,12 +195,12 @@ def affected(
     output = _AffectedOutput(as_json=as_json, quiet=quiet, print0=print0)
     _require_affected_flags(output)
     _require_depth_bound(depth)
-    file_list = _changed_file_list(files, from_stdin)
+    file_list, removed = _changed_files_or_since(path, files, from_stdin, since)
 
     g = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, file_list)
     scope = _AffectedScope(depth=depth, test_filter=test_filter)
-    result = _find_affected_or_exit(g, resolved, path, scope)
+    result = trust_git_deletions(_find_affected_or_exit(g, resolved, path, scope), removed)
     _emit_affected(g, result, output)
 
 
@@ -217,6 +229,20 @@ def _require_affected_flags(output: _AffectedOutput) -> None:
         raise click.UsageError("--json and --quiet are mutually exclusive.")
     if output.print0 and not output.quiet:
         raise click.UsageError("--print0 requires --quiet.")
+
+
+def _changed_files_or_since(
+    path: Path, files: tuple[Path, ...], from_stdin: bool, since: str | None
+) -> tuple[list[Path], frozenset[str]]:
+    """The changed files, from FILES and stdin or from git, and which of them git removed."""
+    if since is None:
+        return _changed_file_list(files, from_stdin), frozenset()
+    if files or from_stdin:
+        raise click.UsageError("--since reads the changed files from git; drop FILES and --stdin.")
+    try:
+        return changed_since(path, since)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 def _changed_file_list(files: tuple[Path, ...], from_stdin: bool) -> list[Path]:

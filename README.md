@@ -408,6 +408,7 @@ label these hops `implicit: package_init` instead of citing a source line.
 
 ```bash
 git diff --name-only HEAD | archy affected . --stdin
+archy affected . --since origin/main   # the changed files come from git, no pipe
 archy affected . src/foo.py --filter "tests/integration/**" --json
 
 # Run pytest on the selection (bash or zsh).
@@ -425,6 +426,8 @@ archy affected . src/foo.py --filter "tests/integration/**" --json
   fi
 )
 ```
+
+`--since REF` reads the changed set from git itself: everything that differs between REF and the working tree (commits since REF, uncommitted edits and untracked files). A file git deleted, or the old name of one it renamed, is reported as `deleted` and never guessed to be a typo. A non-Python file counts too, so `affected.run_all_when_changed` can match `pyproject.toml`. It cannot be combined with FILES or `--stdin`, a REF that is not a commit is refused with the reason, and the MCP `archy_impact` takes the same `since` with `mode='affected'`.
 
 `--quiet --print0` ends each output path with a NUL byte, so `xargs -0` keeps a path containing spaces together. Avoid piping quiet output directly to `xargs pytest` or `xargs -0 pytest`. With no selected paths, GNU `xargs` can invoke `pytest` with no arguments, which runs the whole suite. The temporary file preserves the NUL bytes and lets the block check for an empty selection before invoking `xargs`. On an empty selection the block runs no test and exits 0, which is not a passing test run. `--quiet` may write nothing to stderr there (a changed module that no test imports), so run without `--quiet` to see why. With no changed files at all, `archy affected` exits 2 and so does the block.
 
