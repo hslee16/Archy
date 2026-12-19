@@ -99,7 +99,7 @@ from archy.scan_config import (
     "contracts_config",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
     default=None,
-    help="Explicit .importlinter path for --contracts (default: discovered, else derived "
+    help="Explicit import-linter config path for --contracts (default: discovered, else derived "
     "from the `forbid:` rules of the config being checked).",
 )
 @_layer_config_errors
@@ -308,7 +308,11 @@ def _check_fails(run: _CheckRun) -> bool:
     "config_filename",
     type=click.Path(path_type=Path),
     default=None,
-    help="Path to .importlinter or pyproject.toml. Defaults to PATH/.importlinter.",
+    help=(
+        "Path to .importlinter, setup.cfg or pyproject.toml. Defaults to the first of "
+        "PATH/.importlinter, PATH/setup.cfg, PATH/pyproject.toml holding import-linter "
+        "contracts."
+    ),
 )
 @format_option()
 def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
@@ -318,7 +322,8 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     as `archy check` / `archy score`. Requires `pip install archy[contracts]`.
 
     Config resolution: `--config` wins; otherwise prefers `.importlinter`
-    in PATH (canonical, supports all five contract types and
+    in PATH, then `setup.cfg` or `pyproject.toml` when they hold import-linter
+    contracts (canonical, supports all five contract types and
     ignore_imports whitelists); falls back to translating `archy.yaml`'s
     `forbid:` rules to Forbidden contracts (best-effort, no whitelists).
     """

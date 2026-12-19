@@ -181,7 +181,7 @@ uvx archy check .        # layer rules from archy.yaml; exits 1 on violation
 |---|---|
 | Inspection | `archy graph`, `archy cycles` |
 | CI governance | `archy check` (reads `archy.yaml`; `--contracts` nests the transitive import-linter verdict in the same output, reported, never gated) |
-| Transitive contracts | `archy contracts` (reads `.importlinter` (canonical) or falls back to `archy.yaml`; requires `archy[contracts]`) |
+| Transitive contracts | `archy contracts` (reads `.importlinter`, `setup.cfg` or `pyproject.toml` (canonical) or falls back to `archy.yaml`; requires `archy[contracts]`) |
 | One-shot score | `archy score` |
 | Trended score | `archy score --record` + `archy trend` |
 | Refactor priority | `archy hotspots` (CC x git churn; `--functions FILE` ranks the functions inside one file by complexity x commits behind their lines, via `git blame`), `archy what-to-refactor-next` (`--lens fused\|behavioral\|structural`, default fused hotspots + edit-risk) |
@@ -322,7 +322,7 @@ archy contracts path/to/project --format json
 **Config resolution.** `archy contracts` reads, in order:
 
 1. The `--config` argument if passed.
-2. `.importlinter` in the project root: the **canonical** contracts config.
+2. `.importlinter` in the project root, else a `[importlinter]` section in `setup.cfg`, else `[tool.importlinter]` in `pyproject.toml` (the three places `lint-imports` reads): the **canonical** contracts config.
 3. `archy.yaml`: best-effort fallback. It refuses when import-linter would load a root package from somewhere other than the scanned tree (an install, another checkout), since that verdict would be about other code. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
 
 Two configs, one concern each:

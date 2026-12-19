@@ -8,7 +8,9 @@ nests the result under `CheckPayload.contracts`) to consume.
 
 Config resolution order:
   1. Explicit `config_filename` argument (.importlinter or pyproject.toml).
-  2. `.importlinter` in the project root: the canonical contracts config.
+  2. `.importlinter` in the project root, else a `[importlinter]` section in
+     `setup.cfg` or `[tool.importlinter]` in `pyproject.toml` (#1227): the
+     canonical contracts config.
      Supports all five contract types (Layers, Forbidden, Independence,
      Protected, AcyclicSiblings) and `ignore_imports` whitelists for
      legitimate transitive edges. Recommended for any project that needs
@@ -48,6 +50,7 @@ from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph import DEFAULT_IGNORED_DIRS, build_graph
@@ -177,7 +180,9 @@ def run_contracts(
     runtime `import` resolution.
 
     Config resolution: `config_filename` (if given) wins; otherwise prefers
-    `.importlinter` in `project_dir`; otherwise falls back to translating
+    import-linter's own config in `project_dir` (`.importlinter`, a `[importlinter]`
+    section of `setup.cfg`, or `[tool.importlinter]` in `pyproject.toml`, #1227);
+    otherwise falls back to translating
     `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
     A caller that ran a layer check passes the config it used, so the
     transitive verdict is about the same rules (#1222). Raises
@@ -188,16 +193,18 @@ def run_contracts(
 
     if config_filename is not None:
         return _run_config_file(project_dir, _checked_config_path(config_filename))
-    importlinter_path = project_dir / ".importlinter"
-    if importlinter_path.exists():
-        return _run_config_file(project_dir, importlinter_path)
+    discovered = _discovered_config(project_dir)
+    if discovered is not None:
+        return _run_config_file(project_dir, discovered)
 
     archy_yaml_path = (
         archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
     )
     if not archy_yaml_path.exists():
         raise ContractsConfigError(
-            f"no contracts config found in {project_dir}: expected `.importlinter` "
+            f"no contracts config found in {project_dir}: expected `.importlinter`, "
+            "`setup.cfg` (`[importlinter]`), "
+            "`pyproject.toml` (`[tool.importlinter]`) "
             "(canonical, supports all five contract types and ignore_imports whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
             "transitive Forbidden contracts). See "
@@ -215,6 +222,43 @@ def run_contracts(
     )
     with _ProjectOnSysPath(project_dir):
         return _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+
+
+def _discovered_config(project_dir: Path) -> Path | None:
+    """The first file in `project_dir` that carries import-linter contracts.
+
+    `lint-imports` reads `.importlinter`, `setup.cfg` and `pyproject.toml`; a
+    `setup.cfg` or `pyproject.toml` only counts when it holds the import-linter
+    section, since most projects have those files for other tools (#1227).
+    """
+    candidate = project_dir / ".importlinter"
+    if candidate.is_file():
+        return candidate
+    setup_cfg = project_dir / "setup.cfg"
+    if setup_cfg.is_file() and _cfg_has_section(setup_cfg):
+        return setup_cfg
+    pyproject = project_dir / "pyproject.toml"
+    if pyproject.is_file() and _toml_has_section(pyproject):
+        return pyproject
+    return None
+
+
+def _cfg_has_section(path: Path) -> bool:
+    parser = configparser.ConfigParser()
+    try:
+        parser.read(path, encoding="utf-8")
+    except (configparser.Error, UnicodeDecodeError):
+        return False
+    return "importlinter" in parser.sections()
+
+
+def _toml_has_section(path: Path) -> bool:
+    try:
+        data = tomli.loads(path.read_text(encoding="utf-8"))
+    except (tomli.TOMLDecodeError, UnicodeDecodeError):
+        return False
+    tool = data.get("tool")
+    return isinstance(tool, dict) and "importlinter" in tool
 
 
 def _require_import_linter() -> None:
