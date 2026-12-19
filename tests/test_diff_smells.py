@@ -25,46 +25,29 @@ from archy.smell_compare import (
     FINDINGS_ONLY_NO_SMELLS,
     NO_SMELL_DATA,
     OTHER_DETECTOR,
-    SmellDiff,
-    SmellInventory,
     compare_smells,
     smells_from_raw,
 )
 from archy.smell_diff import collect_smells
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
+from tests.smell_diff_helpers import (
+    ARGS,
+    wide,
+)
+from tests.smell_diff_helpers import (
+    compare as _compare,
+)
+from tests.smell_diff_helpers import (
+    outcome as _outcome,
+)
+from tests.smell_diff_helpers import (
+    tree as _tree,
+)
 
-ARGS = "Excess Number of Function Arguments"
 # A call makes a body non-trivial, so the function can be recognised under a new name.
 WORK = "return g(a)"
 CONDITION = "Complex Conditional"
-
-
-def wide(name: str, body: str = "return a", *, above: str = "") -> str:
-    return f"{above}def {name}(a, b, c, d, e):\n    {body}\n"
-
-
-def _tree(root: Path, files: dict[str, str]) -> SmellInventory:
-    root.mkdir(parents=True)
-    for rel, source in files.items():
-        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text(source)
-    return collect_smells(root)
-
-
-def _compare(tmp_path: Path, before: dict[str, str], after: dict[str, str]) -> SmellDiff:
-    old = _tree(tmp_path / "before", before)
-    new = _tree(tmp_path / "after", after)
-    return compare_smells(old, new)
-
-
-def _named(findings) -> list[tuple[str, str, str]]:
-    return [(f.path, f.function, f.smell) for f in findings]
-
-
-def _outcome(diff: SmellDiff) -> tuple[list, list]:
-    assert diff.compared
-    return _named(diff.gained), _named(diff.cleared)
 
 
 def test_a_new_smell_is_gained_and_the_one_already_there_is_carried(tmp_path: Path):
