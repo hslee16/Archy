@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 import networkx as nx
 
 from archy.affected import DELETED_OR_RENAMED_REASON, Affected
-from archy.cli_render_common import _format_lines
+from archy.cli_render_common import _did_you_mean_suffix, _format_lines, _hint_map
 from archy.graph import UnresolvedHint
 from archy.impact import CausalHop, Impact, OpaqueSite
 
@@ -62,11 +62,7 @@ def _unresolved_and_changed_lines(
             f"# {len(unresolved)} file(s) did not resolve to a module "
             "(non-Python, excluded, or outside any package):"
         )
-        lines.extend(
-            f"  ? {f}"
-            + (f"  (did you mean {', '.join(suggestions[f])}?)" if f in suggestions else "")
-            for f in unresolved
-        )
+        lines.extend(f"  ? {f}{_did_you_mean_suffix(f, suggestions)}" for f in unresolved)
     if changed:
         lines.append("")
         lines.append("Changed:")
@@ -94,10 +90,6 @@ def _resolution_lines(result: Affected | Impact) -> list[str]:
 
 def _hints_to_dicts(hints: Sequence[UnresolvedHint]) -> list[dict]:
     return [{"ref": h.ref, "did_you_mean": list(h.did_you_mean)} for h in hints]
-
-
-def _hint_map(hints: Sequence[UnresolvedHint]) -> dict[str, tuple[str, ...]]:
-    return {h.ref: h.did_you_mean for h in hints}
 
 
 def _whole_suite_lines(reason: str | None) -> list[str]:

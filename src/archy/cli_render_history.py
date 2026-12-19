@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from archy.cli_render_common import (
     _added_block,
+    _did_you_mean_suffix,
     _edge_under_rule,
     _format_lines,
+    _hint_map,
     _location,
     _rule_of,
     _score_delta_lines,
@@ -323,10 +325,9 @@ def _simulate_applied_lines(a) -> list[str]:
     lines = [
         f"# simulation (no files written): +{len(a.added_edges)} / -{len(a.removed_edges)} edge(s)"
     ]
-    suggestions = {h.ref: h.did_you_mean for h in a.unresolved_hints}
+    suggestions = _hint_map(a.unresolved_hints)
     for name in a.unresolved:
-        hint = f"  (did you mean {', '.join(suggestions[name])}?)" if name in suggestions else ""
-        lines.append(f"  ! unresolved endpoint: {name}{hint}")
+        lines.append(f"  ! unresolved endpoint: {name}{_did_you_mean_suffix(name, suggestions)}")
     for item in a.rejected:
         lines.append(f"  ! rejected: {item}")
     for note, edges in (
