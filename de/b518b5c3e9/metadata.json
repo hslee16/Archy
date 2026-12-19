@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "deb518b5c3e9",
+  "strategy": "manual-commit",
+  "branch": "alee/tree-sitter-floor",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/de/b518b5c3e9/0/metadata.json",
+      "transcript": "/de/b518b5c3e9/0/full.jsonl",
+      "content_hash": "/de/b518b5c3e9/0/content_hash.txt",
+      "prompt": "/de/b518b5c3e9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1746,
+    "cache_creation_tokens": 1343574,
+    "cache_read_tokens": 175700772,
+    "output_tokens": 439539,
+    "api_call_count": 852
+  }
+}
