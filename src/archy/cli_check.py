@@ -345,7 +345,7 @@ def _run_check_contracts(
 
     A missing `import-linter` or an unreadable contracts config is a reason the
     EXTRA verdict is unavailable, not a reason the layer check did not happen.
-    The standalone `contracts` command exits 1 on both, which is right when the
+    The standalone `contracts` command exits 2 on both (a refusal, #1189), which is right when the
     verdict is the whole point and wrong when it is an addendum: a flag that can
     turn a passing check into a failing one because an optional dependency is
     absent would make `--contracts` unsafe to leave on in CI.

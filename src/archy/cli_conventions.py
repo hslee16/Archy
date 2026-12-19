@@ -153,8 +153,8 @@ def conventions(
     was set aside and why. Pass `--include-tests` to census them too.
 
     Advisory on content. A bad `--top`/`--min-family`, a malformed
-    archy.yaml or an oversized scan exits 1; a usage error exits 2;
-    `--emit-headers --check` also exits 1 on stale headers.
+    archy.yaml or an oversized scan is a refusal and exits 2, as does a usage
+    error; `--emit-headers --check` exits 1 on stale headers.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(min_family >= 2, "min-family", ">= 2", min_family)
@@ -239,7 +239,7 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
     the briefing arrives without being asked for, which means one invocation a
     hook or a harness can make.
 
-    Advisory on content. An oversized scan exits 1. A malformed archy.yaml
+    Advisory on content. An oversized scan is a refusal and exits 2. A malformed archy.yaml
     leaves coverage absent with its reason; the census still runs on the
     default scan arguments and the default ceiling (#929).
 

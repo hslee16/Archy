@@ -524,7 +524,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     note says which.
 
     --lens behavioral keeps hotspot-labeled rows ranked by CC x churn, and
-    exits 1 without git history, as `archy hotspots` does.
+    refuses with exit 2 without git history, as `archy hotspots` does.
     --lens structural skips churn and ranks by edit-risk; inside a git
     repository --since is still validated.
     The default fused lens preserves the combined ranking.
