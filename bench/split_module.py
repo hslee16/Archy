@@ -107,37 +107,59 @@ class Source:
     stray: list[str]
 
 
+def _span(node: ast.stmt) -> range:
+    return range(node.lineno, (node.end_lineno or node.lineno) + 1)
+
+
+def _import_kind(node: ast.stmt) -> str | None:
+    if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+        return "future"
+    return "import" if isinstance(node, (ast.Import, ast.ImportFrom)) else None
+
+
+def _kind(node: ast.stmt) -> str:
+    """What a top-level statement is to the split, or a refusal for one that cannot move."""
+    if _is_docstring(node):
+        return "docstring"
+    if kind := _import_kind(node):
+        return kind
+    if isinstance(node, ast.If) and _is_type_checking(node):
+        return "checking"
+    if _names_of(node):
+        return "definition"
+    raise SplitError(
+        f"line {node.lineno}: a top-level {type(node).__name__} statement "
+        "cannot be moved; make it a definition or move it by hand first"
+    )
+
+
+def _checking_imports(node: ast.stmt) -> list[ast.stmt]:
+    body: list[ast.stmt] = getattr(node, "body", [])
+    return [b for b in body if isinstance(b, (ast.Import, ast.ImportFrom))]
+
+
 def _read_source(path: Path) -> Source:
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
-    tree = ast.parse(text)
     imports: list[ast.stmt] = []
     checking: list[ast.stmt] = []
     segments: list[Segment] = []
     covered: set[int] = set()
     future = False
-    for node in tree.body:
-        if _is_docstring(node):
-            covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-        elif isinstance(node, ast.ImportFrom) and node.module == "__future__":
-            future = True
-            covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            imports.append(node)
-            covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-        elif isinstance(node, ast.If) and _is_type_checking(node):
-            checking.extend(b for b in node.body if isinstance(b, (ast.Import, ast.ImportFrom)))
-            covered.update(range(node.lineno, (node.end_lineno or node.lineno) + 1))
-        elif _names_of(node):
+    for node in ast.parse(text).body:
+        kind = _kind(node)
+        if kind == "definition":
             start = _start_line(node, lines)
-            end = node.end_lineno or node.lineno
-            segments.append(Segment(_names_of(node), lines[start - 1 : end], node))
-            covered.update(range(start, end + 1))
-        else:
-            raise SplitError(
-                f"line {node.lineno}: a top-level {type(node).__name__} statement "
-                "cannot be moved; make it a definition or move it by hand first"
-            )
+            segments.append(Segment(_names_of(node), lines[start - 1 : _span(node).stop - 1], node))
+            covered.update(range(start, _span(node).stop))
+            continue
+        covered.update(_span(node))
+        if kind == "future":
+            future = True
+        elif kind == "import":
+            imports.append(node)
+        elif kind == "checking":
+            checking.extend(_checking_imports(node))
     stray = [
         f"line {i}: {line.strip()}"
         for i, line in enumerate(lines, start=1)
@@ -146,9 +168,7 @@ def _read_source(path: Path) -> Source:
     return Source(imports, checking, segments, future, stray)
 
 
-def _owners(spec: dict, source: Source) -> dict[str, str]:
-    """Map each defined name to the module that receives it, refusing a bad assignment."""
-    defined = {n for seg in source.segments for n in seg.names}
+def _assign(spec: dict, defined: set[str]) -> dict[str, str]:
     owner: dict[str, str] = {}
     for module, body in spec["modules"].items():
         for name in body["names"]:
@@ -157,9 +177,20 @@ def _owners(spec: dict, source: Source) -> dict[str, str]:
             if name in owner:
                 raise SplitError(f"{name!r} is assigned to both {owner[name]} and {module}")
             owner[name] = module
-    for seg in source.segments:
+    return owner
+
+
+def _refuse_split_statement(segments: list[Segment], owner: dict[str, str]) -> None:
+    for seg in segments:
         if len({owner.get(n) for n in seg.names}) > 1:
             raise SplitError(f"{', '.join(seg.names)} are one statement; assign them together")
+
+
+def _owners(spec: dict, source: Source) -> dict[str, str]:
+    """Map each defined name to the module that receives it, refusing a bad assignment."""
+    defined = {n for seg in source.segments for n in seg.names}
+    owner = _assign(spec, defined)
+    _refuse_split_statement(source.segments, owner)
     unassigned = sorted(defined - owner.keys())
     if unassigned:
         raise SplitError(f"the spec leaves these definitions unassigned: {', '.join(unassigned)}")
@@ -241,22 +272,20 @@ def _refuse_cycle(cross: dict[str, dict[str, list[str]]]) -> None:
 
 
 def _module_text(
-    docstring: str,
-    future: bool,
-    imports: list[str],
-    checking: list[str],
-    segments: list[Segment],
+    head: list[str], imports: list[str], checking: list[str], segments: list[Segment]
 ) -> str:
-    head = [f'"""{docstring}"""', ""]
-    if future:
-        head += ["from __future__ import annotations", ""]
     if checking:
         imports = [*imports, "from typing import TYPE_CHECKING"]
-    head += imports
+    head = [*head, *imports]
     if checking:
         head += ["", "if TYPE_CHECKING:", *(f"    {c}" for c in checking)]
     body = "\n\n\n".join("\n".join(seg.lines) for seg in segments)
     return "\n".join(head).rstrip() + "\n\n\n" + body + "\n"
+
+
+def _head(docstring: str, future: bool) -> list[str]:
+    head = [f'"""{docstring}"""', ""]
+    return [*head, "from __future__ import annotations", ""] if future else head
 
 
 def _facade_text(docstring: str, names: list[str], owner: dict[str, str], package: str) -> str:
@@ -291,14 +320,30 @@ def _assert_nothing_lost(source: Source, files: dict[Path, str]) -> None:
         raise SplitError("the split would lose: " + "; ".join(sorted(missing)))
 
 
-def plan_split(spec: dict, base: Path) -> Plan:
-    """Build the files a spec describes, or raise `SplitError`; nothing is written."""
-    source_path = base / spec["source"]
-    source = _read_source(source_path)
+def _imports_for(source: Source, used: set[str]) -> tuple[list[str], list[str]]:
+    return _kept_imports(source.imports, used), _kept_imports(source.type_checking, used)
+
+
+def _refuse_stray(source: Source) -> None:
     if source.stray:
         raise SplitError(
             "these lines belong to no definition and would be lost: " + "; ".join(source.stray)
         )
+
+
+def _facade_for(spec: dict, owner: dict[str, str], package: str) -> str | None:
+    """The source as a re-export module when the spec has a facade, else None."""
+    if "facade" not in spec:
+        return None
+    doc = spec["facade"].get("docstring", "Re-exports, so existing importers keep working.")
+    return _facade_text(doc, spec["facade"]["names"], owner, package)
+
+
+def plan_split(spec: dict, base: Path) -> Plan:
+    """Build the files a spec describes, or raise `SplitError`; nothing is written."""
+    source_path = base / spec["source"]
+    source = _read_source(source_path)
+    _refuse_stray(source)
     owner = _owners(spec, source)
     package = _package_of(source_path)
     by_module = {m: [s for s in source.segments if owner[s.names[0]] == m] for m in spec["modules"]}
@@ -306,21 +351,18 @@ def plan_split(spec: dict, base: Path) -> Plan:
     _refuse_cycle(cross)
     plan = Plan()
     for module, segs in by_module.items():
-        used = _used_names(segs)
-        imports = _kept_imports(source.imports, used)
-        checking = _kept_imports(source.type_checking, used)
-        for other, names in cross[module].items():
-            imports.append(f"from {package}.{other} import {', '.join(names)}")
-        text = _module_text(
-            spec["modules"][module]["docstring"], source.future, imports, checking, segs
+        head = _head(spec["modules"][module]["docstring"], source.future)
+        imports, checking = _imports_for(source, _used_names(segs))
+        imports += [f"from {package}.{o} import {', '.join(n)}" for o, n in cross[module].items()]
+        plan.files[source_path.with_name(f"{module}.py")] = _module_text(
+            head, imports, checking, segs
         )
-        plan.files[source_path.with_name(f"{module}.py")] = text
     _assert_nothing_lost(source, plan.files)
-    if "facade" in spec:
-        doc = spec["facade"].get("docstring", "Re-exports, so existing importers keep working.")
-        plan.files[source_path] = _facade_text(doc, spec["facade"]["names"], owner, package)
-    else:
+    facade = _facade_for(spec, owner, package)
+    if facade is None:
         plan.removed.append(source_path)
+    else:
+        plan.files[source_path] = facade
     return plan
 
 
