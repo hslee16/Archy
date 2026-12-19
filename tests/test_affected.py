@@ -448,6 +448,13 @@ def test_filter_that_matches_a_file_but_no_impacted_test_stays_an_empty_answer(t
     assert "importlib.import_module" in result["empty_caveat"]
 
 
+# A conftest whose fixture builds from `app.factory`, so changing the factory impacts it.
+_FACTORY_CONFTEST = (
+    "import pytest\nfrom app.factory import make\n\n"
+    "@pytest.fixture\ndef built():\n    return make()\n"
+)
+
+
 def _conftest_fixture_project(tmp_path: Path) -> Path:
     """factory imported only by tests/conftest.py; test_x uses the fixture."""
     app = tmp_path / "app"
@@ -458,10 +465,7 @@ def _conftest_fixture_project(tmp_path: Path) -> Path:
     tests = tmp_path / "tests"
     tests.mkdir()
     (tests / "__init__.py").write_text("")
-    (tests / "conftest.py").write_text(
-        "import pytest\nfrom app.factory import make\n\n"
-        "@pytest.fixture\ndef built():\n    return make()\n"
-    )
+    (tests / "conftest.py").write_text(_FACTORY_CONFTEST)
     unit = tests / "unit"
     unit.mkdir()
     (unit / "__init__.py").write_text("")
@@ -487,10 +491,7 @@ def test_root_conftest_expands_the_same_way(tmp_path: Path):
     app.mkdir()
     (app / "__init__.py").write_text("")
     (app / "factory.py").write_text("def make():\n    return 1\n")
-    (project / "conftest.py").write_text(
-        "import pytest\nfrom app.factory import make\n\n"
-        "@pytest.fixture\ndef built():\n    return make()\n"
-    )
+    (project / "conftest.py").write_text(_FACTORY_CONFTEST)
     tests = project / "tests"
     tests.mkdir()
     (tests / "__init__.py").write_text("")
@@ -515,6 +516,53 @@ def test_conftest_expansion_respects_filter(tmp_path: Path):
     )
     assert "tests.unit.test_x" in result.impacted_tests
     assert "tests.conftest" not in result.impacted_tests
+
+
+def _scoped_conftest_project(tmp_path: Path) -> Path:
+    """`tests/unit/conftest.py` imports `app.factory`; `tests/integration` is a sibling.
+
+    Every directory has an `__init__.py`, so the graph holds `tests`, `tests.unit`
+    and `tests.integration` package nodes that expansion must not select.
+    """
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "__init__.py").write_text("")
+    (app / "factory.py").write_text("def make():\n    return 1\n")
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "__init__.py").write_text("")
+    unit = tests / "unit"
+    unit.mkdir()
+    (unit / "__init__.py").write_text("")
+    (unit / "conftest.py").write_text(_FACTORY_CONFTEST)
+    (unit / "helpers.py").write_text("X = 1\n")
+    (unit / "test_x.py").write_text("def test_x(built):\n    assert built == 1\n")
+    integration = tests / "integration"
+    integration.mkdir()
+    (integration / "__init__.py").write_text("")
+    (integration / "test_x.py").write_text("def test_x():\n    assert True\n")
+    return tmp_path
+
+
+def test_conftest_expansion_is_scoped_to_its_directory_and_skips_init_files(tmp_path: Path):
+    project = _scoped_conftest_project(tmp_path)
+    # The fixture reaches each guard: a test outside the conftest's directory exists.
+    outside = project / "tests" / "integration" / "test_x.py"
+    assert outside.exists() and not outside.is_relative_to(project / "tests" / "unit")
+    g = build_graph(project)
+    result = find_affected(g, [project / "app" / "factory.py"], project_root=project)
+    assert result.impacted_tests == ("tests.unit.helpers", "tests.unit.test_x")
+
+
+def test_conftest_expansion_drops_what_the_filter_rejects(tmp_path: Path):
+    project = _scoped_conftest_project(tmp_path)
+    helpers = project / "tests" / "unit" / "helpers.py"
+    assert helpers.exists()  # fixture check: the filter below must reject a real served file
+    g = build_graph(project)
+    result = find_affected(
+        g, [project / "app" / "factory.py"], project_root=project, test_filter="**/test_*.py"
+    )
+    assert result.impacted_tests == ("tests.unit.test_x",)
 
 
 def _typo_project(tmp_path: Path) -> tuple[Path, Path]:
