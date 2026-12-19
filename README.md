@@ -627,6 +627,7 @@ repos:
       - id: archy-score-strict   # regression gate against last same-scope score
       - id: archy-cycles         # fail on any import cycle
       - id: archy-no-new-cycles  # fail only on cycles/violations the baseline lacks
+      - id: archy-no-new-cycles-since-head  # no baseline file: fail on what the uncommitted work adds to HEAD
 ```
 
 `archy-score-strict` reads `.archy/history.jsonl`; commit a baseline first with `archy score . --record`.
@@ -643,6 +644,8 @@ git add archy-baseline.json
 To have the committed file compare function smells too, add `--with-smells` (`archy snapshot . --findings-only --with-smells --out archy-baseline.json`). It is opt-in because a function's body fingerprint changes on every edit, so the file changes more often; without it `diff --baseline` reports smells as not compared. A baseline taken under other `health:` thresholds is not compared: `smells.not_compared` names the differing thresholds.
 
 Fixing a finding does not remove it from the committed file, so it could come back later and pass as carried. When `diff --baseline` finds findings the file records that no longer exist it says so (`# stale baseline:` in text, `stale_baseline` in `--format json` and in the `archy_diff` payload, with the command to run) and does not change the exit code. `archy snapshot . --shrink-only --out archy-baseline.json` rewrites the file without them and never adds a finding; it leaves recorded function smells as they are.
+
+No baseline file is needed on a pull request: the Action's `command: diff` with no `archy-baseline.json` in the repository compares against the merge base of the pull request and its base commit (`since: base`), or against any ref you give as `since`. A checkout that cannot reach the merge base is refused with the `fetch-depth: 0` line to add, never passed; use `fetch-depth: 0` on `actions/checkout`. Locally, the `archy-no-new-cycles-since-head` hook runs `archy diff . --strict --since HEAD`.
 
 Then use the `archy-no-new-cycles` hook, or `archy diff . --strict --baseline archy-baseline.json` in CI (the Action's `command: diff`). It exits 1 on a cycle, `archy.yaml` layer violation or `required:` reach violation the baseline does not carry, names the closing import edges as `path:line`, and never fails on score. The file is sorted and has no score, line numbers or SDP violations (their instability ratios move with unrelated edits), so regenerating it after paying down debt gives a reviewable diff.
 
