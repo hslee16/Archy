@@ -39,9 +39,9 @@ Grounding references, so this spec stays honest about the delta:
   (call edges). Each edge carries a `kinds: tuple[str, ...]` that today holds only
   `"import"` and/or `"call"`, plus `is_relative`, `lines`, `call_lines`,
   `call_count`. Extraction is tree-sitter (`parser.py`, `ImportRef` / `CallRef`).
-- **The wire model drops the type.** The MCP `GraphEdge` model (`mcp_payloads.py`) exposes
-  only `source / target / is_relative / lines`. `kinds` and `call_count` never
-  reach an agent.
+- **The wire model carries only part of the type.** The MCP `GraphEdge` model
+  (`mcp_payloads.py`) exposes `source / target / is_relative / lines` plus `kinds`,
+  `call_lines` and `type_checking_only` (#1205). `call_count` never reaches an agent.
 - **DSM weight is type-blind.** `dsm.py` weights a cell `1.0` for imports or
   `call_count` for calls; it cannot distinguish an inheritance edge from a
   type-only import.

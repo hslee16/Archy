@@ -91,6 +91,9 @@ class GraphEdge(BaseModel):
     target: str
     is_relative: bool
     lines: tuple[int, ...]
+    kinds: tuple[str, ...] = ()
+    call_lines: tuple[int, ...] = ()
+    type_checking_only: bool = False
 
 class GraphPayload(BaseModel):
     root: str | None
