@@ -21,7 +21,14 @@ indistinguishable, so deleting one and adding the other reads as a rename.
 
 A carried finding whose measured value grew is still carried.
 
-archy:owns        SmellDiff, SmellInventory, SmellRecord, compare_smells,
+**Possibly moved (#1467).** A function moved to another file AND edited reads as one
+cleared plus one gained. When a gained and a cleared finding share the smell, the
+function name and the parameter names but sit in different files, the pair is listed
+in `SmellDiff.possibly_moved`. Nothing is paired off or dropped: both findings stay in
+`gained` and `cleared`, so the totals are what they were, and the label claims no
+identity (no similarity threshold is involved).
+
+archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, compare_smells,
                   smells_from_raw, unreadable_baseline
 archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary, archy.score_compare,
                   SmellInventory -> archy.diff, archy.smell_diff
@@ -94,6 +101,17 @@ class SmellInventory(BaseModel):
         return HealthRules(default=self.thresholds, sections=self.sections)
 
 
+class PossibleMove(BaseModel):
+    """A gained and a cleared finding that may be one function, moved and edited."""
+
+    model_config = ConfigDict(frozen=True)
+
+    smell: str
+    function: str
+    cleared_path: str
+    gained_path: str
+
+
 class SmellDiff(BaseModel):
     """Smells gained and cleared since the baseline. Empty lists mean "none" only
     when `compared` is true."""
@@ -105,6 +123,9 @@ class SmellDiff(BaseModel):
     # Findings a `# archy: disable=` comment now hides. Not cleared: the code
     # still has them.
     newly_suppressed: tuple[Finding, ...] = ()
+    # Gained and cleared findings that look like one function moved to another file
+    # and edited. A label only: both stay in `gained` and `cleared` (#1467).
+    possibly_moved: tuple[PossibleMove, ...] = ()
     # Files unreadable on either side. A finding is not called gained or cleared
     # when the other side could not read its file.
     skipped: tuple[SkippedFile, ...] = ()
@@ -155,13 +176,59 @@ def compare_smells(
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
     hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
+    gained = [r for r in new if not r.suppressed]
+    cleared = [r for r in old if not r.suppressed]
     return SmellDiff(
-        gained=_findings(r for r in new if not r.suppressed),
-        cleared=_findings(r for r in old if not r.suppressed),
+        gained=_findings(gained),
+        cleared=_findings(cleared),
+        possibly_moved=_possibly_moved(cleared, gained),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
         skipped=_by_path(*baseline.skipped, *current.skipped),
         notes=(COMPLEX_METHOD_NOTE,),
     )
+
+
+def _possibly_moved(
+    cleared: list[SmellRecord], gained: list[SmellRecord]
+) -> tuple[PossibleMove, ...]:
+    """Cleared and gained records with one smell, name and signature in different files.
+
+    Paired one to one in report order so a name that recurs is not labelled twice.
+    """
+    waiting: dict[Hashable, list[SmellRecord]] = {}
+    for record in sorted(cleared, key=_report_order):
+        waiting.setdefault(_same_function(record), []).append(record)
+    moves: list[PossibleMove] = []
+    for record in sorted(gained, key=_report_order):
+        candidates = waiting.get(_same_function(record))
+        if not candidates:
+            continue
+        # The same file cannot pair here: `_edited` already matched a name and smell
+        # within one file, so a leftover cleared finding is always in another.
+        match = candidates.pop(0)
+        f = record.finding
+        moves.append(
+            PossibleMove(
+                smell=f.smell,
+                function=f.function,
+                cleared_path=match.finding.path,
+                gained_path=f.path,
+            )
+        )
+    return tuple(moves)
+
+
+def _same_function(r: SmellRecord) -> Hashable:
+    return (r.finding.smell, r.finding.function, r.signature)
+
+
+def _finding_order(f: Finding) -> tuple[str, int, str, str]:
+    """The order findings are listed in; pairing follows it so the two never drift."""
+    return (f.path, f.line, f.smell, f.function)
+
+
+def _report_order(r: SmellRecord) -> tuple[str, int, str, str]:
+    return _finding_order(r.finding)
 
 
 def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
@@ -184,9 +251,7 @@ def _by_path(*skipped: SkippedFile) -> tuple[SkippedFile, ...]:
 
 
 def _findings(records) -> tuple[Finding, ...]:
-    return tuple(
-        sorted((r.finding for r in records), key=lambda f: (f.path, f.line, f.smell, f.function))
-    )
+    return tuple(sorted((r.finding for r in records), key=_finding_order))
 
 
 _Key = Callable[[SmellRecord], Hashable]
