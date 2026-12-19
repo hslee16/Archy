@@ -318,7 +318,17 @@ def run_what_to_refactor_next(
     churn, no_commits = _refactor_churn(path, lens, since)
     git_available = None if lens == "structural" else churn is not None
 
-    rows = _rows_for_lens(compute_refactor_priorities(graph, churn=churn, min_risk=min_risk), lens)
+    empty_window = False
+    if since and git_available:
+        repo = resolve_repo_root(path)
+        if repo is not None:
+            empty_window = since_window_empty(repo, since)
+    rows = _rows_for_lens(
+        compute_refactor_priorities(
+            graph, churn=churn, min_risk=min_risk, churn_window_empty=empty_window
+        ),
+        lens,
+    )
     shown = rows[:top_n]
     entries = tuple(
         RefactorPriorityEntry(
@@ -338,11 +348,6 @@ def run_what_to_refactor_next(
         for r in shown
     )
 
-    empty_window = False
-    if since and git_available and not rows:
-        repo = resolve_repo_root(path)
-        if repo is not None:
-            empty_window = since_window_empty(repo, since)
     shallow = bool(git_available) and is_shallow_history(path)
     note = with_shallow_note(
         _refactor_note(

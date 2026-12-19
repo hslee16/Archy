@@ -427,6 +427,8 @@ def _refactor_to_text(
     header = f"# {len(rows)} refactor candidate(s); showing top {len(shown)}"
     if lens == "structural":
         header += " (structural lens)"
+    elif flags.empty_window:
+        header += " (structural-only: no commits in the --since window)"
     elif not git_available:
         if no_commits:
             header += " (structural-only: no commits yet)"
