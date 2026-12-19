@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "a16d35912b20",
+  "strategy": "manual-commit",
+  "branch": "alee/json-governs-nothing",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/a1/6d35912b20/0/metadata.json",
+      "transcript": "/a1/6d35912b20/0/full.jsonl",
+      "content_hash": "/a1/6d35912b20/0/content_hash.txt",
+      "prompt": "/a1/6d35912b20/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2018,
+    "cache_creation_tokens": 1561916,
+    "cache_read_tokens": 198823587,
+    "output_tokens": 486587,
+    "api_call_count": 987
+  }
+}
