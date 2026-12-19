@@ -389,6 +389,27 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     ]
 
 
+def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
+    """One cycle's block of `archy cycles` text: modules, edges, and the notes on them."""
+    kind = "" if c.import_time else " (deferred: no import-time path)"
+    lines = [f"\nCycle of {len(c.modules)} module(s){kind}:"]
+    lines.extend(f"  - {m}" for m in c.modules)
+    lines.append("Edges:")
+    for e in c.edges:
+        mark = "  [deferred]" if e.deferred else ""
+        lines.append(
+            f"  {_location(e.path, e.lines)}{e.source} -> {e.target}  "
+            f"{_format_lines(e.lines)}{mark}"
+        )
+    if excluded is None and c.type_checking_edges:
+        lines.append(
+            f"  # {c.type_checking_edges} of {len(c.edges)} edge(s) exist only under "
+            "`if TYPE_CHECKING:`; --exclude-type-checking (or archy.yaml "
+            "`exclude_type_checking_imports: true`) leaves them out."
+        )
+    return lines
+
+
 def _cycles_to_text(
     cycles: list[Cycle],
     min_size: int,
@@ -414,21 +435,5 @@ def _cycles_to_text(
         return "\n".join([f"# No cycles found (min_size={min_size}){note}.", *warnings])
     lines = [f"# {len(cycles)} cycle(s) found{note}"]
     for c in cycles:
-        kind = "" if c.import_time else " (deferred: no import-time path)"
-        lines.append(f"\nCycle of {len(c.modules)} module(s){kind}:")
-        for m in c.modules:
-            lines.append(f"  - {m}")
-        lines.append("Edges:")
-        for e in c.edges:
-            mark = "  [deferred]" if e.deferred else ""
-            lines.append(
-                f"  {_location(e.path, e.lines)}{e.source} -> {e.target}  "
-                f"{_format_lines(e.lines)}{mark}"
-            )
-        if excluded is None and c.type_checking_edges:
-            lines.append(
-                f"  # {c.type_checking_edges} of {len(c.edges)} edge(s) exist only under "
-                "`if TYPE_CHECKING:`; --exclude-type-checking (or archy.yaml "
-                "`exclude_type_checking_imports: true`) leaves them out."
-            )
+        lines.extend(_cycle_text_lines(c, excluded))
     return "\n".join([*lines, *warnings])
