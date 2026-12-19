@@ -4,7 +4,7 @@ Running notes from building archy. Updated as we go.
 
 ## v0.0.1 - import graph
 
-### Tree-sitter Python API (post-0.23)
+### Tree-sitter Python API (0.25+; QueryCursor arrived in 0.25, archy's declared floor)
 
 The modern API is genuinely cleaner than the 0.21 era.
 
