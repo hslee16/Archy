@@ -14,6 +14,7 @@ from archy.gitlog import resolve_changed_paths
 from archy.mcp import (
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_duplicates,
     run_what_to_refactor_next,
@@ -39,7 +40,6 @@ def test_mcp_refusal_names_the_parameter_the_caller_sent(
     An agent acts on this text. `compute_duplicates` says `min_members`, which
     `archy_duplicates` does not take. Add a row for any other tool's refusal.
     """
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     listed = next(item for item in _list_tools(server) if item.name == tool)

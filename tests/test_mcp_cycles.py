@@ -9,6 +9,7 @@ import pytest
 from archy.mcp import (
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_cycles,
     run_simulate,
@@ -24,7 +25,6 @@ def test_archy_cycles_rejects_min_size_below_one(acyclic_project: Path):
     CLI `cycles --min-size` uses `_require(min_size >= 1, ...)`. Without the
     matching MCP guard, min_size=0 / -5 silently return the cycle list.
     """
-    from archy.mcp_compat import ToolError
 
     server = create_server()
     path = str(acyclic_project)

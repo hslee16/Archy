@@ -12,6 +12,7 @@ from archy.mcp import (
     CheckPayload,
     create_server,
 )
+from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
     run_check,
     run_cycles,
@@ -265,7 +266,6 @@ def test_check_advertises_sdp_mode_and_warn_semantics():
 
 def test_archy_simulate_refuses_an_empty_delta_on_the_wire(acyclic_project: Path):
     """MCP tool boundary carries the refusal as ToolError (#661 / #636)."""
-    from archy.mcp_compat import ToolError
 
     message = "pass at least one add or remove edge"
     with pytest.raises(ValueError, match=message):
