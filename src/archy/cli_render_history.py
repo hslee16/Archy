@@ -274,12 +274,18 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
         f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{suppressed} "
         "(report only, never fails the diff)",
     ]
-    for mark, note, findings in (
-        ("+", "", smells.gained),
-        ("-", "  cleared", smells.cleared),
-        ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed),
+    moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
+    moved_out = {(m.cleared_path, m.function, m.smell) for m in smells.possibly_moved}
+    for mark, note, findings, moved in (
+        ("+", "", smells.gained, moved_in),
+        ("-", "  cleared", smells.cleared, moved_out),
+        ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed, set()),
     ):
-        lines.extend(f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}" for f in findings)
+        lines.extend(
+            f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}"
+            + ("  (possibly moved)" if (f.path, f.function, f.smell) in moved else "")
+            for f in findings
+        )
     lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
 
