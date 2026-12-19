@@ -52,6 +52,24 @@ def test_every_summary_list_is_value_descending_then_name_ascending(tied_summary
     assert list(entries) == sorted(entries, key=lambda e: (-e.value, e.module))
 
 
+def test_pagerank_ignores_a_self_import_like_every_other_measure(tmp_path: Path):
+    """#1599: a self-loop inflated one module's PageRank above a peer's.
+
+    `a` imports itself, and both `c` and `d` import `a` and `b`, so fan-in calls the
+    two equal. PageRank read 0.7177 for `a` and 0.1077 for `b` until it was given the
+    same self-loop-free view the fan-in lists use.
+    """
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text("from pkg import a\n")
+    (pkg / "b.py").write_text("")
+    (pkg / "c.py").write_text("from pkg import a, b\n")
+    (pkg / "d.py").write_text("from pkg import a, b\n")
+    values = {e.module: e.value for e in run_graph_summary(tmp_path, top_n=10).top_pagerank}
+    assert values["pkg.a"] == values["pkg.b"]
+
+
 def test_fan_in_ties_are_ordered_by_name(tied_summary):
     """Hand-worked: the hub has fan-in 3; `pkg` and the three leaves tie at 0."""
     assert [e.module for e in tied_summary.top_fan_in] == [
