@@ -9,6 +9,7 @@ from archy.history import (
     append,
     git_metadata,
     read,
+    read_with_skipped,
     row_from_score,
     score_gate,
 )
@@ -76,6 +77,38 @@ def test_malformed_lines_are_skipped(tmp_path: Path):
     append(history, row_from_score(_score(0.8), commit="b", branch="main"))
     rows = read(history)
     assert [r.overall for r in rows] == [0.7, 0.8]
+
+
+def test_out_of_range_axis_rows_are_skipped_as_unreadable(tmp_path: Path):
+    # Score axes are defined on [0, 1]; a row outside that range is corrupt
+    # and must not become the --strict baseline (#1602). Covers overall above
+    # and below the range, a component axis, and the optional complexity axis.
+    history = tmp_path / "history.jsonl"
+    append(history, row_from_score(_score(0.7), commit="a", branch="main"))
+    good_line = history.read_text().splitlines()[0]
+    for axis, value in (
+        ("overall", 1.7),
+        ("overall", -0.3),
+        ("modularity", 1.01),
+        ("complexity", -0.01),
+    ):
+        payload = json.loads(good_line)
+        payload["score"][axis] = value
+        with history.open("a") as fh:
+            fh.write(json.dumps(payload) + "\n")
+    append(history, row_from_score(_score(0.8), commit="b", branch="main"))
+    rows, skipped = read_with_skipped(history)
+    assert [r.overall for r in rows] == [0.7, 0.8]
+    assert skipped == 4
+
+
+def test_boundary_axis_values_are_kept(tmp_path: Path):
+    history = tmp_path / "history.jsonl"
+    append(history, row_from_score(_score(0.0), commit="a", branch="main"))
+    append(history, row_from_score(_score(1.0), commit="b", branch="main"))
+    rows, skipped = read_with_skipped(history)
+    assert [r.overall for r in rows] == [0.0, 1.0]
+    assert skipped == 0
 
 
 def test_row_from_score_uses_injected_now():

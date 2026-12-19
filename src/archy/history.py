@@ -260,13 +260,13 @@ def _row_from_dict(data: object) -> HistoryRow | None:
             commit=_optional_str(top.get("commit")),
             branch=_optional_str(top.get("branch")),
             internal_only=internal_only,
-            overall=_as_float(score["overall"]),
-            modularity=_as_float(score["modularity"]),
-            acyclicity=_as_float(score["acyclicity"]),
-            depth=_as_float(score["depth"]),
-            equality=_as_float(score["equality"]),
+            overall=_as_axis(score["overall"]),
+            modularity=_as_axis(score["modularity"]),
+            acyclicity=_as_axis(score["acyclicity"]),
+            depth=_as_axis(score["depth"]),
+            equality=_as_axis(score["equality"]),
             # complexity (v0.20) is None on rows written by older archy.
-            complexity=_optional_float(score.get("complexity")),
+            complexity=_optional_axis(score.get("complexity")),
             module_count=_as_int(inputs["module_count"]),
             edge_count=_as_int(inputs["edge_count"]),
             cycle_count=_as_int(inputs["cycle_count"]),
@@ -287,6 +287,24 @@ def _as_float(value: object) -> float:
     out = float(value)
     if not math.isfinite(out):
         raise ValueError(f"expected finite number, got {value!r}")
+    return out
+
+
+def _as_axis(value: object) -> float:
+    # Every score axis is defined on [0, 1] (see archy.score), so a value
+    # outside that range is corruption, not a measurement. Accepting it
+    # would let a hand-edited or torn row become the --strict baseline and
+    # pass or fail every later run against a score that cannot exist (#1602).
+    out = _as_float(value)
+    if not 0.0 <= out <= 1.0:
+        raise ValueError(f"expected score axis in [0, 1], got {value!r}")
+    return out
+
+
+def _optional_axis(value: object) -> float | None:
+    out = _optional_float(value)
+    if out is not None and not 0.0 <= out <= 1.0:
+        raise ValueError(f"expected score axis in [0, 1], got {value!r}")
     return out
 
 
