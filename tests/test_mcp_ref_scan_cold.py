@@ -45,4 +45,7 @@ def test_repeated_ref_calls_hold_nothing_more(project: Path, call: str):
     before = _held()
     for _ in range(4):
         once()
-    assert _held() == before
+    managers, threads = _held()
+    assert managers == before[0]
+    # Unrelated threads from earlier tests may exit meanwhile; a leak only adds.
+    assert threads <= before[1]
