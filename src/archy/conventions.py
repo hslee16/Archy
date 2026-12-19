@@ -20,8 +20,9 @@ project:
 
 ``surfaces``
     Families of helpers that exist once per output surface (the
-    ``_x_to_text`` / ``_x_to_json`` shape), plus names defined in more
-    than one module. Both are "update these together or ship a
+    ``_x_to_text`` / ``_x_to_json`` shape), plus class names defined in
+    more than one module (module-level functions repeated across modules
+    are not censused, #760). Both are "update these together or ship a
     half-wired feature" sets, which is this repo's most common
     historical defect and a generic one.
 

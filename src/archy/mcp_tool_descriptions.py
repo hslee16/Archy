@@ -168,7 +168,7 @@ ARCHY_CONVENTIONS_DESCRIPTION = (
     "GROUPED BY HOME MODULE, so the module you are about to edit "
     "shows its own patterns - the answer to 'what do I call a new one "
     "and where does it go'), `surfaces` (mirrored helper sets like "
-    "`_x_to_text`/`_x_to_json` and names defined in several modules - "
+    "`_x_to_text`/`_x_to_json` and class names defined in several modules - "
     "the answer to 'how many places must I wire a new field'), "
     "`gates` (sites where a FAILED FINDING exits non-zero, each with "
     "its literal exit `code` and the lever that controls it: "
