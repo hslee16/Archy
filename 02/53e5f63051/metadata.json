@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "0253e5f63051",
+  "strategy": "manual-commit",
+  "branch": "alee/conventions-surfaces-docs",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/02/53e5f63051/0/metadata.json",
+      "transcript": "/02/53e5f63051/0/full.jsonl",
+      "content_hash": "/02/53e5f63051/0/content_hash.txt",
+      "prompt": "/02/53e5f63051/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1700,
+    "cache_creation_tokens": 1303458,
+    "cache_read_tokens": 168483934,
+    "output_tokens": 430020,
+    "api_call_count": 829
+  }
+}
