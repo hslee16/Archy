@@ -116,10 +116,13 @@ def _rationale(
     lenses: tuple[str, ...],
     *,
     cc_sum: int,
-    churn: int,
+    churn: int | None,
     edit_risk: float,
 ) -> str:
-    """One-line judge-role explanation of why a module ranks where it does."""
+    """One-line judge-role explanation of why a module ranks where it does.
+
+    `churn` is None when the churn lens did not run, so no row claims it found the file quiet.
+    """
     if "hotspot" in lenses and "edit_risk" in lenses:
         return (
             f"Both a complexity x churn hotspot (cc_sum={cc_sum}, churn={churn}) "
@@ -138,6 +141,12 @@ def _rationale(
             "Below both labeling floors; retained for its relative priority "
             "from the raw complexity x churn and structural signals."
         )
+    if churn is None:
+        return (
+            f"High edit-risk (risk={edit_risk:.2f}: central and fragile). The churn "
+            "lens did not run (no usable git history for this window), so how often "
+            "the file changes is unknown - reduce its coupling."
+        )
     return (
         f"High edit-risk (risk={edit_risk:.2f}: central and fragile) but not a "
         "churn hotspot. Edits here are dangerous out of proportion to how often "
@@ -151,6 +160,7 @@ def compute_refactor_priorities(
     *,
     churn: dict[str, int] | None,
     min_risk: float = DEFAULT_MIN_RISK,
+    churn_window_empty: bool = False,
 ) -> list[RefactorPriority]:
     """Fuse hotspots and edit-risk into one ranked refactor-priority list.
 
@@ -158,7 +168,9 @@ def compute_refactor_priorities(
     (pass ``None`` when the project is not under git: the behavioral lens cannot
     be computed, so only the rows the structural lens fired on come back).
     ``min_risk`` is the structural floor below which a module is not surfaced on
-    the edit-risk lens.
+    the edit-risk lens. ``churn_window_empty`` says ``churn`` came from a
+    ``--since`` window that held no commits: the churn lens was not evaluated, so
+    no row claims it found the file quiet (#1215).
 
     The hotspot label requires a CC x churn score of at least
     ``HOTSPOT_LABEL_FLOOR`` (5%) of the project's maximum (inclusive). This
@@ -231,7 +243,12 @@ def compute_refactor_priorities(
                 propagation_cost=propagation_cost.get(module, 0.0),
                 instability=instability.get(module, 0.0),
                 fan_in=sum(1 for p in coupling.predecessors(module) if p not in coupling_external),
-                rationale=_rationale(tuple(lenses), cc_sum=cc_sum, churn=churn_n, edit_risk=risk),
+                rationale=_rationale(
+                    tuple(lenses),
+                    cc_sum=cc_sum,
+                    churn=None if churn is None or churn_window_empty else churn_n,
+                    edit_risk=risk,
+                ),
             )
         )
 

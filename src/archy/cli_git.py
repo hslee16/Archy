@@ -546,10 +546,12 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
             f"{missing_git}; the behavioral lens needs git "
             "history. Use --lens structural for a git-free signal."
         )
-    priorities = compute_refactor_priorities(g, churn=churn, min_risk=opts.min_risk)
-    rows = _rows_for_lens(priorities, opts.lens)
     git_available = None if opts.lens == "structural" else churn is not None
-    empty_window = bool(git_available) and _empty_since_window(path, opts.since, rows)
+    empty_window = bool(git_available) and _empty_since_window(path, opts.since, ())
+    priorities = compute_refactor_priorities(
+        g, churn=churn, min_risk=opts.min_risk, churn_window_empty=empty_window
+    )
+    rows = _rows_for_lens(priorities, opts.lens)
     shared = _RefactorView(
         top_n=opts.top_n,
         since=opts.since,

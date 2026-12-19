@@ -80,8 +80,17 @@ def fused_refactor_note(note: FusedNoteInputs) -> str | None:
             window_since=note.window_since,
         )
     if note.git_available:
-        return None
+        return _structural_only_window_note(note.window_since) if note.window_since else None
     return _structural_only_note(no_commits=note.no_commits)
+
+
+def _structural_only_window_note(since: str) -> str:
+    """Rows exist, but the churn lens saw no commits at all, so they are structural-only."""
+    return (
+        f"No commits in the --since window ({since}), so the churn lens was not "
+        "evaluated and these rows are ranked on structure alone. "
+        "Widen the window or omit --since to use full history."
+    )
 
 
 def _empty_ranking_note(
