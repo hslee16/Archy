@@ -58,6 +58,15 @@ def _baseline(project: Path) -> Path:
     return out
 
 
+def _add_second_offender(project: Path) -> None:
+    """`app.c` also imports `app.b`, in the same layer as `app.a`: a second violation."""
+    (project / "app" / "c.py").write_text(BAD)
+    (project / "archy.yaml").write_text(
+        'layers:\n  a: {modules: ["app.a", "app.c"]}\n  b: {modules: ["app.b"]}\n'
+        "forbid:\n  - {from: a, to: b}\n"
+    )
+
+
 def _fix(project: Path) -> None:
     (project / "app" / "a.py").write_text("")
 
@@ -158,11 +167,7 @@ def test_shrink_only_locks_the_fix_in(project: Path):
 
 def test_shrink_only_never_adds_a_finding(project: Path):
     base = _baseline(project)
-    (project / "app" / "c.py").write_text("import app.b\n")
-    (project / "archy.yaml").write_text(
-        'layers:\n  a: {modules: ["app.a", "app.c"]}\n  b: {modules: ["app.b"]}\n'
-        "forbid:\n  - {from: a, to: b}\n"
-    )
+    _add_second_offender(project)
     before = base.read_text()
 
     out = _run("snapshot", str(project), "--shrink-only", "--out", str(base))
@@ -173,13 +178,8 @@ def test_shrink_only_never_adds_a_finding(project: Path):
 
 
 def test_shrink_only_keeps_what_is_still_present(project: Path):
-    (project / "app" / "c.py").write_text(BAD)
-    (project / "archy.yaml").write_text(
-        'layers:\n  a: {modules: ["app.a", "app.c"]}\n  b: {modules: ["app.b"]}\n'
-        "forbid:\n  - {from: a, to: b}\n"
-    )
-    base = project / "base.json"
-    _run("snapshot", str(project), "--findings-only", "--out", str(base))
+    _add_second_offender(project)
+    base = _baseline_at(project)
     assert len(_read(base).violations) == 2, "the fixture needs two findings"
     _fix(project)
 

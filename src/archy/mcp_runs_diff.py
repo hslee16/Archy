@@ -172,7 +172,8 @@ def _compare(
 ) -> _Comparison:
     """The current tree against `baseline`.
 
-    The one place that fills a diff report's `summary` and scan notes, so a
+    The one place that fills a diff report's `summary`, scan notes and
+    `stale_baseline` (when `target` is the baseline file), so a
     baseline from a file and one from a git ref cannot drift apart on them.
     `run_diff` and `_diff_at_ref` add `strict` themselves.
     """

@@ -389,13 +389,26 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
     if click.get_current_context().meta.get(_SHRINK_ONLY):
         _shrink_baseline(path, out_path or default_baseline_path(path), with_smells)
         return
-    g, full = _load_graph_pair(path)
-    snap = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    snap = _capture_current(path)
     snap = _smells_to_store(snap, path, findings_only=findings_only and not with_smells)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
     click.echo(_snapshot_to_text(snap))
+
+
+def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
+    """`read_snapshot`, with an unreadable file reported as the command's error."""
+    try:
+        return read_snapshot(target)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
+
+
+def _capture_current(path: Path) -> CapturedSnapshot:
+    """The tree at `path` as a snapshot, under the rules `archy.yaml` there declares."""
+    g, full = _load_graph_pair(path)
+    return take_snapshot(g, config_path=discover_config(path), reach_graph=full)
 
 
 def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot:
@@ -404,10 +417,7 @@ def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot
         raise click.UsageError(
             "--shrink-only only removes findings; --with-smells would record new ones."
         )
-    try:
-        baseline = read_snapshot(target)
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+    baseline = _read_snapshot_or_exit(target)
     if baseline is not None and baseline.findings_only:
         return baseline
     what = "not there" if baseline is None else "a full snapshot"
@@ -420,8 +430,7 @@ def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot
 def _shrink_baseline(path: Path, target: Path, with_smells: bool) -> None:
     """`snapshot --shrink-only`: drop the findings `target` records that are fixed (#1182)."""
     baseline = _baseline_to_shrink(path, target, with_smells)
-    g, full = _load_graph_pair(path)
-    current = take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    current = _capture_current(path)
     kept, dropped = shrunk(baseline, current)
     if not dropped:
         click.echo(f"# {target} has no fixed findings to remove")
@@ -458,10 +467,7 @@ def _read_baseline_or_exit(path: Path, target: Path, baseline_path: Path | None,
         problem := strict_baseline_problem(path, target, suggested=Path("archy-baseline.json"))
     ):
         raise click.UsageError(problem)
-    try:
-        baseline = read_snapshot(target)
-    except ValueError as exc:
-        raise click.ClickException(str(exc)) from exc
+    baseline = _read_snapshot_or_exit(target)
     if baseline is None:
         raise click.ClickException(
             missing_baseline_hint(path, target, committed=baseline_path is not None)
