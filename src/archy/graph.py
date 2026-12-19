@@ -4,7 +4,7 @@ A "module" is identified by its dotted path relative to a discovered package
 root. External imports (stdlib, third-party) appear as nodes with
 `external=True` so callers can filter them.
 
-archy:owns        build_graph, leaf_parse, parse_project
+archy:owns        build_graph, leaf_parse, parse_project, unreadable_parse
 """
 
 from __future__ import annotations
@@ -160,17 +160,32 @@ def leaf_parse(path: Path) -> ParseResult | None:
     return _EMPTY_PARSE if _is_extension_or_stub_leaf(path) else None
 
 
+_UNREADABLE_PARSE = ParseResult(imports=(), has_errors=True)
+
+
+def unreadable_parse(path: Path) -> ParseResult | None:
+    """The parse recorded for a file that raised `OSError` on read, else None.
+
+    A file that still exists but cannot be read (mode 000, a broken mount) is a
+    module archy could not parse, so it is flagged like a syntax error: a node
+    with no edges, listed under `parse_errors` and warned about, instead of
+    vanishing from every result (#800). A file that is gone (a branch switch, a
+    concurrent edit, or the `archy mcp` watcher rebuilding mid-flight) returns
+    None and is skipped; `assemble_graph` drops modules with no parse result and
+    the next build picks it up once disk settles. Shared with the cached path.
+    """
+    return _UNREADABLE_PARSE if path.exists() else None
+
+
 def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:
     parse_results: dict[str, ParseResult] = {}
     for m in modules:
         try:
             parse_results[m.qualname] = leaf_parse(m.path) or parse_file(m.path)
         except OSError:
-            # The file vanished or became unreadable between discovery and parse
-            # (a branch switch, a concurrent edit, or the `archy mcp` watcher
-            # rebuilding mid-flight). Skip it; assemble_graph drops modules with
-            # no parse result, and the next build picks it up once disk settles.
-            continue
+            unreadable = unreadable_parse(m.path)
+            if unreadable is not None:
+                parse_results[m.qualname] = unreadable
     return parse_results
 
 
@@ -214,5 +229,6 @@ __all__ = [
     "suggest_files",
     "suggest_modules",
     "unreadable_directories",
+    "unreadable_parse",
     "zero_modules_reason",
 ]
