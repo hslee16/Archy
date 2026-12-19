@@ -1,0 +1,28 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "f0761a01a5ff",
+  "strategy": "manual-commit",
+  "branch": "alee/contracts-discovery",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "README.md",
+    "src/archy/cli_check.py",
+    "src/archy/contracts.py",
+    "tests/test_contracts_discovery.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f0/761a01a5ff/0/metadata.json",
+      "transcript": "/f0/761a01a5ff/0/full.jsonl",
+      "content_hash": "/f0/761a01a5ff/0/content_hash.txt",
+      "prompt": "/f0/761a01a5ff/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3838,
+    "cache_creation_tokens": 3261358,
+    "cache_read_tokens": 387736116,
+    "output_tokens": 954413,
+    "api_call_count": 1889
+  }
+}
