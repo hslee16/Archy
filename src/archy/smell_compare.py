@@ -222,9 +222,13 @@ def _same_function(r: SmellRecord) -> Hashable:
     return (r.finding.smell, r.finding.function, r.signature)
 
 
-def _report_order(r: SmellRecord) -> tuple:
-    f = r.finding
+def _finding_order(f: Finding) -> tuple[str, int, str, str]:
+    """The order findings are listed in; pairing follows it so the two never drift."""
     return (f.path, f.line, f.smell, f.function)
+
+
+def _report_order(r: SmellRecord) -> tuple[str, int, str, str]:
+    return _finding_order(r.finding)
 
 
 def _measured_differently(baseline: SmellInventory, current: SmellInventory) -> str | None:
@@ -247,9 +251,7 @@ def _by_path(*skipped: SkippedFile) -> tuple[SkippedFile, ...]:
 
 
 def _findings(records) -> tuple[Finding, ...]:
-    return tuple(
-        sorted((r.finding for r in records), key=lambda f: (f.path, f.line, f.smell, f.function))
-    )
+    return tuple(sorted((r.finding for r in records), key=_finding_order))
 
 
 _Key = Callable[[SmellRecord], Hashable]
