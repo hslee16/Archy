@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "4242ffff5c18",
+  "strategy": "manual-commit",
+  "branch": "alee/shallow-history-caveat",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/42/42ffff5c18/0/metadata.json",
+      "transcript": "/42/42ffff5c18/0/full.jsonl",
+      "content_hash": "/42/42ffff5c18/0/content_hash.txt",
+      "prompt": "/42/42ffff5c18/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1640,
+    "cache_creation_tokens": 1271066,
+    "cache_read_tokens": 160254130,
+    "output_tokens": 419634,
+    "api_call_count": 799
+  }
+}
