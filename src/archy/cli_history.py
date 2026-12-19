@@ -412,7 +412,11 @@ def _capture_current(path: Path) -> CapturedSnapshot:
 
 
 def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot:
-    """The findings-only baseline at `target`, or the usage error that says what to run."""
+    """The findings-only baseline at `target`, or an error.
+
+    `--with-smells` is a usage error; a missing or full-snapshot file is an error naming the
+    command that creates the baseline.
+    """
     if with_smells:
         raise click.UsageError(
             "--shrink-only only removes findings; --with-smells would record new ones."
