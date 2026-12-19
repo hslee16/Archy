@@ -240,7 +240,8 @@ def _pagerank(graph, *, damping: float = 0.85, iterations: int = 50, tol: float 
     # NetworkX 3.x's pagerank requires numpy/scipy. archy stays dependency-light,
     # so we hand-roll the power iteration. Identical formulation to the standard
     # damped random-walk PageRank with dangling-node redistribution.
-    nodes = list(graph.nodes())
+    # A filtered view can iterate in hash order. Fix the order of floating-point sums.
+    nodes = sorted(graph.nodes())
     n = len(nodes)
     if n == 0:
         return {}
