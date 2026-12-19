@@ -279,3 +279,24 @@ def test_a_run_with_an_inconclusive_mutant_does_not_exit_zero(repo: Path, monkey
     out = capsys.readouterr().out
     assert "# 0 survived, 0 caught, 3 inconclusive, 0 not measured, 0 not applied" in out
     assert code == 1
+
+
+def test_a_mutant_restore_that_fails_is_reported_not_left_silent(repo: Path, monkeypatch, capsys):
+    """If the source cannot be put back, the run says `src` is dirty and exits 1."""
+    real_write = mutate._write_source
+
+    def never_restore(path: Path, text: str) -> None:
+        if path.read_text() == text:
+            return
+        real_write(path, text)
+        if text == original:
+            (repo / "src" / "pkg" / "strong.py").write_text("def is_one(x):\n    return x != 1\n")
+
+    original = (repo / "src" / "pkg" / "strong.py").read_text()
+    monkeypatch.setattr(mutate, "_write_source", never_restore)
+
+    code = _main(monkeypatch, "strong")
+
+    out = capsys.readouterr().out
+    assert "is dirty after the run; a restore did not complete" in out
+    assert code == 1
