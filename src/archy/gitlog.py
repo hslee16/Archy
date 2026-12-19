@@ -23,6 +23,7 @@ archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
                   resolve_repo_root, resolve_since_log_args, since_window_empty
 archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
                   fold_rename -> archy.coupling, archy.hotspots,
+                  git_visible_python -> archy.diff_since, archy.smell_diff,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,

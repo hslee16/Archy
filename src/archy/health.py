@@ -25,7 +25,8 @@ counted as clean.
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
                   file_findings, function_findings, limits_for, python_files
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
-                  compute_health -> archy.cli_health, archy.mcp_runs_health
+                  compute_health -> archy.cli_health, archy.mcp_runs_health,
+                  python_files -> archy.diff_since, archy.smell_diff
 """
 
 from __future__ import annotations

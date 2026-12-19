@@ -1,8 +1,8 @@
 """Reading and validating `archy.yaml`: layers, forbid and required rules, scan options.
 
 archy:owns        discover_config, health_rules, load_config
-archy:mirrored-by health_rules -> archy.cli_history, archy.health, archy.mcp_runs_diff,
-                  archy.smell_diff
+archy:mirrored-by health_rules -> archy.cli_history, archy.diff_since, archy.health,
+                  archy.mcp_runs_diff, archy.smell_diff
 """
 
 from __future__ import annotations
