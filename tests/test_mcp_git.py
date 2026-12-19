@@ -212,17 +212,17 @@ def test_refactor_validates_lens(acyclic_project: Path):
 
 
 def test_refactor_behavioral_lens_shape_and_ranking(tmp_path: Path):
-    # v0.36 (#227): the behavioral lens replaces archy_hotspots. It surfaces only
-    # CC x churn hotspots, ranked by hotspot_score (== cc_sum * churn).
+    # The behavioral lens surfaces only CC x churn hotspots, ranked by
+    # hotspot_score (== cc_sum * churn).
     _init_hotspot_repo(tmp_path)
     payload = run_what_to_refactor_next(
         tmp_path, lens="behavioral", top_n=20, since=None, min_risk=0.0
     )
     assert payload.note is None
     assert payload.since is None
-    # `shown` is `len(entries)` and `priorities` IS `entries`, so comparing them
-    # was an identity of the constructor (#441). The fixture has exactly two
-    # modules carrying functions, both under the top_n of 20, so both are shown.
+    # The fixture has exactly two modules carrying functions, both under the
+    # top_n of 20, so both are shown. Literals, not a comparison of two fields
+    # that derive from one value.
     assert payload.total == 2
     assert payload.shown == 2
     assert [e.module for e in payload.priorities] == ["pkg.hot", "pkg.cold"]
@@ -296,7 +296,6 @@ def test_what_to_refactor_next_fuses_both_lenses(tmp_path: Path):
     assert payload.git_available is True
     assert payload.note is None
     # Only `pkg.hot` clears both floors, so the fused ranking is one row long.
-    # `shown == len(priorities)` was an identity of the constructor (#441).
     assert payload.total == 1
     assert payload.shown == 1
     top = payload.priorities[0]

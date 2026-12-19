@@ -6,6 +6,10 @@ from pathlib import Path
 
 import pytest
 
+import archy.contracts
+from archy.graph import ScanTooLargeError
+from archy.history import HistoryRow
+from archy.history import append as append_history
 from archy.layers import LayerConfigError
 from archy.mcp import (
     CheckErrorPayload,
@@ -18,6 +22,7 @@ from archy.mcp_runs import (
     run_cycles,
     run_simulate,
 )
+from archy.mcp_runs_check import _score_gate
 from tests.cli_helpers import _make_typo_layer_project
 from tests.mcp_helpers import (
     _list_tools,
@@ -292,7 +297,6 @@ def test_archy_yaml_exclude_plumbed_through_mcp(tmp_path: Path):
 def test_mcp_check_trips_scan_size_guard(tmp_path: Path):
     # `run_check` builds its scan arguments from the config it loaded, not via
     # `graph_kwargs`, so the guard needs pinning on this path separately.
-    from archy.graph import ScanTooLargeError
 
     pkg = tmp_path / "myapp"
     pkg.mkdir()
@@ -477,7 +481,6 @@ def test_check_transitive_checked_needs_a_verdict_not_a_request(tmp_path: Path, 
     the helpers, because the fallback that produced the stale reason lived in the
     tool body where a helper-level test could not see it.
     """
-    import archy.contracts
 
     def _boom(*args, **kwargs):
         raise archy.contracts.ContractsNotAvailable("import-linter is not installed")
@@ -501,9 +504,6 @@ def test_check_transitive_checked_needs_a_verdict_not_a_request(tmp_path: Path, 
 
 def test_score_gate_passes_at_exactly_the_tolerance_and_fails_just_past_it(tmp_path: Path):
     """Previous 0.75 to current 0.5 is a drop of exactly 0.25 (all three are binary fractions)."""
-    from archy.history import HistoryRow
-    from archy.history import append as append_history
-    from archy.mcp_runs_check import _score_gate
 
     history = tmp_path / ".archy" / "history.jsonl"
     append_history(

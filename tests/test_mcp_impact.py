@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from archy.affected import Affected
 from archy.gitlog import resolve_changed_paths
 from archy.graph import build_graph
 from archy.mcp import (
@@ -150,10 +151,7 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
 
 
 def test_impact_mode_affected_returns_test_split(tmp_path: Path):
-    # v0.36 (#227): archy_impact(mode='affected') replaces archy_affected and
-    # returns the CI-shaped tests/modules split.
-    from archy.affected import Affected
-
+    # `mode='affected'` is the wire path to the CI-shaped tests/modules split.
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
@@ -289,8 +287,6 @@ def test_impact_tool_validates_mode(acyclic_project: Path):
 
 def test_impact_affected_expands_conftest(tmp_path: Path):
     """archy_impact(mode=affected) must expand conftest.py to the tests it serves."""
-    from archy.affected import Affected
-
     app = tmp_path / "app"
     app.mkdir()
     (app / "__init__.py").write_text("")
