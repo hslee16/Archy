@@ -532,6 +532,32 @@ def test_a_moved_functions_two_smells_pair_with_themselves(tmp_path: Path):
     assert _outcome(renamed) == ([], [])
 
 
+def test_a_suppressed_function_moved_and_edited_is_not_newly_suppressed(tmp_path: Path):
+    # #1316: a move plus an edit matched no pass, so a finding hidden before and
+    # after was listed as newly suppressed although the change added no directive.
+    hidden = f"# archy: disable={ARGS}\n"
+    diff = _compare(
+        tmp_path,
+        {"a.py": wide("f", above=hidden)},
+        {"b.py": wide("f", "return b", above=hidden)},
+    )
+    assert diff.newly_suppressed == ()
+    assert _outcome(diff) == ([], [])
+
+
+def test_a_suppressed_function_moved_and_edited_under_a_new_name_is_still_listed(tmp_path: Path):
+    # The pair needs the name and parameter names: a rename plus an edit is the
+    # same evidence a `(possibly moved)` hint needs, and it has none of it.
+    hidden = f"# archy: disable={ARGS}\n"
+    diff = _compare(
+        tmp_path,
+        {"a.py": wide("f", above=hidden)},
+        {"b.py": wide("g", "return b", above=hidden)},
+    )
+    assert [(f.path, f.function) for f in diff.newly_suppressed] == [("b.py", "g")]
+    assert _outcome(diff) == ([], [])
+
+
 def test_without_a_fingerprint_a_move_is_not_assumed(tmp_path: Path):
     inventory = _tree(tmp_path / "p", {"m.py": wide("f")})
     record = inventory.records[0].model_copy(update={"fingerprint": ""})
