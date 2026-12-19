@@ -1,0 +1,26 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "3a33ea91d960",
+  "strategy": "manual-commit",
+  "branch": "alee/contract-chain-text",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/archy/cli_render_check.py",
+    "tests/test_contract_chain_text.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/3a/33ea91d960/0/metadata.json",
+      "transcript": "/3a/33ea91d960/0/full.jsonl",
+      "content_hash": "/3a/33ea91d960/0/content_hash.txt",
+      "prompt": "/3a/33ea91d960/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3738,
+    "cache_creation_tokens": 3188765,
+    "cache_read_tokens": 380318278,
+    "output_tokens": 932503,
+    "api_call_count": 1840
+  }
+}
