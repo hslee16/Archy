@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.diff import (
     CycleSetDiff,
+    DiffReport,
     ReachViolationSetDiff,
     ScoreDelta,
     SdpViolationSetDiff,
@@ -108,6 +109,15 @@ class AppliedDelta(BaseModel):
             return "complete"
         answered = self.added_edges or self.removed_edges or self.no_op_adds or self.no_op_removes
         return "partial" if answered else "none"
+
+    def nothing_simulated_headline(self) -> str:
+        """The headline for `coverage == "none"`, shared by every surface (#795)."""
+        why = (
+            "every edge spec was rejected"
+            if self.rejected and not self.skipped
+            else "no edge resolved"
+        )
+        return f"nothing simulated: {why}, so no score, cycle or violation delta was computed"
 
 
 class PropagationDelta(BaseModel):
@@ -205,7 +215,7 @@ def find_simulate(
         hypo, config_path=config_path, reach_graph=hypo_reach, call_weighted=False
     )
     report = compute_diff(before, after)
-    summary = summarize_diff(report, hypo, hypothetical=True)
+    summary = _simulation_summary(report, hypo, applied)
 
     prop_before = compute_propagation_cost(graph)[0]
     prop_after = compute_propagation_cost(hypo)[0]
@@ -227,6 +237,15 @@ def find_simulate(
         ),
         summary=summary,
     )
+
+
+def _simulation_summary(report: DiffReport, hypo: nx.DiGraph, applied: AppliedDelta) -> DiffSummary:
+    summary = summarize_diff(report, hypo, hypothetical=True)
+    if applied.coverage != "none":
+        return summary
+    # The graph is unchanged, so "overall +0.000" would read as "this edit is
+    # free" on CLI JSON and MCP, where only the text renderer special-cased it.
+    return summary.model_copy(update={"headline": applied.nothing_simulated_headline()})
 
 
 def _resolve_delta(

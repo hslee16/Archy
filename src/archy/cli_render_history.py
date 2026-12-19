@@ -303,11 +303,7 @@ def _simulate_to_text(result: SimulateReport) -> str:
     if a.coverage == "none":
         # Every number below would describe the unchanged graph: a `+0.000` that
         # reads as "this edit is free" when no edit was simulated.
-        why = "every edge spec was rejected" if a.rejected and not a.skipped else "no edge resolved"
-        lines.append(
-            f"# summary: nothing simulated: {why}, so no score, cycle or "
-            "violation delta was computed"
-        )
+        lines.append(f"# summary: {result.summary.headline}")
         return "\n".join(lines)
     if a.coverage == "partial":
         lines.append(_simulate_partial_line(a))

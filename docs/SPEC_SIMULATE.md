@@ -166,7 +166,8 @@ SimulateReport:
 some were skipped, and `none` when nothing was. With `none` every number in the
 report describes the unchanged graph, so a `+0.000` there is not a prediction
 that the edit is free; the CLI prints `nothing simulated` instead of the score
-block. A no-op (an add of an existing edge, a remove of an absent one) counts as
+block, and `summary.headline` carries the same sentence on CLI JSON and the MCP
+payload (#795). A no-op (an add of an existing edge, a remove of an absent one) counts as
 simulated: it is an answer. It is a `computed_field`, because FastMCP sends
 `model_dump()` and a plain property would reach the CLI but not the agent.
 
