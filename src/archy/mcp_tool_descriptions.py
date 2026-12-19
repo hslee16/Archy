@@ -120,7 +120,9 @@ ARCHY_DIFF_DESCRIPTION = (
     "`stale_baseline` is set when a committed findings-only `baseline` still "
     "records findings that no longer exist (null otherwise): its `command` "
     "rewrites the file without them, which is what keeps a fix from returning "
-    "as carried."
+    "as carried. `scan_mismatch` lists how the baseline was built differently "
+    "from this scan (graph-semantics number, `exclude_type_checking_imports`): "
+    "an added cycle may then come from the resolver, not the code. A note only."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (

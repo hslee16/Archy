@@ -121,6 +121,12 @@ runs that marker, which `tests/conftest.py` puts on every test file that touches
 MCP surface (`tests/mcp_selection.py`), so nobody has to list a new file; the
 hand-written list it replaced let #843's MCP test fail on 2.x unseen.
 
+**Bump `GRAPH_SEMANTICS` (`src/archy/scan_receipt.py`) when a change alters which
+edges or cycles an unchanged tree produces.** Baselines record it, and `diff` tells
+the reader when the two differ so a resolver change is not read as a regression
+(#1184). It is not the package version, and a change that only adds output does not
+bump it.
+
 ## Tests that cannot fail
 
 A green suite is not evidence a test works. Sixteen tests in this repository

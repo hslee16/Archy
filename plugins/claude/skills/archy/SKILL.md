@@ -215,6 +215,8 @@ Decision rule:
 
 `stale_baseline` (set only for a committed findings-only `baseline`) means the file still records findings that no longer exist; its `command` is `archy snapshot PATH --shrink-only --out FILE`, which drops them so a fix cannot return as "carried". It changes no verdict.
 
+`scan_mismatch` lists how the baseline was built differently from this scan (a different graph-semantics number, or `exclude_type_checking_imports`). Read an added cycle with that in mind: the resolver changed, not necessarily your code. A note only; it changes no verdict.
+
 Loop back to step 4 after each correction.
 
 When `score_delta.acyclicity` drops or `cycles.added` is non-empty, follow with a DSM diff to localize the offending edge. Save the full DSM JSON before editing (`archy_dsm(path=".", group_by="topological", response_format="full")` and redirect to a file -- a diff baseline needs the full matrix, not the summary), then diff against it after:
