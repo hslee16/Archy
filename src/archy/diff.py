@@ -97,7 +97,8 @@ class Snapshot(BaseModel):
     # None when no config was loaded, and on files written before it existed.
     rules: RulesFingerprint | None = None
     # Function smells at capture (#872). None on a snapshot written before they
-    # were recorded and on a findings-only file: not comparable, never "no smells".
+    # were recorded and on a findings-only file written without `--with-smells`:
+    # not comparable, never "no smells".
     smells: SmellInventory | None = None
 
 

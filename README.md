@@ -634,7 +634,7 @@ archy snapshot . --findings-only --out archy-baseline.json
 git add archy-baseline.json
 ```
 
-To have the committed file compare function smells too, add `--with-smells` (`archy snapshot . --findings-only --with-smells --out archy-baseline.json`). It is opt-in because a function's body fingerprint changes on every edit, so the file changes more often; without it `diff --baseline` reports smells as not compared. A baseline taken under other `health:` thresholds is refused with the differences named.
+To have the committed file compare function smells too, add `--with-smells` (`archy snapshot . --findings-only --with-smells --out archy-baseline.json`). It is opt-in because a function's body fingerprint changes on every edit, so the file changes more often; without it `diff --baseline` reports smells as not compared. A baseline taken under other `health:` thresholds is not compared: `smells.not_compared` names the differing thresholds.
 
 Then use the `archy-no-new-cycles` hook, or `archy diff . --strict --baseline archy-baseline.json` in CI (the Action's `command: diff`). It exits 1 on a cycle, `archy.yaml` layer violation or `required:` reach violation the baseline does not carry, names the closing import edges as `path:line`, and never fails on score. The file is sorted and has no score, line numbers or SDP violations (their instability ratios move with unrelated edits), so regenerating it after paying down debt gives a reviewable diff.
 
