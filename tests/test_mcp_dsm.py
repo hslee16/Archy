@@ -26,16 +26,16 @@ from tests.mcp_helpers import call_tool as _call_tool
 @pytest.mark.parametrize(
     # One case per wrapping rule the structured-output contract has to honor.
     # expect_text is the BC guidance that a `TextContent` block accompanies
-    # `structuredContent`; it is False only for an empty bare-sequence return,
-    # which FastMCP serializes to zero content blocks (the documented benign
-    # edge in the module docstring).
+    # `structuredContent`; it is None only for an empty bare-sequence return.
+    # mcp < 2.4 serializes that to zero content blocks, 2.4.0 to one block
+    # reading `[]`; the structured form is the same, so both are accepted.
     ("name", "extra_args", "expect_text"),
     [
         ("archy_score", {}, True),  # BaseModel return (default view="current")
         (
             "archy_score",
             {"view": "history"},
-            False,
+            None,
         ),  # union bare-list branch, empty -> {"result": []}
         ("archy_graph", {}, True),  # union, default summary branch (GraphSummaryPayload)
         ("archy_graph", {"response_format": "full"}, True),  # union, full branch (GraphPayload)
@@ -43,7 +43,7 @@ from tests.mcp_helpers import call_tool as _call_tool
         ("archy_dsm", {"response_format": "full"}, True),  # union, full branch (DSM)
         ("archy_diff", {}, True),  # union, in-band error branch (no baseline -> DiffErrorPayload)
         ("archy_check", {}, True),  # union, tier-3 no-config branch (CheckErrorPayload)
-        ("archy_cycles", {}, False),  # bare list, empty on an acyclic project -> {"result": []}
+        ("archy_cycles", {}, None),  # bare list, empty on an acyclic project -> {"result": []}
         ("archy_impact", {"files": ["pkg/a.py"]}, True),  # union, blast branch (Impact)
         ("archy_impact", {"files": ["pkg/a.py"], "mode": "affected"}, True),  # affected branch
         ("archy_conventions", {}, True),  # BaseModel return (ConventionsReport)
@@ -51,7 +51,7 @@ from tests.mcp_helpers import call_tool as _call_tool
     ],
 )
 def test_tool_result_conforms_to_output_schema(
-    acyclic_project: Path, name: str, extra_args: dict, expect_text: bool
+    acyclic_project: Path, name: str, extra_args: dict, expect_text: bool | None
 ):
     # A client that validates `structuredContent` against a declared
     # `outputSchema` MUST NOT reject archy's results -- including the in-band
@@ -67,8 +67,12 @@ def test_tool_result_conforms_to_output_schema(
         Draft202012Validator(schema).iter_errors(structured), key=lambda e: list(e.path)
     )
     assert not errors, f"{name} structuredContent violates outputSchema: {errors[:1]}"
-    has_text = any(getattr(block, "text", None) for block in content)
-    assert has_text is expect_text
+    texts = [getattr(block, "text", None) for block in content if getattr(block, "text", None)]
+    if expect_text is None:
+        assert structured == {"result": []}
+        assert texts in ([], ["[]"]), texts
+    else:
+        assert bool(texts) is expect_text
 
 
 @pytest.mark.parametrize("runner", [run_graph, run_dsm])
