@@ -1,0 +1,28 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "f1fa40a231c9",
+  "strategy": "manual-commit",
+  "branch": "alee/did-you-mean-dry",
+  "checkpoints_count": 1,
+  "files_touched": [
+    "src/archy/cli_render_common.py",
+    "src/archy/cli_render_graph.py",
+    "src/archy/cli_render_history.py",
+    "src/archy/impact.py"
+  ],
+  "sessions": [
+    {
+      "metadata": "/f1/fa40a231c9/0/metadata.json",
+      "transcript": "/f1/fa40a231c9/0/full.jsonl",
+      "content_hash": "/f1/fa40a231c9/0/content_hash.txt",
+      "prompt": "/f1/fa40a231c9/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 1242,
+    "cache_creation_tokens": 906001,
+    "cache_read_tokens": 118774665,
+    "output_tokens": 323429,
+    "api_call_count": 601
+  }
+}
