@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "cf1d2a2435cd",
+  "strategy": "manual-commit",
+  "branch": "alee/contract-chain-text",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/cf/1d2a2435cd/0/metadata.json",
+      "transcript": "/cf/1d2a2435cd/0/full.jsonl",
+      "content_hash": "/cf/1d2a2435cd/0/content_hash.txt",
+      "prompt": "/cf/1d2a2435cd/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3752,
+    "cache_creation_tokens": 3208761,
+    "cache_read_tokens": 381161459,
+    "output_tokens": 935899,
+    "api_call_count": 1847
+  }
+}
