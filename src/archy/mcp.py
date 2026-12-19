@@ -54,9 +54,9 @@ Two wrapping rules worth knowing:
   conforming member, so an in-band error result still validates.
 
 One benign edge: an *empty* sequence return yields `structuredContent`
-`{"result": []}` with no accompanying `TextContent` block (the SDK emits one
-content block per element). The structured form is unambiguous, so this is
-not a correctness gap. tests/test_mcp_*.py lock the whole contract.
+`{"result": []}` and either no `TextContent` block (mcp before 2.4) or one
+reading `[]` (2.4.0). The structured form is unambiguous, so this is not a
+correctness gap. tests/test_mcp_*.py lock the whole contract.
 
 ## Error model
 
