@@ -459,13 +459,21 @@ def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[st
         expressions = [e for e in _as_iterable(value) if isinstance(e, ModuleExpression)]
         if not expressions:
             # An optional field the config never populated governs nothing and
-            # claims nothing. Only a field the author DID fill in can lie.
+            # claims nothing. A REQUIRED field that is empty (a derived rule
+            # naming a layer with `modules: []`, #1223) is the opposite: the
+            # contract has nothing to check, so it cannot fail.
+            matched_nothing = matched_nothing or _is_required(type(contract), name)
             continue
         counts = _match_counts(graph, expressions)
         unmatched.extend(str(expression) for expression, count in counts if count == 0)
         if not any(count for _, count in counts):
             matched_nothing = True
     return tuple(dict.fromkeys(unmatched)), matched_nothing
+
+
+def _is_required(contract_type: type, field_name: str) -> bool:
+    """True when the contract class declares `field_name` as a required field."""
+    return bool(getattr(getattr(contract_type, field_name, None), "required", False))
 
 
 def _match_counts(
