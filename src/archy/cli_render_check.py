@@ -595,35 +595,58 @@ def _chain_lines(metadata: dict[str, object]) -> list[str]:
     return _forbidden_lines(groups)
 
 
+# Forbidden and independence name a broken pair and its paths with the same fields.
+_CHAIN_KEYS = ("downstream_module", "upstream_module", "chains")
+_PathFilter = Callable[[list[dict[str, object]], tuple[object, object]], bool]
+
+
 def _forbidden_lines(groups: object) -> list[str]:
-    return _pair_lines(groups, ("downstream_module", "upstream_module", "chains"), _items)
+    return _pair_lines(groups, _CHAIN_KEYS, _items, _is_multi_step)
 
 
 def _independence_lines(groups: object) -> list[str]:
-    return _pair_lines(groups, ("downstream_module", "upstream_module", "chains"), _route_paths)
+    return _pair_lines(groups, _CHAIN_KEYS, _route_paths, _adds_to_edge)
 
 
 def _layers_lines(dependencies: object) -> list[str]:
-    return _pair_lines(dependencies, ("importer", "imported", "routes"), _route_paths)
+    return _pair_lines(
+        dependencies, ("importer", "imported", "routes"), _route_paths, _adds_to_edge
+    )
 
 
 def _pair_lines(
-    pairs: object, keys: tuple[str, str, str], paths_of: Callable[[object], list[object]]
+    pairs: object,
+    keys: tuple[str, str, str],
+    paths_of: Callable[[object], list[object]],
+    shows: _PathFilter,
 ) -> list[str]:
     importer_key, imported_key, paths_key = keys
     lines: list[str] = []
     for pair in _dicts(pairs):
-        importer, imported = pair.get(importer_key, "?"), pair.get(imported_key, "?")
-        lines.extend(_edge_lines(importer, imported, paths_of(pair.get(paths_key))))
+        edge = (pair.get(importer_key, "?"), pair.get(imported_key, "?"))
+        lines.extend(_edge_lines(edge, paths_of(pair.get(paths_key)), shows))
     return lines
 
 
-def _edge_lines(importer: object, imported: object, paths: list[object]) -> list[str]:
-    # Multi-step paths are worth showing; single-step paths are already in the
-    # edge line.
+def _edge_lines(edge: tuple[object, object], paths: list[object], shows: _PathFilter) -> list[str]:
     walks = (_dicts(path) for path in paths)
-    via = [_via_line(links) for links in walks if len(links) > 1]
-    return [f"    {importer} -> {imported}", *via]
+    via = [_via_line(links) for links in walks if shows(links, edge)]
+    return [f"    {edge[0]} -> {edge[1]}", *via]
+
+
+def _is_multi_step(links: list[dict[str, object]], edge: tuple[object, object]) -> bool:
+    # Forbidden output has always left a single-step path to the edge line.
+    return len(links) > 1
+
+
+def _adds_to_edge(links: list[dict[str, object]], edge: tuple[object, object]) -> bool:
+    # Layers and independence members are usually packages, so a one-link route
+    # between their submodules names modules the edge line does not.
+    return len(links) > 1 or _route_ends(links) not in (None, edge)
+
+
+def _route_ends(links: list[dict[str, object]]) -> tuple[object, object] | None:
+    return (links[0].get("importer"), links[-1].get("imported")) if links else None
 
 
 def _via_line(links: list[dict[str, object]]) -> str:

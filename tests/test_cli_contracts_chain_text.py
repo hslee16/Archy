@@ -18,10 +18,12 @@ from tests.cli_helpers import _make_pkg, _write_transitive_violation_project
 
 
 def _write_contract_project(tmp_path: Path, contract: str, modules: dict[str, str]) -> Path:
-    """`pkg` with one module per `modules` entry and a one-contract `.importlinter`."""
+    """`pkg` with one module per `modules` entry (`x/y` nests) and one `.importlinter` contract."""
     pkg = _make_pkg(tmp_path)
     for name, source in modules.items():
-        (pkg / f"{name}.py").write_text(source, encoding="utf-8")
+        module = pkg / f"{name}.py"
+        module.parent.mkdir(exist_ok=True)
+        module.write_text(source, encoding="utf-8")
     (tmp_path / ".importlinter").write_text(
         f"[importlinter]\nroot_package = pkg\n[importlinter:contract:one]\n{contract}",
         encoding="utf-8",
@@ -71,18 +73,58 @@ def test_broken_forbidden_contract_prints_its_chain(tmp_path: Path) -> None:
     ]
 
 
+def test_broken_forbidden_contract_prints_every_group_and_path(tmp_path: Path) -> None:
+    """Source groups with two paths, one path, and one direct import from a submodule, which
+    forbidden has always left to the edge line alone."""
+    root = _write_contract_project(
+        tmp_path,
+        "name = no z\ntype = forbidden\nsource_modules =\n    pkg.a\n    pkg.b\n    pkg.c\n"
+        "forbidden_modules =\n    pkg.z\n",
+        {
+            "a": "import pkg.m\nimport pkg.n\n",
+            "b": "import pkg.m\n",
+            "c/__init__": "",
+            "c/x": "import pkg.z\n",
+            "m": "import pkg.z\n",
+            "n": "import pkg.z\n",
+            "z": "",
+        },
+    )
+
+    lines = _contracts_text(root).splitlines()
+
+    assert _lines_under(lines, "X  no z  [ForbiddenContract]") == [
+        "    pkg.a -> pkg.z",
+        "      via pkg.a -> pkg.m -> pkg.z",
+        "      via pkg.a -> pkg.n -> pkg.z",
+        "    pkg.b -> pkg.z",
+        "      via pkg.b -> pkg.m -> pkg.z",
+        "    pkg.c -> pkg.z",
+    ]
+
+
 def test_broken_independence_contract_prints_its_chains(tmp_path: Path) -> None:
     root = _write_contract_project(
         tmp_path,
         "name = independent\ntype = independence\nmodules =\n    pkg.a\n    pkg.b\n    pkg.c\n",
-        {"a": "import pkg.b\n", "b": "", "c": "import pkg.shared\n", "shared": "import pkg.a\n"},
+        {
+            "a": "import pkg.b\n",
+            "b": "",
+            "c": "import pkg.shared\nimport pkg.other\n",
+            "shared": "import pkg.a\n",
+            "other": "import pkg.a\n",
+        },
     )
 
     lines = _contracts_text(root).splitlines()
 
     assert _blocks_under(lines, "X  independent  [IndependenceContract]") == [
         ("    pkg.a -> pkg.b",),
-        ("    pkg.c -> pkg.a", "      via pkg.c -> pkg.shared -> pkg.a"),
+        (
+            "    pkg.c -> pkg.a",
+            "      via pkg.c -> pkg.other -> pkg.a",
+            "      via pkg.c -> pkg.shared -> pkg.a",
+        ),
     ]
 
 
@@ -111,6 +153,33 @@ def test_broken_layers_contract_prints_its_chains(tmp_path: Path) -> None:
         ),
         ("    pkg.c -> pkg.b",),
     ]
+
+
+@pytest.mark.parametrize(
+    ("contract", "header"),
+    [
+        ("name = L\ntype = layers\nlayers =\n    pkg.a\n    pkg.b\n", "X  L  [LayersContract]"),
+        (
+            "name = I\ntype = independence\nmodules =\n    pkg.a\n    pkg.b\n",
+            "X  I  [IndependenceContract]",
+        ),
+    ],
+    ids=["layers", "independence"],
+)
+def test_a_direct_import_between_package_members_names_the_modules(
+    tmp_path: Path, contract: str, header: str
+) -> None:
+    """Layers and independence members are usually packages, and import-linter names the pair by
+    them, so a one-link route between their submodules must still show which modules import."""
+    root = _write_contract_project(
+        tmp_path,
+        contract,
+        {"a/__init__": "", "a/api": "", "b/__init__": "", "b/db": "import pkg.a.api\n"},
+    )
+
+    lines = _contracts_text(root).splitlines()
+
+    assert _lines_under(lines, header) == ["    pkg.b -> pkg.a", "      via pkg.b.db -> pkg.a.api"]
 
 
 def _broken(metadata: dict[str, object]) -> ContractCheck:
