@@ -148,7 +148,14 @@ def _read_version(conn: sqlite3.Connection) -> int | None:
         row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
     except sqlite3.OperationalError:
         return None
-    return int(row["version"]) if row else None
+
+    if row is None:
+        return None
+
+    try:
+        return int(row["version"])
+    except (TypeError, ValueError) as exc:
+        raise sqlite3.DatabaseError("Invalid index schema version") from exc
 
 
 def _sha256(source: bytes) -> str:
@@ -156,6 +163,7 @@ def _sha256(source: bytes) -> str:
 
 
 _REFRESH_STAT_SQL = (
+
     "UPDATE files SET mtime_ns = ?, ctime_ns = ?, ino = ?, size = ?, "
     "last_parsed_at_ns = ? WHERE path = ?"
 )
