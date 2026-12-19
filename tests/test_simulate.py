@@ -319,6 +319,45 @@ def test_a_no_op_edge_counts_as_simulated_when_judging_coverage(tmp_path: Path):
     assert result.applied.coverage == "partial"
 
 
+def test_an_answered_remove_beside_an_unresolved_add_is_partial(tmp_path: Path):
+    """The remove is a real answer (the edge existed and was removed), so the typo'd
+    add leaves the run partial, not none."""
+    project = _make_pkg(tmp_path, {"a.py": "from app.b import x\n", "b.py": ""})
+    g = _internal(project)
+    result = find_simulate(
+        g, add=[("app.a", "app.bb")], remove=[("app.a", "app.b")], project_root=project
+    )
+    assert [(e.source, e.target) for e in result.applied.removed_edges] == [("app.a", "app.b")]
+    assert result.applied.added_edges == ()
+    assert result.applied.no_op_adds == ()
+    assert result.applied.no_op_removes == ()
+    assert result.applied.coverage == "partial"
+
+
+def test_a_no_op_remove_beside_an_unresolved_add_is_partial(tmp_path: Path):
+    """Removing an edge that is absent is an answer ("not there"), listed under
+    no_op_removes, so it keeps the run partial."""
+    project = _make_pkg(tmp_path, {"a.py": "", "b.py": ""})
+    g = _internal(project)
+    result = find_simulate(
+        g, add=[("app.a", "app.bb")], remove=[("app.b", "app.a")], project_root=project
+    )
+    assert [(e.source, e.target) for e in result.applied.no_op_removes] == [("app.b", "app.a")]
+    assert result.applied.removed_edges == ()
+    assert result.applied.added_edges == ()
+    assert result.applied.no_op_adds == ()
+    assert result.applied.coverage == "partial"
+
+
+def test_the_same_unresolved_spec_given_twice_is_reported_once(tmp_path: Path):
+    project = _make_pkg(tmp_path, {"a.py": "", "b.py": ""})
+    g = _internal(project)
+    result = find_simulate(
+        g, add=[("app.a", "app.bb"), ("app.a", "app.bb")], remove=[], project_root=project
+    )
+    assert result.applied.skipped == ("add app.a -> app.bb",)
+
+
 def test_a_fully_resolved_delta_is_complete(tmp_path: Path):
     project = _make_pkg(tmp_path, {"a.py": "", "b.py": ""})
     g = _internal(project)
