@@ -20,11 +20,12 @@ explicitly.
 
 ## The loop
 
-![The archy agent loop: six stations, Snapshot, Impact, Risk, Edit, Diff and Fix or revert, arranged clockwise around a shared .archy/baseline.json record that only Snapshot writes and only Diff reads back.](assets/diagrams/agent-loop.png)
+![The archy agent loop: Snapshot once at session start, then Impact, Risk, Edit and Diff per edit, with Fix or revert looping back to Diff until nothing regressed, arranged around a shared .archy/baseline.json record that only Snapshot writes and only Diff reads back.](assets/diagrams/agent-loop.png)
 
-Work advances around the ring once per pass; the baseline at the centre is the
-only thing that persists across passes, which is why a stale one quietly
-invalidates every later diff.
+Snapshot once, at session start. Then Impact, Risk, Edit and Diff repeat for
+each edit, and Fix or revert loops back to Diff, never to Snapshot, until
+nothing regressed. The baseline at the centre is the only thing that persists
+across edits, which is why a stale one quietly invalidates every later diff.
 
 1. **Snapshot** at session start so you have a baseline.
 
