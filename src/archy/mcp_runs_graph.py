@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
+from archy.affected_workspace import with_workspace_members
 from archy.coupling import (
     DEFAULT_MIN_CONFIDENCE,
     DEFAULT_MIN_SUPPORT,
@@ -148,14 +149,16 @@ def run_affected_since(
 def _affected(
     path: Path, resolved: list[Path], depth: int | None, test_filter: str | None
 ) -> Affected:
-    return find_affected(
-        _load_graph(path, internal_only=True),
+    graph = _load_graph(path, internal_only=True)
+    result = find_affected(
+        graph,
         resolved,
         project_root=path,
         depth=depth,
         test_filter=test_filter,
         run_all=resolve_run_all(path),
     )
+    return with_workspace_members(result, graph, path)
 
 
 def run_graph_focus(

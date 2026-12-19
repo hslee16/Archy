@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
+from archy.affected_workspace import with_workspace_members
 from archy.cli_app import _load_graph, _require, format_option, main, path_argument
 from archy.cli_render_graph import (
     _affected_to_dict,
@@ -201,6 +202,7 @@ def affected(
     resolved = resolve_changed_paths(path, file_list)
     scope = _AffectedScope(depth=depth, test_filter=test_filter)
     result = trust_git_deletions(_find_affected_or_exit(g, resolved, path, scope), removed)
+    result = with_workspace_members(result, g, path)
     _emit_affected(g, result, output)
 
 

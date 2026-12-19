@@ -15,9 +15,7 @@ behavior could be affected. Internal-only at launch (see
 of scope until real user demand surfaces.
 
 archy:owns        Affected, find_affected
-archy:mirrored-by Affected -> archy.affected_since, archy.cli_graph,
-                  archy.cli_render_graph, archy.mcp_runs_graph, archy.mcp_tools_graph,
-                  find_affected -> archy.cli_graph, archy.mcp_runs_graph
+archy:mirrored-by find_affected -> archy.cli_graph, archy.mcp_runs_graph
 """
 
 from __future__ import annotations
@@ -108,6 +106,9 @@ class Affected(BaseModel):
     unparsed_files: tuple[str, ...] = ()
     # Near misses for `unresolved` (#631), as `Impact.unresolved_hints`.
     unresolved_hints: tuple[UnresolvedHint, ...] = ()
+    # The uv workspace members the change reaches, by project name (#1180); empty
+    # when the project is not a uv workspace.
+    workspace_members: tuple[str, ...] = ()
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.

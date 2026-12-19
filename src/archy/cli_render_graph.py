@@ -35,6 +35,7 @@ def _affected_to_dict(result: Affected) -> dict:
         "opaque_sites_omitted": result.opaque_sites_omitted,
         "unreadable_dirs": list(result.unreadable_dirs),
         "unparsed_files": list(result.unparsed_files),
+        "workspace_members": list(result.workspace_members),
         "empty_caveat": result.empty_caveat,
     }
 
@@ -116,6 +117,10 @@ def _unresolved_note_lines(result: Affected) -> list[str]:
     return _unresolved_and_changed_lines(result.unresolved, (), _hint_map(result.unresolved_hints))
 
 
+def _workspace_note_lines(members: Sequence[str]) -> list[str]:
+    return [f"# workspace members reached: {', '.join(members)}"] if members else []
+
+
 def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
     if not sites:
         return []
@@ -150,6 +155,7 @@ def _quiet_note_lines(result: Affected) -> list[str]:
         *_caveat_lines(result.empty_caveat if result.run_all else None),
         *_deleted_lines(result.deleted),
         *_unresolved_note_lines(result),
+        *_workspace_note_lines(result.workspace_members),
         *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
     ]
 
@@ -179,6 +185,7 @@ def _affected_to_text(result: Affected) -> str:
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Tests to run:", result.impacted_tests))
     lines.extend(_section("Other modules touched:", result.impacted_modules))
+    lines.extend(_section("Workspace members reached:", result.workspace_members))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
     lines.extend(_caveat_lines(result.empty_caveat))
     return "\n".join(lines)
