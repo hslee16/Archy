@@ -64,14 +64,17 @@ def _contract(metadata: dict) -> SimpleNamespace:
     )
 
 
+def _step(importer: str, imported: str) -> dict:
+    return {"importer": importer, "imported": imported, "line_numbers": [1]}
+
+
 def test_independence_multi_step_route_is_shown_as_a_path():
-    step = lambda a, b: {"importer": a, "imported": b, "line_numbers": [1]}  # noqa: E731
     metadata = {
         "invalid_chains": [
             {
                 "downstream_module": "d",
                 "upstream_module": "u",
-                "chains": [{"chain": [step("d", "m"), step("m", "u")], "extra_firsts": []}],
+                "chains": [{"chain": [_step("d", "m"), _step("m", "u")], "extra_firsts": []}],
             }
         ]
     }
@@ -81,13 +84,12 @@ def test_independence_multi_step_route_is_shown_as_a_path():
 
 
 def test_layers_multi_step_route_is_shown_as_a_path():
-    step = lambda a, b: {"importer": a, "imported": b, "line_numbers": [1]}  # noqa: E731
     metadata = {
         "invalid_dependencies": [
             {
                 "importer": "low",
                 "imported": "high",
-                "routes": [{"chain": [step("low", "m"), step("m", "high")]}],
+                "routes": [{"chain": [_step("low", "m"), _step("m", "high")]}],
             }
         ]
     }
