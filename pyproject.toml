@@ -105,6 +105,23 @@ parity = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/archy"]
 
+# The sdist is for building and testing the package, not for archiving the
+# repository. bench/ (study harnesses and recorded results), docs/research,
+# agent-tool config, local tool caches and CI config are not needed to build
+# archy or to run the tests that ship in tests/ (#771).
+[tool.hatch.build.targets.sdist]
+exclude = [
+  "/bench",
+  "/docs/research",
+  "/.github",
+  "/.cursor",
+  "/.gemini",
+  "/.grimp_cache",
+  "/.import_linter_cache",
+  "/AGENTS.md",
+  "/CLAUDE.md",
+]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"

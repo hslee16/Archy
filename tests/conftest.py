@@ -9,6 +9,20 @@ import pytest
 from archy.layers import ForbidRule, LayerConfig, LayerSpec
 from tests.mcp_selection import uses_mcp_sdk
 
+# Paths the sdist omits (pyproject `[tool.hatch.build.targets.sdist]`, #771). A
+# test module that names one of them tests the repository, not the package, so
+# from an unpacked sdist it is not collected rather than failing on a missing file.
+REPO_ONLY_MARKERS = ("bench", ".github", "docs/research", "AGENTS.md", "CLAUDE.md")
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    if (config.rootpath / "bench").is_dir() or collection_path.suffix != ".py":
+        return None
+    if not collection_path.name.startswith("test_"):
+        return None
+    text = collection_path.read_text(encoding="utf-8", errors="replace")
+    return any(marker in text for marker in REPO_ONLY_MARKERS)
+
 
 @pytest.hookimpl(tryfirst=True)  # before `-m` deselects
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
