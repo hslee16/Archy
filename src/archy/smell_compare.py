@@ -273,9 +273,23 @@ def _edited(r: SmellRecord) -> Hashable:
     return (f.smell, f.path, f.function)
 
 
+def _suppressed_same_function(r: SmellRecord) -> Hashable:
+    """A suppressed record by what it hides, not by the body it was found in (#1316).
+
+    A function that is moved and edited at once matches no other pass, and an
+    unmatched suppressed record is listed as newly suppressed although the change
+    added no directive. The smell stays in the key: a different smell hidden at the
+    same name is a new suppression, not the old one carried.
+    """
+    if not r.suppressed:
+        return None
+    return _same_function(r)
+
+
 # Strongest evidence first: a renamed function must claim its old finding before
-# a new function that took over the old name can.
-_PASSES: tuple[_Key, ...] = (_unchanged, _moved, _renamed, _edited)
+# a new function that took over the old name can. Suppressed records pair last,
+# on the weaker identity, because only they can hide a finding without adding one.
+_PASSES: tuple[_Key, ...] = (_unchanged, _moved, _renamed, _edited, _suppressed_same_function)
 
 
 def _pair(
