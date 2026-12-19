@@ -40,6 +40,7 @@ from archy.history import read_with_skipped as read_history_with_skipped
 from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
 from archy.render import render_dsm_html, render_trend_html
+from archy.run_all import RunAllRule, refuse_outside_unless_run_all
 from archy.scan_config import resolve_run_all
 
 
@@ -93,6 +94,7 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     if max_chains == 0:
         raise Refusal("--max-chains must be negative (for all) or positive (for a limit); got 0")
 
+    _refuse_files_outside_or_exit(path, list(files))
     g = _load_graph(path, internal_only=True)
     result = find_impact(
         g,
@@ -195,6 +197,7 @@ def affected(
     _require_affected_flags(output)
     _require_depth_bound(depth)
     file_list, removed = _changed_files_or_since(path, files, from_stdin, since)
+    _refuse_files_outside_or_exit(path, list(files), resolve_run_all(path))
 
     g = _load_graph(path, internal_only=True)
     resolved = resolve_changed_paths(path, file_list)
@@ -241,6 +244,16 @@ def _changed_files_or_since(
         raise click.UsageError("--since reads the changed files from git; drop FILES and --stdin.")
     try:
         return changed_since(path, since)
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
+
+
+def _refuse_files_outside_or_exit(
+    path: Path, typed: list[Path], run_all: RunAllRule | None = None
+) -> None:
+    """Refuse a typed FILE that exists outside PATH (#1198); piped and git-read paths are exempt."""
+    try:
+        refuse_outside_unless_run_all(path, typed, run_all)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 

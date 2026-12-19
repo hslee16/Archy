@@ -440,7 +440,7 @@ In a uv workspace (`[tool.uv.workspace]` in the root `pyproject.toml`), `affecte
 Relative changed paths are tried under `PATH` first. If missing there and `PATH`
 is inside a git work tree, archy retries at the git root and uses the file if it
 exists there and lies inside `PATH`. This accepts git-root-relative paths such as `services/api/pkg/a.py`
-with `archy affected services/api --stdin`. Without git or outside a work tree,
+with `archy affected services/api --stdin`. Then the current directory is tried the same way, so a path tab-completed from a parent of `PATH` (`archy affected proj proj/pkg/m.py`) works. A file typed as an argument that exists relative to the current directory but outside `PATH` is refused with that reason (exit 2), not called deleted, unless an `affected.run_all_when_changed` pattern in `archy.yaml` matches it (a root lockfile, say); paths piped on stdin are exempt. Without git or outside a work tree,
 paths stay relative to `PATH`. Alternatively, run `git diff --relative --name-only
 HEAD` from `PATH` to produce project-relative paths. `archy impact` and MCP
 `archy_impact` resolve their changed files the same way.

@@ -19,17 +19,17 @@ a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
                   changed_python_since, fold_rename, git_visible_python,
                   is_ancestor_of_head, is_shallow_history, normalize_py_path,
-                  require_commit, resolve_changed_paths, resolve_repo_root,
-                  resolve_since_log_args, since_window_empty
+                  refuse_files_outside, require_commit, resolve_changed_paths,
+                  resolve_repo_root, resolve_since_log_args, since_window_empty
 archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
                   fold_rename -> archy.coupling, archy.hotspots,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
-                  resolve_since_log_args -> archy.coupling, archy.hotspots,
-                  archy.mcp_runs_git, since_window_empty -> archy.cli_git,
-                  archy.mcp_runs_git
+                  archy.run_all, resolve_since_log_args -> archy.coupling,
+                  archy.hotspots, archy.mcp_runs_git,
+                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -108,23 +108,49 @@ def resolve_repo_root(root: Path) -> Path | None:
 
 
 def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
-    """Anchor changed-file args against PATH, retrying missing relatives at the git root.
+    """Anchor changed-file args against PATH, retrying missing relatives elsewhere.
 
-    Existing project-relative paths take precedence. A git-root candidate is
-    used only if it exists and lies inside PATH, so a deleted project file is
-    never matched to a namesake elsewhere in the repository. Absolute paths and
-    paths missing from both roots keep their original resolution, including
-    when git is unavailable or PATH is outside a work tree.
+    Existing project-relative paths take precedence. Then a git-root candidate,
+    then one relative to the current directory (what a shell tab-completes, #1198).
+    Each is used only if it exists and lies inside PATH, so a deleted project
+    file is never matched to a namesake elsewhere in the repository. Absolute
+    paths and paths missing from every root keep their original resolution,
+    including when git is unavailable or PATH is outside a work tree.
     """
     resolved = [path / f for f in files]
     missing = [i for i, f in enumerate(files) if not f.is_absolute() and not resolved[i].exists()]
-    if missing and (repo_root := resolve_repo_root(path)) is not None:
-        project = path.resolve()
-        for i in missing:
-            candidate = repo_root / files[i]
+    if not missing:
+        return resolved
+    project = path.resolve()
+    roots = [Path.cwd()]
+    if (repo_root := resolve_repo_root(path)) is not None:
+        roots.insert(0, repo_root)
+    for i in missing:
+        for root in roots:
+            candidate = root / files[i]
             if candidate.exists() and candidate.resolve().is_relative_to(project):
                 resolved[i] = candidate
+                break
     return resolved
+
+
+def refuse_files_outside(path: Path, files: list[Path]) -> None:
+    """Raise `ValueError` for a named file that exists outside PATH, relative to the cwd.
+
+    Without it the file is called deleted or renamed, which is false and ends in
+    an empty selection (#1198). Only for files the caller typed: a list piped
+    from `git diff` legitimately names files outside the project.
+    """
+    project = path.resolve()
+    for f in files:
+        if f.is_absolute() or (path / f).exists():
+            continue
+        here = Path.cwd() / f
+        if here.exists() and not here.resolve().is_relative_to(project):
+            raise ValueError(
+                f"{f} exists but is outside {path}; pass a file inside the project, "
+                "or point PATH at a directory that contains it."
+            )
 
 
 def _resolves_to_commit(repo: Path, ref: str) -> bool:

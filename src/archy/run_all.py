@@ -4,9 +4,11 @@ A lockfile or a shared data file can break any test and has no import edge, so a
 project lists such files in archy.yaml. There is no default list. Patterns are
 recursive globs over whole files, relative to the directory holding archy.yaml.
 
-archy:owns        RunAllHits, RunAllMatch, RunAllRule, compile_glob
-archy:mirrored-by RunAllRule -> archy.affected, archy.scan_config,
-                  compile_glob -> archy.affected, archy.health
+archy:owns        RunAllHits, RunAllMatch, RunAllRule, compile_glob,
+                  refuse_outside_unless_run_all
+archy:mirrored-by RunAllRule -> archy.affected, archy.cli_graph, archy.scan_config,
+                  compile_glob -> archy.affected, archy.health,
+                  refuse_outside_unless_run_all -> archy.cli_graph, archy.mcp_runs_graph
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.gitlog import resolve_repo_root
+from archy.gitlog import refuse_files_outside, resolve_changed_paths, resolve_repo_root
 from archy.graph import DEFAULT_IGNORED_DIRS
 
 
@@ -88,6 +90,19 @@ class RunAllRule(BaseModel):
                 if pattern not in used and not _matches_on_disk(base, pattern, regex)
             ),
         )
+
+
+def refuse_outside_unless_run_all(path: Path, files: list[Path], rule: RunAllRule | None) -> None:
+    """`refuse_files_outside`, leaving out the files `rule` answers for (#1198).
+
+    A lockfile or CI config at the repository root is outside PATH on purpose and
+    is what `run_all_when_changed` exists to match, so it is not a mistake.
+    """
+    resolved = resolve_changed_paths(path, files)
+    answered = rule.hits(resolved, path).inputs if rule else frozenset()
+    refuse_files_outside(
+        path, [f for f, r in zip(files, resolved, strict=True) if str(r) not in answered]
+    )
 
 
 def _names(file: Path, project_root: Path, repo: Path | None, base: Path) -> Iterator[str]:
