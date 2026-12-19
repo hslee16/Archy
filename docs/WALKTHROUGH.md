@@ -62,6 +62,12 @@ forbid:
 
 Baseline: `archy check` passes, `archy contracts` passes, no cycles.
 
+Each layer is a glob (`modules: ["shipping.api.**"]`), so the rules reach every
+module under it. A bare `shipping.api` would match only that one module and leave
+its descendants unlayered, which makes `archy check` report that it governs 0% of
+the edges. Here it governs every internal edge, before and after the edit, so what `check` misses below is a real
+limit of direct-edge checking, not a dead config.
+
 ## The edit
 
 The task: *stamp the tenant on each saved order.*
@@ -94,7 +100,7 @@ file contains.
 
 | Surface | Result | Why |
 |---|---|---|
-| `archy check` | **misses it**, exit 0 | direct edges only; no file imports `api` from `store` |
+| `archy check` | **misses it**, exit 0 | direct edges only; no file imports `api` from `store`, though every edge is governed |
 | `archy cycles` | misses it | this is not a cycle |
 | `archy dsm --group topological` | misses it | a forward edge crossing a forbidden boundary is not a back-edge, so no cell flags |
 | `archy contracts` | **catches it**, exit 1 | transitive, via import-linter |
@@ -130,7 +136,8 @@ gives most of it away:
 - **Three of archy's four structural surfaces miss this regression.** `check`,
   `cycles`, and `dsm` are the wrong instruments for a transitive layer breach.
   Only `contracts` catches it. If you install archy and run `archy check` in CI
-  expecting it to enforce your layer rules transitively, it will not.
+  expecting it to enforce your layer rules transitively, it will not. `archy check
+  --contracts` prints the transitive verdict next to it but never gates on it.
 - **The score is not the signal here.** `archy diff` against a baseline reports
   `overall -0.017`, driven by modularity and depth moving as the graph reshapes.
   That number is real but it is not the violation, and reading it as one would
