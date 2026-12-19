@@ -209,7 +209,7 @@ def git_cochange(
             old, new = parts[1], parts[2]
             current.append(new)
             if status[:1] == "R":
-                renames[old] = new
+                renames[old] = fold_rename(renames, new)
         elif len(parts) >= 2:
             current.append(parts[1])
     if current:
