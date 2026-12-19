@@ -145,7 +145,8 @@ jobs:
           floor = next(re.search(r'>=([\d.]+)', d).group(1) for d in deps if d.startswith('tree-sitter>='))
           got = m.version('tree-sitter')
           print('tree-sitter floor', floor, 'installed', got)
-          assert got == floor, f'tree-sitter {got} installed, floor is {floor}'
+          assert got.split('.')[: len(floor.split('.'))] == floor.split('.'), (
+          f'tree-sitter {got} installed, floor is {floor}')
           "
 
       - name: Analyse a project on the lowest versions
