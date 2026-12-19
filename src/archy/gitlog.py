@@ -236,7 +236,10 @@ def normalize_py_path(repo_root: Path, path: str) -> str | None:
 
 
 class ChangedPython(NamedTuple):
-    """The `.py` files that differ from a ref: still present, and gone from their old path."""
+    """The files that differ from a ref (`.py` only, unless from `changed_files_since`):
+
+    still present, and gone from their old path.
+    """
 
     present: tuple[str, ...]
     removed: tuple[str, ...]
