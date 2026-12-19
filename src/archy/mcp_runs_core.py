@@ -156,11 +156,13 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
     rather than reusing one built with stale kwargs.
 
     ``max_modules`` is the scan-size backstop (see graph.DEFAULT_MAX_MODULES). It
-    is enforced here, on first creation, via a cheap discovery walk BEFORE the
+    is enforced on every call, warm or cold, via a cheap discovery walk BEFORE the
     recursive watcher is scheduled -- scheduling a watcher over a 40k-file
     vendored tree is itself costly, so a `ScanTooLargeError` must short-circuit
-    before `start_watching`. It is intentionally NOT part of the cache key (it is
-    a guard, not part of the manager's identity).
+    before `start_watching`. A tree that grows past the limit while the server is
+    up must raise on the next tool call too, or the MCP server answers where the
+    CLI refuses (#1252). It is intentionally NOT part of the cache key (it is a
+    guard, not part of the manager's identity).
     """
     root = path.resolve()
     key = _manager_cache_key(root, kwargs)
@@ -172,6 +174,10 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
             return None
         manager = _MANAGERS.get(key)
         if manager is None:
+            # Creation only: this walk exists to refuse a huge tree BEFORE the
+            # recursive watcher is scheduled. A warm call must not walk again - it
+            # checks the limit inside its own sync instead (IndexManager._check_limit,
+            # #1252), which is the one discovery walk that call already makes.
             if max_modules and max_modules > 0:
                 count = len(
                     discover_modules(
@@ -227,12 +233,14 @@ _T = TypeVar("_T")
 def _warm_or_cold(
     path: Path,
     kwargs: dict,
-    warm: Callable[[IndexManager], _T],
+    warm: Callable[..., _T],
     cold: Callable[..., _T],
 ) -> _T:
-    """`warm(manager)` via the per-root IndexManager, else `cold(path, ...)`.
+    """`warm(manager, max_modules=...)` via the per-root IndexManager, else `cold(path, ...)`.
 
-    `kwargs` carries `max_modules` and the scan options to both routes.
+    `kwargs` carries `max_modules` and the scan options to both routes; the warm
+    callable takes `max_modules` because the manager checks the scan-size guard
+    inside its own sync (#1252), where the discovery walk already happened.
 
     The cold path runs for a subtree that gets no manager (see `_manager_for`)
     and on a cache failure (`sqlite3.Error`, `OSError`). A `ScanTooLargeError`
@@ -245,7 +253,7 @@ def _warm_or_cold(
     try:
         manager = None if is_scanning_ref() else _manager_for(path, **kwargs)
         if manager is not None:
-            return warm(manager)
+            return warm(manager, max_modules=kwargs.get("max_modules"))
     except (sqlite3.Error, OSError):
         pass
     return cold(path, **kwargs)

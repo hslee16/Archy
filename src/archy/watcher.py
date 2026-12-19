@@ -50,6 +50,7 @@ from archy.graph import (
     discover_with_unreadable,
     is_ignored_path,
 )
+from archy.graph_models import ScanTooLargeError
 from archy.index import SyncStats, default_db_path, open_index, sync
 from archy.parser import ParseResult
 
@@ -128,11 +129,23 @@ class IndexManager:
         self.last_synced_at = _now()
         return modules, results, stats, unreadable
 
-    def build_graph(self) -> nx.DiGraph:
-        """The graph of the tree as it is now; the caller's own copy to change."""
-        return self.build_with_derived()[0]
+    def _check_limit(self, modules: list, max_modules: int | None) -> None:
+        """Refuse a tree that discovery just found to be over the scan-size guard.
 
-    def build_with_derived(self) -> tuple[nx.DiGraph, dict[object, object]]:
+        The guard belongs here as well as at creation (#1252): a project that grows
+        past `max_modules` while the server is up has to refuse on the next tool
+        call, and this is the one discovery walk a warm call already makes.
+        """
+        if max_modules and max_modules > 0 and len(modules) > max_modules:
+            raise ScanTooLargeError(len(modules), self.root, max_modules)
+
+    def build_graph(self, max_modules: int | None = None) -> nx.DiGraph:
+        """The graph of the tree as it is now; the caller's own copy to change."""
+        return self.build_with_derived(max_modules=max_modules)[0]
+
+    def build_with_derived(
+        self, max_modules: int | None = None
+    ) -> tuple[nx.DiGraph, dict[object, object]]:
         """`build_graph`, plus a store for values computed from that same graph.
 
         The store lives as long as the graph does: a later call over an unchanged
@@ -140,6 +153,7 @@ class IndexManager:
         """
         with self._lock:
             modules, results, _, unreadable = self._sync_locked()
+            self._check_limit(modules, max_modules)
             parsed = [m for m in modules if m.qualname in results]
             inputs = assembly_inputs(self.root, parsed, unreadable_dirs=unreadable)
             key = (_parsed_digest(modules, results), inputs)
@@ -151,7 +165,7 @@ class IndexManager:
             self._assembled = _Assembled(key, graph)
             return graph, self._assembled.derived
 
-    def parse_map(self) -> tuple[list, dict]:
+    def parse_map(self, max_modules: int | None = None) -> tuple[list, dict]:
         """Sync the cache and return `(modules, parse_results)` without assembling.
 
         The function-grained warm path (used by `archy_duplicates`): duplicate
@@ -160,6 +174,7 @@ class IndexManager:
         """
         with self._lock:
             modules, results, _, _ = self._sync_locked()
+            self._check_limit(modules, max_modules)
             return modules, results
 
     def sync_now(self) -> SyncStats:

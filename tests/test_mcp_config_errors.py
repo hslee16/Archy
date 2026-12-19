@@ -77,6 +77,27 @@ def test_an_oversized_scan_reaches_the_agent_with_the_fix(too_big: Path, tool: s
     assert "max_modules" in message and "exclude:" in message
 
 
+def test_a_project_that_grows_past_the_limit_raises_on_the_warm_path(tmp_path: Path):
+    """#1252: the guard ran only when the manager was created, so the server answered.
+
+    The first call warms the per-root manager; six more modules then take the tree
+    over its own `max_modules`. The warm call has to refuse like the cold one does,
+    or two tools in one session disagree. This goes red if the check moves back
+    inside the creation branch.
+    """
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    for name in "abcd":
+        (pkg / f"{name}.py").write_text("X = 1\n")
+    (tmp_path / "archy.yaml").write_text("max_modules: 5\n")
+    _load_graph(tmp_path, internal_only=True)  # five modules, under the limit: warms the manager
+    for i in range(6):
+        (pkg / f"extra{i}.py").write_text("X = 1\n")
+    with pytest.raises(ScanTooLargeError):
+        _load_graph(tmp_path, internal_only=True)
+
+
 def test_non_utf8_config_reaches_the_agent_with_its_reason(tmp_path: Path):
     cfg = tmp_path / "archy.yaml"
     cfg.write_bytes(b"layers: {}\n# \xff\n")
