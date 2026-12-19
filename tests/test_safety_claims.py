@@ -20,6 +20,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import selectors
 import shutil
 import socket
@@ -348,36 +349,130 @@ def _readline_with_timeout(stream, seconds: float) -> str:
 # --- claim: the only subprocess is read-only git ----------------------------------
 
 
+# Process-spawning names, banned wherever they are reached from the `os`,
+# `subprocess` or `asyncio` modules, however those modules are spelled.
+_PROCESS_MODULES = frozenset({"os", "subprocess", "asyncio"})
+_BANNED_PROCESS_NAME = re.compile(
+    r"^(system|popen|Popen|fork|forkpty|posix_spawnp?|spawn\w+|exec(l|le|lp|lpe|v|ve|vp|vpe)"
+    r"|create_subprocess_\w+)$"
+)
+
+
+def _process_module_aliases(tree: ast.AST) -> set[str]:
+    """Names bound to os / subprocess / asyncio (`import os as o` binds `o`)."""
+    aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            aliases.update(a.asname or a.name for a in node.names if a.name in _PROCESS_MODULES)
+    return aliases
+
+
+def _banned_process_uses(tree: ast.AST) -> list[str]:
+    """Every spelling of a spawn other than `subprocess.run`, by attribute or import.
+
+    Matches on the NAME, not the receiver spelling: `o.system`, `from os import
+    system` and `from asyncio import create_subprocess_exec` are all found.
+    `shell=` is banned wherever it appears.
+    """
+    aliases = _process_module_aliases(tree)
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in aliases
+            and _BANNED_PROCESS_NAME.match(node.attr)
+        ):
+            found.append(f"{node.value.id}.{node.attr}")
+        elif (
+            isinstance(node, ast.ImportFrom) and node.module in _PROCESS_MODULES and node.level == 0
+        ):
+            found.extend(
+                f"from {node.module} import {a.name}"
+                for a in node.names
+                if _BANNED_PROCESS_NAME.match(a.name)
+            )
+        elif isinstance(node, ast.keyword) and node.arg == "shell":
+            found.append("shell=")
+    return found
+
+
 def test_only_git_modules_use_subprocess():
     users: set[str] = set()
     for path in sorted(SRC.rglob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         if "subprocess" in _imported_top_level_names(tree):
             users.add(path.relative_to(SRC).as_posix())
-        for node in ast.walk(tree):
-            # os.system / os.popen / os.exec* / shell=True would each defeat the claim.
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                assert not (node.value.id == "os" and node.attr in {"system", "popen"}), path
-                assert not (node.value.id == "os" and node.attr.startswith("exec")), path
-                assert not (node.value.id == "subprocess" and node.attr == "Popen"), path
-            if isinstance(node, ast.keyword) and node.arg == "shell":
-                raise AssertionError(f"shell= used in {path}")
+        assert _banned_process_uses(tree) == [], path
     assert users == SUBPROCESS_MODULES
 
 
-def test_runtime_subprocesses_are_read_only_git(sandbox, monkeypatch):
-    recorded: list[list[str]] = []
-    real_run = subprocess.run
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import os\nos.system('true')\n",
+        "import os as o\no.system('true')\n",
+        "from os import system\nsystem('true')\n",
+        "import os\nos.spawnvp(os.P_WAIT, 'true', ['true'])\n",
+        "import os\nos.posix_spawn('/bin/true', ['true'], {})\n",
+        "import os\nos.execvp('true', ['true'])\n",
+        "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('true'))\n",
+        "from asyncio import create_subprocess_shell\n",
+        "import subprocess\nsubprocess.Popen(['true'])\n",
+        "import subprocess as sp\nsp.Popen(['true'])\n",
+        "import subprocess\nsubprocess.run('true', shell=True)\n",
+    ],
+)
+def test_static_scan_catches_every_spelling_of_a_spawn(source: str):
+    assert _banned_process_uses(ast.parse(source)) != []
 
-    def recording_run(args, *a, **kw):
-        recorded.append([str(x) for x in args])
-        return real_run(args, *a, **kw)
 
-    monkeypatch.setattr(subprocess, "run", recording_run)
-    for cmd in [*READ_ONLY_COMMANDS, ["score", ".", "--record"]]:
-        result = CliRunner().invoke(main, cmd)
-        assert result.exit_code == 0, (cmd, result.output)
+def test_static_scan_allows_run_and_unrelated_names():
+    ok = "import subprocess, platform\nsubprocess.run(['git'])\nplatform.system()\n"
+    assert _banned_process_uses(ast.parse(ok)) == []
 
+
+# `os.system` and friends do not go through `subprocess.run`, so the runtime half
+# records them from the audit stream instead of patching one function. Names from
+# https://docs.python.org/3.11/library/audit_events.html. Hooks cannot be removed,
+# so install once and record only while the matrix runs.
+_SPAWN_ARGV_EVENTS = {"subprocess.Popen": 1, "os.posix_spawn": 1}
+_FORBIDDEN_SPAWN_EVENTS = frozenset({"os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"})
+_spawn_audit_installed = False
+_spawn_audit_active = False
+_spawn_records: list[list[str]] = []
+
+
+def _record_spawn_audit(event: str, args: tuple[object, ...]) -> None:
+    if not _spawn_audit_active:
+        return
+    if event in _SPAWN_ARGV_EVENTS:
+        argv = args[_SPAWN_ARGV_EVENTS[event]]
+        _spawn_records.append(
+            [str(x) for x in argv] if isinstance(argv, (list, tuple)) else [str(argv)]
+        )
+    elif event in _FORBIDDEN_SPAWN_EVENTS:
+        _spawn_records.append([f"<{event}>"])
+
+
+def _run_matrix_recording_spawns(proj_commands: list[list[str]]) -> list[list[str]]:
+    global _spawn_audit_installed, _spawn_audit_active
+    assert not _spawn_audit_active, "spawn audit matrix is already running"
+    if not _spawn_audit_installed:
+        sys.addaudithook(_record_spawn_audit)
+        _spawn_audit_installed = True
+    _spawn_records.clear()
+    try:
+        _spawn_audit_active = True
+        for cmd in proj_commands:
+            result = CliRunner().invoke(main, cmd)
+            assert result.exit_code == 0, (cmd, result.output)
+    finally:
+        _spawn_audit_active = False
+    return list(_spawn_records)
+
+
+def _assert_read_only_git(recorded: list[list[str]]) -> None:
     assert recorded, "no subprocess ran, so this test observed nothing"
     # The one global option archy sets: print non-ASCII paths as UTF-8, not octal-escaped.
     # It only changes how git renders names; any other `-c` must still fail below.
@@ -414,6 +509,43 @@ def test_runtime_subprocesses_are_read_only_git(sandbox, monkeypatch):
             ]
         assert bad == [], argv
     assert {argv[3] for argv in recorded} == GIT_SUBCOMMANDS
+
+
+_SPAWN_MATRIX = [*READ_ONLY_COMMANDS, ["score", ".", "--record"]]
+
+
+def test_runtime_subprocesses_are_read_only_git(sandbox):
+    _assert_read_only_git(_run_matrix_recording_spawns(_SPAWN_MATRIX))
+
+
+@pytest.mark.parametrize(
+    "spawn",
+    [
+        lambda: os.system("true"),
+        lambda: os.spawnvp(os.P_WAIT, "true", ["true"]),
+        lambda: asyncio.run(asyncio.create_subprocess_exec("true")),
+        lambda: subprocess.check_output(["true"]),
+        lambda: subprocess.Popen(["true"]).wait(),
+        lambda: subprocess.run(["git", "-C", ".", "push"], check=False),
+    ],
+    ids=["os.system", "os.spawnvp", "asyncio", "check_output", "Popen", "git-push"],
+)
+def test_runtime_audit_catches_any_spawn_spelling(sandbox, monkeypatch, spawn):
+    """A spawn that bypasses `subprocess.run`, or is not read-only git, must fail the matrix."""
+    command = main.commands["check"]
+    original = command.callback
+    assert original is not None
+
+    def with_spawn(*args, **kwargs):
+        spawn()
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(command, "callback", with_spawn)
+    recorded = _run_matrix_recording_spawns(_SPAWN_MATRIX)
+    # The same matrix passes unmutated (test above), so only the injected spawn can fail it.
+    assert any("true" in argv or "push" in argv or argv[0].startswith("<") for argv in recorded)
+    with pytest.raises(AssertionError):
+        _assert_read_only_git(recorded)
 
 
 # --- claim: the code archy analyses is parsed, never imported or executed ---------
