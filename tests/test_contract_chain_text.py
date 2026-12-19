@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
@@ -68,34 +69,42 @@ def _step(importer: str, imported: str) -> dict:
     return {"importer": importer, "imported": imported, "line_numbers": [1]}
 
 
-def test_independence_multi_step_route_is_shown_as_a_path():
-    metadata = {
-        "invalid_chains": [
+@pytest.mark.parametrize(
+    ("metadata", "header", "via"),
+    [
+        (
             {
-                "downstream_module": "d",
-                "upstream_module": "u",
-                "chains": [{"chain": [_step("d", "m"), _step("m", "u")], "extra_firsts": []}],
-            }
-        ]
-    }
-    lines = _contract_lines(_contract(metadata))
-    assert "    d -> u" in lines
-    assert "      via d -> m -> u" in lines
-
-
-def test_layers_multi_step_route_is_shown_as_a_path():
-    metadata = {
-        "invalid_dependencies": [
+                "invalid_chains": [
+                    {
+                        "downstream_module": "d",
+                        "upstream_module": "u",
+                        "chains": [{"chain": [_step("d", "m"), _step("m", "u")]}],
+                    }
+                ]
+            },
+            "    d -> u",
+            "      via d -> m -> u",
+        ),
+        (
             {
-                "importer": "low",
-                "imported": "high",
-                "routes": [{"chain": [_step("low", "m"), _step("m", "high")]}],
-            }
-        ]
-    }
+                "invalid_dependencies": [
+                    {
+                        "importer": "low",
+                        "imported": "high",
+                        "routes": [{"chain": [_step("low", "m"), _step("m", "high")]}],
+                    }
+                ]
+            },
+            "    low -> high",
+            "      via low -> m -> high",
+        ),
+    ],
+    ids=["independence", "layers"],
+)
+def test_multi_step_route_is_shown_as_a_path(metadata: dict, header: str, via: str):
     lines = _contract_lines(_contract(metadata))
-    assert "    low -> high" in lines
-    assert "      via low -> m -> high" in lines
+    assert header in lines
+    assert via in lines
 
 
 def test_unknown_metadata_shapes_degrade_to_one_note_not_a_traceback():
