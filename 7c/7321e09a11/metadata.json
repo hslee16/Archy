@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "7c7321e09a11",
+  "strategy": "manual-commit",
+  "branch": "alee/affected-cwd-relative",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/7c/7321e09a11/0/metadata.json",
+      "transcript": "/7c/7321e09a11/0/full.jsonl",
+      "content_hash": "/7c/7321e09a11/0/content_hash.txt",
+      "prompt": "/7c/7321e09a11/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3494,
+    "cache_creation_tokens": 2950046,
+    "cache_read_tokens": 349603447,
+    "output_tokens": 873944,
+    "api_call_count": 1718
+  }
+}
