@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "93997352236b",
+  "strategy": "manual-commit",
+  "branch": "alee/strict-smells",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/93/997352236b/0/metadata.json",
+      "transcript": "/93/997352236b/0/full.jsonl",
+      "content_hash": "/93/997352236b/0/content_hash.txt",
+      "prompt": "/93/997352236b/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2504,
+    "cache_creation_tokens": 1994427,
+    "cache_read_tokens": 250581804,
+    "output_tokens": 599382,
+    "api_call_count": 1230
+  }
+}
