@@ -116,7 +116,7 @@ def _has_eager_cycle(modules: set[str], edges: list[CycleEdge]) -> bool:
 
 
 def find_cycles(graph: nx.DiGraph, *, min_size: int = 2) -> list[Cycle]:
-    """Return cycles in the graph, sorted largest-first then by qualname.
+    """Return cycles in the graph: import-time ones first, then largest-first, then by qualname.
 
     A cycle is either a strongly-connected component of size >= min_size or
     a singleton SCC whose only node has a self-edge. Self-loops are always
