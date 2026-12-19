@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "cbc3e8c1e57c",
+  "strategy": "manual-commit",
+  "branch": "alee/deferred-cycles",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/cb/c3e8c1e57c/0/metadata.json",
+      "transcript": "/cb/c3e8c1e57c/0/full.jsonl",
+      "content_hash": "/cb/c3e8c1e57c/0/content_hash.txt",
+      "prompt": "/cb/c3e8c1e57c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 3420,
+    "cache_creation_tokens": 2910401,
+    "cache_read_tokens": 342495507,
+    "output_tokens": 854527,
+    "api_call_count": 1681
+  }
+}
