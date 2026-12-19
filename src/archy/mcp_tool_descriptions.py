@@ -116,7 +116,11 @@ ARCHY_DIFF_DESCRIPTION = (
     "archy.yaml); a non-null `strict.layers_not_checked` means the verdict says "
     "nothing about layer violations (null needs only one rule that could "
     "fire: `forbid_rules_checkable` of `forbid_rules`). A baseline with no "
-    "fingerprint still checks cycles, violations and required reach."
+    "fingerprint still checks cycles, violations and required reach. "
+    "`stale_baseline` is set when a committed findings-only `baseline` still "
+    "records findings that no longer exist (null otherwise): its `command` "
+    "rewrites the file without them, which is what keeps a fix from returning "
+    "as carried."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
