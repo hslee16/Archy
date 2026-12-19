@@ -602,7 +602,8 @@ Inputs (all optional unless noted):
 | `command` | `score` | `score`, `check`, `cycles`, `diff`, or `history` (see [`docs/CI_HISTORY.md`](docs/CI_HISTORY.md)) |
 | `path` | `.` | Project root to analyze |
 | `strict` | `true` | `score`/`cycles`/`diff`: fail on regression / any cycle / a new finding |
-| `baseline` | `archy-baseline.json` | `diff`: the committed baseline to ratchet against |
+| `baseline` | `archy-baseline.json` | `diff`: the committed baseline to ratchet against; not needed when `since` applies |
+| `since` | _(empty)_ | `diff`: a git ref to compare against instead of a baseline file (`archy diff --since`). `base` is the merge base of the pull request and its base commit and needs a `pull_request` event; it is also used when this is empty on a pull request and the baseline file does not exist. A checkout that lacks the ref is refused with the `fetch-depth: 0` line to add. |
 | `history-branch` | `archy-history` | `history`: the orphan branch that holds the score history |
 | `history-last` | `10` | `history`: how many recent records the job summary shows |
 | `token` | `github.token` | `history` with `record: true`: needs `contents: write`. `score` with `comment: true`: needs `pull-requests: write` |

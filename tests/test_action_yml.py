@@ -116,7 +116,7 @@ def test_a_hostile_value_is_passed_as_one_argument_and_never_executed(tmp_path: 
     marker = tmp_path / "pwned"
     payload = f'x"; touch {marker}; echo "$(touch {marker})`touch {marker}`'
     env = {**DEFAULTS, field: payload}
-    # Pick the command whose argv carries the field.
+    # Each field reaches argv only through its own command; `config` also needs `check`.
     env["INPUT_COMMAND"] = {
         "INPUT_PATH": "score",
         "INPUT_COMPARE_TO": "score",
@@ -392,37 +392,45 @@ def _head(repo: Path) -> str:
     return out.stdout.strip()
 
 
+def _commit_file(repo: Path, name: str, message: str) -> str:
+    """Write an empty `name`, commit it, and return the new HEAD."""
+    (repo / name).write_text("")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+    return _head(repo)
+
+
+def _clone(repo: Path, dest: Path, *extra: str) -> Path:
+    subprocess.run(
+        ["git", "clone", "-q", *extra, "--branch", "feature", f"file://{repo}", str(dest)],
+        check=True,
+        capture_output=True,
+    )
+    return dest
+
+
 def _pull_request(tmp_path: Path) -> tuple[Path, str, str]:
     """A repo with a base commit and a branch commit; returns (repo, base sha, branch sha)."""
     repo = tmp_path / "repo"
     repo.mkdir()
     init_git_repo(repo)
-    (repo / "a.py").write_text("")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "base")
-    base = _head(repo)
+    base = _commit_file(repo, "a.py", "base")
     git(repo, "checkout", "-q", "-b", "feature")
-    (repo / "b.py").write_text("")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "feature")
-    return repo, base, _head(repo)
+    return repo, base, _commit_file(repo, "b.py", "feature")
 
 
 def _diff_env(repo: Path, **extra: str) -> dict[str, str]:
     return {**DEFAULTS, "INPUT_COMMAND": "diff", "INPUT_PATH": str(repo), **extra}
 
 
-pytestmark_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+requires_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
 
-@pytestmark_git
+@requires_git
 def test_a_pull_request_with_no_baseline_file_compares_against_the_merge_base(tmp_path: Path):
     repo, base, _ = _pull_request(tmp_path)
     git(repo, "checkout", "-q", "-b", "moved", base)
-    (repo / "c.py").write_text("")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "the base branch moved on")
-    tip = _head(repo)
+    tip = _commit_file(repo, "c.py", "the base branch moved on")
     git(repo, "checkout", "-q", "feature")
     assert tip != base, "the fixture needs a base branch that moved past the merge base"
 
@@ -434,7 +442,7 @@ def test_a_pull_request_with_no_baseline_file_compares_against_the_merge_base(tm
     assert "--baseline" not in argv
 
 
-@pytestmark_git
+@requires_git
 def test_a_baseline_file_that_exists_still_wins_on_a_pull_request(tmp_path: Path):
     repo, base, _ = _pull_request(tmp_path)
     (tmp_path / "archy-baseline.json").write_text("{}")
@@ -447,7 +455,7 @@ def test_a_baseline_file_that_exists_still_wins_on_a_pull_request(tmp_path: Path
     assert "--since" not in argv
 
 
-@pytestmark_git
+@requires_git
 def test_an_explicit_since_replaces_the_baseline(tmp_path: Path):
     repo, _, _ = _pull_request(tmp_path)
     (tmp_path / "archy-baseline.json").write_text("{}")
@@ -460,15 +468,10 @@ def test_an_explicit_since_replaces_the_baseline(tmp_path: Path):
     assert "--baseline" not in argv
 
 
-@pytestmark_git
+@requires_git
 def test_a_shallow_checkout_is_refused_with_the_fetch_depth_line(tmp_path: Path):
     repo, base, _ = _pull_request(tmp_path)
-    clone = tmp_path / "clone"
-    subprocess.run(
-        ["git", "clone", "-q", "--depth", "1", "--branch", "feature", f"file://{repo}", str(clone)],
-        check=True,
-        capture_output=True,
-    )
+    clone = _clone(repo, tmp_path / "clone", "--depth", "1")
 
     result = _run(RUN_STEP, tmp_path, _diff_env(clone, PR_BASE_SHA=base))
 
@@ -477,16 +480,11 @@ def test_a_shallow_checkout_is_refused_with_the_fetch_depth_line(tmp_path: Path)
     assert _argv(tmp_path, "archy") == []
 
 
-@pytestmark_git
+@requires_git
 def test_a_full_clone_resolves_the_merge_base(tmp_path: Path):
     """The control for the shallow refusal: the same call on a full clone succeeds."""
     repo, base, _ = _pull_request(tmp_path)
-    clone = tmp_path / "clone"
-    subprocess.run(
-        ["git", "clone", "-q", "--branch", "feature", f"file://{repo}", str(clone)],
-        check=True,
-        capture_output=True,
-    )
+    clone = _clone(repo, tmp_path / "clone")
 
     result = _run(RUN_STEP, tmp_path, _diff_env(clone, PR_BASE_SHA=base))
 
