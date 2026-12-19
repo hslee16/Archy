@@ -229,8 +229,8 @@ class DiffReport(BaseModel):
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None
-    # How the baseline was built differently from this scan (#1184); empty when the
-    # same, and when the baseline predates the receipt.
+    # Set when the baseline was written under other graph semantics (#1184); empty when
+    # the same, and when the baseline predates the receipt.
     scan_mismatch: tuple[str, ...] = ()
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
@@ -291,7 +291,7 @@ def take_snapshot(
         required_violations=reach_violations,
         modules=tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external"))),
         rules=rules,
-        receipt=current_receipt(config),
+        receipt=current_receipt(),
     )
 
 

@@ -20,9 +20,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.layers_models import LayerConfig
-
-# 1: the resolver as of v0.67 (init-less directories, src layouts and implicit
+# 1: the resolver as of v0.66.0 (init-less directories, src layouts and implicit
 # package-init edges resolve).
 GRAPH_SEMANTICS = 1
 
@@ -31,15 +29,10 @@ class ScanReceipt(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     graph_semantics: int
-    exclude_type_checking_imports: bool
 
 
-def current_receipt(config: LayerConfig | None) -> ScanReceipt:
-    """The receipt for a scan under `config` (None: no archy.yaml, so the default, off)."""
-    return ScanReceipt(
-        graph_semantics=GRAPH_SEMANTICS,
-        exclude_type_checking_imports=bool(config and config.exclude_type_checking_imports),
-    )
+def current_receipt() -> ScanReceipt:
+    return ScanReceipt(graph_semantics=GRAPH_SEMANTICS)
 
 
 def receipt_to_dict(receipt: ScanReceipt) -> dict[str, object]:
@@ -63,21 +56,13 @@ def receipt_from_raw(raw: object) -> ScanReceipt | None:
 def receipt_mismatches(
     baseline: ScanReceipt | None, current: ScanReceipt | None
 ) -> tuple[str, ...]:
-    """Sentences for each way `baseline` was built differently from `current`; none if unknown."""
+    """The note for a baseline built under other graph semantics; none if the same or unknown."""
     if baseline is None or current is None:
         return ()
-    notes: list[str] = []
-    if baseline.graph_semantics != current.graph_semantics:
-        notes.append(
-            f"the baseline was written with graph semantics {baseline.graph_semantics} and this "
-            f"archy uses {current.graph_semantics}: import resolution changed in between, so a "
-            "finding below may not be a change in your code"
-        )
-    if baseline.exclude_type_checking_imports != current.exclude_type_checking_imports:
-        notes.append(
-            "the baseline was written with exclude_type_checking_imports "
-            f"{str(baseline.exclude_type_checking_imports).lower()} and the tree is scanned with "
-            f"{str(current.exclude_type_checking_imports).lower()}, so imports under "
-            "`if TYPE_CHECKING:` count differently"
-        )
-    return tuple(notes)
+    if baseline.graph_semantics == current.graph_semantics:
+        return ()
+    return (
+        f"the baseline was written with graph semantics {baseline.graph_semantics} and this "
+        f"archy uses {current.graph_semantics}: import resolution changed in between, so a "
+        "finding below may not be a change in your code",
+    )

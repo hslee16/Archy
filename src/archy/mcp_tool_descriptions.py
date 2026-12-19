@@ -121,8 +121,8 @@ ARCHY_DIFF_DESCRIPTION = (
     "records findings that no longer exist (null otherwise): its `command` "
     "rewrites the file without them, which is what keeps a fix from returning "
     "as carried. `scan_mismatch` lists how the baseline was built differently "
-    "from this scan (graph-semantics number, `exclude_type_checking_imports`): "
-    "an added cycle may then come from the resolver, not the code. A note only."
+    "from this scan (the graph-semantics number): an added cycle may then "
+    "come from the resolver, not the code. A note only."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
