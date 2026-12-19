@@ -118,6 +118,39 @@ jobs:
       - name: Run the suite
         run: uv run --no-sync pytest -q
 
+  # uv.lock pins the NEWEST of every dependency, so a declared floor that is too
+  # low is invisible to every other job: pyproject said tree-sitter>=0.23 while
+  # the parser imports QueryCursor, which arrived in 0.25 (#764). This installs
+  # each direct dependency at its declared floor, outside the lock, asserts the
+  # floor is what landed, and runs one real analysis command. Python 3.11, not
+  # 3.12: pyyaml's declared floor (6.0) has no 3.12 wheel and does not build there.
+  lowest-direct:
+    name: lowest direct dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install at the declared floors
+        run: |
+          uv venv --python 3.11 /tmp/lowest
+          uv pip install --python /tmp/lowest/bin/python --resolution lowest-direct .
+          /tmp/lowest/bin/python -c "
+          import importlib.metadata as m, re, tomllib
+          deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']
+          floor = next(re.search(r'>=([\d.]+)', d).group(1) for d in deps if d.startswith('tree-sitter>='))
+          got = m.version('tree-sitter')
+          print('tree-sitter floor', floor, 'installed', got)
+          assert got == floor, f'tree-sitter {got} installed, floor is {floor}'
+          "
+
+      - name: Analyse a project on the lowest versions
+        run: /tmp/lowest/bin/archy cycles .
+
   # The lockfile pins ONE mcp major, so every job above proves archy works on
   # exactly the version a user installing from PyPI probably does not get. That
   # gap shipped a broken MCP server in v0.42.0 (#391): `archy mcp` died on import

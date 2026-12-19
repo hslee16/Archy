@@ -84,7 +84,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "tomli", specifier = ">=2.0" },
     { name = "tomli-w", specifier = ">=1.0" },
-    { name = "tree-sitter", specifier = ">=0.23" },
+    { name = "tree-sitter", specifier = ">=0.25" },
     { name = "tree-sitter-python", specifier = ">=0.23" },
     { name = "watchdog", specifier = ">=4.0" },
 ]
