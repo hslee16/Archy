@@ -576,19 +576,70 @@ def _contract_lines(c) -> list[str]:
 
 def _invalid_chain_lines(c) -> list[str]:
     # `metadata` is `dict[str, object]` (import-linter's per-contract-
-    # type shape); cast each level explicitly at the read sites rather
-    # than typing the import-linter wire format.
+    # type shape). Forbidden and independence contracts carry
+    # `invalid_chains`, layers carries `invalid_dependencies`; a shape that
+    # is neither degrades to one note rather than a traceback (#1221).
+    metadata = c.metadata
+    chains = metadata.get("invalid_chains")
+    if isinstance(chains, list):
+        lines = _chain_group_lines(chains)
+    else:
+        lines = _layer_dependency_lines(metadata.get("invalid_dependencies"))
+    if not lines:
+        lines.append("    ! broken, but the contract's metadata names no offending import")
+    return lines
+
+
+def _route_steps(route: object) -> list[dict[str, object]]:
+    """The import steps of one route, whatever contract type produced it.
+
+    Forbidden contracts give a route as a bare list of steps; independence and
+    layers wrap it as `{"chain": [steps], "extra_firsts": ..., "extra_lasts": ...}`.
+    """
+    if isinstance(route, dict):
+        route = cast(dict[str, object], route).get("chain")
+    if not isinstance(route, list):
+        return []
+    return [cast(dict[str, object], step) for step in route if isinstance(step, dict)]
+
+
+def _route_line(steps: list[dict[str, object]]) -> str:
+    nodes = [str(steps[0].get("importer", "?"))]
+    nodes.extend(str(step.get("imported", "?")) for step in steps)
+    return " -> ".join(nodes)
+
+
+def _via_lines(routes: object) -> list[str]:
+    # Multi-step paths are worth showing; single-step paths are already in
+    # the line above them.
+    if not isinstance(routes, list):
+        return []
+    all_steps = (_route_steps(r) for r in routes)
+    return [f"      via {_route_line(steps)}" for steps in all_steps if len(steps) > 1]
+
+
+def _chain_group_lines(chains: list) -> list[str]:
     lines: list[str] = []
-    chains = cast(list[dict[str, object]], c.metadata.get("invalid_chains") or [])
-    for chain in chains:
+    for entry in chains:
+        if not isinstance(entry, dict):
+            continue
+        chain = cast(dict[str, object], entry)
         upstream = chain.get("upstream_module", "?")
         downstream = chain.get("downstream_module", "?")
         lines.append(f"    {downstream} -> {upstream}")
-        paths = cast(list[list[dict[str, object]]], chain.get("chains") or [])
-        # Multi-step paths are worth showing; single-step paths are already in
-        # the line above.
-        for path in (p for p in paths if len(p) > 1):
-            nodes = [str(path[0].get("importer", "?"))]
-            nodes.extend(str(step.get("imported", "?")) for step in path)
-            lines.append(f"      via {' -> '.join(nodes)}")
+        lines.extend(_via_lines(chain.get("chains")))
+    return lines
+
+
+def _layer_dependency_lines(dependencies: object) -> list[str]:
+    lines: list[str] = []
+    if not isinstance(dependencies, list):
+        return lines
+    for entry in dependencies:
+        if not isinstance(entry, dict):
+            continue
+        dependency = cast(dict[str, object], entry)
+        importer, imported = dependency.get("importer", "?"), dependency.get("imported", "?")
+        lines.append(f"    {importer} -> {imported}")
+        lines.extend(_via_lines(dependency.get("routes")))
     return lines
