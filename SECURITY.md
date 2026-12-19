@@ -36,8 +36,10 @@ targets, not contractual SLAs.
 - The MCP server (`archy mcp`) runs **locally over stdio**; it opens no network
   listener and makes no outbound network calls.
 - `archy install` / `archy uninstall` write agent config files under the user's
-  home or a project directory (see [`docs/INSTALL.md`](docs/INSTALL.md)); they
-  perform no other side effects and never phone home.
+  home or a project directory (see [`docs/INSTALL.md`](docs/INSTALL.md)); the
+  exact files are listed in [`docs/SAFETY.md`](docs/SAFETY.md) and pinned by its
+  tests, and archy itself never phones home. The entry they write runs
+  `uvx archy mcp`, so your agent's launcher may download archy from PyPI.
 - The persistent cache (`.archy/index.db`) and history (`.archy/`) are local
   files; deleting them is always safe.
 

@@ -42,6 +42,12 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 Installing archy is a different matter: `pip`, `uv` or `uvx` download it from
 PyPI. That is your package manager, not archy.
 
+The MCP entry that `archy install` writes runs `uvx archy mcp`, with no version
+pin, so each time your agent starts the server its launcher (`uvx`, not archy)
+may resolve and download archy from PyPI. Pin a version yourself by editing the
+entry to `archy==X.Y.Z`, or install archy and point the entry at it, if you want
+the install path to stay off the network.
+
 ## Subprocesses
 
 Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
@@ -141,15 +147,9 @@ directory. Deleting `.archy/` is always safe.
 
 ## What this page does not claim
 
-Known gaps in the tests behind the claims above, each tracked: the
-subprocess scan can be bypassed with `os.spawn*`, asyncio subprocesses or aliased
-imports ([#694](https://github.com/hslee16/archy/issues/694)); the git check does
+Known gap in the tests behind the claims above, tracked: the git check does
 not look at flags after the subcommand
-([#695](https://github.com/hslee16/archy/issues/695)). Also, the MCP entry
-install writes runs `uvx archy mcp`, so your agent's launcher fetches archy from
-PyPI when it starts the server
-([#698](https://github.com/hslee16/archy/issues/698) tracks saying so in the
-network section above).
+([#695](https://github.com/hslee16/archy/issues/695)).
 
 Other limits:
 
