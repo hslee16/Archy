@@ -468,6 +468,9 @@ class WhatToRefactorPayload(BaseModel):
     shown: int
     priorities: tuple[RefactorPriorityEntry, ...]
     note: str | None = None
+    # True when the clone is shallow, so churn is truncated (#756). Plain field, not a
+    # property: FastMCP sends model_dump(), which drops properties.
+    shallow_history: bool = False
     function_file: str | None = None
     functions: tuple[FunctionHotspot, ...] = ()
 

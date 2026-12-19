@@ -71,6 +71,7 @@ GIT_REV_PARSE_ARGS = frozenset(
         "HEAD",
         "--abbrev-ref",
         "--show-toplevel",
+        "--is-shallow-repository",
         "--verify",
         "--quiet",
     }

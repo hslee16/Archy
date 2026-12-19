@@ -17,10 +17,11 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ChangedPython, InvalidSinceError, changed_python_since, fold_rename,
-                  git_visible_python, is_ancestor_of_head, normalize_py_path,
-                  require_commit, resolve_changed_paths, resolve_repo_root,
-                  resolve_since_log_args, since_window_empty
+                  git_visible_python, is_ancestor_of_head, is_shallow_history,
+                  normalize_py_path, require_commit, resolve_changed_paths,
+                  resolve_repo_root, resolve_since_log_args, since_window_empty
 archy:mirrored-by fold_rename -> archy.coupling, archy.hotspots,
+                  is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
@@ -76,6 +77,19 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
         errors="surrogateescape",
         check=check,
     )
+
+
+def is_shallow_history(root: Path) -> bool:
+    """True when ``root`` sits in a shallow clone, whose churn and co-change are truncated (#756).
+
+    False outside a repository or when git is unavailable: there is no history
+    to call truncated, and the callers already say so separately.
+    """
+    try:
+        proc = _run_git(root, "rev-parse", "--is-shallow-repository", check=False)
+    except FileNotFoundError:
+        return False
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
 
 
 def resolve_repo_root(root: Path) -> Path | None:

@@ -32,6 +32,7 @@ from archy.cli_render_git import (
     _duplicates_to_text,
     _function_hotspots_to_dict,
     _function_hotspots_to_text,
+    _HistoryFlags,
     _hotspots_to_dict,
     _hotspots_to_text,
     _refactor_to_dict,
@@ -54,6 +55,7 @@ from archy.duplicates import (
 )
 from archy.gitlog import (
     InvalidSinceError,
+    is_shallow_history,
     resolve_repo_root,
     since_window_empty,
 )
@@ -127,7 +129,7 @@ class _HotspotsView(TypedDict):
 
     top_n: int
     since: str | None
-    empty_window: bool
+    flags: _HistoryFlags
 
 
 class _CouplingView(TypedDict):
@@ -136,7 +138,7 @@ class _CouplingView(TypedDict):
     top_n: int
     since: str | None
     min_support: int
-    empty_window: bool
+    flags: _HistoryFlags
 
 
 class _RefactorView(TypedDict):
@@ -149,7 +151,7 @@ class _RefactorView(TypedDict):
     lens: str
     missing_git: str
     no_commits: bool
-    empty_window: bool
+    flags: _HistoryFlags
 
 
 _Options = TypeVar("_Options", bound=BaseModel)
@@ -226,7 +228,11 @@ def hotspots(path: Path, opts: _HotspotsOptions) -> None:
     g = _load_graph(path, internal_only=True)
     rows = compute_hotspots(g, churn=_file_churn_or_exit(path, opts.since))
     empty_window = _empty_since_window(path, opts.since, rows)
-    shared = _HotspotsView(top_n=opts.top_n, since=opts.since, empty_window=empty_window)
+    shared = _HotspotsView(
+        top_n=opts.top_n,
+        since=opts.since,
+        flags=_HistoryFlags(empty_window=empty_window, shallow=is_shallow_history(path)),
+    )
     _emit(
         opts.fmt,
         lambda: _hotspots_to_dict(rows, **shared),
@@ -341,7 +347,7 @@ def coupling(path: Path, opts: _CouplingOptions) -> None:
         top_n=opts.top_n,
         since=opts.since,
         min_support=opts.min_support,
-        empty_window=empty_window,
+        flags=_HistoryFlags(empty_window=empty_window, shallow=is_shallow_history(path)),
     )
     _emit(
         opts.fmt,
@@ -551,7 +557,9 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         lens=opts.lens,
         missing_git=missing_git,
         no_commits=no_commits,
-        empty_window=empty_window,
+        flags=_HistoryFlags(
+            empty_window=empty_window, shallow=bool(git_available) and is_shallow_history(path)
+        ),
     )
     _emit(
         opts.fmt,

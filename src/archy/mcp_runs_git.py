@@ -24,6 +24,7 @@ from archy.duplicates import (
     with_truncation,
 )
 from archy.gitlog import (
+    is_shallow_history,
     resolve_repo_root,
     resolve_since_log_args,
     since_window_empty,
@@ -48,6 +49,7 @@ from archy.refactor_notes import (
     function_hotspots_note,
     function_hotspots_since_refusal,
     fused_refactor_note,
+    with_shallow_note,
 )
 from archy.scan_config import (
     graph_kwargs,
@@ -341,16 +343,20 @@ def run_what_to_refactor_next(
         repo = resolve_repo_root(path)
         if repo is not None:
             empty_window = since_window_empty(repo, since)
-    note = _refactor_note(
-        _RefactorNoteInputs(
-            lens=lens,
-            has_rows=bool(rows),
-            git_available=git_available,
-            min_risk=min_risk,
-            missing_git=_missing_git_phrase(path, no_commits),
-            no_commits=no_commits,
-            empty_window_since=since if empty_window else None,
-        )
+    shallow = bool(git_available) and is_shallow_history(path)
+    note = with_shallow_note(
+        _refactor_note(
+            _RefactorNoteInputs(
+                lens=lens,
+                has_rows=bool(rows),
+                git_available=git_available,
+                min_risk=min_risk,
+                missing_git=_missing_git_phrase(path, no_commits),
+                no_commits=no_commits,
+                empty_window_since=since if empty_window else None,
+            )
+        ),
+        shallow,
     )
 
     return WhatToRefactorPayload(
@@ -361,4 +367,5 @@ def run_what_to_refactor_next(
         shown=len(entries),
         priorities=entries,
         note=note,
+        shallow_history=shallow,
     )
