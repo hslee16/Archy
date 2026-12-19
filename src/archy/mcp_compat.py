@@ -25,8 +25,9 @@ The constructor is the one exception, which is why `make_server` exists below:
 What this file does NOT promise is that the two majors behave identically on
 the wire. Signature compatibility is not serialization compatibility, and
 archy's documented contract (an `outputSchema` derived per tool,
-`structuredContent` alongside the text block, zero content blocks for an empty
-result) is a claim about the SDK's behavior, not its call shape. That is
+`structuredContent` alongside the text block; an empty result is zero content
+blocks before mcp 2.4 and one `[]` block from 2.4.0) is a claim about the
+SDK's behavior, not its call shape. That is
 verified against BOTH majors by an actual stdio handshake in
 `tests/test_mcp_protocol.py`, which is the test that would catch a divergence
 this alias cannot.
