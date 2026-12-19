@@ -249,6 +249,29 @@ def test_strip_claude_permissions_leaves_deny_untouched():
     assert not any(p in stripped["permissions"]["allow"] for p in patterns)
 
 
+def test_denied_patterns_ignore_non_string_deny_entries():
+    """`deny` is hand-edited: an object entry must not crash the unhashable set build."""
+    pattern = permission_patterns()[0]
+    existing = json.dumps({"permissions": {"deny": [{"tool": "x"}, pattern]}})
+    assert denied_archy_permission_patterns(existing) == [pattern]
+
+
+@pytest.mark.parametrize(
+    "permissions",
+    [
+        {"deny": 5},
+        {"deny": "mcp__archy"},
+        {"deny": {"mcp__archy": True}},
+        [],
+        "deny",
+        5,
+    ],
+)
+def test_denied_patterns_are_empty_for_a_malformed_permissions_block(permissions):
+    existing = json.dumps({"permissions": permissions})
+    assert denied_archy_permission_patterns(existing) == []
+
+
 @pytest.mark.parametrize("deny_entry", ["mcp__archy", "mcp__archy__*"])
 def test_claude_permissions_skips_all_tools_for_server_wide_deny(deny_entry):
     # #798: Claude's server-wide deny forms cover every archy tool, not just
