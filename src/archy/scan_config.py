@@ -13,7 +13,7 @@ policy layer import the graph layer lengthened archy's longest import chain
 from 7 to 9 for the sake of two small functions.
 
 archy:owns        graph_kwargs, resolve_exclude_type_checking, resolve_max_modules,
-                  resolve_run_all, scan_kwargs
+                  resolve_run_all, scan_args, scan_kwargs
 archy:mirrored-by resolve_exclude_type_checking -> archy.cli_history,
                   archy.mcp_runs_check, resolve_run_all -> archy.cli_graph,
                   archy.mcp_runs_graph, scan_kwargs -> archy.cli_check,
@@ -39,6 +39,19 @@ def graph_kwargs(path: Path) -> dict:
     if config_path is None:
         return {}
     return _dir_kwargs(load_config(config_path))
+
+
+def scan_args(path: Path) -> dict:
+    """`graph_kwargs` plus `max_modules`, from ONE read of the archy.yaml governing `path`.
+
+    The CLI sites that used to call `graph_kwargs` and `resolve_max_modules`
+    back to back loaded and validated the config twice (#669). Malformed config
+    still raises `LayerConfigError`.
+    """
+    config_path = discover_config(path)
+    if config_path is None:
+        return {"max_modules": effective_max_modules(None)}
+    return scan_kwargs(load_config(config_path))
 
 
 def scan_kwargs(config: LayerConfig) -> dict:

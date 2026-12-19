@@ -43,6 +43,9 @@ from tests.cli_helpers import (
         lambda p: ["coupling", str(p)],
         lambda p: ["duplicates", str(p)],
         lambda p: ["conventions", str(p)],
+        lambda p: ["conventions", str(p), "--emit-headers", "--check"],
+        lambda p: ["conventions", str(p), "--module", "pkg"],
+        lambda p: ["index", "sync", str(p)],
         lambda p: ["what-to-refactor-next", str(p)],
         lambda p: ["impact", str(p), "--file", "pkg/__init__.py"],
         lambda p: ["simulate", str(p)],
@@ -705,7 +708,7 @@ def test_render_trend_ignores_dsm_bounds(tmp_path: Path):
     ("source", "error"),
     [
         ("build_graph", ScanTooLargeError(2, Path("."), 1)),
-        ("resolve_max_modules", LayerConfigError("graph refused")),
+        ("scan_args", LayerConfigError("graph refused")),
     ],
 )
 def test_load_graph_errors_stay_one_line(
