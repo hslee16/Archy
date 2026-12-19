@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "77f1b7e7725c",
+  "strategy": "manual-commit",
+  "branch": "alee/snapshot-with-smells",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/77/f1b7e7725c/0/metadata.json",
+      "transcript": "/77/f1b7e7725c/0/full.jsonl",
+      "content_hash": "/77/f1b7e7725c/0/content_hash.txt",
+      "prompt": "/77/f1b7e7725c/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2386,
+    "cache_creation_tokens": 1894419,
+    "cache_read_tokens": 236139167,
+    "output_tokens": 563591,
+    "api_call_count": 1171
+  }
+}
