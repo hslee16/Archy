@@ -14,9 +14,9 @@ scalar) per `docs/research/DSM_EMPIRICS.md`. The intended consumer is an LLM
 coding agent that reads the matrix as structured context, not a human
 browsing a dashboard.
 
-archy:owns        DSM, DSMCell, DSMDiff, DSMGroup, DSMGroupSummary, DSMSummary,
-                  build_dsm, diff_dsm, dsm_from_dict, read_dsm, render_ascii,
-                  render_diff_text, render_json, summarize_dsm, write_dsm
+archy:owns        DSM, DSMCell, DSMDiff, DSMEdgeName, DSMGroup, DSMGroupSummary,
+                  DSMSummary, build_dsm, diff_dsm, dsm_from_dict, read_dsm,
+                  render_ascii, render_diff_text, render_json, summarize_dsm, write_dsm
 archy:mirrored-by DSM -> archy.mcp_runs_graph, archy.mcp_tools_graph, archy.render,
                   DSMDiff -> archy.mcp_runs_graph, archy.mcp_tools_graph,
                   DSMSummary -> archy.mcp_runs_graph, archy.mcp_tools_graph,
@@ -76,6 +76,20 @@ class DSM(BaseModel):
     weight: Weight
 
 
+class DSMEdgeName(BaseModel):
+    """An edge a `DSMDiff` reports, named, so it needs no ordering to read (#1214).
+
+    `previous_weight` is set only for a weight change: the weight in `before`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    weight: float
+    previous_weight: float | None = None
+
+
 class DSMDiff(BaseModel):
     """Structured diff between two DSMs over the union of their nodes.
 
@@ -89,6 +103,11 @@ class DSMDiff(BaseModel):
     and would not without the edges the edit added. An addition inside a
     component that stands without the additions is left out, as is a self-loop.
     An edge one snapshot's filter left out looks added or removed, as in `added`.
+
+    The cells carry indices and no names, so each list has a named twin in the
+    same order: `added_edges`, `removed_edges`, `weight_changed_edges` and
+    `cycle_closing_edges` (the twin of `new_back_edges`). Read those; the cells
+    stay for callers that already index them (#1214).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -99,6 +118,10 @@ class DSMDiff(BaseModel):
     nodes_added: tuple[str, ...]
     nodes_removed: tuple[str, ...]
     new_back_edges: tuple[DSMCell, ...]
+    added_edges: tuple[DSMEdgeName, ...] = ()
+    removed_edges: tuple[DSMEdgeName, ...] = ()
+    weight_changed_edges: tuple[DSMEdgeName, ...] = ()
+    cycle_closing_edges: tuple[DSMEdgeName, ...] = ()
 
 
 class DSMGroupSummary(BaseModel):
@@ -662,6 +685,31 @@ def diff_dsm(before: DSM, after: DSM) -> DSMDiff:
         nodes_added=nodes_added,
         nodes_removed=nodes_removed,
         new_back_edges=tuple(new_back_edges),
+        added_edges=_named(added, after),
+        removed_edges=_named(removed, before),
+        weight_changed_edges=_named_changes(weight_changed, after),
+        cycle_closing_edges=_named(new_back_edges, after),
+    )
+
+
+def _named(cells: list[DSMCell], dsm: DSM) -> tuple[DSMEdgeName, ...]:
+    """`cells` as named edges, resolved against the ordering they index."""
+    return tuple(
+        DSMEdgeName(source=dsm.ordering[c.row], target=dsm.ordering[c.col], weight=c.weight)
+        for c in cells
+    )
+
+
+def _named_changes(pairs: list[tuple[DSMCell, DSMCell]], after: DSM) -> tuple[DSMEdgeName, ...]:
+    """Each (before cell, after cell) pair as one named edge carrying both weights."""
+    return tuple(
+        DSMEdgeName(
+            source=after.ordering[new.row],
+            target=after.ordering[new.col],
+            weight=new.weight,
+            previous_weight=old.weight,
+        )
+        for old, new in pairs
     )
 
 

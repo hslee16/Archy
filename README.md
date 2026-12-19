@@ -480,7 +480,7 @@ archy dsm path/to/project --group topological --diff .archy/dsm-before.json
 
 In the diff, `new_back_edges` lists an added edge when its two modules share a
 strongly connected component after the edit and would not without the edges the
-edit added, whatever the ordering. Self-loops are left out. Use the same filters
+edit added, whatever the ordering. Self-loops are left out. The cell lists index an ordering the JSON does not carry, so each has a named twin in the same order: `added_edges`, `removed_edges`, `weight_changed_edges` and `cycle_closing_edges` (`source`, `target`, `weight`). Use the same filters
 for both snapshots; a `--focus` neighbourhood can still move with the edit and
 show old edges as added. `back_edge_count` stays a layout measure.
 

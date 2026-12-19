@@ -227,7 +227,7 @@ When `score_delta.acyclicity` drops or `cycles.added` is non-empty, follow with 
 archy_dsm(path=".", group_by="topological", baseline_path=".archy/dsm-before.json")
 ```
 
-Returns a `DSMDiff` whose `new_back_edges` lists the added edges that close a cycle: the two modules share a strongly connected component after the edit and would not without the edges it added, whatever the ordering. Self-loops are left out. Use the same filters for both snapshots; a `focus` neighbourhood can still move with the edit and show old edges as added. These edges are candidates for removal or inversion, not a minimal repair set.
+Returns a `DSMDiff` whose `new_back_edges` lists the added edges that close a cycle: the two modules share a strongly connected component after the edit and would not without the edges it added, whatever the ordering. Self-loops are left out. Read the named twins `added_edges`, `removed_edges`, `weight_changed_edges` and `cycle_closing_edges`, not the positional cells. Use the same filters for both snapshots; a `focus` neighbourhood can still move with the edit and show old edges as added. These edges are candidates for removal or inversion, not a minimal repair set.
 
 ## Tool reference
 

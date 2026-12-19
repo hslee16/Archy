@@ -419,7 +419,9 @@ ARCHY_DSM_DESCRIPTION = (
     "`package` (qualname prefix). When `baseline_path` (relative to `path`) is provided, "
     "returns a DSMDiff regardless of response_format (`new_back_edges` "
     "lists the added edges that close a cycle, whatever the ordering; not self-loops or "
-    "additions inside a cycle that is there without them)."
+    "additions inside a cycle that is there without them). The cells are "
+    "positional, so read the named twins `added_edges`, `removed_edges`, "
+    "`weight_changed_edges` and `cycle_closing_edges` instead."
 )
 
 ARCHY_HEALTH_DESCRIPTION = (
