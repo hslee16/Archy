@@ -105,3 +105,14 @@ def test_the_baseline_keeps_a_tracked_file_as_it_was_at_the_ref(tmp_path: Path):
     with checkout_at(root, "HEAD") as base:
         assert (base / "main.py").read_text() == "X = 1\n"
         assert (base / "ignored.py").read_text() == "OLD = 1\n"
+
+
+def test_a_file_tracked_at_the_ref_but_ignored_now_keeps_its_ref_content(tmp_path: Path):
+    root = _repo(tmp_path)
+    (root / "old.py").write_text("OLD = 1\n")
+    _commit(root)
+    git(root, "rm", "-q", "--cached", "old.py")
+    (root / ".gitignore").write_text("old.py\n")
+    (root / "old.py").write_text("NEW = 2\n")
+    with checkout_at(root, "HEAD") as base:
+        assert (base / "old.py").read_text() == "OLD = 1\n"

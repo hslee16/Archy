@@ -8,9 +8,8 @@ baseline that had never seen it, and `--strict` failed a clean tree for good.
 
 The baseline gets those Python files from where they sit: a tracked
 export-ignored file from the ref itself, an ignored or submodule file from disk.
-Only files the archive could not have written are copied from disk (ignored files are
-untracked, submodule files are not in the parent's tree), so a tracked file keeps its
-content at the ref. The scan reads Python and `archy.yaml` only, so nothing
+A disk copy never replaces a file already written, so a file tracked at the ref keeps
+its content there even when it has since been untracked and ignored. The scan reads Python and `archy.yaml` only, so nothing
 else is copied.
 
 archy:owns        overlay_unarchived
@@ -78,7 +77,7 @@ def _walk(repo: Path, relative_dir: str) -> list[str]:
 def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
     target = into / name
     source = repo / name
-    if _wanted(name) and source.is_file():
+    if _wanted(name) and not target.exists() and source.is_file():
         with contextlib.suppress(OSError):
             _write(target, source.read_bytes())
 
