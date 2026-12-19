@@ -9,6 +9,7 @@ from archy.history import (
     append,
     git_metadata,
     read,
+    read_with_skipped,
     row_from_score,
     score_gate,
 )
@@ -227,6 +228,21 @@ def test_append_record_is_newline_terminated(tmp_path: Path):
     assert len(text.splitlines()) == 2
     assert [r.overall for r in read(history)] == [0.4, 0.6]
 
+
+def test_append_after_torn_tail_preserves_new_record(tmp_path: Path):
+    history = tmp_path / "history.jsonl"
+    first = row_from_score(_score(0.4), commit="a", branch="main")
+    latest = row_from_score(_score(0.6), commit="b", branch="main")
+    append(history, first)
+
+    with history.open("ab") as fh:
+        fh.write(b'{"overall": 0.5, "timest')
+
+    append(history, latest)
+
+    rows, skipped = read_with_skipped(history)
+    assert [row.commit for row in rows] == ["a", "b"]
+    assert skipped == 1
 
 def test_git_metadata_on_non_git_dir(tmp_path: Path):
     commit, branch = git_metadata(tmp_path)

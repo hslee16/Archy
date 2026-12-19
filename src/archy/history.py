@@ -62,13 +62,16 @@ class HistoryRow(BaseModel):
 
 def append(history_path: Path, row: HistoryRow) -> None:
     history_path.parent.mkdir(parents=True, exist_ok=True)
-    with history_path.open("a", encoding="utf-8") as fh:
-        # Single write of the JSON *and* its newline: two separate write()
-        # calls leave a window where a crash between them lands a record with
-        # no trailing newline, so the next append merges onto that line and
-        # both rows become an unparseable (silently dropped) line.
-        fh.write(json.dumps(_row_to_dict(row), sort_keys=True) + "\n")
+    record = (json.dumps(_row_to_dict(row), sort_keys=True) + "\n").encode("utf-8")
 
+    with history_path.open("a+b") as fh:
+        fh.seek(0, 2)
+        if fh.tell() > 0:
+            fh.seek(-1, 2)
+            if fh.read(1) != b"\n":
+                # Keep the incomplete line separate so the reader can skip it.
+                record = b"\n" + record
+        fh.write(record)
 
 def read(history_path: Path) -> list[HistoryRow]:
     return read_with_skipped(history_path)[0]
