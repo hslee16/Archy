@@ -327,7 +327,10 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
 
     fan_in = _rank_desc((n, coupling_view.in_degree(n)) for n in internal)
     fan_out = _rank_desc((n, coupling_view.out_degree(n)) for n in internal)
-    pr_sorted = _rank_desc(_pagerank(internal_view).items())
+    # Pagerank on the same view the fan-in lists use: a self-import is not a link
+    # between two modules, so counting it here ranked a module above a peer that
+    # every other measure calls equal (#1599).
+    pr_sorted = _rank_desc(_pagerank(coupling_view).items())
     risk_sorted = _rank_desc(edit_risk.items())
     ext_sorted = _rank_desc(_external_dep_counts(graph, internal_set).items())
 
