@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "1ab8a2ef0db4",
+  "strategy": "manual-commit",
+  "branch": "alee/hoist-toolerror-imports",
+  "checkpoints_count": 2,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/1a/b8a2ef0db4/0/metadata.json",
+      "transcript": "/1a/b8a2ef0db4/0/full.jsonl",
+      "content_hash": "/1a/b8a2ef0db4/0/content_hash.txt",
+      "prompt": "/1a/b8a2ef0db4/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2182,
+    "cache_creation_tokens": 1684249,
+    "cache_read_tokens": 220764001,
+    "output_tokens": 519028,
+    "api_call_count": 1069
+  }
+}
