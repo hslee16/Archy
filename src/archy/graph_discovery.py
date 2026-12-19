@@ -2,15 +2,16 @@
 
 archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
                   discover_modules, discover_with_unreadable, is_ignored_path,
-                  scanning_ref, unreadable_directories, validate_extra_roots,
-                  warn_unparsed
+                  is_scanning_ref, scanning_ref, unreadable_directories,
+                  validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.watcher, scanning_ref -> archy.diff_since,
-                  archy.graph, unreadable_directories -> archy.graph, archy.health
+                  archy.health, archy.watcher, is_scanning_ref -> archy.graph,
+                  archy.mcp_runs_core, scanning_ref -> archy.diff_since, archy.graph,
+                  unreadable_directories -> archy.graph, archy.health
 """
 
 from __future__ import annotations
@@ -179,6 +180,11 @@ def scanning_ref(ref: str) -> Iterator[None]:
         yield
     finally:
         _scanned_ref.reset(token)
+
+
+def is_scanning_ref() -> bool:
+    """True inside `scanning_ref`: the tree being read is a one-off checkout of a git ref."""
+    return _scanned_ref.get() is not None
 
 
 def warn_unparsed(files: tuple[str, ...]) -> None:
