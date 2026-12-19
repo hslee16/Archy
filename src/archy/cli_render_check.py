@@ -156,6 +156,7 @@ def _coverage_to_json(coverage: LayerCoverage) -> dict:
         # `violations` list otherwise has to re-derive "could this config have
         # said anything?" from the raw counts.
         "governs_no_edges": coverage.governs_no_edges,
+        "governs_nothing": coverage.governs_nothing,
         "exact_pattern_hints": [
             {
                 "layer": hint.layer,
