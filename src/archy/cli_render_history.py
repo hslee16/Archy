@@ -186,6 +186,8 @@ def _diff_to_text(result: DiffReport) -> str:
 
 def _diff_head_lines(result: DiffReport) -> list[str]:
     lines: list[str] = []
+    if result.since_change is not None:
+        lines.extend([f"# {result.since_change.note}", ""])
     if result.summary is not None:
         lines.extend(_summary_to_text(result.summary))
         lines.append("")

@@ -79,6 +79,7 @@ from archy.scan_receipt import (
     receipt_to_dict,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
+from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 from archy.strict_scope import scope_fields
 
@@ -232,6 +233,8 @@ class DiffReport(BaseModel):
     # Set when the baseline was written under other graph semantics (#1184); empty when
     # the same, and when the baseline predates the receipt.
     scan_mismatch: tuple[str, ...] = ()
+    # With `--since`: how many Python files differ from the ref (#1188). None otherwise.
+    since_change: SinceChange | None = None
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
 

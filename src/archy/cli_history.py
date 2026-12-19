@@ -70,6 +70,7 @@ from archy.scan_config import (
 from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
 from archy.simulate import find_simulate
+from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells
 from archy.stale_baseline import shrunk, with_stale_baseline
 from archy.strict_smells import with_smell_findings
@@ -624,6 +625,7 @@ def diff(
         "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
         "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
+    update["since_change"] = since_change(path, since)
     if strict:
         ratchet_file, label = _ratchet_baseline(since, req.target)
         update["strict"] = strict_verdict(
