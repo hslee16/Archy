@@ -144,6 +144,7 @@ def test_build_graph_skips_file_that_vanishes_mid_build(project: Path, monkeypat
 
     def flaky_parse_file(path: Path):
         if path.name == "utils.py":
+            path.unlink()  # really gone: a file that still exists is reported (#800)
             raise FileNotFoundError(path)
         return real_parse_file(path)
 

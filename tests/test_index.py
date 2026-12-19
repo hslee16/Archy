@@ -567,6 +567,7 @@ def test_build_graph_cached_survives_vanished_file(project: Path, tmp_path: Path
 
     def flaky_read_bytes(self: Path) -> bytes:
         if self.name == "b.py":
+            self.unlink()  # really gone: a file that still exists is reported (#800)
             raise FileNotFoundError(self)
         return real_read_bytes(self)
 

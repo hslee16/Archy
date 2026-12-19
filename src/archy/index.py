@@ -41,6 +41,7 @@ from archy.graph import (
     assemble_graph,
     discover_with_unreadable,
     leaf_parse,
+    unreadable_parse,
 )
 from archy.parser import ParseResult, parse_file_bytes
 
@@ -304,7 +305,10 @@ def _sync_file(conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe)
         # of one content with the parse of another (#1292).
         source = probe.path.read_bytes()
     except OSError:
-        return None  # vanished after stat; skip this build, re-parsed next time
+        # Gone after the stat: skip this build, re-parsed next time. Still there
+        # but unreadable: flagged, and never cached, so a fixed mode is picked up.
+        unreadable = unreadable_parse(probe.path)
+        return None if unreadable is None else _Synced(unreadable, reused=False)
     sha = _sha256(source)
     cached = _reuse_by_hash(conn, row, probe, sha)
     if cached is not None:
