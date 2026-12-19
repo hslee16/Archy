@@ -123,9 +123,9 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
     changed one.
 
     `pkg.a` does `from pkg.b import thing` on line 1, so editing `pkg/b.py`
-    reaches `pkg.a` in exactly one hop. The old test asserted only
-    `isinstance(result, Impact)`, which the `-> Impact` annotation guarantees on
-    every return path, so an entirely empty `Impact` passed it (#441).
+    reaches `pkg.a` in exactly one hop. Asserting the chain contents, not just
+    `isinstance(result, Impact)`, is what stops an entirely empty `Impact` from
+    passing (#441).
     """
     result = run_impact(acyclic_project, files=[Path("pkg/b.py")])
 
@@ -151,7 +151,6 @@ def test_impact_mode_blast_returns_chains(acyclic_project: Path):
 
 
 def test_impact_mode_affected_returns_test_split(tmp_path: Path):
-    # `mode='affected'` is the wire path to the CI-shaped tests/modules split.
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")

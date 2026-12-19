@@ -9,13 +9,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
-from archy.gitlog import resolve_changed_paths
+from archy.cli import main
+from archy.gitlog import InvalidSinceError, resolve_changed_paths
 from archy.mcp import (
     create_server,
 )
 from archy.mcp_compat import ToolError
 from archy.mcp_runs import (
+    _duplicates_note,
     run_duplicates,
     run_what_to_refactor_next,
 )
@@ -79,8 +82,6 @@ def test_run_duplicates_says_why_it_found_nothing(acyclic_project: Path):
 
 
 def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_duplicates():
-    from archy.mcp_runs import _duplicates_note
-
     quiet = _duplicates_note(0, 0, 20)
     with_variants = _duplicates_note(0, 2, 20)
 
@@ -95,10 +96,6 @@ def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_
 
 def test_refactor_structural_lens_reports_unconsulted_signals(tmp_path: Path):
     """Two commits touch a.py; one branch gives CC 2, so fused measures (2, 2)."""
-    from click.testing import CliRunner
-
-    from archy.cli import main
-
     _init_git_repo(tmp_path)
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -162,8 +159,6 @@ def test_refactor_refuses_a_garbage_since_even_for_the_structural_lens(tmp_path:
     Otherwise `since="2025-O1-01"` reads as "nothing to prioritize" instead of as a
     mistake. The refusal needs a repository: with none there is no ref to resolve.
     """
-    from archy.gitlog import InvalidSinceError
-
     _hub_project(tmp_path, spokes=1)
     _init_git_repo(tmp_path)
     _git(tmp_path, "add", ".")
