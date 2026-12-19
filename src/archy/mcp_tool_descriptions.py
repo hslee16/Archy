@@ -35,7 +35,10 @@ ARCHY_SCORE_DESCRIPTION = (
 
 ARCHY_CYCLES_DESCRIPTION = (
     "Find import cycles (Tarjan SCCs of size >= min_size, plus self-loops) "
-    "in a Python project. Returns cycles sorted largest-first. Each cycle's "
+    "in a Python project. Returns import-time cycles first, then largest-first. A cycle with "
+    "`import_time=false` is deferred: every path round it crosses an import "
+    "inside a function or a PEP 810 `lazy import`, so it cannot fail while "
+    "modules load. It still counts as a cycle. Each cycle's "
     "`type_checking_edges` counts edges that exist only under "
     "`if TYPE_CHECKING:` (they never run); when it is non-zero, pass "
     "`exclude_type_checking=true` to leave them out. With it on the result "

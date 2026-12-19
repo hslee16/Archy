@@ -133,10 +133,18 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
         {
             "modules": list(c.modules),
             "edges": [
-                {"source": e.source, "target": e.target, "lines": list(e.lines), "path": e.path}
+                {
+                    "source": e.source,
+                    "target": e.target,
+                    "lines": list(e.lines),
+                    "path": e.path,
+                    "deferred": e.deferred,
+                }
                 for e in c.edges
             ],
             "type_checking_edges": c.type_checking_edges,
+            "deferred_edges": c.deferred_edges,
+            "import_time": c.import_time,
         }
         for c in cycles
     ]
@@ -406,13 +414,16 @@ def _cycles_to_text(
         return "\n".join([f"# No cycles found (min_size={min_size}){note}.", *warnings])
     lines = [f"# {len(cycles)} cycle(s) found{note}"]
     for c in cycles:
-        lines.append(f"\nCycle of {len(c.modules)} module(s):")
+        kind = "" if c.import_time else " (deferred: no import-time path)"
+        lines.append(f"\nCycle of {len(c.modules)} module(s){kind}:")
         for m in c.modules:
             lines.append(f"  - {m}")
         lines.append("Edges:")
         for e in c.edges:
+            mark = "  [deferred]" if e.deferred else ""
             lines.append(
-                f"  {_location(e.path, e.lines)}{e.source} -> {e.target}  {_format_lines(e.lines)}"
+                f"  {_location(e.path, e.lines)}{e.source} -> {e.target}  "
+                f"{_format_lines(e.lines)}{mark}"
             )
         if excluded is None and c.type_checking_edges:
             lines.append(

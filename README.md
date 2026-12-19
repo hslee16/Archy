@@ -286,6 +286,8 @@ archy cycles path/to/project --strict --exclude-type-checking
 
 The usual way to break an import cycle is to move the back-import under `if TYPE_CHECKING:`, where it never runs. By default archy still counts that edge, and a cycle that has such edges says so (`type_checking_edges` in JSON). `--exclude-type-checking` (or `exclude_type_checking_imports: true` in `archy.yaml`; the flag overrides it either way, `--include-type-checking` turns it back off) leaves them out. It is opt-in so exit codes do not change. With it on, the output reports how many edges it excluded, and `--format json` becomes `{"cycles": [...], "excluded_type_checking_edges": N}` so an exclusion that empties the list still shows. Only the body of a bare `if TYPE_CHECKING:` or `if typing.TYPE_CHECKING:` counts; an `else:` branch, a function-local import, and an edge that any unguarded import or call also supports stay in. `archy check` layer rules and the score's acyclicity axis are unchanged.
 
+`cycles` lists import-time cycles first. A cycle whose every path crosses an import inside a function, or a PEP 810 `lazy import`, is labelled `(deferred: no import-time path)` with each such edge marked `[deferred]`; JSON and `archy_cycles` carry `import_time`, `deferred_edges` and a per-edge `deferred`. It is a label and an ordering only: a deferred cycle is still coupling, and the default cycle count, `check`, the score and the ratchet do not change.
+
 ### Enforce layer rules
 
 Reads `archy.yaml` from the repo root. Exits 1 on any violation. See [Layer rules](#layer-rules-archy-check) below.
