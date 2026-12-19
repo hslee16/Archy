@@ -8,6 +8,7 @@ archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -575,20 +576,74 @@ def _contract_lines(c) -> list[str]:
 
 
 def _invalid_chain_lines(c) -> list[str]:
-    # `metadata` is `dict[str, object]` (import-linter's per-contract-
-    # type shape); cast each level explicitly at the read sites rather
-    # than typing the import-linter wire format.
+    # A verdict without a reason reads like a bug in archy, so a broken contract
+    # whose metadata yields no chain still says where its reason is.
+    return _chain_lines(c.metadata) or [
+        "    ! no import chain to show; --format json carries this contract's metadata"
+    ]
+
+
+def _chain_lines(metadata: dict[str, object]) -> list[str]:
+    # import-linter's metadata shape differs per contract type. Forbidden and
+    # independence share `invalid_chains`, but independence wraps each path in a
+    # route dict where forbidden keeps a bare list of links.
+    if "invalid_dependencies" in metadata:
+        return _layers_lines(metadata["invalid_dependencies"])
+    groups = metadata.get("invalid_chains")
+    if any(_dicts(group.get("chains")) for group in _dicts(groups)):
+        return _independence_lines(groups)
+    return _forbidden_lines(groups)
+
+
+def _forbidden_lines(groups: object) -> list[str]:
+    return _module_pair_lines(groups, lambda group: _items(group.get("chains")))
+
+
+def _independence_lines(groups: object) -> list[str]:
+    return _module_pair_lines(groups, lambda group: _route_paths(group.get("chains")))
+
+
+def _layers_lines(dependencies: object) -> list[str]:
     lines: list[str] = []
-    chains = cast(list[dict[str, object]], c.metadata.get("invalid_chains") or [])
-    for chain in chains:
-        upstream = chain.get("upstream_module", "?")
-        downstream = chain.get("downstream_module", "?")
-        lines.append(f"    {downstream} -> {upstream}")
-        paths = cast(list[list[dict[str, object]]], chain.get("chains") or [])
-        # Multi-step paths are worth showing; single-step paths are already in
-        # the line above.
-        for path in (p for p in paths if len(p) > 1):
-            nodes = [str(path[0].get("importer", "?"))]
-            nodes.extend(str(step.get("imported", "?")) for step in path)
-            lines.append(f"      via {' -> '.join(nodes)}")
+    for dependency in _dicts(dependencies):
+        importer, imported = dependency.get("importer", "?"), dependency.get("imported", "?")
+        lines.extend(_edge_lines(importer, imported, _route_paths(dependency.get("routes"))))
     return lines
+
+
+def _module_pair_lines(
+    groups: object, paths_of: Callable[[dict[str, object]], list[object]]
+) -> list[str]:
+    lines: list[str] = []
+    for group in _dicts(groups):
+        importer, imported = group.get("downstream_module", "?"), group.get("upstream_module", "?")
+        lines.extend(_edge_lines(importer, imported, paths_of(group)))
+    return lines
+
+
+def _edge_lines(importer: object, imported: object, paths: list[object]) -> list[str]:
+    # Multi-step paths are worth showing; single-step paths are already in the
+    # edge line.
+    walks = (_dicts(path) for path in paths)
+    via = [_via_line(links) for links in walks if len(links) > 1]
+    return [f"    {importer} -> {imported}", *via]
+
+
+def _via_line(links: list[dict[str, object]]) -> str:
+    nodes = [str(links[0].get("importer", "?"))]
+    nodes.extend(str(link.get("imported", "?")) for link in links)
+    return f"      via {' -> '.join(nodes)}"
+
+
+def _route_paths(routes: object) -> list[object]:
+    return [route.get("chain") for route in _dicts(routes)]
+
+
+def _dicts(value: object) -> list[dict[str, object]]:
+    return cast(list[dict[str, object]], [item for item in _items(value) if isinstance(item, dict)])
+
+
+def _items(value: object) -> list[object]:
+    # The metadata is import-linter's wire format, not archy's: a level of the
+    # wrong type reads as empty instead of crashing the whole report.
+    return list(value) if isinstance(value, (list, tuple)) else []

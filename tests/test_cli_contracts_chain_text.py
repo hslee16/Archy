@@ -1,0 +1,129 @@
+"""A broken contract's text output names the chain that broke it, for every contract type (#1221).
+
+import-linter gives each contract type its own metadata shape, so the text renderer has to
+read each one, and a shape it does not know must still leave a reason under the verdict.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.cli_render_check import _contract_lines
+from archy.contracts import ContractCheck
+from tests.cli_helpers import _make_pkg, _write_transitive_violation_project
+
+
+def _write_contract_project(tmp_path: Path, contract: str, modules: dict[str, str]) -> Path:
+    """`pkg` with one module per `modules` entry and a one-contract `.importlinter`."""
+    pkg = _make_pkg(tmp_path)
+    for name, source in modules.items():
+        (pkg / f"{name}.py").write_text(source, encoding="utf-8")
+    (tmp_path / ".importlinter").write_text(
+        f"[importlinter]\nroot_package = pkg\n[importlinter:contract:one]\n{contract}",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+def _contracts_text(root: Path) -> str:
+    result = CliRunner().invoke(main, ["contracts", str(root)])
+    # A crash also exits 1, so the exit code alone cannot tell a broken contract from one.
+    assert result.exception is None or isinstance(result.exception, SystemExit), repr(
+        result.exception
+    )
+    assert result.exit_code == 1, result.output
+    assert "0 kept, 1 broken" in result.output, result.output
+    return result.output
+
+
+def _lines_under(lines: list[str], header: str) -> list[str]:
+    assert header in lines, lines
+    return lines[lines.index(header) + 1 :]
+
+
+def test_broken_forbidden_contract_prints_its_chain(tmp_path: Path) -> None:
+    """Pins the existing forbidden lines exactly, so reading other shapes leaves them alone."""
+    root = _write_transitive_violation_project(tmp_path, store_pattern="top.store.**")
+
+    lines = _contracts_text(root).splitlines()
+
+    assert _lines_under(lines, "X  store layer must not reach api layer  [ForbiddenContract]") == [
+        "    top.store -> top.api",
+        "      via top.store -> top.service -> top.api",
+    ]
+
+
+def test_broken_independence_contract_prints_its_chains(tmp_path: Path) -> None:
+    root = _write_contract_project(
+        tmp_path,
+        "name = independent\ntype = independence\nmodules =\n    pkg.a\n    pkg.b\n    pkg.c\n",
+        {"a": "import pkg.b\n", "b": "", "c": "import pkg.shared\n", "shared": "import pkg.a\n"},
+    )
+
+    lines = _contracts_text(root).splitlines()
+
+    assert "X  independent  [IndependenceContract]" in lines
+    assert "    pkg.a -> pkg.b" in lines
+    assert "    pkg.c -> pkg.a" in lines
+    assert "      via pkg.c -> pkg.shared -> pkg.a" in lines
+
+
+def test_broken_layers_contract_prints_its_chains(tmp_path: Path) -> None:
+    root = _write_contract_project(
+        tmp_path,
+        "name = a above b\ntype = layers\nlayers =\n    pkg.a\n    pkg.b\n",
+        {"a": "", "b": "import pkg.a\nimport pkg.shared\n", "shared": "import pkg.a\n"},
+    )
+
+    lines = _contracts_text(root).splitlines()
+
+    assert _lines_under(lines, "X  a above b  [LayersContract]") == [
+        "    pkg.b -> pkg.a",
+        "      via pkg.b -> pkg.shared -> pkg.a",
+    ]
+
+
+def _broken(metadata: dict[str, object]) -> ContractCheck:
+    return ContractCheck(
+        name="c", contract_type="CustomContract", kept=False, metadata=metadata, warnings=()
+    )
+
+
+def test_unknown_metadata_shape_gets_one_note_line() -> None:
+    """A verdict without a reason reads like a bug in archy, so an unread shape says so once."""
+    lines = _contract_lines(_broken({"illegal_imports": [{"importer": "pkg.b"}]}))
+
+    assert lines[0] == "X  c  [CustomContract]"
+    assert len(lines) == 2, lines
+    assert lines[1].startswith("    ! "), lines
+
+
+def _hostile_values() -> list[object]:
+    link = {"importer": "pkg.a", "imported": "pkg.b"}
+    values: list[object] = [None, "ab", 1, {}, {"chains": []}, [], [None], ["ab"], [[link]], [{}]]
+    for inner in ("chains", "routes"):
+        for routes in (None, "ab", 1, {}, [None], ["ab"], [[None, "ab"]], [[link, "ab", None]]):
+            values.append([{inner: routes}])
+        for chain in (None, "ab", 1, {}, [None, 1], [link, None], [["ab"], link]):
+            values.append([{inner: [{"chain": chain}]}])
+        values.append([{inner: [{"chain": [link, link]}, [link, link]]}])
+    return values
+
+
+@pytest.mark.parametrize("value", _hostile_values())
+@pytest.mark.parametrize("key", ["invalid_chains", "invalid_dependencies"])
+def test_no_metadata_shape_makes_the_renderer_raise(key: str, value: object) -> None:
+    """import-linter's metadata is not archy's format, so no shape of it may crash `contracts`,
+    and a broken contract always keeps at least one line saying why."""
+    try:
+        lines: list[str] | Exception = _contract_lines(_broken({key: value}))
+    except Exception as exc:
+        lines = exc
+
+    assert isinstance(lines, list), f"renderer raised {lines!r}"
+    assert len(lines) >= 2, lines
+    assert all(isinstance(line, str) for line in lines), lines
