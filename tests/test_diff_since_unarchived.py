@@ -116,3 +116,22 @@ def test_a_file_tracked_at_the_ref_but_ignored_now_keeps_its_ref_content(tmp_pat
     (root / "old.py").write_text("NEW = 2\n")
     with checkout_at(root, "HEAD") as base:
         assert (base / "old.py").read_text() == "OLD = 1\n"
+
+
+def test_a_repository_whose_root_is_a_package_keeps_its_module_names_at_a_ref(tmp_path: Path):
+    """#1232: the checkout is named like the repository, not like a scratch directory."""
+    root = tmp_path / "rootpkg"
+    root.mkdir()
+    init_git_repo(root)
+    (root / "__init__.py").write_text("")
+    (root / "a.py").write_text("from rootpkg import b\n")
+    (root / "b.py").write_text("from rootpkg import a\n")
+    _commit(root)
+    with checkout_at(root, "HEAD") as base:
+        assert base.name == "rootpkg"
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    cycles = json.loads(result.output)["cycles"]
+    assert (cycles["added"], cycles["resolved"]) == ([], [])
+    strict = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD", "--strict"])
+    assert strict.exit_code == 0, strict.output
