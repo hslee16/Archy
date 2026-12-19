@@ -30,6 +30,7 @@ from archy.graph import (
     build_graph,
     discover_modules,
     internal_subgraph,
+    is_scanning_ref,
     parse_project,
 )
 from archy.layers import discover_config
@@ -237,9 +238,12 @@ def _warm_or_cold(
     and on a cache failure (`sqlite3.Error`, `OSError`). A `ScanTooLargeError`
     from the guard is neither, so it propagates rather than being retried by a
     cold scan that would raise it again.
+
+    A scan of a git ref's checkout is always cold (#1233): the directory is gone
+    when the call returns, so a manager and its watcher for it would only leak.
     """
     try:
-        manager = _manager_for(path, **kwargs)
+        manager = None if is_scanning_ref() else _manager_for(path, **kwargs)
         if manager is not None:
             return warm(manager)
     except (sqlite3.Error, OSError):

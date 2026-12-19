@@ -40,7 +40,6 @@ from archy.graph_discovery import (
     discover_modules,
     discover_with_unreadable,
     is_ignored_path,
-    scanning_ref,
     unreadable_directories,
     warn_unparsed,
 )
@@ -60,6 +59,7 @@ from archy.graph_models import (
     UnresolvedHint,
     effective_max_modules,
 )
+from archy.graph_ref_scan import is_scanning_ref, scanning_ref
 from archy.graph_resolve import (
     _follow_reexport_chains,
     resolve_from_import,
@@ -220,6 +220,7 @@ __all__ = [
     "internal_module_count",
     "internal_subgraph",
     "is_ignored_path",
+    "is_scanning_ref",
     "leaf_parse",
     "parse_project",
     "resolve_from_import",
