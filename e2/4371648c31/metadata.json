@@ -1,0 +1,23 @@
+{
+  "cli_version": "0.7.7",
+  "checkpoint_id": "e24371648c31",
+  "strategy": "manual-commit",
+  "branch": "alee/split-module-tool",
+  "checkpoints_count": 3,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/e2/4371648c31/0/metadata.json",
+      "transcript": "/e2/4371648c31/0/full.jsonl",
+      "content_hash": "/e2/4371648c31/0/content_hash.txt",
+      "prompt": "/e2/4371648c31/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 2660,
+    "cache_creation_tokens": 2191085,
+    "cache_read_tokens": 265166530,
+    "output_tokens": 649981,
+    "api_call_count": 1306
+  }
+}
