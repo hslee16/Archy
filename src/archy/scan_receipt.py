@@ -1,0 +1,68 @@
+"""What shaped the graph a snapshot was taken from, so a diff can say when two differ (#1184).
+
+Import resolution has changed in several releases (#741, #853, #1150): a baseline
+written before such a change and compared after it shows a cycle nobody added.
+`GRAPH_SEMANTICS` is bumped when, and only when, a change alters which edges or
+cycles an unchanged tree produces. It is not the package version, so an ordinary
+release does not ask anyone to re-baseline. Forgetting to bump it is the cost of
+that choice; a change to `graph_resolve*.py` or `graph_hints.py` that moves a
+bench or fixture result is the cue.
+
+A baseline written before this existed has no receipt. That is unknown, not a
+mismatch: a note on every old baseline would be noise nobody can act on until
+they regenerate it.
+
+archy:owns        ScanReceipt, current_receipt, receipt_from_raw, receipt_mismatches,
+                  receipt_to_dict
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict
+
+# 1: the resolver as of v0.66.0 (init-less directories, src layouts and implicit
+# package-init edges resolve).
+GRAPH_SEMANTICS = 1
+
+
+class ScanReceipt(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    graph_semantics: int
+
+
+def current_receipt() -> ScanReceipt:
+    return ScanReceipt(graph_semantics=GRAPH_SEMANTICS)
+
+
+def receipt_to_dict(receipt: ScanReceipt) -> dict[str, object]:
+    return receipt.model_dump(mode="json")
+
+
+def receipt_from_raw(raw: object) -> ScanReceipt | None:
+    """The receipt in a snapshot file, or None when it has none or it is unreadable.
+
+    An unreadable receipt reads as unknown rather than failing the whole baseline:
+    it is a note, and the findings it sits beside are still good.
+    """
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return ScanReceipt.model_validate(raw)
+    except ValueError:
+        return None
+
+
+def receipt_mismatches(
+    baseline: ScanReceipt | None, current: ScanReceipt | None
+) -> tuple[str, ...]:
+    """The note for a baseline built under other graph semantics; none if the same or unknown."""
+    if baseline is None or current is None:
+        return ()
+    if baseline.graph_semantics == current.graph_semantics:
+        return ()
+    return (
+        f"the baseline was written with graph semantics {baseline.graph_semantics} and this "
+        f"archy uses {current.graph_semantics}: import resolution changed in between, so a "
+        "finding below may not be a change in your code",
+    )

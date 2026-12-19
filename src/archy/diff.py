@@ -71,6 +71,13 @@ from archy.ratchet import (
     evaluate_strict,
     module_paths_for,
 )
+from archy.scan_receipt import (
+    ScanReceipt,
+    current_receipt,
+    receipt_from_raw,
+    receipt_mismatches,
+    receipt_to_dict,
+)
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 from archy.strict_scope import scope_fields
@@ -101,6 +108,8 @@ class Snapshot(BaseModel):
     # were recorded and on a findings-only file written without `--with-smells`:
     # not comparable, never "no smells".
     smells: SmellInventory | None = None
+    # What shaped the graph (#1184). None on a file written before it was recorded.
+    receipt: ScanReceipt | None = None
 
 
 class CapturedSnapshot(Snapshot):
@@ -220,6 +229,9 @@ class DiffReport(BaseModel):
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None
+    # Set when the baseline was written under other graph semantics (#1184); empty when
+    # the same, and when the baseline predates the receipt.
+    scan_mismatch: tuple[str, ...] = ()
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
 
@@ -279,6 +291,7 @@ def take_snapshot(
         required_violations=reach_violations,
         modules=tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external"))),
         rules=rules,
+        receipt=current_receipt(),
     )
 
 
@@ -299,9 +312,13 @@ def snapshot_to_dict(
         "modules": list(snap.modules),
     }
     if findings_only:
-        return _findings_only_payload(snap, payload, with_smells=with_smells)
-    payload.update(_full_only(snap))
-    return payload
+        out = _findings_only_payload(snap, payload, with_smells=with_smells)
+    else:
+        payload.update(_full_only(snap))
+        out = payload
+    if snap.receipt is not None:
+        out["scan"] = receipt_to_dict(snap.receipt)
+    return out
 
 
 def _findings_only_payload(
@@ -426,6 +443,7 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
             baseline.required_violations, current.required_violations
         ),
         baseline_findings_only=baseline.findings_only,
+        scan_mismatch=receipt_mismatches(baseline.receipt, current.receipt),
         smells=(
             None
             if current.smells is None
@@ -703,6 +721,7 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         findings_only=payload.get("findings_only") is True,
         rules=rules,
         smells=smells_from_raw(payload.get("smells")),
+        receipt=receipt_from_raw(payload.get("scan")),
     )
 
 
