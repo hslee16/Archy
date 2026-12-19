@@ -878,7 +878,7 @@ directionality, actionability, and discriminant-validity grounds (see
 [`AXIS_REVIEW.md`](research/AXIS_REVIEW.md)). The call data continues to be
 useful as a diagnostic on `archy score`'s output, as a refinement
 candidate for the modularity axis (call-weighted Newman Q), and as
-agent navigation data via the `archy_graph_*` MCP tools. Detailed
+agent navigation data via the `archy_graph` MCP tool. Detailed
 empirics in [`docs/research/RESEARCH_METRICS.md` §16](research/RESEARCH_METRICS.md).
 
 **Cyclomatic complexity (v0.17.0 diagnostic, v0.20.0 promoted).**
