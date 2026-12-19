@@ -1,7 +1,8 @@
 """The value objects layer governance reads and returns: rules, config, violations, coverage.
 
-archy:owns        ExactPatternHint, ForbidRule, LayerConfig, LayerCoverage, LayerSpec,
-                  ReachViolation, RequiredRule, SdpConfig, SdpViolation, Violation
+archy:owns        EmptyLayerHint, ExactPatternHint, ForbidRule, LayerConfig,
+                  LayerCoverage, LayerSpec, ReachViolation, RequiredRule, SdpConfig,
+                  SdpViolation, Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
                   ForbidRule -> archy.diff, archy.layers, archy.layers_config,
                   LayerSpec -> archy.layers, archy.layers_config, archy.layers_match,
@@ -257,6 +258,22 @@ class ExactPatternHint(BaseModel):
     suggestion: str
 
 
+class EmptyLayerHint(BaseModel):
+    """A literal layer pattern that matched no module, with the modules it was probably meant to be.
+
+    A typo in `modules: ["app.cc"]` leaves the layer empty and every rule that
+    names it dead, which reads as a clean codebase. `empty_layers` says WHICH
+    layer; this says what to change. Only literal (glob-free) patterns get one:
+    a glob that matches nothing has no single intended spelling to name.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    layer: str
+    pattern: str
+    did_you_mean: tuple[str, ...]
+
+
 class LayerCoverage(BaseModel):
     """How much of a codebase the declared layers actually reach.
 
@@ -309,6 +326,9 @@ class LayerCoverage(BaseModel):
     # report the symptom. Defaulted so every existing construction site keeps
     # working unchanged.
     exact_pattern_hints: tuple[ExactPatternHint, ...] = ()
+    # Near misses for the literal patterns of every empty layer (`empty_layers`
+    # says which layer, this says what to change). Defaulted for the same reason.
+    empty_layer_hints: tuple[EmptyLayerHint, ...] = ()
 
     # An empty scope reports 0.0, not 1.0. "0 of 0 modules (100%)" is the exact
     # failure this class exists to prevent, reproduced inside it: a config whose

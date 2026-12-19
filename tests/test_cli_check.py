@@ -27,6 +27,7 @@ from tests.cli_helpers import (
     _make_overlapping_layers_project,
     _make_registry_project,
     _make_sdp_violating_project,
+    _make_typo_layer_project,
     _make_uncovered_forbid_project,
     _snapshot_findings_only,
 )
@@ -487,6 +488,23 @@ def test_check_json_carries_hints_and_the_degenerate_flag(tmp_path: Path):
     hints = {h["layer"]: h for h in payload["coverage"]["exact_pattern_hints"]}
     assert hints["store"]["suggestion"] == "app.store.**"
     assert hints["store"]["unlayered_descendants"] == ["app.store.repository"]
+
+
+def test_check_names_the_module_an_empty_layers_pattern_probably_meant(tmp_path: Path):
+    project = _make_typo_layer_project(tmp_path)
+    result = CliRunner().invoke(main, ["check", str(project)])
+    assert "empty: ghost" in result.output
+    assert "layer 'ghost' matches no module: 'app.cc'; did you mean app.c?" in result.output
+
+
+def test_check_json_carries_the_empty_layer_hints(tmp_path: Path):
+    project = _make_typo_layer_project(tmp_path)
+    result = CliRunner().invoke(main, ["check", str(project), "--format", "json"])
+    coverage = json.loads(result.output)["coverage"]
+    assert coverage["empty_layers"] == ["ghost"]
+    assert coverage["empty_layer_hints"] == [
+        {"layer": "ghost", "pattern": "app.cc", "did_you_mean": ["app.c"]}
+    ]
 
 
 def test_check_verdict_unqualified_when_coverage_is_real(tmp_path: Path):

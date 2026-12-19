@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import networkx as nx
 
+from archy.graph_hints import suggest_modules
 from archy.instability import compute_instability
 from archy.layers_match import _qualname_matches_any, is_floating_pattern, match_layer
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
+    EmptyLayerHint,
     ExactPatternHint,
     LayerConfig,
     LayerConfigError,
@@ -88,6 +90,7 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
 
     return LayerCoverage(
         exact_pattern_hints=_exact_pattern_hints(config, unlayered),
+        empty_layer_hints=_empty_layer_hints(config, sizes, layer_of),
         external_edges_governed=external_governed,
         modules_total=len(layer_of),
         modules_matched=len(matched),
@@ -192,6 +195,30 @@ def _exact_pattern_hints(config: LayerConfig, unlayered: list[str]) -> tuple[Exa
                     suggestion=f"{pattern}.**",
                 )
             )
+    return tuple(hints)
+
+
+def _empty_layer_hints(
+    config: LayerConfig, sizes: dict[str, int], layer_of: dict[str, str | None]
+) -> tuple[EmptyLayerHint, ...]:
+    """Name the near misses for the literal patterns of each empty layer.
+
+    Suggests and never accepts: the layer stays empty and the rules naming it
+    stay dead until the config is edited. Candidates are the in-scope internal
+    modules, so a hint cannot point at a module the rules would not govern.
+    """
+    hints: list[EmptyLayerHint] = []
+    for layer in config.layers:
+        if sizes[layer.name]:
+            continue
+        for pattern in layer.patterns:
+            if "*" in pattern:
+                continue
+            near = suggest_modules(layer_of, pattern)
+            if near:
+                hints.append(
+                    EmptyLayerHint(layer=layer.name, pattern=pattern, did_you_mean=tuple(near))
+                )
     return tuple(hints)
 
 

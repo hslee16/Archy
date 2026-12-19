@@ -379,6 +379,23 @@ def _make_bare_pattern_project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _make_typo_layer_project(tmp_path: Path) -> Path:
+    """`ghost` names `app.cc`, a typo of the real `app.c`, so the layer is empty."""
+    app = tmp_path / "app"
+    app.mkdir()
+    (app / "__init__.py").write_text("")
+    (app / "c.py").write_text("x = 1\n")
+    (app / "core.py").write_text("y = 1\n")
+    assert not (app / "cc.py").exists()  # the typo'd pattern must match nothing
+    (tmp_path / "archy.yaml").write_text(
+        "layers:\n"
+        "  core:\n    modules: ['app.core']\n"
+        "  ghost:\n    modules: ['app.cc']\n"
+        "forbid:\n  - {from: core, to: ghost}\n"
+    )
+    return tmp_path
+
+
 def _invoke_json(args: list[str]) -> dict:
     """Invoke the CLI and parse the JSON document out of its output.
 

@@ -192,6 +192,48 @@ def test_no_hint_when_a_bare_pattern_has_no_descendants(tmp_path: Path):
     assert coverage.governs_no_edges is False
 
 
+@pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [
+        pytest.param("app.cc", ("app.c",), id="literal-near-miss"),
+        # suggest_modules alone would offer app.c here, so only the glob skip yields ().
+        pytest.param("app.c.*", (), id="glob-is-skipped"),
+        pytest.param("zzz.nothing", (), id="nothing-close"),
+    ],
+)
+def test_empty_layer_hints_cover_only_literal_patterns_with_a_near_miss(
+    tmp_path: Path, pattern: str, expected: tuple[str, ...]
+):
+    config = _cfg(
+        tmp_path,
+        f"layers:\n  core:\n    modules: ['app.core']\n  ghost:\n    modules: ['{pattern}']\n"
+        "forbid:\n  - {from: core, to: ghost}\n",
+    )
+    graph = nx.DiGraph()
+    graph.add_nodes_from(["app.core", "app.c"])
+
+    coverage = compute_coverage(graph, config)
+
+    assert coverage.empty_layers == ("ghost",)  # fixture check: the layer really is empty
+    assert tuple(h.did_you_mean for h in coverage.empty_layer_hints) == (
+        (expected,) if expected else ()
+    )
+
+
+def test_a_layer_that_matches_something_gets_no_empty_layer_hint(tmp_path: Path):
+    config = _cfg(
+        tmp_path,
+        "layers:\n  core:\n    modules: ['app.core']\nforbid: []\n",
+    )
+    graph = nx.DiGraph()
+    graph.add_nodes_from(["app.core", "app.cores"])
+
+    coverage = compute_coverage(graph, config)
+
+    assert coverage.empty_layers == ()
+    assert coverage.empty_layer_hints == ()
+
+
 def test_governs_no_edges_survives_model_dump():
     """MCP serializes coverage with `model_dump()`, which drops plain properties.
 
