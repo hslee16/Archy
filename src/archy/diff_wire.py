@@ -4,6 +4,8 @@ Each `expect_*` refuses a value of the wrong JSON type; `canonical` is the stabl
 JSON text rows are ordered by. Split from `archy.diff` to bring that module back
 under CodeScene's "Lines of Code in a Single File" limit; nothing here knows what
 a snapshot is.
+
+archy:owns        canonical, expect_dict, expect_float, expect_int, expect_list
 """
 
 from __future__ import annotations
