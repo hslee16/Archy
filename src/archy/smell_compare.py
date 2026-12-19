@@ -193,29 +193,23 @@ def _possibly_moved(
 ) -> tuple[PossibleMove, ...]:
     """Cleared and gained records with one smell, name and signature in different files.
 
-    Paired one to one in report order so a name that recurs is not labelled twice.
+    Paired one to one in report order, through the same pass the carried findings use,
+    so a name that recurs is not labelled twice. The same file cannot pair here:
+    `_edited` already matched a name and smell within one file, so a leftover cleared
+    finding is always in another.
     """
-    waiting: dict[Hashable, list[SmellRecord]] = {}
-    for record in sorted(cleared, key=_report_order):
-        waiting.setdefault(_same_function(record), []).append(record)
-    moves: list[PossibleMove] = []
-    for record in sorted(gained, key=_report_order):
-        candidates = waiting.get(_same_function(record))
-        if not candidates:
-            continue
-        # The same file cannot pair here: `_edited` already matched a name and smell
-        # within one file, so a leftover cleared finding is always in another.
-        match = candidates.pop(0)
-        f = record.finding
-        moves.append(
-            PossibleMove(
-                smell=f.smell,
-                function=f.function,
-                cleared_path=match.finding.path,
-                gained_path=f.path,
-            )
+    pairs, _ = _pair_by(
+        _same_function, sorted(cleared, key=_report_order), sorted(gained, key=_report_order)
+    )
+    return tuple(
+        PossibleMove(
+            smell=now.finding.smell,
+            function=now.finding.function,
+            cleared_path=before.finding.path,
+            gained_path=now.finding.path,
         )
-    return tuple(moves)
+        for before, now in pairs
+    )
 
 
 def _same_function(r: SmellRecord) -> Hashable:

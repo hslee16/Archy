@@ -1,8 +1,9 @@
 """The opt-in `--strict-smells` part of the `archy diff --strict` verdict (#1511).
 
 A gained function smell is a report by default and never changes the exit code:
-measured on this repository, 9 of 13 findings gained over 60 commits sat exactly at
-their limit, so an always-on gate would have failed 13% of commits. The flag turns
+measured on this repository (#872, 2026-12-18), 9 of 13 findings gained over 60
+commits sat exactly at their limit, so an always-on gate would have failed 13% of
+commits. The flag turns
 each gained smell into a `StrictFinding` of kind `smell`, so `strict.passed` is false.
 
 Nothing is netted against `cleared`: a repair that swaps one finding for another is
