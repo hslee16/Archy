@@ -1,10 +1,12 @@
 """Text and JSON helpers several command renderers share: locations, gates, deltas, summaries.
 
-archy:mirrored-by _distribution -> archy.cli_render_check,
+archy:mirrored-by _did_you_mean_suffix -> archy.cli_render_graph,
+                  archy.cli_render_history, _distribution -> archy.cli_render_check,
                   archy.cli_render_conventions,
                   _format_lines -> archy.cli_render_check, archy.cli_render_graph,
                   archy.cli_render_history, _gate_row -> archy.cli_render_check,
-                  archy.cli_render_conventions, _location -> archy.cli_render_check,
+                  archy.cli_render_conventions, _hint_map -> archy.cli_render_graph,
+                  archy.cli_render_history, _location -> archy.cli_render_check,
                   archy.cli_render_history,
                   _name_is_the_rule -> archy.cli_render_check,
                   archy.cli_render_conventions, _rule_of -> archy.cli_render_check,
@@ -13,11 +15,14 @@ archy:mirrored-by _distribution -> archy.cli_render_check,
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+
 from archy.conventions_models import BaseFamily, Gate, SharedConstant
 from archy.diff import (
     DiffSummary,
     ScoreDelta,
 )
+from archy.graph import UnresolvedHint
 from archy.layers_models import Violation
 
 
@@ -56,6 +61,15 @@ def _location(path: str, lines: tuple[int, ...]) -> str:
     and an edge with no recorded line has nothing to point at; both print as before.
     """
     return f"{path}:{lines[0]}: " if path and lines else ""
+
+
+def _hint_map(hints: Sequence[UnresolvedHint]) -> dict[str, tuple[str, ...]]:
+    return {h.ref: h.did_you_mean for h in hints}
+
+
+def _did_you_mean_suffix(ref: str, by_ref: Mapping[str, Sequence[str]]) -> str:
+    """`  (did you mean a, b?)` when `ref` has near misses, else nothing."""
+    return f"  (did you mean {', '.join(by_ref[ref])}?)" if ref in by_ref else ""
 
 
 def _gate_to_dict(gate: dict, tolerance: float) -> dict:

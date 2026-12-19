@@ -119,14 +119,14 @@ class Impact(BaseModel):
     unparsed_files: tuple[str, ...] = ()
 
     # `computed_field`, not a bare property: FastMCP sends `model_dump()`, which
-    # drops a plain property, so the qualifier would reach the CLI and not the
-    # agent. Present only when there is a zero to qualify.
+    # drops a plain property, so the verdict would reach the CLI and not the agent.
     @computed_field
     @property
     def nothing_resolved(self) -> bool:
         """No file resolved to a module, so the empty blast radius answers nothing."""
         return bool(self.unresolved) and not self.changed
 
+    # Present only when there is a zero to qualify.
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
