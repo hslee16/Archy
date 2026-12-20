@@ -18,6 +18,7 @@ from archy.cli import main
 from archy.cli_app import _load_graph_pair
 from archy.diff_since import baseline_at_ref
 from archy.gitcheckout import checkout_at
+from archy.gitlog import changed_python_since
 from archy.mcp import create_server
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
@@ -73,6 +74,26 @@ def test_a_cycle_added_since_head_is_reported_with_no_snapshot(repo: Path):
 
     assert _cycle_members(payload, "added") == [["pkg.a", "pkg.b"]]
     assert _cycle_members(payload, "resolved") == []
+
+
+def test_a_changed_submodule_contributes_its_files(tmp_path: Path):
+    """#1625: a gitlink is one path to git, but its contents can change."""
+    root = tmp_path / "repo"
+    vendor = root / "vendor"
+    vendor.mkdir(parents=True)
+    init_git_repo(root)
+    init_git_repo(vendor)
+    (vendor / "s.py").write_text("X = 1\n")
+    _commit(vendor, "vendor base")
+    _commit(root, "gitlink")
+
+    (vendor / "s.py").write_text("X = 2\n")
+    dirty = changed_python_since(root, "HEAD")
+    assert "vendor/s.py" in dirty.present
+
+    _commit(vendor, "vendor change")
+    bumped = changed_python_since(root, "HEAD")
+    assert "vendor/s.py" in bumped.present
 
 
 def test_the_baseline_is_the_ref_and_not_the_working_tree(repo: Path):
