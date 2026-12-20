@@ -386,6 +386,25 @@ def test_main_without_a_token_reads_but_does_not_write(
     assert "no ARCHY_HISTORY_TOKEN" in capsys.readouterr().out
 
 
+def test_a_missing_history_branch_preserves_existing_local_history(
+    cli_env: Path,
+    gh: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    local = cli_env / ".archy" / "history.jsonl"
+    local.parent.mkdir()
+    local.write_text(row(COMMIT_A) + "\n", encoding="utf-8")
+    before = local.read_text(encoding="utf-8")
+    assert not gh.branch_exists  # the fixture reaches the 404 branch
+    monkeypatch.setattr(ah, "render", lambda *_: None)  # the fake CLI script is POSIX-only
+
+    assert ah.main(main_args(cli_env)) == 0
+
+    assert local.read_text(encoding="utf-8") == before
+    assert "keeping the existing local history" in capsys.readouterr().out
+
+
 def test_an_unreachable_api_is_a_warning_not_a_failed_build(
     cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ):
