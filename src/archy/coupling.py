@@ -59,6 +59,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.gitlog import (
     fold_rename,
     normalize_py_path,
+    parse_name_status_z,
     resolve_repo_root,
     resolve_since_log_args,
 )
@@ -142,9 +143,10 @@ def git_cochange(
 ) -> CoChangeData | None:
     """Mine co-change tallies from `git log`, or `None` if `root` is not a repo.
 
-    One `git log -M --name-status --format=%H` pass: each commit is a `%H`
-    marker line followed by its name-status block, so files are bucketed per
-    commit (unlike `git_churn`, whose per-file pass discards the grouping).
+    One `git log -z -M --name-status --format=%H` pass: each commit is a `%H`
+    marker followed by its NUL-delimited name-status records, so files are
+    bucketed per commit (unlike `git_churn`, whose per-file pass discards the
+    grouping).
     Rename (`R`) / copy (`C`) lines count the current path, and `R` links are
     remembered so a file's pre-rename history folds onto its final path -
     keeping a co-change pair stable across a `git mv` instead of splitting it.
@@ -166,17 +168,16 @@ def git_cochange(
         return None
 
     # `-M` forces rename detection regardless of the user's `diff.renames` config
-    # so the `R` lines the rename-folding relies on are always present.
-    # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
-    # prints them quoted and octal-escaped, which never joins to a graph node.
+    # so the `R` records the rename-folding relies on are always present. `-z`
+    # keeps quotes, tabs, backslashes and newlines in paths raw; without it git
+    # C-quotes them and they never join to a graph node (#1628).
     cmd = [
         "git",
         "-C",
         str(repo_root),
-        "-c",
-        "core.quotePath=false",
         "log",
         "-M",
+        "-z",
         "--name-status",
         "--format=%H",
     ]
@@ -191,27 +192,21 @@ def git_cochange(
 
     commits: list[list[str]] = []
     current: list[str] = []
+    current_commit: str | None = None
     renames: dict[str, str] = {}
-    # Split on "\n" only, NOT str.splitlines(): git delimits records with "\n",
-    # but splitlines() also breaks on U+2028/U+0085/etc., so a path byte like
-    # those would forge a phantom line boundary and mis-group a commit.
-    for line in log_proc.stdout.split("\n"):
-        if not line:
-            continue
-        if _is_commit_marker(line):
+    for entry in parse_name_status_z(log_proc.stdout):
+        if entry.commit is not None and entry.commit != current_commit:
             if current:
                 commits.append(current)
             current = []
-            continue
-        parts = line.split("\t")
-        status = parts[0]
-        if status[:1] in ("R", "C") and len(parts) == 3:
-            old, new = parts[1], parts[2]
+            current_commit = entry.commit
+        if entry.status[:1] in ("R", "C"):
+            old, new = entry.paths
             current.append(new)
-            if status[:1] == "R":
+            if entry.status[:1] == "R":
                 renames[old] = fold_rename(renames, new)
-        elif len(parts) >= 2:
-            current.append(parts[1])
+        else:
+            current.append(entry.paths[0])
     if current:
         commits.append(current)
 
@@ -235,16 +230,6 @@ def git_cochange(
         for a, b in combinations(sorted(touched), 2):
             pair_support[(a, b)] += 1
     return CoChangeData(counts=dict(counts), pair_support=dict(pair_support))
-
-
-def _is_commit_marker(line: str) -> bool:
-    """True for a bare `%H` commit hash line (all-hex, no tab).
-
-    Name-status lines always carry a status char + tab, so a hex-only,
-    tab-free line is unambiguously the commit marker (works for both 40-char
-    sha1 and 64-char sha256 repositories).
-    """
-    return "\t" not in line and len(line) in (40, 64) and all(c in "0123456789abcdef" for c in line)
 
 
 def internal_module_paths(graph: nx.DiGraph) -> dict[str, str]:

@@ -81,6 +81,52 @@ def test_shared_options_parse_explicit_values(command: str, tmp_path: Path):
     assert values == ["claude,codex", "local", tmp_path, True, True]
 
 
+@pytest.mark.parametrize("command", ["install", "uninstall"])
+def test_project_root_must_already_exist(command: str, tmp_path: Path):
+    missing = tmp_path / "typo" / "sub"
+
+    result = CliRunner().invoke(
+        main,
+        [
+            command,
+            "--location",
+            "local",
+            "--project-root",
+            str(missing),
+            "--target",
+            "all",
+            "-y",
+        ],
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "does not exist" in result.output
+    assert not missing.exists()
+
+
+def test_project_root_must_be_a_directory(tmp_path: Path):
+    not_a_directory = tmp_path / "project.txt"
+    not_a_directory.write_text("keep me\n", encoding="utf-8")
+
+    result = CliRunner().invoke(
+        main,
+        [
+            "install",
+            "--location",
+            "local",
+            "--project-root",
+            str(not_a_directory),
+            "--target",
+            "all",
+            "-y",
+        ],
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "is a file" in result.output
+    assert not_a_directory.read_text(encoding="utf-8") == "keep me\n"
+
+
 @pytest.mark.parametrize(("command", "done"), [("install", "Wrote"), ("uninstall", "Cleaned up")])
 def test_declining_the_prompt_aborts_cleanly_without_a_summary(
     command: str, done: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

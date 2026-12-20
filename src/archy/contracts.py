@@ -318,6 +318,7 @@ def _drive_import_linter(
         read_user_options,
     )
     from importlinter.domain.contract import NoSuchContractType
+    from importlinter.domain.helpers import MissingImport
 
     configuration.configure()
     prior_cwd = Path.cwd()
@@ -334,6 +335,7 @@ def _drive_import_linter(
     except (
         configparser.Error,
         FileNotFoundError,
+        MissingImport,
         NoSuchContractType,
         GrimpException,
         ValueError,  # includes TOMLDecodeError from either TOML parser

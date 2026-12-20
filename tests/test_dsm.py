@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from itertools import permutations
 from pathlib import Path
 
 import networkx as nx
@@ -130,14 +131,55 @@ def test_summarize_dsm_cyclic_project_names_the_same_back_edge_in_every_grouping
     assert dumped["back_edges"] == (("b2", "a1"),)
 
 
+@pytest.mark.parametrize("group_by", ["community", "layer", "topological"])
+def test_isomorphic_cycles_report_the_same_back_edge_count(group_by: str):
+    """#1598: rotating the labels of one cycle must not change the count."""
+    forward = summarize_dsm(
+        build_dsm(_g(("a", "b"), ("b", "c"), ("c", "a")), group_by=group_by)  # ty: ignore[invalid-argument-type]
+    )
+    rotated = summarize_dsm(
+        build_dsm(_g(("a", "c"), ("c", "b"), ("b", "a")), group_by=group_by)  # ty: ignore[invalid-argument-type]
+    )
+
+    assert [forward.back_edge_count, rotated.back_edge_count] == [1, 1]
+
+
+def test_scc_order_minimises_back_edges():
+    """A rotated 4-cycle has three back edges alphabetically, but only one is needed."""
+    graph = _g(("a", "d"), ("d", "c"), ("c", "b"), ("b", "a"))
+    summary = summarize_dsm(build_dsm(graph, group_by="topological"))
+
+    alphabetical = sum(
+        1
+        for source, target in graph.edges
+        if tuple("abcd").index(source) > tuple("abcd").index(target)
+    )
+    best = min(
+        sum(1 for source, target in graph.edges if order.index(source) > order.index(target))
+        for order in permutations("abcd")
+    )
+
+    assert alphabetical == 3
+    assert best == 1
+    assert summary.back_edge_count == best
+
+
+def test_large_scc_greedy_order_still_minimises_a_simple_cycle():
+    """Above the exact-DP limit, a 17-cycle still needs only its closing edge."""
+    nodes = [f"m{i:02}" for i in range(17)]
+    edges = [(nodes[i], nodes[(i + 1) % len(nodes)]) for i in range(len(nodes))]
+    summary = summarize_dsm(build_dsm(_g(*edges), group_by="topological"))
+
+    assert summary.back_edge_count == 1
+
+
 def test_summarize_dsm_back_edge_sample_is_the_same_in_every_grouping():
     """Past the cap, the listed sample must not depend on the layout."""
-    # Found by search: unsorted, community and topological list different samples.
-    graph = _g(
-        ("m1", "m6"), ("m2", "m3"), ("m3", "m2"), ("m3", "m4"), ("m3", "m7"), ("m4", "m1"),
-        ("m4", "m3"), ("m5", "m1"), ("m5", "m3"), ("m5", "m6"), ("m5", "m7"), ("m6", "m1"),
-        ("m6", "m5"), ("m7", "m1"), ("m7", "m3"), ("m7", "m5"), ("m7", "m6"),
-    )  # fmt: skip
+    # A complete digraph keeps the count above the cap however its SCC is
+    # ordered; after #1598 the old sparse fixture can be laid out with only six
+    # back edges, which no longer exercises the sample bound.
+    nodes = [f"m{i}" for i in range(1, 8)]
+    graph = _g(*((u, v) for u in nodes for v in nodes if u != v))
 
     samples = {
         group_by: summarize_dsm(build_dsm(graph, group_by=group_by)).back_edges
