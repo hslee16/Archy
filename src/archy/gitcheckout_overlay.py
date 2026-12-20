@@ -22,6 +22,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from archy.gitlog import git_env
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 
 _SUBMODULE_MODE = "160000"
@@ -36,7 +37,7 @@ def _wanted(rel: str) -> bool:
 
 
 def _git(repo: Path, *args: str) -> bytes:
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True)
+    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=git_env())
     return proc.stdout if proc.returncode == 0 else b""
 
 

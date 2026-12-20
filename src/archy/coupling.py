@@ -58,6 +58,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.gitlog import (
     fold_rename,
+    git_env,
     normalize_py_path,
     resolve_repo_root,
     resolve_since_log_args,
@@ -184,7 +185,12 @@ def git_cochange(
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:
         log_proc = subprocess.run(
-            cmd, capture_output=True, text=True, errors="surrogateescape", check=True
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+            env=git_env(),
         )
     except subprocess.CalledProcessError:
         return None

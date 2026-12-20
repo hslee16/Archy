@@ -17,12 +17,14 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
-                  changed_python_since, fold_rename, git_visible_python,
+                  changed_python_since, fold_rename, git_env, git_visible_python,
                   is_ancestor_of_head, is_shallow_history, normalize_py_path,
                   refuse_files_outside, require_commit, resolve_changed_paths,
                   resolve_repo_root, resolve_since_log_args, since_window_empty
 archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
                   fold_rename -> archy.coupling, archy.hotspots,
+                  git_env -> archy.coupling, archy.gitcheckout,
+                  archy.gitcheckout_overlay, archy.history, archy.hotspots,
                   git_visible_python -> archy.diff_since, archy.smell_diff,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
@@ -35,6 +37,7 @@ archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
 
 from __future__ import annotations
 
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -79,7 +82,23 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
         text=True,
         errors="surrogateescape",
         check=check,
+        env=git_env(),
     )
+
+
+def git_env() -> dict[str, str]:
+    """The environment for `git -C <project>` commands.
+
+    A git hook exports `GIT_DIR` (and sometimes `GIT_WORK_TREE`); with either
+    set, `-C` no longer makes git discover the worktree from the directory it
+    was given. A pre-commit hook running archy on a subdirectory then resolves
+    the wrong top-level and scans the wrong files (#1622). Strip just those two
+    discovery overrides and let `-C` do what the caller asked.
+    """
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    return env
 
 
 def is_shallow_history(root: Path) -> bool:

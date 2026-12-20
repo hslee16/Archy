@@ -26,6 +26,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, StrictBool
 
+from archy.gitlog import git_env
 from archy.score import Score
 
 
@@ -208,6 +209,7 @@ def _git(path: Path, *args: str) -> str | None:
             text=True,
             check=False,
             timeout=2.0,
+            env=git_env(),
         )
     except (FileNotFoundError, subprocess.SubprocessError):
         return None
