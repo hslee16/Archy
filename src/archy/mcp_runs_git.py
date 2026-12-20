@@ -29,7 +29,12 @@ from archy.gitlog import (
     resolve_since_log_args,
     since_window_empty,
 )
-from archy.hotspots import NoCommitsError, compute_function_hotspots, git_churn
+from archy.hotspots import (
+    NoCommitsError,
+    _hotspot_rank_key,
+    compute_function_hotspots,
+    git_churn,
+)
 from archy.mcp_payloads import (
     DuplicateGroupSummary,
     DuplicatesPayload,
@@ -277,7 +282,11 @@ def _rows_for_lens(rows: list, lens: str) -> list:
     # outrank a bigger pure hotspot).
     return sorted(
         (r for r in rows if "hotspot" in r.lenses),
-        key=lambda r: (-r.hotspot_score, r.module),
+        key=lambda r: _hotspot_rank_key(
+            int(r.hotspot_score or 0),
+            int(r.churn or 0),
+            r.module,
+        ),
     )
 
 

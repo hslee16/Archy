@@ -79,6 +79,11 @@ class Hotspot(BaseModel):
     score: int
 
 
+def _hotspot_rank_key(score: int, churn: int, module: str) -> tuple[int, int, str]:
+    """Equal scores rank by churn, then module name, on every surface."""
+    return (-score, -churn, module)
+
+
 class FunctionHotspot(BaseModel):
     """One function inside a file: its cyclomatic complexity, the distinct commits behind
     its current lines, and their product (#902).
@@ -220,7 +225,7 @@ def compute_hotspots(graph: nx.DiGraph, *, churn: dict[str, int]) -> list[Hotspo
                 score=cc * n_commits,
             )
         )
-    out.sort(key=lambda h: (-h.score, -h.churn, h.module))
+    out.sort(key=lambda h: _hotspot_rank_key(h.score, h.churn, h.module))
     return out
 
 
