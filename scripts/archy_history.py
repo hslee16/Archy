@@ -322,10 +322,19 @@ def main(argv: list[str] | None = None) -> int:
         record = False
 
     try:
-        text = fetch_all(client, args.branch)
         history = project / ".archy" / "history.jsonl"
-        history.parent.mkdir(parents=True, exist_ok=True)
-        history.write_text(text, encoding="utf-8")
+        if client.branch_exists(args.branch):
+            text = fetch_all(client, args.branch)
+            history.parent.mkdir(parents=True, exist_ok=True)
+            history.write_text(text, encoding="utf-8")
+        elif history.exists():
+            text = history.read_text(encoding="utf-8")
+            print(
+                f"::warning::history branch {args.branch!r} is absent; "
+                "keeping the existing local history"
+            )
+        else:
+            text = ""
         if record:
             commit = head_commit(project)
             if commit is not None and commit in commits_in(text):
