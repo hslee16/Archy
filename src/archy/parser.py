@@ -225,6 +225,10 @@ def parse_file_bytes(source: bytes) -> ParseResult:
 
 
 def parse_source(source: bytes) -> ParseResult:
+    # Python treats CR, CRLF and LF as line breaks. Tree-sitter counts only LF.
+    # Use the same bytes for parsing and for slicing at the tree's byte offsets.
+    if b"\r" in source:
+        source = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     tree = _parse(source)
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)

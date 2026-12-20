@@ -55,11 +55,22 @@ def test_extracts_import_module_with_whitespace(source: bytes, module: str, is_r
     assert [(ref.module, ref.is_relative) for ref in result.imports] == [(module, is_relative)]
 
 
-def test_multiple_imports_preserve_order_by_line():
-    src = b"import a\nimport b\nfrom c import d\n"
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+def test_multiple_imports_preserve_order_by_line(newline: bytes):
+    src = newline.join([b"import a", b"import b", b"from c import d", b""])
     result = parse_source(src)
     assert [r.line for r in result.imports] == [1, 2, 3]
     assert [r.module for r in result.imports] == ["a", "b", "c"]
+
+
+def test_mixed_newlines_keep_imports_and_calls_on_their_physical_lines(tmp_path: Path):
+    path = tmp_path / "mixed.py"
+    path.write_bytes(b"# comment\rimport pkg.api\r\n\npkg.api.run()\r")
+    result = parse_file(path)
+    assert [(ref.module, ref.line) for ref in result.imports] == [("pkg.api", 2)]
+    assert [(call.head, call.chain, call.line) for call in result.calls] == [
+        ("pkg", ("api", "run"), 4)
+    ]
 
 
 def test_from_import_captures_alias():
