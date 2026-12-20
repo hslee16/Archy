@@ -1914,5 +1914,75 @@
       "--format",
       "json"
     ]
+  },
+  {
+    "name": "check show-unlayered",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "check",
+      "{corpus}/degenerate",
+      "--config",
+      "{corpus}/archy.yaml",
+      "--show-unlayered"
+    ]
+  },
+  {
+    "name": "check contracts text",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "check",
+      "{corpus}",
+      "--contracts"
+    ]
+  },
+  {
+    "name": "check contracts github",
+    "corpus": "bench/fixtures/conduit_clean/violating",
+    "args": [
+      "check",
+      "{corpus}",
+      "--contracts",
+      "--format",
+      "github"
+    ]
+  },
+  {
+    "name": "check sdp warn",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "check",
+      "{corpus}/violating",
+      "--config",
+      "{corpus}/archy.yaml"
+    ],
+    "append": {
+      "archy.yaml": "\nsdp: {enabled: true, mode: warn, tolerance: 0.0}\n"
+    }
+  },
+  {
+    "name": "check sdp error",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "check",
+      "{corpus}/violating",
+      "--config",
+      "{corpus}/archy.yaml"
+    ],
+    "append": {
+      "archy.yaml": "\nsdp: {enabled: true, mode: error, tolerance: 0.0}\n"
+    }
+  },
+  {
+    "name": "check required",
+    "corpus": "bench/fixtures/conduit_clean",
+    "args": [
+      "check",
+      "{corpus}/violating",
+      "--config",
+      "{corpus}/archy.yaml"
+    ],
+    "append": {
+      "archy.yaml": "\nrequired:\n  - {source: 'models.**', must_reach: 'routes.**', reason: canary}\n"
+    }
   }
 ]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import click
@@ -263,29 +264,37 @@ def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     if config.required:
         click.echo(_reach_violations_to_text(list(run.reach_violations), config.required))
     click.echo(_coverage_to_text(coverage))
-    for line in _namespace_gap_lines(run.namespace_gaps):
-        click.echo(line)
-    hints = _pattern_hints_to_text(coverage)
-    if hints:
-        click.echo(hints)
+    _echo_lines(_namespace_gap_lines(run.namespace_gaps))
+    _echo_if(_pattern_hints_to_text(coverage))
     if run.contracts is None:
-        handoff = _contracts_handoff_to_text(config, coverage, list(run.violations))
-        if handoff:
-            click.echo(handoff)
-    presence = _presence_to_text(coverage, config.min_layers_present)
-    if presence:
-        click.echo(presence)
-    if show_unlayered and coverage.unlayered_modules:
-        for module in coverage.unlayered_modules:
-            click.echo(f"#     {module}")
+        _echo_if(_contracts_handoff_to_text(config, coverage, list(run.violations)))
+    _echo_if(_presence_to_text(coverage, config.min_layers_present))
+    if show_unlayered:
+        _echo_lines(f"#     {module}" for module in coverage.unlayered_modules)
     if config.sdp.enabled:
-        click.echo("")
-        click.echo(_sdp_violations_to_text(list(run.sdp_violations), config.sdp.tolerance))
-        if run.sdp_violations and config.sdp.mode == "warn":
-            click.echo("# (sdp.mode=warn; not failing the gate)")
+        _echo_sdp_section(run)
     if run.contracts is not None:
         click.echo("")
         click.echo(_contracts_outcome_to_text(run.contracts))
+
+
+def _echo_lines(lines: Iterable[str]) -> None:
+    for line in lines:
+        click.echo(line)
+
+
+def _echo_if(text: str | None) -> None:
+    """Echo `text` unless it is empty or None, as a renderer that has nothing to say."""
+    if text:
+        click.echo(text)
+
+
+def _echo_sdp_section(run: _CheckRun) -> None:
+    sdp = run.config.sdp
+    click.echo("")
+    click.echo(_sdp_violations_to_text(list(run.sdp_violations), sdp.tolerance))
+    if run.sdp_violations and sdp.mode == "warn":
+        click.echo("# (sdp.mode=warn; not failing the gate)")
 
 
 def _check_fails(run: _CheckRun) -> bool:
