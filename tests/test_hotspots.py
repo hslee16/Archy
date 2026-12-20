@@ -330,6 +330,75 @@ def test_git_churn_since_garbage_refuses(tmp_path: Path):
     assert "garbage-ref" in result.output
 
 
+def test_git_churn_since_missing_ref_with_a_digit_is_refused(tmp_path: Path):
+    """#1621: git's approxidate reads a fragment of these as a date."""
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    for value in (
+        "v2",
+        "v1.0",
+        "release-2",
+        "1.2.3",
+        "HEAD~99",
+        "v1~50",
+        "2024-13-45",
+        "2 weks ago",
+    ):
+        with pytest.raises(InvalidSinceError) as raised:
+            git_churn(repo, since=value)
+        assert value in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1 minute ago",
+        "2 weeks ago",
+        "yesterday",
+        "2024-01-01",
+        "Jan 1 2024",
+        "Mon, 01 Jan 2024 00:00:00 +0000",
+    ],
+)
+def test_git_churn_accepts_known_date_spellings(tmp_path: Path, value: str):
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    assert resolve_since_log_args(repo, value) == (f"--since={value}",)
+
+
+def test_git_churn_since_tag_missing_from_a_shallow_clone_is_refused(tmp_path: Path):
+    """#1621: a shallow clone without the tag must refuse, not date-parse the name."""
+    full = tmp_path / "full"
+    full.mkdir()
+    _init_repo(full)
+    (full / "a.py").write_text("x = 1\n")
+    _git(full, "add", ".")
+    _git(full, "commit", "-q", "-m", "tagged")
+    _git(full, "tag", "v1.0.0")
+    (full / "a.py").write_text("x = 2\n")
+    _git(full, "add", ".")
+    _git(full, "commit", "-q", "-m", "after tag")
+
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", full.resolve().as_uri(), str(shallow))
+    tag = subprocess.run(
+        ["git", "-C", str(shallow), "rev-parse", "--verify", "--quiet", "v1.0.0^{commit}"],
+        capture_output=True,
+    )
+    assert tag.returncode != 0
+
+    with pytest.raises(InvalidSinceError, match=r"v1\.0\.0"):
+        git_churn(shallow, since="v1.0.0")
+
+
 def test_git_churn_since_one_minute_ago_is_accepted(tmp_path: Path):
     """#663/#737: relative dates near now must not trip the garbage-now heuristic."""
     repo = tmp_path
