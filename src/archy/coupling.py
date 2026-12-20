@@ -176,6 +176,7 @@ def git_cochange(
         "-c",
         "core.quotePath=false",
         "log",
+        "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "--name-status",
         "--format=%H",

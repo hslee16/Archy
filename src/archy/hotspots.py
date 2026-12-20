@@ -139,6 +139,7 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
         "-c",
         "core.quotePath=false",
         "log",
+        "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "--name-status",
         "--format=",

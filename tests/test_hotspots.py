@@ -117,9 +117,11 @@ def _init_repo(repo: Path) -> None:
     _git(repo, "config", "gc.auto", "0")
 
 
-def test_git_churn_counts_commits_per_file(tmp_path: Path):
+@pytest.mark.parametrize("show_root", ["true", "false"])
+def test_git_churn_counts_commits_per_file(tmp_path: Path, show_root: str):
     repo = tmp_path
     _init_repo(repo)
+    _git(repo, "config", "log.showRoot", show_root)
     (repo / "a.py").write_text("x = 1\n")
     (repo / "b.py").write_text("y = 1\n")
     _git(repo, "add", "a.py", "b.py")
