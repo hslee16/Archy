@@ -16,16 +16,18 @@ what "the same file" is, so their outputs line up module-for-module.
 "now" (matching 0 commits). :func:`resolve_since_log_args` turns a real ref into
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
-archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
-                  changed_python_since, fold_rename, git_visible_python,
-                  is_ancestor_of_head, is_shallow_history, normalize_py_path,
-                  refuse_files_outside, require_commit, resolve_changed_paths,
-                  resolve_repo_root, resolve_since_log_args, since_window_empty
+archy:owns        ChangedPython, InvalidSinceError, NameStatusEntry,
+                  changed_files_since, changed_python_since, fold_rename,
+                  git_visible_python, is_ancestor_of_head, is_shallow_history,
+                  normalize_py_path, parse_name_status_z, refuse_files_outside,
+                  require_commit, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
 archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
                   fold_rename -> archy.coupling, archy.hotspots,
                   git_visible_python -> archy.diff_since, archy.smell_diff,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
                   normalize_py_path -> archy.coupling, archy.hotspots,
+                  parse_name_status_z -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
                   archy.run_all, resolve_since_log_args -> archy.coupling,
@@ -250,6 +252,65 @@ def fold_rename(renames: dict[str, str], path: str) -> str:
             break
         seen.add(path)
     return path
+
+
+class NameStatusEntry(NamedTuple):
+    """One record from `git log --name-status -z`: status and its path(s)."""
+
+    commit: str | None
+    status: str
+    paths: tuple[str, ...]
+
+
+def parse_name_status_z(output: str) -> list[NameStatusEntry]:
+    """Parse NUL-delimited `--name-status` output without C-quoting.
+
+    With `-z`, git emits ``status\\0path\\0`` and ``R100\\0old\\0new\\0``; with
+    ``--format=%H`` it prepends a commit hash and a newline before each status.
+    Splitting on NUL keeps quotes, tabs, backslashes and newlines in a path
+    intact. Without this, a path git C-quotes never matches a graph node, so a
+    real file reports churn 0 (#1628).
+    """
+    tokens = output.split("\0")
+    entries: list[NameStatusEntry] = []
+    commit: str | None = None
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if not token:
+            index += 1
+            continue
+        if token.startswith("\n"):
+            status = token[1:]
+            index += 1
+        elif _is_commit_hash(token):
+            commit = token
+            index += 1
+            continue
+        else:
+            # `--format=` has no commit marker and its first status has no newline.
+            status = token
+            index += 1
+        if not status:
+            raise ValueError("git --name-status output contains an empty status")
+        width = 2 if status[0] in ("R", "C") else 1
+        if index + width > len(tokens):
+            raise ValueError("git --name-status output ended before its path")
+        paths = tuple(tokens[index : index + width])
+        if any(not path for path in paths):
+            raise ValueError("git --name-status output contains an empty path")
+        entries.append(NameStatusEntry(commit=commit, status=status, paths=paths))
+        index += width
+    return entries
+
+
+def _is_commit_hash(token: str) -> bool:
+    """True for a bare SHA-1 or SHA-256 commit id."""
+    return (
+        len(token) in (40, 64)
+        and "\t" not in token
+        and all(character in "0123456789abcdef" for character in token)
+    )
 
 
 def normalize_py_path(repo_root: Path, path: str) -> str | None:

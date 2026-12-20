@@ -14,8 +14,8 @@ archy uses the file's total CC rather than ``cc_max`` because a file
 with twenty branchy functions is a bigger refactoring target than one
 with a single ten-CC function.
 
-Implementation note: a single ``git log --name-status -M --format=``
-invocation, streamed line by line, gives per-file commit counts in one
+Implementation note: a single ``git log -z --name-status -M --format=``
+invocation, read as NUL-delimited records, gives per-file commit counts in one
 pass - no per-file ``git log`` commands and no co-change matrix. Rename
 lines (``R`` status) fold the old path's history onto the current path so
 a renamed file keeps its full churn instead of splitting it across a
@@ -60,6 +60,7 @@ from archy.complexity import compute_function_complexity
 from archy.gitlog import (
     fold_rename,
     normalize_py_path,
+    parse_name_status_z,
     resolve_repo_root,
     resolve_since_log_args,
 )
@@ -134,17 +135,17 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
         return None
 
     # `-M` forces rename detection regardless of the user's `diff.renames`
-    # config so the `R` lines we rely on are always present.
-    # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
-    # prints them quoted and octal-escaped, which never joins to a graph node.
+    # config so the `R` records we rely on are always present. `-z` gives raw
+    # NUL-delimited paths: without it, git C-quotes a path containing a quote,
+    # backslash, tab or newline, and that quoted name never joins to a graph
+    # node (#1628).
     cmd = [
         "git",
         "-C",
         str(repo_root),
-        "-c",
-        "core.quotePath=false",
         "log",
         "-M",
+        "-z",
         "--name-status",
         "--format=",
     ]
@@ -165,25 +166,18 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
 
     raw_counts: Counter[str] = Counter()
     renames: dict[str, str] = {}
-    # Split on "\n" only, not str.splitlines() (which also breaks on U+2028/
-    # U+0085/etc.): git delimits with "\n", so an exotic byte in a path must
-    # not be treated as a line boundary. Matches `coupling.git_cochange`.
-    for line in log_proc.stdout.split("\n"):
-        if not line:
-            continue  # `--format=` leaves a blank line between commits
-        parts = line.split("\t")
-        status = parts[0]
-        if status[:1] in ("R", "C") and len(parts) == 3:
-            # `R<sim>\told\tnew` / `C<sim>\told\tnew`: the rename/copy commit
-            # itself touched the file, so count the current path. For a rename
-            # (not a copy, where the old path still exists) remember the link
-            # so the old path's earlier commits fold onto the new path below.
-            old, new = parts[1], parts[2]
+    for entry in parse_name_status_z(log_proc.stdout):
+        if entry.status[:1] in ("R", "C"):
+            # `R<sim>` / `C<sim>`: the rename/copy commit itself touched the
+            # file, so count the current path. For a rename (not a copy, where
+            # the old path still exists) remember the link so the old path's
+            # earlier commits fold onto the new path below.
+            old, new = entry.paths
             raw_counts[new] += 1
-            if status[:1] == "R":
+            if entry.status[:1] == "R":
                 renames[old] = fold_rename(renames, new)
-        elif len(parts) >= 2:
-            raw_counts[parts[1]] += 1
+        else:
+            raw_counts[entry.paths[0]] += 1
 
     counts: Counter[str] = Counter()
     for path, n in raw_counts.items():

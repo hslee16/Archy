@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.gitlog import InvalidSinceError, resolve_since_log_args
 from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
+
+posix_only = pytest.mark.skipif(os.name == "nt", reason="these filenames are not legal on Windows")
 
 
 def _node(g: nx.DiGraph, name: str, *, path: str, cc_sum: int) -> None:
@@ -139,6 +142,37 @@ def test_git_churn_counts_commits_per_file(tmp_path: Path):
     b_key = str((repo / "b.py").resolve())
     assert churn[a_key] == 3
     assert churn[b_key] == 1
+
+
+@posix_only
+def test_git_churn_counts_paths_git_would_c_quote(tmp_path: Path):
+    """#1628: quotes, backslashes, tabs and newlines must survive `-z` parsing."""
+    repo = tmp_path
+    _init_repo(repo)
+    names = [
+        "pkg/back\\slash.py",
+        'pkg/q"dir.py',
+        "pkg/tab\tname.py",
+        "pkg/new\nline.py",
+    ]
+    for name in names:
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 0\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    for revision in range(1, 3):
+        for name in names:
+            (repo / name).write_text(f"x = {revision}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"revision {revision}")
+
+    churn = git_churn(repo)
+    assert churn is not None
+    assert {name: churn[str((repo / name).resolve())] for name in names} == {
+        name: 3 for name in names
+    }
 
 
 def test_git_churn_folds_renamed_file_history_onto_current_path(tmp_path: Path):
