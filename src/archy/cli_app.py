@@ -92,6 +92,11 @@ class _ArchyGroup(click.Group):
             # Such as a scan root that can be listed but not entered (#1099).
             # A traceback exits 1 too, but reads as a crash in archy.
             raise Refusal(f"permission denied: {exc.filename or exc}") from exc
+        except FileExistsError as exc:
+            # A file can occupy the .archy directory needed by snapshot or score --record.
+            raise Refusal(f"path already exists: {exc.filename or exc}") from exc
+        except IsADirectoryError as exc:
+            raise Refusal(f"is a directory: {exc.filename or exc}") from exc
         except OSError as exc:
             if exc.errno != errno.EPIPE:
                 raise
