@@ -368,6 +368,14 @@ def _error_nodes(source: bytes) -> list[bytes]:
         (b"class D[T = str]: ...\n", []),
         (b"def f[T = int](x): ...\n", []),
         (b"class E[*Ts = *tuple[int]]: ...\n", []),
+        (b"def f[T: int = int](): ...\n", []),
+        (b"def f[T: (int, str) = int](): ...\n", []),
+        (b"def f[**P = [int]](): ...\n", []),
+        (b"def f[*Ts = int](): ...\n", []),
+        (b"class C[**P = [int, str]]: ...\n", []),
+        (b"type X[T: int = int] = list[T]\n", []),
+        (b"def f[T: int = (int, str)](): ...\n", []),
+        (b"def f[T: int = list[int]](): ...\n", []),
     ],
 )
 def test_a_known_grammar_gap_is_not_a_parse_error(source: bytes, modules: list[str]):
@@ -388,6 +396,8 @@ def test_a_known_grammar_gap_is_not_a_parse_error(source: bytes, modules: list[s
         b"def f(:\n",
         b"lazy import 1\n",  # an ERROR on the import itself
         b"class G[T = ]: ...\n",  # a default with no value
+        b"def f[T: int = 1 +](): ...\n",  # an incomplete default
+        b"def f[T: = int](): ...\n",  # a bound with no type
         b"lazy def f(): pass\n",  # `lazy` before something that is not an import
         b"class G[T U]: ...\n",  # a name with no `=`
         b"foo import os\n",  # an ERROR before an import that is not the word `lazy`
