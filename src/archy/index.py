@@ -154,8 +154,9 @@ def _read_version(conn: sqlite3.Connection) -> int | None:
 
     try:
         return int(row["version"])
-    except (TypeError, ValueError) as exc:
-        raise sqlite3.DatabaseError("Invalid index schema version") from exc
+    except (TypeError, ValueError):
+        # A malformed version must trigger the schema mismatch rebuild.
+        return -1
 
 
 def _sha256(source: bytes) -> str:
