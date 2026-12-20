@@ -233,6 +233,45 @@ def test_refactor_behavioral_lens_shape_and_ranking(tmp_path: Path):
     assert top.path.endswith("pkg/hot.py")
 
 
+def test_behavioral_hotspot_ties_match_the_hotspots_command(tmp_path: Path):
+    repo = tmp_path / "repo"
+    package = repo / "pkg"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "aaa.py").write_text(
+        "def busy(a):\n"
+        + "".join(f"    if a == {i}:\n        a += 1\n" for i in range(5))
+        + "    return a\n"
+    )
+    (package / "zzz.py").write_text("def busy(a):\n    if a:\n        a += 1\n    return a\n")
+    _init_git_repo(repo)
+    for i in range(2):
+        if i:
+            for name in ("aaa.py", "zzz.py"):
+                path = package / name
+                path.write_text(path.read_text() + f"# revision {i}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-qm", "both")
+    for i in range(4):
+        (package / "zzz.py").write_text(
+            f"def busy(a):\n    if a:\n        a += {i + 2}\n    return a\n"
+        )
+        _git(repo, "add", "pkg/zzz.py")
+        _git(repo, "commit", "-qm", "zzz")
+
+    hotspots = CliRunner().invoke(main, ["hotspots", str(repo), "--format", "json"])
+    assert hotspots.exit_code == 0, hotspots.output
+    cli_order = [row["module"] for row in json.loads(hotspots.output)["hotspots"]]
+    payload = run_what_to_refactor_next(repo, lens="behavioral", top_n=20, since=None, min_risk=0.0)
+    behavioral = {row.module: row for row in payload.priorities}
+
+    assert cli_order == ["pkg.zzz", "pkg.aaa"]
+    assert [row.module for row in payload.priorities] == cli_order
+    assert behavioral["pkg.aaa"].hotspot_score == behavioral["pkg.zzz"].hotspot_score == 12
+    assert behavioral["pkg.zzz"].churn == 6
+    assert behavioral["pkg.aaa"].churn == 2
+
+
 def test_refactor_behavioral_lens_top_n_caps_results(tmp_path: Path):
     _init_hotspot_repo(tmp_path)
     payload = run_what_to_refactor_next(
