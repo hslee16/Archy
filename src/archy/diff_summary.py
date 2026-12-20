@@ -408,9 +408,8 @@ def _overall_part(diff: DiffReport) -> str:
 
 
 def _driver_parts(diff: DiffReport) -> list[str]:
-    drivers = [
-        f"{name} {delta:+.2f}" for name, delta in _component_deltas(diff) if abs(delta) >= 0.01
-    ]
+    ranked = sorted(_component_deltas(diff), key=lambda item: abs(item[1]), reverse=True)
+    drivers = [f"{name} {delta:+.2f}" for name, delta in ranked if abs(delta) >= 0.01]
     return ["driven by " + ", ".join(drivers[:3])] if drivers else []
 
 

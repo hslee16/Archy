@@ -369,9 +369,7 @@ def _report(**fields: object) -> DiffReport:
     return DiffReport.model_validate({**empty, **fields})
 
 
-def test_headline_names_the_first_three_drivers_that_moved_at_least_a_hundredth():
-    """In component order: modularity sits exactly on the 0.01 threshold and counts,
-    acyclicity (-0.009) is under it, and complexity is the fourth driver, cut off."""
+def test_headline_names_the_three_largest_absolute_changes():
     delta = ScoreDelta(
         overall=0.1,
         modularity=0.01,
@@ -384,8 +382,23 @@ def test_headline_names_the_first_three_drivers_that_moved_at_least_a_hundredth(
     summary = summarize_diff(_report(score_delta=delta), nx.DiGraph())
 
     assert summary.headline == (
-        "overall +0.100; driven by modularity +0.01, depth +0.50, equality -0.20"
+        "overall +0.100; driven by depth +0.50, complexity +0.30, equality -0.20"
     )
+
+
+def test_headline_keeps_component_order_for_ties_and_includes_the_threshold():
+    delta = ScoreDelta(
+        overall=0.0,
+        modularity=0.01,
+        acyclicity=-0.009,
+        depth=-0.01,
+        equality=0.0,
+        complexity=0.0,
+    )
+
+    summary = summarize_diff(_report(score_delta=delta), nx.DiGraph())
+
+    assert summary.headline == "overall +0.000; driven by modularity +0.01, depth -0.01"
 
 
 def test_simulating_a_stability_violation_asks_in_conditional_mood():
