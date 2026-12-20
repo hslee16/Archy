@@ -375,3 +375,16 @@ def test_the_released_threshold_names_still_import_from_health():
         DEFAULT_MIN_NESTING,
         DEFAULT_MIN_BOOL_OPS,
     ) == (5, 70, 4, 2)
+
+
+def test_a_very_deep_expression_is_reported_not_a_recursion_error(tmp_path: Path):
+    """#1571: `_nesting_depth` must use an explicit stack on a 1,500-term expression."""
+    (tmp_path / "pkg").mkdir()
+    source = "def f():\n    return " + "+".join(["1"] * 1500) + "\n"
+    (tmp_path / "pkg" / "big.py").write_text(source)
+
+    result = CliRunner().invoke(main, ["health", str(tmp_path), "--format", "json"])
+
+    assert result.exit_code == 0, result.output
+    assert "RecursionError" not in result.output
+    assert json.loads(result.output)["findings_per_kloc"] >= 0

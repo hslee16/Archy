@@ -225,17 +225,27 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary).
+
+    An explicit stack, not recursion: a 1,000-term expression nests deeply enough
+    to exhaust Python's call stack, and `health` must report the file rather than
+    a traceback (#1571).
+    """
     deepest = current
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPES):
-            continue
-        step = 1 if _adds_depth(node, child) else 0
-        if isinstance(child, ast.ExceptHandler) or (
-            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
-        ):
-            deepest = max(deepest, current + 1)
-        deepest = max(deepest, _nesting_depth(child, current + step))
+    stack: list[tuple[ast.AST, int]] = [(node, current)]
+    while stack:
+        parent, depth = stack.pop()
+        for child in ast.iter_child_nodes(parent):
+            if isinstance(child, _SCOPES):
+                continue
+            step = 1 if _adds_depth(parent, child) else 0
+            if isinstance(child, ast.ExceptHandler) or (
+                isinstance(child, ast.IfExp) and isinstance(parent, ast.Assign | ast.Expr)
+            ):
+                deepest = max(deepest, depth + 1)
+            child_depth = depth + step
+            deepest = max(deepest, child_depth)
+            stack.append((child, child_depth))
     return deepest
 
 
