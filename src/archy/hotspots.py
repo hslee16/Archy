@@ -133,7 +133,14 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     repo_root = resolve_repo_root(root)
     if repo_root is None:
         return None
+    log_stdout = _churn_log(root, repo_root, since)
+    if log_stdout is None:
+        return None
+    return _count_churn(log_stdout, repo_root)
 
+
+def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
+    """The `git log --name-status` text, None when git cannot read it, or NoCommitsError."""
     # `-M` forces rename detection regardless of the user's `diff.renames`
     # config so the `R` records we rely on are always present. `-z` gives raw
     # NUL-delimited paths: without it, git C-quotes a path containing a quote,
@@ -152,9 +159,9 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:
-        log_proc = subprocess.run(
+        return subprocess.run(
             cmd, capture_output=True, text=True, errors="surrogateescape", check=True
-        )
+        ).stdout
     except subprocess.CalledProcessError as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git
         # fails with exit 128 and "does not have any commits yet", which used
@@ -164,27 +171,35 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
             raise NoCommitsError(f"{root} has no commits yet") from exc
         return None
 
+
+def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
+    """Per-path commit counts and the rename links (old path to new path) in the log."""
     raw_counts: Counter[str] = Counter()
     renames: dict[str, str] = {}
-    for entry in parse_name_status_z(log_proc.stdout):
-        if entry.status[:1] in ("R", "C"):
-            # `R<sim>` / `C<sim>`: the rename/copy commit itself touched the
-            # file, so count the current path. For a rename (not a copy, where
-            # the old path still exists) remember the link so the old path's
-            # earlier commits fold onto the new path below.
-            old, new = entry.paths
-            raw_counts[new] += 1
-            if entry.status[:1] == "R":
-                renames[old] = fold_rename(renames, new)
-        else:
+    for entry in parse_name_status_z(log_stdout):
+        kind = entry.status[:1]
+        if kind not in ("R", "C"):
             raw_counts[entry.paths[0]] += 1
+            continue
+        # `R<sim>` / `C<sim>`: the rename/copy commit itself touched the
+        # file, so count the current path. For a rename (not a copy, where
+        # the old path still exists) remember the link so the old path's
+        # earlier commits fold onto the new path in the caller.
+        old, new = entry.paths
+        raw_counts[new] += 1
+        if kind == "R":
+            renames[old] = fold_rename(renames, new)
+    return raw_counts, renames
 
+
+def _count_churn(log_stdout: str, repo_root: Path) -> dict[str, int]:
+    """Commit counts per live `.py` path, with rename history folded onto the current path."""
+    raw_counts, renames = _raw_counts(log_stdout)
     counts: Counter[str] = Counter()
     for path, n in raw_counts.items():
         normalized = normalize_py_path(repo_root, fold_rename(renames, path))
-        if normalized is None:
-            continue
-        counts[normalized] += n
+        if normalized is not None:
+            counts[normalized] += n
     return dict(counts)
 
 
@@ -284,13 +299,8 @@ def _tracked_python_files(root: Path) -> list[str]:
     return out.stdout.split("\n") if out.returncode == 0 else []
 
 
-def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]:
-    """`file`'s source and function spans, refusing a missing, unreadable or unparseable file."""
-    if resolve_repo_root(root) is None:
-        raise ValueError(
-            f"{root} is not inside a git repository (or git is unavailable); "
-            "function hotspots need git history."
-        )
+def _checked_target(root: Path, file: str) -> Path:
+    """`root / file`, refusing a path outside the project or that is not a file."""
     target = root / file
     if not target.resolve().is_relative_to(root.resolve()):
         raise ValueError(f"{file!r} is outside {root}; give a path relative to the project root.")
@@ -298,6 +308,17 @@ def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]
         near = suggest_modules(_tracked_python_files(root), file)
         hint = f" Did you mean: {', '.join(near)}?" if near else ""
         raise ValueError(f"No file {file!r} under {root}.{hint}")
+    return target
+
+
+def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]:
+    """`file`'s source and function spans, refusing a missing, unreadable or unparseable file."""
+    if resolve_repo_root(root) is None:
+        raise ValueError(
+            f"{root} is not inside a git repository (or git is unavailable); "
+            "function hotspots need git history."
+        )
+    target = _checked_target(root, file)
     try:
         source = target.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
