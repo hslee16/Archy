@@ -299,9 +299,9 @@ def _has_only_complete_type_parameter_defaults(text: str) -> bool:
     found_default = False
     for part in _split_top_level(inner[1:-1], ","):
         split = _split_top_level_default(part)
+        if split is None and not _is_type_parameter_name(part):
+            return False
         if split is None:
-            if not _is_type_parameter_name(part):
-                return False
             continue
         found_default = True
         name, default = split
@@ -315,26 +315,17 @@ def _split_top_level(text: str, separator: str) -> list[str]:
     parts: list[str] = []
     start = 0
     depth = 0
-    quote: str | None = None
-    escaped = False
-    for index, char in enumerate(text):
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            continue
+    index = 0
+    while index < len(text):
+        char = text[index]
         if char in "\"'":
-            quote = char
-        elif char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-        elif char == separator and depth == 0:
+            index = _skip_quoted(text, index)
+            continue
+        depth += _depth_delta(char)
+        if char == separator and depth == 0:
             parts.append(text[start:index])
             start = index + 1
+        index += 1
     parts.append(text[start:])
     return parts
 
@@ -342,29 +333,47 @@ def _split_top_level(text: str, separator: str) -> list[str]:
 def _split_top_level_default(text: str) -> tuple[str, str] | None:
     """Split `name = default` on the top-level `=`, ignoring comparisons."""
     depth = 0
-    quote: str | None = None
-    escaped = False
-    for index, char in enumerate(text):
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            continue
+    index = 0
+    while index < len(text):
+        char = text[index]
         if char in "\"'":
-            quote = char
-        elif char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-        elif char == "=" and depth == 0:
-            before = text[index - 1] if index else ""
-            after = text[index + 1] if index + 1 < len(text) else ""
-            if before not in "=!<>:" and after != "=":
-                return text[:index], text[index + 1 :]
+            index = _skip_quoted(text, index)
+            continue
+        depth += _depth_delta(char)
+        if char == "=" and depth == 0 and _is_default_equals(text, index):
+            return text[:index], text[index + 1 :]
+        index += 1
     return None
+
+
+def _skip_quoted(text: str, index: int) -> int:
+    """Return the index just after the string literal opening at `index`."""
+    quote = text[index]
+    index += 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == quote:
+            return index + 1
+        index += 1
+    return index
+
+
+def _depth_delta(char: str) -> int:
+    """One for an opening bracket, minus one for a closing one, else zero."""
+    if char in "([{":
+        return 1
+    if char in ")]}":
+        return -1
+    return 0
+
+
+def _is_default_equals(text: str, index: int) -> bool:
+    """True for `=` but not for `==`, `!=`, `<=`, `>=` or `:=`."""
+    before = text[index - 1] if index else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    return before not in "=!<>:" and after != "="
 
 
 def _is_type_parameter_name(text: str) -> bool:
@@ -386,26 +395,17 @@ def _is_complete_expression(text: str) -> bool:
     if not body:
         return False
     depth = 0
-    quote: str | None = None
-    escaped = False
-    for char in body:
-        if quote is not None:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == quote:
-                quote = None
-            continue
+    index = 0
+    while index < len(body):
+        char = body[index]
         if char in "\"'":
-            quote = char
-        elif char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth -= 1
-            if depth < 0:
-                return False
-    return depth == 0 and quote is None and body[-1] not in "+-*/%&|^<>=,.@:"
+            index = _skip_quoted(body, index)
+            continue
+        depth += _depth_delta(char)
+        if depth < 0:
+            return False
+        index += 1
+    return depth == 0 and body[-1] not in "+-*/%&|^<>=,.@:"
 
 
 def _is_known_gap(node) -> bool:
