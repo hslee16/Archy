@@ -1916,6 +1916,59 @@
     ]
   },
   {
+    "name": "hotspots own src",
+    "corpus": "src",
+    "args": [
+      "hotspots",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "hotspots own src text",
+    "corpus": "src",
+    "args": [
+      "hotspots",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "hotspots own src since a date",
+    "corpus": "src",
+    "args": [
+      "hotspots",
+      "{corpus}",
+      "--since",
+      "2026-12-01",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "hotspots functions of one file",
+    "corpus": "src",
+    "args": [
+      "hotspots",
+      "{corpus}",
+      "--functions",
+      "archy/hotspots.py",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "health own src with churn",
+    "corpus": "src",
+    "args": [
+      "health",
+      "{corpus}",
+      "--churn",
+      "--format",
+      "json"
+    ]
+  },
+  {
     "name": "check show-unlayered",
     "corpus": "bench/fixtures/conduit_clean",
     "args": [

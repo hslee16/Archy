@@ -37,6 +37,7 @@ import io
 import os
 import warnings
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
@@ -231,6 +232,13 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
     return not (isinstance(parent, ast.If) and is_elif(parent, child))
 
 
+def _is_depth_leaf(parent: ast.AST, child: ast.AST) -> bool:
+    """A child that counts one level deeper without being descended into as a block."""
+    if isinstance(child, ast.ExceptHandler):
+        return True
+    return isinstance(child, ast.IfExp) and isinstance(parent, ast.Assign | ast.Expr)
+
+
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
     """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
     deepest = current
@@ -238,9 +246,7 @@ def _nesting_depth(node: ast.AST, current: int = 0) -> int:
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
-        if isinstance(child, ast.ExceptHandler) or (
-            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
-        ):
+        if _is_depth_leaf(node, child):
             deepest = max(deepest, current + 1)
         deepest = max(deepest, _nesting_depth(child, current + step))
     return deepest
@@ -293,6 +299,55 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
     )
 
 
+class _FileScan(NamedTuple):
+    """What measuring one function needs from its file."""
+
+    path: str
+    lines: list[str]
+    limits: Thresholds
+    own_directives: dict[int, str]
+
+
+class _FunctionScan(NamedTuple):
+    """One function's findings, the directive lines it used, and its notes."""
+
+    kept: list[Finding]
+    suppressed: list[Finding]
+    used: set[int]
+    notes: list[str]
+
+
+def _function_scan(name: str, fn: _Func, is_method: bool, scan: _FileScan) -> _FunctionScan:
+    """Measure `fn`, splitting its findings by the directives above it."""
+    limits = scan.limits
+    start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
+    above = directives_above(start, scan.own_directives)
+    off = {d.smell for d in above}
+    kept: list[Finding] = []
+    suppressed: list[Finding] = []
+    flagged: set[str] = set()
+    for smell, value, threshold, unit in _measures(fn, scan.lines, is_method, limits):
+        if value < threshold or smell in limits.disabled:
+            continue
+        finding = Finding(
+            path=scan.path,
+            function=name,
+            line=fn.lineno,
+            smell=smell,
+            value=value,
+            threshold=threshold,
+            unit=unit,
+        )
+        flagged.add(smell)
+        (suppressed if smell in off else kept).append(finding)
+    notes = [
+        f"{scan.path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
+        for d in above
+        if d.smell not in flagged
+    ]
+    return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
+
+
 def file_findings(
     source: str, path: str = "<source>", thresholds: Thresholds | None = None
 ) -> FileFindings:
@@ -315,30 +370,11 @@ def file_findings(
     notes: list[str] = []
     used: set[int] = set()
     for name, fn, is_method in _functions(tree):
-        start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        above = directives_above(start, directives.own)
-        used.update(d.line for d in above)
-        off = {d.smell for d in above}
-        flagged: set[str] = set()
-        for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
-            if value < threshold or smell in limits.disabled:
-                continue
-            finding = Finding(
-                path=path,
-                function=name,
-                line=fn.lineno,
-                smell=smell,
-                value=value,
-                threshold=threshold,
-                unit=unit,
-            )
-            flagged.add(smell)
-            (suppressed if smell in off else kept).append(finding)
-        notes.extend(
-            f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
-            for d in above
-            if d.smell not in flagged
-        )
+        found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
+        kept.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
+        used.update(found.used)
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
         for n in stray_directives(directives.own, used)
@@ -454,6 +490,51 @@ def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
     return chosen
 
 
+def _warn_unreadable(root: Path, scan_kwargs: dict) -> tuple[str, ...]:
+    """Warn once per directory the scan could not read, and return them."""
+    unreadable = unreadable_directories(
+        root,
+        frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
+        tuple(scan_kwargs.get("extra_roots", ())),
+    )
+    for name in unreadable:
+        warnings.warn(
+            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=3
+        )
+    return unreadable
+
+
+def _scan_files(
+    known: dict[str, Path], rules: HealthRules, commits: dict[str, int], notes: list[str]
+) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
+    """Read and measure each file in path order; its notes are appended to `notes`."""
+    scanned: list[FileHealth] = []
+    findings: list[Finding] = []
+    suppressed: list[Finding] = []
+    skipped: list[SkippedFile] = []
+    for rel in sorted(known):
+        try:
+            source = known[rel].read_text(encoding="utf-8")
+            found = file_findings(source, rel, limits_for(rules, rel))
+        except DirectiveError:
+            raise
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
+            continue
+        findings.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
+        scanned.append(
+            FileHealth(
+                path=rel,
+                code_lines=_code_line_count(source),
+                findings=len(found.kept),
+                commits=commits.get(rel),
+            )
+        )
+    return scanned, findings, suppressed, skipped
+
+
 def compute_health(
     root: Path,
     *,
@@ -479,15 +560,7 @@ def compute_health(
     rules = health_rules(root)
     known = python_files(root, scan_kwargs)
     refuse_dead_sections(rules, known)
-    unreadable = unreadable_directories(
-        root,
-        frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
-        tuple(scan_kwargs.get("extra_roots", ())),
-    )
-    for name in unreadable:
-        warnings.warn(
-            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=2
-        )
+    unreadable = _warn_unreadable(root, scan_kwargs)
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]
@@ -505,30 +578,7 @@ def compute_health(
         # the note must say so rather than describe files that were then dropped.
         notes.insert(1, _since_note(since, found=len(known)))
     commits = commits_per_file(root, known) if churn else {}
-    scanned: list[FileHealth] = []
-    findings: list[Finding] = []
-    suppressed: list[Finding] = []
-    skipped: list[SkippedFile] = []
-    for rel in sorted(known):
-        try:
-            source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel, limits_for(rules, rel))
-        except DirectiveError:
-            raise
-        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
-            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
-            continue
-        findings.extend(found.kept)
-        suppressed.extend(found.suppressed)
-        notes.extend(found.notes)
-        scanned.append(
-            FileHealth(
-                path=rel,
-                code_lines=_code_line_count(source),
-                findings=len(found.kept),
-                commits=commits.get(rel),
-            )
-        )
+    scanned, findings, suppressed, skipped = _scan_files(known, rules, commits, notes)
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),
