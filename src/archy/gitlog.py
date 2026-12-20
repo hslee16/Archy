@@ -148,16 +148,28 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     if not missing:
         return resolved
     project = path.resolve()
+    roots = _fallback_roots(path)
+    for i in missing:
+        found = _first_inside(project, [root / files[i] for root in roots])
+        if found is not None:
+            resolved[i] = found
+    return resolved
+
+
+def _fallback_roots(path: Path) -> list[Path]:
+    """Roots to retry a missing relative file against: the git root, then the cwd."""
     roots = [Path.cwd()]
     if (repo_root := resolve_repo_root(path)) is not None:
         roots.insert(0, repo_root)
-    for i in missing:
-        for root in roots:
-            candidate = root / files[i]
-            if candidate.exists() and candidate.resolve().is_relative_to(project):
-                resolved[i] = candidate
-                break
-    return resolved
+    return roots
+
+
+def _first_inside(project: Path, candidates: list[Path]) -> Path | None:
+    """The first candidate that exists and lies inside `project`, else `None`."""
+    for candidate in candidates:
+        if candidate.exists() and candidate.resolve().is_relative_to(project):
+            return candidate
+    return None
 
 
 def refuse_files_outside(path: Path, files: list[Path]) -> None:
@@ -220,31 +232,49 @@ def _is_date_like(value: str) -> bool:
     Refuse anything this modest allowlist does not recognise rather than guess.
     """
     text = value.strip()
-    if text.lower() in _DATE_WORDS:
-        return True
-    if (
-        _RELATIVE_DATE.fullmatch(text)
-        or _DOTTED_RELATIVE_DATE.fullmatch(text)
-        or _LAST_PERIOD.fullmatch(text)
-    ):
-        return True
+    return (
+        text.lower() in _DATE_WORDS
+        or _is_relative_spelling(text)
+        or _parses_as_iso(text)
+        or _parses_as_rfc2822(text)
+        or _parses_as_known_format(text)
+    )
+
+
+def _is_relative_spelling(text: str) -> bool:
+    """Whether `text` is a relative date such as `2 weeks ago`, `3.days` or `last month`."""
+    return any(
+        pattern.fullmatch(text) for pattern in (_RELATIVE_DATE, _DOTTED_RELATIVE_DATE, _LAST_PERIOD)
+    )
+
+
+def _parses_as_iso(text: str) -> bool:
+    """Whether `text` is an ISO 8601 date or datetime (a trailing `Z` meaning UTC)."""
     iso = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
     try:
         datetime.fromisoformat(iso)
-        return True
     except ValueError:
-        pass
+        return False
+    return True
+
+
+def _parses_as_rfc2822(text: str) -> bool:
+    """Whether `text` is an RFC 2822 date."""
     try:
         parsedate_to_datetime(text)
-        return True
     except (TypeError, ValueError):
-        pass
+        return False
+    return True
+
+
+def _parses_as_known_format(text: str) -> bool:
+    """Whether `text` matches one of the spellings in `_DATE_FORMATS`."""
     for fmt in _DATE_FORMATS:
         try:
             datetime.strptime(text, fmt)
-            return True
         except ValueError:
             continue
+        return True
     return False
 
 
@@ -266,24 +296,32 @@ def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
     if not _is_date_like(since):
         raise InvalidSinceError(since)
 
+    max_age = _since_max_age(repo_root, since)
+    if _is_unparsed_now(max_age, since):
+        raise InvalidSinceError(since)
+    return (f"--since={since}",)
+
+
+def _since_max_age(repo_root: Path, since: str) -> int:
+    """The epoch git resolves `--since=<since>` to, or raise `InvalidSinceError`."""
     try:
         parsed = _run_git(repo_root, "rev-parse", f"--since={since}")
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         raise InvalidSinceError(since) from exc
-
     # `git rev-parse --since=X` prints `--max-age=<epoch>`.
     token = parsed.stdout.strip()
     try:
-        max_age = int(token.split("=", 1)[1])
+        return int(token.split("=", 1)[1])
     except (IndexError, ValueError) as exc:
         raise InvalidSinceError(since) from exc
 
-    if (
+
+def _is_unparsed_now(max_age: int, since: str) -> bool:
+    """True when git resolved `since` to about now without `since` asking for now."""
+    return (
         abs(max_age - int(time.time())) <= _NOW_SKEW_SECONDS
         and since.strip().lower() not in _NOW_LIKE
-    ):
-        raise InvalidSinceError(since)
-    return (f"--since={since}",)
+    )
 
 
 def since_window_empty(repo_root: Path, since: str) -> bool:
@@ -341,31 +379,34 @@ def parse_name_status_z(output: str) -> list[NameStatusEntry]:
     index = 0
     while index < len(tokens):
         token = tokens[index]
+        index += 1
         if not token:
-            index += 1
             continue
         if token.startswith("\n"):
             status = token[1:]
-            index += 1
         elif _is_commit_hash(token):
             commit = token
-            index += 1
             continue
         else:
             # `--format=` has no commit marker and its first status has no newline.
             status = token
-            index += 1
-        if not status:
-            raise ValueError("git --name-status output contains an empty status")
-        width = 2 if status[0] in ("R", "C") else 1
-        if index + width > len(tokens):
-            raise ValueError("git --name-status output ended before its path")
-        paths = tuple(tokens[index : index + width])
-        if any(not path for path in paths):
-            raise ValueError("git --name-status output contains an empty path")
-        entries.append(NameStatusEntry(commit=commit, status=status, paths=paths))
-        index += width
+        entry = _read_entry(commit, status, tokens, index)
+        entries.append(entry)
+        index += len(entry.paths)
     return entries
+
+
+def _read_entry(commit: str | None, status: str, tokens: list[str], index: int) -> NameStatusEntry:
+    """The entry for `status` whose path tokens start at `tokens[index]`."""
+    if not status:
+        raise ValueError("git --name-status output contains an empty status")
+    width = 2 if status[0] in ("R", "C") else 1
+    if index + width > len(tokens):
+        raise ValueError("git --name-status output ended before its path")
+    paths = tuple(tokens[index : index + width])
+    if any(not path for path in paths):
+        raise ValueError("git --name-status output contains an empty path")
+    return NameStatusEntry(commit=commit, status=status, paths=paths)
 
 
 def _is_commit_hash(token: str) -> bool:
