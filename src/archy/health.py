@@ -74,7 +74,7 @@ from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
-from archy.layers_config import health_rules
+from archy.layers_config import discover_config, health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
 from archy.smell_thresholds import HealthRules
@@ -376,8 +376,22 @@ def _relative(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def _config_base(root: Path) -> Path:
+    """The directory `health.paths` globs are written against: the config's folder."""
+    config = discover_config(root)
+    return config.parent if config is not None else root
+
+
+def _config_relative(root: Path, rel: str, base: Path) -> str:
+    """A scan-root-relative path rewritten against the config directory."""
+    try:
+        return (root / rel).resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        return rel
+
+
 def limits_for(rules: HealthRules, rel: str) -> Thresholds:
-    """The limits for the project-relative file `rel`: its first matching section, else default."""
+    """The limits for the config-relative file `rel`: first matching section, else default."""
     for section in rules.sections:
         if compile_glob(section.glob).fullmatch(rel):
             return section.thresholds
@@ -471,7 +485,11 @@ def compute_health(
     """
     rules = health_rules(root)
     known = python_files(root, scan_kwargs)
-    _refuse_dead_sections(rules, known)
+    base = _config_base(root)
+    # Sections are written against the config's directory, so validate them
+    # against that whole project even when the scan starts in a subdirectory.
+    project = known if base == root.resolve() else python_files(base, scan_kwargs)
+    _refuse_dead_sections(rules, project)
     unreadable = unreadable_directories(
         root,
         frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
@@ -505,7 +523,7 @@ def compute_health(
     for rel in sorted(known):
         try:
             source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel, limits_for(rules, rel))
+            found = file_findings(source, rel, limits_for(rules, _config_relative(root, rel, base)))
         except DirectiveError:
             raise
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
