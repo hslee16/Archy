@@ -307,8 +307,6 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
     notes = [
         "Counts only the files this PR changed, by (file, function, smell). A moved or "
         "renamed function shows as one fixed and one new finding.",
-        "Complex Method is not reported (it did not reproduce CodeScene's count, #870), "
-        "so its absence is not a clean result.",
         "Non-blocking.",
     ]
     if int(str(head["skipped"])):
