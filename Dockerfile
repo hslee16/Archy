@@ -18,6 +18,10 @@ FROM python:3.11-slim
 
 ARG ARCHY_VERSION=0.67.0
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN pip install --no-cache-dir "archy==${ARCHY_VERSION}"
 
 WORKDIR /code
