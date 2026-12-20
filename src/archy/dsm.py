@@ -347,14 +347,20 @@ def _cells_for(sub: nx.DiGraph, pos: dict[str, int], weight: Weight) -> list[DSM
     return cells
 
 
+def _ordered_subgraph(graph: nx.DiGraph, keep: set[str]) -> nx.DiGraph:
+    # Graph.subgraph may iterate a small filter set in hash order. A predicate
+    # keeps the parent graph's order, which breaks ties in topological_sort.
+    return nx.subgraph_view(graph, filter_node=keep.__contains__).copy()
+
+
 def _internal_subgraph(graph: nx.DiGraph) -> nx.DiGraph:
-    internal = [n for n, d in graph.nodes(data=True) if not d.get("external")]
-    return graph.subgraph(internal).copy()
+    internal = {n for n, d in graph.nodes(data=True) if not d.get("external")}
+    return _ordered_subgraph(graph, internal)
 
 
 def _filter_by_package(graph: nx.DiGraph, prefix: str) -> nx.DiGraph:
-    keep = [n for n in graph.nodes() if n == prefix or n.startswith(prefix + ".")]
-    return graph.subgraph(keep).copy()
+    keep = {n for n in graph.nodes() if n == prefix or n.startswith(prefix + ".")}
+    return _ordered_subgraph(graph, keep)
 
 
 def _filter_by_focus(graph: nx.DiGraph, focus: str, depth: int) -> nx.DiGraph:
@@ -370,7 +376,7 @@ def _filter_by_focus(graph: nx.DiGraph, focus: str, depth: int) -> nx.DiGraph:
         frontier = next_frontier
         if not frontier:
             break
-    return graph.subgraph(keep).copy()
+    return _ordered_subgraph(graph, keep)
 
 
 def _scc_condensation(graph: nx.DiGraph) -> tuple[list[set[str]], nx.DiGraph]:

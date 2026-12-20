@@ -576,6 +576,21 @@ def test_pagerank_matches_networkx_when_available(tmp_path: Path):
         assert ours[node] == pytest.approx(theirs[node], abs=1e-4)
 
 
+def test_pagerank_is_identical_across_node_orders():
+    # The two contributions to a can round differently when added in reverse.
+    import networkx as nx
+
+    from archy.mcp_runs import _pagerank
+
+    def ranks(nodes: str):
+        graph = nx.DiGraph()
+        graph.add_nodes_from(nodes)
+        graph.add_edges_from([("a", "b"), ("a", "c"), ("b", "a"), ("d", "a")])
+        return _pagerank(graph)
+
+    assert ranks("abcd") == ranks("dcba")
+
+
 def test_pagerank_converges_early_on_stable_graph():
     # The early-return branch (delta < tol) is hit on a graph that's already
     # at its fixed point: a complete graph with uniform weights is stationary
