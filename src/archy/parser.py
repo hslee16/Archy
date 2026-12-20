@@ -267,7 +267,6 @@ def parse_source(source: bytes) -> ParseResult:
 # file would be flagged as a parse failure. Delete the matching branch once a grammar bump
 # parses it (tree-sitter-python #335, #336).
 _LAZY_IMPORTS = ("import_statement", "import_from_statement")
-_DEFAULT_NAMES = ("identifier", "list_splat", "dictionary_splat")
 
 
 def _is_pep810_lazy(node) -> bool:
@@ -283,13 +282,130 @@ def _is_pep810_lazy(node) -> bool:
 
 
 def _is_pep696_default(node) -> bool:
-    """A type parameter default, `class C[T = int]`: an ERROR holding the name and the `=`."""
-    if node.parent is None or node.parent.type != "type_parameter":
+    """A type parameter default, `class C[T = int]`: a gap the pinned grammar still reports."""
+    param = node.parent
+    while param is not None and param.type != "type_parameter":
+        param = param.parent
+    if param is None or param.text is None:
         return False
-    kids = node.children
-    if not 2 <= len(kids) <= 3:  # name, `=`, and a `*` of an unpacked default
+    return _has_only_complete_type_parameter_defaults(param.text.decode("utf-8", "replace"))
+
+
+def _has_only_complete_type_parameter_defaults(text: str) -> bool:
+    """Check the whole `[...]` list, not just the ERROR node the grammar left behind."""
+    inner = text.strip()
+    if not (inner.startswith("[") and inner.endswith("]")):
         return False
-    return kids[0].type in _DEFAULT_NAMES and kids[1].type == "="
+    found_default = False
+    for part in _split_top_level(inner[1:-1], ","):
+        split = _split_top_level_default(part)
+        if split is None:
+            if not _is_type_parameter_name(part):
+                return False
+            continue
+        found_default = True
+        name, default = split
+        if not _is_type_parameter_name(name) or not _is_complete_expression(default):
+            return False
+    return found_default
+
+
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split on `separator` outside brackets and string literals."""
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    for index, char in enumerate(text):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == separator and depth == 0:
+            parts.append(text[start:index])
+            start = index + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _split_top_level_default(text: str) -> tuple[str, str] | None:
+    """Split `name = default` on the top-level `=`, ignoring comparisons."""
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    for index, char in enumerate(text):
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "=" and depth == 0:
+            before = text[index - 1] if index else ""
+            after = text[index + 1] if index + 1 < len(text) else ""
+            if before not in "=!<>:" and after != "=":
+                return text[:index], text[index + 1 :]
+    return None
+
+
+def _is_type_parameter_name(text: str) -> bool:
+    """`T`, `*Ts`, `**P`, with an optional non-empty bound after `:`."""
+    body = text.strip()
+    if body.startswith("**"):
+        body = body[2:]
+    elif body.startswith("*"):
+        body = body[1:]
+    name, colon, bound = body.partition(":")
+    if not name.strip().isidentifier():
+        return False
+    return not colon or bool(bound.strip())
+
+
+def _is_complete_expression(text: str) -> bool:
+    """Non-empty, balanced, and not ending on a binary operator."""
+    body = text.strip()
+    if not body:
+        return False
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    for char in body:
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0 and quote is None and body[-1] not in "+-*/%&|^<>=,.@:"
 
 
 def _is_known_gap(node) -> bool:
