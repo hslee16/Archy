@@ -172,6 +172,24 @@ def test_a_window_with_no_changed_file_says_it_is_not_a_clean_result():
     assert "Findings:" not in block
 
 
+def test_a_complex_method_finding_has_no_contradicting_not_reported_note():
+    complex_method = {
+        "path": "m.py",
+        "function": "f",
+        "smell": "Complex Method (CodeScene count)",
+        "line": 4,
+        "value": 9,
+        "threshold": 9,
+        "unit": "branches",
+    }
+
+    block = asd.render_smells(report([]), report([complex_method]))
+
+    assert "**New (1):**" in block
+    assert "Complex Method (CodeScene count) (9 branches, flagged at 9 or more)" in block
+    assert "Complex Method is not reported" not in block
+
+
 def test_a_failed_head_run_is_said_in_words_and_never_rendered_as_clean():
     block = asd.render_smells(report([]), None)
 
