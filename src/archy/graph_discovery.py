@@ -153,9 +153,15 @@ UNREADABLE_MESSAGE = (
     "make it readable or add it to `exclude:`"
 )
 
+UNREADABLE_SYMLINK_MESSAGE = "cannot scan symlink {name!r} ({reason}); fix or remove it"
+
 
 class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
+
+
+class UnreadableSymlinkWarning(ScanWarning):
+    """A symlink the scan could not follow, so the file behind it is missing."""
 
 
 class UnparsedFileWarning(ScanWarning):
@@ -574,7 +580,11 @@ def _bars_every_path(walk: _IgnoreWalk, folder: str, name: str, declared: set[Pa
     if name in SOFT_IGNORED_DIRS and _holds_no_package(directory):
         return True
     if name.startswith("."):
-        resolved = directory.resolve()
+        try:
+            resolved = directory.resolve()
+        except (OSError, RuntimeError):
+            # An unreadable or looping hidden directory cannot hold a declared root.
+            return True
         return not any(root.is_relative_to(resolved) for root in declared)
     return False
 
@@ -583,7 +593,21 @@ def _iter_python_files(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
 ) -> Iterable[Path]:
     for path in sorted(_pruned_rglob(root, "*.py", ignored, extra_roots)):
-        if _is_directory(path) or is_ignored_path(path, ignored, root, extra_roots=extra_roots):
+        if _is_directory(path):
+            continue
+        if path.is_symlink():
+            try:
+                path.resolve(strict=True)
+            except (OSError, RuntimeError) as exc:
+                warnings.warn(
+                    UNREADABLE_SYMLINK_MESSAGE.format(
+                        name=_display_path(path, root.resolve()), reason=exc
+                    ),
+                    UnreadableSymlinkWarning,
+                    stacklevel=2,
+                )
+                continue
+        if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         yield path
 
@@ -621,8 +645,13 @@ def is_ignored_path(
     under a directory named ``build`` / ``dist`` / ``venv`` would otherwise
     scan as empty when given an absolute path (#517).
     """
-    resolved_path = path.resolve()
     resolved_root = root.resolve()
+    try:
+        resolved_path = path.resolve()
+    except (OSError, RuntimeError):
+        # The walk warns about an unreadable symlink before asking; any other
+        # caller gets the safe answer.
+        return True
     try:
         rel = resolved_path.relative_to(resolved_root)
     except ValueError:
