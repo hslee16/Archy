@@ -570,7 +570,8 @@ class _DiffRequest(BaseModel):
     is_flag=True,
     default=False,
     help=(
-        "With --strict, also exit 1 on a function smell the baseline does not carry. "
+        "With --strict, also exit 1 on a function smell the baseline does not carry, "
+        "or on one a removed `# archy: disable` directive exposes. "
         "Off by default: a gained smell is only reported (a warning under --format "
         "github). With a baseline that cannot compare smells the verdict says so "
         "and the other gates decide."

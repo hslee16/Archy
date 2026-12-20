@@ -283,10 +283,13 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
     if not smells.compared:
         return ["", f"# smells: not compared, {smells.not_compared}"]
     hidden = len(smells.newly_suppressed)
-    suppressed = f", {hidden} newly suppressed" if hidden else ""
+    exposed = len(smells.newly_unsuppressed)
+    changed = (f", {hidden} newly suppressed" if hidden else "") + (
+        f", {exposed} no longer suppressed" if exposed else ""
+    )
     lines = [
         "",
-        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{suppressed} "
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed} "
         "(report only, never fails the diff)",
     ]
     moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
@@ -295,6 +298,7 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
         ("+", "", smells.gained, moved_in),
         ("-", "  cleared", smells.cleared, moved_out),
         ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed, set()),
+        ("^", "  no longer suppressed", smells.newly_unsuppressed, set()),
     ):
         lines.extend(
             f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}"

@@ -123,6 +123,9 @@ class SmellDiff(BaseModel):
     # Findings a `# archy: disable=` comment now hides. Not cleared: the code
     # still has them.
     newly_suppressed: tuple[Finding, ...] = ()
+    # Findings a removed `# archy: disable=` comment now exposes. Not gained:
+    # the baseline already carried them, but the change makes them actionable.
+    newly_unsuppressed: tuple[Finding, ...] = ()
     # Gained and cleared findings that look like one function moved to another file
     # and edited. A label only: both stay in `gained` and `cleared` (#1467).
     possibly_moved: tuple[PossibleMove, ...] = ()
@@ -176,6 +179,7 @@ def compare_smells(
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
     hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
+    exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
     gained = [r for r in new if not r.suppressed]
     cleared = [r for r in old if not r.suppressed]
     return SmellDiff(
@@ -183,6 +187,7 @@ def compare_smells(
         cleared=_findings(cleared),
         possibly_moved=_possibly_moved(cleared, gained),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
+        newly_unsuppressed=_findings(exposed),
         skipped=_by_path(*baseline.skipped, *current.skipped),
         notes=(COMPLEX_METHOD_NOTE,),
     )

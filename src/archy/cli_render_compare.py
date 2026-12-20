@@ -100,10 +100,12 @@ def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
 
 def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str]]]:
     hidden = () if c.smells is None else c.smells.newly_suppressed
+    exposed = () if c.smells is None else c.smells.newly_unsuppressed
     groups = [
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
+        ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
     ]
     return [(title, rows) for title, rows in groups if rows]
 
