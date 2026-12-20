@@ -29,6 +29,9 @@ def _cc(body: str) -> int:
         # the outer `if` has an `elif` (1) and the `elif` has an `else:` (1 + 1): 1 + 1 + 2
         ("if a:\n    pass\nelif b:\n    pass\nelse:\n    pass", 4),
         ("if a:\n    pass\nelse:\n    pass", 3),
+        ("if a: pass\nelif b: pass", 3),
+        ("if a: pass\nelse:\n    if b: pass", 4),
+        ("if a: pass\nelse:\n    if b: pass\n    x = 1", 4),
         ("for i in y:\n    pass", 2),
         ("while a:\n    pass", 2),
         ("async for i in y:\n    pass", 2),

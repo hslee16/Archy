@@ -47,7 +47,7 @@ from archy.graph_discovery import (
 )
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.health_cc import cs_cyclomatic
+from archy.health_cc import cs_cyclomatic, is_elif
 from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
@@ -218,20 +218,10 @@ def _code_lines(fn: _Func, lines: list[str]) -> int:
     return sum(1 for ln in span if _is_code_line(ln))
 
 
-def _is_elif(parent: ast.If, child: ast.AST) -> bool:
-    # An `elif` is an `If` that is the sole `orelse` entry and sits at the same
-    # column as its parent `if`; `else:` then a nested `if` sits deeper.
-    return (
-        isinstance(child, ast.If)
-        and parent.orelse == [child]
-        and child.col_offset == parent.col_offset
-    )
-
-
 def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
     if not isinstance(child, _NESTING):
         return False
-    return not (isinstance(parent, ast.If) and _is_elif(parent, child))
+    return not (isinstance(parent, ast.If) and is_elif(parent, child))
 
 
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:

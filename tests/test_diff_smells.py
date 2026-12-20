@@ -686,7 +686,7 @@ def test_what_a_snapshot_records_cannot_change_without_a_new_detector_version(tm
         )
         for r in inventory.records
     ]
-    assert DETECTOR_VERSION == 3
+    assert DETECTOR_VERSION == 4
     assert pinned == PINNED
 
 
@@ -704,6 +704,21 @@ def test_version_two_large_method_baseline_is_not_compared(tmp_path: Path):
     assert diff["compared"] is False
     assert diff["not_compared"] == OTHER_DETECTOR
     assert diff["gained"] == diff["cleared"] == ()
+
+
+def test_version_three_nested_if_baseline_is_not_compared(tmp_path: Path):
+    # Version 3 counted the last two ifs as an if/elif, just below the threshold.
+    source = (
+        "def f(a, b):\n"
+        + "    if a: pass\n" * 5
+        + "    if a: pass\n    else:\n        if b: pass\n"
+    )
+    current = _tree(tmp_path / "p", {"m.py": source})
+    assert [(r.finding.value, r.finding.threshold) for r in current.records] == [(9, 9)]
+    old = current.model_copy(update={"detector": 3, "records": ()})
+    diff = compare_smells(old, current)
+    assert diff.not_compared == OTHER_DETECTOR
+    assert diff.gained == ()
 
 
 def test_another_detector_version_is_not_compared(tmp_path: Path):
