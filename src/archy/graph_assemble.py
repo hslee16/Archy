@@ -120,7 +120,10 @@ def assemble_from_inputs(
         if "call_lines" in data:
             data["call_lines"] = tuple(data["call_lines"])
 
-    graph.graph["root"] = str(inputs.root)
+    # The warm path builds from an already-resolved manager root; the cold path
+    # receives whatever the caller typed. Serialize one root so `archy graph .`
+    # and a warmed MCP call cannot disagree (#1619).
+    graph.graph["root"] = str(inputs.resolved_root)
     graph.graph["relative_paths"] = _relative_paths(inputs.resolved_root, modules)
     graph.graph["parse_errors"] = tuple(sorted(parse_errors))
     # The same modules as `parse_errors`, by file: what a verdict names (#1187).
