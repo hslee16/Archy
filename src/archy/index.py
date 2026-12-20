@@ -148,7 +148,15 @@ def _read_version(conn: sqlite3.Connection) -> int | None:
         row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
     except sqlite3.OperationalError:
         return None
-    return int(row["version"]) if row else None
+
+    if row is None:
+        return None
+
+    try:
+        return int(row["version"])
+    except (TypeError, ValueError):
+        # A malformed version must trigger the schema mismatch rebuild.
+        return -1
 
 
 def _sha256(source: bytes) -> str:

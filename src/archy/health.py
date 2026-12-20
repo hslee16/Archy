@@ -23,7 +23,8 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
-                  file_findings, function_findings, limits_for, python_files
+                  file_findings, function_findings, limits_for, python_files,
+                  refuse_dead_sections
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
                   python_files -> archy.diff_since, archy.smell_diff
@@ -32,6 +33,7 @@ archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
 from __future__ import annotations
 
 import ast
+import io
 import os
 import warnings
 from pathlib import Path
@@ -212,6 +214,11 @@ def _is_code_line(line: str) -> bool:
     return bool(text) and not text.startswith("#")
 
 
+def _physical_lines(source: str) -> list[str]:
+    """Lines as Python numbers them. `splitlines()` also breaks on form feed and U+2028."""
+    return list(io.StringIO(source, newline=""))
+
+
 def _code_lines(fn: _Func, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
@@ -301,7 +308,7 @@ def file_findings(
     """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
-    lines = source.splitlines()
+    lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
     kept: list[Finding] = []
     suppressed: list[Finding] = []
@@ -352,7 +359,7 @@ def function_findings(
 
 
 def _code_line_count(source: str) -> int:
-    return sum(1 for ln in source.splitlines() if _is_code_line(ln))
+    return sum(1 for ln in _physical_lines(source) if _is_code_line(ln))
 
 
 def _since_note(since: str, *, found: int) -> str:
@@ -384,7 +391,7 @@ def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     return rules.default
 
 
-def _refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
+def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
     """Raise ValueError naming a `health.paths` glob that matches no file of the project.
 
     A section that matches nothing looks exactly like a section that is working, so it is
@@ -471,7 +478,7 @@ def compute_health(
     """
     rules = health_rules(root)
     known = python_files(root, scan_kwargs)
-    _refuse_dead_sections(rules, known)
+    refuse_dead_sections(rules, known)
     unreadable = unreadable_directories(
         root,
         frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),

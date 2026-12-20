@@ -36,7 +36,13 @@ def finding(path: str, function: str, *, smell: str = ARGS, line: int = 1) -> di
     }
 
 
-def report(findings: list[dict], *, suppressed: list[dict] | None = None, **counts: int) -> dict:
+def report(
+    findings: list[dict],
+    *,
+    suppressed: list[dict] | None = None,
+    loosened: list[str] | None = None,
+    **counts: int,
+) -> dict:
     """The parsed form `load_health` returns; counts are files, skipped and removed."""
     assert set(counts) <= {"files", "skipped", "removed"}, counts
     return {
@@ -45,6 +51,7 @@ def report(findings: list[dict], *, suppressed: list[dict] | None = None, **coun
         "files_scanned": counts.get("files", 1),
         "skipped": counts.get("skipped", 0),
         "removed": counts.get("removed", 0),
+        "loosened": loosened if loosened is not None else [],
     }
 
 
@@ -131,6 +138,18 @@ def test_a_real_fix_beside_a_suppression_lists_each_under_its_own_heading():
     assert "`m.py:8`" not in block
 
 
+def test_a_finding_removed_only_by_a_loosened_threshold_is_not_fixed():
+    base = report([finding("m.py", "f")])
+    head = report([], loosened=[f"{ARGS}: switched off (default: flagged from 5 parameters)"])
+
+    block = asd.render_smells(base, head)
+
+    assert "**Findings: 1 → 0 (-1)**" in block
+    assert "**Fixed (1):**" not in block
+    assert "**Loosened thresholds (1):**" in block
+    assert f"- {ARGS}: switched off" in block
+
+
 def test_no_comparable_base_lists_head_suppressed_findings_without_calling_them_new():
     block = asd.render_smells(None, report([], suppressed=[finding("m.py", "f")]))
 
@@ -170,6 +189,24 @@ def test_a_window_with_no_changed_file_says_it_is_not_a_clean_result():
     assert "nothing to compare" in block
     assert "says nothing about the rest of the project" in block
     assert "Findings:" not in block
+
+
+def test_a_complex_method_finding_has_no_contradicting_not_reported_note():
+    complex_method = {
+        "path": "m.py",
+        "function": "f",
+        "smell": "Complex Method (CodeScene count)",
+        "line": 4,
+        "value": 9,
+        "threshold": 9,
+        "unit": "branches",
+    }
+
+    block = asd.render_smells(report([]), report([complex_method]))
+
+    assert "**New (1):**" in block
+    assert "Complex Method (CodeScene count) (9 branches, flagged at 9 or more)" in block
+    assert "Complex Method is not reported" not in block
 
 
 def test_a_failed_head_run_is_said_in_words_and_never_rendered_as_clean():
@@ -230,6 +267,18 @@ def test_load_health_rebuilds_findings_from_checked_fields(tmp_path: Path):
     loaded = asd.load_health(path)
 
     assert loaded == report([finding("a.py", "f", line=3)], files=1)
+
+
+def test_load_health_carries_loosened_rules(tmp_path: Path):
+    rule = f"{ARGS}: switched off (default: flagged from 5 parameters)"
+    loaded = asd.load_health(write(tmp_path / "h.json", [], loosened=[rule]))
+
+    assert loaded is not None
+    assert loaded["loosened"] == [rule]
+
+
+def test_load_health_refuses_non_string_loosened_rules(tmp_path: Path):
+    assert asd.load_health(write(tmp_path / "h.json", [], loosened=[5])) is None
 
 
 def test_load_health_missing_suppressed_key_means_no_suppressed_findings(tmp_path: Path):

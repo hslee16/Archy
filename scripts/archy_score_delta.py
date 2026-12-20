@@ -220,12 +220,18 @@ def load_health(path: str) -> dict[str, object] | None:
     files = data.get("files")
     skipped = data.get("skipped")
     removed = data.get("since_removed")
+    raw_loosened = data.get("loosened", [])
+    if not isinstance(raw_loosened, list) or not all(
+        isinstance(rule, str) for rule in raw_loosened
+    ):
+        return None
     return {
         "findings": checked["findings"],
         "suppressed": checked["suppressed"],
         "files_scanned": len(files) if isinstance(files, list) else 0,
         "skipped": len(skipped) if isinstance(skipped, list) else 0,
         "removed": len(removed) if isinstance(removed, list) else 0,
+        "loosened": [_text(rule) for rule in raw_loosened],
     }
 
 
@@ -247,6 +253,22 @@ def _listed(heading: str, items: list[dict[str, object]]) -> list[str]:
     lines = ["", f"**{heading} ({len(items)}):**", *(_finding_line(f) for f in shown)]
     if len(items) > len(shown):
         lines.append(f"- ... and {len(items) - len(shown)} more not shown")
+    return lines
+
+
+def _loosened_by(finding: dict[str, object], rules: list[str]) -> bool:
+    """Whether a new loosening on the head side affects this finding's smell."""
+    prefix = f"{finding['smell']}: "
+    return any(prefix in rule for rule in rules)
+
+
+def _listed_loosenings(rules: list[str]) -> list[str]:
+    if not rules:
+        return []
+    shown = rules[:MAX_LISTED]
+    lines = ["", f"**Loosened thresholds ({len(rules)}):**", *(f"- {rule}" for rule in shown)]
+    if len(rules) > len(shown):
+        lines.append(f"- ... and {len(rules) - len(shown)} more not shown")
     return lines
 
 
@@ -289,11 +311,18 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
     head_ids = {_identity(f) for f in findings}
     base_suppressed_ids = {_identity(f) for f in base_suppressed}
     head_suppressed_ids = {_identity(f) for f in suppressed}
+    base_loosened = base.get("loosened", [])
+    head_loosened = head.get("loosened", [])
+    assert isinstance(base_loosened, list)
+    assert isinstance(head_loosened, list)
+    newly_loosened = [rule for rule in head_loosened if rule not in base_loosened]
     new = [f for f in findings if _identity(f) not in base_ids]
     fixed = [
         f
         for f in base_findings
-        if _identity(f) not in head_ids and _identity(f) not in head_suppressed_ids
+        if _identity(f) not in head_ids
+        and _identity(f) not in head_suppressed_ids
+        and not _loosened_by(f, newly_loosened)
     ]
     newly_suppressed = [f for f in suppressed if _identity(f) not in base_suppressed_ids]
     change = len(findings) - len(base_findings)
@@ -304,11 +333,10 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
     lines += _listed("New", new)
     lines += _listed("Fixed", fixed)
     lines += _listed("Newly suppressed by `# archy: disable`", newly_suppressed)
+    lines += _listed_loosenings(newly_loosened)
     notes = [
         "Counts only the files this PR changed, by (file, function, smell). A moved or "
         "renamed function shows as one fixed and one new finding.",
-        "Complex Method is not reported (it did not reproduce CodeScene's count, #870), "
-        "so its absence is not a clean result.",
         "Non-blocking.",
     ]
     if int(str(head["skipped"])):

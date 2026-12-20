@@ -31,6 +31,15 @@ def test_dockerfile_pins_the_package_version():
     )
 
 
+def test_dockerfile_installs_git_for_history_commands():
+    text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+
+    assert re.search(r"apt-get install[^\n]*\bgit\b", text), (
+        "The image must include git: diff --since, hotspots and coupling read "
+        "repository history at runtime. See #1554."
+    )
+
+
 def test_action_description_names_every_command_input_choice():
     """The Marketplace shows `description`; it must list each command `command` accepts."""
     action = yaml.safe_load((REPO_ROOT / "action.yml").read_text(encoding="utf-8"))

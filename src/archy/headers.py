@@ -292,9 +292,9 @@ def existing_block(source: str) -> str | None:
 
 def _is_header_field_line(line: str) -> bool:
     """Whether `line` starts one of archy's own derived header fields."""
-    stripped = line.strip()
+    # The renderer starts fields in column zero. An indented example is prose.
     return any(
-        stripped == prefix or stripped.startswith((f"{prefix} ", f"{prefix}\t"))
+        line == prefix or line.startswith((f"{prefix} ", f"{prefix}\t"))
         for prefix in _FIELD_PREFIXES
     )
 
@@ -326,17 +326,17 @@ def split_block(doc: str) -> tuple[list[str], list[str]]:
     """
     block: list[str] = []
     prose: list[str] = []
-    in_block = False
+    may_wrap = False
     # Not `splitlines`: a form feed or U+2028 inside the prose is not a line end,
     # and rejoining on one would rewrite what a human wrote.
     for line in doc.removesuffix("\n").split("\n") if doc else []:
-        if _is_header_field_line(line):
-            in_block = True
+        if _is_header_field_line(line) or (may_wrap and _is_continuation(line)):
             block.append(line.rstrip())
-        elif in_block and _is_continuation(line):
-            block.append(line.rstrip())
+            # _wrap_field breaks only after a comma. Indented prose can
+            # immediately follow the last value without a blank separator.
+            may_wrap = block[-1].endswith(",")
         else:
-            in_block = False
+            may_wrap = False
             prose.append(line)
     return block, prose
 
