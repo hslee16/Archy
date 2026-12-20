@@ -163,7 +163,6 @@ def _sha256(source: bytes) -> str:
 
 
 _REFRESH_STAT_SQL = (
-
     "UPDATE files SET mtime_ns = ?, ctime_ns = ?, ino = ?, size = ?, "
     "last_parsed_at_ns = ? WHERE path = ?"
 )
