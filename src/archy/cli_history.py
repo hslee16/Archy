@@ -392,7 +392,7 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
         _shrink_baseline(path, out_path or default_baseline_path(path), with_smells)
         return
     snap = _capture_current(path)
-    snap = _smells_to_store(snap, path, findings_only=findings_only and not with_smells)
+    snap = _stored_snapshot_or_exit(snap, path, findings_only=findings_only and not with_smells)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
@@ -407,10 +407,31 @@ def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
         raise Refusal(str(exc)) from exc
 
 
+def _stored_snapshot_or_exit(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
+    """`_smells_to_store` with a bad `health.paths` section as the CLI refusal."""
+    try:
+        return _smells_to_store(snap, path, findings_only=findings_only)
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
+
+
 def _capture_current(path: Path) -> CapturedSnapshot:
     """The tree at `path` as a snapshot, under the rules `archy.yaml` there declares."""
     g, full = _load_graph_pair(path)
     return take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+
+
+def _measured_or_exit(baseline, current, path: Path, *, since: str | None):
+    """`measured_for` with a bad `health.paths` section reported as the CLI refusal."""
+    try:
+        return measured_for(
+            baseline.smells,
+            current,
+            lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
+            health_rules(path),
+        )
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
 
 
 def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot:
@@ -612,12 +633,7 @@ def diff(
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
-    current = measured_for(
-        baseline.smells,
-        current,
-        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
-        health_rules(path),
-    )
+    current = _measured_or_exit(baseline, current, path, since=since)
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
