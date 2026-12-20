@@ -1,4 +1,3 @@
-
 """JSONL persistence for archy score runs - one row per `archy score --record`.
 
 Each row captures the score, its components, the git context (commit and
@@ -185,10 +184,7 @@ def score_gate(
     reason = f"Compared with the most recent {scope} score."
 
     if previous is not None and previous.internal_only is None:
-        reason = (
-            f"Legacy baseline: scope unknown; comparison may include a scope "
-            f"switch. {advice}"
-        )
+        reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
     elif previous is None:
         missing = f"no recorded score for {scope}" if rows else "no prior score recorded"
         skipped_note = f" ({skipped} unreadable record(s) skipped)" if skipped else ""
@@ -204,9 +200,7 @@ def score_gate(
         "delta": delta,
         "tolerance": tolerance,
         "passed": (
-            delta >= -tolerance - _TOLERANCE_EPSILON
-            if delta is not None
-            else record or not rows
+            delta >= -tolerance - _TOLERANCE_EPSILON if delta is not None else record or not rows
         ),
         "reason": reason,
     }

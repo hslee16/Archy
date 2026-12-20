@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import datetime as dt
@@ -89,9 +88,7 @@ def test_malformed_lines_are_skipped(tmp_path: Path):
 
 
 def test_row_from_score_uses_injected_now():
-    fixed = dt.datetime(
-        2026, 5, 9, 13, 45, 7, tzinfo=dt.timezone.utc
-    )
+    fixed = dt.datetime(2026, 5, 9, 13, 45, 7, tzinfo=dt.timezone.utc)
     row = row_from_score(_score(0.42), commit="abc", branch="main", now=fixed)
 
     assert row.timestamp == "2026-05-09T13:45:07Z"
