@@ -231,6 +231,26 @@ def test_git_cochange_counts_pair_support(tmp_path: Path):
     assert data.pair_support[_key(a, b)] == 3
 
 
+def test_git_cochange_is_independent_of_log_show_root(tmp_path: Path):
+    repo = tmp_path
+    _init_repo(repo)
+    for i in range(2):
+        _write(repo, "a.py", f"x = {i}\n")
+        _write(repo, "b.py", f"y = {i}\n")
+        _git(repo, "add", "a.py", "b.py")
+        _git(repo, "commit", "-q", "-m", f"both {i}")
+
+    before = git_cochange(repo)
+    _git(repo, "config", "log.showRoot", "false")
+    after = git_cochange(repo)
+    assert before is not None and after is not None
+    a, b = _p(repo, "a.py"), _p(repo, "b.py")
+
+    assert (after.counts, after.pair_support) == (before.counts, before.pair_support)
+    assert after.counts == {a: 2, b: 2}
+    assert after.pair_support == {_key(a, b): 2}
+
+
 def test_git_cochange_folds_rename_into_pair(tmp_path: Path):
     repo = tmp_path
     _init_repo(repo)

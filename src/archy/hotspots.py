@@ -139,6 +139,7 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
         "-c",
         "core.quotePath=false",
         "log",
+        "--root",
         "-M",
         "--name-status",
         "--format=",

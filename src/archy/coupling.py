@@ -176,6 +176,7 @@ def git_cochange(
         "-c",
         "core.quotePath=false",
         "log",
+        "--root",
         "-M",
         "--name-status",
         "--format=%H",

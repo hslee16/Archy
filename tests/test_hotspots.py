@@ -141,6 +141,30 @@ def test_git_churn_counts_commits_per_file(tmp_path: Path):
     assert churn[b_key] == 1
 
 
+def test_git_churn_is_independent_of_log_show_root(tmp_path: Path):
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    (repo / "b.py").write_text("y = 1\n")
+    _git(repo, "add", "a.py", "b.py")
+    _git(repo, "commit", "-q", "-m", "init")
+    (repo / "a.py").write_text("x = 2\n")
+    _git(repo, "commit", "-q", "-am", "tweak a")
+
+    before = git_churn(repo)
+    _git(repo, "config", "log.showRoot", "false")
+    after = git_churn(repo)
+
+    assert (
+        before
+        == after
+        == {
+            str((repo / "a.py").resolve()): 2,
+            str((repo / "b.py").resolve()): 1,
+        }
+    )
+
+
 def test_git_churn_folds_renamed_file_history_onto_current_path(tmp_path: Path):
     """Regression for #166: a renamed file must keep its full churn on the
     current path. Without rename folding, `git log` splits the history across
