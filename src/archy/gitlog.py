@@ -313,6 +313,8 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
             continue
         path = next(fields)
         (removed if status == "D" else present).add(path)
+    # `git rm --cached` reports a deletion but leaves the file on disk.
+    removed = {path for path in removed if not (repo / path).exists()}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
