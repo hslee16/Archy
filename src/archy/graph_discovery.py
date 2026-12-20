@@ -595,21 +595,27 @@ def _iter_python_files(
     for path in sorted(_pruned_rglob(root, "*.py", ignored, extra_roots)):
         if _is_directory(path):
             continue
-        if path.is_symlink():
-            try:
-                path.resolve(strict=True)
-            except (OSError, RuntimeError) as exc:
-                warnings.warn(
-                    UNREADABLE_SYMLINK_MESSAGE.format(
-                        name=_display_path(path, root.resolve()), reason=exc
-                    ),
-                    UnreadableSymlinkWarning,
-                    stacklevel=2,
-                )
-                continue
+        if _is_unreadable_symlink(path, root):
+            continue
         if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         yield path
+
+
+def _is_unreadable_symlink(path: Path, root: Path) -> bool:
+    """Warn and return True when `path` is a symlink whose target cannot be resolved."""
+    if not path.is_symlink():
+        return False
+    try:
+        path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        warnings.warn(
+            UNREADABLE_SYMLINK_MESSAGE.format(name=_display_path(path, root.resolve()), reason=exc),
+            UnreadableSymlinkWarning,
+            stacklevel=2,
+        )
+        return True
+    return False
 
 
 def _is_directory(path: Path) -> bool:
