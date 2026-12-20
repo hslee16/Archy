@@ -68,7 +68,7 @@ def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
     except (FileNotFoundError, NotADirectoryError):
         raise LayerConfigError(
             f"{label} does not exist "
-            f"(resolved to {candidate.absolute()!r}); "
+            f"(resolved to {candidate.absolute()}); "
             "create the directory or remove this entry."
         ) from None
     except OSError as exc:

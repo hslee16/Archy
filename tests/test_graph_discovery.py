@@ -431,8 +431,9 @@ def test_extra_root_errors_name_the_entry_and_the_config_file(tmp_path: Path):
     missing = refusal("gone", config_path=Path("archy.yaml"))
     assert missing == (
         f"`roots` entry 'gone' {cfg} does not exist (resolved to "
-        f"{(resolved / 'gone')!r}); create the directory or remove this entry."
+        f"{resolved / 'gone'}); create the directory or remove this entry."
     )
+    assert "PosixPath(" not in missing
     assert refusal("afile", config_path=Path("archy.yaml")) == (
         f"`roots` entry 'afile' {cfg} is not a directory: {resolved / 'afile'}"
     )
