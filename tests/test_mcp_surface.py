@@ -141,6 +141,42 @@ def test_manager_for_reuses_or_evicts_by_config(tmp_path: Path):
         _MANAGERS.clear()
 
 
+def test_a_subtree_that_loses_ownership_retires_its_manager(tmp_path: Path):
+    """#1615: `git init` above a served folder must stop the folder's watcher."""
+    from archy.mcp_runs import _MANAGERS, _manager_for
+
+    root = tmp_path / "repo"
+    child = root / "pkg"
+    child.mkdir(parents=True)
+    (child / "m.py").write_text("x = 1\n")
+    manager = _manager_for(child)
+    assert manager is not None
+    assert len(_MANAGERS) == 1
+
+    _init_git_repo(root)
+
+    assert _manager_for(child) is None
+    assert _MANAGERS == {}
+    assert manager.watching is False
+
+
+def test_a_parent_manager_retires_a_child_manager(tmp_path: Path):
+    """#1615: a child served before its parent must not keep a second index."""
+    from archy.mcp_runs import _MANAGERS, _manager_for
+
+    base = tmp_path / "g4"
+    child = base / "sub" / "child"
+    child.mkdir(parents=True)
+    (child / "m.py").write_text("x = 1\n")
+    child_manager = _manager_for(child)
+    parent_manager = _manager_for(base)
+    assert child_manager is not None and parent_manager is not None
+
+    assert _manager_for(child) is None
+    assert list(_MANAGERS.values()) == [parent_manager]
+    assert child_manager.watching is False
+
+
 def _subdir_project(root: Path) -> Path:
     """A committed git repo ignoring `/.archy/`, with a package nested in `src/app`.
 

@@ -15,7 +15,9 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from click.testing import CliRunner
 
+from archy.cli import main
 from archy.contracts import (
     ContractsConfigError,
     ContractsNotAvailable,
@@ -94,6 +96,24 @@ def test_run_contracts_violation_surfaces_chain(
     # The shape import-linter exposes; surface it through the wrap unchanged.
     assert chain["downstream_module"] == "top.b"
     assert chain["upstream_module"] == "top.a"
+
+
+def test_an_unmatched_ignore_import_is_a_typed_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1583: import-linter's MissingImport is not a bare traceback."""
+    _purge_top(monkeypatch)
+    _write_fixture(tmp_path, with_violation=False)
+    config = tmp_path / ".importlinter"
+    config.write_text(config.read_text() + "ignore_imports =\n    top.zzz -> top.yyy\n")
+
+    with pytest.raises(ContractsConfigError, match="No matches for ignored import"):
+        run_contracts(tmp_path)
+
+    result = CliRunner().invoke(main, ["contracts", str(tmp_path)])
+    assert result.exit_code == 2, result.output
+    assert "No matches for ignored import" in result.output
+    assert "Traceback" not in result.output
 
 
 def test_run_contracts_missing_config_raises(

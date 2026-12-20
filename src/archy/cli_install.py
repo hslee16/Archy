@@ -278,6 +278,18 @@ def _scope_of(location: str) -> Scope:
     return Scope.LOCAL if location == "local" else Scope.GLOBAL
 
 
+def _require_project_root(args: _TargetArgs) -> None:
+    """Refuse a missing local project root before an install or uninstall writes."""
+    root = args.project_root
+    if args.location != "local" or root is None:
+        return
+    if not root.exists():
+        raise click.BadParameter(
+            f"Directory '{root}' does not exist.",
+            param_hint="--project-root",
+        )
+
+
 @main.command()
 @_agent_target_options(
     target_help="Which agents to configure: auto-detected, all, or a comma list of ids.",
@@ -352,6 +364,7 @@ def _run_install_confirmed(args: _TargetArgs):
     """Run the install, or return None when the user declines the prompt."""
     from archy.install import resolve_targets, run_install
 
+    _require_project_root(args)
     adapters = resolve_targets(args.target)
     if not args.yes and not _confirm_targets(adapters, args.location, "configure"):
         return None
@@ -419,6 +432,7 @@ def _run_uninstall_confirmed(args: _TargetArgs):
     """Run the uninstall, or return None when the user declines the prompt."""
     from archy.install import resolve_targets, run_uninstall
 
+    _require_project_root(args)
     adapters = resolve_targets(args.target)
     if not args.yes and not _confirm_targets(adapters, args.location, "be removed from"):
         return None

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.gitlog import InvalidSinceError, resolve_since_log_args
 from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
+
+posix_only = pytest.mark.skipif(os.name == "nt", reason="these filenames are not legal on Windows")
 
 
 def _node(g: nx.DiGraph, name: str, *, path: str, cc_sum: int) -> None:
@@ -139,6 +142,37 @@ def test_git_churn_counts_commits_per_file(tmp_path: Path):
     b_key = str((repo / "b.py").resolve())
     assert churn[a_key] == 3
     assert churn[b_key] == 1
+
+
+@posix_only
+def test_git_churn_counts_paths_git_would_c_quote(tmp_path: Path):
+    """#1628: quotes, backslashes, tabs and newlines must survive `-z` parsing."""
+    repo = tmp_path
+    _init_repo(repo)
+    names = [
+        "pkg/back\\slash.py",
+        'pkg/q"dir.py',
+        "pkg/tab\tname.py",
+        "pkg/new\nline.py",
+    ]
+    for name in names:
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 0\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    for revision in range(1, 3):
+        for name in names:
+            (repo / name).write_text(f"x = {revision}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"revision {revision}")
+
+    churn = git_churn(repo)
+    assert churn is not None
+    assert {name: churn[str((repo / name).resolve())] for name in names} == {
+        name: 3 for name in names
+    }
 
 
 def test_git_churn_folds_renamed_file_history_onto_current_path(tmp_path: Path):
@@ -328,6 +362,75 @@ def test_git_churn_since_garbage_refuses(tmp_path: Path):
     result = CliRunner().invoke(main, ["hotspots", str(repo), "--since", "garbage-ref"])
     assert result.exit_code == 2
     assert "garbage-ref" in result.output
+
+
+def test_git_churn_since_missing_ref_with_a_digit_is_refused(tmp_path: Path):
+    """#1621: git's approxidate reads a fragment of these as a date."""
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    for value in (
+        "v2",
+        "v1.0",
+        "release-2",
+        "1.2.3",
+        "HEAD~99",
+        "v1~50",
+        "2024-13-45",
+        "2 weks ago",
+    ):
+        with pytest.raises(InvalidSinceError) as raised:
+            git_churn(repo, since=value)
+        assert value in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1 minute ago",
+        "2 weeks ago",
+        "yesterday",
+        "2024-01-01",
+        "Jan 1 2024",
+        "Mon, 01 Jan 2024 00:00:00 +0000",
+    ],
+)
+def test_git_churn_accepts_known_date_spellings(tmp_path: Path, value: str):
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    assert resolve_since_log_args(repo, value) == (f"--since={value}",)
+
+
+def test_git_churn_since_tag_missing_from_a_shallow_clone_is_refused(tmp_path: Path):
+    """#1621: a shallow clone without the tag must refuse, not date-parse the name."""
+    full = tmp_path / "full"
+    full.mkdir()
+    _init_repo(full)
+    (full / "a.py").write_text("x = 1\n")
+    _git(full, "add", ".")
+    _git(full, "commit", "-q", "-m", "tagged")
+    _git(full, "tag", "v1.0.0")
+    (full / "a.py").write_text("x = 2\n")
+    _git(full, "add", ".")
+    _git(full, "commit", "-q", "-m", "after tag")
+
+    shallow = tmp_path / "shallow"
+    _git(tmp_path, "clone", "-q", "--depth", "1", full.resolve().as_uri(), str(shallow))
+    tag = subprocess.run(
+        ["git", "-C", str(shallow), "rev-parse", "--verify", "--quiet", "v1.0.0^{commit}"],
+        capture_output=True,
+    )
+    assert tag.returncode != 0
+
+    with pytest.raises(InvalidSinceError, match=r"v1\.0\.0"):
+        git_churn(shallow, since="v1.0.0")
 
 
 def test_git_churn_since_one_minute_ago_is_accepted(tmp_path: Path):

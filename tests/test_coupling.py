@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json as _json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -24,6 +25,8 @@ from archy.impact import Impact
 from archy.mcp_runs import run_impact
 from archy.mcp_runs_git import run_duplicates
 from archy.mcp_runs_graph import _with_co_changed
+
+posix_only = pytest.mark.skipif(os.name == "nt", reason="these filenames are not legal on Windows")
 
 # --------------------------------------------------------------------------- #
 # compute_coupling unit tests (constructed graph + CoChangeData, no disk)
@@ -229,6 +232,35 @@ def test_git_cochange_counts_pair_support(tmp_path: Path):
     a, b = _p(repo, "a.py"), _p(repo, "b.py")
     assert data.counts[a] == 4 and data.counts[b] == 3
     assert data.pair_support[_key(a, b)] == 3
+
+
+@posix_only
+def test_git_cochange_counts_paths_git_would_c_quote(tmp_path: Path):
+    """#1628: `-z` keeps quoted, tabbed and newline-bearing paths in one commit."""
+    repo = tmp_path
+    _init_repo(repo)
+    names = [
+        "pkg/back\\slash.py",
+        'pkg/q"dir.py',
+        "pkg/tab\tname.py",
+        "pkg/new\nline.py",
+    ]
+    for name in names:
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x = 0\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    for revision in range(1, 3):
+        for name in names:
+            (repo / name).write_text(f"x = {revision}\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"revision {revision}")
+
+    data = git_cochange(repo)
+    assert data is not None
+    assert {name: data.counts[_p(repo, name)] for name in names} == {name: 3 for name in names}
 
 
 def test_git_cochange_folds_rename_into_pair(tmp_path: Path):

@@ -199,12 +199,12 @@ def _prepare_install(
     write_system: WriteSystem,
     errors: list[str],
 ) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
-    notes = _denied_notes(plan, write_system)
     try:
+        notes = _denied_notes(plan, write_system)
         return render_plan(plan, write_system), notes
     except InstallError as exc:
         errors.append(f"{adapter.id}: {exc}")
-        return [], notes
+        return [], ()
 
 
 def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
@@ -213,7 +213,13 @@ def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[st
     for action in plan:
         if action.kind != "permissions":
             continue
-        skipped = denied_archy_permission_patterns(write_system.read_text(action.path))
+        try:
+            skipped = denied_archy_permission_patterns(write_system.read_text(action.path))
+        except InstallError as exc:
+            message = str(exc)
+            if str(action.path) not in message:
+                raise InstallError(f"{action.path}: {message}") from exc
+            raise
         if skipped:
             notes.append("left denied (not added to allow): " + ", ".join(skipped))
     return tuple(notes)

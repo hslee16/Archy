@@ -87,6 +87,14 @@ def test_blank_and_comment_lines_are_not_code_lines():
     assert SMELL_LARGE in _smells(padded + "    x = 1\n")  # one more real line flips it
 
 
+def test_form_feed_and_u2028_do_not_shift_the_large_method_window():
+    source = 'import os\n\x0c\nMESSAGE = "before\u2028after"\n\ndef f():\n' + "    x = 1\n" * 69
+
+    flagged = [f for f in function_findings(source) if f.smell == SMELL_LARGE]
+
+    assert [(f.line, f.value, f.threshold) for f in flagged] == [(5, 70, 70)]
+
+
 def test_nesting_flags_at_four_levels_not_three():
     three = (
         "def f(a):\n    if a:\n        for _ in a:\n            while a:\n                pass\n"

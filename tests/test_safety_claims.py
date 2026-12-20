@@ -85,7 +85,7 @@ GIT_REV_PARSE_ARGS = frozenset(
         "--quiet",
     }
 )
-GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1"})
+GIT_LOG_ARGS = frozenset({"-M", "-z", "--name-status", "--format=", "--format=%H", "-1"})
 # `blame` reads line history, `diff` and `ls-files` list paths: none can write.
 GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
 GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})

@@ -52,6 +52,11 @@ def validate_extra_roots(
         resolved = _resolve_extra_root(entry, project, label)
         if not resolved.is_dir():
             raise LayerConfigError(f"{label} is not a directory: {resolved}")
+        if resolved == project:
+            raise LayerConfigError(
+                f"{label} is the scan root itself; remove it from `roots` "
+                "(the scan root is already included)."
+            )
         if not resolved.is_relative_to(project):
             raise LayerConfigError(
                 f"{label} resolves outside the project directory {project}: {resolved}"
@@ -68,7 +73,7 @@ def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
     except (FileNotFoundError, NotADirectoryError):
         raise LayerConfigError(
             f"{label} does not exist "
-            f"(resolved to {candidate.absolute()!r}); "
+            f"(resolved to {candidate.absolute()}); "
             "create the directory or remove this entry."
         ) from None
     except OSError as exc:
