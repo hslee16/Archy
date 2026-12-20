@@ -397,7 +397,7 @@ def _score_risk(delta: float) -> float:
 
 
 def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ...]:
-    items.sort(key=lambda i: (-i.risk, i.description))
+    items.sort(key=lambda i: (-round(i.risk, 2), i.description))
     return tuple(items[:top_n])
 
 

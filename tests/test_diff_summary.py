@@ -92,6 +92,21 @@ def test_summary_top_n_cutoff(tmp_path: Path):
     assert len(summary.top_regressions) <= 3
 
 
+def test_equal_displayed_risks_break_ties_by_description_before_truncation():
+    delta = ScoreDelta(
+        overall=-0.1,
+        modularity=0.0,
+        acyclicity=0.0,
+        depth=0.8 - 1.0,
+        equality=-0.25,
+        complexity=0.0,
+    )
+
+    summary = summarize_diff(_report(score_delta=delta), nx.DiGraph(), top_n=1)
+
+    assert summary.top_regressions[0].description == "depth dropped -0.200"
+
+
 def test_summary_orders_by_risk_descending(tmp_path: Path):
     summary = _make_cycle_summary(tmp_path)
     risks = [item.risk for item in summary.top_regressions]
