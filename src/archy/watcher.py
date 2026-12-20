@@ -60,6 +60,7 @@ DEBOUNCE_SECONDS = 2.0
 class _ObserverLike(Protocol):
     """The slice of watchdog's Observer the manager uses (avoids a hard import)."""
 
+    def is_alive(self) -> bool: ...
     def stop(self) -> None: ...
     def join(self, timeout: float | None = None) -> None: ...
 
@@ -190,7 +191,8 @@ class IndexManager:
 
     @property
     def watching(self) -> bool:
-        return self._observer is not None
+        observer = self._observer
+        return observer is not None and observer.is_alive()
 
     # --- watcher (background threads) ------------------------------------
     def start_watching(self) -> bool:
@@ -200,8 +202,9 @@ class IndexManager:
         sandboxed filesystem) leaves the manager fully functional via on-demand
         sync; the server must still serve.
         """
-        if self._observer is not None:
+        if self._observer is not None and self._observer.is_alive():
             return True
+        self._observer = None
         try:
             from watchdog.events import FileSystemEventHandler
             from watchdog.observers import Observer

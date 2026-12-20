@@ -249,6 +249,31 @@ def test_start_watching_idempotent(project: Path, tmp_path: Path):
         m.stop()
 
 
+def test_a_dead_observer_is_not_reported_as_watching(project: Path, tmp_path: Path):
+    """#1614: `watching` must reflect the observer thread, not a stale reference."""
+    m = _manager(project, tmp_path)
+
+    class DeadObserver:
+        def is_alive(self) -> bool:
+            return False
+
+        def stop(self) -> None:
+            pass
+
+        def join(self, timeout: float | None = None) -> None:
+            pass
+
+    try:
+        m._observer = DeadObserver()
+        assert m.watching is False
+        # A later call may replace the dead observer; it must never keep claiming
+        # the dead one is watching.
+        if m.start_watching():
+            assert m.watching is True
+    finally:
+        m.stop()
+
+
 def test_start_watching_falls_back_when_missing(project: Path, tmp_path: Path, monkeypatch):
     # Force the lazy `import watchdog...` to fail; the manager must stay usable.
     monkeypatch.setitem(sys.modules, "watchdog.observers", None)
