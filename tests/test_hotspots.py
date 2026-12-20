@@ -397,3 +397,27 @@ def test_cli_hotspots_json_note_matches_text_when_empty(tmp_path: Path):
         assert payload["total"] == 0
         assert payload["note"] == expected
         assert text_res.output.strip() == f"# {payload['note']}"
+
+
+def test_git_churn_keeps_the_root_commit_under_log_show_root_false(tmp_path: Path):
+    """A user's `log.showRoot=false` must not drop the root commit from churn (#1630)."""
+    repo = tmp_path
+    _init_repo(repo)
+    (repo / "a.py").write_text("x = 1\n")
+    (repo / "b.py").write_text("y = 1\n")
+    _git(repo, "add", "a.py", "b.py")
+    _git(repo, "commit", "-q", "-m", "init")
+
+    (repo / "a.py").write_text("x = 2\n")
+    _git(repo, "add", "a.py")
+    _git(repo, "commit", "-q", "-m", "tweak a")
+
+    default = git_churn(repo)
+    assert default is not None
+    _git(repo, "config", "log.showRoot", "false")
+    assert git_churn(repo) == default
+
+    a_key = str((repo / "a.py").resolve())
+    b_key = str((repo / "b.py").resolve())
+    assert default[a_key] == 2
+    assert default[b_key] == 1

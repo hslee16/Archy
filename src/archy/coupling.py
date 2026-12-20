@@ -169,6 +169,8 @@ def git_cochange(
     # so the `R` lines the rename-folding relies on are always present.
     # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
     # prints them quoted and octal-escaped, which never joins to a graph node.
+    # `--root` forces the root commit's diff regardless of the user's
+    # `log.showRoot=false`, which would otherwise drop it from every count.
     cmd = [
         "git",
         "-C",
@@ -177,6 +179,7 @@ def git_cochange(
         "core.quotePath=false",
         "log",
         "-M",
+        "--root",
         "--name-status",
         "--format=%H",
     ]

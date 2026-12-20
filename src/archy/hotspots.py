@@ -132,6 +132,8 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     # config so the `R` lines we rely on are always present.
     # `core.quotePath=false` keeps non-ASCII paths as raw UTF-8; by default git
     # prints them quoted and octal-escaped, which never joins to a graph node.
+    # `--root` forces the root commit's diff regardless of the user's
+    # `log.showRoot=false`, which would otherwise drop it from every count.
     cmd = [
         "git",
         "-C",
@@ -140,6 +142,7 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
         "core.quotePath=false",
         "log",
         "-M",
+        "--root",
         "--name-status",
         "--format=",
     ]
