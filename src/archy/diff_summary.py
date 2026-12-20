@@ -449,6 +449,8 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
     # nothing, and the headline must not read as if it did nothing (#873).
     if smells.newly_suppressed:
         parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
+    if smells.newly_unsuppressed:
+        parts.append(f"smells no longer suppressed {len(smells.newly_unsuppressed)}")
     return parts
 
 
