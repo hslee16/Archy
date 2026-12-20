@@ -57,9 +57,10 @@ Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log ...`, `blame -w -p -- <file>`,
-`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`
-or `archive --format=tar <ref>`, with the arguments the test allows for each, and
-all eight subcommands are actually exercised. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
+`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
+`ls-files -v -z` or `archive --format=tar <ref>`, with the arguments the test allows for each, and
+all eight subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
+`archy diff --since REF` can leave paths a sparse checkout never reads out of the baseline. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
 `archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
 that differ from a ref (`archy health --since REF`), and `ls-files --cached` the files
 a ref could hold (`archy diff --since REF`). `archive` is what

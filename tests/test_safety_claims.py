@@ -90,7 +90,7 @@ GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1
 GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
 GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
 GIT_LS_FILES_ARGS = frozenset(
-    {"--cached", "--others", "--ignored", "--exclude-standard", "-z", "--", "*.py"}
+    {"--cached", "--others", "--ignored", "--exclude-standard", "-v", "-z", "--", "*.py"}
 )
 # `ls-tree` lists a tree and `show REF:PATH` prints one blob: neither writes.
 GIT_LS_TREE_ARGS = frozenset({"-r", "-z", "HEAD"})
