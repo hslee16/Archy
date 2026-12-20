@@ -490,15 +490,22 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
 
 
 def test_dsm_ascii_rejects_oversized_with_helpful_message(tmp_path: Path):
-    pkg = tmp_path / "big"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    for i in range(20):
-        (pkg / f"m{i}.py").write_text("")
-    result = CliRunner().invoke(main, ["dsm", str(tmp_path), "--max-nodes", "5"])
+    project = _make_three_module_project(tmp_path)
+    result = CliRunner().invoke(main, ["dsm", str(project), "--max-nodes", "3"])
+    assert result.exit_code == 2
+    assert result.stdout == ""
+    assert "exceeds max_nodes=3" in result.stderr
+    assert "--focus" in result.stderr
+    assert "--format=json" in result.stderr
+
+
+def test_dsm_ascii_limit_accepts_exact_size_and_does_not_cap_json(tmp_path: Path):
+    project = _make_three_module_project(tmp_path)
+    # The package itself is the fourth module.
+    result = CliRunner().invoke(main, ["dsm", str(project), "--max-nodes", "4"])
     assert result.exit_code == 0
-    assert "exceeds max_nodes" in result.output
-    assert "--focus" in result.output
+    assert "DSM (n=4," in result.stdout
+    assert len(_dsm_json(project, "--max-nodes", "3")["ordering"]) == 4
 
 
 @pytest.mark.parametrize(
