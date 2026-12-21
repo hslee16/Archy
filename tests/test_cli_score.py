@@ -306,6 +306,35 @@ def test_score_strict_json_gate_names_the_baseline_row(tmp_path: Path):
     assert gate["previous_timestamp"] == "2026-05-09T13:45:07Z"
 
 
+@pytest.mark.parametrize(
+    ("command", "directory"),
+    [
+        (["snapshot"], None),
+        (["score", "--record"], None),
+        (["snapshot"], "baseline.json"),
+        (["score", "--record"], "history.jsonl"),
+        (["trend"], "history.jsonl"),
+    ],
+)
+def test_wrong_state_path_type_names_the_path(
+    tmp_path: Path, command: list[str], directory: str | None
+):
+    project = _make_acyclic_project(tmp_path)
+    target = project / ".archy"
+    if directory is None:
+        target.write_text("occupied")
+    else:
+        target /= directory
+        target.mkdir(parents=True)
+
+    result = CliRunner().invoke(main, [*command, str(project)])
+
+    assert result.exit_code == 2, result.exception
+    assert len(result.stderr.splitlines()) == 1
+    assert result.stderr.startswith("Error: ")
+    assert str(target) in result.stderr
+
+
 def test_trend_json_output(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     runner = CliRunner()
