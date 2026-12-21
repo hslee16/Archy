@@ -45,6 +45,8 @@ archy is not a linter, a type checker or a code search tool, and it does not fix
 | New import cycles and violations, without fixing the old ones first | `archy diff --strict --since origin/main` |
 | A drop in the structural score since the last recorded one | `archy score --strict`, after `archy score --record` |
 
+`archy contracts` checks `setup.cfg` (with an `[importlinter]` section), then `.importlinter`, then `pyproject.toml` (with `[tool.importlinter]`) unless `--config` is passed.
+
 **Find what to improve.** These report and leave the decision to you:
 
 | Question | Command |
