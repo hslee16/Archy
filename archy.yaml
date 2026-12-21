@@ -21,6 +21,13 @@ layers:
   metrics:
     modules:
       - "archy.dsm"
+      - "archy.dsm_diff"
+      - "archy.dsm_fas"
+      - "archy.dsm_grouping"
+      - "archy.dsm_io"
+      - "archy.dsm_models"
+      - "archy.dsm_render"
+      - "archy.dsm_scope"
       - "archy.entrypoints"
       - "archy.gitlog"
       - "archy.instability"
