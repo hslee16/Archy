@@ -298,6 +298,28 @@ def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOption
         ) from exc
 
 
+@contextlib.contextmanager
+def _silenced_consoles() -> Iterator[None]:
+    """Mute import-linter's spinner and progress bar for the length of a run.
+
+    Both draw on rich consoles that write to stdout when `FORCE_COLOR` is set, which
+    corrupts `--format json` (#1695). The spinner uses import-linter's own console and
+    the progress bar rich's global one.
+    """
+    from importlinter.application import output
+    from rich import get_console
+
+    consoles = (output.console, get_console())
+    prior = [console.quiet for console in consoles]
+    for console in consoles:
+        console.quiet = True
+    try:
+        yield
+    finally:
+        for console, quiet in zip(consoles, prior, strict=True):
+            console.quiet = quiet
+
+
 def _drive_import_linter(
     *,
     config_path: Path | None = None,
@@ -332,7 +354,7 @@ def _drive_import_linter(
             os.chdir(config_path.parent)
             user_options = read_user_options(config_filename=config_path.name)
         _register_contract_types(user_options)
-        report = create_report(user_options, cache_dir=None)
+        report = _silenced_consoles()(create_report)(user_options, cache_dir=None)
     except (
         configparser.Error,
         FileNotFoundError,
