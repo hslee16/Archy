@@ -8,8 +8,8 @@ nests the result under `CheckPayload.contracts`) to consume.
 
 Config resolution order:
   1. Explicit `config_filename` argument (.importlinter or pyproject.toml).
-  2. `.importlinter` in the project root, else a `[importlinter]` section in
-     `setup.cfg` or `[tool.importlinter]` in `pyproject.toml` (#1227): the
+  2. A `[importlinter]` section in `setup.cfg`, else `.importlinter`, else
+     `[tool.importlinter]` in `pyproject.toml`, in the project root (#1227, #1584): the
      canonical contracts config.
      Supports all five contract types (Layers, Forbidden, Independence,
      Protected, AcyclicSiblings) and `ignore_imports` whitelists for
@@ -180,8 +180,9 @@ def run_contracts(
     runtime `import` resolution.
 
     Config resolution: `config_filename` (if given) wins; otherwise prefers
-    import-linter's own config in `project_dir` (`.importlinter`, a `[importlinter]`
-    section of `setup.cfg`, or `[tool.importlinter]` in `pyproject.toml`, #1227);
+    import-linter's own config in `project_dir` (a `[importlinter]` section of
+    `setup.cfg`, then `.importlinter`, then `[tool.importlinter]` in
+    `pyproject.toml`, #1227, #1584);
     otherwise falls back to translating
     `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
     A caller that ran a layer check passes the config it used, so the
@@ -202,8 +203,8 @@ def run_contracts(
     )
     if not archy_yaml_path.exists():
         raise ContractsConfigError(
-            f"no contracts config found in {project_dir}: expected `.importlinter`, "
-            "`setup.cfg` (`[importlinter]`), "
+            f"no contracts config found in {project_dir}: expected `setup.cfg` "
+            "(`[importlinter]`), `.importlinter`, "
             "`pyproject.toml` (`[tool.importlinter]`) "
             "(canonical, supports all five contract types and ignore_imports whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
@@ -227,16 +228,16 @@ def run_contracts(
 def _discovered_config(project_dir: Path) -> Path | None:
     """The first file in `project_dir` that carries import-linter contracts.
 
-    `lint-imports` reads `.importlinter`, `setup.cfg` and `pyproject.toml`; a
+    `lint-imports` reads `setup.cfg`, `.importlinter` and `pyproject.toml` in order; a
     `setup.cfg` or `pyproject.toml` only counts when it holds the import-linter
     section, since most projects have those files for other tools (#1227).
     """
-    candidate = project_dir / ".importlinter"
-    if candidate.is_file():
-        return candidate
     setup_cfg = project_dir / "setup.cfg"
     if setup_cfg.is_file() and _cfg_has_section(setup_cfg):
         return setup_cfg
+    candidate = project_dir / ".importlinter"
+    if candidate.is_file():
+        return candidate
     pyproject = project_dir / "pyproject.toml"
     if pyproject.is_file() and _toml_has_section(pyproject):
         return pyproject
