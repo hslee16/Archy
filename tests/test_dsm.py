@@ -8,6 +8,7 @@ import networkx as nx
 import pytest
 from pydantic import ValidationError
 
+from archy import dsm_fas
 from archy.dsm import (
     DSM,
     SUMMARY_BACK_EDGE_SAMPLE,
@@ -810,3 +811,31 @@ def test_a_new_self_edge_is_not_a_back_edge():
 
     assert any(c.row == c.col for c in diff_dsm(before, after).added)
     assert diff_dsm(before, after).new_back_edges == ()
+
+
+def test_greedy_order_peels_by_degrees_that_shrink_as_vertices_leave(monkeypatch):
+    """Hand-worked on a-c, b-a, c-b, c-d, d-a, d-c (source depends on target).
+
+    Out/in degrees are a 1/2, b 1/1, c 2/2, d 2/1. No source or sink, so d (the
+    largest out minus in) goes to the front. That leaves a, b and c at 1/1, so the
+    name picks a for the front. Then b has no outgoing edge and goes to the back,
+    which leaves c with none either, so it goes just before b.
+    """
+    monkeypatch.setattr(dsm_fas, "_FAS_EXACT_LIMIT", 1)
+    edges = [("a", "c"), ("b", "a"), ("c", "b"), ("c", "d"), ("d", "a"), ("d", "c")]
+    graph = _g(*edges)
+
+    assert dsm_fas.back_edge_order(graph, "abcd") == ("d", "a", "c", "b")
+
+
+def test_render_ascii_rules_columns_and_separates_group_blocks():
+    """a depends on b, so b is Layer-0 and a Layer-1 and each is its own block."""
+    dsm = build_dsm(_g(("a", "b")), group_by="layer")
+
+    assert render_ascii(dsm, label_width=4).splitlines()[-5:] == [
+        "        1 | 2",
+        "        --+--",
+        "1 a    \\ | X",
+        "",
+        "2 b    . | \\",
+    ]

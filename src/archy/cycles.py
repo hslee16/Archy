@@ -130,45 +130,53 @@ def find_cycles(graph: nx.DiGraph, *, min_size: int = 2) -> list[Cycle]:
     that happen to be their own SCC because they have no inbound mutual
     relationship).
     """
-    cycles: list[Cycle] = []
-    for component in nx.strongly_connected_components(graph):
-        size = len(component)
-        if size == 1:
-            node = next(iter(component))
-            if not graph.has_edge(node, node):
-                continue
-        elif size < min_size:
-            continue
-        modules = tuple(sorted(component))
-        component_set = set(component)
-        edges: list[CycleEdge] = []
-        for u in modules:
-            for v in graph.successors(u):
-                if v in component_set:
-                    data = graph[u][v]
-                    edges.append(
-                        CycleEdge(
-                            source=u,
-                            target=v,
-                            lines=tuple(data.get("lines", ())),
-                            path=graph.graph.get("relative_paths", {}).get(u, ""),
-                            deferred=bool(data.get("deferred", False)),
-                            kinds=tuple(data.get("kinds", ())),
-                            call_lines=tuple(data.get("call_lines", ())),
-                        )
-                    )
-        edges.sort(key=lambda e: (e.source, e.target))
-        guarded = sum(
-            1 for e in edges if graph[e.source][e.target].get("type_checking_only", False)
-        )
-        cycles.append(
-            Cycle(
-                modules=modules,
-                edges=tuple(edges),
-                type_checking_edges=guarded,
-                deferred_edges=sum(1 for e in edges if e.deferred),
-                import_time=_has_eager_cycle(component_set, edges),
-            )
-        )
+    cycles = [
+        _cycle(graph, component)
+        for component in nx.strongly_connected_components(graph)
+        if _is_cycle(graph, component, min_size)
+    ]
     cycles.sort(key=lambda c: (not c.import_time, -len(c.modules), c.modules[0]))
     return cycles
+
+
+def _is_cycle(graph: nx.DiGraph, component: set[str], min_size: int) -> bool:
+    """A self-edge for a lone module, `min_size` members for a larger component."""
+    if len(component) == 1:
+        node = next(iter(component))
+        return graph.has_edge(node, node)
+    return len(component) >= min_size
+
+
+def _cycle(graph: nx.DiGraph, component: set[str]) -> Cycle:
+    modules = tuple(sorted(component))
+    component_set = set(component)
+    edges = _edges_within(graph, modules)
+    guarded = sum(1 for e in edges if graph[e.source][e.target].get("type_checking_only", False))
+    return Cycle(
+        modules=modules,
+        edges=tuple(edges),
+        type_checking_edges=guarded,
+        deferred_edges=sum(1 for e in edges if e.deferred),
+        import_time=_has_eager_cycle(component_set, edges),
+    )
+
+
+def _edges_within(graph: nx.DiGraph, modules: tuple[str, ...]) -> list[CycleEdge]:
+    """Every edge between two of `modules`, sorted by source then target."""
+    members = set(modules)
+    edges = [_cycle_edge(graph, u, v) for u in modules for v in graph.successors(u) if v in members]
+    edges.sort(key=lambda e: (e.source, e.target))
+    return edges
+
+
+def _cycle_edge(graph: nx.DiGraph, source: str, target: str) -> CycleEdge:
+    data = graph[source][target]
+    return CycleEdge(
+        source=source,
+        target=target,
+        lines=tuple(data.get("lines", ())),
+        path=graph.graph.get("relative_paths", {}).get(source, ""),
+        deferred=bool(data.get("deferred", False)),
+        kinds=tuple(data.get("kinds", ())),
+        call_lines=tuple(data.get("call_lines", ())),
+    )

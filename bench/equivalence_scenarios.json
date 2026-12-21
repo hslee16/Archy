@@ -2037,5 +2037,170 @@
     "append": {
       "archy.yaml": "\nrequired:\n  - {source: 'models.**', must_reach: 'routes.**', reason: canary}\n"
     }
+  },
+  {
+    "name": "dsm ascii community with a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "community"
+    ],
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "dsm ascii layer with a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "layer"
+    ],
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "dsm ascii topological with a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "topological"
+    ],
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "dsm json calls weight",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--weight",
+      "calls",
+      "--format",
+      "json"
+    ],
+    "append": {
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "dsm package and focus",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--package",
+      "services",
+      "--focus",
+      "services.article_service",
+      "--focus-depth",
+      "2"
+    ]
+  },
+  {
+    "name": "dsm unknown package",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--package",
+      "servces."
+    ]
+  },
+  {
+    "name": "dsm unknown focus within package",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--package",
+      "services",
+      "--focus",
+      "services.articl"
+    ]
+  },
+  {
+    "name": "dsm too wide for ascii",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--max-nodes",
+      "2"
+    ]
+  },
+  {
+    "name": "dsm diff closes a cycle",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "topological",
+      "--diff",
+      "{corpus}/repositories/__init__.py"
+    ],
+    "append": {
+      "repositories/__init__.py": "{\"cells\": [{\"col\": 5, \"row\": 3, \"weight\": 1.0}, {\"col\": 6, \"row\": 5, \"weight\": 1.0}, {\"col\": 7, \"row\": 6, \"weight\": 1.0}], \"group_by\": \"topological\", \"groups\": [{\"label\": \"DAG\", \"members\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"]}], \"ordering\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"], \"weight\": \"imports\"}",
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
+  },
+  {
+    "name": "dsm diff adds and removes edges",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "topological",
+      "--diff",
+      "{corpus}/repositories/__init__.py"
+    ],
+    "append": {
+      "repositories/__init__.py": "{\"cells\": [{\"col\": 6, \"row\": 5, \"weight\": 1.0}, {\"col\": 7, \"row\": 6, \"weight\": 1.0}, {\"row\": 7, \"col\": 0, \"weight\": 3.0}], \"group_by\": \"topological\", \"groups\": [{\"label\": \"DAG\", \"members\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"]}], \"ordering\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"], \"weight\": \"imports\"}"
+    }
+  },
+  {
+    "name": "dsm diff against a non snapshot",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "args": [
+      "dsm",
+      "{corpus}",
+      "--group",
+      "topological",
+      "--diff",
+      "{corpus}/repositories/__init__.py"
+    ],
+    "append": {
+      "repositories/__init__.py": "{\"ordering\": []}"
+    }
+  },
+  {
+    "name": "mcp dsm diff",
+    "corpus": "bench/fixtures/conduit_clean/compliant",
+    "call": "archy.mcp_runs:run_dsm",
+    "kwargs": {
+      "path": "{corpus}",
+      "group_by": "layer",
+      "focus": null,
+      "response_format": "full",
+      "weight": "calls",
+      "package": null,
+      "focus_depth": 1,
+      "baseline_path": "{corpus}/repositories/__init__.py"
+    },
+    "append": {
+      "repositories/__init__.py": "{\"cells\": [{\"col\": 6, \"row\": 5, \"weight\": 1.0}, {\"col\": 7, \"row\": 6, \"weight\": 1.0}, {\"row\": 7, \"col\": 0, \"weight\": 3.0}], \"group_by\": \"topological\", \"groups\": [{\"label\": \"DAG\", \"members\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"]}], \"ordering\": [\"models\", \"repositories\", \"routes\", \"routes.articles\", \"services\", \"services.article_service\", \"repositories.article_repo\", \"models.article\"], \"weight\": \"imports\"}",
+      "models/article.py": "\nfrom services.article_service import list_articles\n"
+    }
   }
 ]
