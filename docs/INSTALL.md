@@ -239,7 +239,9 @@ whole file instead, secrets included);
   re-run.
 - **Permission prompts still appear in Claude Code:** the allowlist seed only
   applies to the scope you installed. Re-run with the matching `--location`, or
-  paste the `permissions.allow` block manually.
+  copy the `permissions.allow` entries into that scope's settings file from the
+  output of `uvx archy install --print-config claude --full --location local`
+  (or `--location global`), which writes nothing.
 
 ## For maintainers: adding a client
 
