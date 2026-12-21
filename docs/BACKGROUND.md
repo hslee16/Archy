@@ -77,7 +77,7 @@ That is the shape of the whole thing. **Layout is visible in a file tree. Direct
 
 **What that means for what gets built.** Feature work premised on "agents will wreck your architecture" went off the table when that premise was retracted, and nothing since has put it back. What survives is narrower and has a number behind it: directional rules, transitive contracts and cycle detection, checked every session. That is a real job and archy does it. What the studies argue against is *more* of it: five of them produced no evidence that another feature is the missing piece, and the honest reading of headroom-limited results is that the next one will not be either.
 
-So the roadmap that was closed in July stays closed, and being active again did not reopen it. Work here goes into the loop that survived rather than into the list that did not: making what archy already computes arrive where an agent will actually read it, and saying honestly what each answer does and does not cover. Bugs get fixed and contributions are welcome, as before.
+The roadmap that closed in July is open again as of 2026-12-21, rewritten around that loop; reopening it did not revive the old list. Work here goes into making what archy already computes arrive where an agent will actually read it, and saying honestly what each answer does and does not cover. Bugs get fixed and contributions are welcome, as before.
 
 The full write-up, including the six measurement artifacts that nearly turned a failed study into a success story, is in [`docs/WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md). If you only read one thing about archy, read that.
 
@@ -195,15 +195,7 @@ If you are running archy on a real codebase I would like to hear what it found, 
 
 ## Roadmap
 
-**This roadmap is closed. Nothing below is planned**, and the project being active again does not revive it: current work is the loop described in the [status note](#status) at the top of this page, not this list. [`docs/ROADMAP.md`](ROADMAP.md) and [`docs/FUTURE.md`](FUTURE.md) carry the same closure and the reasoning behind it.
-
-Both phases of the index-and-install work shipped (Phase 1 install-DX in v0.25.0 / v0.26.0, Phase 2 persistent index + watcher in v0.27.0). What follows is kept as a record of what was considered and why, not as a plan. Several items rest on a premise that has since been retracted, so read [`docs/WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) before picking one up. Anyone is welcome to.
-
-Considered and never started:
-
-- **Per-module score breakdown** so an agent can ask "did my edit make *this module* worse?" rather than "did the project overall regress?". Pairs with `archy_diff`.
-- **Opt-in agent hooks (`archy install --hooks`)**: register a lifecycle hook in the agent client (Claude `Stop`, Cursor `afterFileEdit`, ...) that runs the archy gate automatically after edits, so the loop fires whether or not the agent remembers to call the tools. Spec: [`docs/SPEC_INSTALL_HOOKS.md`](SPEC_INSTALL_HOOKS.md).
-- **Static fragility proxy** (high-instability x high-fan-in) as a git-free hotspot stand-in. Advisory, not a score axis. (Duplicate-function detection has shipped as the `archy duplicates` CLI command: a two-tier surfacer with a primary "likely duplicate" list and a demoted "same-class / boilerplate variant" list. A literature review confirmed ~50% refactorability precision is the expected ceiling for any similarity-only detector, so the semantic call is left to the agent; change-history co-change is the precision layer, shipped as `demote_independent` (#242) on the change-coupling machinery [#131](https://github.com/hslee16/archy/issues/131). Exposed on both the CLI (`archy duplicates`) and MCP (`archy_duplicates`, the 14th tool).)
+The plan is [`docs/ROADMAP.md`](ROADMAP.md), reopened on 2026-12-21: what is being worked on now, what is next, and which questions are still open. Several older ideas rest on a premise that has since been retracted, so read [`docs/WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) before proposing one.
 
 The shipped history moved to [`docs/SHIPPED.md`](SHIPPED.md), grouped by the part of the tool
 each feature belongs to. It is a record of what was built, not evidence that any of it helped.

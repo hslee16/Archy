@@ -1,25 +1,11 @@
 # Future Features
 
-> **Status note, updated 2026-10-31: THIS ROADMAP IS STILL CLOSED, but archy is not.**
->
-> The project went back into active development on 2026-09-02 to test one more population, coding
-> agents running a small model on local hardware ([#408](https://github.com/hslee16/archy/issues/408)).
-> That question is now **closed, as six interventions, none positive** (Study 8 in
-> [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md)), and it reopened nothing below. The project stayed
-> active, pointed deeper into the loop it already serves rather than wider; the banner in
-> [`BACKGROUND.md`](BACKGROUND.md#status) says what that means. This roadmap closed on 2026-07-27 because
-> archy's premise was measured four times and came back rare each time, most recently in #369,
-> which found a real effect and found it capped at 12% by how seldom the mistake happens (results
-> in [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) Study 6 and `bench/greenfield_results.md`). **None
-> of that was retracted**, so the items here are still premised on a claim that did not hold.
-> Distribution work (#322 and children) remains parked. Live work is tracked in the open issues,
-> not in this file.
->
-> Everything below is kept because the design thinking is worth reading and because a closed
-> roadmap that has been *deleted* is indistinguishable from one that was never thought through.
-> Treat it as a record of what was considered and why, not as a plan. Anyone is welcome to pick an
-> item up, and **read [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) first**: several items here are
-> premised on a claim that has since been retracted.
+> **Status note, 2026-12-21: this file is a historical record, not the plan.** The live plan is
+> [`ROADMAP.md`](ROADMAP.md), reopened on this date. This list closed on 2026-07-27, when archy's
+> premise had been measured four times and come back rare each time ([#369](https://github.com/hslee16/archy/issues/369); results in
+> [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) Study 6 and `bench/greenfield_results.md`). None of
+> that was retracted, so **read [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) before picking an item
+> up**: several rest on a claim that did not hold.
 
 
 Concrete things to build next, with rough order. Items in brackets cite where the idea came from. Items annotated `[RESEARCH_METRICS.md §N]` are validated against the survey in [`RESEARCH_METRICS.md`](research/RESEARCH_METRICS.md).

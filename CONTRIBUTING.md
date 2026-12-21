@@ -33,16 +33,13 @@ What the maintainer commits to:
 - Review pull requests, including feature PRs. A narrow focus means I am not
   *driving* features outside it; it does not mean I will reject yours unread.
 - Keep CI green and the released package working.
+- Keep [`docs/ROADMAP.md`](docs/ROADMAP.md) current. It names direction, not
+  dates; [`docs/FUTURE.md`](docs/FUTURE.md) is a historical record.
 - No surprise re-licensing. archy is MIT and intended to stay that way. Any change would be announced in advance with rationale; released versions stay under their original license.
 - No commercial-feature gating in the OSS package. If a hosted version of archy ever exists, the OSS package will never be the lesser product.
 
 What the maintainer no longer commits to:
 
-- A general forward roadmap. [`docs/ROADMAP.md`](docs/ROADMAP.md) and
-  [`docs/FUTURE.md`](docs/FUTURE.md) stay closed and are kept as a record of
-  what was considered and why; several items in them rest on a claim that has
-  since been retracted, and reopening the project did not reopen them. What is
-  planned lives in the open issues, not in a roadmap file.
 - Building requested features myself, on any timeline.
 
 What contributors are asked to do:
