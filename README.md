@@ -1,13 +1,13 @@
 <!-- mcp-name: io.github.hslee16/archy -->
 
-<p align="center"><img src="docs/assets/logo-wordmark.png" alt="archy" width="420"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/hslee16/archy/main/docs/assets/logo-wordmark.png" alt="archy" width="420"></p>
 
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/archy?period=total&units=INTERNATIONAL_SYSTEM&left_color=BLACK&right_color=GREEN&left_text=downloads)](https://pepy.tech/projects/archy)
 [![PyPI](https://img.shields.io/pypi/v/archy.svg)](https://pypi.org/project/archy/)
 [![Python](https://img.shields.io/pypi/pyversions/archy.svg)](https://pypi.org/project/archy/)
 [![CI](https://github.com/hslee16/archy/actions/workflows/ci.yml/badge.svg)](https://github.com/hslee16/archy/actions/workflows/ci.yml)
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
-[![License](https://img.shields.io/pypi/l/archy.svg)](LICENSE)
+[![License](https://img.shields.io/pypi/l/archy.svg)](https://github.com/hslee16/archy/blob/main/LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hslee16/archy/badges/score.svg)](https://glama.ai/mcp/servers/hslee16/archy)
 
 **archy checks that a Python project's imports still match the architecture you intended.**
@@ -29,7 +29,7 @@ archy reads your source code (it never runs it), builds a graph of which module 
 
 It is a command-line tool for you and your CI, and an [MCP](https://modelcontextprotocol.io) server so AI coding agents can ask the same questions while they work. Python only. Free and MIT licensed, with no commercial version planned.
 
-![Four stacked layers, cli over policy over graph over parser, with imports allowed only downward and one upward import from graph into cli marked as a violation.](docs/assets/diagrams/layer-contract.png)
+![Four stacked layers, cli over policy over graph over parser, with imports allowed only downward and one upward import from graph into cli marked as a violation.](https://raw.githubusercontent.com/hslee16/archy/main/docs/assets/diagrams/layer-contract.png)
 
 You declare the layers and the forbidden directions in a small `archy.yaml` file. archy checks that the code still agrees, and exits non-zero when it does not.
 
@@ -41,7 +41,7 @@ archy is not a linter, a type checker or a code search tool, and it does not fix
 
 | Keeps out | Command |
 |---|---|
-| Imports that break your layers | `archy check`; `archy contracts` also follows indirect paths ([extra install](docs/CONFIGURATION.md#transitive-contracts-archy-contracts)) |
+| Imports that break your layers | `archy check`; `archy contracts` also follows indirect paths ([extra install](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md#transitive-contracts-archy-contracts)) |
 | New import cycles and violations, without fixing the old ones first | `archy diff --strict --since origin/main` |
 | A drop in the structural score since the last recorded one | `archy score --strict`, after `archy score --record` |
 
@@ -56,9 +56,9 @@ archy is not a linter, a type checker or a code search tool, and it does not fix
 | Which modules change together without importing each other? (needs git history) | `archy coupling` |
 | What does this edit reach, and which tests should run? | `archy impact --file PATH`, `archy affected --since origin/main` |
 
-The score combines modularity, cycles, dependency depth, evenness and complexity. It is a trend to watch, not a verdict: a bad edit can raise it, so gate on `check` and `diff` first ([how scoring works](docs/SCORING.md)).
+The score combines modularity, cycles, dependency depth, evenness and complexity. It is a trend to watch, not a verdict: a bad edit can raise it, so gate on `check` and `diff` first ([how scoring works](https://github.com/hslee16/archy/blob/main/docs/SCORING.md)).
 
-**What to expect.** In our own measurements, structural damage in existing codebases was rare for both people and AI agents, and we have not shown that running archy improves one by itself. The clearest gain was in new code: 3 of 25 agents building a backend got a dependency direction wrong, and none did with a checker in the loop. Treat the gates as cheap insurance and the reports as pointers for your judgment ([the evidence](docs/BACKGROUND.md#i-measured-the-premise-and-it-was-wrong)).
+**What to expect.** In our own measurements, structural damage in existing codebases was rare for both people and AI agents, and we have not shown that running archy improves one by itself. The clearest gain was in new code: 3 of 25 agents building a backend got a dependency direction wrong, and none did with a checker in the loop. Treat the gates as cheap insurance and the reports as pointers for your judgment ([the evidence](https://github.com/hslee16/archy/blob/main/docs/BACKGROUND.md#i-measured-the-premise-and-it-was-wrong)).
 
 ## How to use it
 
@@ -103,7 +103,7 @@ forbid:
 archy check .    # exits 1 on a violation
 ```
 
-Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](docs/CONFIGURATION.md).
+Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md).
 
 ### 4. Enforce it in CI
 
@@ -123,7 +123,7 @@ jobs:
           command: diff
 ```
 
-The same check locally is `archy diff . --strict --since "$(git merge-base origin/main HEAD)"`. Pre-commit hooks and other options are in [CI integration](docs/CI.md).
+The same check locally is `archy diff . --strict --since "$(git merge-base origin/main HEAD)"`. Pre-commit hooks and other options are in [CI integration](https://github.com/hslee16/archy/blob/main/docs/CI.md).
 
 ### 5. Connect your AI coding agent (optional)
 
@@ -132,21 +132,21 @@ uvx archy install      # Claude Code, Cursor, Codex, opencode, Continue, Copilot
 uvx archy uninstall    # removes it again
 ```
 
-This registers the archy MCP server with the agents it detects, after asking. Details are in [Installing into agents](docs/INSTALL.md).
+This registers the archy MCP server with the agents it detects, after asking. Details are in [Installing into agents](https://github.com/hslee16/archy/blob/main/docs/INSTALL.md).
 
 ## Documentation
 
 | To | Read |
 |---|---|
-| Get a first score step by step | [60-second tour](docs/SIXTY_SECOND_TOUR.md) |
-| Look up a command and its flags | [Command reference](docs/CLI.md) |
-| Write `archy.yaml` or transitive contracts | [Configuration](docs/CONFIGURATION.md) |
-| Set up CI and pre-commit | [CI integration](docs/CI.md) |
-| Use archy from an agent | [MCP server](docs/MCP.md), [agent feedback loop](docs/AGENT_LOOP.md) |
-| Understand the score | [Scoring](docs/SCORING.md), [case studies](docs/CASE_STUDIES.md) |
-| See why archy exists and what was measured | [Background](docs/BACKGROUND.md) |
-| Know what archy reads and writes on your machine | [Safety](docs/SAFETY.md) |
+| Get a first score step by step | [60-second tour](https://github.com/hslee16/archy/blob/main/docs/SIXTY_SECOND_TOUR.md) |
+| Look up a command and its flags | [Command reference](https://github.com/hslee16/archy/blob/main/docs/CLI.md) |
+| Write `archy.yaml` or transitive contracts | [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md) |
+| Set up CI and pre-commit | [CI integration](https://github.com/hslee16/archy/blob/main/docs/CI.md) |
+| Use archy from an agent | [MCP server](https://github.com/hslee16/archy/blob/main/docs/MCP.md), [agent feedback loop](https://github.com/hslee16/archy/blob/main/docs/AGENT_LOOP.md) |
+| Understand the score | [Scoring](https://github.com/hslee16/archy/blob/main/docs/SCORING.md), [case studies](https://github.com/hslee16/archy/blob/main/docs/CASE_STUDIES.md) |
+| See why archy exists and what was measured | [Background](https://github.com/hslee16/archy/blob/main/docs/BACKGROUND.md) |
+| Know what archy reads and writes on your machine | [Safety](https://github.com/hslee16/archy/blob/main/docs/SAFETY.md) |
 
 ## Contributing, security, license
 
-Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md). If you run archy on a real codebase, I would like to hear what it found, even if that was nothing. MIT, see [LICENSE](LICENSE).
+Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear what it found, even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).

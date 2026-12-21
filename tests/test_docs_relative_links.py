@@ -69,3 +69,27 @@ def test_the_checker_finds_a_deliberately_broken_link(tmp_path: Path):
 
     assert checked == 1
     assert broken == [(doc, "missing.md")]
+
+
+# PyPI renders README.md and resolves nothing relative to the repository, so the README
+# links by full URL. Those are checked here against the tree, as relative links are above.
+REPO_URL = re.compile(
+    r"https://(?:github\.com/hslee16/archy/blob|raw\.githubusercontent\.com/hslee16/archy)/main/"
+    r"([^)\s\"#?]+)"
+)
+
+
+def test_the_readme_has_no_relative_link_or_image_for_pypi_to_break():
+    text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    sources = re.findall(r'src="([^"]+)"', text)
+
+    assert _relative_links(REPO_ROOT / "README.md") == []
+    assert sources, "the image extractor found nothing"
+    assert [source for source in sources if not SCHEME.match(source)] == []
+
+
+def test_every_readme_url_into_this_repository_names_a_real_file():
+    targets = REPO_URL.findall((REPO_ROOT / "README.md").read_text(encoding="utf-8"))
+
+    assert len(targets) >= 15, f"url extractor found only {len(targets)}"
+    assert [target for target in targets if not (REPO_ROOT / target).is_file()] == []
