@@ -5,9 +5,7 @@ The **Foundations** entries predate per-release notes; everything after them is
 tagged with the version it landed in, v0.16 through v0.59.0. From v0.53.2 on, the
 [last section](#by-release-v0532-onward) lists each release in one place.
 
-This is a record, not a plan. The roadmap it used to sit inside is closed (see
-[`docs/BACKGROUND.md`](BACKGROUND.md#roadmap), [`docs/ROADMAP.md`](ROADMAP.md) and
-[`docs/FUTURE.md`](FUTURE.md)), and several entries below rest on a premise that
+This is a record, not a plan (that is [`docs/ROADMAP.md`](ROADMAP.md)), and several entries below rest on a premise that
 was later retracted, so read [`docs/WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md)
 before treating any of them as evidence that the idea worked. Shipping a feature
 and measuring that it helps are different claims, and this file only makes the

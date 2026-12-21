@@ -824,6 +824,9 @@ reviewed. The `good first issue` tickets stay open and several have already been
 landed by people who are not me. What stops is me driving new features, and the
 roadmap is marked closed rather than quietly left to rot.
 
+*(Added 2026-12-21: the [roadmap](ROADMAP.md) is open again, narrowed to the loop
+archy already serves. The measurements above stand.)*
+
 **What I am explicitly not claiming.** Not that archy is useless: it catches a
 real defect, and a separate study found that once one of these lands it is never
 repaired, so cheap prevention at the moment of writing is a coherent thing to

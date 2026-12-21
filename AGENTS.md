@@ -25,6 +25,13 @@ Only the rules outside this list are judgment calls. They were learned by
 getting it wrong, and each names the failure it came from, so you can judge
 whether it applies to what you are doing rather than following it blindly.
 
+## Keep the roadmap current
+
+[`docs/ROADMAP.md`](docs/ROADMAP.md) is the plan. Check it before choosing work.
+When you file an epic, or ship, drop or reprioritise something it lists, update
+the file in a PR, and after the merge refresh its copy in
+[#1705](https://github.com/hslee16/archy/issues/1705).
+
 ## Before you push: run what CI runs
 
 ```bash
