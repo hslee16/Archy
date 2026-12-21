@@ -394,6 +394,8 @@ def test_an_unresolved_remove_is_skipped_too(tmp_path: Path):
     result = find_simulate(g, add=[], remove=[("app.a", "app.bb")], project_root=project)
     assert result.applied.skipped == ("remove app.a -> app.bb",)
     assert result.applied.coverage == "none"
+    # Named even when no add spec failed beside it.
+    assert result.applied.unresolved == ("app.bb",)
 
 
 def test_a_file_path_endpoint_is_answered_with_a_file_path_in_the_form_typed(tmp_path: Path):

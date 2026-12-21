@@ -162,16 +162,7 @@ def score_gate(
     Legacy fallback preserves old histories, with the uncertainty on the wire.
     """
     rows, skipped = read_with_skipped(history_path)
-    previous = next(
-        (r for r in reversed(rows) if r.internal_only is internal_only),
-        None,
-    )
-
-    if previous is None:
-        previous = next(
-            (r for r in reversed(rows) if r.internal_only is None),
-            None,
-        )
+    previous = _baseline_row(rows, internal_only)
 
     scope = "internal-only" if internal_only else "all modules"
     project = shlex.quote(str(history_path.parent.parent))
@@ -186,16 +177,12 @@ def score_gate(
     if previous is not None and previous.internal_only is None:
         reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
     elif previous is None:
-        missing = f"no recorded score for {scope}" if rows else "no prior score recorded"
-        skipped_note = f" ({skipped} unreadable record(s) skipped)" if skipped else ""
-        reason = f"{missing}{skipped_note}; nothing to compare. {advice}"
+        reason = f"{_missing_note(scope, rows, skipped)}; nothing to compare. {advice}"
 
     delta = current - previous.overall if previous is not None else None
 
     return {
-        "previous": previous.overall if previous else None,
-        "previous_commit": previous.commit if previous else None,
-        "previous_timestamp": previous.timestamp if previous else None,
+        **_previous_fields(previous),
         "current": current,
         "delta": delta,
         "tolerance": tolerance,
@@ -203,6 +190,30 @@ def score_gate(
             delta >= -tolerance - _TOLERANCE_EPSILON if delta is not None else record or not rows
         ),
         "reason": reason,
+    }
+
+
+def _baseline_row(rows: list[HistoryRow], internal_only: bool) -> HistoryRow | None:
+    """The newest row of this scope, else the newest legacy row of unknown scope."""
+    for scope in (internal_only, None):
+        for row in reversed(rows):
+            if row.internal_only is scope:
+                return row
+    return None
+
+
+def _missing_note(scope: str, rows: list[HistoryRow], skipped: int) -> str:
+    missing = f"no recorded score for {scope}" if rows else "no prior score recorded"
+    return f"{missing} ({skipped} unreadable record(s) skipped)" if skipped else missing
+
+
+def _previous_fields(previous: HistoryRow | None) -> dict:
+    if previous is None:
+        return {"previous": None, "previous_commit": None, "previous_timestamp": None}
+    return {
+        "previous": previous.overall,
+        "previous_commit": previous.commit,
+        "previous_timestamp": previous.timestamp,
     }
 
 
@@ -284,11 +295,13 @@ def _row_from_dict(data: object) -> HistoryRow | None:
     inputs = _as_str_keyed(top.get("inputs"))
     timestamp = top.get("timestamp")
 
-    if score is None or inputs is None or not isinstance(timestamp, str):
+    if score is None or inputs is None:
+        return None
+    if not isinstance(timestamp, str):
         return None
 
     internal_only = top.get("internal_only")
-    if internal_only is not None and not isinstance(internal_only, bool):
+    if not isinstance(internal_only, bool | None):
         return None
 
     try:
