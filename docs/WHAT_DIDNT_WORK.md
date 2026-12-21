@@ -665,7 +665,7 @@ and would need its own pre-registration. The declared half of #387 stands.
 
 ## Study 10: would a diff-scoped "you re-implemented an existing function" finding be right?
 
-[`archy duplicates`](../README.md) reports the duplication backlog of a whole tree. A
+[`archy duplicates`](CLI.md#all-commands) reports the duplication backlog of a whole tree. A
 reviewer asks something narrower at change time: did this diff add a function that
 already exists? Keeping only the clusters with one member in the diff's added lines and
 one that already existed at base would turn the report into that check

@@ -383,5 +383,5 @@ archy_what_to_refactor_next(path=".", lens="structural", top_n=10, min_risk=0)
 - Axis review (why 5 axes, why no 6th from calls_per_edge): https://github.com/hslee16/Archy/blob/main/docs/research/AXIS_REVIEW.md
 - Call-weighted Q empirical study: https://github.com/hslee16/Archy/blob/main/docs/research/CALL_WEIGHTED_Q_EMPIRICS.md
 - DSM empirical study (why DSM ships as visualization, not a scalar): https://github.com/hslee16/Archy/blob/main/docs/research/DSM_EMPIRICS.md
-- Layer rules and `archy.yaml` syntax: https://github.com/hslee16/Archy#layer-rules-archy-check
+- Layer rules and `archy.yaml` syntax: https://github.com/hslee16/Archy/blob/main/docs/CONFIGURATION.md
 - Benchmarks across 27 projects: https://github.com/hslee16/Archy/blob/main/bench/results.md

@@ -10,8 +10,8 @@ small model on local hardware ([#408](https://github.com/hslee16/archy/issues/40
 That question is now **closed, as six interventions, none positive**, two of
 them measured as costing more than their control (Study 8 in
 [`docs/WHAT_DIDNT_WORK.md`](docs/WHAT_DIDNT_WORK.md#study-8-pushing-the-fact-at-the-model-costs-more-twice)).
-The project stayed active; the banner in [`README.md`](README.md) says where it
-went instead.
+The project stayed active; the status note in [`docs/BACKGROUND.md`](docs/BACKGROUND.md#status)
+says where it went instead.
 
 This changes what you should expect, so it is said here rather than discovered
 after you have spent a weekend: **work goes deeper into the loop archy already
@@ -115,6 +115,13 @@ rule. The headers check fails when a public symbol or a mirror set changes
 without the derived block being regenerated; run `uv run archy conventions .
 --emit-headers --write` to regenerate it, and never hand-edit a block, because
 the next regeneration discards the edit.
+
+`uv sync` installs the runtime and dev dependencies from `uv.lock`, and `uv run
+ruff format` applies the formatting. One pytest case
+(`test_pagerank_matches_networkx_when_available`) compares archy's hand-rolled
+`_pagerank` against `nx.pagerank`, which needs numpy and scipy. They are not in
+the default install (archy stays scientific-stack free); to run that test, sync
+the optional `parity` group with `uv sync --group parity`.
 
 ### If review finds something in code you did not touch
 

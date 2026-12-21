@@ -7,7 +7,7 @@
 > That question is now **closed, as six interventions, none positive** (Study 8 in
 > [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md)), and it reopened nothing below. The project stayed
 > active, pointed deeper into the loop it already serves rather than wider; the banner in
-> [`README.md`](../README.md) says what that means. This roadmap closed on 2026-07-27 because
+> [`BACKGROUND.md`](BACKGROUND.md#status) says what that means. This roadmap closed on 2026-07-27 because
 > archy's premise was measured four times and came back rare each time, most recently in #369,
 > which found a real effect and found it capped at 12% by how seldom the mistake happens (results
 > in [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) Study 6 and `bench/greenfield_results.md`). **None

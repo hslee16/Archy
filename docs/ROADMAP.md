@@ -7,7 +7,7 @@
 > That question is now **closed, as six interventions, none positive** (Study 8 in
 > [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md)), and it reopened nothing below. The project stayed
 > active, pointed deeper into the loop it already serves rather than wider; the banner in
-> [`README.md`](../README.md) says what that means. This roadmap closed on 2026-07-27 because
+> [`BACKGROUND.md`](BACKGROUND.md#status) says what that means. This roadmap closed on 2026-07-27 because
 > archy's premise was measured four times and came back rare each time, most recently in #369,
 > which found a real effect and found it capped at 12% by how seldom the mistake happens (results
 > in [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) Study 6 and `bench/greenfield_results.md`). **None
@@ -87,6 +87,6 @@ Things validated and queued but not yet started.
 
 ## How this list changes
 
-When a "Now" item ships, it moves to a bullet in the README's "Shipped" section and gets a citation in [`FUTURE.md`](FUTURE.md) with the validation evidence. When a "Next" item gets prioritized, it moves to "Now." Items move into "Deferred" or "Rejected" only when there is empirical evidence (a benchmark sweep, an FP-rate study, a concrete user pain point) or an explicit value-prop argument (the audience principle, the structural-niche focus), not on speculation. Every shape change to this list lands as a PR so the history is in git.
+When a "Now" item ships, it moves to [`SHIPPED.md`](SHIPPED.md) and gets a citation in [`FUTURE.md`](FUTURE.md) with the validation evidence. When a "Next" item gets prioritized, it moves to "Now." Items move into "Deferred" or "Rejected" only when there is empirical evidence (a benchmark sweep, an FP-rate study, a concrete user pain point) or an explicit value-prop argument (the audience principle, the structural-niche focus), not on speculation. Every shape change to this list lands as a PR so the history is in git.
 
 See [`FUTURE.md`](FUTURE.md) for the long-form list with citations, [`docs/research/RESEARCH_METRICS.md`](research/RESEARCH_METRICS.md) for the literature survey that informs prioritization, [`docs/research/AXIS_REVIEW.md`](research/AXIS_REVIEW.md) for the OECD framework used on every axis-promotion decision, and [`docs/LEARNINGS.md`](LEARNINGS.md) for design rationale on shipped decisions.
