@@ -67,6 +67,6 @@ Open questions, not promises. Each needs its thresholds committed before it runs
 
 ## How this list changes
 
-When a "Now" item ships, it moves to [`SHIPPED.md`](SHIPPED.md). When a "Next" item gets prioritized, it moves to "Now." Items move into "Deferred" or "Rejected" only when there is empirical evidence (a benchmark sweep, an FP-rate study, a concrete user pain point) or an explicit value-prop argument (the audience principle, the structural-niche focus), not on speculation. Every shape change to this list lands as a PR so the history is in git.
+When a "Now" item ships, it moves to [`SHIPPED.md`](SHIPPED.md). When a "Next" item gets prioritized, it moves to "Now." Items move into "Deferred" or "Rejected" only when there is empirical evidence (a benchmark sweep, an FP-rate study, a concrete user pain point) or an explicit value-prop argument (the audience principle, the structural-niche focus), not on speculation. Every shape change to this list lands as a PR so the history is in git. [#1705](https://github.com/hslee16/archy/issues/1705) is a copy of this file for readers on GitHub; refresh it after the PR merges.
 
 See [`FUTURE.md`](FUTURE.md) for the long-form list with citations, [`docs/research/RESEARCH_METRICS.md`](research/RESEARCH_METRICS.md) for the literature survey that informs prioritization, [`docs/research/AXIS_REVIEW.md`](research/AXIS_REVIEW.md) for the OECD framework used on every axis-promotion decision, and [`docs/LEARNINGS.md`](LEARNINGS.md) for design rationale on shipped decisions.
