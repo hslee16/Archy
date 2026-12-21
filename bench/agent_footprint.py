@@ -34,6 +34,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -551,14 +552,19 @@ def _mode_refusal(args: argparse.Namespace) -> str | None:
     return None
 
 
-def _run_study(args: argparse.Namespace, study: Study) -> list[FootprintRecord]:
+def _load_study(args: argparse.Namespace) -> Callable[[], list[FootprintRecord]]:
+    """Read every input the study needs, and return the run that uses them."""
+    task_prompt = args.task_file.read_text(encoding="utf-8")
+    test_cmd = args.test_cmd.split() if args.test_cmd else None
+    study = Study(task_prompt, args.n, args.model, args.out, test_cmd=test_cmd)
     if args.mode == "ab":
         variants = VariantPair(args.repo_a, args.repo_b, load_file_map(args.file_map))
-        return run_pair(variants, study)
+        return lambda: run_pair(variants, study)
     text = args.brief_file.read_text(encoding="utf-8")
     # A rough token estimate charged to arm C for the results table; the
     # real cost is already inside pre_edit_input_tokens by construction.
-    return run_arm_c(args.repo_a, Brief(text, max(1, len(text) // 4)), study)
+    brief = Brief(text, max(1, len(text) // 4))
+    return lambda: run_arm_c(args.repo_a, brief, study)
 
 
 def _write_results(out: Path, records: list[FootprintRecord]) -> None:
@@ -575,19 +581,14 @@ def _main(argv: list[str]) -> int:
         print(results_table(summarize(load_records(args.table))))
         return 0
 
-    refusal = _live_run_refusal(args)
+    refusal = _live_run_refusal(args) or _mode_refusal(args)
     if refusal is not None:
         return _refuse(refusal)
 
+    # Everything that can fail on the options happens before the old results move.
+    run_study = _load_study(args)
     _roll_aside_previous_records(args.out)
-
-    task_prompt = args.task_file.read_text(encoding="utf-8")
-    test_cmd = args.test_cmd.split() if args.test_cmd else None
-    refusal = _mode_refusal(args)
-    if refusal is not None:
-        return _refuse(refusal)
-    study = Study(task_prompt, args.n, args.model, args.out, test_cmd=test_cmd)
-    _write_results(args.out, _run_study(args, study))
+    _write_results(args.out, run_study())
     return 0
 
 
