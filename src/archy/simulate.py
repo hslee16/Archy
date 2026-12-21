@@ -187,18 +187,8 @@ def find_simulate(
         raise ValueError("pass at least one add or remove edge")
     applied = _resolve_delta(graph, add=add, remove=remove, project_root=project_root)
 
-    def _apply(target: nx.DiGraph) -> nx.DiGraph:
-        out = target.copy()
-        for edge in applied.added_edges:
-            if not out.has_edge(edge.source, edge.target):
-                out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
-        for edge in applied.removed_edges:
-            if out.has_edge(edge.source, edge.target):
-                out.remove_edge(edge.source, edge.target)
-        return out
-
-    hypo = _apply(graph)
-    hypo_reach = None if reach_graph is None else _apply(reach_graph)
+    hypo = _apply_delta(graph, applied)
+    hypo_reach = None if reach_graph is None else _apply_delta(reach_graph, applied)
 
     # Neither snapshot leaves this function and `score_delta` has no
     # call-weighted field, so that diagnostic is not computed (#813).
@@ -239,6 +229,17 @@ def find_simulate(
     )
 
 
+def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
+    """A copy of `target` with the resolved edges added and removed."""
+    out = target.copy()
+    for edge in applied.added_edges:
+        if not out.has_edge(edge.source, edge.target):
+            out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
+    # An edge the graph lacks is ignored.
+    out.remove_edges_from((edge.source, edge.target) for edge in applied.removed_edges)
+    return out
+
+
 def _simulation_summary(report: DiffReport, hypo: nx.DiGraph, applied: AppliedDelta) -> DiffSummary:
     summary = summarize_diff(report, hypo, hypothetical=True)
     if applied.coverage != "none":
@@ -272,31 +273,8 @@ def _resolve_delta(
     self-edge can genuinely exist; adding or removing one must be simulable.
     """
 
-    def _resolve_one(ref: str) -> str | None:
-        res, _ = resolve_modules(graph, [ref], project_root=project_root)
-        return res[0] if res else None
-
-    skipped: list[str] = []
-
-    def _resolve_pairs(
-        op: str, specs: list[tuple[str, str]]
-    ) -> tuple[list[tuple[str, str]], list[str]]:
-        pairs: list[tuple[str, str]] = []
-        unresolved: list[str] = []
-        for src_raw, dst_raw in specs:
-            src, dst = _resolve_one(src_raw), _resolve_one(dst_raw)
-            if src is None:
-                unresolved.append(src_raw)
-            if dst is None:
-                unresolved.append(dst_raw)
-            if src is None or dst is None:
-                skipped.append(f"{op} {src_raw} -> {dst_raw}")
-                continue
-            pairs.append((src, dst))
-        return list(dict.fromkeys(pairs)), unresolved
-
-    add_pairs, add_unres = _resolve_pairs("add", add)
-    remove_pairs, rem_unres = _resolve_pairs("remove", remove)
+    add_pairs, add_unres, add_skipped = _resolve_pairs(graph, "add", add, project_root)
+    remove_pairs, rem_unres, rem_skipped = _resolve_pairs(graph, "remove", remove, project_root)
     rejected: list[str] = []
     # De-duplicate unresolved names (order-preserving) the same way pairs are:
     # a name that fails to resolve across several specs is one failed endpoint,
@@ -312,24 +290,54 @@ def _resolve_delta(
     remove_pairs = [p for p in remove_pairs if p not in conflicts]
 
     existing = set(graph.edges())
-    added, no_op_adds, removed, no_op_removes = [], [], [], []
-    for src, dst in add_pairs:
-        ref = EdgeRef(source=src, target=dst)
-        (no_op_adds if (src, dst) in existing else added).append(ref)
-    for src, dst in remove_pairs:
-        ref = EdgeRef(source=src, target=dst)
-        (removed if (src, dst) in existing else no_op_removes).append(ref)
+    no_op_adds, added = _split_by_presence(add_pairs, existing)
+    removed, no_op_removes = _split_by_presence(remove_pairs, existing)
 
     return AppliedDelta(
-        added_edges=tuple(added),
-        removed_edges=tuple(removed),
+        added_edges=added,
+        removed_edges=removed,
         unresolved=tuple(unresolved),
-        no_op_adds=tuple(no_op_adds),
-        no_op_removes=tuple(no_op_removes),
+        no_op_adds=no_op_adds,
+        no_op_removes=no_op_removes,
         rejected=tuple(rejected),
-        skipped=tuple(dict.fromkeys(skipped)),
+        skipped=tuple(dict.fromkeys(add_skipped + rem_skipped)),
         unresolved_hints=hint_unresolved(graph, unresolved, base=project_root),
     )
+
+
+def _resolve_pairs(
+    graph: nx.DiGraph, op: str, specs: list[tuple[str, str]], project_root: Path | None
+) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """The de-duplicated resolved pairs, the unresolved names and the skipped specs."""
+    pairs: list[tuple[str, str]] = []
+    unresolved: list[str] = []
+    skipped: list[str] = []
+    for src_raw, dst_raw in specs:
+        src = _resolve_one(graph, src_raw, project_root)
+        dst = _resolve_one(graph, dst_raw, project_root)
+        if src is None or dst is None:
+            unresolved.extend(raw for raw, hit in ((src_raw, src), (dst_raw, dst)) if hit is None)
+            skipped.append(f"{op} {src_raw} -> {dst_raw}")
+        else:
+            pairs.append((src, dst))
+    return list(dict.fromkeys(pairs)), unresolved, skipped
+
+
+def _resolve_one(graph: nx.DiGraph, ref: str, project_root: Path | None) -> str | None:
+    res, _ = resolve_modules(graph, [ref], project_root=project_root)
+    return res[0] if res else None
+
+
+def _split_by_presence(
+    pairs: list[tuple[str, str]], existing: set[tuple[str, str]]
+) -> tuple[tuple[EdgeRef, ...], tuple[EdgeRef, ...]]:
+    """`pairs` as refs, split into those the graph already has and those it lacks."""
+    present: list[EdgeRef] = []
+    absent: list[EdgeRef] = []
+    for src, dst in pairs:
+        ref = EdgeRef(source=src, target=dst)
+        (present if (src, dst) in existing else absent).append(ref)
+    return tuple(present), tuple(absent)
 
 
 def _new_back_edges(before: nx.DiGraph, after: nx.DiGraph) -> tuple[EdgeRef, ...]:
