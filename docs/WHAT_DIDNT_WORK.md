@@ -622,7 +622,7 @@ Results either side of those fixes should not be pooled.
 The feature stays. It is cheap, it is derived rather than hand-authored, and
 `--check` keeps it from rotting; this repository gates itself on it because a
 stale generated block is worse than none. What does not stay is any claim that
-it helps a model, and the README entry now says so with the number attached.
+it helps a model, and the README entry at the time said so with the number attached.
 
 The transferable finding is narrower and more useful than the feature: **on this
 rig, at this size, delivering a fact to the model costs more than letting it
@@ -781,7 +781,7 @@ What survived is a narrower and more defensible job. A competitive analysis I
 ran against the most successful tool in the adjacent category found the
 distinction is **descriptive versus normative**. Navigation-first graph tools
 describe the structure that *exists*: what is here, what calls what. They are
-better at that than archy is, and archy's README says so by name.
+better at that than archy is, and [`BACKGROUND.md`](BACKGROUND.md) says so by name.
 
 archy holds the structure you *declared*: layers, forbidden edges, an
 acyclicity invariant, a recorded score baseline. That job needs user-supplied

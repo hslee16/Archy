@@ -1,6 +1,6 @@
 # Command reference
 
-What each `archy` command does, its flags and its edge cases. Layer rules and contracts are in [`docs/CONFIGURATION.md`](CONFIGURATION.md), CI setup in [`docs/CI.md`](CI.md) and the MCP server in [`docs/MCP.md`](MCP.md).
+What each `archy` command does, its flags and its edge cases. Layer rules and contracts are in [`docs/CONFIGURATION.md`](CONFIGURATION.md), CI setup and [exit codes](CI.md#exit-codes) in [`docs/CI.md`](CI.md) and the MCP server in [`docs/MCP.md`](MCP.md).
 
 All examples use the installed `archy` command. Without an install, prefix them with `uvx` (e.g. `uvx archy graph .`); from a checkout of archy, with `uv run`.
 

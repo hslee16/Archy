@@ -27,13 +27,13 @@ archy reads your source code (it never runs it), builds a graph of which module 
 - Are there import cycles?
 - If I change this file, what else is affected, and which tests should run?
 
-It is a command-line tool for you and your CI, and an [MCP](https://modelcontextprotocol.io) server so AI coding agents can ask the same questions while they work. Python only, free, MIT licensed.
+It is a command-line tool for you and your CI, and an [MCP](https://modelcontextprotocol.io) server so AI coding agents can ask the same questions while they work. Python only. Free and MIT licensed, with no commercial version planned.
 
 ![Four stacked layers, cli over policy over graph over parser, with imports allowed only downward and one upward import from graph into cli marked as a violation.](docs/assets/diagrams/layer-contract.png)
 
 You declare the layers and the forbidden directions in a small `archy.yaml` file. archy checks that the code still agrees, and exits non-zero when it does not.
 
-archy is not a linter, a type checker or a code search tool, and it does not rewrite your code.
+archy is not a linter, a type checker or a code search tool, and it does not fix or refactor your code.
 
 ## How it helps your codebase over time
 
@@ -41,9 +41,9 @@ archy is not a linter, a type checker or a code search tool, and it does not rew
 
 | Keeps out | Command |
 |---|---|
-| Imports that break your layers | `archy check`; `archy contracts` also follows indirect paths (needs `archy[contracts]`) |
-| New import cycles and violations, without fixing the old ones first | `archy diff --strict` |
-| A drop in the structural score | `archy score --strict` |
+| Imports that break your layers | `archy check`; `archy contracts` also follows indirect paths ([extra install](docs/CONFIGURATION.md#transitive-contracts-archy-contracts)) |
+| New import cycles and violations, without fixing the old ones first | `archy diff --strict --since origin/main` |
+| A drop in the structural score since the last recorded one | `archy score --strict`, after `archy score --record` |
 
 **Find what to improve.** These report and leave the decision to you:
 
@@ -53,12 +53,12 @@ archy is not a linter, a type checker or a code search tool, and it does not rew
 | What should I refactor next? | `archy what-to-refactor-next` |
 | Which functions are too long, nested or complex? | `archy health` |
 | Where is code duplicated? | `archy duplicates` |
-| Which files change together without importing each other? | `archy coupling` |
-| What does this edit reach, and which tests should run? | `archy impact`, `archy affected` |
+| Which modules change together without importing each other? (needs git history) | `archy coupling` |
+| What does this edit reach, and which tests should run? | `archy impact --file PATH`, `archy affected --since origin/main` |
 
 The score combines modularity, cycles, dependency depth, evenness and complexity. It is a trend to watch, not a verdict: a bad edit can raise it, so gate on `check` and `diff` first ([how scoring works](docs/SCORING.md)).
 
-**What to expect.** In our own measurements, structural damage was rare for both people and AI agents, and we have not shown that running archy improves a codebase by itself. Treat the gates as cheap insurance and the reports as pointers for your judgment ([the evidence](docs/BACKGROUND.md#i-measured-the-premise-and-it-was-wrong)).
+**What to expect.** In our own measurements, structural damage in existing codebases was rare for both people and AI agents, and we have not shown that running archy improves one by itself. The clearest gain was in new code: 3 of 25 agents building a backend got a dependency direction wrong, and none did with a checker in the loop. Treat the gates as cheap insurance and the reports as pointers for your judgment ([the evidence](docs/BACKGROUND.md#i-measured-the-premise-and-it-was-wrong)).
 
 ## How to use it
 
@@ -123,7 +123,7 @@ jobs:
           command: diff
 ```
 
-The same check locally is `archy diff . --strict --since origin/main`. Pre-commit hooks and other options are in [CI integration](docs/CI.md).
+The same check locally is `archy diff . --strict --since "$(git merge-base origin/main HEAD)"`. Pre-commit hooks and other options are in [CI integration](docs/CI.md).
 
 ### 5. Connect your AI coding agent (optional)
 

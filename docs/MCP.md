@@ -32,11 +32,11 @@ The server also exposes a `loop` **prompt** with the agent feedback-loop playboo
 
 The `archy mcp` server still keeps a debounced filesystem watcher warming `.archy/index.db` so graph builds stay fast, and every tool syncs on demand so a result is never stale. The index-freshness readout that used to be the `archy_status` MCP tool is now the CLI `archy index status` (#267): freshness is diagnostic plumbing an agent rarely needs mid-task, not a per-edit decision.
 
-### Tool output contract (structured output)
+## Tool output contract (structured output)
 
 Every tool declares an `outputSchema` (JSON Schema, derived from its return model) in `tools/list`, and every `tools/call` returns both a `structuredContent` object (validated against that schema) and a text block with the same JSON, per the [2025-06-18 MCP structured-output spec](https://modelcontextprotocol.io/specification/2025-06-18). Every tool except `archy_snapshot` is annotated `readOnlyHint: true` (closed-domain, idempotent, non-destructive), so trusted clients can auto-approve archy's calls instead of prompting on every read. `archy_snapshot` overwrites `.archy/baseline.json`, so it declares `readOnlyHint: false, destructiveHint: true` and clients may ask before running it. Sequence returns (`archy_cycles`, `archy_score(view="history")`) and union returns (`archy_diff`, `archy_graph`, `archy_dsm`) are wrapped under a top-level `result` key since `structuredContent` must be a JSON object; for unions every branch (including the in-band `*ErrorPayload` shapes) is a conforming `anyOf` member.
 
-### Error model (recovery contract)
+## Error model (recovery contract)
 
 archy maps failures onto MCP's two error mechanisms with one convention, so an agent has a single recovery contract:
 
@@ -44,7 +44,7 @@ archy maps failures onto MCP's two error mechanisms with one convention, so an a
 - **Recoverable / advisory → in-band result (`isError: false`)**: an expected precondition that isn't met but is recoverable, or a valid-but-degraded result. These are normal results the agent branches on. Either a **union variant** when there's no usable result (no baseline → `DiffErrorPayload`, output too large → `*TooLargePayload`, no config → `CheckErrorPayload`, no DSM snapshot → `DSMErrorPayload`), or an **advisory field** on an otherwise-valid payload (`ContractsPayload.available=false`, `WhatToRefactorPayload.git_available` / `WhatToRefactorPayload.note`). The marker for a "no usable result" variant: a payload with an `error` field and no success data.
 - **Protocol error (JSON-RPC)**: unknown tool or a missing/mistyped required argument, handled by the framework.
 
-### Wiring it into your agents
+## Wiring it into your agents
 
 One command detects your installed clients (Claude Code, Cursor, Codex CLI, opencode, Continue, Copilot CLI, Gemini CLI) and wires each one up:
 
