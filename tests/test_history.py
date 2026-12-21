@@ -87,6 +87,20 @@ def test_malformed_lines_are_skipped(tmp_path: Path):
     assert [r.overall for r in rows] == [0.7, 0.8]
 
 
+def test_invalid_utf8_skips_only_the_damaged_record(tmp_path: Path):
+    history = tmp_path / "history.jsonl"
+    append(history, row_from_score(_score(0.7), commit="a", branch="main", internal_only=True))
+    with history.open("ab") as fh:
+        fh.write(b"\xff\xfe garbage\n")
+    append(history, row_from_score(_score(0.8), commit="b", branch="main", internal_only=True))
+
+    rows, skipped = read_with_skipped(history)
+    assert [row.overall for row in rows] == [0.7, 0.8]
+    assert skipped == 1
+    gate = score_gate(history, 0.75, 0.02, internal_only=True, record=False)
+    assert gate["passed"] is False
+
+
 def test_out_of_range_axis_rows_are_skipped_as_unreadable(tmp_path: Path):
     # Score axes are defined on [0, 1]; a row outside that range is corrupt
     # and must not become the --strict baseline (#1602). Covers overall above

@@ -85,14 +85,14 @@ def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
     rows: list[HistoryRow] = []
     skipped = 0
 
-    for raw_line in history_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in history_path.read_bytes().splitlines():
         line = raw_line.strip()
         if not line:
             continue
 
         try:
-            data = json.loads(line)
-        except json.JSONDecodeError:
+            data = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
             # Malformed lines skipped rather than aborted; the file is
             # append-only and a half-flushed write should not break trend.
             skipped += 1
