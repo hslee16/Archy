@@ -11,9 +11,18 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable, Iterator
+from typing import NamedTuple
 
 from archy.graph_models import Module
 from archy.parser import CallRef, ImportRef, ParseResult
+
+
+class _FromImport(NamedTuple):
+    """One `from base import names` statement and the module that wrote it."""
+
+    base: str
+    imported_names: tuple[str, ...]
+    importer: str
 
 
 def _resolve_targets(
@@ -35,9 +44,8 @@ def _resolve_targets(
         base = _resolve_relative_base(ref.module, source_module)
         if base is None:
             return []
-        return _expand_with_imported_names(
-            base, ref.imported_names, internal_qualnames, reexport_maps, source_module.qualname
-        )
+        site = _FromImport(base, ref.imported_names, source_module.qualname)
+        return _expand_with_imported_names(site, internal_qualnames, reexport_maps)
 
     source = source_module.qualname
     ref = _read_as_sibling(ref, source, internal_qualnames)
@@ -50,6 +58,13 @@ def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) 
     return ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
 
 
+def _is_bare_foreign_head(head: str, module: str, internal_qualnames: set[str]) -> bool:
+    """Whether `module` starts with a name the project does not define (a sibling candidate)."""
+    if not head or head in internal_qualnames:
+        return False
+    return _external_target(module, internal_qualnames) == head
+
+
 def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) -> str:
     """`import helpers` in an init-less `tests/` is the sibling `tests/helpers.py` (#1210).
 
@@ -59,11 +74,7 @@ def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) ->
     name the project already defines keeps its meaning.
     """
     head = module.partition(".")[0]
-    if (
-        not head
-        or head in internal_qualnames
-        or _external_target(module, internal_qualnames) != head
-    ):
+    if not _is_bare_foreign_head(head, module, internal_qualnames):
         return module
     folder = source.rpartition(".")[0]
     if not folder or folder in internal_qualnames:
@@ -159,11 +170,9 @@ def resolve_relative_import(module: str | None, level: int, package: str) -> str
 
 
 def _expand_with_imported_names(
-    base: str,
-    imported_names: tuple[str, ...],
+    site: _FromImport,
     internal_qualnames: set[str],
     reexport_maps: dict[str, dict[str, str]],
-    source: str = "",
 ) -> list[str]:
     # `from X import a, b` is statically ambiguous (a, b may be submodules or
     # symbols in X's namespace). Prefer known submodules even when X is an
@@ -172,8 +181,9 @@ def _expand_with_imported_names(
     # lives rather than the package node (which would manufacture a cycle).
     # For external X we fall back to the longest internal prefix, else the
     # top-level package (see below).
-    if imported_names:
-        targets = resolve_from_import(base, imported_names, internal_qualnames, reexport_maps)
+    base = site.base
+    if site.imported_names:
+        targets = resolve_from_import(base, site.imported_names, internal_qualnames, reexport_maps)
         if targets:
             return targets
 
@@ -184,9 +194,16 @@ def _expand_with_imported_names(
     # A module that is not in the tree (a generated `_version.py`, an unbuilt extension)
     # must not become an edge to a package that holds the importer: it is a false
     # self-import, and a false cycle with every sibling that the package imports (#1201).
-    if target != base and target in internal_qualnames and _holds(target, source):
+    if _is_false_self_import(target, site, internal_qualnames):
         return []
     return [target]
+
+
+def _is_false_self_import(target: str, site: _FromImport, internal_qualnames: set[str]) -> bool:
+    """Whether falling back to `target` would point the importer at a package holding it."""
+    if target == site.base or target not in internal_qualnames:
+        return False
+    return _holds(target, site.importer)
 
 
 def _holds(package: str, module: str) -> bool:
@@ -338,27 +355,32 @@ def _build_alias_table(
         if ref.imported_names:
             table.update(_from_import_bindings(effective, base, internal_qualnames, reexport_maps))
             continue
-        binding = _sibling_aware_binding(
-            ref, effective, base, source_module.qualname, internal_qualnames
-        )
+        binding = _plain_import_binding(effective, base, source_module.qualname, internal_qualnames)
+        binding = _written_name_binding(ref, effective, binding)
         if binding is not None:
             table[binding[0]] = binding[1]
     return table
 
 
-def _sibling_aware_binding(
-    ref: ImportRef, effective: ImportRef, base: str, source: str, internal_qualnames: set[str]
+def _written_name_binding(
+    ref: ImportRef, effective: ImportRef, binding: tuple[str, str] | None
 ) -> tuple[str, str] | None:
-    """`_plain_import_binding` for `effective`, keeping the name `ref` wrote.
+    """`binding` (from `effective`), keeping the name `ref` wrote.
 
     `import helpers` read as `tests.helpers` still binds `helpers`, to the sibling,
     not `tests`.
     """
-    binding = _plain_import_binding(effective, base, source, internal_qualnames)
-    if binding is None or effective is ref or ref.imported_aliases:
+    if _binding_is_already_written(ref, effective, binding):
         return binding
     head = ref.module.partition(".")[0]
     return head, f"{effective.module[: -len(ref.module)]}{head}"
+
+
+def _binding_is_already_written(
+    ref: ImportRef, effective: ImportRef, binding: tuple[str, str] | None
+) -> bool:
+    """Whether `binding` needs no rewrite: nothing bound, no sibling reading, or an alias."""
+    return binding is None or effective is ref or bool(ref.imported_aliases)
 
 
 def _from_import_bindings(
@@ -454,17 +476,15 @@ def _absolute_import(
     `src/redis.py` doing `import redis` means the installed package (#1202).
     """
     base = _src_layout_base(ref.module, internal_qualnames)
-    targets = _expand_with_imported_names(
-        base, ref.imported_names, internal_qualnames, reexport_maps, source
-    )
+    site = _FromImport(base, ref.imported_names, source)
+    targets = _expand_with_imported_names(site, internal_qualnames, reexport_maps)
     if base == ref.module:
         return base, targets
     others = [target for target in targets if target != source]
     if others:
         return base, others
-    return ref.module, _expand_with_imported_names(
-        ref.module, ref.imported_names, internal_qualnames, reexport_maps, source
-    )
+    as_written = _FromImport(ref.module, ref.imported_names, source)
+    return ref.module, _expand_with_imported_names(as_written, internal_qualnames, reexport_maps)
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:

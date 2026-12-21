@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -386,6 +387,25 @@ def test_main_without_a_token_reads_but_does_not_write(
     assert "no ARCHY_HISTORY_TOKEN" in capsys.readouterr().out
 
 
+def test_a_missing_history_branch_preserves_existing_local_history(
+    cli_env: Path,
+    gh: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    local = cli_env / ".archy" / "history.jsonl"
+    local.parent.mkdir()
+    local.write_text(row(COMMIT_A) + "\n", encoding="utf-8")
+    before = local.read_text(encoding="utf-8")
+    assert not gh.branch_exists  # the fixture reaches the 404 branch
+    monkeypatch.setattr(ah, "render", lambda *_: None)  # the fake CLI script is POSIX-only
+
+    assert ah.main(main_args(cli_env)) == 0
+
+    assert local.read_text(encoding="utf-8") == before
+    assert "keeping the existing local history" in capsys.readouterr().out
+
+
 def test_an_unreachable_api_is_a_warning_not_a_failed_build(
     cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ):
@@ -394,3 +414,63 @@ def test_an_unreachable_api_is_a_warning_not_a_failed_build(
     out = capsys.readouterr().out
     assert "::warning::archy history: could not reach" in out
     assert (cli_env / "trend.html").exists()  # an unreachable API must not stop the local render
+
+
+FAKE_ARCHY_RECORDS_HEAD = """#!/bin/bash
+# Like the real CLI: the row it appends carries the project's git HEAD, not GITHUB_SHA.
+cmd="$1"; shift
+case "$cmd" in
+  score)
+    path="$1"; mkdir -p "$path/.archy"
+    sha=$(git -C "$path" rev-parse HEAD)
+    row='{"commit": "'"$sha"'", "timestamp": "2026-10-28T12:00:00Z"}'
+    printf '%s\\n' "$row" >> "$path/.archy/history.jsonl"
+    ;;
+  trend)
+    n=$(wc -l < "$1/.archy/history.jsonl" | tr -d ' ')
+    echo "TREND-TABLE rows=$n"
+    ;;
+  render)
+    out=""
+    while [ $# -gt 0 ]; do
+      [ "$1" = "--out" ] && out="$2"
+      shift
+    done
+    echo "<html>trend</html>" > "$out"
+    ;;
+esac
+"""
+
+
+def test_main_dedupes_on_the_commit_the_row_carries_not_github_sha(
+    cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A checkout at another ref records once, under the commit it scored (#1627)."""
+    project = cli_env
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(project), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (project / "a.py").write_text("x = 1\n")
+    git("add", "-A")
+    git("commit", "-qm", "one")
+    scored = git("rev-parse", "HEAD")
+    (project / "a.py").write_text("x = 2\n")
+    git("commit", "-qam", "two")
+    tip = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", scored)
+    # What `actions/checkout` with `ref:` leaves behind: a SHA for a commit that is
+    # not the tree this run scores.
+    monkeypatch.setenv("GITHUB_SHA", tip)
+    (tmp_path / "bin" / "archy").write_text(FAKE_ARCHY_RECORDS_HEAD)
+    (tmp_path / "bin" / "archy").chmod(0o755)
+
+    assert ah.main(main_args(project, "--record")) == 0
+    assert ah.main(main_args(project, "--record")) == 0
+    assert commits_of(gh) == [scored]
+    assert len(gh.text(OCT).splitlines()) == 1

@@ -29,6 +29,7 @@ archy:mirrored-by DSM -> archy.mcp_runs_graph, archy.mcp_tools_graph, archy.rend
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Literal, cast
@@ -155,7 +156,10 @@ class DSMSummary(BaseModel):
     though they need not sit below the diagonal there (#1213), so an acyclic
     project reports 0 whatever the grouping. Unlike `DSMDiff.new_back_edges`,
     this is a layout measure, not a comparison of strongly connected components.
-    `cross_group_edge_count` is the inter-block coupling
+    SCC members are ordered to minimise the edges that point backwards within
+    the component: exact for small SCCs, greedy for very large ones, so an
+    isomorphic cycle no longer changes its count when its modules are renamed
+    (#1598). `cross_group_edge_count` is the inter-block coupling
     (edges whose endpoints fall in different groups).
     """
 
@@ -385,6 +389,168 @@ def _scc_condensation(graph: nx.DiGraph) -> tuple[list[set[str]], nx.DiGraph]:
     return sccs, cond
 
 
+_FAS_EXACT_LIMIT = 16
+
+
+def _back_edge_order(graph: nx.DiGraph, members: Iterable[str]) -> tuple[str, ...]:
+    """Order one SCC to minimise edges pointing backwards inside it.
+
+    Alphabetical order made `back_edge_count` depend on module names: the same
+    3-cycle reports one back edge under one spelling and two under a rotation
+    (#1598). Minimum feedback arc set is NP-hard, so small SCCs are solved
+    exactly and larger ones use a deterministic source/sink peel.
+    """
+    nodes = tuple(sorted(members))
+    if len(nodes) < 2:
+        return nodes
+    if len(nodes) <= _FAS_EXACT_LIMIT:
+        return _minimum_back_edge_order(graph, nodes)
+    return _greedy_back_edge_order(graph, nodes)
+
+
+def _minimum_back_edge_order(graph: nx.DiGraph, nodes: tuple[str, ...]) -> tuple[str, ...]:
+    """Exact minimum feedback arc order via subset DP, for a small SCC.
+
+    `dp[mask]` is the fewest backward edges in any ordering of `mask`. Adding
+    `v` after `mask` costs one edge per `v -> earlier` edge. The first vertex
+    is then chosen from the completed table, so a tie resolves to the
+    lexicographically smallest optimal order.
+    """
+    outgoing, incoming = _scc_bit_edges(graph, nodes)
+    dp = _minimum_costs(outgoing)
+    mask = (1 << len(nodes)) - 1
+    order: list[str] = []
+    while mask:
+        vertex = _first_optimal_vertex(dp, incoming, mask)
+        order.append(nodes[vertex])
+        mask ^= 1 << vertex
+    return tuple(order)
+
+
+def _scc_bit_edges(graph: nx.DiGraph, nodes: tuple[str, ...]) -> tuple[list[int], list[int]]:
+    """Each node's outgoing and incoming neighbours inside the SCC, as bit masks."""
+    index = {name: i for i, name in enumerate(nodes)}
+    outgoing = [0] * len(nodes)
+    incoming = [0] * len(nodes)
+    for source in nodes:
+        source_i = index[source]
+        for target in graph.successors(source):
+            target_i = index.get(target)
+            if target_i is None:
+                continue
+            outgoing[source_i] |= 1 << target_i
+            incoming[target_i] |= 1 << source_i
+    return outgoing, incoming
+
+
+def _minimum_costs(outgoing: list[int]) -> list[int]:
+    """`dp[mask]`: the fewest backward edges in any ordering of `mask`."""
+    full = (1 << len(outgoing)) - 1
+    unreachable = len(outgoing) * len(outgoing) + 1
+    dp = [unreachable] * (full + 1)
+    dp[0] = 0
+    for mask in range(full + 1):
+        base = dp[mask]
+        if base == unreachable:
+            continue
+        _relax_supersets(mask, full, base, outgoing, dp)
+    return dp
+
+
+def _relax_supersets(mask: int, full: int, base: int, outgoing: list[int], dp: list[int]) -> None:
+    """Relax every ordering that appends one more vertex to `mask`."""
+    remaining = full ^ mask
+    while remaining:
+        bit = remaining & -remaining
+        vertex = bit.bit_length() - 1
+        nxt = mask | bit
+        cost = base + (outgoing[vertex] & mask).bit_count()
+        if cost < dp[nxt]:
+            dp[nxt] = cost
+        remaining ^= bit
+
+
+def _first_optimal_vertex(dp: list[int], incoming: list[int], mask: int) -> int:
+    """The smallest-index vertex that can start an optimal ordering of `mask`."""
+    remaining = mask
+    while remaining:
+        bit = remaining & -remaining
+        vertex = bit.bit_length() - 1
+        rest = mask ^ bit
+        # `vertex` first contributes only the edges later vertices send to it.
+        if dp[rest] + (incoming[vertex] & rest).bit_count() == dp[mask]:
+            return vertex
+        remaining ^= bit
+    raise AssertionError("every reachable mask has an optimal first vertex")
+
+
+def _degrees_within(
+    graph: nx.DiGraph, remaining: set[str]
+) -> tuple[dict[str, int], dict[str, int]]:
+    """In/out degrees counting only edges whose other endpoint is still remaining."""
+    outgoing = dict.fromkeys(remaining, 0)
+    incoming = dict.fromkeys(remaining, 0)
+    for source in remaining:
+        for target in graph.successors(source):
+            if target in remaining:
+                outgoing[source] += 1
+                incoming[target] += 1
+    return outgoing, incoming
+
+
+def _peel_choice(
+    remaining: set[str], outgoing: dict[str, int], incoming: dict[str, int]
+) -> tuple[str, bool]:
+    """The next vertex to peel, and whether it belongs at the front."""
+    for degree, to_left in ((outgoing, False), (incoming, True)):
+        zeroes = [name for name in remaining if degree[name] == 0]
+        if zeroes:
+            return min(zeroes), to_left
+    # No source or sink: peel the vertex that leaves the most edges pointing
+    # forward, breaking a tie by degree and then by name for stable output.
+    vertex = min(
+        remaining,
+        key=lambda name: (
+            -(outgoing[name] - incoming[name]),
+            -outgoing[name],
+            incoming[name],
+            name,
+        ),
+    )
+    return vertex, True
+
+
+def _drop_degrees(
+    graph: nx.DiGraph,
+    remaining: set[str],
+    vertex: str,
+    outgoing: dict[str, int],
+    incoming: dict[str, int],
+) -> None:
+    """Remove `vertex` and decrement the degrees of its still-remaining neighbours."""
+    remaining.remove(vertex)
+    for pred in remaining.intersection(graph.predecessors(vertex)):
+        outgoing[pred] -= 1
+    for succ in remaining.intersection(graph.successors(vertex)):
+        incoming[succ] -= 1
+
+
+def _greedy_back_edge_order(graph: nx.DiGraph, nodes: tuple[str, ...]) -> tuple[str, ...]:
+    """Source/sink peel for an SCC too large for the exact subset DP."""
+    remaining = set(nodes)
+    outgoing, incoming = _degrees_within(graph, remaining)
+    left: list[str] = []
+    right: deque[str] = deque()
+    while remaining:
+        vertex, to_left = _peel_choice(remaining, outgoing, incoming)
+        if to_left:
+            left.append(vertex)
+        else:
+            right.appendleft(vertex)
+        _drop_degrees(graph, remaining, vertex, outgoing, incoming)
+    return tuple(left + list(right))
+
+
 def _group_by_topological(graph: nx.DiGraph) -> list[DSMGroup]:
     """SCC-condensed topological ordering. One group per SCC (size > 1 only)."""
     if graph.number_of_nodes() == 0:
@@ -396,7 +562,7 @@ def _group_by_topological(graph: nx.DiGraph) -> list[DSMGroup]:
     scc_count = 0  # SCC label index; len(groups) would skip numbers and shift
     # whenever an interleaved DAG group was appended just before an SCC.
     for scc_idx in topo:
-        members = sorted(sccs[scc_idx])
+        members = _back_edge_order(graph, sccs[scc_idx])
         if len(members) == 1:
             singleton_buffer.extend(members)
             continue

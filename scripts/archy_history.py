@@ -252,11 +252,18 @@ def run(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def head_commit(project: Path) -> str | None:
-    sha = os.environ.get("GITHUB_SHA")
-    if sha:
-        return sha
+    """The commit a score row carries: the project's git HEAD.
+
+    `GITHUB_SHA` is not that commit. On a `ref:` checkout, a `workflow_run` or a
+    scheduled job that scores another branch, it names a different commit than the
+    tree the row is about, so deduping on it both misses the row already recorded
+    for HEAD and writes a fresh one on every run (#1627). It stays as a fallback
+    for a checkout where git cannot answer.
+    """
     out = run("git", "-C", str(project), "rev-parse", "HEAD")
-    return out.stdout.strip() or None if out.returncode == 0 else None
+    if out.returncode == 0 and out.stdout.strip():
+        return out.stdout.strip()
+    return os.environ.get("GITHUB_SHA") or None
 
 
 def score_row(project: Path) -> str:
@@ -315,10 +322,19 @@ def main(argv: list[str] | None = None) -> int:
         record = False
 
     try:
-        text = fetch_all(client, args.branch)
         history = project / ".archy" / "history.jsonl"
-        history.parent.mkdir(parents=True, exist_ok=True)
-        history.write_text(text, encoding="utf-8")
+        if client.branch_exists(args.branch):
+            text = fetch_all(client, args.branch)
+            history.parent.mkdir(parents=True, exist_ok=True)
+            history.write_text(text, encoding="utf-8")
+        elif history.exists():
+            text = history.read_text(encoding="utf-8")
+            print(
+                f"::warning::history branch {args.branch!r} is absent; "
+                "keeping the existing local history"
+            )
+        else:
+            text = ""
         if record:
             commit = head_commit(project)
             if commit is not None and commit in commits_in(text):

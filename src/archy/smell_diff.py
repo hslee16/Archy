@@ -29,7 +29,7 @@ from pydantic import BaseModel
 
 from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
-from archy.health import file_findings, limits_for, python_files
+from archy.health import file_findings, limits_for, python_files, refuse_dead_sections
 from archy.health_models import Finding, SkippedFile, Thresholds
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
@@ -84,7 +84,9 @@ def collect_smells(
     **scan_kwargs,
 ) -> SmellInventory:
     """The smells under `root`. A file that cannot be measured is recorded in
-    `skipped` with the reason; it never raises, because `diff` fails nothing here.
+    `skipped` with the reason. Raises ValueError when a `health.paths` section
+    matches no file: measuring every file with the default limits would make a
+    dead section look like a working one.
 
     `thresholds` are the limits to measure with: one set for every file, or the whole
     `health:` block with its path sections. `scan_kwargs` are the `archy.yaml` scan
@@ -93,7 +95,9 @@ def collect_smells(
     rules = as_rules(thresholds)
     records: list[SmellRecord] = []
     skipped: list[SkippedFile] = []
-    for rel, file in sorted(python_files(root, scan_kwargs).items()):
+    known = python_files(root, scan_kwargs)
+    refuse_dead_sections(rules, known)
+    for rel, file in sorted(known.items()):
         if only is not None and rel not in only:
             continue
         try:

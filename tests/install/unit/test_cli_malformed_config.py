@@ -39,6 +39,21 @@ def test_install_rejects_malformed_json_config(simulate_os):
     assert "Traceback" not in result.output
 
 
+def test_install_permissions_error_names_the_client_and_file(simulate_os):
+    fake = simulate_os("linux")
+    bad_file = fake.home / ".claude" / "settings.json"
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_text("{\n  // invalid\n}\n", encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["install", "--target", "claude", "-y"])
+
+    assert result.exit_code == 1
+    assert "claude:" in result.output
+    assert str(bad_file) in result.output
+    assert "JSON decode error" in result.output
+    assert "Traceback" not in result.output
+
+
 def test_install_rejects_malformed_toml_config(simulate_os):
     fake = simulate_os("linux")
     bad_file = fake.home / ".codex" / "config.toml"

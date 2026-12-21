@@ -139,6 +139,17 @@ def _owns_manager(root: Path) -> bool:
     return root == root.parent or repo_root(root.parent) is None
 
 
+def _retire_managers_at_or_below(root: Path) -> None:
+    """Stop managers whose root is `root` or a descendant of it.
+
+    A subtree that stopped owning its tree (a repository appeared above it) or
+    that now sits under a live project root must not keep its own watcher,
+    connection, and `.archy/index.db` alive (#1615).
+    """
+    for key in [k for k in _MANAGERS if Path(k[0]).is_relative_to(root)]:
+        _MANAGERS.pop(key).stop()
+
+
 def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> IndexManager | None:
     """Get-or-create the per-(root, config) IndexManager, starting its watcher once.
 
@@ -168,9 +179,11 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
     key = _manager_cache_key(root, kwargs)
     with _MANAGERS_LOCK:
         live_roots = {Path(k[0]) for k in _MANAGERS}
-        if not _owns_manager(root) or any(
-            root != live and root.is_relative_to(live) for live in live_roots
-        ):
+        if not _owns_manager(root):
+            _retire_managers_at_or_below(root)
+            return None
+        if any(root != live and root.is_relative_to(live) for live in live_roots):
+            _retire_managers_at_or_below(root)
             return None
         manager = _MANAGERS.get(key)
         if manager is None:

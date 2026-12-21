@@ -23,7 +23,8 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
-                  file_findings, function_findings, limits_for, python_files
+                  file_findings, function_findings, limits_for, python_files,
+                  refuse_dead_sections
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
                   python_files -> archy.diff_since, archy.smell_diff
@@ -32,9 +33,11 @@ archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
 from __future__ import annotations
 
 import ast
+import io
 import os
 import warnings
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
@@ -212,6 +215,11 @@ def _is_code_line(line: str) -> bool:
     return bool(text) and not text.startswith("#")
 
 
+def _physical_lines(source: str) -> list[str]:
+    """Lines as Python numbers them. `splitlines()` also breaks on form feed and U+2028."""
+    return list(io.StringIO(source, newline=""))
+
+
 def _code_lines(fn: _Func, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
@@ -224,6 +232,13 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
     return not (isinstance(parent, ast.If) and is_elif(parent, child))
 
 
+def _is_depth_leaf(parent: ast.AST, child: ast.AST) -> bool:
+    """A child that counts one level deeper without being descended into as a block."""
+    if isinstance(child, ast.ExceptHandler):
+        return True
+    return isinstance(child, ast.IfExp) and isinstance(parent, ast.Assign | ast.Expr)
+
+
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
     """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
     deepest = current
@@ -231,9 +246,7 @@ def _nesting_depth(node: ast.AST, current: int = 0) -> int:
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
-        if isinstance(child, ast.ExceptHandler) or (
-            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
-        ):
+        if _is_depth_leaf(node, child):
             deepest = max(deepest, current + 1)
         deepest = max(deepest, _nesting_depth(child, current + step))
     return deepest
@@ -286,6 +299,55 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
     )
 
 
+class _FileScan(NamedTuple):
+    """What measuring one function needs from its file."""
+
+    path: str
+    lines: list[str]
+    limits: Thresholds
+    own_directives: dict[int, str]
+
+
+class _FunctionScan(NamedTuple):
+    """One function's findings, the directive lines it used, and its notes."""
+
+    kept: list[Finding]
+    suppressed: list[Finding]
+    used: set[int]
+    notes: list[str]
+
+
+def _function_scan(name: str, fn: _Func, is_method: bool, scan: _FileScan) -> _FunctionScan:
+    """Measure `fn`, splitting its findings by the directives above it."""
+    limits = scan.limits
+    start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
+    above = directives_above(start, scan.own_directives)
+    off = {d.smell for d in above}
+    kept: list[Finding] = []
+    suppressed: list[Finding] = []
+    flagged: set[str] = set()
+    for smell, value, threshold, unit in _measures(fn, scan.lines, is_method, limits):
+        if value < threshold or smell in limits.disabled:
+            continue
+        finding = Finding(
+            path=scan.path,
+            function=name,
+            line=fn.lineno,
+            smell=smell,
+            value=value,
+            threshold=threshold,
+            unit=unit,
+        )
+        flagged.add(smell)
+        (suppressed if smell in off else kept).append(finding)
+    notes = [
+        f"{scan.path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
+        for d in above
+        if d.smell not in flagged
+    ]
+    return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
+
+
 def file_findings(
     source: str, path: str = "<source>", thresholds: Thresholds | None = None
 ) -> FileFindings:
@@ -301,37 +363,18 @@ def file_findings(
     """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
-    lines = source.splitlines()
+    lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
     kept: list[Finding] = []
     suppressed: list[Finding] = []
     notes: list[str] = []
     used: set[int] = set()
     for name, fn, is_method in _functions(tree):
-        start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        above = directives_above(start, directives.own)
-        used.update(d.line for d in above)
-        off = {d.smell for d in above}
-        flagged: set[str] = set()
-        for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
-            if value < threshold or smell in limits.disabled:
-                continue
-            finding = Finding(
-                path=path,
-                function=name,
-                line=fn.lineno,
-                smell=smell,
-                value=value,
-                threshold=threshold,
-                unit=unit,
-            )
-            flagged.add(smell)
-            (suppressed if smell in off else kept).append(finding)
-        notes.extend(
-            f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
-            for d in above
-            if d.smell not in flagged
-        )
+        found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
+        kept.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
+        used.update(found.used)
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
         for n in stray_directives(directives.own, used)
@@ -352,7 +395,7 @@ def function_findings(
 
 
 def _code_line_count(source: str) -> int:
-    return sum(1 for ln in source.splitlines() if _is_code_line(ln))
+    return sum(1 for ln in _physical_lines(source) if _is_code_line(ln))
 
 
 def _since_note(since: str, *, found: int) -> str:
@@ -384,7 +427,7 @@ def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     return rules.default
 
 
-def _refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
+def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
     """Raise ValueError naming a `health.paths` glob that matches no file of the project.
 
     A section that matches nothing looks exactly like a section that is working, so it is
@@ -447,31 +490,8 @@ def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
     return chosen
 
 
-def compute_health(
-    root: Path,
-    *,
-    files: tuple[str, ...] = (),
-    include_tests: bool = False,
-    since: str | None = None,
-    churn: bool = False,
-    **scan_kwargs,
-) -> HealthReport:
-    """Findings for the project at `root`, or for the files (or directories) in `files`.
-
-    `files` are project-relative. One that matches no scanned file raises
-    ValueError naming near misses, rather than returning an empty report that a
-    clean project also returns. `since` limits the report to the files that differ
-    from that git ref (see `changed_python_since`); a ref that is not a commit is
-    refused, and a ref with no changed Python file gives an empty report that says
-    so. `churn` adds each file's commit count and the `findings_per_commit` number;
-    it needs git history and raises ValueError without it. `scan_kwargs` are the
-    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`). The limits come from
-    the `health:` block of the archy.yaml governing `root`; a loosened one is named in
-    the report's `loosened`.
-    """
-    rules = health_rules(root)
-    known = python_files(root, scan_kwargs)
-    _refuse_dead_sections(rules, known)
+def _warn_unreadable(root: Path, scan_kwargs: dict) -> tuple[str, ...]:
+    """Warn once per directory the scan could not read, and return them."""
     unreadable = unreadable_directories(
         root,
         frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
@@ -479,25 +499,15 @@ def compute_health(
     )
     for name in unreadable:
         warnings.warn(
-            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=2
+            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=3
         )
-    if files:
-        known = _select(known, files)
-    notes = [COMPLEX_METHOD_NOTE]
-    removed: tuple[str, ...] = ()
-    if since is not None:
-        changed = changed_python_since(root, since)
-        removed = changed.removed
-        changed_now = set(changed.present)
-        known = {p: f for p, f in known.items() if p in changed_now}
-    if not include_tests and not files:
-        known = {p: f for p, f in known.items() if not is_test_path(p)}
-        notes.append(TESTS_NOTE)
-    if since is not None:
-        # After the test filter: if only test files changed the report is empty, and
-        # the note must say so rather than describe files that were then dropped.
-        notes.insert(1, _since_note(since, found=len(known)))
-    commits = commits_per_file(root, known) if churn else {}
+    return unreadable
+
+
+def _scan_files(
+    known: dict[str, Path], rules: HealthRules, commits: dict[str, int], notes: list[str]
+) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
+    """Read and measure each file in path order; its notes are appended to `notes`."""
     scanned: list[FileHealth] = []
     findings: list[Finding] = []
     suppressed: list[Finding] = []
@@ -522,6 +532,53 @@ def compute_health(
                 commits=commits.get(rel),
             )
         )
+    return scanned, findings, suppressed, skipped
+
+
+def compute_health(
+    root: Path,
+    *,
+    files: tuple[str, ...] = (),
+    include_tests: bool = False,
+    since: str | None = None,
+    churn: bool = False,
+    **scan_kwargs,
+) -> HealthReport:
+    """Findings for the project at `root`, or for the files (or directories) in `files`.
+
+    `files` are project-relative. One that matches no scanned file raises
+    ValueError naming near misses, rather than returning an empty report that a
+    clean project also returns. `since` limits the report to the files that differ
+    from that git ref (see `changed_python_since`); a ref that is not a commit is
+    refused, and a ref with no changed Python file gives an empty report that says
+    so. `churn` adds each file's commit count and the `findings_per_commit` number;
+    it needs git history and raises ValueError without it. `scan_kwargs` are the
+    `archy.yaml` scan options (`ignored_dirs`, `extra_roots`). The limits come from
+    the `health:` block of the archy.yaml governing `root`; a loosened one is named in
+    the report's `loosened`.
+    """
+    rules = health_rules(root)
+    known = python_files(root, scan_kwargs)
+    refuse_dead_sections(rules, known)
+    unreadable = _warn_unreadable(root, scan_kwargs)
+    if files:
+        known = _select(known, files)
+    notes = [COMPLEX_METHOD_NOTE]
+    removed: tuple[str, ...] = ()
+    if since is not None:
+        changed = changed_python_since(root, since)
+        removed = changed.removed
+        changed_now = set(changed.present)
+        known = {p: f for p, f in known.items() if p in changed_now}
+    if not include_tests and not files:
+        known = {p: f for p, f in known.items() if not is_test_path(p)}
+        notes.append(TESTS_NOTE)
+    if since is not None:
+        # After the test filter: if only test files changed the report is empty, and
+        # the note must say so rather than describe files that were then dropped.
+        notes.insert(1, _since_note(since, found=len(known)))
+    commits = commits_per_file(root, known) if churn else {}
+    scanned, findings, suppressed, skipped = _scan_files(known, rules, commits, notes)
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),

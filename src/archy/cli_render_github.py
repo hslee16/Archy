@@ -176,10 +176,17 @@ def _cycle(c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]) -> Anno
     )
 
 
-def _smell(f: Finding, level: str, root: Path, *, bases: tuple[Path, ...]) -> Annotation:
+def _smell(
+    f: Finding,
+    level: str,
+    root: Path,
+    *,
+    bases: tuple[Path, ...],
+    title: str = "archy new smell",
+) -> Annotation:
     return Annotation(
         level=level,
-        title="archy new smell",
+        title=title,
         message=f"{f.function}: {f.reason}",
         path=_anchored(f.path, root, bases=bases),
         line=f.line,
@@ -210,6 +217,16 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             for v in result.sdp_violations.added
         ),
         *(_smell(f, smell_level, root, bases=bases) for f in _gained_smells(result)),
+        *(
+            _smell(
+                f,
+                smell_level,
+                root,
+                bases=bases,
+                title="archy smell no longer suppressed",
+            )
+            for f in _unsuppressed_smells(result)
+        ),
     ]
 
 
@@ -220,6 +237,11 @@ def _smells_fail(result: DiffReport) -> bool:
 def _gained_smells(result: DiffReport) -> tuple[Finding, ...]:
     """The smells gained since the baseline; none when they were not compared."""
     return () if result.smells is None else result.smells.gained
+
+
+def _unsuppressed_smells(result: DiffReport) -> tuple[Finding, ...]:
+    """Smells a removed directive exposed; none when they were not compared."""
+    return () if result.smells is None else result.smells.newly_unsuppressed
 
 
 def check_annotations(
