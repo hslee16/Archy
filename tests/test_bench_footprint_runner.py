@@ -125,3 +125,32 @@ def test_run_variant_records_a_red_baseline_and_disables_the_gate(monkeypatch, t
 
     assert record.baseline_failed and not record.test_regression
     assert [c[0] for c in calls] == ["claude"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        (),
+        ("--mode", "ac"),
+        ("--mode", "ac", "--brief-file", "no-such-brief.txt"),
+        ("--repo-b", "repo", "--file-map", "no-such-map.json"),
+        ("--mode", "ac", "--brief-file", "brief.txt", "--task-file", "no-such-task.md"),
+    ],
+)
+def test_main_leaves_the_old_ledger_alone_when_it_cannot_start(monkeypatch, tmp_path, extra):
+    calls = _stub_agent(monkeypatch, tmp_path / "home")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "brief.txt").write_text("brief", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "records.jsonl").write_text("old\n", encoding="utf-8")
+
+    try:
+        code = af._main(_live_argv(tmp_path, *extra))
+    except FileNotFoundError:
+        code = None
+
+    assert code != 0
+    assert [p.name for p in out.iterdir()] == ["records.jsonl"]
+    assert (out / "records.jsonl").read_text(encoding="utf-8") == "old\n"
+    assert calls == []
