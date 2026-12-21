@@ -41,15 +41,14 @@ from archy.install import paths
 from archy.install.writer import InstallError, PendingWrites, WriteSystem, check_writable
 
 # The MCP server every adapter wires in. `uvx archy mcp` runs the server over
-# stdio without a global install, matching the manual snippet in the README and
+# stdio without a global install, matching the manual snippet in docs/INSTALL.md and
 # the spec's "manual MCP config" block.
 MCP_COMMAND = "uvx"
 MCP_ARGS: tuple[str, ...] = ("archy", "mcp")
 
-# The tools the server exposes, in the canonical order used everywhere else
-# (README permission snippet, plugin manifest docs). Kept as a flat tuple so the
-# Claude permission seed and any future allowlist stay in lockstep with the
-# server. tests/install pin this against src/archy/mcp.py so it cannot drift.
+# The tools the server exposes. Kept as a flat tuple so the Claude permission
+# seed and any future allowlist stay in lockstep with the server. tests/install
+# pins this against the src/archy/mcp_tools_*.py registrations so it cannot drift.
 TOOL_NAMES: tuple[str, ...] = (
     "archy_score",
     "archy_cycles",

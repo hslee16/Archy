@@ -1,0 +1,259 @@
+# Configuration: `archy.yaml` and contracts
+
+How to declare your architecture and how `archy check` and `archy contracts` judge it. Exit codes and PR annotations are in [`docs/CI.md`](CI.md#exit-codes).
+
+`archy check` reads `archy.yaml` from the repo root and exits 1 on any violation.
+
+```bash
+archy check path/to/project
+archy check path/to/project --format json
+archy check path/to/project --config custom.yaml
+archy check path/to/project --format github   # in CI: annotate each violation on the PR diff
+```
+
+## Layer rules (`archy check`)
+
+Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:
+
+```yaml
+layers:
+  domain:
+    modules:
+      - "myapp.domain.**"
+  application:
+    modules:
+      - "myapp.application.**"
+  infra:
+    modules:
+      - "myapp.infra.**"
+      - "myapp.adapters.**"
+
+forbid:
+  - {from: domain, to: application}
+  - {from: domain, to: infra}
+  - {from: application, to: infra}
+```
+
+**Unknown keys are errors.** A key `archy.yaml` does not read, at any level, is refused rather than ignored: `forbidden:` for `forbid:` used to print "No layer violations" and exit 0, because a rule that cannot fire looks exactly like a clean codebase. The error names the key, the closest allowed spelling when there is one, and the allowed keys. Top level: `layers`, `forbid`, `required`, `exclude`, `roots`, `sdp`, `max_modules`, `min_layers_present`, `exclude_type_checking_imports`, `affected` (see [Affected tests](CLI.md#affected-tests-ci-gating)); `affected` takes `run_all_when_changed`; a layer takes `modules`; a forbid entry `from` and `to`; a required entry `source`, `must_reach`, `reason` and `within`; `sdp` takes `enabled`, `tolerance` and `mode`. `exclude:` matches whole directory names (`generated`), never paths or globs, so an entry containing `/`, `\`, `*`, `?` or `[` is refused too.
+
+**Pattern syntax.** Dotted-name globs: `*` matches one segment, `**` matches zero or more. `myapp.domain.**` covers the package itself and every descendant, whereas a bare `myapp.domain` matches that one module exactly and silently leaves its submodules unlayered (import-linter contracts, by contrast, match a named package together with its descendants). `archy check` flags the bare form when it leaves descendants out; see Coverage below. A layer pattern may start with `**.` to mean "this package wherever it sits" (`**.services.**` matches `services`, `conduit.services.user`, not `myservices.x`); `archy contracts` cannot derive import-linter contracts from such a layer, so it refuses with a message when a `forbid` rule uses one. Modules must belong to at most one layer.
+
+**Layers that name a third-party package.** `orm: {modules: ["sqlalchemy.**"]}` is a real layer: `forbid: [{from: domain, to: orm}]` fires on a direct import, the layer counts toward `layers present` and `min_layers_present`, and `archy contracts` evaluates it. Edges into such a layer are reported as a separate "internal-to-external" count (`external_edges_governed` in the JSON and MCP coverage), apart from the internal edge ratio. Only the top-level name exists in the graph, because every external import collapses to its package, so write `sqlalchemy.**` or `sqlalchemy`; a deeper pattern such as `sqlalchemy.orm.**` (in a layer or a `required:` rule) can never match and is refused with that suggestion. An external layer can be the target of a forbid rule but not its source in `archy contracts`.
+
+**Required reach (`required:`).** The inverse of `forbid:`. A forbid rule catches an edge that should not exist; a required rule catches one that should exist and does not, which forbidding cannot express:
+
+```yaml
+required:
+  - source: "app.commands.*"
+    must_reach: app.core.database.model_registry
+    reason: standalone entrypoints need the full mapper registry
+```
+
+Every module matching `source` must **transitively** reach `must_reach`, counting the implicit package-`__init__` import Python guarantees (importing `a.b.c` runs `a/b/__init__.py` first). So one import in `app/commands/__init__.py` satisfies the rule for every command module, which is usually the correct fix -- a direct-import rule would report all of them as violations *after* that fix.
+
+This came from a production incident: 34 command modules run standalone, each needing a SQLAlchemy model registry imported before first mapper configuration. 11 imported it, 21 crashed at runtime, and 2 passed only because they happened to reach it through unrelated imports. Those 2 are why the rule is defined over reach rather than imports.
+
+`reason` is carried into every output surface, because "X does not reach Y" is a fact about the graph and not an explanation, and a rule nobody can justify gets deleted rather than satisfied. A rule whose patterns match nothing is reported as a violation, not passed over. Note `pkg.**` includes `pkg/__init__.py` itself; use `pkg.*` to scope the rule to submodules.
+
+Be honest about what this does: archy cannot *derive* such a requirement (that is framework semantics, not graph structure). Someone has to know the constraint and write it down. What the rule then does is find every other module that violates it and stop the next edit from undoing the fix -- a ratchet, not a detector.
+
+**Derived entrypoints (`source: "@entrypoints"`).** A glob covers the entrypoints its author knew about. A script added later outside it (`app/worker.py` next to `app/commands/`) is not governed, and that is exactly the module most likely to miss the bootstrap import. `@entrypoints` binds the modules archy derives as runnable instead:
+
+```yaml
+required:
+  - source: "@entrypoints"
+    within: "app.**"          # optional: keep only entrypoints matching this
+    must_reach: app.core.database.model_registry
+    reason: standalone entrypoints need the full mapper registry
+```
+
+An entrypoint is a module with a top-level `if __name__ == "__main__":` guard (parenthesized or `and`-combined forms count), a `__main__.py`, or a target of `[project.scripts]`, `[project.gui-scripts]` or `[tool.poetry.scripts]`. Script targets are read from every `pyproject.toml` between a scanned module and the repository root (the nearest directory holding `.git`, `.hg`, `.jj`, `.svn` or `.sl`; with none, nothing above the scanned directory is read), so `archy check src` sees what the project root declares and each monorepo sub-project contributes its own. Each violation says which of these made the module an entrypoint. Derivation finds every runnable file, guarded test modules and one-off scripts included, so most rules want `within:` to scope it to the part of the tree that carries the obligation; `within` is rejected on any other `source`, where editing the pattern does the same job.
+
+A rule that derives nothing is reported as a violation. So is a `pyproject.toml` that cannot be parsed, since dropping its script targets would let the rule pass over the modules they name. A script target that matches no scanned module (an `exclude:`d directory, a re-exported third-party tool) is skipped; under a namespace package without `__init__.py`, `acme.tool.cli` is matched to the `tool.cli` archy scanned. Not read: `setup.py` and `setup.cfg` `console_scripts`, and `.py` files that sit outside every package, which have no module name in archy's graph (test files are the exception: they are named from the scan root, so `affected` can see them).
+
+**Excluding directories.** archy skips two kinds of directory by name.
+
+*Always*, whatever they hold: `.git`, `__pycache__`, `.mypy_cache`, `.pytest_cache`, `.ruff_cache`, `.tox`, `.eggs`, `.venv`, `node_modules`.
+
+Other directories whose names start with a dot (`.claude/worktrees/`, `.nox`, `.github`) are skipped by default. An explicit `roots: [.github/actions]` keeps that root scanned and watched, while hidden siblings and hidden directories below it remain skipped. Only directories below the scanned one count, so running archy inside `.claude/worktrees/feat` scans that worktree. Hard skips and explicit `exclude:` names still apply to declared roots.
+
+*Only when the directory is not a package* (no `__init__.py`): `build`, `dist`, `venv`, `site-packages`. Build output has no `__init__.py` at its top level (setuptools writes `build/lib/pkg/`), so this keeps artifacts out, while a first-party package that happens to be called `build` (pip keeps one at `src/pip/_internal/operations/build/`) is scanned instead of vanishing. Before #518 those four names were dropped unconditionally, which made `archy impact` report zero dependents for code that has them.
+
+A directory the scan would read but cannot list is named, not skipped in silence: every command warns on stderr, and `check`, `cycles`, `score`, `diff`, `impact`, `health` and the `conventions --module` view carry it as `unreadable_dirs` in JSON and over MCP. Gates still run on what was read, so a pass beside that list does not cover those directories.
+
+A file that does not parse cleanly (a half-written edit, say) is named the same way: every command that parses the project warns on stderr, and `check`, `cycles`, `score`, `diff`, `impact` and `affected` carry it as `unparsed_files` in JSON and over MCP. The parser recovers what it can, so edges from that file may be missing; no verdict or exit code changes. Python 3.15 `lazy import` is still reported this way ([#526](https://github.com/hslee16/archy/issues/526)).
+
+Add an optional `exclude:` list of directory basenames for anything else (codegen output, vendored code) to skip. Each name is matched anywhere in the project tree:
+
+```yaml
+exclude:
+  - baml_client
+  - generated
+```
+
+A name you exclude yourself is an explicit choice and is skipped unconditionally, whether or not the directory is a package.
+
+`exclude:` applies to every analysis (`graph`, `cycles`, `score`, `check`) and the equivalent MCP tools, and the `archy mcp` watcher uses the same predicate as a cold scan, so the two cannot disagree about what is in the project.
+
+**Scan-size guard (`max_modules:`).** archy refuses to *start* a scan of a tree with more modules than a ceiling, so a stray vendored, cache, or generated directory that the named `exclude:` skips do not cover cannot silently wedge a scan for minutes. The default (10,000) sits well above the largest real projects; a scan that trips it stops with a message pointing at `exclude:` / a narrower path. `conventions` (including `--module` and `--emit-headers`), `brief`, and their MCP tools apply this ceiling before parsing too. Override or disable it:
+
+```yaml
+max_modules: 25000   # raise the ceiling for a genuinely large monorepo
+# max_modules: 0     # disable the guard entirely
+```
+
+**Smell thresholds (`health:`).** `archy health`, `snapshot` and `diff` flag the five smells at CodeScene's Python thresholds. A `health:` block changes them, per smell and project-wide: `threshold` is the smallest value flagged, and `enabled: false` switches the smell off. There are no weights. A raised threshold or a switched-off smell is never silent: `archy health` lists it as `loosened:` (and `loosened` in JSON and MCP) with the default it replaces. A lowered threshold flags more and is not a loosening. A smell name that matches none is refused with the nearest names. A baseline taken under other thresholds is not compared: `diff` gives no smell verdict, names each smell set differently, and says to re-take the snapshot.
+
+```yaml
+health:
+  smells:
+    "Large Method": {threshold: 100}          # flagged from 100 code lines, not 70
+    "Complex Conditional": {enabled: false}   # off; reported as loosened
+  paths:                                      # limits for some files, first matching glob wins
+    "tests/**":
+      smells:
+        "Excess Number of Function Arguments": {threshold: 9}
+```
+
+A `paths:` section starts from the project-wide limits and changes only what it names (`enabled: true` switches a smell back on). Globs are relative to the scanned directory, use `*`, `**` and `?`, and a glob that matches no Python file is refused, since a section that cannot apply looks exactly like one that works. Each loosened rule in a section is listed with its glob (`tests/**: Large Method: ...`). Changing any limit or section after a `snapshot` makes `diff` refuse the smell comparison and name the section.
+
+**Namespace packages (`roots:`).** archy discovers packages by walking `__init__.py` files. PEP 420 namespace packages (no `__init__.py`) are invisible by default. Declare them as roots so descendants get qualified names:
+
+```yaml
+roots:
+  - app           # `app/main.py` becomes `app.main`
+  - src/service   # `src/service/db.py` becomes `service.db`
+```
+
+A root names the package directory itself, not the directory that contains it: `src/service` makes `service.db`, while `src` would name `src.service.db`. This is the opposite of how `PYTHONPATH` entries work.
+
+In a uv workspace several distributions contribute to one namespace, so every directory that is named like the import needs a root, and the parent `src` directories are the wrong answer:
+
+```yaml
+roots: [packages/core/src]   # wrong: modules become `src.acme.core.*`, silently
+roots:                       # right: modules become `acme.core.*` and `acme.web.*`
+  - packages/core/src/acme
+  - packages/web/src/acme
+```
+
+When a scanned module imports a top-level name that is a directory with no `__init__.py` holding scanned packages, `cycles`, `score` and `check` (text, JSON and the MCP tools) print a warning naming the directories to set. Without it, a cycle between `acme.core` and `acme.web` is invisible and the result reads as clean. It is a warning, not a failure, and archy does not guess the roots for you.
+
+Without `roots:`, a project like `app/libs/db.py` (no `app/__init__.py`) is either skipped entirely or shows up as a top-level `libs.db`, which makes layer rules like `app.libs.**` match nothing.
+
+**Layer presence (`min_layers_present:`).** Forbidding edges *between* layers says nothing about whether the layers exist. A codebase whose layers have disappeared satisfies every `forbid` rule by having no cross-layer edges at all. Set a floor on how many must exist:
+
+```yaml
+min_layers_present: 3   # at least 3 of the declared layers must contain a module
+```
+
+Empty declared layers are reported either way, because every rule naming one is dead:
+
+```console
+#   layers present: 2 of 4 declared; empty: repositories, models
+#   FAIL: 2 layer(s) present, min_layers_present is 3
+```
+
+**What "present" means, and what it misses.** A layer is present when at least one module matches it, and an empty package `__init__.py` is a module (a directory with no Python file in it is not). So if the code moves into one file and each layer keeps its `__init__.py`, the floor still passes. Coverage shows it only when the code has moved outside every layer: `0 of N internal edges`, with the note that no `forbid` rule can fire. If it collapsed into one of the layers instead, coverage can still read 100%, and neither signal catches it. A layer that matches an external package is present when something imports that package.
+
+Unset by default, so existing configs keep their exit codes. The shape is taken from the Constraint Decay paper ([arxiv:2605.06445](https://arxiv.org/abs/2605.06445)), whose architecture verifier pairs a dependency-direction rule with exactly this presence floor ("at least 3 of the 4 canonical layers present as distinct directories"). `bench/fixtures/conduit_clean/` reproduces its three cases.
+
+**It is a backstop, not the main event, and the measurement says so.** Across 50 agent-generated backends, every single one produced all four layer directories: this check never fired once, while the direction check caught every failure. Keep it for layers that lose their last module, but if you are deciding where to spend effort in a config, spend it on `forbid` rules.
+
+**Discovery.** `archy check` walks PATH upward to find `archy.yaml` unless `--config` is given. Exits 1 on violation.
+
+**Coverage.** Every `check` reports how much of your code the rules actually reach, on a pass as well as a failure. The example is archy's own config before every module was layered (#686); every module but the root package is layered now:
+
+```console
+$ archy check .
+# No layer violations (config: /path/to/archy/archy.yaml).
+#   layer coverage: 10 of 48 modules (21%), 20 of 136 internal edges (15%); 38 module(s) match no layer (`archy check --show-unlayered`)
+#   116 scanned module(s) sit outside every declared root package and are not counted above
+#   6 forbid rules declared, but this check governs too little of the graph to verify them.
+#   `archy check --contracts` evaluates them transitively via import-linter, which sees paths a direct-edge check cannot.
+```
+
+That line exists because **a rule set that cannot fire is indistinguishable from a clean codebase**: without it, a config governing 14% of your import edges prints the same "No layer violations" as one governing all of them. The edge percentage is the one to watch, since a config can put most modules in layers while ruling almost none of the edges between them. Coverage is scoped to the root packages your patterns name (every module is counted if a layer uses a floating `**.` pattern), so scripts and benchmarks sitting beside your package are counted separately rather than dragging the number down. `--show-unlayered` lists the modules no layer matches.
+
+The `forbid rules declared` line is a handoff, not a warning: when the direct pass cannot reach enough of the graph to verify a declared `forbid` rule, `check` names the flag that can instead of reporting a pass it did not earn.
+
+When the reach is degenerate, the verdict says so instead of leaving it to the next line. A config whose patterns are bare qualnames, so they match one module each and none of the code beneath it, looks like this (exit code unchanged):
+
+```console
+$ archy check .
+# No layer violations, but this config governs 0 of 1 internal edges (0%), so no forbid rule can fire (config: /path/to/project/archy.yaml).
+#   layer coverage: 2 of 5 modules (40%), 0 of 1 internal edges (0%); 3 module(s) match no layer (`archy check --show-unlayered`)
+#   layer 'domain' matches myapp.domain exactly; 1 descendant module is unlayered (myapp.domain.models). Did you mean "myapp.domain.**"?
+#   layer 'web' matches myapp.web exactly; 1 descendant module is unlayered (myapp.web.views). Did you mean "myapp.web.**"?
+#   1 forbid rule declared, but this check governs too little of the graph to verify them.
+#   `archy check --contracts` evaluates them transitively via import-linter, which sees paths a direct-edge check cannot.
+```
+
+If no module in the tree falls under any root the config names, the verdict says that no rule can fire.
+
+A config with layers but no `forbid` or `required` rules, no enabled SDP check and no
+`min_layers_present` reports "no rule is declared, so no rule here can fire", even
+with full layer coverage. The CLI headline, JSON `transitive_unverified_reason`
+and MCP check payload carry this qualification; the exit code stays 0.
+
+The numbers above are archy's own, and they are not flattering. They are printed here because the alternative is not knowing.
+
+archy enforces its own architecture this way; see [`archy.yaml`](../archy.yaml) at the repo root and the `archy check .` step in `.github/workflows/ci.yml`.
+
+**Stability check (`sdp:`).** Optionally enable Robert Martin's Stable Dependencies Principle: a module should not import one that is *less stable* than itself. Stability is `I = Ce / (Ce + Ca)` where `Ce` is outgoing internal imports and `Ca` is incoming, so `I = 0` means "depended on, depends on nothing" (most stable) and `I = 1` means "depends on lots, nothing depends on this" (least stable).
+
+```yaml
+sdp:
+  enabled: true
+  tolerance: 0.0   # ignore violations within this I gap; default 0
+  mode: error      # 'error' fails the gate (default); 'warn' reports but exits 0
+```
+
+When enabled, `archy check` flags every internal import edge whose target's `I` strictly exceeds the source's (plus tolerance). Per-module `I` is also surfaced in `archy graph --format json` whether or not `sdp:` is enabled, so you can audit before turning enforcement on.
+
+**Gradual adoption.** Existing codebases will often have SDP violations on day one. Set `mode: warn` to report violations in the output (and `archy_check`'s `sdp_violations` payload) without failing the gate, then flip to `mode: error` once the count is at zero. Layer-rule violations always fail the gate regardless of `sdp.mode`.
+
+## Transitive contracts (`archy contracts`)
+
+`archy check` only sees direct edges. `archy contracts` wraps [import-linter](https://import-linter.readthedocs.io/) so the same layer story is enforced *transitively* (A → B → C still counts as A reaching C). It is the strictness upgrade for projects whose layers leak through indirect paths.
+
+```bash
+pip install 'archy[contracts]'
+archy contracts path/to/project
+archy contracts path/to/project --format json
+```
+
+`archy check --contracts` runs this same transitive verdict inline, nested under the check output. It never changes `check`'s own exit code: a flag that can turn a passing check into a failing one because an optional dependency is absent would be unsafe to leave on in CI. Use the standalone `archy contracts` when the transitive result should itself gate the build.
+
+**A kept contract is not automatically protection.** A contract whose module expressions match nothing in the graph holds no matter what the code does, so `all_kept` calls it kept while nothing was ever checked. `archy contracts` exits non-zero on `verified` (evaluated *and* held), not on `all_kept`, and `archy check --contracts` reports `transitive_checked: false` for the same reason: a rule that could not have failed was not evaluated. The text output marks such a contract `??` rather than `OK` and names the expressions that matched no module; `--format json` adds top-level `verified` and `unverifiable` alongside `kept`/`broken`, and per-contract `matched_nothing` and `unmatched_expressions`. A config that is present but defines no contract (an `.importlinter` with no contract sections, an `archy.yaml` with no `forbid:` rules) is not verified either: `verified` is false, `unverified_reason` names the config, and `archy contracts` exits non-zero. A `.importlinter` `type = layers` contract needs no such flag: import-linter itself refuses to run when a required layer's module is absent, which archy reports as a config error, and an optional layer (written `(name)`) is absent by design.
+
+**Directories the engine does not read.** import-linter's engine (grimp) skips a directory with no `__init__.py` once it is inside a regular package, so a path through it is invisible and the contract is reported as kept. `archy contracts` and `check --contracts` list those directories (`unscanned_dirs` in JSON and the MCP payload; one `# N directory not visible to the contracts engine` line in text). It is a note on the verdict and does not change `verified` or the exit code, since a stray scripts or fixtures directory would otherwise fail every existing gate. Add the `__init__.py` to bring the modules under the contract.
+
+**Config resolution.** `archy contracts` reads, in order:
+
+1. The `--config` argument if passed.
+2. `.importlinter` in the project root, else a `[importlinter]` section in `setup.cfg`, else `[tool.importlinter]` in `pyproject.toml` (the three places `lint-imports` reads): the **canonical** contracts config.
+3. `archy.yaml`: best-effort fallback. It refuses when import-linter would load a root package from somewhere other than the scanned tree (an install, another checkout), since that verdict would be about other code. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
+
+Two configs, one concern each:
+
+- **`archy.yaml`** owns layer definitions, direct-edge gating (`archy check`), required-reach rules (`required:`), `sdp:`, `exclude:`, and `roots:`.
+- **`.importlinter`** owns transitive contracts: all five contract types (Forbidden, Layers, Independence, Protected, AcyclicSiblings) and `ignore_imports` whitelists.
+
+Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types.html) for the full grammar.
+
+Common case: forbid services from reaching `psycopg` but allow the sanctioned db library to do so:
+
+```ini
+[importlinter]
+root_package = app
+
+[importlinter:contract:services-must-not-reach-psycopg]
+name = services must not reach psycopg
+type = forbidden
+source_modules =
+    app.services
+forbidden_modules =
+    psycopg
+ignore_imports =
+    app.libs.db.engine -> psycopg
+```

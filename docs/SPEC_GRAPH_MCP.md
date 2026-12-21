@@ -108,7 +108,7 @@ class GraphPayload(BaseModel):
 # refusal case explicitly instead of silently treating a truncated graph
 # as complete. This is the tier-3 "recoverable, no usable result" shape of
 # archy's error model (a payload with an `error` field, returned in-band as
-# isError:false); see the "Error model" section in the README and the
+# isError:false); see the "Error model" section in docs/MCP.md and the
 # src/archy/mcp.py module docstring.
 class GraphTooLargePayload(BaseModel):
     error: str

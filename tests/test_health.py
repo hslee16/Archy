@@ -74,7 +74,7 @@ def test_large_method_threshold_is_the_one_the_descriptions_state():
     phrase = f"{DEFAULT_MIN_CODE_LINES} or more code lines"
     assert phrase in ARCHY_HEALTH_DESCRIPTION
     root = Path(__file__).resolve().parent.parent
-    for rel in ("README.md", "skills/archy/SKILL.md", "plugins/claude/skills/archy/SKILL.md"):
+    for rel in ("docs/MCP.md", "skills/archy/SKILL.md", "plugins/claude/skills/archy/SKILL.md"):
         assert phrase in (root / rel).read_text(encoding="utf-8"), rel
 
 

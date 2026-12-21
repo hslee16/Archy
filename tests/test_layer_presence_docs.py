@@ -1,4 +1,4 @@
-"""What the README says `min_layers_present` does and does not catch (#762).
+"""What docs/CONFIGURATION.md says `min_layers_present` does and does not catch (#762).
 
 Pinned so the text cannot drift from the gate: an empty package counts as a
 present layer, and the coverage line is what shows the code has left.

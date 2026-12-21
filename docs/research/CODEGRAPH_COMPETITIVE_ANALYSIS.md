@@ -171,7 +171,7 @@ quite true and codegraph is why: ask it the right question and it *will* show
 you that `models` imports `repositories`. What it will not do is say so
 unprompted, call it wrong, or fail a build. The honest line is not visibility,
 it is **assertion**: descriptive tools answer questions, archy makes a claim
-that breaks CI. The README now says it that way.
+that breaks CI. [`docs/BACKGROUND.md`](../BACKGROUND.md) now says it that way.
 
 ### 3b. The risk this analysis previously left as comfort
 
