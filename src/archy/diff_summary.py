@@ -36,12 +36,20 @@ archy:mirrored-by summarize_diff -> archy.cli_history, archy.mcp_runs_diff,
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import networkx as nx
 
 from archy.cycles import Cycle
-from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
+from archy.diff_models import (
+    CycleSetDiff,
+    DiffSummary,
+    DiffSummaryItem,
+    ReachViolationSetDiff,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
 from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
 from archy.score_compare_models import NOISE
@@ -56,8 +64,29 @@ _SCORE_MAGNITUDE_SCALER = 5.0
 _MAX_CYCLE_MEMBERS_IN_DESCRIPTION = 5
 
 
+class _Findings(Protocol):
+    """What a summary reads from a `DiffReport`.
+
+    Declared here so that summarizing does not import `archy.diff` and the scan
+    and comparison behind it. Read-only properties, since the report is frozen.
+    """
+
+    @property
+    def score_delta(self) -> ScoreDelta | None: ...
+    @property
+    def cycles(self) -> CycleSetDiff: ...
+    @property
+    def violations(self) -> ViolationSetDiff: ...
+    @property
+    def sdp_violations(self) -> SdpViolationSetDiff: ...
+    @property
+    def required_violations(self) -> ReachViolationSetDiff: ...
+    @property
+    def smells(self) -> SmellDiff | None: ...
+
+
 def summarize_diff(
-    diff: DiffReport, graph: nx.DiGraph, *, top_n: int = 5, hypothetical: bool = False
+    diff: _Findings, graph: nx.DiGraph, *, top_n: int = 5, hypothetical: bool = False
 ) -> DiffSummary:
     """Rank diff items by risk and produce a structured headline.
 
@@ -197,13 +226,13 @@ def _sdp_resolved_prompt(source: str, target: str, hypothetical: bool) -> str:
 _CYCLE_DEPTH_NOTE = "a new cycle can raise depth by collapsing its modules, so not a real gain"
 
 
-def _may_be_the_new_cycle(diff: DiffReport) -> bool:
+def _may_be_the_new_cycle(diff: _Findings) -> bool:
     score = diff.score_delta
     return bool(diff.cycles.added) and score is not None and score.depth > NOISE
 
 
 def _score_gain_item(
-    name: str, delta: float, diff: DiffReport, hypothetical: bool
+    name: str, delta: float, diff: _Findings, hypothetical: bool
 ) -> DiffSummaryItem:
     description = f"{name} improved {delta:+.3f}"
     prompt = _score_gain_prompt(name, delta, hypothetical)
@@ -225,7 +254,7 @@ def _score_gain_prompt(name: str, delta: float, hypothetical: bool) -> str:
     return f"{name} {verb} {delta:+.3f}. No action needed; noted for context."
 
 
-def _component_deltas(diff: DiffReport) -> list[tuple[str, float]]:
+def _component_deltas(diff: _Findings) -> list[tuple[str, float]]:
     # A findings-only baseline records no score, so there are no deltas.
     if diff.score_delta is None:
         return []
@@ -303,7 +332,7 @@ def _score_drop_item(name: str, delta: float, hypothetical: bool) -> DiffSummary
 
 
 def _collect_regressions(
-    diff: DiffReport, risk: dict[str, float], hypothetical: bool
+    diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
         *(_cycle_added(c, hypothetical) for c in diff.cycles.added),
@@ -363,7 +392,7 @@ def _reach_resolved(v: ReachViolation, hypothetical: bool) -> _Finding:
 
 
 def _collect_improvements(
-    diff: DiffReport, risk: dict[str, float], hypothetical: bool
+    diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
         *(_cycle_resolved(c, hypothetical) for c in diff.cycles.resolved),
@@ -405,19 +434,19 @@ def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ..
     return tuple(items[:top_n])
 
 
-def _overall_part(diff: DiffReport) -> str:
+def _overall_part(diff: _Findings) -> str:
     # A findings-only baseline records no score, so there is no delta to state.
     score = diff.score_delta
     return f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"
 
 
-def _driver_parts(diff: DiffReport) -> list[str]:
+def _driver_parts(diff: _Findings) -> list[str]:
     ranked = sorted(_component_deltas(diff), key=lambda item: abs(item[1]), reverse=True)
     drivers = [f"{name} {delta:+.2f}" for name, delta in ranked if abs(delta) >= 0.01]
     return ["driven by " + ", ".join(drivers[:3])] if drivers else []
 
 
-def _count_parts(diff: DiffReport) -> list[str]:
+def _count_parts(diff: _Findings) -> list[str]:
     sets = (
         ("cycles", diff.cycles),
         ("violations", diff.violations),
@@ -431,7 +460,7 @@ def _count_parts(diff: DiffReport) -> list[str]:
     ]
 
 
-def _make_headline(diff: DiffReport) -> str:
+def _make_headline(diff: _Findings) -> str:
     parts = [
         _overall_part(diff),
         *_driver_parts(diff),
@@ -458,5 +487,5 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
     return parts
 
 
-def _headline_notes(diff: DiffReport) -> list[str]:
+def _headline_notes(diff: _Findings) -> list[str]:
     return [f"depth: {_CYCLE_DEPTH_NOTE}"] if _may_be_the_new_cycle(diff) else []

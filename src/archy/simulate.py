@@ -44,7 +44,8 @@ from archy.diff import (
     score_delta,
     take_snapshot,
 )
-from archy.diff_summary import DiffSummary, summarize_diff
+from archy.diff_models import DiffSummary
+from archy.diff_summary import summarize_diff
 from archy.dsm import build_dsm, diff_dsm
 from archy.graph import UnresolvedHint, hint_unresolved, resolve_modules
 from archy.reach import compute_propagation_cost

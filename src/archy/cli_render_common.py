@@ -25,8 +25,10 @@ from pydantic import BaseModel
 
 from archy.conventions_models import BaseFamily, Gate, SharedConstant
 from archy.diff import (
-    DiffSummary,
     ScoreDelta,
+)
+from archy.diff_models import (
+    DiffSummary,
 )
 from archy.graph import UnresolvedHint
 from archy.layers_models import Violation
