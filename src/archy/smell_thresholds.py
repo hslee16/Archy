@@ -132,19 +132,28 @@ class HealthRules(BaseModel):
     def differences(self, baseline: HealthRules) -> tuple[str, ...]:
         """One line per setting that differs here and in `baseline`, named by its section."""
         lines = list(self.default.differences(baseline.default))
-        before = {s.glob: s.thresholds for s in baseline.sections}
-        now = {s.glob: s.thresholds for s in self.sections}
-        for glob, limits in now.items():
-            if glob not in before:
-                lines.append(f"{glob}: a section now, none in the baseline")
-            else:
-                lines.extend(f"{glob}: {x}" for x in limits.differences(before[glob]))
-        lines.extend(
-            f"{glob}: no section now, one in the baseline" for glob in before if glob not in now
-        )
+        lines.extend(_section_differences(self.sections, baseline.sections))
         if not lines and [s.glob for s in self.sections] != [s.glob for s in baseline.sections]:
             lines.append("the order of the path sections changed")
         return tuple(lines)
+
+
+def _section_differences(
+    current: tuple[PathLimits, ...], baseline: tuple[PathLimits, ...]
+) -> list[str]:
+    """What differs section by section: added and changed ones first, then removed ones."""
+    before = {s.glob: s.thresholds for s in baseline}
+    now = {s.glob: s.thresholds for s in current}
+    lines: list[str] = []
+    for glob, limits in now.items():
+        if glob not in before:
+            lines.append(f"{glob}: a section now, none in the baseline")
+        else:
+            lines.extend(f"{glob}: {x}" for x in limits.differences(before[glob]))
+    lines.extend(
+        f"{glob}: no section now, one in the baseline" for glob in before if glob not in now
+    )
+    return lines
 
 
 def as_rules(limits: Thresholds | HealthRules | None) -> HealthRules:

@@ -59,10 +59,12 @@ archy:mirrored-by compute_refactor_priorities -> archy.cli_git, archy.mcp_runs_g
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.hotspots import compute_hotspots
+from archy.hotspots import Hotspot, compute_hotspots
 from archy.instability import compute_instability, without_self_imports
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
@@ -155,6 +157,103 @@ def _rationale(
     )
 
 
+class _Signals(NamedTuple):
+    """Everything a priority row is read from, computed once per ranking."""
+
+    hotspots: dict[str, Hotspot]
+    edit_risk: dict[str, float]
+    instability: dict[str, float]
+    propagation_cost: dict[str, float]
+    coupling: nx.DiGraph
+    graph: nx.DiGraph
+    risky: set[str]
+    candidates: set[str]
+    max_hotspot: int
+    max_risk: float
+
+
+def _gather_signals(
+    graph: nx.DiGraph, churn: dict[str, int] | None, *, min_risk: float
+) -> _Signals:
+    """Run both lenses over `graph` and settle which modules are candidates."""
+    # Keep every positive CC x churn row for ranking; labeling has its own floor.
+    hotspots = compute_hotspots(graph, churn=churn) if churn is not None else []
+    hotspot_by_module = {h.module: h for h in hotspots}
+
+    # Structural lens. Compute the composite plus its three terms so each row
+    # can show *why* it ranks. Self-import edges are read out first so a module
+    # that only imports itself is not its own importer.
+    coupling = without_self_imports(graph)
+    edit_risk = compute_edit_risk(coupling)
+    instability = compute_instability(coupling)
+    _, propagation_cost = compute_propagation_cost(coupling)
+
+    # Candidate set stays independent of the hotspot labeling floor so low
+    # behavioral scores keep their position in the fused ranking.
+    risky = {m for m, r in edit_risk.items() if r >= min_risk}
+    candidates = set(hotspot_by_module) | risky
+
+    # Per-lens project maxima for the normalized ordering blend. Guarded so a
+    # single-candidate or single-lens project never divides by zero.
+    return _Signals(
+        hotspots=hotspot_by_module,
+        edit_risk=edit_risk,
+        instability=instability,
+        propagation_cost=propagation_cost,
+        coupling=coupling,
+        graph=graph,
+        risky=risky,
+        candidates=candidates,
+        max_hotspot=max((h.score for h in hotspots), default=0),
+        max_risk=max((edit_risk.get(m, 0.0) for m in candidates), default=0.0),
+    )
+
+
+def _priority_row(module: str, signals: _Signals, *, churn_measured: bool) -> RefactorPriority:
+    """One candidate's row: its lenses, blended priority, terms and rationale."""
+    hs = signals.hotspots.get(module)
+    risk = signals.edit_risk.get(module, 0.0)
+
+    lenses: list[str] = []
+    if hs is not None and hs.score >= signals.max_hotspot * HOTSPOT_LABEL_FLOOR:
+        lenses.append("hotspot")
+    if module in signals.risky:
+        lenses.append("edit_risk")
+
+    norm_h = (hs.score / signals.max_hotspot) if (hs and signals.max_hotspot) else 0.0
+    norm_r = (risk / signals.max_risk) if signals.max_risk else 0.0
+
+    # Path: prefer the hotspot row's path, else the graph node attribute.
+    path = hs.path if hs is not None else signals.graph.nodes.get(module, {}).get("path")
+
+    cc_sum = hs.cc_sum if hs is not None else 0
+    churn_n = hs.churn if hs is not None else 0
+    return RefactorPriority(
+        module=module,
+        path=str(path) if path else None,
+        lenses=tuple(lenses),
+        priority=norm_h + norm_r,
+        cc_sum=cc_sum,
+        churn=churn_n,
+        hotspot_score=hs.score if hs is not None else 0,
+        edit_risk=risk,
+        propagation_cost=signals.propagation_cost.get(module, 0.0),
+        instability=signals.instability.get(module, 0.0),
+        fan_in=_internal_fan_in(signals.coupling, module),
+        rationale=_rationale(
+            tuple(lenses),
+            cc_sum=cc_sum,
+            churn=churn_n if churn_measured else None,
+            edit_risk=risk,
+        ),
+    )
+
+
+def _internal_fan_in(coupling: nx.DiGraph, module: str) -> int:
+    """How many of the project's own modules import `module`."""
+    return sum(1 for p in coupling.predecessors(module) if not coupling.nodes[p].get("external"))
+
+
 def compute_refactor_priorities(
     graph: nx.DiGraph,
     *,
@@ -186,71 +285,12 @@ def compute_refactor_priorities(
     complex and churned, and nothing clears ``min_risk`` - there is genuinely
     nothing to prioritize.
     """
-    # Keep every positive CC x churn row for ranking; labeling has its own floor.
-    hotspots = compute_hotspots(graph, churn=churn) if churn is not None else []
-    hotspot_by_module = {h.module: h for h in hotspots}
-
-    # Structural lens. Compute the composite plus its three terms so each row
-    # can show *why* it ranks. Self-import edges are read out first so a module
-    # that only imports itself is not its own importer.
-    coupling = without_self_imports(graph)
-    coupling_external = {n for n, d in coupling.nodes(data=True) if d.get("external")}
-    edit_risk = compute_edit_risk(coupling)
-    instability = compute_instability(coupling)
-    _, propagation_cost = compute_propagation_cost(coupling)
-
-    # Candidate set stays independent of the hotspot labeling floor so low
-    # behavioral scores keep their position in the fused ranking.
-    risky = {m for m, r in edit_risk.items() if r >= min_risk}
-    candidates = set(hotspot_by_module) | risky
-    if not candidates:
-        return []
-
-    # Per-lens project maxima for the normalized ordering blend. Guarded so a
-    # single-candidate or single-lens project never divides by zero.
-    max_hotspot = max((h.score for h in hotspots), default=0)
-    max_risk = max((edit_risk.get(m, 0.0) for m in candidates), default=0.0)
-
-    rows: list[RefactorPriority] = []
-    for module in candidates:
-        hs = hotspot_by_module.get(module)
-        risk = edit_risk.get(module, 0.0)
-
-        lenses: list[str] = []
-        if hs is not None and hs.score >= max_hotspot * HOTSPOT_LABEL_FLOOR:
-            lenses.append("hotspot")
-        if module in risky:
-            lenses.append("edit_risk")
-
-        norm_h = (hs.score / max_hotspot) if (hs and max_hotspot) else 0.0
-        norm_r = (risk / max_risk) if max_risk else 0.0
-
-        # Path: prefer the hotspot row's path, else the graph node attribute.
-        path = hs.path if hs is not None else graph.nodes.get(module, {}).get("path")
-
-        cc_sum = hs.cc_sum if hs is not None else 0
-        churn_n = hs.churn if hs is not None else 0
-        rows.append(
-            RefactorPriority(
-                module=module,
-                path=str(path) if path else None,
-                lenses=tuple(lenses),
-                priority=norm_h + norm_r,
-                cc_sum=cc_sum,
-                churn=churn_n,
-                hotspot_score=hs.score if hs is not None else 0,
-                edit_risk=risk,
-                propagation_cost=propagation_cost.get(module, 0.0),
-                instability=instability.get(module, 0.0),
-                fan_in=sum(1 for p in coupling.predecessors(module) if p not in coupling_external),
-                rationale=_rationale(
-                    tuple(lenses),
-                    cc_sum=cc_sum,
-                    churn=None if churn is None or churn_window_empty else churn_n,
-                    edit_risk=risk,
-                ),
-            )
-        )
+    signals = _gather_signals(graph, churn, min_risk=min_risk)
+    churn_measured = churn is not None and not churn_window_empty
+    rows = [
+        _priority_row(module, signals, churn_measured=churn_measured)
+        for module in signals.candidates
+    ]
 
     # Highest fused priority first; break ties by raw edit_risk (structural
     # danger is the tie-breaker that matters most to an editing agent), then

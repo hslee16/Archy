@@ -136,7 +136,9 @@ class IndexManager:
         past `max_modules` while the server is up has to refuse on the next tool
         call, and this is the one discovery walk a warm call already makes.
         """
-        if max_modules and max_modules > 0 and len(modules) > max_modules:
+        if max_modules is None or max_modules <= 0:
+            return
+        if len(modules) > max_modules:
             raise ScanTooLargeError(len(modules), self.root, max_modules)
 
     def build_graph(self, max_modules: int | None = None) -> nx.DiGraph:

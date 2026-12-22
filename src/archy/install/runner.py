@@ -104,19 +104,24 @@ def resolve_targets(target: str) -> list[AgentAdapter]:
     if spec == TARGET_ALL:
         return list(all_adapters())
     if spec == TARGET_AUTO:
-        detected = [d.adapter for d in detect_all() if d.detected]
-        if not detected:
-            raise InstallError(
-                "No supported agent clients detected. Pass --target=<id> "
-                "explicitly or --target=all. Known agents: "
-                + ", ".join(a.id for a in all_adapters())
-                + "."
-            )
-        return detected
+        return _detected_adapters()
     requested = [piece.strip() for piece in spec.split(",") if piece.strip()]
     if not requested:
         raise InstallError("Empty --target. Use auto, all, or a comma list of ids.")
     return [_known_adapter(adapter_id) for adapter_id in requested]
+
+
+def _detected_adapters() -> list[AgentAdapter]:
+    """What ``auto`` means here; finding no client at all is an error."""
+    detected = [d.adapter for d in detect_all() if d.detected]
+    if not detected:
+        raise InstallError(
+            "No supported agent clients detected. Pass --target=<id> "
+            "explicitly or --target=all. Known agents: "
+            + ", ".join(a.id for a in all_adapters())
+            + "."
+        )
+    return detected
 
 
 def _known_adapter(adapter_id: str) -> AgentAdapter:

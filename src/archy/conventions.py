@@ -62,6 +62,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
 import networkx as nx
 
@@ -190,7 +191,6 @@ def compute_module_view(
     modules, unreadable = discover_with_unreadable(
         root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
     )
-    shadows = _shadow_roots(m.qualname for m in modules)
 
     if _looks_like_path(module) and module not in {m.qualname for m in modules}:
         # Callers think in file paths, and the graph surfaces resolve them
@@ -201,29 +201,34 @@ def compute_module_view(
         module = _resolve_module_path(root, modules, module) or module
 
     collected, skipped = _collect_all(modules, root)
-    facts = {f.qualname: f for f in collected}
-    unparsed = tuple(skipped)
-
-    if module not in facts:
-        return _missing_module_view(
-            module, root=root, modules=modules, facts=facts, unparsed=unparsed
-        )
-    return _collected_module_view(
-        module, facts[module], facts, shadows, unparsed, unreadable, include_tests=include_tests
+    census = _Census(
+        root=root,
+        modules=modules,
+        facts={f.qualname: f for f in collected},
+        unparsed=tuple(skipped),
+        unreadable=unreadable,
     )
 
+    if module not in census.facts:
+        return _missing_module_view(module, census)
+    return _collected_module_view(module, census, include_tests=include_tests)
 
-def _collected_module_view(
-    module: str,
-    f: _ModuleFacts,
-    facts: dict[str, _ModuleFacts],
-    shadows: frozenset[str],
-    unparsed: tuple[UnparsedModule, ...],
-    unreadable: tuple[str, ...],
-    *,
-    include_tests: bool,
-) -> ModuleView:
+
+class _Census(NamedTuple):
+    """What one parse of the tree found, for the module view and its refusal."""
+
+    root: Path
+    modules: list[Module]
+    facts: dict[str, _ModuleFacts]
+    unparsed: tuple[UnparsedModule, ...]
+    unreadable: tuple[str, ...]
+
+
+def _collected_module_view(module: str, census: _Census, *, include_tests: bool) -> ModuleView:
     """The view of a module the census collected."""
+    facts = census.facts
+    f = facts[module]
+    shadows = _shadow_roots(m.qualname for m in census.modules)
     known = frozenset(facts)
     reexports = _reexport_maps(facts, known)
     resolved = {q: _resolved_imports(g, known, reexports) for q, g in facts.items()}
@@ -244,9 +249,9 @@ def _collected_module_view(
         exports_complete=f.exports_complete,
         suffix_families=tuple(fams),
         gates=tuple(gates) + tuple(errors),
-        census_complete=not (unparsed or unreadable),
-        unparsed_modules=unparsed,
-        unreadable_dirs=unreadable,
+        census_complete=not (census.unparsed or census.unreadable),
+        unparsed_modules=census.unparsed,
+        unreadable_dirs=census.unreadable,
     )
 
 
@@ -255,14 +260,7 @@ def _imported_by(resolved: dict[str, set[str]], module: str) -> list[str]:
     return sorted(q for q, mods in resolved.items() if q != module and module in mods)
 
 
-def _missing_module_view(
-    module: str,
-    *,
-    root: Path,
-    modules: list[Module],
-    facts: dict[str, _ModuleFacts],
-    unparsed: tuple[UnparsedModule, ...],
-) -> ModuleView:
+def _missing_module_view(module: str, census: _Census) -> ModuleView:
     """The answer for a module the census did not collect.
 
     Split out of `compute_module_view`: the collected path there is a
@@ -270,14 +268,12 @@ def _missing_module_view(
     for a module that exists but did not parse, a refusal for one that
     does not exist.
     """
-    miss = next((u for u in unparsed if u.module == module), None)
+    miss = next((u for u in census.unparsed if u.module == module), None)
     if miss is not None:
         return _unparsed_module_view(module, miss)
-    suggestions = _refusal_suggestions(
-        module, root=root, modules=modules, facts=facts, unparsed=unparsed
-    )
+    suggestions = _refusal_suggestions(module, census)
     raise LookupError(
-        f"no module {module!r} under {root}"
+        f"no module {module!r} under {census.root}"
         + (f"; did you mean {', '.join(suggestions[:5])}?" if suggestions else "")
     )
 
@@ -303,25 +299,18 @@ def _unparsed_module_view(module: str, miss: UnparsedModule) -> ModuleView:
     )
 
 
-def _refusal_suggestions(
-    module: str,
-    *,
-    root: Path,
-    modules: list[Module],
-    facts: dict[str, _ModuleFacts],
-    unparsed: tuple[UnparsedModule, ...],
-) -> list[str]:
+def _refusal_suggestions(module: str, census: _Census) -> list[str]:
     """The near misses a refusal for `module` can name, best first."""
     if _looks_like_path(module):
         # `suggest_modules` compares dotted names; a mistyped path is
         # answered by the file hints, whose answer is translated back
         # to the qualname this refusal speaks in.
-        near = _suggest_module_path(root, modules, module)
+        near = _suggest_module_path(census.root, census.modules, module)
     else:
-        near = suggest_modules(facts, module)
+        near = suggest_modules(census.facts, module)
     # Also suggest unparsed names: an agent asking for pkg.cache after a
     # SyntaxError skip must not be told the module does not exist.
-    near_unparsed = [u.module for u in unparsed if module.split(".")[-1] in u.module]
+    near_unparsed = [u.module for u in census.unparsed if module.split(".")[-1] in u.module]
     return list(dict.fromkeys([*near, *near_unparsed]))
 
 

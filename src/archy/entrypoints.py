@@ -22,7 +22,7 @@ archy:owns        Pyproject, derive_entrypoints, read_pyprojects, repo_root
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -71,10 +71,7 @@ def derive_entrypoints(
     as TOML. That is reported rather than swallowed, because dropping its
     script targets would let a rule pass over exactly the modules they name.
     """
-    found: dict[str, str] = {}
-    for qualname in sorted(guarded):
-        if qualname in modules:
-            found.setdefault(qualname, MAIN_GUARD)
+    found = {qualname: MAIN_GUARD for qualname in sorted(guarded) if qualname in modules}
     for qualname in sorted(modules):
         if qualname == "__main__" or qualname.endswith(".__main__"):
             found.setdefault(qualname, MAIN_MODULE)
@@ -184,15 +181,18 @@ def _script_targets(pyproject: Pyproject) -> tuple[list[tuple[str, str]], str | 
         return [], _unreadable(pyproject.path, exc)
     targets: list[tuple[str, str]] = []
     for table in _script_tables(data):
-        if not isinstance(table, Mapping):
-            continue
-        for name, spec in table.items():
-            reference = _script_reference(spec)
-            # `pkg.mod:func`, optionally `pkg.mod:obj.attr [extra]`.
-            module = reference.split(":", 1)[0].strip() if reference else ""
-            if module:
-                targets.append((str(name), module))
+        targets.extend(_table_targets(_table(table)))
     return sorted(targets), None
+
+
+def _table_targets(table: Mapping[str, object]) -> Iterator[tuple[str, str]]:
+    """`(script name, target module)` for each entry of one script table."""
+    for name, spec in table.items():
+        reference = _script_reference(spec)
+        # `pkg.mod:func`, optionally `pkg.mod:obj.attr [extra]`.
+        module = reference.split(":", 1)[0].strip() if reference else ""
+        if module:
+            yield str(name), module
 
 
 def _script_tables(data: Mapping[str, object]) -> list[object]:

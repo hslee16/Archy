@@ -307,6 +307,11 @@ def _is_continuation(line: str) -> bool:
     return line.startswith((" ", "\t")) and bool(line.strip())
 
 
+def _in_block(line: str, *, may_wrap: bool) -> bool:
+    """A field line, or the continuation of one that ended mid-list."""
+    return _is_header_field_line(line) or (may_wrap and _is_continuation(line))
+
+
 def split_block(doc: str) -> tuple[list[str], list[str]]:
     """Separate a docstring into (archy block lines, everything else).
 
@@ -330,7 +335,7 @@ def split_block(doc: str) -> tuple[list[str], list[str]]:
     # Not `splitlines`: a form feed or U+2028 inside the prose is not a line end,
     # and rejoining on one would rewrite what a human wrote.
     for line in doc.removesuffix("\n").split("\n") if doc else []:
-        if _is_header_field_line(line) or (may_wrap and _is_continuation(line)):
+        if _in_block(line, may_wrap=may_wrap):
             block.append(line.rstrip())
             # _wrap_field breaks only after a comma. Indented prose can
             # immediately follow the last value without a blank separator.

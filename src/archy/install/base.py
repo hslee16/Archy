@@ -376,6 +376,10 @@ class AgentAdapter(ABC):
             return True
         if any(p.exists() for p in self.detection_paths()):
             return True
+        return self._installed_without_config()
+
+    def _installed_without_config(self) -> bool:
+        """The OS-specific fallback probes `detect` tries last."""
         if paths.is_macos() and any(p.exists() for p in self.mac_app_bundles()):
             return True
         return bool(paths.is_windows() and any(p.exists() for p in self.windows_install_dirs()))

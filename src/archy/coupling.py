@@ -49,6 +49,7 @@ from __future__ import annotations
 
 import subprocess
 from collections import Counter
+from collections.abc import Iterable
 from itertools import combinations
 from pathlib import Path
 from typing import NamedTuple
@@ -57,6 +58,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.gitlog import (
+    NameStatusEntry,
     fold_rename,
     normalize_py_path,
     parse_name_status_z,
@@ -167,6 +169,27 @@ def git_cochange(
     if repo_root is None:
         return None
 
+    try:
+        log_proc = subprocess.run(
+            _log_command(repo_root, since),
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+        )
+    except subprocess.CalledProcessError:
+        return None
+
+    commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))
+    return _count_cochanges(
+        (_py_files(repo_root, raw_files, renames) for raw_files in commits),
+        max_commit_files=max_commit_files,
+        keep_paths=keep_paths,
+    )
+
+
+def _log_command(repo_root: Path, since: str | None) -> list[str]:
+    """The `git log` call whose output `_group_commits` reads."""
     # `-M` forces rename detection regardless of the user's `diff.renames` config
     # so the `R` records the rename-folding relies on are always present. `-z`
     # keeps quotes, tabs, backslashes and newlines in paths raw; without it git
@@ -184,41 +207,52 @@ def git_cochange(
     ]
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
-    try:
-        log_proc = subprocess.run(
-            cmd, capture_output=True, text=True, errors="surrogateescape", check=True
-        )
-    except subprocess.CalledProcessError:
-        return None
+    return cmd
 
+
+def _group_commits(
+    entries: Iterable[NameStatusEntry],
+) -> tuple[list[list[str]], dict[str, str]]:
+    """The current paths each commit touched, and where each renamed path ended up."""
     commits: list[list[str]] = []
     current: list[str] = []
     current_commit: str | None = None
     renames: dict[str, str] = {}
-    for entry in parse_name_status_z(log_proc.stdout):
+    for entry in entries:
         if entry.commit is not None and entry.commit != current_commit:
             if current:
                 commits.append(current)
             current = []
             current_commit = entry.commit
-        if entry.status[:1] in ("R", "C"):
-            old, new = entry.paths
-            current.append(new)
-            if entry.status[:1] == "R":
-                renames[old] = fold_rename(renames, new)
-        else:
-            current.append(entry.paths[0])
+        current.append(_current_path(entry, renames))
     if current:
         commits.append(current)
+    return commits, renames
 
+
+def _current_path(entry: NameStatusEntry, renames: dict[str, str]) -> str:
+    """The path one record leaves behind, recording it in `renames` if it moved."""
+    if entry.status[:1] not in ("R", "C"):
+        return entry.paths[0]
+    old, new = entry.paths
+    if entry.status[:1] == "R":
+        renames[old] = fold_rename(renames, new)
+    return new
+
+
+def _py_files(repo_root: Path, raw_files: list[str], renames: dict[str, str]) -> set[str]:
+    """One commit's `.py` files, resolved and folded onto their final names."""
+    normalized = (normalize_py_path(repo_root, fold_rename(renames, raw)) for raw in raw_files)
+    return {path for path in normalized if path is not None}
+
+
+def _count_cochanges(
+    commits: Iterable[set[str]], *, max_commit_files: int, keep_paths: frozenset[str] | None
+) -> CoChangeData:
+    """Tally files and file pairs over the focused commits."""
     counts: Counter[str] = Counter()
     pair_support: Counter[tuple[str, str]] = Counter()
-    for raw_files in commits:
-        all_py: set[str] = set()
-        for raw in raw_files:
-            normalized = normalize_py_path(repo_root, fold_rename(renames, raw))
-            if normalized is not None:
-                all_py.add(normalized)
+    for all_py in commits:
         # The cap measures the WHOLE commit's `.py` footprint, before scoping to
         # internal modules: a 300-file reformat that grazes three modules is
         # still a sweep, and those three did not meaningfully co-change. Drop it
@@ -269,12 +303,10 @@ def compute_coupling(
     for (path_a, path_b), support in cochange.pair_support.items():
         if support < min_support:
             continue
-        module_a = path_to_module.get(path_a)
-        module_b = path_to_module.get(path_b)
-        if module_a is None or module_b is None:
+        modules = _unconnected_modules(graph, path_to_module, (path_a, path_b))
+        if modules is None:
             continue
-        if graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a):
-            continue
+        module_a, module_b = modules
         count_a = cochange.counts.get(path_a, 0)
         count_b = cochange.counts.get(path_b, 0)
         denom = min(count_a, count_b)
@@ -300,6 +332,18 @@ def compute_coupling(
         )
     out.sort(key=lambda c: (-c.confidence, -c.support, c.module_a, c.module_b))
     return out
+
+
+def _unconnected_modules(
+    graph: nx.DiGraph, path_to_module: dict[str, str], paths: tuple[str, str]
+) -> tuple[str, str] | None:
+    """The modules at `paths`, when both are internal and neither imports the other."""
+    module_a, module_b = (path_to_module.get(path) for path in paths)
+    if module_a is None or module_b is None:
+        return None
+    if graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a):
+        return None
+    return module_a, module_b
 
 
 def co_changed_with(

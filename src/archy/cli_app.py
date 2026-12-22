@@ -75,6 +75,17 @@ def _scan_warnings_on_stderr() -> Iterator[None]:
         yield
 
 
+_PATH_ERROR_LABELS: dict[type[OSError], str] = {
+    # Such as a scan root that can be listed but not entered (#1099). A
+    # traceback exits 1 too, but reads as a crash in archy.
+    PermissionError: "permission denied",
+    # A file can occupy the .archy directory needed by snapshot or score --record.
+    FileExistsError: "path already exists",
+    IsADirectoryError: "is a directory",
+}
+_UNUSABLE_PATH_ERRORS = tuple(_PATH_ERROR_LABELS)
+
+
 class _ArchyGroup(click.Group):
     """Render a module-name collision as the usual one-line `Error:` (#531).
 
@@ -88,28 +99,32 @@ class _ArchyGroup(click.Group):
                 return super().invoke(ctx)
         except QualnameCollisionError as exc:
             raise Refusal(str(exc)) from exc
-        except PermissionError as exc:
-            # Such as a scan root that can be listed but not entered (#1099).
-            # A traceback exits 1 too, but reads as a crash in archy.
-            raise Refusal(f"permission denied: {exc.filename or exc}") from exc
-        except FileExistsError as exc:
-            # A file can occupy the .archy directory needed by snapshot or score --record.
-            raise Refusal(f"path already exists: {exc.filename or exc}") from exc
-        except IsADirectoryError as exc:
-            raise Refusal(f"is a directory: {exc.filename or exc}") from exc
+        except _UNUSABLE_PATH_ERRORS as exc:
+            raise _unusable_path_refusal(exc) from exc
         except OSError as exc:
             if exc.errno != errno.EPIPE:
                 raise
-            # Click's standalone_mode turns an EPIPE from a command's output
-            # into exit 1 with no stderr. Exit 1 is a finding code for `check`,
-            # `cycles --strict` and `diff --strict`, so `archy graph ... | head`
-            # reads as a failed gate. Follow Python's own guidance instead:
-            # redirect stdout to devnull at shutdown and die as if by SIGPIPE
-            # (128 + 13 = 141). `archy mcp` speaks over stdio by design and
-            # never writes command output, so its own transport is unaffected.
-            devnull = os.open(os.devnull, os.O_WRONLY)
-            os.dup2(devnull, sys.stdout.fileno())
-            sys.exit(141)
+            _die_of_broken_pipe()
+
+
+def _unusable_path_refusal(exc: OSError) -> Refusal:
+    label = next(text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
+    return Refusal(f"{label}: {exc.filename or exc}")
+
+
+def _die_of_broken_pipe() -> None:
+    """Exit 141 after stdout's reader has gone away.
+
+    Click's standalone_mode turns an EPIPE from a command's output into exit 1
+    with no stderr. Exit 1 is a finding code for `check`, `cycles --strict` and
+    `diff --strict`, so `archy graph ... | head` reads as a failed gate. Follow
+    Python's own guidance instead: redirect stdout to devnull at shutdown and
+    die as if by SIGPIPE (128 + 13 = 141). `archy mcp` speaks over stdio by
+    design and never writes command output, so its own transport is unaffected.
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, sys.stdout.fileno())
+    sys.exit(141)
 
 
 @click.group(cls=_ArchyGroup)
