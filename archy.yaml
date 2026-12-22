@@ -45,6 +45,7 @@ layers:
       - "archy.graph_hints"
       - "archy.graph_models"
       - "archy.graph_namespace"
+      - "archy.graph_parse"
       - "archy.graph_resolve"
       - "archy.cycles"
       - "archy.score"
@@ -53,6 +54,7 @@ layers:
       - "archy.index"
   policy:
     modules:
+      - "archy.layer_spec"
       - "archy.layers"
       - "archy.layers_check"
       - "archy.layers_config"
@@ -75,6 +77,7 @@ layers:
       - "archy.conventions_namespace"
       - "archy.conventions_shadows"
       - "archy.contracts"
+      - "archy.contracts_models"
       - "archy.coupling"
       - "archy.diff"
       - "archy.diff_models"

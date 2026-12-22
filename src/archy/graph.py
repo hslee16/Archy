@@ -4,7 +4,7 @@ A "module" is identified by its dotted path relative to a discovered package
 root. External imports (stdlib, third-party) appear as nodes with
 `external=True` so callers can filter them.
 
-archy:owns        build_graph, leaf_parse, parse_project, unreadable_parse
+archy:owns        build_graph, parse_project
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from archy.graph_discovery import (
     _discover,
     _find_package_roots,
     _is_conventional_test_file,
-    _is_extension_or_stub_leaf,
     _iter_python_files,
     _qualname_for,
     _relative_paths,
@@ -59,6 +58,7 @@ from archy.graph_models import (
     UnresolvedHint,
     effective_max_modules,
 )
+from archy.graph_parse import leaf_parse, unreadable_parse
 from archy.graph_ref_scan import is_scanning_ref, scanning_ref
 from archy.graph_resolve import (
     _follow_reexport_chains,
@@ -66,8 +66,6 @@ from archy.graph_resolve import (
     resolve_relative_import,
 )
 from archy.parser import ParseResult, parse_file
-
-_EMPTY_PARSE = ParseResult(imports=(), has_errors=False)
 
 
 def build_graph(
@@ -148,33 +146,6 @@ def _parse_project(
 def _module_limit(max_modules: int | None) -> int | None:
     """The enforced limit, or None when the guard is off (0, None or negative)."""
     return max_modules if max_modules and max_modules > 0 else None
-
-
-def leaf_parse(path: Path) -> ParseResult | None:
-    """The parse of a file whose source is never read, else None.
-
-    Compiled extensions are not Python source, and stub-only leaves are recorded
-    so imports resolve, with no import graph of their own (#665). Shared with the
-    cached path, which once parsed stubs the cold path did not.
-    """
-    return _EMPTY_PARSE if _is_extension_or_stub_leaf(path) else None
-
-
-_UNREADABLE_PARSE = ParseResult(imports=(), has_errors=True)
-
-
-def unreadable_parse(path: Path) -> ParseResult | None:
-    """The parse recorded for a file that raised `OSError` on read, else None.
-
-    A file that still exists but cannot be read (mode 000, a broken mount) is a
-    module archy could not parse, so it is flagged like a syntax error: a node
-    with no edges, listed under `parse_errors` and warned about, instead of
-    vanishing from every result (#800). A file that is gone (a branch switch, a
-    concurrent edit, or the `archy mcp` watcher rebuilding mid-flight) returns
-    None and is skipped; `assemble_graph` drops modules with no parse result and
-    the next build picks it up once disk settles. Shared with the cached path.
-    """
-    return _UNREADABLE_PARSE if path.exists() else None
 
 
 def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:

@@ -263,7 +263,7 @@ def compute_refactor_priorities(
 ) -> list[RefactorPriority]:
     """Fuse hotspots and edit-risk into one ranked refactor-priority list.
 
-    ``churn`` is the per-file commit count from :func:`archy.hotspots.git_churn`
+    ``churn`` is the per-file commit count from :func:`archy.gitlog.git_churn`
     (pass ``None`` when the project is not under git: the behavioral lens cannot
     be computed, so only the rows the structural lens fired on come back).
     ``min_risk`` is the structural floor below which a module is not surfaced on

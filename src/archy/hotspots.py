@@ -35,15 +35,11 @@ result set to fewer than 20 items. Use ``--since`` (a date or git ref; see
 :func:`archy.gitlog.resolve_since_log_args`) when you want the "what
 should I refactor right now" lens instead of the historical view.
 
-archy:owns        FunctionHotspot, Hotspot, NoCommitsError, compute_function_hotspots,
-                  compute_hotspots, git_churn
+archy:owns        FunctionHotspot, Hotspot, compute_function_hotspots, compute_hotspots
 archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
                   Hotspot -> archy.cli_render_git, archy.refactor,
-                  NoCommitsError -> archy.cli_git, archy.health_churn,
-                  archy.mcp_runs_git, compute_function_hotspots -> archy.cli_git,
-                  archy.mcp_runs_git, compute_hotspots -> archy.cli_git,
-                  archy.refactor, git_churn -> archy.cli_git, archy.health_churn,
-                  archy.mcp_runs_git
+                  compute_function_hotspots -> archy.cli_git, archy.mcp_runs_git,
+                  compute_hotspots -> archy.cli_git, archy.refactor
 """
 
 from __future__ import annotations
@@ -51,7 +47,6 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
-from collections import Counter
 from pathlib import Path
 
 import networkx as nx
@@ -59,11 +54,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
 from archy.gitlog import (
-    fold_rename,
-    normalize_py_path,
-    parse_name_status_z,
     resolve_repo_root,
-    resolve_since_log_args,
 )
 from archy.graph_hints import suggest_modules
 from archy.health_walk import module_functions
@@ -104,106 +95,6 @@ class FunctionHotspot(BaseModel):
     cyclomatic: int
     commits: int
     score: int
-
-
-class NoCommitsError(Exception):
-    """``root`` is a valid git repository that has no commits yet.
-
-    Distinct from :func:`git_churn` returning ``None`` (``root`` isn't inside
-    a repository, or git is unavailable): the user is in a repo, so callers
-    can tell them to commit instead of sending them off to debug git.
-    """
-
-
-def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
-    """Per-``.py``-file commit count from ``git log --name-status -M``.
-
-    Keys are absolute, resolved paths so callers can match against the
-    graph's per-node ``path`` attribute without worrying about
-    working-directory or repo-root differences. Returns ``None`` if
-    ``root`` isn't inside a git repository or git isn't available;
-    raises :class:`NoCommitsError` if it is a repository with zero
-    commits; returns ``{}`` for an empty (or fully-filtered) history.
-
-    Renamed files keep their full history: a ``git mv`` splits a file's
-    commits across the old and new path, so rename (``R``) status lines
-    fold the pre-rename count onto the current path. Without this a moved
-    file is undercounted and its old-path history becomes a phantom entry
-    that matches no live graph node, systematically under-ranking exactly
-    the files that have been reorganized.
-    """
-    repo_root = resolve_repo_root(root)
-    if repo_root is None:
-        return None
-    log_stdout = _churn_log(root, repo_root, since)
-    if log_stdout is None:
-        return None
-    return _count_churn(log_stdout, repo_root)
-
-
-def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
-    """The `git log --name-status` text, None when git cannot read it, or NoCommitsError."""
-    # `-M` forces rename detection regardless of the user's `diff.renames`
-    # config so the `R` records we rely on are always present. `-z` gives raw
-    # NUL-delimited paths: without it, git C-quotes a path containing a quote,
-    # backslash, tab or newline, and that quoted name never joins to a graph
-    # node (#1628).
-    cmd = [
-        "git",
-        "-C",
-        str(repo_root),
-        "log",
-        "--root",  # Count the initial commit even with log.showRoot=false.
-        "-M",
-        "-z",
-        "--name-status",
-        "--format=",
-    ]
-    if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
-    try:
-        return subprocess.run(
-            cmd, capture_output=True, text=True, errors="surrogateescape", check=True
-        ).stdout
-    except subprocess.CalledProcessError as exc:
-        # A fresh `git init` (zero commits) is a repo, not a missing one: git
-        # fails with exit 128 and "does not have any commits yet", which used
-        # to collapse into the same "not a git repository" message. Surface it
-        # so callers can point the user at committing instead of at git.
-        if exc.stderr and "does not have any commits yet" in exc.stderr:
-            raise NoCommitsError(f"{root} has no commits yet") from exc
-        return None
-
-
-def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
-    """Per-path commit counts and the rename links (old path to new path) in the log."""
-    raw_counts: Counter[str] = Counter()
-    renames: dict[str, str] = {}
-    for entry in parse_name_status_z(log_stdout):
-        kind = entry.status[:1]
-        if kind not in ("R", "C"):
-            raw_counts[entry.paths[0]] += 1
-            continue
-        # `R<sim>` / `C<sim>`: the rename/copy commit itself touched the
-        # file, so count the current path. For a rename (not a copy, where
-        # the old path still exists) remember the link so the old path's
-        # earlier commits fold onto the new path in the caller.
-        old, new = entry.paths
-        raw_counts[new] += 1
-        if kind == "R":
-            renames[old] = fold_rename(renames, new)
-    return raw_counts, renames
-
-
-def _count_churn(log_stdout: str, repo_root: Path) -> dict[str, int]:
-    """Commit counts per live `.py` path, with rename history folded onto the current path."""
-    raw_counts, renames = _raw_counts(log_stdout)
-    counts: Counter[str] = Counter()
-    for path, n in raw_counts.items():
-        normalized = normalize_py_path(repo_root, fold_rename(renames, path))
-        if normalized is not None:
-            counts[normalized] += n
-    return dict(counts)
 
 
 def compute_hotspots(graph: nx.DiGraph, *, churn: dict[str, int]) -> list[Hotspot]:
