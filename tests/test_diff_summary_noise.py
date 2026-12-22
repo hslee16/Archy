@@ -1,8 +1,8 @@
 """A score change under the noise threshold is in neither summary list (#1717).
 
-The fixture is large enough that removing one import moves modularity up and
-equality down by less than `NOISE` each, so it has one would-be entry for each
-list on every surface.
+The surface tests raise the threshold over a small fixture's changes instead of
+building a tree large enough to move a score by less than `NOISE`; the boundary
+tests below pin the real value.
 """
 
 from __future__ import annotations
@@ -21,7 +21,13 @@ from archy.mcp import create_server
 from archy.score_compare_models import NOISE
 from tests.mcp_helpers import call_tool
 
-_MODULES = 1000
+_MODULES = 20
+_RAISED = 0.5
+
+
+@pytest.fixture
+def raised_noise(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("archy.diff_summary.NOISE", _RAISED)
 
 
 def _project(root: Path) -> Path:
@@ -47,8 +53,8 @@ def _cli(*args: str) -> str:
 
 def _assert_under_noise(delta: dict[str, float]) -> None:
     """The fixture still has a change to leave out, in each direction."""
-    assert 0 < delta["modularity"] <= NOISE
-    assert -NOISE <= delta["equality"] < 0
+    assert 0 < delta["modularity"] <= _RAISED
+    assert -_RAISED <= delta["equality"] < 0
 
 
 def _assert_no_entries(summary: dict) -> None:
@@ -62,7 +68,7 @@ def _assert_text_lists_nothing(text: str) -> None:
     assert "## top improvements" not in text
 
 
-def test_cli_simulate_leaves_noise_out_of_text_and_json(tmp_path: Path):
+def test_cli_simulate_leaves_noise_out_of_text_and_json(tmp_path: Path, raised_noise: None):
     args = ("simulate", str(_project(tmp_path)), "--remove", "pkg.m1:pkg.other")
 
     payload = json.loads(_cli(*args, "--format", "json"))
@@ -72,7 +78,7 @@ def test_cli_simulate_leaves_noise_out_of_text_and_json(tmp_path: Path):
     _assert_text_lists_nothing(_cli(*args))
 
 
-def test_cli_diff_leaves_noise_out_of_text_and_json(tmp_path: Path):
+def test_cli_diff_leaves_noise_out_of_text_and_json(tmp_path: Path, raised_noise: None):
     root = _project(tmp_path)
     _cli("snapshot", str(root))
     _drop_the_import(root)
@@ -84,7 +90,7 @@ def test_cli_diff_leaves_noise_out_of_text_and_json(tmp_path: Path):
     _assert_text_lists_nothing(_cli("diff", str(root)))
 
 
-def test_mcp_simulate_payload_leaves_noise_out(tmp_path: Path):
+def test_mcp_simulate_payload_leaves_noise_out(tmp_path: Path, raised_noise: None):
     args = {
         "path": str(_project(tmp_path)),
         "remove": [{"from": "pkg.m1", "to": "pkg.other"}],
@@ -97,7 +103,7 @@ def test_mcp_simulate_payload_leaves_noise_out(tmp_path: Path):
     _assert_no_entries(wire["summary"])
 
 
-def test_mcp_diff_payload_leaves_noise_out(tmp_path: Path):
+def test_mcp_diff_payload_leaves_noise_out(tmp_path: Path, raised_noise: None):
     root = _project(tmp_path)
     server = create_server()
     call_tool(server, "archy_snapshot", {"path": str(root)})
