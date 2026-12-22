@@ -16,7 +16,9 @@ ARCHY_SCORE_DESCRIPTION = (
     "is used with a scope-unknown reason; history with only opposite-scope rows "
     "fails unless record=True. "
     "Empty history passes without a comparison. `strict_tolerance` must be in "
-    "[0, 1] (default 0.02). `compare_to=REF` (a git ref) adds `comparison`: "
+    "[0, 1] (default 0.02). `depth_chain` is what sets `depth`: one longest "
+    "import chain, how many tie and how many of those start in a test; null at "
+    "depth 0. `compare_to=REF` (a git ref) adds `comparison`: "
     "findings added and resolved since REF (cycles, rule violations, function "
     "smells), then the score change. It reports and never gates, so it takes "
     "no strict, no non-default strict_tolerance, no record and no "
@@ -127,7 +129,8 @@ ARCHY_DIFF_DESCRIPTION = (
     "differ from the ref: 0 means nothing was compared, not that the change is clean. "
     "`scan_mismatch` lists how the baseline was built differently "
     "from this scan (the graph-semantics number): an added cycle may then "
-    "come from the resolver, not the code. A note only."
+    "come from the resolver, not the code. A note only. `depth_chain` (as in "
+    "`archy_score`) is set only when the depth axis moved."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (

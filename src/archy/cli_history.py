@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 
 import click
@@ -27,6 +26,7 @@ from archy.cli_app import (
 )
 from archy.cli_render_common import _gate_to_dict, _gate_to_text
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
+from archy.cli_render_depth import _depth_chain_json
 from archy.cli_render_github import diff_annotations, github_lines
 from archy.cli_render_history import (
     _cycle_scan_to_dict,
@@ -39,6 +39,7 @@ from archy.cli_render_history import (
     _snapshot_to_text,
 )
 from archy.cycles import scan_cycles
+from archy.depth_chain import find_depth_chain
 from archy.diff import (
     CapturedSnapshot,
     Snapshot,
@@ -52,6 +53,7 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
@@ -165,7 +167,7 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
-    _echo_score(s, gate_view, fmt=fmt, scan=g.graph)
+    _echo_score(s, gate_view, fmt=fmt, graph=g)
     if record:
         _record_score(path, s, history_path, internal_only=internal_only)
     if _gate_failed(gate):
@@ -211,6 +213,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
+        payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     elif fmt == "markdown":
@@ -255,8 +258,10 @@ class _GateView(BaseModel):
         return _gate_to_text(self.gate, self.strict_tolerance)
 
 
-def _echo_score(s, gate: _GateView | None, *, fmt: str, scan: Mapping) -> None:
-    """`scan` is the graph's attributes, for what the scan itself has to report."""
+def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
+    """`graph` is the scanned one `s` was computed from."""
+    scan = graph.graph
+    depth_chain = find_depth_chain(graph)
     namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
         payload = _score_to_dict(
@@ -265,11 +270,12 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, scan: Mapping) -> None:
             unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
             unparsed_files=tuple(scan.get("unparsed_files", ())),
         )
+        payload["depth_chain"] = _depth_chain_json(depth_chain)
         if gate is not None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    click.echo(_score_to_text(s, namespace_gaps))
+    click.echo(_score_to_text(s, namespace_gaps, depth_chain))
     if gate is not None:
         click.echo("")
         click.echo(gate.as_text())
@@ -642,6 +648,7 @@ def diff(
         "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
     update["since_change"] = since_change(path, since)
+    update["depth_chain"] = find_depth_chain(g) if depth_moved(result.score_delta) else None
     if strict:
         ratchet_file, label = _ratchet_baseline(since, req.target)
         update["strict"] = strict_verdict(

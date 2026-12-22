@@ -18,7 +18,9 @@ from archy.cli_render_common import (
     _score_delta_lines,
     _summary_to_text,
 )
+from archy.cli_render_depth import _depth_chain_lines
 from archy.cycles import Cycle, CycleEdge, CycleScan
+from archy.depth_chain import DepthChain
 from archy.diff import (
     CapturedSnapshot,
     DiffReport,
@@ -105,7 +107,11 @@ def _score_to_dict(
     }
 
 
-def _score_to_text(s: Score, namespace_gaps: tuple[NamespaceGap, ...] = ()) -> str:
+def _score_to_text(
+    s: Score,
+    namespace_gaps: tuple[NamespaceGap, ...] = (),
+    depth_chain: DepthChain | None = None,
+) -> str:
     vacuous = f" (vacuous: {VACUOUS_SCORE_NOTE})" if s.inputs.module_count == 0 else ""
     lines = [
         f"# archy score: {s.overall:.3f}{vacuous}",
@@ -125,6 +131,7 @@ def _score_to_text(s: Score, namespace_gaps: tuple[NamespaceGap, ...] = ()) -> s
         f"(diagnostic, not in score; MacCormack reverse-reach fraction)",
         f"# calls: {s.inputs.total_calls} resolved across {s.inputs.call_edge_count} edge(s), "
         f"{s.inputs.calls_per_edge:.2f}/edge  (diagnostic, not in score)",
+        *([] if depth_chain is None else _depth_chain_lines(depth_chain)),
         *_namespace_gap_lines(namespace_gaps),
     ]
     return "\n".join(lines)
@@ -187,6 +194,8 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_sdp_lines(result),
         *_diff_smell_lines(result),
     ]
+    if result.depth_chain is not None:
+        lines.extend(["", *_depth_chain_lines(result.depth_chain)])
     lines.extend(f"# baseline scan: {note}" for note in result.scan_mismatch)
     if result.stale_baseline is not None:
         lines.extend(["", f"# stale baseline: {result.stale_baseline.note}"])

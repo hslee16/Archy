@@ -4,7 +4,7 @@ They live apart from `archy.diff` so that a module needing only the shapes does
 not import the scan and comparison behind them.
 
 archy:owns        CycleSetDiff, ReachViolationSetDiff, ScoreDelta, SdpViolationSetDiff,
-                  ViolationSetDiff
+                  ViolationSetDiff, depth_moved
 archy:mirrored-by CycleSetDiff -> archy.diff, archy.score_compare_models,
                   archy.simulate, ReachViolationSetDiff -> archy.diff,
                   archy.score_compare_models, archy.simulate,
@@ -12,7 +12,8 @@ archy:mirrored-by CycleSetDiff -> archy.diff, archy.score_compare_models,
                   archy.score_compare_models, archy.simulate,
                   SdpViolationSetDiff -> archy.diff, archy.score_compare_models,
                   archy.simulate, ViolationSetDiff -> archy.diff,
-                  archy.score_compare_models, archy.simulate
+                  archy.score_compare_models, archy.simulate,
+                  depth_moved -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
@@ -32,6 +33,11 @@ class ScoreDelta(BaseModel):
     depth: float
     equality: float
     complexity: float
+
+
+def depth_moved(delta: ScoreDelta | None) -> bool:
+    """Whether the depth axis changed; False where there is no score to compare."""
+    return delta is not None and delta.depth != 0
 
 
 class CycleSetDiff(BaseModel):

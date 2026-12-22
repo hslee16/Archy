@@ -21,6 +21,7 @@ from archy.cycles import (
     CycleScan,
     scan_cycles,
 )
+from archy.depth_chain import find_depth_chain
 from archy.graph import (
     internal_module_count,
     zero_modules_reason,
@@ -201,6 +202,7 @@ def run_score(
         components=score_components(score),
         inputs=score.inputs,
         gate=gate,
+        depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
@@ -227,6 +229,7 @@ def run_score_comparison(
         components=score_components(current.score),
         inputs=current.score.inputs,
         comparison=comparison,
+        depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,

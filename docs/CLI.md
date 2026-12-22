@@ -64,6 +64,8 @@ archy score path/to/project
 archy score path/to/project --format json
 ```
 
+Below the axes, `score` shows what sets `depth`: one longest import chain (each cycle counts as one step), how many chains tie, and how many of those start in a test. JSON and `archy_score` carry it as `depth_chain` (null at depth 0), and `diff` adds it when the depth axis moved. It states facts and does not say the depth should be lowered or which import to remove.
+
 ## Track score over time
 
 Persist per-commit scores to `.archy/history.jsonl` and chart the trend.
