@@ -112,6 +112,7 @@ layers:
       - "archy.render"
       - "archy.scan_config"
       - "archy.simulate"
+      - "archy.simulate_why"
       - "archy.smell_compare"
       - "archy.smell_diff"
       - "archy.watcher"

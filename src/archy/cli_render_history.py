@@ -343,6 +343,12 @@ def _simulate_to_text(result: SimulateReport) -> str:
     lines.extend(_score_delta_lines(result.score_delta, "# would-be score deltas:"))
     p = result.propagation_cost
     lines.append(f"  {'blast radius':11s} {p.before:.3f} -> {p.after:.3f} ({p.delta:+.3f})")
+    lines.extend(
+        _added_block(
+            "# why an axis did not move:",
+            [f"  {u.axis:11s} {u.reason}" for u in result.unmoved_axes],
+        )
+    )
     lines.extend(_simulate_added_lines(result))
     return "\n".join(lines)
 
