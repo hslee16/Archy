@@ -57,7 +57,6 @@ from archy.layers import (
     RequiredRule,
     SdpViolation,
     Violation,
-    compute_coverage,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
@@ -82,6 +81,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.strict_coverage import scope_fields
 
 
 class Snapshot(BaseModel):
@@ -509,7 +509,7 @@ def strict_verdict(
         ungoverned=ungoverned,
         regenerate=regenerate,
     )
-    verdict = verdict.model_copy(update=_scope_fields(graph, config))
+    verdict = verdict.model_copy(update=scope_fields(graph, config))
     # A refused verdict already fails, and its reason is the module list or
     # the ungoverned-violation check. The fingerprint is the other hole: a
     # clean baseline, whose violation was never recorded, after the rule that
@@ -968,21 +968,3 @@ def _sdp_violation_set_diff(
 ) -> SdpViolationSetDiff:
     added, resolved = _added_resolved(baseline, current, lambda v: (v.source, v.target))
     return SdpViolationSetDiff(added=added, resolved=resolved)
-
-
-def _scope_fields(full_graph, config: LayerConfig | None) -> dict[str, object]:
-    """The `StrictVerdict` fields describing which rules ran. Empty with no config.
-
-    `full_graph` keeps external nodes, so the numbers are `archy check`'s.
-    """
-    if config is None:
-        return {}
-    populated = {match_layer(node, config.layers) for node in full_graph.nodes}
-    return {
-        "coverage": compute_coverage(full_graph, config),
-        "forbid_rules": len(config.forbid),
-        "forbid_rules_checkable": sum(
-            rule.from_layer in populated and rule.to_layer in populated for rule in config.forbid
-        ),
-        "required_rules": len(config.required),
-    }

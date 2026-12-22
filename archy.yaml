@@ -101,6 +101,7 @@ layers:
       - "archy.run_all"
       - "archy.score_compare"
       - "archy.score_compare_models"
+      - "archy.strict_coverage"
       - "archy.strict_scope"
       - "archy.refactor"
       - "archy.simulate"
