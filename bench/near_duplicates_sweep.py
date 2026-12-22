@@ -49,11 +49,7 @@ def run_project(root: Path) -> dict | None:
     return row
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--stdout", action="store_true")
-    args = parser.parse_args()
-
+def _sweep_rows() -> list[dict]:
     rows: list[dict] = []
     for proj in load_manifest():
         name = proj["name"]
@@ -72,7 +68,10 @@ def main() -> int:
         rows.append({"name": name, **result})
         cell = result[0.8]
         print(f"  @0.8 clusters={cell['count']:4d} ({cell['secs']}s)", file=sys.stderr)
+    return rows
 
+
+def _format_report(rows: list[dict]) -> str:
     out: list[str] = []
     out.append("# Type-3 near-miss threshold sweep (#246)")
     out.append("")
@@ -111,7 +110,15 @@ def main() -> int:
         "alike), record the rate + the dominant FP pattern. See RESEARCH_METRICS §12h."
     )
 
-    report = "\n".join(out) + "\n"
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stdout", action="store_true")
+    args = parser.parse_args()
+
+    report = _format_report(_sweep_rows())
     if args.stdout:
         sys.stdout.write(report)
     else:
