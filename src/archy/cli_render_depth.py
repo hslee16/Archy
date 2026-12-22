@@ -1,14 +1,8 @@
-"""The text form of the longest chain and its cut, for `score` and `diff`.
-
-The wording states what is so and advises nothing: the pre-registration
-(docs/research/DEPTH_CHAIN_PREREG.md) allows a remedy verb only after a blind
-judgment of the cuts.
-"""
+"""The text form of the longest chain, for `score` and `diff`."""
 
 from __future__ import annotations
 
-from archy.cli_render_common import _format_lines
-from archy.depth_chain import ChainLink, ChainStep, DepthChain
+from archy.depth_chain import ChainStep, DepthChain
 from archy.parse_models import format_names
 
 
@@ -21,7 +15,6 @@ def _depth_chain_lines(chain: DepthChain) -> list[str]:
             f"#   -> {_step(step)}{format_names(hop.link.names)}{_more(hop.imports)}"
             for hop, step in zip(chain.hops, chain.steps[1:], strict=True)
         ),
-        *_cut_lines(chain),
     ]
 
 
@@ -56,28 +49,3 @@ def _step(step: ChainStep) -> str:
 
 def _more(imports: int) -> str:
     return f"  (1 of {imports} imports joining these steps)" if imports > 1 else ""
-
-
-def _cut_lines(chain: DepthChain) -> list[str]:
-    cut = chain.cut
-    inside = " (imports inside a cycle were not tried)" if chain.through_cycle else ""
-    lines = []
-    if cut.no_single_link:
-        lines.append(f"# no single import shortens every longest chain{inside}")
-    after = f"the longest chain is {cut.depth_after} {_plural(cut.depth_after, 'link')}"
-    if not cut.imports:
-        return [
-            *lines,
-            f"# the smallest set that shortens every longest chain is {cut.size} imports, "
-            "too many to list",
-        ]
-    these = "this import" if cut.size == 1 else f"these {cut.size} imports"
-    return [
-        *lines,
-        f"# without {these} {after}, not {chain.depth}{'' if cut.no_single_link else inside}:",
-        *(f"#   {_import(link)}" for link in cut.imports),
-    ]
-
-
-def _import(link: ChainLink) -> str:
-    return f"{link.source} -> {link.target}  {_format_lines(link.lines)}{format_names(link.names)}"

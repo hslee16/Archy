@@ -190,7 +190,7 @@ class DiffReport(BaseModel):
     since_change: SinceChange | None = None
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
-    # The current tree's longest chain and cut (#1721), set by the callers only
+    # The current tree's longest chain (#1721), set by the callers only
     # when the depth axis moved; None otherwise.
     depth_chain: DepthChain | None = None
 

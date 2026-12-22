@@ -96,7 +96,7 @@ class ScorePayload(BaseModel):
     gate: ScoreGate | None = None
     # None unless asked for, so an absent comparison never reads as an empty one.
     comparison: ScoreComparison | None = None
-    # The longest import chain and the imports that hold it up (#1721); None at depth 0.
+    # The longest import chain behind `depth` (#1721); None at depth 0.
     depth_chain: DepthChain | None = None
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
