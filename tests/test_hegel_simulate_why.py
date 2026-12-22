@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import combinations, combinations_with_replacement
+from typing import NamedTuple
 
 import pytest
 
@@ -37,88 +38,107 @@ def _equality(counts: list[int]) -> float:
     return 1.0 - sum(abs(a - b) for a in counts for b in counts) / (2 * len(counts) * total)
 
 
-def _depth_reason(nodes, before, after, added, removed) -> str:
-    longest = depth(nodes, after)
+class Delta(NamedTuple):
+    """A graph and what a simulated delta did to it, all worked out by the test."""
+
+    nodes: list[str]
+    before: list[tuple[str, str]]
+    after: list[tuple[str, str]]
+    added: list[tuple[str, str]]
+    removed: list[tuple[str, str]]
+
+
+def _removed_part(d: Delta, longest: int) -> str:
+    if longest in [longest_through(d.nodes, d.before, e) for e in d.removed]:
+        return (
+            "a removed import was on a longest chain, but the new graph still has "
+            f"a chain of {_links(longest)}"
+        )
+    return f"no removed import was on a longest chain ({_links(longest)})"
+
+
+def _added_part(d: Delta, longest: int) -> str:
+    found = [longest_through(d.nodes, d.after, e) for e in d.added]
+    through = [t for t in found if t is not None]
+    if not through:
+        return "every added import is inside a cycle, which depth counts as one step"
+    if max(through) == longest:
+        return (
+            f"an added import is on a chain of {_links(longest)}, "
+            "as long as the longest and no longer"
+        )
+    return (
+        f"the longest chain through an added import has {_links(max(through))}, "
+        f"short of the longest ({longest})"
+    )
+
+
+def _depth_reason(d: Delta) -> str:
+    longest = depth(d.nodes, d.after)
     if longest == 0:
         return "the longest import chain has 0 links, before and after"
-    parts = []
-    if removed:
-        through = [longest_through(nodes, before, e) for e in removed]
-        if longest in through:
-            parts.append(
-                "a removed import was on a longest chain, but the new graph still has "
-                f"a chain of {_links(longest)}"
-            )
-        else:
-            parts.append(f"no removed import was on a longest chain ({_links(longest)})")
-    if added:
-        through = [t for e in added if (t := longest_through(nodes, after, e)) is not None]
-        if not through:
-            parts.append("every added import is inside a cycle, which depth counts as one step")
-        elif max(through) == longest:
-            parts.append(
-                f"an added import is on a chain of {_links(longest)}, "
-                "as long as the longest and no longer"
-            )
-        else:
-            parts.append(
-                f"the longest chain through an added import has {_links(max(through))}, "
-                f"short of the longest ({longest})"
-            )
+    parts = [_removed_part(d, longest)] if d.removed else []
+    parts += [_added_part(d, longest)] if d.added else []
     return "; ".join(parts)
 
 
-def _expected(nodes, before, after, added, removed, modularity_delta) -> dict[str, str]:
-    acyclic = [1 - len(in_cycles(nodes, e)) / len(nodes) for e in (before, after)]
-    chains = [1 / (1 + depth(nodes, e) / 8) for e in (before, after)]
-    equal = [_equality(list(_out_counts(nodes, e).values())) for e in (before, after)]
-    deltas = {
-        "modularity": modularity_delta,
-        "acyclicity": acyclic[1] - acyclic[0],
-        "depth": chains[1] - chains[0],
-        "equality": equal[1] - equal[0],
+def _acyclicity_reason(d: Delta) -> str | None:
+    old, new = in_cycles(d.nodes, d.before), in_cycles(d.nodes, d.after)
+    if old != new:
+        same_count = f"{len(old)} module(s) are in cycles before and after, but not the same ones"
+        return same_count if len(old) == len(new) else None
+    if not old:
+        return "no module is in a cycle, before or after"
+    return f"the set of modules in cycles is the same before and after ({len(old)})"
+
+
+def _equality_reason(d: Delta) -> str | None:
+    old, new = _out_counts(d.nodes, d.before), _out_counts(d.nodes, d.after)
+    if old == new:
+        return "every module imports as many other modules as it did before"
+    if sorted(old.values()) == sorted(new.values()):
+        return (
+            "import counts moved between modules, but the list of counts across modules is the same"
+        )
+    return None
+
+
+def _axis_values(nodes, edges) -> dict[str, float]:
+    return {
+        "acyclicity": 1 - len(in_cycles(nodes, edges)) / len(nodes),
+        "depth": 1 / (1 + depth(nodes, edges) / 8),
+        "equality": _equality(list(_out_counts(nodes, edges).values())),
         "complexity": 0.0,
     }
-    out = {}
-    for axis, delta in deltas.items():
-        if round(delta, 3) != 0:
-            continue
-        reason = None
-        if not added and not removed:
-            reason = "the delta changes no import edge of the graph"
-        elif abs(delta) > 1e-12:
-            reason = f"it did move, by {delta:+.1e}, which rounds to 0.000"
-        elif axis == "complexity":
-            reason = (
-                "it is computed from the branches inside functions, "
-                "which adding or removing imports does not change"
-            )
-        elif axis == "acyclicity":
-            old, new = in_cycles(nodes, before), in_cycles(nodes, after)
-            if old == new and not old:
-                reason = "no module is in a cycle, before or after"
-            elif old == new:
-                reason = f"the set of modules in cycles is the same before and after ({len(old)})"
-            elif len(old) == len(new):
-                reason = (
-                    f"{len(old)} module(s) are in cycles before and after, but not the same ones"
-                )
-        elif all(a == b for a, b in (*added, *removed)):
-            reason = "only self-imports changed, which this axis ignores"
-        elif axis == "depth":
-            reason = _depth_reason(nodes, before, after, added, removed)
-        elif axis == "equality":
-            old_counts, new_counts = _out_counts(nodes, before), _out_counts(nodes, after)
-            if old_counts == new_counts:
-                reason = "every module imports as many other modules as it did before"
-            elif sorted(old_counts.values()) == sorted(new_counts.values()):
-                reason = (
-                    "import counts moved between modules, "
-                    "but the list of counts across modules is the same"
-                )
-        if reason:
-            out[axis] = reason
-    return out
+
+
+def _reason(d: Delta, axis: str, delta: float) -> str | None:
+    """The first rule that applies, in the order simulate_why documents."""
+    if not d.added and not d.removed:
+        return "the delta changes no import edge of the graph"
+    if abs(delta) > 1e-12:
+        return f"it did move, by {delta:+.1e}, which rounds to 0.000"
+    if axis == "complexity":
+        return (
+            "it is computed from the branches inside functions, "
+            "which adding or removing imports does not change"
+        )
+    if axis == "acyclicity":
+        return _acyclicity_reason(d)
+    if all(a == b for a, b in (*d.added, *d.removed)):
+        return "only self-imports changed, which this axis ignores"
+    explain = {"depth": _depth_reason, "equality": _equality_reason}.get(axis)
+    return explain(d) if explain else None
+
+
+def _expected(d: Delta, modularity_delta: float) -> dict[str, str]:
+    old, new = _axis_values(d.nodes, d.before), _axis_values(d.nodes, d.after)
+    deltas = {axis: new[axis] - old[axis] for axis in old}
+    deltas["modularity"] = modularity_delta
+    reasons = {
+        axis: _reason(d, axis, delta) for axis, delta in deltas.items() if round(delta, 3) == 0
+    }
+    return {axis: reason for axis, reason in reasons.items() if reason}
 
 
 def _level_pairs(n: int) -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
@@ -154,37 +174,51 @@ def rebalances(tc: hegel.TestCase):
     return nodes, edges, add, remove
 
 
+def _some(tc: hegel.TestCase, edges: list, *, max_size: int = 3) -> list:
+    if not edges:
+        return []
+    return tc.draw(gs.lists(gs.sampled_from(edges), max_size=max_size, unique=True))
+
+
+def _one(tc: hegel.TestCase, edges: list) -> list:
+    return [tc.draw(gs.sampled_from(edges))] if edges else []
+
+
+def _no_op(tc, nodes, edges, absent):
+    return _one(tc, edges), _one(tc, absent)
+
+
+def _self_import(tc, nodes, edges, absent):
+    node = tc.draw(gs.sampled_from(nodes))
+    loop = [(node, node)]
+    return ([], loop) if (node, node) in edges else (loop, [])
+
+
+def _retarget(tc, nodes, edges, absent):
+    """One module swaps one import for another."""
+    gone = _one(tc, edges)
+    return _one(tc, [e for e in absent if e[0] != e[1] and [e[0]] == [g[0] for g in gone]]), gone
+
+
+def _shift(tc, nodes, edges, absent):
+    """One import leaves a module and another module gains one."""
+    gone = _one(tc, edges)
+    return _one(tc, [e for e in absent if e[0] != e[1] and [e[0]] != [g[0] for g in gone]]), gone
+
+
+def _random(tc, nodes, edges, absent):
+    return _some(tc, absent), _some(tc, edges)
+
+
 @hegel.composite
 def deltas(tc: hegel.TestCase):
-    """A graph and an edge delta on it.
-
-    "retarget" swaps one import of a module for another and "shift" moves one
-    import between two modules: the shapes that leave an axis level.
-    """
+    """A graph and an edge delta on it, `(nodes, edges, add, remove)`."""
     nodes, edges = tc.draw(digraphs(min_nodes=2, max_nodes=6, self_loops=True))
     if tc.draw(gs.booleans()):  # sparse graphs, where chains are long and cycles rare
-        edges = tc.draw(gs.lists(gs.sampled_from(edges), max_size=6, unique=True)) if edges else []
+        edges = _some(tc, edges, max_size=6)
     absent = [(a, b) for a in nodes for b in nodes if (a, b) not in edges]
-    kind = tc.draw(gs.sampled_from(["random", "retarget", "shift", "self", "no-op"]))
-    add: list[tuple[str, str]] = []
-    remove: list[tuple[str, str]] = []
-    if kind == "no-op":
-        add = [tc.draw(gs.sampled_from(edges))] if edges else []
-        remove = [tc.draw(gs.sampled_from(absent))] if absent else []
-    elif kind == "self":
-        node = tc.draw(gs.sampled_from(nodes))
-        (remove if (node, node) in edges else add).append((node, node))
-    elif kind in ("retarget", "shift") and edges:
-        gone = tc.draw(gs.sampled_from(edges))
-        remove = [gone]
-        options = [e for e in absent if (e[0] == gone[0]) == (kind == "retarget") and e[0] != e[1]]
-        if options:
-            add = [tc.draw(gs.sampled_from(options))]
-    else:
-        if absent:
-            add = tc.draw(gs.lists(gs.sampled_from(absent), max_size=3, unique=True))
-        if edges:
-            remove = tc.draw(gs.lists(gs.sampled_from(edges), max_size=3, unique=True))
+    kind = tc.draw(gs.sampled_from([_random, _retarget, _shift, _self_import, _no_op]))
+    add, remove = kind(tc, nodes, edges, absent)
     tc.assume(add or remove)
     return nodes, edges, add, remove
 
@@ -208,30 +242,34 @@ _REASONS = (
 )
 
 
+def _applied(nodes, edges, add, remove) -> Delta:
+    added = [e for e in add if e not in edges]
+    removed = [e for e in remove if e in edges]
+    after = [e for e in edges if e not in removed] + added
+    return Delta(nodes, edges, after, added, removed)
+
+
+def _level_but_different(d: Delta) -> bool:
+    """Whether the list of import counts changed while equality did not."""
+    old, new = (sorted(_out_counts(d.nodes, e).values()) for e in (d.before, d.after))
+    return old != new and _equality(old) == _equality(new)
+
+
 def test_the_reasons_match_the_graph_facts() -> None:
     seen: Counter[str] = Counter()
-    seen_level: Counter[str] = Counter()
 
     @hegel_test(test_cases=600)
     def run(tc: hegel.TestCase) -> None:
         nodes, edges, add, remove = tc.draw(gs.one_of(deltas(), rebalances()))
         report = find_simulate(to_digraph(nodes, edges), add=add, remove=remove)
-        added = [e for e in add if e not in edges]
-        removed = [e for e in remove if e in edges]
-        after = [e for e in edges if e not in removed] + added
-        expected = _expected(nodes, edges, after, added, removed, report.score_delta.modularity)
+        d = _applied(nodes, edges, add, remove)
         actual = {u.axis: u.reason for u in report.unmoved_axes}
-        assert actual == expected
-        old, new = (sorted(_out_counts(nodes, e).values()) for e in (edges, after))
-        seen_level["counts changed, equality level"] += old != new and _equality(old) == _equality(
-            new
-        )
-        for reason in actual.values():
-            seen.update(piece for piece in _REASONS if piece in reason)
+        assert actual == _expected(d, report.score_delta.modularity)
+        seen["level"] += _level_but_different(d)
+        seen.update(piece for reason in actual.values() for piece in _REASONS if piece in reason)
 
     run()
-    assert set(seen) == set(_REASONS), set(_REASONS) - set(seen)
-    assert seen_level["counts changed, equality level"] > 0
+    assert set(+seen) == {*_REASONS, "level"}, seen
 
 
 def test_a_move_too_small_to_print_is_reported_as_a_move() -> None:

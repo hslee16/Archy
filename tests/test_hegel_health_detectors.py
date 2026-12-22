@@ -39,84 +39,134 @@ LEAVES = (
 COMPOUND = ("if", "for", "while", "try", "with", "match", "def", "class")
 
 
+def _block(tc: hegel.TestCase, level: int) -> list:
+    return tc.draw(gs.lists(statements(level + 1), min_size=1, max_size=2))
+
+
+def _maybe(tc: hegel.TestCase, level: int) -> list:
+    return _block(tc, level) if tc.draw(gs.booleans()) else []
+
+
+def _blocks(tc: hegel.TestCase, level: int, most: int) -> list[list]:
+    return [_block(tc, level) for _ in range(tc.draw(gs.integers(1, most)))]
+
+
+def _sized(tc: hegel.TestCase, level: int) -> tuple:
+    return (tc.draw(gs.integers(2, 3)), tc.draw(gs.booleans()))
+
+
+def _loop(tc: hegel.TestCase, level: int) -> tuple:
+    return (_block(tc, level), _maybe(tc, level))
+
+
+def _one_block(tc: hegel.TestCase, level: int) -> tuple:
+    return (_block(tc, level),)
+
+
+# The fields each kind of statement carries after its name.
+FIELDS = {
+    "if": lambda tc, level: (_blocks(tc, level, 3), _maybe(tc, level)),
+    "for": _loop,
+    "while": _loop,
+    "try": lambda tc, level: (
+        _block(tc, level),
+        _blocks(tc, level, 2),
+        _maybe(tc, level),
+        _maybe(tc, level),
+    ),
+    "match": lambda tc, level: (_blocks(tc, level, 2),),
+    "with": _one_block,
+    "def": _one_block,
+    "class": _one_block,
+    "boolop": _sized,
+    "comprehension": _sized,
+}
+
+
 @hegel.composite
 def statements(tc: hegel.TestCase, level: int) -> tuple:
     kinds = LEAVES + (COMPOUND * 2 if level < 4 else ())
     kind = tc.draw(gs.sampled_from(kinds))
+    return (kind, *FIELDS[kind](tc, level)) if kind in FIELDS else (kind,)
 
-    def block() -> list:
-        return tc.draw(gs.lists(statements(level + 1), min_size=1, max_size=2))
 
-    def maybe() -> list:
-        return block() if tc.draw(gs.booleans()) else []
-
-    if kind == "if":
-        arms = [block() for _ in range(tc.draw(gs.integers(1, 3)))]
-        return (kind, arms, maybe())
-    if kind in ("for", "while"):
-        return (kind, block(), maybe())
-    if kind == "try":
-        handlers = [block() for _ in range(tc.draw(gs.integers(1, 2)))]
-        return (kind, block(), handlers, maybe(), maybe())
-    if kind == "match":
-        return (kind, [block() for _ in range(tc.draw(gs.integers(1, 2)))])
-    if kind in ("with", "def", "class"):
-        return (kind, block())
-    if kind in ("boolop", "comprehension"):
-        return (kind, tc.draw(gs.integers(2, 3)), tc.draw(gs.booleans()))
-    return (kind,)
+SIMPLE = {
+    "pass": "pass",
+    "ternary_assign": "v = 1 if x else 2",
+    "ternary_call": "g() if x else h()",
+    "ternary_return": "return 1 if x else 2",
+    "raise": "raise ValueError",
+    "assert": "assert x",
+}
+HEADERS = {"with": "with x:", "def": "def inner():", "class": "class Inner:"}
 
 
 def render(body: list, pad: str = "    ") -> list[str]:
-    lines: list[str] = []
-    for stmt in body:
-        lines += _render_one(stmt, pad)
-    return lines
+    return [line for stmt in body for line in _render_one(stmt, pad)]
+
+
+def _part(pad: str, header: str, block: list) -> list[str]:
+    return [f"{pad}{header}", *render(block, pad + "    ")]
+
+
+def _optional(pad: str, header: str, block: list) -> list[str]:
+    return _part(pad, header, block) if block else []
+
+
+def _render_boolop(stmt: tuple, pad: str) -> list[str]:
+    operator = " or " if stmt[2] else " and "
+    return [f"{pad}v = " + operator.join(["x"] * stmt[1])]
+
+
+def _render_comprehension(stmt: tuple, pad: str) -> list[str]:
+    clauses = " ".join(f"for i{n} in x" for n in range(stmt[1]))
+    return [f"{pad}v = [1 {clauses}{' if x' if stmt[2] else ''}]"]
+
+
+def _render_if(stmt: tuple, pad: str) -> list[str]:
+    out = _part(pad, "if x:", stmt[1][0])
+    for arm in stmt[1][1:]:
+        out += _part(pad, "elif x:", arm)
+    return out + _optional(pad, "else:", stmt[2])
+
+
+def _render_loop(stmt: tuple, pad: str) -> list[str]:
+    header = "for i in x:" if stmt[0] == "for" else "while x:"
+    return _part(pad, header, stmt[1]) + _optional(pad, "else:", stmt[2])
+
+
+def _render_try(stmt: tuple, pad: str) -> list[str]:
+    out = _part(pad, "try:", stmt[1])
+    for handler in stmt[2]:
+        out += _part(pad, "except ValueError:", handler)
+    return out + _optional(pad, "else:", stmt[3]) + _optional(pad, "finally:", stmt[4])
+
+
+def _render_match(stmt: tuple, pad: str) -> list[str]:
+    out = [f"{pad}match x:"]
+    for i, case in enumerate(stmt[1]):
+        out += _part(pad + "    ", f"case {i}:", case)
+    return out
+
+
+RENDERERS = {
+    "boolop": _render_boolop,
+    "comprehension": _render_comprehension,
+    "if": _render_if,
+    "for": _render_loop,
+    "while": _render_loop,
+    "try": _render_try,
+    "match": _render_match,
+}
 
 
 def _render_one(stmt: tuple, pad: str) -> list[str]:
-    kind, deeper = stmt[0], pad + "    "
-
-    def part(header: str, block: list) -> list[str]:
-        return [f"{pad}{header}", *render(block, deeper)]
-
-    simple = {
-        "pass": "pass",
-        "ternary_assign": "v = 1 if x else 2",
-        "ternary_call": "g() if x else h()",
-        "ternary_return": "return 1 if x else 2",
-        "raise": "raise ValueError",
-        "assert": "assert x",
-    }
-    if kind in simple:
-        return [pad + simple[kind]]
-    if kind == "boolop":
-        operator = " or " if stmt[2] else " and "
-        return [f"{pad}v = " + operator.join(["x"] * stmt[1])]
-    if kind == "comprehension":
-        clauses = " ".join(f"for i{n} in x" for n in range(stmt[1]))
-        return [f"{pad}v = [1 {clauses}{' if x' if stmt[2] else ''}]"]
-    if kind == "if":
-        out = []
-        for i, arm in enumerate(stmt[1]):
-            out += part("if x:" if i == 0 else "elif x:", arm)
-        return out + (part("else:", stmt[2]) if stmt[2] else [])
-    if kind in ("for", "while"):
-        header = "for i in x:" if kind == "for" else "while x:"
-        return part(header, stmt[1]) + (part("else:", stmt[2]) if stmt[2] else [])
-    if kind == "try":
-        out = part("try:", stmt[1])
-        for handler in stmt[2]:
-            out += part("except ValueError:", handler)
-        out += part("else:", stmt[3]) if stmt[3] else []
-        return out + (part("finally:", stmt[4]) if stmt[4] else [])
-    if kind == "match":
-        out = [f"{pad}match x:"]
-        for i, case in enumerate(stmt[1]):
-            out += [f"{deeper}case {i}:", *render(case, deeper + "    ")]
-        return out
-    header = {"with": "with x:", "def": "def inner():", "class": "class Inner:"}[kind]
-    return part(header, stmt[1])
+    kind = stmt[0]
+    if kind in SIMPLE:
+        return [pad + SIMPLE[kind]]
+    if kind in HEADERS:
+        return _part(pad, HEADERS[kind], stmt[1])
+    return RENDERERS[kind](stmt, pad)
 
 
 def _children(stmt: tuple) -> list[list]:
@@ -215,54 +265,61 @@ def test_bumps_and_cyclomatic_count_match_the_model() -> None:
         )
 
     run()
-    for shape in (*LEAVES, *COMPOUND, "bumps 0", "bumps 1", "bumps 2", "bumps 3", "split"):
-        assert seen[shape] > 0, (shape, seen)
+    wanted = {*LEAVES, *COMPOUND, "bumps 0", "bumps 1", "bumps 2", "bumps 3", "split"}
+    assert wanted <= set(+seen), wanted - set(+seen)
+
+
+def _module(counts: list[int], methods: int) -> str:
+    """Functions of the given cyclomatic counts; the first `methods` sit in a class."""
+    lines: list[str] = ["class C:"] if methods else []
+    for i, count in enumerate(counts):
+        pad = "    " if i < methods else ""
+        # A nested function is part of its parent's count, not an eighth function.
+        lines += [f"{pad}def f{i}(x):", f"{pad}    def inner():", f"{pad}        pass"]
+        lines += [f"{pad}    if x:", f"{pad}        pass"] * (count - 1)
+    return "\n".join(lines) + "\n"
+
+
+def _shapes(counts: list[int]) -> set[str]:
+    measured = len(counts) >= 7
+    mean = Fraction(sum(counts), len(counts))
+    reached = {
+        "too few, high mean": not measured and mean > 4,
+        "exactly seven": len(counts) == 7 and mean > 4,
+        "mean exactly four": measured and mean == 4,
+        "mean above": measured and mean > 4,
+        "mean below": measured and mean < 4,
+        "rounded up": measured and mean > 4 and (mean * 100).denominator > 1,
+    }
+    return {shape for shape, hit in reached.items() if hit}
 
 
 def test_overall_complexity_needs_seven_functions_and_a_mean_above_four() -> None:
-    seen: Counter[str] = Counter()
+    seen: set[str] = set()
 
     @hegel_test(test_cases=200)
     def run(tc: hegel.TestCase) -> None:
         counts = tc.draw(gs.lists(gs.sampled_from([3, 4, 4, 4, 5, 8]), min_size=5, max_size=9))
-        methods = tc.draw(gs.integers(0, len(counts)))  # the first ones go in a class
-        lines: list[str] = []
-        for i, count in enumerate(counts):
-            pad = "    " if i < methods else ""
-            if i == 0 and methods:
-                lines.append("class C:")
-            lines.append(f"{pad}def f{i}(x):")
-            # A nested function is part of its parent's count, not an eighth function.
-            lines.append(f"{pad}    def inner():")
-            lines.append(f"{pad}        pass")
-            for _ in range(count - 1):
-                lines += [f"{pad}    if x:", f"{pad}        pass"]
-        source = "\n".join(lines) + "\n"
+        source = _module(counts, tc.draw(gs.integers(0, len(counts))))
         tc.note(source)
 
-        measured = len(counts) >= 7
         mean = Fraction(sum(counts), len(counts))
+        measured = mean if len(counts) >= 7 else None
         assert mean_complexity(ast.parse(source)) == (
-            pytest.approx(float(mean)) if measured else None
+            None if measured is None else pytest.approx(float(measured))
         )
         found = [f.value for f in file_findings(source).kept if f.smell == SMELL_OVERALL]
         # The value is rounded up to two decimals.
-        assert found == ([math.ceil(mean * 100) / 100] if measured and mean > 4 else [])
-
-        seen["too few, high mean"] += not measured and mean > 4
-        seen["exactly seven"] += len(counts) == 7 and mean > 4
-        seen["mean exactly four"] += measured and mean == 4
-        seen["mean above"] += measured and mean > 4
-        seen["mean below"] += measured and mean < 4
-        seen["rounded up"] += measured and mean > 4 and (mean * 100).denominator > 1
+        flagged = measured is not None and measured > 4
+        assert found == ([math.ceil(mean * 100) / 100] if flagged else [])
+        seen.update(_shapes(counts))
 
     run()
-    for shape in (
+    assert seen == {
         "too few, high mean",
         "exactly seven",
         "mean exactly four",
         "mean above",
         "mean below",
         "rounded up",
-    ):
-        assert seen[shape] > 0, (shape, seen)
+    }

@@ -9,7 +9,6 @@ the code under test.
 from __future__ import annotations
 
 import tempfile
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -75,33 +74,42 @@ def _source(statements, deferred: list[bool]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _merge_shapes(statements, expected) -> set[str]:
+    """Whether two statements met on one edge, and with what result."""
+    shapes = set()
+    for target, names in expected.items():
+        on_edge = [n for _, pairs in statements for t, n in pairs if t == target]
+        if sum(any(t == target for t, _ in pairs) for _, pairs in statements) < 2:
+            continue
+        if names is not None:
+            shapes.add("merged, known")
+        elif any(on_edge):
+            shapes.add("merged, one unknown")
+    return shapes
+
+
+def _names_on_edges(source: str) -> dict[str, tuple[str, ...] | None]:
+    """What `build_graph` puts on each edge out of `app/user.py`."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        for name, text in {**PACKAGE_FILES, "app/user.py": source}.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text)
+        graph = build_graph(root)
+    return {t: graph.edges["app.user", t].get("names") for t in graph.successors("app.user")}
+
+
 def test_every_edge_carries_the_names_its_statements_take() -> None:
-    seen: Counter[str] = Counter()
+    seen: set[str] = set()
 
     @hegel_test(test_cases=80)
     def run(tc: hegel.TestCase) -> None:
         drawn = tc.draw(gs.lists(gs.sampled_from(STATEMENTS), min_size=1, max_size=5))
         deferred = [tc.draw(gs.booleans()) for _ in drawn]
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            for name, text in {**PACKAGE_FILES, "app/user.py": _source(drawn, deferred)}.items():
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text(text)
-            graph = build_graph(root)
-
         expected = _expected(drawn)
-        actual = {t: graph.edges["app.user", t].get("names") for t in graph.successors("app.user")}
-        assert actual == expected
-
-        for text, _ in drawn:
-            seen[text] += 1
-        for target, names in expected.items():
-            statements = [pairs for _, pairs in drawn if any(t == target for t, _ in pairs)]
-            merged = len(statements) > 1
-            partly_known = any(n for pairs in statements for t, n in pairs if t == target)
-            seen["merged, known"] += merged and names is not None
-            seen["merged, one unknown"] += merged and names is None and partly_known
+        assert _names_on_edges(_source(drawn, deferred)) == expected
+        seen.update(text for text, _ in drawn)
+        seen.update(_merge_shapes(drawn, expected))
 
     run()
-    assert all(seen[text] for text, _ in STATEMENTS), seen
-    assert seen["merged, known"] and seen["merged, one unknown"], seen
+    assert seen == {*(text for text, _ in STATEMENTS), "merged, known", "merged, one unknown"}
