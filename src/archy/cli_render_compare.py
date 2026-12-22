@@ -18,6 +18,9 @@ from archy.score_compare import NOISE, REGRESSION, ScoreComparison
 _Code = Callable[[str], str]
 
 _AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
+# Markdown is the PR comment. Acyclicity is left out of its tables, where it was
+# nearly always 1.0; a new cycle is still listed by name.
+_MARKDOWN_AXES = tuple(a for a in _AXES if a != "acyclicity")
 # Markdown only: rows per list and names per cycle. What is left out is counted.
 _MAX_LISTED = 20
 _MAX_MEMBERS = 10
@@ -210,7 +213,7 @@ def _markdown_not_compared(c: ScoreComparison) -> list[str]:
         "",
         "| Axis | current |",
         "|------|--------:|",
-        *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _AXES),
+        *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _MARKDOWN_AXES),
     ]
 
 
@@ -258,7 +261,7 @@ def _markdown_score(c: ScoreComparison) -> list[str]:
         "| Axis | base | current | change |",
         "|------|-----:|--------:|-------:|",
     ]
-    for axis in _AXES:
+    for axis in _MARKDOWN_AXES:
         change = getattr(c.delta, axis)
         lines.append(
             f"| {axis} | {getattr(c.base, axis):.4f} | {getattr(c.current, axis):.4f} "
