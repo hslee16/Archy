@@ -68,16 +68,16 @@ from archy.graph import (
     parse_project,
 )
 from archy.hotspots import compute_function_hotspots, compute_hotspots
-from archy.mcp_runs_git import (
-    _missing_git_phrase,
-    _refactor_churn,
-    _rows_for_lens,
-    _validate_since,
-)
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,
+)
+from archy.refactor_lens import (
+    missing_git_phrase,
+    refactor_churn,
+    rows_for_lens,
+    validate_since,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
 
@@ -523,9 +523,9 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
     g = _load_graph(path, internal_only=True)
     with _since_errors():
-        _validate_since(path, opts.since)
-        churn, no_commits = _refactor_churn(path, opts.lens, opts.since)
-    missing_git = _missing_git_phrase(path, no_commits)
+        validate_since(path, opts.since)
+        churn, no_commits = refactor_churn(path, opts.lens, opts.since)
+    missing_git = missing_git_phrase(path, no_commits)
     if opts.lens == "behavioral" and churn is None:
         raise Refusal(
             f"{missing_git}; the behavioral lens needs git "
@@ -536,7 +536,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     priorities = compute_refactor_priorities(
         g, churn=churn, min_risk=opts.min_risk, churn_window_empty=empty_window
     )
-    rows = _rows_for_lens(priorities, opts.lens)
+    rows = rows_for_lens(priorities, opts.lens)
     view = _RefactorView(
         top_n=opts.top_n,
         since=opts.since,

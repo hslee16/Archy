@@ -290,7 +290,7 @@ def test_hotspot_floor_on_text_json_and_mcp(monkeypatch: pytest.MonkeyPatch, tmp
     assert all("hotspot" not in r["rationale"] for r in json_rows[1:])
 
     monkeypatch.setattr(mcp_runs_git, "_load_graph", lambda *a, **kw: g)
-    monkeypatch.setattr(mcp_runs_git, "_refactor_churn", lambda *a, **kw: (churn, False))
+    monkeypatch.setattr(mcp_runs_git, "refactor_churn", lambda *a, **kw: (churn, False))
     fused = mcp_runs.run_what_to_refactor_next(
         tmp_path, top_n=10, since=None, min_risk=DEFAULT_MIN_RISK
     ).model_dump()
