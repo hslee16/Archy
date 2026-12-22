@@ -39,6 +39,15 @@ from archy.path_kinds import is_test_path
 RESULTS = REPO_ROOT / "bench" / "duplicates_cochange_results.md"
 
 
+def _independent_demotions(demoted: list) -> tuple[int, int]:
+    """(clusters demoted as independent, how many of those are wholly source code)."""
+    indep = [g for g in demoted if g.category == "variant" and g.variant_reason == "independent"]
+    # A demotion is "source" if every member file is non-test (the highest-value
+    # demotion - real parallel source implementations, not leaked test code).
+    src_indep = sum(1 for g in indep if not any(is_test_path(m.path) for m in g.members))
+    return len(indep), src_indep
+
+
 def run_project(root: Path) -> dict | None:
     try:
         modules, results = parse_project(root, max_modules=0)
@@ -51,14 +60,11 @@ def run_project(root: Path) -> dict | None:
     demoted = demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
     before = sum(1 for g in rows if g.category == "duplicate")
     after = sum(1 for g in demoted if g.category == "duplicate")
-    indep = [g for g in demoted if g.category == "variant" and g.variant_reason == "independent"]
-    # A demotion is "source" if every member file is non-test (the highest-value
-    # demotion - real parallel source implementations, not leaked test code).
-    src_indep = sum(1 for g in indep if not any(is_test_path(m.path) for m in g.members))
+    indep, src_indep = _independent_demotions(demoted)
     return {
         "primary_before": before,
         "primary_after": after,
-        "demoted": len(indep),
+        "demoted": indep,
         "demoted_source": src_indep,
     }
 
@@ -68,28 +74,39 @@ def main() -> int:
     parser.add_argument("--stdout", action="store_true")
     args = parser.parse_args()
 
-    rows: list[dict] = []
-    for proj in load_manifest():
-        name = proj["name"]
-        print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
-        root = checkout_pin(proj)
-        if isinstance(root, CloneFailure):
-            print(f"  SKIP ({root.reason})", file=sys.stderr)
-            continue
-        if root.resolve() == REPO_ROOT.resolve():
-            print("  SKIP (self: repo_cache scan trap)", file=sys.stderr)
-            continue
-        result = run_project(root)
-        if result is None or "error" in result:
-            print(f"  SKIP ({(result or {}).get('error', 'none')})", file=sys.stderr)
-            continue
-        rows.append({"name": name, **result})
-        print(
-            f"  primary {result['primary_before']:4d}->{result['primary_after']:4d}  "
-            f"demoted={result['demoted']:3d} (source={result['demoted_source']})",
-            file=sys.stderr,
-        )
+    rows = [row for proj in load_manifest() if (row := _sweep_project(proj)) is not None]
+    report = _report(rows)
+    if args.stdout:
+        sys.stdout.write(report)
+    else:
+        RESULTS.write_text(report)
+        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+    return 0
 
+
+def _sweep_project(proj: dict) -> dict | None:
+    name = proj["name"]
+    print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
+    root = checkout_pin(proj)
+    if isinstance(root, CloneFailure):
+        print(f"  SKIP ({root.reason})", file=sys.stderr)
+        return None
+    if root.resolve() == REPO_ROOT.resolve():
+        print("  SKIP (self: repo_cache scan trap)", file=sys.stderr)
+        return None
+    result = run_project(root)
+    if result is None or "error" in result:
+        print(f"  SKIP ({(result or {}).get('error', 'none')})", file=sys.stderr)
+        return None
+    print(
+        f"  primary {result['primary_before']:4d}->{result['primary_after']:4d}  "
+        f"demoted={result['demoted']:3d} (source={result['demoted_source']})",
+        file=sys.stderr,
+    )
+    return {"name": name, **result}
+
+
+def _report(rows: list[dict]) -> str:
     out: list[str] = []
     out.append("# Duplicate co-change demotion sweep (#242)")
     out.append("")
@@ -129,13 +146,7 @@ def main() -> int:
         "guard only catches rarely-touched files). See RESEARCH_METRICS §12f."
     )
 
-    report = "\n".join(out) + "\n"
-    if args.stdout:
-        sys.stdout.write(report)
-    else:
-        RESULTS.write_text(report)
-        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
-    return 0
+    return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":

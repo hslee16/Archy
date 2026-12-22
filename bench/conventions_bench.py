@@ -75,12 +75,16 @@ def analyse(path: Path) -> dict:
 # failure diagnosable: "expected X, found Y" beats a bare False every time.
 
 
+def _found(names) -> str:
+    return ", ".join(names) or "none"
+
+
 def _check_base(report: dict, e: dict):
     fams = [b for b in report["bases"] if b["base"] == e["family"]]
     if not fams:
         return False, "no kind family named {!r} (found: {})".format(
             e["family"],
-            ", ".join(b["base"] for b in report["bases"][:6]) or "none",
+            _found(b["base"] for b in report["bases"][:6]),
         )
     f = fams[0]
     if "home_module" in e and f["home_module"] != e["home_module"]:
@@ -96,34 +100,51 @@ def _check_constant(report: dict, e: dict):
             continue
         for c in b["shared_constants"]:
             if c["name"] == e["constant"]:
-                vals = {v for v, _ in c["distribution"]}
-                if "values" in e and not set(map(str, e["values"])) <= vals:
-                    return False, "{} has values {}, expected to include {}".format(
-                        c["name"], sorted(vals), e["values"]
-                    )
-                return True, "{} = {}".format(c["name"], sorted(vals))
+                return _constant_values(c, e)
         return False, "family {} declares no shared constant {!r}".format(
             e["family"], e["constant"]
         )
     return False, "no kind family named {!r}".format(e["family"])
 
 
+def _constant_values(c: dict, e: dict):
+    vals = {v for v, _ in c["distribution"]}
+    if "values" in e and not set(map(str, e["values"])) <= vals:
+        return False, "{} has values {}, expected to include {}".format(
+            c["name"], sorted(vals), e["values"]
+        )
+    return True, "{} = {}".format(c["name"], sorted(vals))
+
+
 def _check_registry(report: dict, e: dict):
     regs = [r for r in report["registries"] if r["constructor"] == e["constructor"]]
     if not regs:
-        return False, "no registry for {!r} (found: {})".format(
-            e["constructor"],
-            ", ".join(r["constructor"] for r in report["registries"][:6]) or "none",
-        )
+        return _registry_missing(report, e)
     r = regs[0]
     if "home_module" in e and r["home_module"] != e["home_module"]:
         return False, "home is {}, expected {}".format(r["home_module"], e["home_module"])
     if "min_count" in e and r["count"] < e["min_count"]:
         return False, f"count {r['count']} < {e['min_count']}"
     if "keyword" in e:
-        kws = {k["name"] for k in r["keyword_defaults"]}
-        if e["keyword"] not in kws:
-            return False, "registry has keywords {}, expected {}".format(sorted(kws), e["keyword"])
+        return _registry_keyword(r, e["keyword"])
+    return _registry_found(r)
+
+
+def _registry_missing(report: dict, e: dict):
+    return False, "no registry for {!r} (found: {})".format(
+        e["constructor"],
+        _found(r["constructor"] for r in report["registries"][:6]),
+    )
+
+
+def _registry_keyword(r: dict, keyword: str):
+    kws = {k["name"] for k in r["keyword_defaults"]}
+    if keyword not in kws:
+        return False, f"registry has keywords {sorted(kws)}, expected {keyword}"
+    return _registry_found(r)
+
+
+def _registry_found(r: dict):
     return True, f"{r['constructor']} n={r['count']} @ {r['home_module']}"
 
 
@@ -159,21 +180,26 @@ def _check_naming(report: dict, e: dict):
     """
     for home in report["naming"]:
         for f in home["families"]:
-            if f["suffix"] != e["suffix"]:
-                continue
-            if "home_module" in e and f["home_module"] != e["home_module"]:
-                continue
-            if "min_count" in e and f["count"] < e["min_count"]:
-                continue
-            return True, f"*{f['suffix']} n={f['count']} @ {f['home_module']}"
+            if _naming_matches(f, e):
+                return True, f"*{f['suffix']} n={f['count']} @ {f['home_module']}"
     seen = [
         "*{}@{}".format(f["suffix"], f["home_module"])
         for h in report["naming"]
         for f in h["families"]
     ][:6]
-    return False, "no *{} family matching (found: {})".format(
-        e["suffix"], ", ".join(seen) or "none"
-    )
+    return False, "no *{} family matching (found: {})".format(e["suffix"], _found(seen))
+
+
+def _naming_matches(f: dict, e: dict) -> bool:
+    if f["suffix"] != e["suffix"]:
+        return False
+    if "home_module" in e and f["home_module"] != e["home_module"]:
+        return False
+    return not ("min_count" in e and f["count"] < e["min_count"])
+
+
+def _is_consumer_of(surface: dict, symbol: str) -> bool:
+    return surface["kind"] == "consumer" and surface["stem"] == symbol
 
 
 def _check_consumer_surface(report: dict, e: dict):
@@ -184,7 +210,7 @@ def _check_consumer_surface(report: dict, e: dict):
     at rank 38 of 50 behind a default cutoff of 12, and the MCP one was not
     in the family at all because it shares no name stem with the CLI pair.
     """
-    fams = [s for s in report["surfaces"] if s["kind"] == "consumer" and s["stem"] == e["symbol"]]
+    fams = [s for s in report["surfaces"] if _is_consumer_of(s, e["symbol"])]
     if not fams:
         return False, f"no consumer family for {e['symbol']!r}"
     f = fams[0]
@@ -194,9 +220,7 @@ def _check_consumer_surface(report: dict, e: dict):
         return False, f"consumers {sorted(have)}, missing {sorted(want - have)}"
     if "max_rank" in e:
         rank = next(
-            i
-            for i, s in enumerate(report["surfaces"], 1)
-            if s["kind"] == "consumer" and s["stem"] == e["symbol"]
+            i for i, s in enumerate(report["surfaces"], 1) if _is_consumer_of(s, e["symbol"])
         )
         if rank > e["max_rank"]:
             return False, f"ranked {rank}, must be within the top {e['max_rank']}"
@@ -225,60 +249,48 @@ CHECKS = {
 }
 
 
-def main() -> int:
+def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser()
     ap.add_argument("--set", choices=["development", "heldout", "all"], default="all")
     ap.add_argument("--repo", help="score only this repo")
     ap.add_argument("--verbose", action="store_true")
     ap.add_argument("--determinism", action="store_true", help="stability check only")
-    args = ap.parse_args()
+    return ap.parse_args()
 
-    key = yaml.safe_load(KEY_PATH.read_text())
-    manifest = {p["name"]: p for p in load_manifest()}
-    rows = [
-        r
-        for r in key["repos"]
-        if (args.set in ("all", r["set"])) and (not args.repo or r["name"] == args.repo)
-    ]
+
+def _selected(repos: list[dict], which: str, repo: str | None) -> list[dict]:
+    rows = [r for r in repos if (which in ("all", r["set"])) and (not repo or r["name"] == repo)]
     if not rows:
         raise SystemExit("no repos matched")
+    return rows
 
-    totals: dict[str, list[int]] = {}
-    for entry in rows:
-        name = entry["name"]
-        proj = manifest.get(name) or entry.get("project")
-        if proj is None:
-            raise SystemExit(
-                f"🔴 {name} is in the key but not in projects.yaml and carries no inline "
-                "`project:` block. A repo with no pinned SHA cannot be scored reproducibly."
-            )
-        path = clone_or_update(proj)
-        report = analyse(path)
-        if args.determinism:
-            print(f"  {name:<12} deterministic ✅  (sha {proj['sha']})")
-            continue
 
-        passed = 0
-        print("\n=== {}  ({}, sha {}) ===".format(name, entry["set"], proj["sha"]))
-        for q in entry["questions"]:
-            check = CHECKS[q["kind"]]
-            ok, found = check(report, q)
-            passed += ok
-            mark = "PASS" if ok else "FAIL"
-            print(f"  [{mark}] {q['id']:<14} {found}")
-            if args.verbose and not ok:
-                print(
-                    "         expected: %s"
-                    % {k: v for k, v in q.items() if k not in ("id", "kind")}
-                )
-        totals.setdefault(entry["set"], [0, 0])
-        totals[entry["set"]][0] += passed
-        totals[entry["set"]][1] += len(entry["questions"])
-        print(f"  -> {passed}/{len(entry['questions'])}")
+def _pinned_project(entry: dict, manifest: dict) -> dict:
+    name = entry["name"]
+    proj = manifest.get(name) or entry.get("project")
+    if proj is None:
+        raise SystemExit(
+            f"🔴 {name} is in the key but not in projects.yaml and carries no inline "
+            "`project:` block. A repo with no pinned SHA cannot be scored reproducibly."
+        )
+    return proj
 
-    if args.determinism:
-        return 0
 
+def _score_repo(entry: dict, report: dict, verbose: bool) -> int:
+    """Print one line per question and return how many passed."""
+    passed = 0
+    for q in entry["questions"]:
+        check = CHECKS[q["kind"]]
+        ok, found = check(report, q)
+        passed += ok
+        mark = "PASS" if ok else "FAIL"
+        print(f"  [{mark}] {q['id']:<14} {found}")
+        if verbose and not ok:
+            print("         expected: %s" % {k: v for k, v in q.items() if k not in ("id", "kind")})
+    return passed
+
+
+def _print_totals(totals: dict[str, list[int]]) -> None:
     print("\n" + "=" * 66)
     for s in ("development", "heldout"):
         if s not in totals:
@@ -296,6 +308,36 @@ def main() -> int:
                 % (100 * (d - h))
             )
             print("     the four repos they were written against. Treat #410's table accordingly.")
+
+
+def main() -> int:
+    args = _parse_args()
+
+    key = yaml.safe_load(KEY_PATH.read_text())
+    manifest = {p["name"]: p for p in load_manifest()}
+    rows = _selected(key["repos"], args.set, args.repo)
+
+    totals: dict[str, list[int]] = {}
+    for entry in rows:
+        name = entry["name"]
+        proj = _pinned_project(entry, manifest)
+        path = clone_or_update(proj)
+        report = analyse(path)
+        if args.determinism:
+            print(f"  {name:<12} deterministic ✅  (sha {proj['sha']})")
+            continue
+
+        print("\n=== {}  ({}, sha {}) ===".format(name, entry["set"], proj["sha"]))
+        passed = _score_repo(entry, report, args.verbose)
+        totals.setdefault(entry["set"], [0, 0])
+        totals[entry["set"]][0] += passed
+        totals[entry["set"]][1] += len(entry["questions"])
+        print(f"  -> {passed}/{len(entry['questions'])}")
+
+    if args.determinism:
+        return 0
+
+    _print_totals(totals)
     return 0
 
 

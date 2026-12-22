@@ -93,40 +93,56 @@ def main() -> int:
     parser.add_argument("--stdout", action="store_true")
     args = parser.parse_args()
 
-    manifest = load_manifest()
+    rows = _sweep(load_manifest())
+    report = _report(rows)
+    if args.stdout:
+        sys.stdout.write(report)
+    else:
+        RESULTS.write_text(report)
+        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+
+    _print_composition(rows)
+    return 0
+
+
+def _sweep(manifest: list[dict]) -> list[dict]:
     print(
         f"# coupling sweep over {len(manifest)} projects (max_commit_files={MAX_COMMIT_FILES})",
         file=sys.stderr,
     )
-    rows: list[dict] = []
-    for proj in manifest:
-        name = proj["name"]
-        print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
-        root = checkout_pin(proj)
-        if isinstance(root, CloneFailure):
-            print(f"  SKIP ({root.reason})", file=sys.stderr)
-            continue
-        if root.resolve() == REPO_ROOT.resolve():
-            # The `archy` self-entry resolves to the repo root, whose whole-repo
-            # scan would climb into `bench/repo_cache` (40k vendored files, the
-            # #213 trap) because this bench calls the library directly, bypassing
-            # the CLI's archy.yaml exclude discovery. Self co-change is not a
-            # useful bench point anyway; skip it.
-            print("  SKIP (self)", file=sys.stderr)
-            continue
-        result = run_project(root)
-        if result is None or "error" in result:
-            print(f"  SKIP ({(result or {}).get('error', 'none')})", file=sys.stderr)
-            continue
-        rows.append({"name": name, "sha": proj["sha"], "cells": result})
-        headline = result[(5, 0.5)]
-        print(
-            f"  @(5,0.5) total={headline['total']:4d} "
-            f"src_src={headline['src_src']:3d} src_test={headline['src_test']:3d} "
-            f"test_test={headline['test_test']:3d}",
-            file=sys.stderr,
-        )
+    return [row for proj in manifest if (row := _sweep_project(proj)) is not None]
 
+
+def _sweep_project(proj: dict) -> dict | None:
+    name = proj["name"]
+    print(f"# {name:14s}", end="", file=sys.stderr, flush=True)
+    root = checkout_pin(proj)
+    if isinstance(root, CloneFailure):
+        print(f"  SKIP ({root.reason})", file=sys.stderr)
+        return None
+    if root.resolve() == REPO_ROOT.resolve():
+        # The `archy` self-entry resolves to the repo root, whose whole-repo
+        # scan would climb into `bench/repo_cache` (40k vendored files, the
+        # #213 trap) because this bench calls the library directly, bypassing
+        # the CLI's archy.yaml exclude discovery. Self co-change is not a
+        # useful bench point anyway; skip it.
+        print("  SKIP (self)", file=sys.stderr)
+        return None
+    result = run_project(root)
+    if result is None or "error" in result:
+        print(f"  SKIP ({(result or {}).get('error', 'none')})", file=sys.stderr)
+        return None
+    headline = result[(5, 0.5)]
+    print(
+        f"  @(5,0.5) total={headline['total']:4d} "
+        f"src_src={headline['src_src']:3d} src_test={headline['src_test']:3d} "
+        f"test_test={headline['test_test']:3d}",
+        file=sys.stderr,
+    )
+    return {"name": name, "sha": proj["sha"], "cells": result}
+
+
+def _report(rows: list[dict]) -> str:
     out: list[str] = []
 
     def emit(line: str = "") -> None:
@@ -171,14 +187,11 @@ def main() -> int:
         "the duplicates FP spot-check (`bench/duplicates_results.md`)."
     )
 
-    report = "\n".join(out) + "\n"
-    if args.stdout:
-        sys.stdout.write(report)
-    else:
-        RESULTS.write_text(report)
-        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+    return "\n".join(out) + "\n"
 
-    # Composition summary to stderr for calibration.
+
+def _print_composition(rows: list[dict]) -> None:
+    """Composition summary to stderr for calibration."""
     print("\n=== COMPOSITION @ grid (summed across repos) ===", file=sys.stderr)
     for key in GRID:
         tot = sum(_column(rows, key, "total"))
@@ -190,7 +203,6 @@ def main() -> int:
             f"  {key}: total={tot} src_src={ss} ({frac:.0f}%) src_test={st} test_test={tt}",
             file=sys.stderr,
         )
-    return 0
 
 
 if __name__ == "__main__":
