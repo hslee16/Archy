@@ -24,21 +24,11 @@ from archy.mcp_payloads import (
     SnapshotPayload,
     TrendRow,
 )
-from archy.mcp_runs import (
-    apply_strict_smells,
-    contracts_verdict,
-    resolve_against,
-    run_brief,
-    run_check,
-    run_contracts,
-    run_cycles,
-    run_diff,
-    run_score,
-    run_score_comparison,
-    run_simulate,
-    run_snapshot,
-    run_trend,
-)
+from archy.mcp_runs_brief import run_brief
+from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
+from archy.mcp_runs_contracts import contracts_verdict, run_contracts
+from archy.mcp_runs_core import resolve_against
+from archy.mcp_runs_diff import apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
 from archy.mcp_tool_descriptions import (
     ARCHY_BRIEF_DESCRIPTION,
     ARCHY_CHECK_DESCRIPTION,

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from archy.dsm import DEFAULT_MAX_DSM_CELLS
 from archy.duplicates import DEFAULT_MIN_SIZE
-from archy.mcp_runs_graph import DEFAULT_MAX_DSM_CELLS
 from archy.refactor import DEFAULT_MIN_RISK
 
 ARCHY_SCORE_DESCRIPTION = (

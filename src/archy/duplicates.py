@@ -84,7 +84,7 @@ from archy.complexity import (
     extract_token_bags,
 )
 from archy.graph_models import Module
-from archy.parser import ParseResult
+from archy.parse_models import ParseResult
 from archy.path_kinds import is_test_path, project_relative_path
 
 _V = TypeVar("_V")

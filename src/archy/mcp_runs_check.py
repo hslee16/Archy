@@ -1,7 +1,8 @@
 """The work behind the check, cycles and score tools.
 
 archy:owns        run_check, run_cycles, run_score, run_score_comparison
-archy:mirrored-by run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
+archy:mirrored-by run_check -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
                   run_score -> archy.mcp_runs, archy.mcp_tools_check,
                   run_score_comparison -> archy.mcp_runs, archy.mcp_tools_check
 """

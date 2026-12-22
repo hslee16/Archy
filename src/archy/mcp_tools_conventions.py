@@ -7,10 +7,7 @@ from __future__ import annotations
 
 from archy.conventions_models import ConventionsReport, ModuleView
 from archy.mcp_compat import Server
-from archy.mcp_runs import (
-    run_conventions,
-    run_module_view,
-)
+from archy.mcp_runs_brief import run_conventions, run_module_view
 from archy.mcp_tool_descriptions import ARCHY_CONVENTIONS_DESCRIPTION, ARCHY_MODULE_VIEW_DESCRIPTION
 from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _project_dir
 

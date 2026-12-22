@@ -14,7 +14,7 @@ from collections.abc import Iterable, Iterator
 from typing import NamedTuple
 
 from archy.graph_models import Module
-from archy.parser import CallRef, ImportRef, ParseResult
+from archy.parse_models import CallRef, ImportRef, ParseResult
 
 
 class _FromImport(NamedTuple):

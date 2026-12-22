@@ -65,7 +65,8 @@ from archy.graph_resolve import (
     resolve_from_import,
     resolve_relative_import,
 )
-from archy.parser import ParseResult, parse_file
+from archy.parse_models import ParseResult
+from archy.parser import parse_file
 
 
 def build_graph(
