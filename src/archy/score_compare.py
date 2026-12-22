@@ -10,10 +10,8 @@ A report only: nothing here gates. A base that cannot be compared sets
 `not_compared` to the reason, and every comparison field stays empty, so it never
 reads as "no change". A ref that is not a commit is refused instead.
 
-archy:owns        AxisScores, Compared, ScoreComparison, Surface, compare_to_ref,
-                  score_verdict
-archy:mirrored-by ScoreComparison -> archy.cli_render_compare, archy.mcp_payloads,
-                  Surface -> archy.cli_history, archy.mcp_runs_check,
+archy:owns        Compared, Surface, compare_to_ref, score_verdict
+archy:mirrored-by Surface -> archy.cli_history, archy.mcp_runs_check,
                   compare_to_ref -> archy.cli_history, archy.mcp_runs_check
 """
 
@@ -23,34 +21,16 @@ from pathlib import Path
 from typing import NamedTuple
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.diff import (
-    CapturedSnapshot,
-    CycleSetDiff,
-    DiffReport,
-    ReachViolationSetDiff,
-    ScoreDelta,
-    SdpViolationSetDiff,
-    Snapshot,
-    ViolationSetDiff,
-    compute_diff,
-    take_snapshot,
-)
+from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
 from archy.diff_since import LoadPair, ScanOptions, baseline_at_ref
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph import ScanTooLargeError, zero_modules_reason
 from archy.graph_namespace import namespace_gap_reason
 from archy.layers import LayerConfigError, discover_config, load_config
 from archy.score import VACUOUS_SCORE_NOTE, Score
-from archy.smell_compare import SmellDiff
+from archy.score_compare_models import NOISE, TOLERANCE, AxisScores, ScoreComparison
 from archy.smell_diff import with_smells
-
-# Below this absolute change a score counts as unchanged: it is noise.
-NOISE = 0.0005
-# A drop of this much or more overall is named a regression. The value of
-# `score --strict`'s default tolerance; naming it fails nothing.
-TOLERANCE = 0.02
 
 IMPROVED = "improved"
 NO_CHANGE = "no change"
@@ -72,93 +52,6 @@ NOT_ANCESTOR_NOTE = (
     "what changed on the ref's side since the two diverged shows up here too, reversed. "
     "Compare with `git merge-base <ref> HEAD` to see only this branch's changes."
 )
-
-
-class AxisScores(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    overall: float
-    modularity: float
-    acyclicity: float
-    depth: float
-    equality: float
-    complexity: float
-
-
-class ScoreComparison(BaseModel):
-    """The current tree against the project at `ref`.
-
-    The finding sets and `smells` mean "none" only when `compared` is true.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    ref: str
-    # Why the two sides cannot be compared; None when they were.
-    not_compared: str | None = None
-    cycles: CycleSetDiff = CycleSetDiff()
-    violations: ViolationSetDiff = ViolationSetDiff()
-    sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
-    required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
-    smells: SmellDiff | None = None
-    current: AxisScores
-    base: AxisScores | None = None
-    delta: ScoreDelta | None = None
-    verdict: str | None = None
-    current_modules: int
-    base_modules: int | None = None
-    noise: float = NOISE
-    tolerance: float = TOLERANCE
-    # archy's own sentences only: Markdown prints them as they are.
-    notes: tuple[str, ...] = ()
-    # Each names directories of the project, so Markdown has to quote it.
-    namespace_warnings: tuple[str, ...] = ()
-    # What each scan could not read; findings from those files are missing.
-    unparsed_files: tuple[str, ...] = ()
-    unreadable_dirs: tuple[str, ...] = ()
-    base_unparsed_files: tuple[str, ...] = ()
-    base_unreadable_dirs: tuple[str, ...] = ()
-
-    # computed_field, not @property: `model_dump()` drops a plain property.
-    @computed_field
-    @property
-    def compared(self) -> bool:
-        return self.not_compared is None
-
-    @computed_field
-    @property
-    def verdict_caveat(self) -> str | None:
-        """Why the verdict and the counts may be wrong, to be read beside them."""
-        unread = (
-            self.unparsed_files
-            + self.unreadable_dirs
-            + self.base_unparsed_files
-            + self.base_unreadable_dirs
-        )
-        if not self.compared or not unread:
-            return None
-        return (
-            f"{len(unread)} unread path(s) across the two sides: a finding may read as "
-            "resolved or added, and the score as better or worse, only because a file "
-            "was not read"
-        )
-
-    @computed_field
-    @property
-    def findings_added(self) -> int | None:
-        return self._count("added", self.smells.gained if self.smells else ())
-
-    @computed_field
-    @property
-    def findings_resolved(self) -> int | None:
-        return self._count("resolved", self.smells.cleared if self.smells else ())
-
-    def _count(self, side: str, smells: tuple) -> int | None:
-        """How many findings were `added` or `resolved`; None when nothing was compared."""
-        if not self.compared:
-            return None
-        sets = (self.cycles, self.violations, self.sdp_violations, self.required_violations)
-        return sum(len(getattr(found, side)) for found in sets) + len(smells)
 
 
 class Surface(NamedTuple):
