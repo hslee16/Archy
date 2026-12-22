@@ -522,10 +522,11 @@ def _assert_read_only_git(recorded: list[list[str]]) -> None:
             }[argv[3]]
             bad = [a for a in rest if a not in allowed]
         else:
+            allowed = GIT_LOG_ARGS | {"--root"}
             bad = [
                 a
                 for a in rest
-                if a not in GIT_LOG_ARGS and not a.startswith("--since=") and ".." not in a
+                if a not in allowed and not a.startswith("--since=") and ".." not in a
             ]
         assert bad == [], argv
     assert {argv[3] for argv in recorded} == GIT_SUBCOMMANDS

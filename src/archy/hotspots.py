@@ -151,6 +151,7 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         "-C",
         str(repo_root),
         "log",
+        "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",

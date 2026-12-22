@@ -213,9 +213,11 @@ def test_git_cochange_returns_none_outside_repo(tmp_path: Path):
     assert git_cochange(tmp_path) is None
 
 
-def test_git_cochange_counts_pair_support(tmp_path: Path):
+@pytest.mark.parametrize("show_root", ["true", "false"])
+def test_git_cochange_counts_pair_support(tmp_path: Path, show_root: str):
     repo = tmp_path
     _init_repo(repo)
+    _git(repo, "config", "log.showRoot", show_root)
     # a's count (4) exceeds the pair support (3) because the 4th commit touched
     # a alone, so min(count_a, count_b) is b's 3 - the coupling denominator.
     for i in range(3):
