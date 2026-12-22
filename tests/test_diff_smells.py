@@ -482,8 +482,8 @@ def test_a_positional_only_parameter_is_part_of_the_signature(tmp_path: Path):
     # out would carry the finding as a move.
     diff = _compare(
         tmp_path,
-        {"a.py": "def f(v, /, b, c, d, e):\n    return b\n"},
-        {"b.py": "def f(w, /, b, c, d, e):\n    return b\n"},
+        {"a.py": "def f(v, b, c, d, e, /):\n    return b\n"},
+        {"b.py": "def f(w, b, c, d, e, /):\n    return b\n"},
     )
     assert _outcome(diff) == ([("b.py", "f", ARGS)], [("a.py", "f", ARGS)])
 

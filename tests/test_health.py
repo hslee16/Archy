@@ -261,6 +261,27 @@ def test_functions_under_module_blocks_and_in_nested_classes_are_measured():
     ]
 
 
+@pytest.mark.parametrize(
+    ("signature", "counted"),
+    [
+        ("a, b, c, d, /, **kw", None),
+        ("a, b, /, c, d, e", None),
+        ("a, b, c, d, /, *, e", None),
+        ("a, b, c, d, e, /, f", 5),
+        ("a, b, c, d, e, f, /", 6),
+    ],
+)
+def test_nothing_after_a_positional_only_marker_is_counted(signature: str, counted: int | None):
+    """`cs review` 1.0.58 reports these values, and nothing for the None rows."""
+    found = function_findings(f"def f({signature}):\n    pass\n")
+    assert [f.value for f in found] == ([] if counted is None else [counted])
+
+
+def test_a_positional_only_receiver_is_not_counted():
+    source = "class C:\n    def f(self, a, b, c, d, /, e):\n        pass\n"
+    assert function_findings(source) == []
+
+
 def test_a_finding_serializes_its_reason():
     (finding,) = function_findings("def f(a, b, c, d, e):\n    return a\n", "m.py")
     dumped = finding.model_dump()

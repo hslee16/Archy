@@ -183,10 +183,13 @@ def _starts_with_receiver(positional: list[ast.arg]) -> bool:
 
 def _parameter_count(fn: Function, *, is_method: bool) -> int:
     a = fn.args
-    positional = [*a.posonlyargs, *a.args]
-    if is_method and _starts_with_receiver(positional):
-        positional = positional[1:]
-    return len(positional) + len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    positional = a.posonlyargs or a.args
+    receiver = 1 if is_method and _starts_with_receiver(positional) else 0
+    # `cs` counts nothing after a `/`, `*args` and `**kwargs` included.
+    if a.posonlyargs:
+        return len(positional) - receiver
+    rest = len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    return len(positional) - receiver + rest
 
 
 def _is_code_line(line: str) -> bool:
