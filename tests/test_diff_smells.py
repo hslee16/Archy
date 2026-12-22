@@ -686,7 +686,7 @@ def test_what_a_snapshot_records_cannot_change_without_a_new_detector_version(tm
         )
         for r in inventory.records
     ]
-    assert DETECTOR_VERSION == 5
+    assert DETECTOR_VERSION == 6
     assert pinned == PINNED
 
 

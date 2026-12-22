@@ -77,6 +77,7 @@ from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.health_walk import Function, module_functions
 from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
@@ -84,10 +85,8 @@ from archy.smell_thresholds import HealthRules
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
-_Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
 _NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
 class FileHealth(BaseModel):
@@ -178,30 +177,11 @@ class HealthReport(BaseModel):
         return round(sum((f.commits or 0) * f.findings for f in self.files) / total, 3)
 
 
-def _functions(tree: ast.Module) -> list[tuple[str, _Func, bool]]:
-    """Top-level functions and methods of top-level classes, with a qualified name.
-
-    Functions nested in other functions are skipped, as in the #870 check, where
-    `cs` did not flag a five-parameter nested function.
-    """
-    found: list[tuple[str, _Func, bool]] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            found.append((node.name, node, False))
-        elif isinstance(node, ast.ClassDef):
-            found.extend(
-                (f"{node.name}.{m.name}", m, True)
-                for m in node.body
-                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
-            )
-    return found
-
-
 def _starts_with_receiver(positional: list[ast.arg]) -> bool:
     return bool(positional) and positional[0].arg in _RECEIVERS
 
 
-def _parameter_count(fn: _Func, *, is_method: bool) -> int:
+def _parameter_count(fn: Function, *, is_method: bool) -> int:
     a = fn.args
     positional = [*a.posonlyargs, *a.args]
     if is_method and _starts_with_receiver(positional):
@@ -220,7 +200,7 @@ def _physical_lines(source: str) -> list[str]:
     return list(io.StringIO(source, newline=""))
 
 
-def _code_lines(fn: _Func, lines: list[str]) -> int:
+def _code_lines(fn: Function, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
     return sum(1 for ln in span if _is_code_line(ln))
@@ -240,11 +220,13 @@ def _is_depth_leaf(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary).
+
+    A function or class defined inside counts into the one around it, at the depth it
+    sits at, as `cs` counts it.
+    """
     deepest = current
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPES):
-            continue
         step = 1 if _adds_depth(node, child) else 0
         if _is_depth_leaf(node, child):
             deepest = max(deepest, current + 1)
@@ -256,7 +238,7 @@ def _bool_ops(expr: ast.AST) -> int:
     return sum(len(n.values) - 1 for n in ast.walk(expr) if isinstance(n, ast.BoolOp))
 
 
-def _max_condition_bool_ops(fn: _Func) -> int:
+def _max_condition_bool_ops(fn: Function) -> int:
     """The most boolean operators in any one `if` or `while` condition."""
     return max(
         (_bool_ops(n.test) for n in ast.walk(fn) if isinstance(n, ast.If | ast.While)),
@@ -274,7 +256,7 @@ class FileFindings(BaseModel):
     notes: tuple[str, ...] = ()
 
 
-def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
+def _measures(fn: Function, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
     return (
         (
             SMELL_ARGUMENTS,
@@ -317,7 +299,7 @@ class _FunctionScan(NamedTuple):
     notes: list[str]
 
 
-def _function_scan(name: str, fn: _Func, is_method: bool, scan: _FileScan) -> _FunctionScan:
+def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) -> _FunctionScan:
     """Measure `fn`, splitting its findings by the directives above it."""
     limits = scan.limits
     start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
@@ -369,7 +351,7 @@ def file_findings(
     suppressed: list[Finding] = []
     notes: list[str] = []
     used: set[int] = set()
-    for name, fn, is_method in _functions(tree):
+    for name, fn, is_method in module_functions(tree):
         found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
         kept.extend(found.kept)
         suppressed.extend(found.suppressed)

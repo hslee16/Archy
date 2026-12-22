@@ -199,15 +199,66 @@ def test_nested_functions_are_skipped_and_methods_are_qualified():
     assert [(f.path, f.function, f.line) for f in found] == [("pkg/m.py", "K.m", 7)]
 
 
-def test_a_nested_functions_depth_is_not_charged_to_the_function_around_it():
+def test_a_nested_functions_depth_is_charged_to_the_function_around_it():
+    """`cs` counts two loops outside a nested def and two inside as a depth of 4 (#1243)."""
     source = (
-        "def outer():\n    def inner(a):\n        if a:\n            for _ in a:\n"
-        "                while a:\n                    if a:\n                        pass\n"
-        "    return inner\n"
+        "def outer(x):\n    for a in x:\n        for b in a:\n            def inner(y):\n"
+        "                for c in y:\n"
+        "                    for d in c:\n                        pass\n"
     )
-    assert SMELL_NESTING not in _smells(source)  # inner is skipped, and outer is flat
+    found = [f for f in function_findings(source) if f.smell == SMELL_NESTING]
+    assert [(f.function, f.value) for f in found] == [("outer", 4)]
+    method = source.replace("def inner(y):", "class K:")
+    assert [f.value for f in function_findings(method) if f.smell == SMELL_NESTING] == [4]
     lambda_source = "def f(a):\n    return lambda: [1 for _ in a if a]\n"
     assert SMELL_NESTING not in _smells(lambda_source)
+
+
+def test_functions_under_module_blocks_and_in_nested_classes_are_measured():
+    """Each block holds one five-parameter function; a def inside a def is not one (#1243)."""
+
+    def five(name: str, indent: int = 1) -> str:
+        pad = "    " * indent
+        return f"{pad}def {name}(a, b, c, d, e):\n{pad}    pass\n"
+
+    source = "".join(
+        [
+            "if X:\n",
+            five("in_if"),
+            "else:\n",
+            five("in_else"),
+            "try:\n",
+            five("in_try"),
+            "except E:\n",
+            five("in_except"),
+            "finally:\n",
+            five("in_finally"),
+            "with X:\n",
+            five("in_with"),
+            "for _ in X:\n",
+            five("in_for"),
+            "while X:\n",
+            five("in_while"),
+            "match X:\n    case 1:\n",
+            five("in_match", 2),
+            "class Outer:\n    class Inner:\n        if X:\n",
+            five("deep", 3),
+            "def holder():\n    class C:\n",
+            five("hidden", 2),
+        ]
+    )
+    assert [f.function for f in function_findings(source)] == [
+        "in_if",
+        "in_else",
+        "in_try",
+        "in_except",
+        "in_finally",
+        "in_with",
+        "in_for",
+        "in_while",
+        "in_match",
+        "Outer.Inner.deep",
+    ]
 
 
 def test_a_finding_serializes_its_reason():
@@ -383,3 +434,19 @@ def test_the_released_threshold_names_still_import_from_health():
         DEFAULT_MIN_NESTING,
         DEFAULT_MIN_BOOL_OPS,
     ) == (5, 70, 4, 2)
+
+
+def test_a_conditionally_defined_function_reaches_text_json_and_mcp(tmp_path: Path):
+    """#1243: the same function on all three surfaces, not "0 findings" on any."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "cond.py").write_text(
+        "import sys\nif sys.platform:\n    def f(a, b, c, d, e):\n        return a\n",
+        encoding="utf-8",
+    )
+    text = CliRunner().invoke(main, ["health", str(root)]).output
+    assert "cond.py:3: f: Excess Number of Function Arguments" in text
+    cli = json.loads(CliRunner().invoke(main, ["health", str(root), "--format", "json"]).output)
+    assert [(f["function"], f["line"]) for f in cli["findings"]] == [("f", 3)]
+    wire = run_health(root).model_dump()
+    assert [(f["function"], f["line"]) for f in wire["findings"]] == [("f", 3)]

@@ -87,6 +87,7 @@ layers:
       - "archy.health_churn"
       - "archy.health_directives"
       - "archy.health_models"
+      - "archy.health_walk"
       - "archy.headers"
       - "archy.hotspots"
       - "archy.impact"
