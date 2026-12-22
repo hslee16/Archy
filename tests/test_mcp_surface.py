@@ -52,20 +52,25 @@ def test_all_tools_declare_output_schema():
         assert schema.get("type") == "object", f"{tool.name} outputSchema is not an object"
 
 
-def test_output_schema_advertises_every_computed_field():
-    server = create_server()
+def _computed_fields(server) -> list[tuple[str, str, str, set[str]]]:
+    """(tool, model, computed field, properties the tool's schema gives that model)."""
     schemas = {tool.name: _output_schema(tool) for tool in asyncio.run(server.list_tools())}
-    seen: set[tuple[str, str]] = set()
-    missing: list[str] = []
+    rows = []
     for tool in server._tool_manager.list_tools():
         schema = schemas[tool.name]
         assert schema is not None, tool.name
         for model in _return_models(tool.fn):
             props = _schema_properties_named(schema, model.__name__)
-            for field_name in model.model_computed_fields:
-                seen.add((model.__name__, field_name))
-                if field_name not in props:
-                    missing.append(f"{tool.name} {model.__name__}.{field_name}")
+            rows += [(tool.name, model.__name__, f, props) for f in model.model_computed_fields]
+    return rows
+
+
+def test_output_schema_advertises_every_computed_field():
+    rows = _computed_fields(create_server())
+    seen = {(model, field) for _, model, field, _ in rows}
+    missing = [
+        f"{tool} {model}.{field}" for tool, model, field, props in rows if field not in props
+    ]
 
     assert ("Impact", "empty_caveat") in seen
     assert ("Affected", "empty_caveat") in seen

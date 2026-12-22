@@ -60,6 +60,25 @@ def matrix(pkg_path: Path, root: str) -> tuple[dict[tuple[str, str], int], dict[
     return dict(edges), dict(sizes)
 
 
+def _print_only(title: str, sizes: dict[str, int], present: set[str], absent: set[str]) -> None:
+    print(title)
+    for name in sorted(sizes):
+        if name in present and name not in absent:
+            print(f"  {name}")
+
+
+def _print_candidates(sizes: dict[str, int], edges: dict[tuple[str, str], int]) -> None:
+    # A subpackage nothing internal imports FROM is a candidate "top"; one that
+    # imports nothing internal is a candidate "leaf". Leaves are where the safe,
+    # uncontroversial rules live: a utility layer must not reach upward.
+    importers = {b for _, b in edges}
+    importees = {a for a, _ in edges}
+    leaves = "\ncandidate leaves (imported by others, import nothing internal):"
+    _print_only(leaves, sizes, present=importers, absent=importees)
+    tops = "\ncandidate tops (import others, imported by nothing internal):"
+    _print_only(tops, sizes, present=importees, absent=importers)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("repo", type=Path)
@@ -79,19 +98,7 @@ def main() -> int:
     for (a, b), n in sorted(edges.items(), key=lambda kv: -kv[1])[: args.top]:
         print(f"  {a:<24} -> {b:<24} {n:>5}")
 
-    # A subpackage nothing internal imports FROM is a candidate "top"; one that
-    # imports nothing internal is a candidate "leaf". Leaves are where the safe,
-    # uncontroversial rules live: a utility layer must not reach upward.
-    importers = {b for _, b in edges}
-    importees = {a for a, _ in edges}
-    print("\ncandidate leaves (imported by others, import nothing internal):")
-    for name in sorted(sizes):
-        if name in importers and name not in importees:
-            print(f"  {name}")
-    print("\ncandidate tops (import others, imported by nothing internal):")
-    for name in sorted(sizes):
-        if name in importees and name not in importers:
-            print(f"  {name}")
+    _print_candidates(sizes, edges)
     return 0
 
 

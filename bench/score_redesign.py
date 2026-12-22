@@ -40,6 +40,7 @@ import math
 import statistics
 import subprocess
 import sys
+from collections import Counter
 from collections.abc import Callable
 from itertools import combinations
 from pathlib import Path
@@ -150,19 +151,29 @@ def collect_all() -> None:
 def build_internal_graph(graph: dict) -> nx.DiGraph:
     external = {n["id"] for n in graph["nodes"] if n.get("external")}
     g: nx.DiGraph = nx.DiGraph()
-    for n in graph["nodes"]:
-        if not n.get("external"):
-            g.add_node(n["id"])
-    for e in graph["edges"]:
-        s, t = e["source"], e["target"]
-        if s in external or t in external:
-            continue
-        if s == t:
-            # self-loops counted as cycles by archy; keep for parity
-            g.add_edge(s, t)
-            continue
-        g.add_edge(s, t)
+    g.add_nodes_from(n["id"] for n in graph["nodes"] if not n.get("external"))
+    # A self-loop is kept too: archy counts it as a cycle.
+    g.add_edges_from(
+        (e["source"], e["target"])
+        for e in graph["edges"]
+        if e["source"] not in external and e["target"] not in external
+    )
     return g
+
+
+def _feedback_lower_bound(g: nx.DiGraph, sccs: list[set]) -> int:
+    """Lower bound on the feedback edges.
+
+    Edges entirely inside non-trivial SCCs are candidates for the minimum
+    feedback arc set; exact MFAS is NP-hard, but `edges_inside_scc - (scc_size - 1)`
+    is a tight lower bound for each SCC since you need at least that many removals
+    to expose a spanning tree.
+    """
+    scc_of = {v: i for i, c in enumerate(sccs) for v in c}
+    inside_counts = Counter(
+        scc_of[u] for u, v in g.edges() if scc_of[u] == scc_of[v] and len(sccs[scc_of[u]]) >= 2
+    )
+    return sum(max(0, count - (len(sccs[i]) - 1)) for i, count in inside_counts.items())
 
 
 def scc_metrics(g: nx.DiGraph) -> dict:
@@ -185,21 +196,7 @@ def scc_metrics(g: nx.DiGraph) -> dict:
     )
     nic = sum(nontrivial) + self_loop_singletons
     largest = max(nontrivial, default=0)
-    # Feedback edges lower bound: edges entirely inside non-trivial SCCs
-    # are candidates for the minimum feedback arc set; exact MFAS is NP-hard,
-    # but `edges_inside_scc - (scc_size - 1)` is a tight lower bound for each
-    # SCC since you need at least that many removals to expose a spanning tree.
-    fb_lb = 0
-    sccs_by_node = {}
-    for i, c in enumerate(sccs):
-        for v in c:
-            sccs_by_node[v] = i
-    inside_counts: dict[int, int] = {}
-    for u, v in g.edges():
-        if sccs_by_node[u] == sccs_by_node[v] and len(sccs[sccs_by_node[u]]) >= 2:
-            inside_counts[sccs_by_node[u]] = inside_counts.get(sccs_by_node[u], 0) + 1
-    for i, count in inside_counts.items():
-        fb_lb += max(0, count - (len(sccs[i]) - 1))
+    fb_lb = _feedback_lower_bound(g, sccs)
     wccs = list(nx.weakly_connected_components(g))
     largest_wcc = max((len(c) for c in wccs), default=0)
     return {
@@ -582,20 +579,7 @@ def _emit_correlation_matrix(
     return ad, md, max_abs
 
 
-def evaluate() -> None:
-    corpus = load_corpus()
-    if not corpus:
-        print("# no cached data; run `collect` first", file=sys.stderr)
-        sys.exit(1)
-    today = dt.date.today().isoformat()
-    out: list[str] = []
-    emit = out.append
-    emit("# Score-shape redesign empirics")
-    emit("")
-    cmd = "uv run --with networkx --with pyyaml python bench/score_redesign.py evaluate"
-    emit(f"Output of `{cmd}`.")
-    emit(f"{len(corpus)} projects (27-project bench + governingdocs/backend). Captured {today}.")
-    emit("")
+def _emit_acyclicity_section(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Per-acyclicity-candidate Pearson correlation matrices")
     emit("")
     emit("Each row is a candidate acyclicity formulation; remaining four axes")
@@ -618,6 +602,8 @@ def evaluate() -> None:
         emit(f"| {cand} | {ad:+.3f} | {md:+.3f} | {mx:.3f} |")
     emit("")
 
+
+def _emit_depth_section(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Per-depth-candidate Pearson correlation matrices")
     emit("")
     emit("Each row is a candidate depth formulation; acyclicity is held at the")
@@ -638,6 +624,8 @@ def evaluate() -> None:
         emit(f"| {cand} | {ad:+.3f} | {md:+.3f} | {mx:.3f} |")
     emit("")
 
+
+def _emit_cross_product(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Cross-product: best acyclicity x best depth\n")
     emit("If a candidate acyclicity AND a candidate depth both reduce |r|,")
     emit("the combination should compound. This table is the full Cartesian")
@@ -655,6 +643,8 @@ def evaluate() -> None:
             emit(f"| {acy_cand} | {dep_cand} | {ad:+.3f} | {md:+.3f} | {moderate}/10 |")
     emit("")
 
+
+def _emit_aggregator_sensitivity(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Aggregator sensitivity (axes held at v0.23 baseline)")
     emit("")
     emit("For each aggregator, overall scores under the **status-quo acyclicity** axis.")
@@ -677,6 +667,8 @@ def evaluate() -> None:
     emit("are trying to prevent.")
     emit("")
 
+
+def _emit_aggregator_scores(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Aggregator score tables (status-quo axes)")
     emit("")
     names = [r["project"]["name"] for r in corpus]
@@ -691,6 +683,8 @@ def evaluate() -> None:
             emit(f"| {n} | {o:.3f} |")
         emit("")
 
+
+def _emit_combo_stability(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Rank stability of winning axis combinations")
     emit("")
     emit("Spearman rho of each candidate axis-combination's overall (geomean)")
@@ -718,6 +712,8 @@ def evaluate() -> None:
         emit(f"| {acy_cand} | {dep_cand} | {rho:+.3f} |")
     emit("")
 
+
+def _emit_aggregator_stability(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Rank stability under aggregator changes")
     emit("")
     emit("Spearman rho between aggregator overall-rankings. rho near 1 means the")
@@ -735,6 +731,8 @@ def evaluate() -> None:
         emit(f"| {a} ↔ {b} | {rho:+.3f} |")
     emit("")
 
+
+def _emit_axis_dump(corpus: list, emit: Callable[[str], None]) -> None:
     emit("## Per-project axis dump (debugging)")
     emit("")
     dump_header = (
@@ -760,6 +758,30 @@ def evaluate() -> None:
         ]
         emit(f"| {n} | " + " | ".join(cells) + " |")
     emit("")
+
+
+def evaluate() -> None:
+    corpus = load_corpus()
+    if not corpus:
+        print("# no cached data; run `collect` first", file=sys.stderr)
+        sys.exit(1)
+    today = dt.date.today().isoformat()
+    out: list[str] = []
+    emit = out.append
+    emit("# Score-shape redesign empirics")
+    emit("")
+    cmd = "uv run --with networkx --with pyyaml python bench/score_redesign.py evaluate"
+    emit(f"Output of `{cmd}`.")
+    emit(f"{len(corpus)} projects (27-project bench + governingdocs/backend). Captured {today}.")
+    emit("")
+    _emit_acyclicity_section(corpus, emit)
+    _emit_depth_section(corpus, emit)
+    _emit_cross_product(corpus, emit)
+    _emit_aggregator_sensitivity(corpus, emit)
+    _emit_aggregator_scores(corpus, emit)
+    _emit_combo_stability(corpus, emit)
+    _emit_aggregator_stability(corpus, emit)
+    _emit_axis_dump(corpus, emit)
 
     RESULTS.write_text("\n".join(out) + "\n")
     print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)

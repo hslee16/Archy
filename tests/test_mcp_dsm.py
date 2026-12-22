@@ -211,18 +211,23 @@ def test_cycle_closing_edge_reaches_dsm_and_simulate_tools(
     ]
 
 
+def _assert_baseline_refused(project: Path, baseline: Path, message: str) -> None:
+    result = _dsm(project, baseline_path=str(baseline))
+
+    assert isinstance(result, DSMErrorPayload)
+    assert result.model_dump() == {"error": message}
+
+
 def test_dsm_bad_baseline_returns_error_on_the_wire(acyclic_project: Path, tmp_path: Path):
     baseline = tmp_path / "bad.json"
     baseline.write_text("not json")
-    result = _dsm(acyclic_project, baseline_path=str(baseline))
 
-    assert isinstance(result, DSMErrorPayload)
-    assert result.model_dump() == {
-        "error": (
-            f"{baseline} is not a DSM snapshot (write one with `archy dsm --format json`): "
-            "Expecting value: line 1 column 1 (char 0)"
-        )
-    }
+    _assert_baseline_refused(
+        acyclic_project,
+        baseline,
+        f"{baseline} is not a DSM snapshot (write one with `archy dsm --format json`): "
+        "Expecting value: line 1 column 1 (char 0)",
+    )
 
 
 @pytest.mark.parametrize("relative", [True, False], ids=["relative", "absolute"])
@@ -262,15 +267,12 @@ def test_dsm_baseline_path_is_relative_to_project(
 def test_dsm_directory_baseline_returns_error_on_the_wire(acyclic_project: Path, tmp_path: Path):
     baseline = tmp_path / "subdir"
     baseline.mkdir()
-    result = _dsm(acyclic_project, baseline_path=str(baseline))
 
-    assert isinstance(result, DSMErrorPayload)
-    assert result.model_dump() == {
-        "error": (
-            f"{baseline} is a directory, not a DSM snapshot "
-            "(write one with `archy dsm --format json`)"
-        )
-    }
+    _assert_baseline_refused(
+        acyclic_project,
+        baseline,
+        f"{baseline} is a directory, not a DSM snapshot (write one with `archy dsm --format json`)",
+    )
 
 
 @pytest.mark.parametrize(
@@ -442,7 +444,4 @@ def test_unknown_tool_argument_is_refused(
 
 def test_dsm_missing_baseline_snapshot_reports_the_path(acyclic_project: Path, tmp_path: Path):
     missing = tmp_path / "absent.json"
-    result = _dsm(acyclic_project, baseline_path=str(missing))
-
-    assert isinstance(result, DSMErrorPayload)
-    assert result.model_dump() == {"error": f"no DSM snapshot at {missing}"}
+    _assert_baseline_refused(acyclic_project, missing, f"no DSM snapshot at {missing}")

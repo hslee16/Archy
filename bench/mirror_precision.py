@@ -22,6 +22,7 @@ import json
 import subprocess
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 # Only archy's own package. Tests and bench are not surfaces a change mirrors
 # into, and including them would inflate the firing count with noise the
@@ -102,6 +103,57 @@ def _changed_symbols(sha: str, path: str) -> set[str]:
     return {name for name, text in a.items() if name in b and b[name] != text}
 
 
+def _bound_names(node: ast.ImportFrom, imported: str) -> set[str]:
+    """The local names this statement gives to `imported`."""
+    return {alias.asname or alias.name for alias in node.names if alias.name == imported}
+
+
+def _from_import_binding(
+    node: ast.ImportFrom, defining_mod: str, symbol: str
+) -> tuple[bool, set[str]]:
+    """(does this bind `symbol` as a bare name, names it binds the module to)."""
+    tail = defining_mod.rsplit(".", 1)[-1]
+    if node.module == defining_mod:
+        bare = any(alias.name == symbol for alias in node.names)
+        # `from archy import layers` binds the module itself.
+        return bare, _bound_names(node, tail) if tail != symbol else set()
+    if node.module == defining_mod.rsplit(".", 1)[0]:
+        return False, _bound_names(node, tail)
+    return False, set()
+
+
+def _bindings(tree: ast.Module, defining_mod: str, symbol: str) -> tuple[bool, set[str]]:
+    """How `tree` imports the symbol: as a bare name, and/or through module aliases."""
+    imported_bare = False
+    module_aliases: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            bare, aliases = _from_import_binding(node, defining_mod, symbol)
+            imported_bare = imported_bare or bare
+            module_aliases |= aliases
+        elif isinstance(node, ast.Import):
+            module_aliases |= {
+                alias.asname or alias.name.split(".")[0]
+                for alias in node.names
+                if alias.name == defining_mod
+            }
+    return imported_bare, module_aliases
+
+
+def _is_module_attribute(node: ast.AST, symbol: str, module_aliases: set[str]) -> bool:
+    """Is `node` the attribute `symbol` on one of the imported module's names?"""
+    if not isinstance(node, ast.Attribute) or node.attr != symbol:
+        return False
+    return isinstance(node.value, ast.Name) and node.value.id in module_aliases
+
+
+def _uses(node: ast.AST, symbol: str, bare_name: str | None, module_aliases: set[str]) -> bool:
+    """Is `node` a use of the symbol, by its imported name or through the module?"""
+    if isinstance(node, ast.Name) and node.id == bare_name:
+        return True
+    return _is_module_attribute(node, symbol, module_aliases)
+
+
 def _references(source: str, defining_mod: str, symbol: str) -> bool:
     """Does this module actually reference `defining_mod.symbol`?
 
@@ -121,41 +173,12 @@ def _references(source: str, defining_mod: str, symbol: str) -> bool:
     except SyntaxError:
         return False
 
-    imported_bare = False
-    module_aliases: set[str] = set()
-    tail = defining_mod.rsplit(".", 1)[-1]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            if node.module == defining_mod:
-                for alias in node.names:
-                    if alias.name == symbol:
-                        imported_bare = True
-                    # `from archy import layers` binds the module itself.
-                    elif alias.name == tail:
-                        module_aliases.add(alias.asname or alias.name)
-            elif node.module == defining_mod.rsplit(".", 1)[0]:
-                for alias in node.names:
-                    if alias.name == tail:
-                        module_aliases.add(alias.asname or alias.name)
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name == defining_mod:
-                    module_aliases.add(alias.asname or alias.name.split(".")[0])
-
+    imported_bare, module_aliases = _bindings(tree, defining_mod, symbol)
     if not imported_bare and not module_aliases:
         return False
 
-    for node in ast.walk(tree):
-        if imported_bare and isinstance(node, ast.Name) and node.id == symbol:
-            return True
-        if (
-            isinstance(node, ast.Attribute)
-            and node.attr == symbol
-            and isinstance(node.value, ast.Name)
-            and node.value.id in module_aliases
-        ):
-            return True
-    return False
+    bare_name = symbol if imported_bare else None
+    return any(_uses(node, symbol, bare_name, module_aliases) for node in ast.walk(tree))
 
 
 def _caller_modules(sha: str, tracked: list[str], defining: str, symbol: str) -> set[str]:
@@ -181,15 +204,17 @@ def _caller_modules(sha: str, tracked: list[str], defining: str, symbol: str) ->
     return out
 
 
+def _patch_mentions(sha: str, module_path: str, symbol: str) -> bool:
+    """Does a changed line of `module_path` in this commit mention the symbol?"""
+    patch = _run(["git", "show", "--format=", "-U0", sha, "--", module_path])
+    return any(line.startswith(("+", "-")) and symbol in line for line in patch.splitlines())
+
+
 def _oracle(later: list[str], module_path: str, symbol: str) -> tuple[bool, str | None]:
     """True positive iff a commit in the window touches the module and mentions the symbol."""
     for sha in later:
-        if module_path not in _changed_files(sha):
-            continue
-        patch = _run(["git", "show", "--format=", "-U0", sha, "--", module_path])
-        for line in patch.splitlines():
-            if line.startswith(("+", "-")) and symbol in line:
-                return True, sha
+        if module_path in _changed_files(sha) and _patch_mentions(sha, module_path, symbol):
+            return True, sha
     return False, None
 
 
@@ -215,69 +240,69 @@ def _canary(tracked: list[str]) -> bool:
     return ok
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json", type=Path, help="Write the full result here.")
-    parser.add_argument("--limit", type=int, default=0, help="Only the last N commits (smoke).")
-    parser.add_argument(
-        "--canary", action="store_true", help="Only check that the resolver still works."
-    )
-    args = parser.parse_args()
-
-    head_tracked = [
+def _source_files(ref: str) -> list[str]:
+    """The Python files under `SRC_PREFIX` at `ref`."""
+    return [
         p
-        for p in _run(["git", "ls-tree", "-r", "--name-only", "HEAD"]).splitlines()
+        for p in _run(["git", "ls-tree", "-r", "--name-only", ref]).splitlines()
         if p.startswith(SRC_PREFIX) and p.endswith(".py")
     ]
-    if not _canary(head_tracked):
-        print("# resolver is broken; any number it produces is a fact about the harness")
-        return 1
-    if args.canary:
-        return 0
 
-    commits = _commits()
-    if args.limit:
-        commits = commits[-args.limit :]
-    print(f"# scanning {len(commits)} non-merge commits")
 
-    firings: list[dict] = []
-    for i, sha in enumerate(commits):
-        changed = _changed_files(sha)
-        touched_src = sorted(p for p in changed if p.startswith(SRC_PREFIX) and p.endswith(".py"))
-        if not touched_src:
-            continue
-        tracked = [
-            p
-            for p in _run(["git", "ls-tree", "-r", "--name-only", sha]).splitlines()
-            if p.startswith(SRC_PREFIX) and p.endswith(".py")
-        ]
-        later = commits[i + 1 : i + 1 + ORACLE_WINDOW]
+class _Commit(NamedTuple):
+    """One scanned commit: what it changed, what existed then, what came after."""
 
-        for path in touched_src:
-            for symbol in sorted(_changed_symbols(sha, path)):
-                callers = _caller_modules(sha, tracked, path, symbol)
-                if len(callers) < 2:
-                    # No mirror relation to be missing.
-                    continue
-                untouched = sorted(callers - changed)
-                if not untouched or not (callers & changed):
-                    # The asymmetry IS the signal: the commit has to have
-                    # updated one caller and skipped another.
-                    continue
-                for module_path in untouched:
-                    hit, by = _oracle(later, module_path, symbol)
-                    firings.append(
-                        {
-                            "commit": sha[:12],
-                            "producer": path,
-                            "symbol": symbol,
-                            "unmirrored": module_path,
-                            "updated": sorted(callers & changed),
-                            "true_positive": hit,
-                            "corrected_by": by[:12] if by else None,
-                        }
-                    )
+    sha: str
+    changed: set[str]
+    tracked: list[str]
+    later: list[str]
 
+
+def _symbol_firings(commit: _Commit, path: str, symbol: str) -> list[dict]:
+    """One firing per caller of `symbol` that the commit left alone."""
+    callers = _caller_modules(commit.sha, commit.tracked, path, symbol)
+    if len(callers) < 2:
+        # No mirror relation to be missing.
+        return []
+    untouched = sorted(callers - commit.changed)
+    if not untouched or not (callers & commit.changed):
+        # The asymmetry IS the signal: the commit has to have
+        # updated one caller and skipped another.
+        return []
+    firings = []
+    for module_path in untouched:
+        hit, by = _oracle(commit.later, module_path, symbol)
+        firings.append(
+            {
+                "commit": commit.sha[:12],
+                "producer": path,
+                "symbol": symbol,
+                "unmirrored": module_path,
+                "updated": sorted(callers & commit.changed),
+                "true_positive": hit,
+                "corrected_by": by[:12] if by else None,
+            }
+        )
+    return firings
+
+
+def _commit_firings(commits: list[str], i: int) -> list[dict]:
+    """The firings of `commits[i]`, scored against the commits that follow it."""
+    sha = commits[i]
+    changed = _changed_files(sha)
+    touched_src = sorted(p for p in changed if p.startswith(SRC_PREFIX) and p.endswith(".py"))
+    if not touched_src:
+        return []
+    commit = _Commit(sha, changed, _source_files(sha), commits[i + 1 : i + 1 + ORACLE_WINDOW])
+    return [
+        firing
+        for path in touched_src
+        for symbol in sorted(_changed_symbols(sha, path))
+        for firing in _symbol_firings(commit, path, symbol)
+    ]
+
+
+def _report(firings: list[dict], json_path: Path | None) -> None:
     tp = sum(1 for f in firings if f["true_positive"])
     n = len(firings)
     precision = tp / n if n else 0.0
@@ -299,8 +324,8 @@ def main() -> int:
     )
     print(f"# threshold: precision >= 0.70 over n >= 20  ->  {verdict}")
 
-    if args.json:
-        args.json.write_text(
+    if json_path:
+        json_path.write_text(
             json.dumps(
                 {
                     "firings": n,
@@ -314,7 +339,31 @@ def main() -> int:
             )
             + "\n"
         )
-        print(f"# wrote {args.json}")
+        print(f"# wrote {json_path}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--json", type=Path, help="Write the full result here.")
+    parser.add_argument("--limit", type=int, default=0, help="Only the last N commits (smoke).")
+    parser.add_argument(
+        "--canary", action="store_true", help="Only check that the resolver still works."
+    )
+    args = parser.parse_args()
+
+    if not _canary(_source_files("HEAD")):
+        print("# resolver is broken; any number it produces is a fact about the harness")
+        return 1
+    if args.canary:
+        return 0
+
+    commits = _commits()
+    if args.limit:
+        commits = commits[-args.limit :]
+    print(f"# scanning {len(commits)} non-merge commits")
+
+    firings = [f for i in range(len(commits)) for f in _commit_firings(commits, i)]
+    _report(firings, args.json)
     return 0
 
 
