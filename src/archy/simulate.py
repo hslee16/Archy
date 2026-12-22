@@ -49,7 +49,7 @@ from archy.dsm import build_dsm, diff_dsm
 from archy.graph import UnresolvedHint, hint_unresolved, resolve_modules
 from archy.reach import compute_propagation_cost
 from archy.score import Score
-from archy.simulate_why import UnmovedAxis, explain_unmoved
+from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
 
 class EdgeSpec(BaseModel):
@@ -228,18 +228,19 @@ def find_simulate(
             after=prop_after,
             delta=prop_after - prop_before,
         ),
-        unmoved_axes=()
-        if applied.coverage == "none"
-        else explain_unmoved(
-            graph,
-            hypo,
-            added=[(e.source, e.target) for e in applied.added_edges],
-            removed=[(e.source, e.target) for e in applied.removed_edges],
-            before_score=before.score,
-            after_score=after.score,
-        ),
+        unmoved_axes=_unmoved_axes(graph, hypo, applied, before.score, after.score),
         summary=summary,
     )
+
+
+def _unmoved_axes(
+    before: nx.DiGraph, after: nx.DiGraph, applied: AppliedDelta, old: Score, new: Score
+) -> tuple[UnmovedAxis, ...]:
+    if applied.coverage == "none":
+        return ()
+    added = [(e.source, e.target) for e in applied.added_edges]
+    removed = [(e.source, e.target) for e in applied.removed_edges]
+    return explain_unmoved(Change(before, after, added, removed, old, new))
 
 
 def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
