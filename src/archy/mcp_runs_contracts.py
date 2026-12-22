@@ -3,7 +3,7 @@
 archy:owns        contracts_verdict, run_contracts
 archy:mirrored-by contracts_verdict -> archy.mcp_runs, archy.mcp_runs_brief,
                   archy.mcp_tools_check, run_contracts -> archy.mcp_runs,
-                  archy.mcp_runs_brief
+                  archy.mcp_runs_brief, archy.mcp_tools_check
 """
 
 from __future__ import annotations

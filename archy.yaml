@@ -35,6 +35,7 @@ layers:
       - "archy.risk"
   parser:
     modules:
+      - "archy.parse_models"
       - "archy.parser"
       - "archy.complexity"
   graph:

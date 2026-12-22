@@ -29,6 +29,7 @@ from archy.coupling import (
     internal_module_paths,
 )
 from archy.dsm import (
+    DEFAULT_MAX_DSM_CELLS,
     DSM,
     DSMDiff,
     DSMSummary,
@@ -74,12 +75,6 @@ from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 from archy.run_all import refuse_outside_unless_run_all
 from archy.scan_config import resolve_run_all
-
-# Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
-# max_nodes guard: above this, the full matrix is refused with a pointer to
-# the concise summary / focus / package escape hatches rather than dumping
-# thousands of cells into the agent's context.
-DEFAULT_MAX_DSM_CELLS = 2000
 
 
 def run_impact(

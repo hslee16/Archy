@@ -34,7 +34,7 @@ from archy.graph_resolve import (
     _resolve_targets,
 )
 from archy.instability import compute_instability
-from archy.parser import CallRef, ImportRef, ParseResult
+from archy.parse_models import CallRef, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.graph_discovery import _is_extension_or_stub_leaf
-from archy.parser import ParseResult
+from archy.parse_models import ParseResult
 
 _EMPTY_PARSE = ParseResult(imports=(), has_errors=False)
 

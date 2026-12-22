@@ -22,14 +22,14 @@ from archy.mcp_payloads import (
     GraphSummaryPayload,
     GraphTooLargePayload,
 )
-from archy.mcp_runs import (
+from archy.mcp_runs_core import validate_impact_mode
+from archy.mcp_runs_graph import (
     require_since_alone,
     run_affected,
     run_affected_since,
     run_dsm,
     run_graph,
     run_impact,
-    validate_impact_mode,
 )
 from archy.mcp_tool_descriptions import (
     ARCHY_DSM_DESCRIPTION,

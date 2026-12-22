@@ -52,7 +52,7 @@ from archy.graph import (
 )
 from archy.graph_models import ScanTooLargeError
 from archy.index import SyncStats, default_db_path, open_index, sync
-from archy.parser import ParseResult
+from archy.parse_models import ParseResult
 
 DEBOUNCE_SECONDS = 2.0
 

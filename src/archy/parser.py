@@ -3,10 +3,7 @@
 Robust to syntax errors: tree-sitter produces a partial tree with ERROR nodes,
 and we still recover whatever imports parsed cleanly.
 
-archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
-                  parse_file_bytes, parse_source
-archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
-                  ImportRef -> archy.graph_assemble, archy.graph_resolve
+archy:owns        parse_file, parse_file_bytes, parse_source
 """
 
 from __future__ import annotations
@@ -16,16 +13,15 @@ import tokenize
 from collections.abc import Iterator
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
 from tree_sitter import Node, Query, QueryCursor
 
 from archy.complexity import (
     PY_LANGUAGE,
-    FunctionComplexity,
     _node_text,
     _parse,
     walk_functions,
 )
+from archy.parse_models import CallRef, ImportRef, OpaqueImport, ParseResult
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -105,96 +101,6 @@ _SKIP_CALL_HEADS = frozenset(
         "FileNotFoundError",
     }
 )
-
-
-class ImportRef(BaseModel):
-    """A single import statement extracted from a source file.
-
-    `module` is the dotted path written after `import` or `from`. For
-    relative imports the leading dots are preserved (e.g. '.', '..pkg').
-    `imported_names` is the tuple of source names from a
-    `from X import a, b, c` form - these may be submodules of `X`, so the
-    graph resolver checks both `X` and `X.a` against the internal module
-    set. For plain `import X` forms it is empty. `imported_aliases` runs
-    parallel to `imported_names`: each entry is the local rebinding name
-    from `as`, or None if the name was imported under its source spelling.
-
-    `type_checking` is True when the statement sits in the body of an
-    `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) block: it never runs,
-    so it is not a runtime dependency, which is what lets `archy cycles` offer
-    to leave such edges out. An `else:` or `elif` branch, a function-local
-    import, and any other spelling of the guard are plain imports (#520).
-
-    `deferred` is True when the statement does not run while its module is
-    imported: it sits inside a function or lambda body (it runs on call), or it
-    is a PEP 810 `lazy import`. It is a label only; the edge still counts as a
-    dependency (#1191).
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    module: str
-    imported_names: tuple[str, ...]
-    is_relative: bool
-    line: int  # 1-indexed
-    imported_aliases: tuple[str | None, ...] = ()
-    type_checking: bool = False
-    deferred: bool = False
-
-
-class CallRef(BaseModel):
-    """A single call site `f(...)` or `a.b.c(...)` extracted from a source file.
-
-    `head` is the leftmost identifier of the callee expression (the binding
-    we look up in the file's import alias table). `chain` is the remaining
-    attribute path after the head: `mod.sub.foo()` → head=`mod`, chain=
-    `('sub','foo')`. Calls whose function expression doesn't start with a
-    bare identifier (subscript, lambda, nested call result, etc.) are
-    dropped at parse time and never appear here. The line is 1-indexed.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    head: str
-    chain: tuple[str, ...]
-    line: int
-
-
-class OpaqueImport(BaseModel):
-    """A runtime import call whose target is not written out, so no edge exists.
-
-    `function` is the dotted name of the enclosing classes and functions, or
-    None at module level.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    line: int  # 1-indexed
-    function: str | None = None
-
-
-class ParseResult(BaseModel):
-    """Everything archy reads from one file in a single parse.
-
-    `has_main_guard` is True when the module body has a top-level
-    `if __name__ == "__main__":` (either operand order), i.e. the file is
-    written to be run directly. It is one of the facts `required:` rules use to
-    derive the `@entrypoints` set, so a script added outside every declared
-    glob is still governed.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    imports: tuple[ImportRef, ...]
-    has_errors: bool
-    # `import_module("a.b")` / `__import__("a.b")` with a literal name (#831).
-    # Apart from `imports` because they bind no name in the module, so alias and
-    # re-export resolution must not read them.
-    dynamic_imports: tuple[ImportRef, ...] = ()
-    opaque_imports: tuple[OpaqueImport, ...] = ()
-    calls: tuple[CallRef, ...] = ()
-    functions: tuple[FunctionComplexity, ...] = ()
-    has_main_guard: bool = False
 
 
 def parse_file(path: Path) -> ParseResult:

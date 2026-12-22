@@ -1,7 +1,8 @@
 """The work behind the duplicates and what-to-refactor-next tools.
 
 archy:owns        run_duplicates, run_function_hotspots, run_what_to_refactor_next
-archy:mirrored-by run_function_hotspots -> archy.mcp_runs, archy.mcp_tools_git,
+archy:mirrored-by run_duplicates -> archy.mcp_runs, archy.mcp_tools_git,
+                  run_function_hotspots -> archy.mcp_runs, archy.mcp_tools_git,
                   run_what_to_refactor_next -> archy.mcp_runs, archy.mcp_tools_git
 """
 
