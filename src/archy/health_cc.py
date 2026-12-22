@@ -4,12 +4,15 @@ The rule is the one pre-registered in `docs/research/COMPLEX_METHOD_PREREG.md`
 (#1463) and met every threshold in `docs/research/COMPLEX_METHOD_RESULT.md`. It is a
 separately named figure: `archy.complexity` and `archy score` do not use it.
 
-archy:owns        cs_cyclomatic, is_elif
+archy:owns        cs_cyclomatic, is_elif, module_complexity
+archy:mirrored-by is_elif -> archy.health, archy.health_bumps
 """
 
 from __future__ import annotations
 
 import ast
+
+from archy.health_walk import module_functions
 
 _LOOPS_AND_HANDLERS = (
     ast.For,
@@ -38,6 +41,12 @@ def cs_cyclomatic(fn: ast.AST) -> int:
             total += _weight(child)
             stack.append(child)
     return total
+
+
+def module_complexity(tree: ast.Module) -> tuple[int, float]:
+    """(how many functions `cs` measures in the module, their mean cyclomatic count)."""
+    counts = [cs_cyclomatic(fn) for _, fn, _ in module_functions(tree)]
+    return len(counts), sum(counts) / len(counts) if counts else 0.0
 
 
 def is_elif(parent: ast.If, child: ast.AST) -> bool:

@@ -84,6 +84,8 @@ layers:
       - "archy.duplicates"
       - "archy.header_files"
       - "archy.health"
+      - "archy.health_bumps"
+      - "archy.health_cc"
       - "archy.health_churn"
       - "archy.health_directives"
       - "archy.health_models"

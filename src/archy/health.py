@@ -27,6 +27,7 @@ archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
                   refuse_dead_sections
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
+                  file_findings -> archy.smell_diff, bench.health_parity,
                   python_files -> archy.diff_since, archy.smell_diff
 """
 
