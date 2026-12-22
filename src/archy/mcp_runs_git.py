@@ -105,11 +105,7 @@ def run_duplicates(
         root=path,
     )
     if co_change:
-        cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
-        if cochange is not None:
-            rows = demote_independent(
-                rows, counts=cochange.counts, pair_support=cochange.pair_support
-            )
+        rows = _demote_never_cochanged(rows, path, modules)
     found = (
         compute_near_duplicates(modules, results, min_size=min_nodes)
         if near_miss
@@ -119,12 +115,6 @@ def run_duplicates(
     dups = [g for g in rows if g.category == "duplicate"]
     variants = [g for g in rows if g.category == "variant"]
 
-    def _shape(groups: list[DuplicateGroup]):
-        top = groups[:top_n]
-        if response_format == "full":
-            return tuple(top)
-        return tuple(_summarize_duplicate_group(g) for g in top)
-
     return DuplicatesPayload(
         min_nodes=min_nodes,
         total=len(dups),
@@ -133,14 +123,30 @@ def run_duplicates(
         near_total=len(near),
         shown=min(top_n, len(dups)),
         duplicated_functions=sum(g.member_count for g in dups),
-        duplicates=_shape(dups),
-        variants=_shape(variants),
-        near_miss=_shape(near),
+        duplicates=_shape_tier(dups, top_n, response_format),
+        variants=_shape_tier(variants, top_n, response_format),
+        near_miss=_shape_tier(near, top_n, response_format),
         near_truncated=found.truncated,
         note=with_truncation(
             _duplicates_note(len(dups), len(variants), min_nodes), found.truncated
         ),
     )
+
+
+def _demote_never_cochanged(rows: list, path: Path, modules: list) -> list:
+    """Demote clusters whose copies never co-change; unchanged without git (#242)."""
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    if cochange is None:
+        return rows
+    return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
+
+
+def _shape_tier(groups: list[DuplicateGroup], top_n: int, response_format: str) -> tuple:
+    """A tier's top clusters: full member lists, or one summary per cluster."""
+    top = groups[:top_n]
+    if response_format == "full":
+        return tuple(top)
+    return tuple(_summarize_duplicate_group(g) for g in top)
 
 
 def _validate_duplicates_args(

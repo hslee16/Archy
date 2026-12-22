@@ -121,6 +121,58 @@ def register_archy_cycles(server: Server) -> None:
         )
 
 
+def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
+    """`result` with the transitive contracts run, and what that run could settle."""
+    # `run_check` already judged the config it scanned; reading
+    # archy.yaml again here could see a different file.
+    no_rules = result.transitive_unverified_reason == f"{NO_RULES_REASON}."
+    payload = run_contracts(
+        root, config_filename=contracts_file, archy_config=Path(result.config_path)
+    )
+    # Only a verdict counts as "checked". Requesting contracts and having
+    # import-linter turn out to be missing leaves the rules exactly as
+    # unverified as not asking, so reporting transitive_checked=True
+    # there would reintroduce the bug this field exists to close (#343).
+    # A contract that could not have failed is not a verdict either, so
+    # it leaves the rules as unverified as a missing import-linter does
+    # (#457). Same rule as the CLI's `_transitive_checked`, so the two
+    # surfaces cannot disagree about whether a run was checked.
+    checked, unverifiable_reason = contracts_verdict(payload)
+    # A stale reason is worse than none. `run_check` computed its reason
+    # before contracts were attempted, so it names contracts=True -- and
+    # replaying that at a caller who just passed contracts=True and
+    # watched it fail sends them round a loop they have been through.
+    # After the zero-rule case, a reason from `run_check` signals that
+    # there was a forbid rule to verify, so it gates the no-verdict branch.
+    if no_rules:
+        # Contracts cannot supply a missing rule in the layer config.
+        reason = f"{NO_RULES_REASON}."
+        if unverifiable_reason:
+            reason += f" {unverifiable_reason}"
+        elif payload.error:
+            reason += f" `contracts=True` produced no transitive verdict ({payload.error})."
+    elif unverifiable_reason:
+        # Unlike the no-verdict case this does not depend on there
+        # having been a reason already: contracts ran and answered
+        # nothing, which is worth saying however well-governed the
+        # direct edges are.
+        reason = unverifiable_reason
+    elif checked or result.transitive_unverified_reason is None:
+        reason = None
+    else:
+        reason = (
+            "the `forbid` rules are still unverified: archy_check(contracts=True) "
+            f"produced no transitive verdict ({payload.error})."
+        )
+    return result.model_copy(
+        update={
+            "contracts": payload,
+            "transitive_checked": checked,
+            "transitive_unverified_reason": reason,
+        }
+    )
+
+
 def register_archy_check(server: Server) -> None:
     @server.tool(
         name="archy_check",
@@ -137,56 +189,8 @@ def register_archy_check(server: Server) -> None:
         root = _project_dir(path)
         result = run_check(root, config_path=_resolve_optional(root, config_path))
         if contracts and isinstance(result, CheckPayload):
-            # `run_check` already judged the config it scanned; reading
-            # archy.yaml again here could see a different file.
-            no_rules = result.transitive_unverified_reason == f"{NO_RULES_REASON}."
-            payload = run_contracts(
-                root,
-                config_filename=_resolve_optional(root, contracts_config_path),
-                archy_config=Path(result.config_path),
-            )
-            # Only a verdict counts as "checked". Requesting contracts and having
-            # import-linter turn out to be missing leaves the rules exactly as
-            # unverified as not asking, so reporting transitive_checked=True
-            # there would reintroduce the bug this field exists to close (#343).
-            # A contract that could not have failed is not a verdict either, so
-            # it leaves the rules as unverified as a missing import-linter does
-            # (#457). Same rule as the CLI's `_transitive_checked`, so the two
-            # surfaces cannot disagree about whether a run was checked.
-            checked, unverifiable_reason = contracts_verdict(payload)
-            # A stale reason is worse than none. `run_check` computed its reason
-            # before contracts were attempted, so it names contracts=True -- and
-            # replaying that at a caller who just passed contracts=True and
-            # watched it fail sends them round a loop they have been through.
-            # After the zero-rule case, a reason from `run_check` signals that
-            # there was a forbid rule to verify, so it gates the no-verdict branch.
-            if no_rules:
-                # Contracts cannot supply a missing rule in the layer config.
-                reason = f"{NO_RULES_REASON}."
-                if unverifiable_reason:
-                    reason += f" {unverifiable_reason}"
-                elif payload.error:
-                    reason += f" `contracts=True` produced no transitive verdict ({payload.error})."
-            elif unverifiable_reason:
-                # Unlike the no-verdict case this does not depend on there
-                # having been a reason already: contracts ran and answered
-                # nothing, which is worth saying however well-governed the
-                # direct edges are.
-                reason = unverifiable_reason
-            elif checked or result.transitive_unverified_reason is None:
-                reason = None
-            else:
-                reason = (
-                    "the `forbid` rules are still unverified: archy_check(contracts=True) "
-                    f"produced no transitive verdict ({payload.error})."
-                )
-            result = result.model_copy(
-                update={
-                    "contracts": payload,
-                    "transitive_checked": checked,
-                    "transitive_unverified_reason": reason,
-                }
-            )
+            contracts_file = _resolve_optional(root, contracts_config_path)
+            result = _with_contracts(result, root, contracts_file)
         return result
 
 
