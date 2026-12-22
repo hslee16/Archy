@@ -35,6 +35,7 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_models import depth_moved
 from archy.diff_since import (
     baseline_at_ref,
 )
@@ -192,7 +193,7 @@ def _compare(
     report = report.model_copy(
         update={
             "summary": summarize_diff(report, graph),
-            "depth_chain": find_depth_chain(graph) if report.depth_moved else None,
+            "depth_chain": find_depth_chain(graph) if depth_moved(report.score_delta) else None,
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
             "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }

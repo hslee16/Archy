@@ -6,6 +6,10 @@ from archy.depth_chain import ChainStep, DepthChain
 from archy.parse_models import format_names
 
 
+def _depth_chain_json(chain: DepthChain | None) -> dict | None:
+    return None if chain is None else chain.model_dump(mode="json")
+
+
 def _depth_chain_lines(chain: DepthChain) -> list[str]:
     return [
         f"# longest chain: {chain.depth} {_plural(chain.depth, 'link')}, {_ties(chain)}; "

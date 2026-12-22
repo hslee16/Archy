@@ -9,8 +9,8 @@ Depth is measured as `score.compute_depth` measures it, over the graph with each
 import cycle collapsed to one step, so a link is an import between two steps.
 
 archy:owns        ChainHop, ChainLink, ChainStep, DepthChain, find_depth_chain
-archy:mirrored-by DepthChain -> archy.cli_history, archy.cli_render_depth,
-                  archy.cli_render_history, archy.diff, archy.mcp_payloads,
+archy:mirrored-by DepthChain -> archy.cli_render_depth, archy.cli_render_history,
+                  archy.diff, archy.mcp_payloads,
                   find_depth_chain -> archy.cli_history, archy.mcp_runs_check,
                   archy.mcp_runs_diff
 """

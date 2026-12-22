@@ -27,41 +27,59 @@ from run import load_manifest
 from archy.path_kinds import is_test_path, project_relative_path
 
 
-def components(nodes: list[str], succ: dict[str, list[str]]) -> list[list[str]]:
+class _Tarjan:
     """Tarjan without recursion; a component comes after every one it reaches."""
-    index: dict[str, int] = {}
-    low: dict[str, int] = {}
-    stack: list[str] = []
-    on_stack: set[str] = set()
-    found: list[list[str]] = []
-    for root in nodes:
-        if root in index:
-            continue
-        work = [(root, iter(succ[root]))]
-        index[root] = low[root] = len(index)
-        stack.append(root)
-        on_stack.add(root)
-        while work:
-            node, rest = work[-1]
+
+    def __init__(self, succ: dict[str, list[str]]) -> None:
+        self.succ = succ
+        self.index: dict[str, int] = {}
+        self.low: dict[str, int] = {}
+        self.stack: list[str] = []
+        self.on_stack: set[str] = set()
+        self.work: list = []
+        self.found: list[list[str]] = []
+
+    def visit(self, root: str) -> None:
+        if root in self.index:
+            return
+        self._open(root)
+        while self.work:
+            node, rest = self.work[-1]
             child = next(rest, None)
             if child is None:
-                work.pop()
-                if work:
-                    low[work[-1][0]] = min(low[work[-1][0]], low[node])
-                if low[node] == index[node]:
-                    group = []
-                    while not group or group[-1] != node:
-                        group.append(stack.pop())
-                        on_stack.discard(group[-1])
-                    found.append(group)
-            elif child not in index:
-                index[child] = low[child] = len(index)
-                stack.append(child)
-                on_stack.add(child)
-                work.append((child, iter(succ[child])))
-            elif child in on_stack:
-                low[node] = min(low[node], index[child])
-    return found
+                self._close(node)
+            elif child not in self.index:
+                self._open(child)
+            elif child in self.on_stack:
+                self.low[node] = min(self.low[node], self.index[child])
+
+    def _open(self, node: str) -> None:
+        self.index[node] = self.low[node] = len(self.index)
+        self.stack.append(node)
+        self.on_stack.add(node)
+        self.work.append((node, iter(self.succ[node])))
+
+    def _close(self, node: str) -> None:
+        self.work.pop()
+        if self.work:
+            parent = self.work[-1][0]
+            self.low[parent] = min(self.low[parent], self.low[node])
+        if self.low[node] == self.index[node]:
+            self._pop_component(node)
+
+    def _pop_component(self, node: str) -> None:
+        group: list[str] = []
+        while not group or group[-1] != node:
+            group.append(self.stack.pop())
+            self.on_stack.discard(group[-1])
+        self.found.append(group)
+
+
+def components(nodes: list[str], succ: dict[str, list[str]]) -> list[list[str]]:
+    search = _Tarjan(succ)
+    for root in nodes:
+        search.visit(root)
+    return search.found
 
 
 class Dag:
@@ -123,17 +141,28 @@ def check(graph: dict, chain: dict | None) -> list[str]:
 
 def _check_shown(dag: Dag, chain: dict, edges: set, in_test: list[bool]) -> list[str]:
     groups = [dag.of[step["modules"][0]] for step in chain["steps"]]
+    wrong = _check_steps(dag, chain, groups)
+    wrong += _check_hops(dag, chain, edges, groups)
+    if chain["test_rooted"] != in_test[groups[0]]:
+        wrong.append("test_rooted is wrong for the shown chain")
+    return wrong
+
+
+def _check_steps(dag: Dag, chain: dict, groups: list[int]) -> list[str]:
     wrong = []
     if len(groups) != chain["depth"] + 1:
         wrong.append("the shown chain is not `depth` links long")
     if [len(dag.groups[g]) for g in groups] != [s["size"] for s in chain["steps"]]:
         wrong.append("a step's size is not its component's")
+    return wrong
+
+
+def _check_hops(dag: Dag, chain: dict, edges: set, groups: list[int]) -> list[str]:
+    wrong = []
     for i, hop in enumerate(chain["hops"]):
         link = (hop["link"]["source"], hop["link"]["target"])
         if link not in edges or (dag.of[link[0]], dag.of[link[1]]) != (groups[i], groups[i + 1]):
             wrong.append(f"hop {link} does not join its two steps")
-    if chain["test_rooted"] != in_test[groups[0]]:
-        wrong.append("test_rooted is wrong for the shown chain")
     return wrong
 
 
@@ -159,6 +188,30 @@ def _summary(chain: dict | None) -> str:
     return f"depth={chain['depth']} ties={chain['ties']} test_ties={chain['test_rooted_ties']}"
 
 
+def _measure_scan(label: str, target: Path) -> bool | None:
+    """Whether the scan disagrees with this file, or None if it could not be run."""
+    try:
+        graph, chain = _scan(target)
+    except subprocess.CalledProcessError as exc:
+        print(f"{label}: not measured: {exc.stderr[-300:]}", flush=True)
+        return None
+    wrong = check(graph, chain)
+    print(f"{label}: {_summary(chain)} wrong={wrong}", flush=True)
+    return bool(wrong)
+
+
+def _measure(proj: dict, repos: Path, seed: Path | None) -> dict[str, bool | None]:
+    """Each of a project's scans with its verdict; the project alone if it has no tree."""
+    name = proj["name"]
+    tree = materialize(proj, repos, seed)
+    if tree is None:
+        return {name: None}
+    return {
+        f"{name}/{scope}": _measure_scan(f"{name}/{scope}", target)
+        for scope, target in scans(proj, tree).items()
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repos", type=Path, required=True)
@@ -166,26 +219,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("names", nargs="*")
     args = parser.parse_args(argv)
     args.repos.mkdir(parents=True, exist_ok=True)
-    failed, skipped, done = 0, [], 0
+    verdicts: dict[str, bool | None] = {}
     for proj in load_manifest():
-        name = proj["name"]
-        if args.names and name not in args.names:
-            continue
-        tree = materialize(proj, args.repos.resolve(), args.seed)
-        if tree is None:
-            skipped.append(name)
-            continue
-        for scope, target in scans(proj, tree).items():
-            try:
-                graph, chain = _scan(target)
-            except subprocess.CalledProcessError as exc:
-                print(f"{name}/{scope}: not measured: {exc.stderr[-300:]}", flush=True)
-                skipped.append(f"{name}/{scope}")
-                continue
-            wrong = check(graph, chain)
-            done, failed = done + 1, failed + bool(wrong)
-            print(f"{name}/{scope}: {_summary(chain)} wrong={wrong}", flush=True)
-    print(f"scans={done} failed={failed} not_measured={skipped}")
+        if not args.names or proj["name"] in args.names:
+            verdicts |= _measure(proj, args.repos.resolve(), args.seed)
+    skipped = [label for label, bad in verdicts.items() if bad is None]
+    failed = sum(bool(bad) for bad in verdicts.values())
+    print(f"scans={len(verdicts) - len(skipped)} failed={failed} not_measured={skipped}")
     return 1 if failed or skipped else 0
 
 

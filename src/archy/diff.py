@@ -194,10 +194,6 @@ class DiffReport(BaseModel):
     # when the depth axis moved; None otherwise.
     depth_chain: DepthChain | None = None
 
-    @property
-    def depth_moved(self) -> bool:
-        return self.score_delta is not None and self.score_delta.depth != 0
-
 
 def take_snapshot(
     graph,

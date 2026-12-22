@@ -61,7 +61,6 @@ def _score_to_dict(
     namespace_gaps: tuple[NamespaceGap, ...] | None = None,
     unreadable_dirs: tuple[str, ...] = (),
     unparsed_files: tuple[str, ...] = (),
-    depth_chain: DepthChain | None = None,
 ) -> dict:
     """`namespace_gaps` is None where the graph was not consulted, so no scan
     note is written."""
@@ -73,9 +72,6 @@ def _score_to_dict(
                 "namespace_gaps": _namespace_gaps_to_json(namespace_gaps),
                 "unreadable_dirs": list(unreadable_dirs),
                 "unparsed_files": list(unparsed_files),
-                "depth_chain": (
-                    None if depth_chain is None else depth_chain.model_dump(mode="json")
-                ),
             }
         ),
         "overall": s.overall,
