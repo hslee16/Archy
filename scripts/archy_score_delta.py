@@ -47,7 +47,9 @@ from pathlib import Path
 
 MARKER = "<!-- archy-score-delta -->"
 BOT = "github-actions[bot]"
-AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
+# The axes the comment lists. Acyclicity is left out: it sat at 1.0 on every PR.
+# It still counts toward the overall score.
+AXES = ("modularity", "depth", "equality", "complexity")
 # Below this absolute overall change the score counts as unchanged: it is noise.
 NOISE = 0.0005
 # A drop past this is flagged as a regression. Mirrors `archy score --strict`'s

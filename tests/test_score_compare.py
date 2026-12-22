@@ -832,3 +832,15 @@ def test_an_exclude_change_is_named_as_a_possible_cause(tmp_path: Path):
 
 def test_the_mcp_description_says_which_tolerance_is_refused():
     assert "no non-default strict_tolerance" in ARCHY_SCORE_DESCRIPTION
+
+
+@pytest.mark.parametrize("compared", [True, False])
+def test_the_markdown_tables_leave_acyclicity_out_and_the_terminal_keeps_it(compared: bool):
+    blank = {"not_compared": "no base", "base": None, "delta": None, "verdict": None}
+    c = _comparison_of(**({} if compared else blank))
+
+    markdown = _compare_to_markdown(c)
+
+    assert "| modularity |" in markdown
+    assert "| acyclicity |" not in markdown
+    assert "acyclicity" in _compare_to_text(c)
