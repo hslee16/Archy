@@ -71,6 +71,9 @@ def test_only_changes_beyond_the_noise_limit_are_listed() -> None:
         gains = _listed(summary.top_improvements, "score_component_gain")
         assert drops == {a for a, d in deltas.items() if d < -LIMIT}
         assert gains == {a for a, d in deltas.items() if d > LIMIT}
+        # A depth gain beside a new cycle is flagged as possibly not a gain (#1057).
+        flagged = [i for i in summary.top_improvements if "not a real gain" in i.description]
+        assert len(flagged) == (1 if new_cycle and deltas["depth"] > LIMIT else 0)
         for axis in drops | gains:
             assert f"{deltas[axis]:+.3f}" not in ("+0.000", "-0.000")
 

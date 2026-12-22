@@ -7,6 +7,7 @@ would only be the same networkx call again.
 from __future__ import annotations
 
 from collections import Counter
+from itertools import combinations, combinations_with_replacement
 
 import pytest
 
@@ -120,6 +121,39 @@ def _expected(nodes, before, after, added, removed, modularity_delta) -> dict[st
     return out
 
 
+def _level_pairs(n: int) -> list[tuple[tuple[int, ...], tuple[int, ...]]]:
+    """Different lists of `n` import counts with the same total and the same Gini."""
+    lists = combinations_with_replacement(range(n), n)
+    return [
+        (a, b)
+        for a, b in combinations(lists, 2)
+        if sum(a) == sum(b) and abs(_equality(list(a)) - _equality(list(b))) < 1e-12
+    ]
+
+
+_LEVEL_PAIRS = [*_level_pairs(4), *_level_pairs(5)]
+
+
+def _with_counts(nodes: list[str], counts: tuple[int, ...]) -> list[tuple[str, str]]:
+    return [
+        (node, target)
+        for node, count in zip(nodes, counts, strict=True)
+        for target in [t for t in nodes if t != node][:count]
+    ]
+
+
+@hegel.composite
+def rebalances(tc: hegel.TestCase):
+    """A delta that changes the list of import counts and leaves equality level."""
+    first, second = tc.draw(gs.sampled_from(_LEVEL_PAIRS))
+    nodes = [f"m{i}" for i in range(len(first))]
+    edges = _with_counts(nodes, first)
+    after = _with_counts(nodes, tuple(tc.draw(gs.permutations(second))))
+    add = [e for e in after if e not in edges]
+    remove = [e for e in edges if e not in after]
+    return nodes, edges, add, remove
+
+
 @hegel.composite
 def deltas(tc: hegel.TestCase):
     """A graph and an edge delta on it.
@@ -176,10 +210,11 @@ _REASONS = (
 
 def test_the_reasons_match_the_graph_facts() -> None:
     seen: Counter[str] = Counter()
+    seen_level: Counter[str] = Counter()
 
     @hegel_test(test_cases=600)
     def run(tc: hegel.TestCase) -> None:
-        nodes, edges, add, remove = tc.draw(deltas())
+        nodes, edges, add, remove = tc.draw(gs.one_of(deltas(), rebalances()))
         report = find_simulate(to_digraph(nodes, edges), add=add, remove=remove)
         added = [e for e in add if e not in edges]
         removed = [e for e in remove if e in edges]
@@ -187,11 +222,16 @@ def test_the_reasons_match_the_graph_facts() -> None:
         expected = _expected(nodes, edges, after, added, removed, report.score_delta.modularity)
         actual = {u.axis: u.reason for u in report.unmoved_axes}
         assert actual == expected
+        old, new = (sorted(_out_counts(nodes, e).values()) for e in (edges, after))
+        seen_level["counts changed, equality level"] += old != new and _equality(old) == _equality(
+            new
+        )
         for reason in actual.values():
             seen.update(piece for piece in _REASONS if piece in reason)
 
     run()
     assert set(seen) == set(_REASONS), set(_REASONS) - set(seen)
+    assert seen_level["counts changed, equality level"] > 0
 
 
 def test_a_move_too_small_to_print_is_reported_as_a_move() -> None:
