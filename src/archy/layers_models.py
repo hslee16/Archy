@@ -199,6 +199,8 @@ class Violation(BaseModel):
     lines: tuple[int, ...]
     # Repo-relative path of `source`'s file, where `lines` are (#522).
     path: str = ""
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class SdpViolation(BaseModel):
@@ -217,6 +219,8 @@ class SdpViolation(BaseModel):
     lines: tuple[int, ...]
     # Repo-relative path of `source`'s file, where `lines` are (#522).
     path: str = ""
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class ExactPatternHint(BaseModel):

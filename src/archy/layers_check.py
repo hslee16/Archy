@@ -299,6 +299,7 @@ def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
                 target=target,
                 lines=tuple(data.get("lines", ())),
                 path=graph.graph.get("relative_paths", {}).get(source, ""),
+                names=data.get("names"),
             )
         )
     violations.sort(key=lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target))
@@ -449,6 +450,7 @@ def find_sdp_violations(graph: nx.DiGraph, *, tolerance: float = 0.0) -> list[Sd
                     target_instability=i_tgt,
                     lines=tuple(data.get("lines", ())),
                     path=graph.graph.get("relative_paths", {}).get(source, ""),
+                    names=data.get("names"),
                 )
             )
     violations.sort(key=lambda v: (v.source, v.target))

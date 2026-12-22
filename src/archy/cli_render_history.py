@@ -12,6 +12,7 @@ from archy.cli_render_common import (
     _edge_under_rule,
     _format_lines,
     _hint_map,
+    _json_names,
     _location,
     _rule_of,
     _score_delta_lines,
@@ -24,6 +25,7 @@ from archy.diff import (
 )
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
+from archy.parse_models import format_names
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate import SimulateReport
 
@@ -141,6 +143,7 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
                     "deferred": e.deferred,
                     "kinds": list(e.kinds),
                     "call_lines": list(e.call_lines),
+                    "names": _json_names(e.names),
                 }
                 for e in c.edges
             ],
@@ -227,7 +230,9 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
         f"# violations: +{len(violations.added)} added, -{len(violations.resolved)} resolved",
     ]
     for v in violations.added:
-        lines.append(f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}")
+        lines.append(
+            f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
+        )
     for v in violations.resolved:
         lines.append(f"  - {v.source} -> {v.target}  resolved ({_rule_of(v)})")
     return lines
@@ -261,7 +266,7 @@ def _sdp_added_line(v: SdpViolation) -> str:
     gap = v.target_instability - v.source_instability
     return (
         f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
-        f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
+        f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f}){format_names(v.names)}"
     )
 
 
@@ -412,7 +417,7 @@ def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
         mark = "  [deferred]" if e.deferred else ""
         lines.append(
             f"  {_location(e.path, e.lines or e.call_lines)}{e.source} -> {e.target}  "
-            f"{_edge_lines(e)}{mark}"
+            f"{_edge_lines(e)}{mark}{format_names(e.names)}"
         )
     if excluded is None and c.type_checking_edges:
         lines.append(

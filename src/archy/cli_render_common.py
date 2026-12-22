@@ -9,6 +9,7 @@ archy:mirrored-by _added_block -> archy.cli_render_conventions,
                   _format_lines -> archy.cli_render_check, archy.cli_render_graph,
                   archy.cli_render_history, _gate_row -> archy.cli_render_check,
                   archy.cli_render_conventions, _hint_map -> archy.cli_render_graph,
+                  archy.cli_render_history, _json_names -> archy.cli_render_check,
                   archy.cli_render_history, _location -> archy.cli_render_check,
                   archy.cli_render_history,
                   _name_is_the_rule -> archy.cli_render_check,
@@ -35,6 +36,11 @@ def _format_lines(lines: tuple[int, ...]) -> str:
     label = "lines" if len(lines) > 1 else "line"
     text = ", ".join(str(n) for n in lines) or "?"
     return f"({label}: {text})"
+
+
+def _json_names(names: tuple[str, ...] | None) -> list[str] | None:
+    """An edge's names for CLI JSON; null stays null, which means unknown."""
+    return None if names is None else list(names)
 
 
 def _name_is_the_rule(family: BaseFamily) -> bool:

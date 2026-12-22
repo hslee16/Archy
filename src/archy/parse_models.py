@@ -2,9 +2,11 @@
 
 A leaf beside the parser, so resolving and assembling the graph need not load tree-sitter.
 
-archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult
+archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, format_names
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
-                  ImportRef -> archy.graph_assemble, archy.graph_resolve, archy.parser
+                  ImportRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
+                  format_names -> archy.cli_render_check, archy.cli_render_graph,
+                  archy.cli_render_history, archy.ratchet
 """
 
 from __future__ import annotations
@@ -47,6 +49,19 @@ class ImportRef(BaseModel):
     imported_aliases: tuple[str | None, ...] = ()
     type_checking: bool = False
     deferred: bool = False
+
+
+# Names listed on one line of text output; the JSON forms always carry all of them.
+_NAMES_SHOWN = 8
+
+
+def format_names(names: tuple[str, ...] | None) -> str:
+    """`  [names: a, b]` for an edge's text line, or "" when the names are unknown."""
+    if names is None:
+        return ""
+    shown = ", ".join(names[:_NAMES_SHOWN])
+    more = len(names) - _NAMES_SHOWN
+    return f"  [names: {shown}, +{more} more]" if more > 0 else f"  [names: {shown}]"
 
 
 class CallRef(BaseModel):

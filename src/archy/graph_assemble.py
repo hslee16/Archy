@@ -27,11 +27,13 @@ from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
 from archy.graph_namespace import find_namespace_gaps, read_package_dirs
 from archy.graph_resolve import (
+    Reexports,
     _absolute_import,
     _build_alias_table,
-    _build_reexport_maps,
+    _build_reexports,
+    _merge_names,
     _resolve_call_target,
-    _resolve_targets,
+    _resolve_target_names,
 )
 from archy.instability import compute_instability
 from archy.parse_models import CallRef, ImportRef, ParseResult
@@ -110,7 +112,7 @@ def assemble_from_inputs(
     _add_module_nodes(graph, modules, parse_results)
     resolver = _Resolver(
         qualname_set=qualname_set,
-        reexport_maps=_build_reexport_maps(modules, parse_results, qualname_set),
+        reexports=_build_reexports(modules, parse_results, qualname_set),
     )
     parse_errors = _add_import_edges(graph, modules, parse_results, resolver)
     _add_call_edges(graph, modules, parse_results, resolver)
@@ -190,7 +192,7 @@ class _Resolver(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     qualname_set: set[str]
-    reexport_maps: dict[str, dict[str, str]]
+    reexports: Reexports
 
 
 def _add_import_edges(
@@ -213,10 +215,11 @@ def _add_module_import_edges(
     graph: nx.DiGraph, m: Module, result: ParseResult, resolver: _Resolver
 ) -> None:
     for ref in result.imports:
-        for target in _resolve_targets(ref, m, resolver.qualname_set, resolver.reexport_maps):
+        named = _resolve_target_names(ref, m, resolver.qualname_set, resolver.reexports)
+        for target, names in named.items():
             if target not in graph:
                 graph.add_node(target, external=True)
-            _add_or_extend_edge(graph, m.qualname, target, ref)
+            _add_or_extend_edge(graph, (m.qualname, target), ref, names)
     _add_literal_import_edges(graph, m, result, resolver)
 
 
@@ -226,13 +229,14 @@ def _add_literal_import_edges(
     """A literal runtime import is an edge only to a module that is really here:
     no parent fallback and no external node from a string.
     """
+    targets = resolver.reexports.targets
     named = (
-        (_absolute_import(ref, m.qualname, resolver.qualname_set, resolver.reexport_maps)[0], ref)
+        (_absolute_import(ref, m.qualname, resolver.qualname_set, targets)[0], ref)
         for ref in result.dynamic_imports
     )
     for target, ref in named:
         if target in resolver.qualname_set:
-            _add_or_extend_edge(graph, m.qualname, target, ref)
+            _add_or_extend_edge(graph, (m.qualname, target), ref, None)
 
 
 def _add_call_edges(
@@ -259,7 +263,7 @@ def _add_module_call_edges(
     graph: nx.DiGraph, m: Module, result: ParseResult, resolver: _Resolver
 ) -> None:
     alias_table = _build_alias_table(
-        result.imports, m, resolver.qualname_set, resolver.reexport_maps
+        result.imports, m, resolver.qualname_set, resolver.reexports.targets
     )
     for call in result.calls:
         target = _resolve_call_target(call, alias_table, resolver.qualname_set)
@@ -350,12 +354,15 @@ def _add_kind(data: dict, kind: str) -> None:
 
 def _add_or_extend_edge(
     graph: nx.DiGraph,
-    src: str,
-    dst: str,
+    pair: tuple[str, str],
     ref: ImportRef,
+    names: tuple[str, ...] | None,
 ) -> None:
+    """Add or grow the import edge. `names` is what `ref` takes from `dst`, None if unknown."""
+    src, dst = pair
     if graph.has_edge(src, dst):
         data = graph[src][dst]
+        data["names"] = _merge_names(data["names"], names)
         data["lines"] = (*data.get("lines", ()), ref.line)
         # `any`, not first-seen: a pair written `from pkg.b import x` then
         # `from .b import y` really does contain a relative import, and which
@@ -379,6 +386,7 @@ def _add_or_extend_edge(
             kinds=("import",),
             type_checking_only=ref.type_checking,
             deferred=ref.deferred,
+            names=names,
         )
 
 
@@ -413,6 +421,7 @@ def _add_or_extend_call_edge(
             call_count=1,
             type_checking_only=False,
             deferred=False,
+            names=None,
         )
 
 

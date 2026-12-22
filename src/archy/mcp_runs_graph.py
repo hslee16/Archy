@@ -8,7 +8,8 @@ archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_dsm -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_graph -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_impact -> archy.mcp_runs, archy.mcp_tools_graph
+                  bench.edge_names_budget, run_impact -> archy.mcp_runs,
+                  archy.mcp_tools_graph
 """
 
 from __future__ import annotations
@@ -364,7 +365,7 @@ def run_graph_dump(
             node_count=node_count,
             max_nodes=max_nodes,
         )
-    return _graph_payload_from(graph)
+    return _graph_payload_from(graph, with_names=False)
 
 
 def run_graph(
@@ -491,6 +492,7 @@ def _graph_payload_from(
     *,
     unresolved: tuple[str, ...] = (),
     unresolved_hints: tuple[UnresolvedHint, ...] = (),
+    with_names: bool = True,
 ) -> GraphPayload:
     data = graph_to_dict(graph)
     nodes = tuple(
@@ -514,6 +516,7 @@ def _graph_payload_from(
             kinds=tuple(e.get("kinds", ())),
             call_lines=tuple(e.get("call_lines", ())),
             type_checking_only=bool(e.get("type_checking_only", False)),
+            **({"names": e.get("names")} if with_names else {}),
         )
         for e in data["edges"]
     )
