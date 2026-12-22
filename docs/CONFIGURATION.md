@@ -102,7 +102,7 @@ max_modules: 25000   # raise the ceiling for a genuinely large monorepo
 # max_modules: 0     # disable the guard entirely
 ```
 
-**Smell thresholds (`health:`).** `archy health`, `snapshot` and `diff` flag the five smells at CodeScene's Python thresholds. A `health:` block changes them, per smell and project-wide: `threshold` is the smallest value flagged, and `enabled: false` switches the smell off. There are no weights. A raised threshold or a switched-off smell is never silent: `archy health` lists it as `loosened:` (and `loosened` in JSON and MCP) with the default it replaces. A lowered threshold flags more and is not a loosening. A smell name that matches none is refused with the nearest names. A baseline taken under other thresholds is not compared: `diff` gives no smell verdict, names each smell set differently, and says to re-take the snapshot.
+**Smell thresholds (`health:`).** `archy health`, `snapshot` and `diff` flag the seven smells at CodeScene's Python thresholds. A `health:` block changes them, per smell and project-wide: `threshold` is the smallest value flagged (for `Overall Code Complexity`, the largest mean that is not: 4 by default), and `enabled: false` switches the smell off. There are no weights. A raised threshold or a switched-off smell is never silent: `archy health` lists it as `loosened:` (and `loosened` in JSON and MCP) with the default it replaces. A lowered threshold flags more and is not a loosening. A smell name that matches none is refused with the nearest names. A baseline taken under other thresholds is not compared: `diff` gives no smell verdict, names each smell set differently, and says to re-take the snapshot.
 
 ```yaml
 health:

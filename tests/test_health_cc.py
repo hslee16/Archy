@@ -74,7 +74,7 @@ def _ifs(n: int) -> str:
     return "def f(a):\n" + "".join(f"    if a == {i}:\n        pass\n" for i in range(n))
 
 
-def _flagged(source: str, thresholds: Thresholds | None = None) -> list[tuple[str, int, int]]:
+def _flagged(source: str, thresholds: Thresholds | None = None) -> list[tuple[str, float, int]]:
     found = file_findings(source, thresholds=thresholds).kept
     return [(f.smell, f.value, f.threshold) for f in found if f.smell == SMELL_COMPLEX_METHOD]
 

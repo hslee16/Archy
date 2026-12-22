@@ -7,9 +7,11 @@ value it is flagged from, so a verdict always carries its reason.
 Only detectors that reproduced CodeScene's `cs review` in a pre-registered check are
 reported: four in #870 (`bench/health_repro_results.md`, pooled Jaccard of at least
 0.918 against the 0.80 bar) and Complex Method in #1160 (`docs/research/COMPLEX_METHOD_RESULT.md`,
-0.978 against 0.90). Complex Method uses CodeScene's own count (`archy.health_cc`), not the
-cyclomatic axis of `archy score`, which missed it at 0.673 (#870, #886); a report's
-``notes`` says so.
+0.978 against 0.90). Bumpy Road and
+the per-file Overall Code Complexity came in #1338 and #1339
+(`docs/research/BUMPY_ROAD_RESULT.md`, 0.871 and 0.980 against 0.80). Complex Method uses
+CodeScene's own count (`archy.health_cc`), not the cyclomatic axis of `archy score`, which
+missed it at 0.673 (#870, #886); a report's ``notes`` says so.
 
 What a report claims: "these functions are over these thresholds". It does not
 claim healthier code, fewer defects or better agent runs. The one project number,
@@ -27,6 +29,7 @@ archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
                   refuse_dead_sections
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
+                  file_findings -> archy.smell_diff, bench.health_parity,
                   python_files -> archy.diff_since, archy.smell_diff
 """
 
@@ -34,6 +37,7 @@ from __future__ import annotations
 
 import ast
 import io
+import math
 import os
 import warnings
 from pathlib import Path
@@ -50,7 +54,8 @@ from archy.graph_discovery import (
 )
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.health_cc import cs_cyclomatic, is_elif
+from archy.health_bumps import bumpy_road_bumps
+from archy.health_cc import cs_cyclomatic, is_elif, mean_complexity
 from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
@@ -60,11 +65,14 @@ from archy.health_directives import (
 )
 from archy.health_models import (
     COMPLEX_METHOD_NOTE,
+    MODULE_SCOPE,
     SMELL_ARGUMENTS,
+    SMELL_BUMPY,
     SMELL_COMPLEX_METHOD,
     SMELL_CONDITIONAL,
     SMELL_LARGE,
     SMELL_NESTING,
+    SMELL_OVERALL,
     SMELLS,
     Finding,
     SkippedFile,
@@ -77,17 +85,16 @@ from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.health_walk import Function, module_functions
 from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
-from archy.smell_thresholds import HealthRules
+from archy.smell_thresholds import SMELL_FIELD, HealthRules
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
-_Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
 _NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
 class FileHealth(BaseModel):
@@ -178,35 +185,19 @@ class HealthReport(BaseModel):
         return round(sum((f.commits or 0) * f.findings for f in self.files) / total, 3)
 
 
-def _functions(tree: ast.Module) -> list[tuple[str, _Func, bool]]:
-    """Top-level functions and methods of top-level classes, with a qualified name.
-
-    Functions nested in other functions are skipped, as in the #870 check, where
-    `cs` did not flag a five-parameter nested function.
-    """
-    found: list[tuple[str, _Func, bool]] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            found.append((node.name, node, False))
-        elif isinstance(node, ast.ClassDef):
-            found.extend(
-                (f"{node.name}.{m.name}", m, True)
-                for m in node.body
-                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
-            )
-    return found
-
-
 def _starts_with_receiver(positional: list[ast.arg]) -> bool:
     return bool(positional) and positional[0].arg in _RECEIVERS
 
 
-def _parameter_count(fn: _Func, *, is_method: bool) -> int:
+def _parameter_count(fn: Function, *, is_method: bool) -> int:
     a = fn.args
-    positional = [*a.posonlyargs, *a.args]
-    if is_method and _starts_with_receiver(positional):
-        positional = positional[1:]
-    return len(positional) + len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    positional = a.posonlyargs or a.args
+    receiver = 1 if is_method and _starts_with_receiver(positional) else 0
+    # `cs` counts nothing after a `/`, `*args` and `**kwargs` included.
+    if a.posonlyargs:
+        return len(positional) - receiver
+    rest = len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    return len(positional) - receiver + rest
 
 
 def _is_code_line(line: str) -> bool:
@@ -220,7 +211,7 @@ def _physical_lines(source: str) -> list[str]:
     return list(io.StringIO(source, newline=""))
 
 
-def _code_lines(fn: _Func, lines: list[str]) -> int:
+def _code_lines(fn: Function, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
     return sum(1 for ln in span if _is_code_line(ln))
@@ -240,11 +231,13 @@ def _is_depth_leaf(parent: ast.AST, child: ast.AST) -> bool:
 
 
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary).
+
+    A function or class defined inside counts into the one around it, at the depth it
+    sits at, as `cs` counts it.
+    """
     deepest = current
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPES):
-            continue
         step = 1 if _adds_depth(node, child) else 0
         if _is_depth_leaf(node, child):
             deepest = max(deepest, current + 1)
@@ -256,7 +249,7 @@ def _bool_ops(expr: ast.AST) -> int:
     return sum(len(n.values) - 1 for n in ast.walk(expr) if isinstance(n, ast.BoolOp))
 
 
-def _max_condition_bool_ops(fn: _Func) -> int:
+def _max_condition_bool_ops(fn: Function) -> int:
     """The most boolean operators in any one `if` or `while` condition."""
     return max(
         (_bool_ops(n.test) for n in ast.walk(fn) if isinstance(n, ast.If | ast.While)),
@@ -274,7 +267,7 @@ class FileFindings(BaseModel):
     notes: tuple[str, ...] = ()
 
 
-def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
+def _measures(fn: Function, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
     return (
         (
             SMELL_ARGUMENTS,
@@ -296,6 +289,7 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
             limits.min_cyclomatic,
             "cyclomatic complexity",
         ),
+        (SMELL_BUMPY, bumpy_road_bumps(fn), limits.min_bumps, "bumps"),
     )
 
 
@@ -317,7 +311,7 @@ class _FunctionScan(NamedTuple):
     notes: list[str]
 
 
-def _function_scan(name: str, fn: _Func, is_method: bool, scan: _FileScan) -> _FunctionScan:
+def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) -> _FunctionScan:
     """Measure `fn`, splitting its findings by the directives above it."""
     limits = scan.limits
     start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
@@ -343,9 +337,28 @@ def _function_scan(name: str, fn: _Func, is_method: bool, scan: _FileScan) -> _F
     notes = [
         f"{scan.path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
         for d in above
-        if d.smell not in flagged
+        if d.smell not in flagged and d.smell != SMELL_OVERALL
     ]
     return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
+
+
+def _module_findings(tree: ast.Module, path: str, limits: Thresholds) -> list[Finding]:
+    """The findings about the file as a whole. No comment suppresses one."""
+    mean = None if SMELL_OVERALL in limits.disabled else mean_complexity(tree)
+    if mean is None or mean <= limits.max_mean_cyclomatic:
+        return []
+    return [
+        Finding(
+            path=path,
+            function=MODULE_SCOPE,
+            line=1,
+            smell=SMELL_OVERALL,
+            # Rounded up, so a mean just over the limit never reads as the limit.
+            value=math.ceil(round(mean * 100, 6)) / 100,
+            threshold=limits.max_mean_cyclomatic,
+            unit=SMELL_FIELD[SMELL_OVERALL][1],
+        )
+    ]
 
 
 def file_findings(
@@ -365,11 +378,16 @@ def file_findings(
     tree = ast.parse(source)
     lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
-    kept: list[Finding] = []
+    kept = _module_findings(tree, path, limits)
     suppressed: list[Finding] = []
-    notes: list[str] = []
+    notes = [
+        f"{path}:{n}: disable={smell} does nothing; "
+        "a file-level smell can only be turned off in archy.yaml"
+        for n, smell in directives.own.items()
+        if smell == SMELL_OVERALL
+    ]
     used: set[int] = set()
-    for name, fn, is_method in _functions(tree):
+    for name, fn, is_method in module_functions(tree):
         found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
         kept.extend(found.kept)
         suppressed.extend(found.suppressed)
@@ -378,6 +396,7 @@ def file_findings(
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
         for n in stray_directives(directives.own, used)
+        if directives.own[n] != SMELL_OVERALL
     )
     notes.extend(
         f"{path}:{n}: an archy directive after code is not supported; "

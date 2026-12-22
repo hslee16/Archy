@@ -550,8 +550,8 @@ class DuplicatesPayload(BaseModel):
 class HealthPayload(HealthReport):
     """Per-function smells (#871): the `archy health` report, as the tool returns it.
 
-    `findings` lists every function over a threshold, each with the smell, the
-    measured `value`, the `threshold` it is flagged from and a `reason`. `files`
+    `findings` lists every function or file over a threshold, each with the smell, the
+    measured `value`, the `threshold` and a `reason`. `files`
     holds each scanned file's code lines and finding count; `findings_per_kloc` is
     the LoC-weighted project number. `skipped` names files that could not be read
     or parsed, which are left out of every total and never counted as clean.

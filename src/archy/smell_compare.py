@@ -41,7 +41,13 @@ from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 
-from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
+from archy.health_models import (
+    COMPLEX_METHOD_NOTE,
+    MODULE_SCOPE,
+    Finding,
+    SkippedFile,
+    Thresholds,
+)
 from archy.smell_thresholds import HealthRules, PathLimits, as_rules
 
 NO_SMELL_DATA = (
@@ -64,7 +70,7 @@ _UNREAD_DETECTOR = 0
 # Bump when the same source can give different records: a detector or threshold
 # rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
 # the records of a sample, so such a change cannot land without it.
-DETECTOR_VERSION = 5
+DETECTOR_VERSION = 6
 
 
 class SmellRecord(BaseModel):
@@ -212,9 +218,7 @@ def _possibly_moved(
     `_edited` already matched a name and smell within one file, so a leftover cleared
     finding is always in another.
     """
-    pairs, _ = _pair_by(
-        _same_function, sorted(cleared, key=_report_order), sorted(gained, key=_report_order)
-    )
+    pairs, _ = _pair_by(_same_function, _functions_only(cleared), _functions_only(gained))
     return tuple(
         PossibleMove(
             smell=now.finding.smell,
@@ -224,6 +228,11 @@ def _possibly_moved(
         )
         for before, now in pairs
     )
+
+
+def _functions_only(records: list[SmellRecord]) -> list[SmellRecord]:
+    """In report order, without the per-file findings: two files share no identity."""
+    return sorted((r for r in records if r.finding.function != MODULE_SCOPE), key=_report_order)
 
 
 def _same_function(r: SmellRecord) -> Hashable:

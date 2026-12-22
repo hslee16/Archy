@@ -66,6 +66,7 @@ from archy.gitlog import (
     resolve_since_log_args,
 )
 from archy.graph_hints import suggest_modules
+from archy.health_walk import module_functions
 
 
 class Hotspot(BaseModel):
@@ -248,21 +249,11 @@ _ZERO_ID = re.compile(r"^0+$")
 
 
 def _function_spans(source: str) -> list[tuple[str, int, int]]:
-    """Top-level functions and methods of top-level classes, as (name, start, end).
-
-    Functions nested in other functions are left out, as in the #902 measurement.
-    """
-    spans: list[tuple[str, int, int]] = []
-    for node in ast.parse(source).body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            spans.append((node.name, node.lineno, node.end_lineno or node.lineno))
-        elif isinstance(node, ast.ClassDef):
-            spans.extend(
-                (f"{node.name}.{m.name}", m.lineno, m.end_lineno or m.lineno)
-                for m in node.body
-                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
-            )
-    return spans
+    """The functions `archy health` measures, as (name, start, end)."""
+    return [
+        (name, fn.lineno, fn.end_lineno or fn.lineno)
+        for name, fn, _ in module_functions(ast.parse(source))
+    ]
 
 
 def _blame_commits(root: Path, file: str) -> dict[int, str]:
