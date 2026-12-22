@@ -425,8 +425,8 @@ ARCHY_DSM_DESCRIPTION = (
 )
 
 ARCHY_HEALTH_DESCRIPTION = (
-    "List the functions that are over CodeScene-style smell thresholds, each "
-    "with the reason: excess parameters (5 or more), large methods (70 or more "
+    "List the functions and files that are over CodeScene-style smell thresholds, "
+    "each with the reason: excess parameters (5 or more), large methods (70 or more "
     "code lines), deep nesting (4 or more levels), complex conditionals (2 or "
     "more boolean operators in one condition). Every finding carries the "
     "smell, the measured `value` and the `threshold` it is flagged from. "
@@ -454,7 +454,9 @@ ARCHY_HEALTH_DESCRIPTION = (
     "A file that cannot be parsed is listed in `skipped` and left out of the "
     "totals, never counted as clean. Complex Method is reported as "
     "`Complex Method (CodeScene count)`, CodeScene's own count at 9 or more, which "
-    "is not the cyclomatic axis of `archy_score` (see `notes`). This is a "
+    "is not the cyclomatic axis of `archy_score` (see `notes`). `Bumpy Road Ahead` "
+    "counts separate chunks of nested logic, and `Overall Code Complexity` is per "
+    "file (`function` is `<module>`), which no comment suppresses. This is a "
     "diagnostic that says which functions are over which thresholds; it does not "
     "say the code is healthier or less buggy, and it is never part of the score."
 )

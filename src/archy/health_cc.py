@@ -4,7 +4,7 @@ The rule is the one pre-registered in `docs/research/COMPLEX_METHOD_PREREG.md`
 (#1463) and met every threshold in `docs/research/COMPLEX_METHOD_RESULT.md`. It is a
 separately named figure: `archy.complexity` and `archy score` do not use it.
 
-archy:owns        cs_cyclomatic, is_elif, module_complexity
+archy:owns        cs_cyclomatic, is_elif, mean_complexity
 archy:mirrored-by is_elif -> archy.health, archy.health_bumps
 """
 
@@ -14,6 +14,7 @@ import ast
 
 from archy.health_walk import module_functions
 
+_MIN_FUNCTIONS = 7
 _LOOPS_AND_HANDLERS = (
     ast.For,
     ast.AsyncFor,
@@ -43,10 +44,14 @@ def cs_cyclomatic(fn: ast.AST) -> int:
     return total
 
 
-def module_complexity(tree: ast.Module) -> tuple[int, float]:
-    """(how many functions `cs` measures in the module, their mean cyclomatic count)."""
+def mean_complexity(tree: ast.Module) -> float | None:
+    """The mean `cs_cyclomatic` over the functions `cs` measures in the module.
+
+    None with fewer than 7 of them, where `cs` reports no Overall Code Complexity
+    whatever the mean (#1339).
+    """
     counts = [cs_cyclomatic(fn) for _, fn, _ in module_functions(tree)]
-    return len(counts), sum(counts) / len(counts) if counts else 0.0
+    return sum(counts) / len(counts) if len(counts) >= _MIN_FUNCTIONS else None
 
 
 def is_elif(parent: ast.If, child: ast.AST) -> bool:

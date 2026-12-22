@@ -53,7 +53,7 @@ archy is not a linter, a type checker or a code search tool, and it does not fix
 |---|---|
 | Is the structure getting better or worse? | `archy score --record`, then `archy trend` |
 | What should I refactor next? | `archy what-to-refactor-next` |
-| Which functions are too long, nested or complex? | `archy health` |
+| Which functions are too long, nested, bumpy or complex? | `archy health` |
 | Where is code duplicated? | `archy duplicates` |
 | Which modules change together without importing each other? (needs git history) | `archy coupling` |
 | What does this edit reach, and which tests should run? | `archy impact --file PATH`, `archy affected --since origin/main` |

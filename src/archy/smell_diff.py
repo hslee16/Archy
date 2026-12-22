@@ -30,7 +30,7 @@ from pydantic import BaseModel
 from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
 from archy.health import file_findings, limits_for, python_files, refuse_dead_sections
-from archy.health_models import Finding, SkippedFile, Thresholds
+from archy.health_models import MODULE_SCOPE, Finding, SkippedFile, Thresholds
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 from archy.smell_thresholds import HealthRules, as_rules
@@ -143,10 +143,20 @@ def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[Smel
     features = extract_function_features(source.encode("utf-8"))
     signatures = _signatures(source)
     return tuple(
-        _record(finding, features.get(finding.line), signatures[finding.line], suppressed)
+        _record(finding, *_body(finding, features, signatures), suppressed)
         for group, suppressed in ((found.kept, False), (found.suppressed, True))
         for finding in group
     )
+
+
+def _body(
+    finding: Finding, features: dict[int, FunctionFeatures], signatures: dict[int, str]
+) -> tuple[FunctionFeatures | None, str]:
+    """The body and signature the finding is about; a per-file one has neither, even
+    when a function starts on its line 1."""
+    if finding.function == MODULE_SCOPE:
+        return None, ""
+    return features.get(finding.line), signatures[finding.line]
 
 
 def _record(

@@ -55,14 +55,19 @@ def _branches(node: ast.AST) -> list[list[ast.AST]]:
 def _arms(node: ast.If) -> list[list[ast.stmt]]:
     """The bodies of an `if`, each `elif` and the `else`, in order."""
     arms = [node.body]
-    rest = node.orelse
-    while len(rest) == 1 and isinstance(rest[0], ast.If) and is_elif(node, rest[0]):
-        node = rest[0]
+    while (following := _elif_of(node)) is not None:
+        node = following
         arms.append(node.body)
-        rest = node.orelse
-    if rest:
-        arms.append(rest)
+    if node.orelse:
+        arms.append(node.orelse)
     return arms
+
+
+def _elif_of(node: ast.If) -> ast.If | None:
+    first = node.orelse[0] if len(node.orelse) == 1 else None
+    if isinstance(first, ast.If) and is_elif(node, first):
+        return first
+    return None
 
 
 def _holds_constructs(node: ast.AST) -> bool:
@@ -80,8 +85,10 @@ def _score(node: ast.AST, level: int) -> int:
     total = 0
     for index, branch in enumerate(_branches(node)):
         split = sum(_score(c, level + 1) for c in branch if _holds_constructs(c))
-        if split:
-            total += split
-        elif branch or (index == 0 and level >= 1):
-            total += 1
+        total += split or _is_one_bump(branch, first=index == 0, level=level)
     return total
+
+
+def _is_one_bump(branch: list[ast.AST], *, first: bool, level: int) -> bool:
+    nested_first_branch = first and level >= 1
+    return bool(branch) or nested_first_branch

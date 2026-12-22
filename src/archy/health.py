@@ -7,9 +7,11 @@ value it is flagged from, so a verdict always carries its reason.
 Only detectors that reproduced CodeScene's `cs review` in a pre-registered check are
 reported: four in #870 (`bench/health_repro_results.md`, pooled Jaccard of at least
 0.918 against the 0.80 bar) and Complex Method in #1160 (`docs/research/COMPLEX_METHOD_RESULT.md`,
-0.978 against 0.90). Complex Method uses CodeScene's own count (`archy.health_cc`), not the
-cyclomatic axis of `archy score`, which missed it at 0.673 (#870, #886); a report's
-``notes`` says so.
+0.978 against 0.90). Bumpy Road and
+the per-file Overall Code Complexity came in #1338 and #1339
+(`docs/research/BUMPY_ROAD_RESULT.md`, 0.871 and 0.980 against 0.80). Complex Method uses
+CodeScene's own count (`archy.health_cc`), not the cyclomatic axis of `archy score`, which
+missed it at 0.673 (#870, #886); a report's ``notes`` says so.
 
 What a report claims: "these functions are over these thresholds". It does not
 claim healthier code, fewer defects or better agent runs. The one project number,
@@ -35,6 +37,7 @@ from __future__ import annotations
 
 import ast
 import io
+import math
 import os
 import warnings
 from pathlib import Path
@@ -51,7 +54,8 @@ from archy.graph_discovery import (
 )
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.health_cc import cs_cyclomatic, is_elif
+from archy.health_bumps import bumpy_road_bumps
+from archy.health_cc import cs_cyclomatic, is_elif, mean_complexity
 from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
@@ -61,11 +65,14 @@ from archy.health_directives import (
 )
 from archy.health_models import (
     COMPLEX_METHOD_NOTE,
+    MODULE_SCOPE,
     SMELL_ARGUMENTS,
+    SMELL_BUMPY,
     SMELL_COMPLEX_METHOD,
     SMELL_CONDITIONAL,
     SMELL_LARGE,
     SMELL_NESTING,
+    SMELL_OVERALL,
     SMELLS,
     Finding,
     SkippedFile,
@@ -82,7 +89,7 @@ from archy.health_walk import Function, module_functions
 from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
-from archy.smell_thresholds import HealthRules
+from archy.smell_thresholds import SMELL_FIELD, HealthRules
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
@@ -282,6 +289,7 @@ def _measures(fn: Function, lines: list[str], is_method: bool, limits: Threshold
             limits.min_cyclomatic,
             "cyclomatic complexity",
         ),
+        (SMELL_BUMPY, bumpy_road_bumps(fn), limits.min_bumps, "bumps"),
     )
 
 
@@ -334,6 +342,25 @@ def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) ->
     return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
 
 
+def _module_findings(tree: ast.Module, path: str, limits: Thresholds) -> list[Finding]:
+    """The findings about the file as a whole. No comment suppresses one."""
+    mean = None if SMELL_OVERALL in limits.disabled else mean_complexity(tree)
+    if mean is None or mean <= limits.max_mean_cyclomatic:
+        return []
+    return [
+        Finding(
+            path=path,
+            function=MODULE_SCOPE,
+            line=1,
+            smell=SMELL_OVERALL,
+            # Rounded up, so a mean just over the limit never reads as the limit.
+            value=math.ceil(round(mean * 100, 6)) / 100,
+            threshold=limits.max_mean_cyclomatic,
+            unit=SMELL_FIELD[SMELL_OVERALL][1],
+        )
+    ]
+
+
 def file_findings(
     source: str, path: str = "<source>", thresholds: Thresholds | None = None
 ) -> FileFindings:
@@ -351,9 +378,13 @@ def file_findings(
     tree = ast.parse(source)
     lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
-    kept: list[Finding] = []
+    kept = _module_findings(tree, path, limits)
     suppressed: list[Finding] = []
-    notes: list[str] = []
+    notes = [
+        f"{path}:{n}: disable={smell} does nothing; a file-level smell is turned off in archy.yaml"
+        for n, smell in directives.own.items()
+        if smell == SMELL_OVERALL
+    ]
     used: set[int] = set()
     for name, fn, is_method in module_functions(tree):
         found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
