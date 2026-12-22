@@ -27,7 +27,7 @@ archy:owns        compute_instability, without_self_imports
 archy:mirrored-by compute_instability -> archy.graph_assemble, archy.layers_check,
                   archy.mcp_runs_graph, archy.refactor, archy.risk,
                   without_self_imports -> archy.mcp_runs_graph, archy.refactor,
-                  archy.risk, archy.score
+                  archy.risk, archy.score, archy.simulate_why
 """
 
 from __future__ import annotations

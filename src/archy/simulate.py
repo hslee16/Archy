@@ -49,6 +49,7 @@ from archy.dsm import build_dsm, diff_dsm
 from archy.graph import UnresolvedHint, hint_unresolved, resolve_modules
 from archy.reach import compute_propagation_cost
 from archy.score import Score
+from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
 
 class EdgeSpec(BaseModel):
@@ -153,6 +154,8 @@ class SimulateReport(BaseModel):
     required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
     new_back_edges: tuple[EdgeRef, ...]
     propagation_cost: PropagationDelta
+    # Empty when nothing was simulated: every delta is then 0 for that reason alone.
+    unmoved_axes: tuple[UnmovedAxis, ...] = ()
     summary: DiffSummary
 
 
@@ -225,8 +228,19 @@ def find_simulate(
             after=prop_after,
             delta=prop_after - prop_before,
         ),
+        unmoved_axes=_unmoved_axes(graph, hypo, applied, (before.score, after.score)),
         summary=summary,
     )
+
+
+def _unmoved_axes(
+    before: nx.DiGraph, after: nx.DiGraph, applied: AppliedDelta, scores: tuple[Score, Score]
+) -> tuple[UnmovedAxis, ...]:
+    if applied.coverage == "none":
+        return ()
+    added = [(e.source, e.target) for e in applied.added_edges]
+    removed = [(e.source, e.target) for e in applied.removed_edges]
+    return explain_unmoved(Change(before, after, added, removed, *scores))
 
 
 def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
