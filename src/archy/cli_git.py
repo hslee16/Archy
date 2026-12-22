@@ -38,6 +38,7 @@ from archy.cli_render_git import (
     _hotspots_to_text,
     _refactor_to_dict,
     _refactor_to_text,
+    _RefactorView,
     _text_with_truncation,
     _truncation_marked,
 )
@@ -139,19 +140,6 @@ class _CouplingView(TypedDict):
     top_n: int
     since: str | None
     min_support: int
-    flags: _HistoryFlags
-
-
-class _RefactorView(TypedDict):
-    """The keyword arguments `_refactor_to_dict` and `_refactor_to_text` share."""
-
-    top_n: int
-    since: str | None
-    min_risk: float
-    git_available: bool | None
-    lens: str
-    missing_git: str
-    no_commits: bool
     flags: _HistoryFlags
 
 
@@ -552,7 +540,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         g, churn=churn, min_risk=opts.min_risk, churn_window_empty=empty_window
     )
     rows = _rows_for_lens(priorities, opts.lens)
-    shared = _RefactorView(
+    view = _RefactorView(
         top_n=opts.top_n,
         since=opts.since,
         min_risk=opts.min_risk,
@@ -566,8 +554,8 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     )
     _emit(
         opts.fmt,
-        lambda: _refactor_to_dict(rows, **shared),
-        lambda: _refactor_to_text(rows, **shared),
+        lambda: _refactor_to_dict(rows, view),
+        lambda: _refactor_to_text(rows, view),
     )
 
 

@@ -129,9 +129,19 @@ def github_lines(annotations: Sequence[Annotation]) -> list[str]:
     return lines
 
 
-def _violation(
-    v: Violation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...]
-) -> Annotation:
+class _Anchor(BaseModel):
+    """Where finding paths are resolved from, shared by every annotation of one run."""
+
+    model_config = ConfigDict(frozen=True)
+
+    root: Path
+    bases: tuple[Path, ...]
+
+    def path_of(self, path: str) -> str:
+        return _anchored(path, self.root, bases=self.bases)
+
+
+def _violation(v: Violation, level: str, tail: str, anchor: _Anchor) -> Annotation:
     return Annotation(
         level=level,
         title="archy layer violation",
@@ -139,7 +149,7 @@ def _violation(
             f"{v.source} imports {v.target}, which breaks "
             f"{v.rule.from_layer} -> {v.rule.to_layer}{tail}"
         ),
-        path=_anchored(v.path, root, bases=bases),
+        path=anchor.path_of(v.path),
         line=v.lines[0] if v.path and v.lines else None,
     )
 
@@ -148,9 +158,7 @@ def _reach(v: ReachViolation, level: str, tail: str) -> Annotation:
     return Annotation(level=level, title="archy required-reach violation", message=v.detail + tail)
 
 
-def _sdp(
-    v: SdpViolation, level: str, tail: str, root: Path, *, bases: tuple[Path, ...]
-) -> Annotation:
+def _sdp(v: SdpViolation, level: str, tail: str, anchor: _Anchor) -> Annotation:
     gap = v.target_instability - v.source_instability
     return Annotation(
         level=level,
@@ -159,36 +167,31 @@ def _sdp(
             f"{v.source} (I={v.source_instability:.2f}) imports {v.target} "
             f"(I={v.target_instability:.2f}, gap={gap:+.2f}){tail}"
         ),
-        path=_anchored(v.path, root, bases=bases),
+        path=anchor.path_of(v.path),
         line=v.lines[0] if v.path and v.lines else None,
     )
 
 
-def _cycle(c: Cycle, level: str, root: Path, *, bases: tuple[Path, ...]) -> Annotation:
+def _cycle(c: Cycle, level: str, anchor: _Anchor) -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
     ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""
     return Annotation(
         level=level,
         title="archy new cycle",
         message=f"new import cycle of {len(c.modules)} module(s): {ring}",
-        path=_anchored(located.path, root, bases=bases) if located else "",
+        path=anchor.path_of(located.path) if located else "",
         line=located.lines[0] if located else None,
     )
 
 
 def _smell(
-    f: Finding,
-    level: str,
-    root: Path,
-    *,
-    bases: tuple[Path, ...],
-    title: str = "archy new smell",
+    f: Finding, level: str, anchor: _Anchor, *, title: str = "archy new smell"
 ) -> Annotation:
     return Annotation(
         level=level,
         title=title,
         message=f"{f.function}: {f.reason}",
-        path=_anchored(f.path, root, bases=bases),
+        path=anchor.path_of(f.path),
         line=f.line,
     )
 
@@ -203,26 +206,25 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
     """
     level = "error" if strict else "warning"
     tail = "; the baseline has no such edge"
-    bases = _anchor_candidates(root)
+    anchor = _Anchor(root=root, bases=_anchor_candidates(root))
     smell_level = "error" if _smells_fail(result) else "warning"
     return [
-        *(_violation(v, level, tail, root, bases=bases) for v in result.violations.added),
+        *(_violation(v, level, tail, anchor) for v in result.violations.added),
         *(
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_cycle(c, level, root, bases=bases) for c in result.cycles.added),
+        *(_cycle(c, level, anchor) for c in result.cycles.added),
         *(
-            _sdp(v, "warning", "; not an SDP violation in the baseline", root, bases=bases)
+            _sdp(v, "warning", "; not an SDP violation in the baseline", anchor)
             for v in result.sdp_violations.added
         ),
-        *(_smell(f, smell_level, root, bases=bases) for f in _gained_smells(result)),
+        *(_smell(f, smell_level, anchor) for f in _gained_smells(result)),
         *(
             _smell(
                 f,
                 smell_level,
-                root,
-                bases=bases,
+                anchor,
                 title="archy smell no longer suppressed",
             )
             for f in _unsuppressed_smells(result)
@@ -253,11 +255,11 @@ def check_annotations(
     presence_failure: str | None = None,
 ) -> list[Annotation]:
     """One error per failing finding; callers pass only SDP violations in error mode."""
-    bases = _anchor_candidates(root)
+    anchor = _Anchor(root=root, bases=_anchor_candidates(root))
     annotations = [
-        *(_violation(v, "error", "", root, bases=bases) for v in violations),
+        *(_violation(v, "error", "", anchor) for v in violations),
         *(_reach(v, "error", "") for v in reach_violations),
-        *(_sdp(v, "error", "", root, bases=bases) for v in sdp_violations),
+        *(_sdp(v, "error", "", anchor) for v in sdp_violations),
     ]
     if presence_failure is not None:
         annotations.append(

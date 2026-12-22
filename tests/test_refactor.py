@@ -9,7 +9,7 @@ from click.testing import CliRunner
 
 from archy import mcp_runs, mcp_runs_git
 from archy.cli import main
-from archy.cli_render_git import _refactor_to_dict, _refactor_to_text
+from archy.cli_render_git import _refactor_to_dict, _refactor_to_text, _RefactorView
 from archy.hotspots import compute_hotspots
 from archy.refactor import DEFAULT_MIN_RISK, HOTSPOT_LABEL_FLOOR, compute_refactor_priorities
 
@@ -279,13 +279,12 @@ def test_hotspot_floor_keeps_structural_lens():
 def test_hotspot_floor_on_text_json_and_mcp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     g, churn = _hotspot_tail_graph()
     rows = compute_refactor_priorities(g, churn=churn)
-    text = _refactor_to_text(rows, top_n=10, min_risk=DEFAULT_MIN_RISK, git_available=True)
+    view = _RefactorView(top_n=10, min_risk=DEFAULT_MIN_RISK, git_available=True)
+    text = _refactor_to_text(rows, view)
     assert "hot  [hotspot]" in text
     assert "risk  []" in text
     assert text.count("A complexity x churn hotspot") == 1
-    payload = _refactor_to_dict(
-        rows, top_n=10, since=None, min_risk=DEFAULT_MIN_RISK, git_available=True
-    )
+    payload = _refactor_to_dict(rows, view)
     json_rows = json.loads(json.dumps(payload))["priorities"]
     assert [r["lenses"] for r in json_rows] == [["hotspot"], [], [], []]
     assert all("hotspot" not in r["rationale"] for r in json_rows[1:])
