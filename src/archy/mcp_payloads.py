@@ -54,7 +54,7 @@ from archy.layers import (
     Violation,
 )
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
-from archy.score_compare import ScoreComparison
+from archy.score_compare_models import ScoreComparison
 
 
 class ScoreComponents(BaseModel):

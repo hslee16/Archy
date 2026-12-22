@@ -53,7 +53,8 @@ from typing import TYPE_CHECKING
 import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.graph import DEFAULT_IGNORED_DIRS, build_graph
+from archy.graph import build_graph
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
     LayerConfig,
     LayerConfigError,

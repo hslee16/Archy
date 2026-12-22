@@ -12,30 +12,23 @@ overwritten each capture). Sentrux uses an in-process `session_start`
 baseline; archy uses a file so the loop can survive process restarts
 and so the baseline shape is the same one the CLI emits.
 
-archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
-                  DiffSummaryItem, ReachViolationSetDiff, ScoreDelta,
-                  SdpViolationSetDiff, Snapshot, StaleBaseline, ViolationSetDiff,
-                  compute_diff, create_baseline_command, default_baseline_path,
-                  missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
-                  snapshot_to_dict, strict_baseline_problem, strict_verdict,
-                  take_snapshot, write_snapshot
+archy:owns        CapturedSnapshot, DiffReport, DiffSummary, DiffSummaryItem, Snapshot,
+                  StaleBaseline, compute_diff, create_baseline_command,
+                  default_baseline_path, missing_baseline_hint, read_snapshot,
+                  ref_remedy, score_delta, snapshot_to_dict, strict_baseline_problem,
+                  strict_verdict, take_snapshot, write_snapshot
 archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
-                  archy.score_compare, CycleSetDiff -> archy.score_compare,
-                  archy.simulate, DiffSummary -> archy.cli_render_common,
-                  archy.diff_summary, archy.simulate,
-                  ReachViolationSetDiff -> archy.score_compare, archy.simulate,
-                  ScoreDelta -> archy.cli_render_common, archy.score_compare,
-                  archy.simulate, SdpViolationSetDiff -> archy.score_compare,
-                  archy.simulate, Snapshot -> archy.cli_history, archy.diff_since,
-                  archy.mcp_runs_diff, archy.score_compare, archy.stale_baseline,
-                  ViolationSetDiff -> archy.score_compare, archy.simulate,
-                  create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
-                  default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
-                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
-                  read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
-                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
-                  strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
-                  write_snapshot -> archy.cli_history, archy.mcp_runs_diff
+                  archy.score_compare, DiffSummary -> archy.cli_render_common,
+                  archy.diff_summary, archy.simulate, Snapshot -> archy.cli_history,
+                  archy.diff_since, archy.mcp_runs_diff, archy.score_compare,
+                  archy.stale_baseline, create_baseline_command -> archy.cli_history,
+                  archy.mcp_runs_diff, default_baseline_path -> archy.cli_history,
+                  archy.mcp_runs_diff, missing_baseline_hint -> archy.cli_history,
+                  archy.mcp_runs_diff, read_snapshot -> archy.cli_history,
+                  archy.mcp_runs_diff, strict_baseline_problem -> archy.cli_history,
+                  archy.mcp_runs_diff, strict_verdict -> archy.cli_history,
+                  archy.mcp_runs_diff, write_snapshot -> archy.cli_history,
+                  archy.mcp_runs_diff
 """
 
 from __future__ import annotations
@@ -49,6 +42,13 @@ from typing import TypeVar
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from archy.cycles import Cycle, CycleEdge, find_cycles
+from archy.diff_models import (
+    CycleSetDiff,
+    ReachViolationSetDiff,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
 from archy.layers import (
     ForbidRule,
@@ -118,54 +118,6 @@ class CapturedSnapshot(Snapshot):
     baseline read back from disk can lack one."""
 
     score: Score
-
-
-class ScoreDelta(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    overall: float
-    modularity: float
-    acyclicity: float
-    depth: float
-    equality: float
-    complexity: float
-
-
-class CycleSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[Cycle, ...] = ()
-    resolved: tuple[Cycle, ...] = ()
-
-
-class ViolationSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[Violation, ...] = ()
-    resolved: tuple[Violation, ...] = ()
-
-
-class SdpViolationSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[SdpViolation, ...] = ()
-    resolved: tuple[SdpViolation, ...] = ()
-
-
-class ReachViolationSetDiff(BaseModel):
-    """Required-reach failures that appeared or were fixed since the baseline.
-
-    This is the ratchet the feature is actually for. Nothing static derives
-    "these entrypoints need the model registry" on its own; once a human writes
-    the rule, this is what stops the next edit from quietly undoing it. An
-    `added` entry here typically means a bootstrap import was deleted as unused,
-    which is exactly what it looks like to a linter and to an agent.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[ReachViolation, ...] = ()
-    resolved: tuple[ReachViolation, ...] = ()
 
 
 class StaleBaseline(BaseModel):
