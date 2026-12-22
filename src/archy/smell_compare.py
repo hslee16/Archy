@@ -179,8 +179,7 @@ def compare_smells(
     # A finding is not called new or gone when the other side could not read its file.
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
-    hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
-    exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
+    hidden, exposed = _suppression_changes(pairs)
     gained = [r for r in new if not r.suppressed]
     cleared = [r for r in old if not r.suppressed]
     return SmellDiff(
@@ -192,6 +191,15 @@ def compare_smells(
         skipped=_by_path(*baseline.skipped, *current.skipped),
         notes=(COMPLEX_METHOD_NOTE,),
     )
+
+
+def _suppression_changes(
+    pairs: list[tuple[SmellRecord, SmellRecord]],
+) -> tuple[list[SmellRecord], list[SmellRecord]]:
+    """Carried findings that gained a suppression, and those that lost one."""
+    hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
+    exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
+    return hidden, exposed
 
 
 def _possibly_moved(

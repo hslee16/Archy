@@ -67,23 +67,15 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
     matches count toward `layer_sizes` (so presence is true), and the edges into
     them are reported apart as `external_edges_governed` (#527).
     """
-    ruled_layers = {rule.from_layer for rule in config.forbid} | {
-        rule.to_layer for rule in config.forbid
-    }
     layer_of, external_layer_of, outside = _classify_nodes(graph, config)
     sizes = _layer_sizes(config, layer_of, external_layer_of)
 
+    ruled_layers = _ruled_layers(config)
     matched = [node for node, layer in layer_of.items() if layer is not None]
     in_ruled = [node for node, layer in layer_of.items() if layer in ruled_layers]
     unlayered = sorted(node for node, layer in layer_of.items() if layer is None)
 
-    internal_edges = [(src, dst) for src, dst in graph.edges if src in layer_of and dst in layer_of]
-    governed = [
-        (src, dst)
-        for src, dst in internal_edges
-        if layer_of[src] is not None and layer_of[dst] is not None
-    ]
-
+    edges_total, edges_governed = _internal_edge_counts(graph, layer_of)
     external_governed = sum(
         1 for src, dst in graph.edges if layer_of.get(src) is not None and dst in external_layer_of
     )
@@ -95,12 +87,26 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
         modules_total=len(layer_of),
         modules_matched=len(matched),
         modules_in_ruled_layer=len(in_ruled),
-        edges_total=len(internal_edges),
-        edges_governed=len(governed),
+        edges_total=edges_total,
+        edges_governed=edges_governed,
         unlayered_modules=tuple(unlayered),
         modules_outside_declared_roots=outside,
         layer_sizes=tuple((layer.name, sizes[layer.name]) for layer in config.layers),
     )
+
+
+def _ruled_layers(config: LayerConfig) -> set[str]:
+    """Every layer a `forbid` rule names, on either side."""
+    return {layer for rule in config.forbid for layer in (rule.from_layer, rule.to_layer)}
+
+
+def _internal_edge_counts(graph: nx.DiGraph, layer_of: dict[str, str | None]) -> tuple[int, int]:
+    """How many edges join two in-scope modules, and how many of those join two layered ones."""
+    internal = [(src, dst) for src, dst in graph.edges if src in layer_of and dst in layer_of]
+    governed = sum(
+        1 for src, dst in internal if layer_of[src] is not None and layer_of[dst] is not None
+    )
+    return len(internal), governed
 
 
 def _classify_nodes(
