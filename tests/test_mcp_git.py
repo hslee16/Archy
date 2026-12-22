@@ -233,8 +233,8 @@ def test_refactor_behavioral_lens_shape_and_ranking(tmp_path: Path):
     assert top.path.endswith("pkg/hot.py")
 
 
-def test_behavioral_hotspot_ties_match_the_hotspots_command(tmp_path: Path):
-    repo = tmp_path / "repo"
+def _commit_tied_hotspots(repo: Path) -> None:
+    """Two modules whose hotspot scores tie at 12 while their churn differs."""
     package = repo / "pkg"
     package.mkdir(parents=True)
     (package / "__init__.py").write_text("")
@@ -258,6 +258,11 @@ def test_behavioral_hotspot_ties_match_the_hotspots_command(tmp_path: Path):
         )
         _git(repo, "add", "pkg/zzz.py")
         _git(repo, "commit", "-qm", "zzz")
+
+
+def test_behavioral_hotspot_ties_match_the_hotspots_command(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _commit_tied_hotspots(repo)
 
     hotspots = CliRunner().invoke(main, ["hotspots", str(repo), "--format", "json"])
     assert hotspots.exit_code == 0, hotspots.output

@@ -23,6 +23,13 @@ def _user_facing_docs() -> list[Path]:
     ]
 
 
+def _is_relative(target: str) -> bool:
+    """Not empty, an anchor, a root path, a template placeholder or a URL."""
+    if not target or target.startswith(("#", "/", "{{")):
+        return False
+    return not SCHEME.match(target)
+
+
 def _relative_links(path: Path) -> list[str]:
     text = path.read_text(encoding="utf-8")
     text = COMMENT.sub("", text)
@@ -32,12 +39,7 @@ def _relative_links(path: Path) -> list[str]:
     for match in LINK.finditer(text):
         target = match.group(1) or match.group(2)
         target = unquote(target).replace("\\ ", " ").strip()
-        if (
-            not target
-            or target.startswith(("#", "/"))
-            or SCHEME.match(target)
-            or target.startswith("{{")
-        ):
+        if not _is_relative(target):
             continue
         links.append(target.split("#", 1)[0].split("?", 1)[0])
     return links

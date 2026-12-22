@@ -140,23 +140,37 @@ def test_row_from_score_uses_injected_now():
     assert row.timestamp == "2026-05-09T13:45:07Z"
 
 
+def _read_legacy_row(tmp_path: Path, *, score: dict, inputs: dict):
+    """The one row read back from a history file written in an older shape."""
+    history = tmp_path / "history.jsonl"
+    payload = {
+        "timestamp": "2025-12-01T12:00:00Z",
+        "commit": "deadbeef",
+        "branch": "main",
+        "score": score,
+        "inputs": inputs,
+    }
+    history.write_text(json.dumps(payload) + "\n")
+    rows = read(history)
+
+    assert len(rows) == 1
+    return rows[0]
+
+
 def test_pre_v0_20_row_without_complexity_reads_as_none(tmp_path: Path):
     # Backwards-compat: a JSONL row written by archy < 0.20 has no
     # `complexity` key in the score dict. We accept it and surface
     # `complexity=None` rather than refusing the whole row.
-    history = tmp_path / "history.jsonl"
-    legacy_payload = {
-        "timestamp": "2025-12-01T12:00:00Z",
-        "commit": "deadbeef",
-        "branch": "main",
-        "score": {
+    row = _read_legacy_row(
+        tmp_path,
+        score={
             "overall": 0.55,
             "modularity": 0.6,
             "acyclicity": 0.5,
             "depth": 0.7,
             "equality": 0.4,
         },
-        "inputs": {
+        inputs={
             "module_count": 10,
             "edge_count": 20,
             "cycle_count": 1,
@@ -164,26 +178,19 @@ def test_pre_v0_20_row_without_complexity_reads_as_none(tmp_path: Path):
             "max_depth": 2,
             "community_count": 3,
         },
-    }
+    )
 
-    history.write_text(json.dumps(legacy_payload) + "\n")
-    rows = read(history)
-
-    assert len(rows) == 1
-    assert rows[0].overall == 0.55
-    assert rows[0].complexity is None
+    assert row.overall == 0.55
+    assert row.complexity is None
 
 
 def test_pre_v0_7_row_without_tangle_ratio_reads_as_zero(tmp_path: Path):
     # Backwards-compat: a JSONL row written by archy < 0.7.x has no
     # `tangle_ratio` key in inputs. We accept it and default to 0.0 rather
     # than refusing the whole row. (Parallels the pre-v0.20 complexity test.)
-    history = tmp_path / "history.jsonl"
-    legacy_payload = {
-        "timestamp": "2025-06-01T12:00:00Z",
-        "commit": "feedface",
-        "branch": "main",
-        "score": {
+    row = _read_legacy_row(
+        tmp_path,
+        score={
             "overall": 0.5,
             "modularity": 0.6,
             "acyclicity": 0.5,
@@ -191,20 +198,16 @@ def test_pre_v0_7_row_without_tangle_ratio_reads_as_zero(tmp_path: Path):
             "equality": 0.4,
             "complexity": 0.55,
         },
-        "inputs": {
+        inputs={
             "module_count": 10,
             "edge_count": 20,
             "cycle_count": 1,
             "max_depth": 2,
             "community_count": 3,
         },
-    }
+    )
 
-    history.write_text(json.dumps(legacy_payload) + "\n")
-    rows = read(history)
-
-    assert len(rows) == 1
-    assert rows[0].tangle_ratio == 0.0
+    assert row.tangle_ratio == 0.0
 
 
 def test_float_encoded_integer_fields_are_accepted(tmp_path: Path):
