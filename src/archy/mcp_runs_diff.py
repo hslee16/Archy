@@ -21,6 +21,7 @@ import networkx as nx
 from archy.cycles import (
     Cycle,
 )
+from archy.depth_chain import find_depth_chain
 from archy.diff import (
     DiffReport,
     Snapshot,
@@ -191,6 +192,7 @@ def _compare(
     report = report.model_copy(
         update={
             "summary": summarize_diff(report, graph),
+            "depth_chain": find_depth_chain(graph) if report.depth_moved else None,
             "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
             "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
         }

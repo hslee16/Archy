@@ -48,6 +48,7 @@ from pydantic import (
 from archy.contracts_models import ContractCheck
 from archy.conventions_models import ConventionsReport
 from archy.cycles import Cycle
+from archy.depth_chain import DepthChain
 from archy.duplicates import DuplicateGroup
 from archy.graph import UnresolvedHint
 from archy.graph_namespace import NamespaceGap
@@ -95,6 +96,8 @@ class ScorePayload(BaseModel):
     gate: ScoreGate | None = None
     # None unless asked for, so an absent comparison never reads as an empty one.
     comparison: ScoreComparison | None = None
+    # The longest import chain and the imports that hold it up (#1721); None at depth 0.
+    depth_chain: DepthChain | None = None
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
     namespace_gaps: tuple[NamespaceGap, ...] = ()

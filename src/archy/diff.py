@@ -42,6 +42,7 @@ from typing import TypeVar
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from archy.cycles import Cycle, CycleEdge, find_cycles
+from archy.depth_chain import DepthChain
 from archy.diff_models import (
     CycleSetDiff,
     ReachViolationSetDiff,
@@ -189,6 +190,13 @@ class DiffReport(BaseModel):
     since_change: SinceChange | None = None
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
+    # The current tree's longest chain and cut (#1721), set by the callers only
+    # when the depth axis moved; None otherwise.
+    depth_chain: DepthChain | None = None
+
+    @property
+    def depth_moved(self) -> bool:
+        return self.score_delta is not None and self.score_delta.depth != 0
 
 
 def take_snapshot(
