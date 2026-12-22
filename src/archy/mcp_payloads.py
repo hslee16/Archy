@@ -37,7 +37,13 @@ archy:mirrored-by BriefPayload -> archy.mcp_runs_brief, archy.mcp_tools_check,
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    computed_field,
+    model_serializer,
+)
 
 from archy.contracts_models import ContractCheck
 from archy.conventions_models import ConventionsReport
@@ -383,6 +389,18 @@ class GraphEdge(BaseModel):
     kinds: tuple[str, ...] = ()
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
+    # The names the link takes from `target`, None when unknown (#1720). Sent only
+    # for `focus` with `include_names`: by default both views were over the size
+    # budget with them. The key is then left out, since a null would claim they
+    # are unknown.
+    names: tuple[str, ...] | None = None
+
+    @model_serializer(mode="wrap")
+    def _leave_out_unset_names(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if "names" not in self.model_fields_set:
+            del data["names"]
+        return data
 
 
 class GraphPayload(BaseModel):

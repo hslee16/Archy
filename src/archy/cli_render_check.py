@@ -18,6 +18,7 @@ from archy.cli_render_common import (
     _format_lines,
     _gate_row,
     _indent_block,
+    _json_names,
     _location,
     _name_is_the_rule,
     _rule_of,
@@ -35,6 +36,7 @@ from archy.layers import (
     Violation,
     contracts_unverified,
 )
+from archy.parse_models import format_names
 
 
 def _violations_to_json(violations: list[Violation]) -> list[dict]:
@@ -45,6 +47,7 @@ def _violations_to_json(violations: list[Violation]) -> list[dict]:
             "target": v.target,
             "lines": list(v.lines),
             "path": v.path,
+            "names": _json_names(v.names),
         }
         for v in violations
     ]
@@ -134,6 +137,7 @@ def _violations_to_text(
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"
+            f"{format_names(v.names)}"
         )
     return "\n".join(lines)
 
@@ -472,6 +476,7 @@ def _sdp_violations_to_json(violations: list[SdpViolation]) -> list[dict]:
             "target_instability": v.target_instability,
             "lines": list(v.lines),
             "path": v.path,
+            "names": _json_names(v.names),
         }
         for v in violations
     ]
@@ -486,7 +491,7 @@ def _sdp_violations_to_text(violations: list[SdpViolation], tolerance: float) ->
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
             f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})  "
-            f"{_format_lines(v.lines)}"
+            f"{_format_lines(v.lines)}{format_names(v.names)}"
         )
     return "\n".join(lines)
 

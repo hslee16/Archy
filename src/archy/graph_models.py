@@ -3,8 +3,8 @@
 archy:owns        LayerConfigError, Module, QualnameCollisionError, ScanTooLargeError,
                   UnresolvedHint, effective_max_modules
 archy:mirrored-by QualnameCollisionError -> archy.cli_app, archy.graph,
-                  archy.graph_discovery, effective_max_modules -> archy.graph,
-                  archy.scan_config
+                  archy.graph_discovery, bench.edge_names_budget,
+                  effective_max_modules -> archy.graph, archy.scan_config
 """
 
 from __future__ import annotations

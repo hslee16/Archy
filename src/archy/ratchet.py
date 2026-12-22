@@ -62,6 +62,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
 from archy.layers_models import ENTRYPOINTS_SOURCE, LayerCoverage, Violation
+from archy.parse_models import format_names
 from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
 # A new tangle can carry many edges; the reason lists this many, then a count.
@@ -78,6 +79,8 @@ class StrictEdge(BaseModel):
     # `path:line` for each line the import appears on; just `path` when the
     # line is unknown. Empty when the source module has no file in the graph.
     locations: tuple[str, ...] = ()
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class StrictFinding(BaseModel):
@@ -304,6 +307,7 @@ def _cycle_finding(
             source=e.source,
             target=e.target,
             locations=_locations(module_paths.get(e.source), e.lines),
+            names=e.names,
         )
         for e in sorted(closing or cycle.edges, key=lambda e: (e.source, e.target))
     )
@@ -332,6 +336,7 @@ def _new_violations(
             source=v.source,
             target=v.target,
             locations=_locations(module_paths.get(v.source), v.lines),
+            names=v.names,
         )
         findings.append(
             StrictFinding(
@@ -382,7 +387,7 @@ def _cycle_why(seen: set[str], old_cycles: tuple[frozenset[str], ...]) -> str:
 
 def _edge_text(edge: StrictEdge) -> str:
     where = f" at {', '.join(edge.locations)}" if edge.locations else ""
-    return f"{edge.source} -> {edge.target}{where}"
+    return f"{edge.source} -> {edge.target}{where}{format_names(edge.names)}"
 
 
 def _locations(path: str | None, lines: tuple[int, ...]) -> tuple[str, ...]:

@@ -1,6 +1,6 @@
 """Resolving imports and call targets to modules, including re-exports and aliases.
 
-archy:owns        resolve_from_import, resolve_relative_import
+archy:owns        Reexports, resolve_from_import, resolve_relative_import
 archy:mirrored-by _follow_reexport_chains -> archy.conventions_collect, archy.graph,
                   resolve_from_import -> archy.conventions_collect, archy.graph,
                   resolve_relative_import -> archy.conventions_classes,
@@ -15,6 +15,13 @@ from typing import NamedTuple
 
 from archy.graph_models import Module
 from archy.parse_models import CallRef, ImportRef, ParseResult
+
+
+class Reexports(NamedTuple):
+    """Per package, each re-exported name's defining module and its spelling there."""
+
+    targets: dict[str, dict[str, str]]
+    names: dict[str, dict[str, str]]
 
 
 class _FromImport(NamedTuple):
@@ -40,16 +47,82 @@ def _resolve_targets(
     fall back to the base's longest internal prefix or top-level package, except that
     a prefix which holds the importer yields no edge (#1201).
     """
+    return _resolve_base_and_targets(ref, source_module, internal_qualnames, reexport_maps)[1]
+
+
+def _resolve_base_and_targets(
+    ref: ImportRef,
+    source_module: Module,
+    internal_qualnames: set[str],
+    reexport_maps: dict[str, dict[str, str]],
+) -> tuple[str, list[str]]:
+    """The base `ref` resolves from, and the targets; `("", [])` past the project root."""
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, source_module)
         if base is None:
-            return []
+            return "", []
         site = _FromImport(base, ref.imported_names, source_module.qualname)
-        return _expand_with_imported_names(site, internal_qualnames, reexport_maps)
+        return base, _expand_with_imported_names(site, internal_qualnames, reexport_maps)
 
     source = source_module.qualname
     ref = _read_as_sibling(ref, source, internal_qualnames)
-    return _absolute_import(ref, source, internal_qualnames, reexport_maps)[1]
+    return _absolute_import(ref, source, internal_qualnames, reexport_maps)
+
+
+def _resolve_target_names(
+    ref: ImportRef,
+    source_module: Module,
+    internal_qualnames: set[str],
+    reexports: Reexports,
+) -> dict[str, tuple[str, ...] | None]:
+    """`_resolve_targets`, with the names `ref` takes from each target (#1720).
+
+    None means the names used are unknown: `import x`, `from x import *`, and a
+    `from pkg import submodule`, which imports the whole module. A name is given
+    as the TARGET spells it: the source of a re-export alias, or `sub.name` when
+    the edge fell back to a prefix of the written module.
+    """
+    base, targets = _resolve_base_and_targets(
+        ref, source_module, internal_qualnames, reexports.targets
+    )
+    if not ref.imported_names:
+        return dict.fromkeys(targets)
+    taken: dict[str, set[str | None]] = {target: set() for target in targets}
+    for name in ref.imported_names:
+        target, entry = _name_on_target(base, name, internal_qualnames, reexports)
+        # A name with no edge of its own (an unresolved one under an init-less
+        # base) is in no target's list.
+        if target in taken:
+            taken[target].add(entry)
+    return {target: _known_names(entries) for target, entries in taken.items()}
+
+
+def _name_on_target(
+    base: str, name: str, internal_qualnames: set[str], reexports: Reexports
+) -> tuple[str, str | None]:
+    """The module `from base import name` lands on, and the entry it puts on that edge."""
+    target = _resolve_imported_name(base, name, internal_qualnames, reexports.targets.get(base, {}))
+    if target is None:
+        target = _external_target(base, internal_qualnames)
+        return target, f"{base}.{name}".removeprefix(f"{target}.")
+    if target == f"{base}.{name}" and target in internal_qualnames:
+        return target, None
+    return target, reexports.names[base][name]
+
+
+def _known_names(entries: set[str | None]) -> tuple[str, ...] | None:
+    """Sorted, or None if any entry is unknown: a partial list would read as complete."""
+    named = [entry for entry in entries if entry is not None]
+    return tuple(sorted(named)) if named and len(named) == len(entries) else None
+
+
+def _merge_names(
+    first: tuple[str, ...] | None, second: tuple[str, ...] | None
+) -> tuple[str, ...] | None:
+    """The names of an edge two statements make; unknown if either is."""
+    if first is None or second is None:
+        return None
+    return tuple(sorted({*first, *second}))
 
 
 def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
@@ -233,11 +306,11 @@ def _resolve_relative_base(
     return resolve_relative_import(suffix or None, leading_dots, ".".join(src_parts))
 
 
-def _build_reexport_maps(
+def _build_reexports(
     modules: list[Module],
     parse_results: dict[str, ParseResult],
     internal_qualnames: set[str],
-) -> dict[str, dict[str, str]]:
+) -> Reexports:
     # Re-exports live in package __init__.py files. For each `from .x import Foo`
     # (or absolute self-reference), retain the source module AND symbol name so
     # an alias at one hop does not change which binding the next hop follows. The
@@ -253,7 +326,10 @@ def _build_reexport_maps(
         pkg_map = _package_reexports(m, result, internal_qualnames)
         if pkg_map:
             maps[m.qualname] = pkg_map
-    return _follow_reexport_chains(maps)
+    # Rewrites `maps` in place to the final (module, name) of each chain.
+    targets = _follow_reexport_chains(maps)
+    names = {pkg: {name: source for name, (_, source) in m.items()} for pkg, m in maps.items()}
+    return Reexports(targets, names)
 
 
 def _package_reexports(

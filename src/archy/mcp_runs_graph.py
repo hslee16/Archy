@@ -8,7 +8,8 @@ archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_dsm -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_graph -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_impact -> archy.mcp_runs, archy.mcp_tools_graph
+                  bench.edge_names_budget, run_impact -> archy.mcp_runs,
+                  archy.mcp_tools_graph
 """
 
 from __future__ import annotations
@@ -166,6 +167,7 @@ def run_graph_focus(
     depth: int,
     direction: str,
     internal_only: bool,
+    include_names: bool = False,
 ) -> GraphPayload:
     _validate_direction_depth(direction, depth)
 
@@ -185,6 +187,7 @@ def run_graph_focus(
         sub,
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
+        with_names=include_names,
     )
 
 
@@ -377,17 +380,18 @@ def run_graph(
     internal_only: bool,
     max_nodes: int,
     top_n: int,
+    include_names: bool = False,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
     """Route archy_graph between a focused subgraph, the summary, and the dump.
 
     `focus` (absorbing the old archy_graph_focus) takes precedence: a focused
-    neighborhood is already bounded, so response_format/max_nodes/top_n do not
-    apply to it. Otherwise summary is the default (top-N overview, identical to
-    the old archy_graph_summary) and full is the opt-in dump, guarded by
-    max_nodes. response_format is validated on every path so an invalid value
-    raises even when focus is set, and so do direction, depth, max_nodes and top_n:
-    each is checked here whichever path is taken, so a bad value never rides along
-    unused (#779). The messages match the ones the inner paths raise.
+    neighborhood is already bounded, so response_format/max_nodes/top_n do not apply to
+    it, and include_names applies only to it. Otherwise summary is the default (top-N
+    overview, identical to the old archy_graph_summary) and full is the opt-in dump,
+    guarded by max_nodes. response_format is validated on every path so an invalid value
+    raises even when focus is set, and so do direction, depth, max_nodes and top_n: each
+    is checked here whichever path is taken, so a bad value never rides along unused
+    (#779). The messages match the ones the inner paths raise.
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
@@ -400,6 +404,7 @@ def run_graph(
             depth=depth,
             direction=direction,
             internal_only=internal_only,
+            include_names=include_names,
         )
     if response_format == "summary":
         return run_graph_summary(path, top_n=top_n)
@@ -491,6 +496,7 @@ def _graph_payload_from(
     *,
     unresolved: tuple[str, ...] = (),
     unresolved_hints: tuple[UnresolvedHint, ...] = (),
+    with_names: bool = False,
 ) -> GraphPayload:
     data = graph_to_dict(graph)
     nodes = tuple(
@@ -514,6 +520,7 @@ def _graph_payload_from(
             kinds=tuple(e.get("kinds", ())),
             call_lines=tuple(e.get("call_lines", ())),
             type_checking_only=bool(e.get("type_checking_only", False)),
+            **({"names": e.get("names")} if with_names else {}),
         )
         for e in data["edges"]
     )

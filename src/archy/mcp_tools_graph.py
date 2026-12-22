@@ -88,6 +88,7 @@ def register_archy_graph(server: Server) -> None:
         internal_only: bool = True,
         max_nodes: int = 500,
         top_n: int = 20,
+        include_names: bool = False,
     ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
         return run_graph(
             _project_dir(path),
@@ -98,6 +99,7 @@ def register_archy_graph(server: Server) -> None:
             internal_only=internal_only,
             max_nodes=max_nodes,
             top_n=top_n,
+            include_names=include_names,
         )
 
 

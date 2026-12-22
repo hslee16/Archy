@@ -32,6 +32,8 @@ class CycleEdge(BaseModel):
     # has no import `lines`, so without these it printed `(line: ?)` (#1205).
     kinds: tuple[str, ...] = ()
     call_lines: tuple[int, ...] = ()
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class Cycle(BaseModel):
@@ -179,4 +181,5 @@ def _cycle_edge(graph: nx.DiGraph, source: str, target: str) -> CycleEdge:
         deferred=bool(data.get("deferred", False)),
         kinds=tuple(data.get("kinds", ())),
         call_lines=tuple(data.get("call_lines", ())),
+        names=data.get("names"),
     )
