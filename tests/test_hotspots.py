@@ -10,8 +10,8 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.gitlog import InvalidSinceError, resolve_since_log_args
-from archy.hotspots import NoCommitsError, compute_hotspots, git_churn
+from archy.gitlog import InvalidSinceError, NoCommitsError, git_churn, resolve_since_log_args
+from archy.hotspots import compute_hotspots
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="these filenames are not legal on Windows")
 

@@ -1,17 +1,17 @@
 """Dotted-name glob matching: which layer a module belongs to.
 
-archy:owns        is_floating_pattern, match_layer
+archy:owns        match_layer
 archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check,
-                  is_floating_pattern -> archy.contracts, archy.layers,
-                  archy.layers_check, archy.layers_patterns, match_layer -> archy.diff,
-                  archy.layers, archy.layers_check, archy.strict_scope
+                  match_layer -> archy.diff, archy.layers, archy.layers_check,
+                  archy.strict_coverage
 """
 
 from __future__ import annotations
 
 import re
 
-from archy.layers_models import LayerConfigError, LayerSpec
+from archy.graph_models import LayerConfigError
+from archy.layer_spec import _FLOATING_PREFIX, LayerSpec, is_floating_pattern
 
 
 def match_layer(qualname: str, layers: tuple[LayerSpec, ...]) -> str | None:
@@ -29,14 +29,6 @@ def match_layer(qualname: str, layers: tuple[LayerSpec, ...]) -> str | None:
             "make pattern coverage disjoint"
         )
     return matches[0] if matches else None
-
-
-_FLOATING_PREFIX = "**."
-
-
-def is_floating_pattern(pattern: str) -> bool:
-    """True for a pattern that starts with `**.`: it has no fixed root package."""
-    return pattern.startswith(_FLOATING_PREFIX)
 
 
 def _qualname_matches_any(qualname: str, patterns: tuple[str, ...]) -> bool:

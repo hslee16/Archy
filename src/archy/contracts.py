@@ -29,8 +29,8 @@ and on the `UserOptions` shape; both are pinned to a single import-linter
 minor in `pyproject.toml`, and `tests/test_contracts.py` exercises the
 surface end-to-end so a pin override breaks loudly.
 
-archy:owns        ContractCheck, ContractsConfigError, ContractsNotAvailable,
-                  ContractsResult, run_contracts
+archy:owns        ContractsConfigError, ContractsNotAvailable, ContractsResult,
+                  run_contracts
 archy:mirrored-by ContractsConfigError -> archy.cli_check, archy.mcp_runs_contracts,
                   ContractsNotAvailable -> archy.cli_check, archy.mcp_runs_contracts,
                   run_contracts -> archy.cli_check, archy.mcp_runs_contracts
@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING
 import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
+from archy.contracts_models import ContractCheck
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
@@ -68,29 +69,6 @@ if TYPE_CHECKING:
     from grimp import ImportGraph
     from importlinter.application.user_options import UserOptions
     from importlinter.domain.imports import ModuleExpression
-
-
-class ContractCheck(BaseModel):
-    """One contract's result. `metadata` is the import-linter contract-type-
-    specific shape (e.g., `invalid_chains` for ForbiddenContract); kept opaque
-    here so the wrap doesn't need to know every contract type's schema."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    contract_type: str
-    kept: bool
-    metadata: dict[str, object]
-    warnings: tuple[str, ...]
-    # Module expressions the contract declares that match no module in the
-    # graph. Usually a typo or a pattern written in archy's dialect rather
-    # than import-linter's; either way the author believes something is
-    # governed that is not.
-    unmatched_expressions: tuple[str, ...] = ()
-    # True when a whole module-expression field resolved to nothing, so the
-    # contract could not have failed whatever the code does. Reporting that
-    # as `kept` is #435: "OK" and "not actually checked" are different facts.
-    matched_nothing: bool = False
 
 
 class ContractsResult(BaseModel):

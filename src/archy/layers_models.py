@@ -1,13 +1,12 @@
 """The value objects layer governance reads and returns: rules, config, violations, coverage.
 
 archy:owns        EmptyLayerHint, ExactPatternHint, ForbidRule, LayerConfig,
-                  LayerCoverage, LayerSpec, ReachViolation, RequiredRule, SdpConfig,
-                  SdpViolation, Violation
+                  LayerCoverage, ReachViolation, RequiredRule, SdpConfig, SdpViolation,
+                  Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
                   ForbidRule -> archy.diff, archy.layers, archy.layers_config,
-                  LayerSpec -> archy.layers, archy.layers_config, archy.layers_match,
-                  bench.greenfield_eval, RequiredRule -> archy.cli_render_check,
-                  archy.diff, archy.layers, archy.layers_check, archy.layers_config
+                  RequiredRule -> archy.cli_render_check, archy.diff, archy.layers,
+                  archy.layers_check, archy.layers_config
 """
 
 from __future__ import annotations
@@ -15,14 +14,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph_models import LayerConfigError as LayerConfigError
+from archy.layer_spec import LayerSpec
 from archy.smell_thresholds import HealthRules
-
-
-class LayerSpec(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    patterns: tuple[str, ...]
 
 
 class ForbidRule(BaseModel):

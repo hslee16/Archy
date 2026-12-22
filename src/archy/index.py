@@ -35,14 +35,10 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from archy import __version__
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    Module,
-    assemble_graph,
-    discover_with_unreadable,
-    leaf_parse,
-    unreadable_parse,
-)
+from archy.graph_assemble import assemble_graph
+from archy.graph_discovery import discover_with_unreadable
+from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
+from archy.graph_parse import leaf_parse, unreadable_parse
 from archy.parser import ParseResult, parse_file_bytes
 
 # Bump whenever the persisted `ParseResult` shape changes so stale rows are

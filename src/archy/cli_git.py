@@ -57,6 +57,8 @@ from archy.duplicates import (
 )
 from archy.gitlog import (
     InvalidSinceError,
+    NoCommitsError,
+    git_churn,
     is_shallow_history,
     resolve_repo_root,
     since_window_empty,
@@ -65,12 +67,7 @@ from archy.graph import (
     ScanTooLargeError,
     parse_project,
 )
-from archy.hotspots import (
-    NoCommitsError,
-    compute_function_hotspots,
-    compute_hotspots,
-    git_churn,
-)
+from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.mcp_runs_git import (
     _missing_git_phrase,
     _refactor_churn,

@@ -24,17 +24,14 @@ from archy.duplicates import (
     with_truncation,
 )
 from archy.gitlog import (
+    NoCommitsError,
+    git_churn,
     is_shallow_history,
     resolve_repo_root,
     resolve_since_log_args,
     since_window_empty,
 )
-from archy.hotspots import (
-    NoCommitsError,
-    _hotspot_rank_key,
-    compute_function_hotspots,
-    git_churn,
-)
+from archy.hotspots import _hotspot_rank_key, compute_function_hotspots
 from archy.mcp_payloads import (
     DuplicateGroupSummary,
     DuplicatesPayload,

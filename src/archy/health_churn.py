@@ -1,6 +1,6 @@
 """Commits per file for `archy health --churn` (#1113).
 
-Churn is the number of commits that touched a file (`archy.hotspots.git_churn`).
+Churn is the number of commits that touched a file (`archy.gitlog.git_churn`).
 Unlike the rest of `archy health` it needs git history, so it can refuse where the
 rest cannot: outside a repository, and in a repository with no commits. Both raise
 ValueError with the reason, never a report whose churn number is silently absent.
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.hotspots import NoCommitsError, git_churn
+from archy.gitlog import NoCommitsError, git_churn
 
 
 def commits_per_file(root: Path, files: dict[str, Path]) -> dict[str, int]:

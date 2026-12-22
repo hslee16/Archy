@@ -18,7 +18,7 @@ Two defenses, both required before the signal is trustworthy:
 * **Commit-size normalization** - a commit touching more than `max_commit_files`
   `.py` files is dropped entirely (from both the pair counts and the per-file
   denominators), so only focused commits vote. This is why `git_cochange`'s
-  per-file `counts` differ from `hotspots.git_churn` (which caps nothing): the
+  per-file `counts` differ from `gitlog.git_churn` (which caps nothing): the
   coupling denominator is "focused commits touching this file", the honest base
   for "when I touch it in a real change, how often does the other come along".
 * **A coupling-strength threshold** - `confidence = support / min(count_a,

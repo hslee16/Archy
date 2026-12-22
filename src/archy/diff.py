@@ -81,7 +81,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.strict_scope import scope_fields
+from archy.strict_coverage import scope_fields
 
 
 class Snapshot(BaseModel):
