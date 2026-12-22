@@ -382,19 +382,17 @@ def _decorator_names(func_node, source: bytes) -> tuple[str, ...]:
     parent = func_node.parent
     if parent is None or parent.type != "decorated_definition":
         return ()
-    names: list[str] = []
-    for child in parent.children:
-        if child.type != "decorator":
-            continue
-        expr = next((c for c in child.named_children), None)
-        if expr is None:
-            continue
-        if expr.type == "call":
-            fn = expr.child_by_field_name("function")
-            if fn is not None:
-                expr = fn
-        names.append(_node_text(expr, source))
-    return tuple(names)
+    heads = (_decorator_head(c) for c in parent.children if c.type == "decorator")
+    return tuple(_node_text(head, source) for head in heads if head is not None)
+
+
+def _decorator_head(decorator):
+    """The expression a decorator names, with any call wrapper stripped."""
+    expr = next((c for c in decorator.named_children), None)
+    if expr is None or expr.type != "call":
+        return expr
+    fn = expr.child_by_field_name("function")
+    return expr if fn is None else fn
 
 
 def _is_trivial_body(func_node) -> bool:

@@ -55,6 +55,24 @@ def _compile_pattern(pattern: str) -> re.Pattern[str]:
     return compiled
 
 
+# A glob is read left to right as `**`, `*`, or one literal character.
+_TOKEN = re.compile(r"\*\*|\*|[^*]")
+
+
+def _append_token(parts: list[str], token: str) -> None:
+    """Add the regex for one glob token to `parts`."""
+    if token == "*":
+        parts.append(r"[^.]*")
+    elif token != "**":
+        parts.append(re.escape(token))
+    elif parts and parts[-1] == r"\.":
+        # Trailing `**` after a `.`: collapse the literal dot so the bare
+        # parent matches too.
+        parts[-1] = r"(?:\..*)?"
+    else:
+        parts.append(r".*")
+
+
 def _translate_pattern(pattern: str) -> str:
     # Each pattern is a dotted-name glob:
     #   `**` matches zero or more dotted segments
@@ -63,30 +81,11 @@ def _translate_pattern(pattern: str) -> str:
     # `pkg.**` is canonical for "the package and all descendants"; we expand
     # the trailing `**` into "(\..*)?$" so the package itself is covered.
     parts: list[str] = []
-    i = 0
     if is_floating_pattern(pattern):
         # Leading `**.` is zero or more WHOLE segments: `**.services.**` matches
         # `services` and `app.services.x` but not `myservices.x`.
         parts.append(r"(?:.*\.)?")
-        i = len(_FLOATING_PREFIX)
-    while i < len(pattern):
-        ch = pattern[i]
-        if ch == "*" and i + 1 < len(pattern) and pattern[i + 1] == "*":
-            # Trailing `**` after a `.`: collapse the literal dot so the bare
-            # parent matches too.
-            if parts and parts[-1] == r"\.":
-                parts.pop()
-                parts.append(r"(?:\..*)?")
-            else:
-                parts.append(r".*")
-            i += 2
-        elif ch == "*":
-            parts.append(r"[^.]*")
-            i += 1
-        elif ch == ".":
-            parts.append(r"\.")
-            i += 1
-        else:
-            parts.append(re.escape(ch))
-            i += 1
+        pattern = pattern[len(_FLOATING_PREFIX) :]
+    for token in _TOKEN.findall(pattern):
+        _append_token(parts, token)
     return "^" + "".join(parts) + "$"

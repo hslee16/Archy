@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import tokenize
+from collections.abc import Iterator
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -300,42 +301,42 @@ def _has_only_complete_type_parameter_defaults(text: str) -> bool:
     inner = text.strip()
     if not (inner.startswith("[") and inner.endswith("]")):
         return False
-    found_default = False
-    for part in _split_top_level(inner[1:-1], ","):
-        split = _split_top_level_default(part)
-        if split is None and not _is_type_parameter_name(part):
-            return False
-        if split is None:
-            continue
-        found_default = True
-        name, default = split
-        if not _is_type_parameter_name(name) or not _is_complete_expression(default):
-            return False
-    return found_default
+    parts = _split_top_level(inner[1:-1], ",")
+    return all(map(_is_complete_type_parameter, parts)) and any(
+        _split_top_level_default(part) is not None for part in parts
+    )
+
+
+def _is_complete_type_parameter(part: str) -> bool:
+    """A bare name, or a name with a complete default."""
+    split = _split_top_level_default(part)
+    if split is None:
+        return _is_type_parameter_name(part)
+    name, default = split
+    return _is_type_parameter_name(name) and _is_complete_expression(default)
 
 
 def _split_top_level(text: str, separator: str) -> list[str]:
     """Split on `separator` outside brackets and string literals."""
     parts: list[str] = []
     start = 0
-    depth = 0
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char in "\"'":
-            index = _skip_quoted(text, index)
-            continue
-        depth += _depth_delta(char)
+    for index, char, depth in _unquoted_chars(text):
         if char == separator and depth == 0:
             parts.append(text[start:index])
             start = index + 1
-        index += 1
     parts.append(text[start:])
     return parts
 
 
 def _split_top_level_default(text: str) -> tuple[str, str] | None:
     """Split `name = default` on the top-level `=`, ignoring comparisons."""
+    equals = (i for i, char, depth in _unquoted_chars(text) if char == "=" and depth == 0)
+    index = next((i for i in equals if _is_default_equals(text, i)), None)
+    return None if index is None else (text[:index], text[index + 1 :])
+
+
+def _unquoted_chars(text: str) -> Iterator[tuple[int, str, int]]:
+    """`(index, character, bracket depth after it)` for each character outside a string."""
     depth = 0
     index = 0
     while index < len(text):
@@ -344,10 +345,8 @@ def _split_top_level_default(text: str) -> tuple[str, str] | None:
             index = _skip_quoted(text, index)
             continue
         depth += _depth_delta(char)
-        if char == "=" and depth == 0 and _is_default_equals(text, index):
-            return text[:index], text[index + 1 :]
+        yield index, char, depth
         index += 1
-    return None
 
 
 def _skip_quoted(text: str, index: int) -> int:
