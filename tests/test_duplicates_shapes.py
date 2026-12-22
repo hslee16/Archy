@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from archy.complexity import (
-    FunctionComplexity,
     compute_function_complexity,
 )
+from archy.parse_models import FunctionComplexity
 
 
 def _rows(src: bytes) -> dict[str, FunctionComplexity]:

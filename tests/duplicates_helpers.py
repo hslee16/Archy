@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.complexity import FunctionComplexity, FunctionFeatures
+from archy.complexity import FunctionFeatures
 from archy.duplicates import DuplicateGroup, DuplicateMember
+from archy.parse_models import FunctionComplexity
 
 COLLECT_BODY = (
     "def {n}(xs):\n    out = []\n    for x in xs:\n        out.append(x)\n    return out\n"

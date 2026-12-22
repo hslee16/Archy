@@ -6,14 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from archy.complexity import (
-    FunctionComplexity,
-)
 from archy.duplicates import (
     DEFAULT_MIN_SIZE,
     compute_duplicates,
 )
 from archy.graph import Module
+from archy.parse_models import FunctionComplexity
 from archy.parser import ParseResult
 from tests.duplicates_helpers import make_fn
 

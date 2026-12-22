@@ -2,9 +2,12 @@
 
 A leaf beside the parser, so resolving and assembling the graph need not load tree-sitter.
 
-archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, format_names
+archy:owns        CallRef, FunctionComplexity, ImportRef, OpaqueImport, ParseResult,
+                  format_names
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
-                  ImportRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
+                  FunctionComplexity -> archy.complexity, archy.duplicates,
+                  archy.graph_assemble, ImportRef -> archy.graph_assemble,
+                  archy.graph_resolve, archy.parser,
                   format_names -> archy.cli_render_check, archy.cli_render_depth,
                   archy.cli_render_graph, archy.cli_render_history, archy.ratchet
 """
@@ -13,7 +16,30 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.complexity import FunctionComplexity
+
+class FunctionComplexity(BaseModel):
+    """A single function (or method, or nested def) and its CC.
+
+    `qualified_name` is dotted via class/function ancestors, e.g.
+    `Foo.bar` for a method or `outer.inner` for a nested def. Module
+    functions are unqualified.
+
+    `shape_hash` / `size` describe the function *body* as a normalized
+    structural fingerprint (see `archy.complexity._analyze_body`): identifiers and literals
+    are folded to placeholders, so two functions that differ only by names
+    or literal values share a hash. `size` is the count of normalized tokens
+    (an AST-node count, layout-invariant). Both power duplicate-function
+    detection (`archy.duplicates`); `shape_hash` is `""` for an empty body.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str
+    qualified_name: str
+    line: int
+    cyclomatic: int
+    shape_hash: str = ""
+    size: int = 0
 
 
 class ImportRef(BaseModel):

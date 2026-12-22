@@ -21,7 +21,6 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.complexity import FunctionComplexity
 from archy.entrypoints import Pyproject, derive_entrypoints, read_pyprojects
 from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
@@ -36,7 +35,7 @@ from archy.graph_resolve import (
     _resolve_target_names,
 )
 from archy.instability import compute_instability
-from archy.parse_models import CallRef, ImportRef, ParseResult
+from archy.parse_models import CallRef, FunctionComplexity, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 
