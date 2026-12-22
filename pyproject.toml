@@ -92,6 +92,7 @@ dev = [
     # (scope, paths), so all three OSes are snapshotted from one Linux
     # runner by parameterizing the path roots.
     "syrupy>=4.0",
+    "hegeltest>=0.6.1 ; (python_full_version >= '3.11' and platform_machine == 'arm64') or (python_full_version >= '3.11' and sys_platform != 'darwin')",
 ]
 # Optional group that pulls in numpy/scipy so the PageRank parity test in
 # tests/test_mcp_graph.py can compare our hand-rolled `_pagerank` against
