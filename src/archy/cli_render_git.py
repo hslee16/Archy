@@ -19,10 +19,10 @@ from archy.duplicates import (
     with_truncation,
 )
 from archy.hotspots import FunctionHotspot, Hotspot
-from archy.mcp_runs_git import _refactor_note, _RefactorNoteInputs
 from archy.refactor import (
     RefactorPriority,
 )
+from archy.refactor_lens import RefactorNoteInputs, refactor_note
 from archy.refactor_notes import (
     SHALLOW_HISTORY_NOTE,
     empty_window_note,
@@ -379,8 +379,8 @@ class _RefactorView(BaseModel):
 
 
 def _refactor_view_note(view: _RefactorView, *, has_rows: bool) -> str | None:
-    note = _refactor_note(
-        _RefactorNoteInputs(
+    note = refactor_note(
+        RefactorNoteInputs(
             lens=view.lens,
             missing_git=view.missing_git,
             has_rows=has_rows,

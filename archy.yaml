@@ -6,7 +6,9 @@
 #   graph     the import graph and what is computed straight from it
 #   policy    layer rules (archy.layers)
 #   analysis  features built on the graph and policy (diff, impact, simulate, ...)
-#   cli       the two front ends (CLI, MCP) and their glue
+#   cli       the command modules and their renderers
+#   mcp       the MCP server, its tools and payloads; neither it nor cli imports the other
+#   entry     `archy.cli`, which registers the commands and launches the server
 #   install   the agent-config installer; imported only by the CLI
 #
 # Lower layers must not depend on higher ones. `metrics` is the lowest layer
@@ -105,14 +107,16 @@ layers:
       - "archy.strict_coverage"
       - "archy.strict_scope"
       - "archy.refactor"
+      - "archy.refactor_lens"
+      - "archy.refactor_notes"
+      - "archy.render"
+      - "archy.scan_config"
       - "archy.simulate"
       - "archy.smell_compare"
       - "archy.smell_diff"
       - "archy.watcher"
   cli:
     modules:
-      - "archy.cli"
-      - "archy.__main__"
       - "archy.cli_app"
       - "archy.cli_check"
       - "archy.cli_conventions"
@@ -130,6 +134,8 @@ layers:
       - "archy.cli_render_graph"
       - "archy.cli_render_health"
       - "archy.cli_render_history"
+  mcp:
+    modules:
       - "archy.mcp"
       - "archy.mcp_prompts"
       - "archy.mcp_tool_descriptions"
@@ -150,33 +156,50 @@ layers:
       - "archy.mcp_runs_git"
       - "archy.mcp_runs_graph"
       - "archy.mcp_runs_health"
-      - "archy.refactor_notes"
-      - "archy.render"
-      - "archy.scan_config"
+  entry:
+    modules:
+      - "archy.cli"
+      - "archy.__main__"
   install:
     modules:
       - "archy.install.**"
 
 forbid:
+  # The CLI and the MCP server are sibling surfaces: what both need lives below them.
+  # Only the entry point, which defines `archy mcp`, may import the server.
+  - {from: cli, to: mcp}
+  - {from: mcp, to: cli}
+  - {from: cli, to: entry}
+  - {from: mcp, to: entry}
   - {from: metrics,  to: parser}
   - {from: metrics,  to: graph}
   - {from: metrics,  to: policy}
   - {from: metrics,  to: analysis}
   - {from: metrics,  to: cli}
+  - {from: metrics, to: mcp}
+  - {from: metrics, to: entry}
   - {from: metrics,  to: install}
   - {from: parser,   to: graph}
   - {from: parser,   to: policy}
   - {from: parser,   to: analysis}
   - {from: parser,   to: cli}
+  - {from: parser, to: mcp}
+  - {from: parser, to: entry}
   - {from: parser,   to: install}
   - {from: graph,    to: policy}
   - {from: graph,    to: analysis}
   - {from: graph,    to: cli}
+  - {from: graph, to: mcp}
+  - {from: graph, to: entry}
   - {from: graph,    to: install}
   - {from: policy,   to: analysis}
   - {from: policy,   to: cli}
+  - {from: policy, to: mcp}
+  - {from: policy, to: entry}
   - {from: policy,   to: install}
   - {from: analysis, to: cli}
+  - {from: analysis, to: mcp}
+  - {from: analysis, to: entry}
   - {from: analysis, to: install}
   - {from: install,  to: metrics}
   - {from: install,  to: parser}
@@ -184,6 +207,8 @@ forbid:
   - {from: install,  to: policy}
   - {from: install,  to: analysis}
   - {from: install,  to: cli}
+  - {from: install, to: mcp}
+  - {from: install, to: entry}
 
 # Directories archy must not descend into -- all hold vendored external git
 # clones created by the bench harness, gitignored and absent in CI:

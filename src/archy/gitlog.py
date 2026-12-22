@@ -23,14 +23,14 @@ archy:owns        ChangedPython, InvalidSinceError, NameStatusEntry, NoCommitsEr
                   require_commit, resolve_changed_paths, resolve_repo_root,
                   resolve_since_log_args, since_window_empty
 archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
-                  archy.mcp_runs_git, changed_python_since -> archy.health,
+                  archy.refactor_lens, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
-                  archy.mcp_runs_git, git_visible_python -> archy.diff_since,
+                  archy.refactor_lens, git_visible_python -> archy.diff_since,
                   archy.smell_diff, is_shallow_history -> archy.cli_git,
                   archy.mcp_runs_git, require_commit -> archy.gitcheckout,
                   archy.score_compare, resolve_changed_paths -> archy.cli_graph,
                   archy.mcp_runs_graph, archy.run_all,
-                  resolve_since_log_args -> archy.coupling, archy.mcp_runs_git,
+                  resolve_since_log_args -> archy.coupling, archy.refactor_lens,
                   since_window_empty -> archy.cli_git, archy.mcp_runs_git
 """
 

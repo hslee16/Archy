@@ -15,8 +15,11 @@ These are not situational. Follow them every time, whatever the task.
 4. **Never hand-edit a derived header block.** Regenerate it with
    `uv run archy conventions . --emit-headers --write`.
 5. **When CI fails, open the failing step's log, never the tally.**
+6. **The CLI does not import MCP, and MCP does not import the CLI.** Put what
+   both need in a module below them. The one allowed link is `src/archy/cli.py`
+   launching the server for `archy mcp`. `archy check .` enforces this.
 
-All five are equally binding, and their order carries no priority. The first
+All six are equally binding, and their order carries no priority. The first
 two come first because they go wrong quietly: a push to `main` skips review
 without any error, and a GraphQL call can exit 0 having changed nothing. The
 reasons for each are in the sections below.
