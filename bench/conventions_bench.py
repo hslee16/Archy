@@ -95,16 +95,13 @@ def _check_base(report: dict, e: dict):
 
 
 def _check_constant(report: dict, e: dict):
-    for b in report["bases"]:
-        if b["base"] != e["family"]:
-            continue
-        for c in b["shared_constants"]:
-            if c["name"] == e["constant"]:
-                return _constant_values(c, e)
-        return False, "family {} declares no shared constant {!r}".format(
-            e["family"], e["constant"]
-        )
-    return False, "no kind family named {!r}".format(e["family"])
+    family = next((b for b in report["bases"] if b["base"] == e["family"]), None)
+    if family is None:
+        return False, "no kind family named {!r}".format(e["family"])
+    for c in family["shared_constants"]:
+        if c["name"] == e["constant"]:
+            return _constant_values(c, e)
+    return False, "family {} declares no shared constant {!r}".format(e["family"], e["constant"])
 
 
 def _constant_values(c: dict, e: dict):
@@ -297,6 +294,10 @@ def _print_totals(totals: dict[str, list[int]]) -> None:
             continue
         got, tot = totals[s]
         print(f"  {s:<12} {got}/{tot}  ({100 * got / tot:.0f}%)")
+    _print_fit_warning(totals)
+
+
+def _print_fit_warning(totals: dict[str, list[int]]) -> None:
     if "development" in totals and "heldout" in totals:
         d = totals["development"][0] / totals["development"][1]
         h = totals["heldout"][0] / totals["heldout"][1]

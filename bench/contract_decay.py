@@ -159,10 +159,13 @@ def _ini_modules(raw: str) -> tuple[set[str], int]:
             continue
         if ":contract:" in section_name:
             count += 1
-        for key in MODULE_KEYS:
-            if parser.has_option(section_name, key):
-                modules.update(_as_names(parser.get(section_name, key)))
+        modules.update(_section_names(parser, section_name))
     return modules, count
+
+
+def _section_names(parser: configparser.ConfigParser, section: str) -> set[str]:
+    values = (parser.get(section, key) for key in MODULE_KEYS if parser.has_option(section, key))
+    return {name for value in values for name in _as_names(value)}
 
 
 def _as_names(value: object) -> set[str]:
@@ -230,13 +233,9 @@ def _named_by(module: str, names: tuple[str, ...], roots: frozenset[str] = froze
       `cloudai.installer` and so on. Matching those absolutely said seven of
       cloudai's eight names were missing, when every one of them exists.
     """
-    for name in names:
-        stem = name[:-2] if name.endswith(".*") else name
-        candidates = [stem, *(f"{root}.{stem}" for root in roots)]
-        for candidate in candidates:
-            if module == candidate or module.startswith(candidate + "."):
-                return True
-    return False
+    stems = (name[:-2] if name.endswith(".*") else name for name in names)
+    candidates = (c for stem in stems for c in (stem, *(f"{root}.{stem}" for root in roots)))
+    return any(module == c or module.startswith(c + ".") for c in candidates)
 
 
 def _internal_modules(graph) -> list[str]:
@@ -372,12 +371,12 @@ def _transitions(by_repo: dict[str, list[dict]]) -> tuple[list, list, list]:
         held = set(prev["broken_names"]) & set(curr["broken_names"])
         if held:
             standing.append((repo, len(held)))
-        for name in gone:
-            resolved.append((repo, name))
-            # The rule set changed in the same step the violation vanished:
-            # consistent with the rule being edited rather than obeyed.
-            if prev["config_hash"] != curr["config_hash"]:
-                relaxed.append((repo, name))
+        vanished = [(repo, name) for name in gone]
+        resolved += vanished
+        # The rule set changed in the same step the violation vanished:
+        # consistent with the rule being edited rather than obeyed.
+        if prev["config_hash"] != curr["config_hash"]:
+            relaxed += vanished
     return standing, relaxed, resolved
 
 
@@ -486,6 +485,22 @@ def _load_ok_rows() -> list[dict]:
     return [r for r in rows if r.get("status") == "ok"]
 
 
+def _measure_entry(repo: str, args: argparse.Namespace, ledger: Ledger) -> None:
+    """Clone, sample and measure one corpus repo, reporting why if it cannot be."""
+    tree = clone(repo)
+    if tree is None:
+        print("      clone failed", flush=True)
+        return
+    shas = sample_commits(tree, args.samples)
+    if len(shas) < 3:
+        print(f"      skipped: {len(shas)} commits since adoption, need 3+", flush=True)
+        return
+    try:
+        measure_repo(repo, tree, shas, ledger, args.timeout)
+    except Exception as exc:
+        print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--measure", action="store_true")
@@ -505,20 +520,8 @@ def main() -> int:
 
     corpus = json.loads(CORPUS.read_text())["repos"][: args.repos]
     for index, entry in enumerate(corpus, 1):
-        repo = entry["repo"]
-        print(f"[{index}/{len(corpus)}] {repo}", flush=True)
-        tree = clone(repo)
-        if tree is None:
-            print("      clone failed", flush=True)
-            continue
-        shas = sample_commits(tree, args.samples)
-        if len(shas) < 3:
-            print(f"      skipped: {len(shas)} commits since adoption, need 3+", flush=True)
-            continue
-        try:
-            measure_repo(repo, tree, shas, ledger, args.timeout)
-        except Exception as exc:
-            print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[{index}/{len(corpus)}] {entry['repo']}", flush=True)
+        _measure_entry(entry["repo"], args, ledger)
 
     print("\n" + summarize(_load_ok_rows()))
     return 0
