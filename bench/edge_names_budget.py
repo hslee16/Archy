@@ -15,6 +15,7 @@ archy:owns        compare, main, sizes
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 from pathlib import Path
 
@@ -53,13 +54,30 @@ def _busiest(root: Path) -> list[str]:
     return sorted(fan_in, key=lambda m: (-fan_in[m], m))[:_FOCUSED_MODULES]
 
 
+def _focused(root: Path, busiest: list[str], **options) -> int:
+    return sum(_size(root, "summary", focus=[m], **options) for m in busiest)
+
+
 def sizes(root: Path) -> dict[str, int]:
-    return {
+    busiest = _busiest(root)
+    row = {
         "summary": _size(root, "summary"),
         "full": _size(root, "full"),
         "full_external": _size(root, "full", internal_only=False),
-        "focused": sum(_size(root, "summary", focus=[m]) for m in _busiest(root)),
+        "focused": _focused(root, busiest),
     }
+    # `main` has no `include_names`; the opt-in size is reported, not budgeted.
+    if "include_names" in inspect.signature(run_graph).parameters:
+        row["focused_opt_in"] = _focused(root, busiest, include_names=True)
+    return row
+
+
+def _opt_in_note(before: dict, after: dict) -> str:
+    """The focused size with `include_names`, against `main`'s; no budget applies."""
+    if "focused_opt_in" not in after:
+        return ""
+    growth = after["focused_opt_in"] / before["focused"] - 1
+    return f", focused with include_names (not budgeted) {growth:+.1%}"
 
 
 def compare(before: dict, after: dict) -> int:
@@ -72,7 +90,7 @@ def compare(before: dict, after: dict) -> int:
             worst[view] = max(worst[view], growth)
             over += growth > limit
             cells.append(f"{view} {row[view]} -> {after[name][view]} ({growth:+.1%})")
-        print(f"{name}: " + ", ".join(cells))
+        print(f"{name}: " + ", ".join(cells) + _opt_in_note(row, after[name]))
     totals = {v: sum(r[v] for r in after.values()) / sum(r[v] for r in before.values()) - 1
               for v in _BUDGET}  # fmt: skip
     print("worst: " + ", ".join(f"{v} {g:+.1%}" for v, g in worst.items()))

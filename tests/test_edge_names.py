@@ -12,10 +12,12 @@ from archy.cli import main
 from archy.diff import DiffReport
 from archy.graph import build_graph
 from archy.index import build_graph_cached
+from archy.mcp import create_server
 from archy.mcp_runs_check import run_check, run_cycles
 from archy.mcp_runs_diff import run_diff
-from archy.mcp_runs_graph import run_graph
+from archy.mcp_runs_graph import run_graph, run_graph_focus
 from archy.parse_models import format_names
+from tests.mcp_helpers import call_tool
 
 
 def _write(root: Path, files: dict[str, str]) -> Path:
@@ -118,20 +120,72 @@ def test_graph_shows_names_in_text_json_and_mcp(project: Path) -> None:
     assert by_pair["pkg.named", "pkg.mid.impl"] == ["A", "B"]
     assert by_pair["pkg.plain", "pkg.sub"] is None
 
-    focused = _graph_over_mcp(project, ["pkg.named", "pkg.plain"])
+    focused = _graph_over_mcp(project, ["pkg.named", "pkg.plain"], include_names=True)
     sent = {(e["source"], e["target"]): e["names"] for e in focused["edges"]}
     assert sent["pkg.named", "pkg.mid.impl"] == ["A", "B"]
     # A statement that hides its names sends null, not an absent key.
     assert sent["pkg.plain", "pkg.sub"] is None
 
-    # The full dump was over the size budget with them: the key is left out,
-    # because a null would say the names are unknown.
-    dumped = _graph_over_mcp(project, None)
-    assert dumped["edges"]
-    assert all("names" not in edge for edge in dumped["edges"])
+
+@pytest.mark.parametrize(
+    ("focus", "include_names"),
+    [
+        (["pkg.named"], False),
+        # The full dump never carries them, whether or not they were asked for.
+        (None, False),
+        (None, True),
+    ],
+)
+def test_the_graph_leaves_the_names_key_out(
+    project: Path, focus: list[str] | None, include_names: bool
+) -> None:
+    # Left out, not null: a null would say the names are unknown.
+    payload = _graph_over_mcp(project, focus, include_names=include_names)
+    assert payload["edges"]
+    assert all("names" not in edge for edge in payload["edges"])
 
 
-def _graph_over_mcp(project: Path, focus: list[str] | None) -> dict:
+@pytest.mark.parametrize("include_names", [False, True])
+def test_the_registered_tool_passes_include_names_through(
+    project: Path, include_names: bool
+) -> None:
+    arguments: dict[str, object] = {"path": str(project), "focus": ["pkg.named"]}
+    if include_names:
+        arguments["include_names"] = True
+    _content, wire = call_tool(create_server(), "archy_graph", arguments)
+    assert wire is not None
+    # A union return type is sent under `result`.
+    edges = wire["result"]["edges"]
+    assert edges
+    assert all(("names" in edge) is include_names for edge in edges)
+
+
+def test_include_names_is_off_unless_asked_for(project: Path) -> None:
+    focused = run_graph_focus(
+        project, modules=["pkg.named"], depth=1, direction="both", internal_only=True
+    )
+    routed = run_graph(
+        project,
+        response_format="summary",
+        focus=["pkg.named"],
+        direction="both",
+        internal_only=True,
+        max_nodes=500,
+        top_n=20,
+    )
+    for payload in (focused, routed):
+        edges = payload.model_dump(mode="json")["edges"]
+        assert edges
+        assert all("names" not in edge for edge in edges)
+
+
+def test_a_focus_that_matches_nothing_takes_include_names(project: Path) -> None:
+    payload = _graph_over_mcp(project, ["pkg.nothing"], include_names=True)
+    assert payload["unresolved"] == ["pkg.nothing"]
+    assert payload["edges"] == []
+
+
+def _graph_over_mcp(project: Path, focus: list[str] | None, *, include_names: bool) -> dict:
     """What `archy_graph` sends for the full dump, or for `focus`."""
     return run_graph(
         project,
@@ -142,6 +196,7 @@ def _graph_over_mcp(project: Path, focus: list[str] | None) -> dict:
         internal_only=True,
         max_nodes=500,
         top_n=20,
+        include_names=include_names,
     ).model_dump(mode="json")
 
 
