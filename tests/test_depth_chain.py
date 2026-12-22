@@ -116,6 +116,36 @@ def test_among_equal_cuts_the_import_outside_tests_is_taken() -> None:
     assert _cut(chain) == [("a", "t")]
 
 
+def test_a_smaller_cut_in_a_test_beats_a_larger_one_outside() -> None:
+    """t->z is one import written in a test; x->t and y->t are two that are not."""
+    paths = {"t": "tests/test_t.py"}
+    chain = _chain(_graph(("x", "t"), ("y", "t"), ("t", "z"), paths=paths))
+
+    assert _cut(chain) == [("t", "z")]
+
+
+def test_every_tied_chain_from_a_test_is_counted() -> None:
+    chain = _chain(_graph(("a", "b"), ("a", "c"), paths={"a": "tests/test_a.py"}))
+
+    assert (chain.ties, chain.test_rooted_ties) == (2, 2)
+
+
+def test_the_text_elides_a_large_cycle_and_notes_untried_imports_once() -> None:
+    ring = [f"r{i}" for i in range(7)]
+    edges = list(zip(ring, ring[1:] + ring[:1], strict=True))
+    g = _graph(("a", "r0"), *edges, ("x", "y"))
+
+    text = "\n".join(_depth_chain_lines(_chain(g)))
+
+    assert "cycle of 7 modules (r0, r1, r2, r3, r4, +2 more)" in text
+    assert text.count("imports inside a cycle were not tried") == 1
+    two = _graph(("a", "r0"), *edges, ("x", "y"), ("y", "z"))
+    two.add_edge("r0", "w")
+    text = "\n".join(_depth_chain_lines(_chain(two)))
+    assert "# no single import shortens every longest chain (imports inside" in text
+    assert text.count("imports inside a cycle were not tried") == 1
+
+
 def _fan(width: int) -> nx.DiGraph:
     return _graph(*[e for i in range(width) for e in (("a", f"b{i:02}"), (f"b{i:02}", "c"))])
 
@@ -174,7 +204,7 @@ def test_the_text_states_facts_for_each_shape() -> None:
     fan = "\n".join(_depth_chain_lines(_chain(_fan(11))))
     assert "12 chains" not in fan
     assert "# longest chain: 2 links, one of 11 chains that long; " in fan
-    assert "it does not start in a test (0 of the 11 do)" in fan
+    assert "it does not start in a test, and none of them does" in fan
     assert "# no single import shortens every longest chain\n" in fan
     assert "is 11 imports, too many to list" in fan
 
@@ -185,6 +215,13 @@ def test_the_text_states_facts_for_each_shape() -> None:
     assert "#   -> z  (1 of 2 imports joining these steps)" in cycle
     assert "# without this import the longest chain is 1 link, not 2 " in cycle
     assert "(imports inside a cycle were not tried):\n#   a -> p  (line: ?)" in cycle
+
+
+def test_the_text_counts_the_tied_chains_that_start_in_a_test() -> None:
+    paths = {"x": "tests/test_x.py", "a": "pkg/a.py"}
+    text = "\n".join(_depth_chain_lines(_chain(_graph(("a", "b"), ("x", "b"), paths=paths))))
+
+    assert "it does not start in a test (1 of the 2 do)" in text
 
 
 def test_the_text_says_every_chain_starts_in_a_test() -> None:
@@ -280,6 +317,11 @@ def test_diff_reports_the_chain_when_depth_moves_and_not_otherwise(tmp_path: Pat
 
     text, as_json, wire = _diffs(tmp_path)
     assert "longest chain" not in text
+    assert as_json is None and wire is None
+
+    # A second importer of c moves the score and leaves the depth at 2.
+    _write(tmp_path, {"pkg/e.py": "from pkg.c import g\n"})
+    _, as_json, wire = _diffs(tmp_path)
     assert as_json is None and wire is None
 
     _write(tmp_path, {"pkg/c.py": "import pkg.d\n\ndef g(): ...\n", "pkg/d.py": ""})

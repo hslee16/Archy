@@ -41,6 +41,8 @@ def _tests(chain: DepthChain) -> str:
         return starts
     if chain.test_rooted_ties == chain.ties:
         return f"{starts}, as does every one of them"
+    if not chain.test_rooted_ties:
+        return f"{starts}, and none of them does"
     return f"{starts} ({chain.test_rooted_ties} of the {chain.ties} do)"
 
 
