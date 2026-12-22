@@ -22,6 +22,7 @@ from archy.cycles import (
     scan_cycles,
 )
 from archy.depth_chain import find_depth_chain
+from archy.diff_since import baseline_at_ref
 from archy.graph import (
     internal_module_count,
     zero_modules_reason,
@@ -222,7 +223,7 @@ def run_score_comparison(
             f"compare_to only reports a change, so it cannot be combined with {', '.join(used)}."
         )
     comparison, current, graph = compare_to_ref(
-        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to")
+        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to", baseline_at_ref)
     )
     return ScorePayload(
         overall=current.score.overall,

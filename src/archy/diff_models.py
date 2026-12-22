@@ -1,4 +1,4 @@
-"""Result types for what changed between two snapshots.
+"""Result types for what changed between two snapshots, and the types of the scans behind them.
 
 They live apart from `archy.diff` so that a module needing only the shapes does
 not import the scan and comparison behind them.
@@ -22,10 +22,20 @@ archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_summary,
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+
 from pydantic import BaseModel, ConfigDict
 
 from archy.cycles import Cycle
 from archy.layers_models import ReachViolation, SdpViolation, Violation
+
+# `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
+LoadPair = Callable[[Path], tuple]
+
+
+# `(project folder) -> archy.yaml's scan options`, so smells cover the same files.
+ScanOptions = Callable[[Path], dict]
 
 
 class ScoreDelta(BaseModel):

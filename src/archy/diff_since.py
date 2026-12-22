@@ -6,16 +6,16 @@ raises. Same snapshot, same `compute_diff`: only where the baseline comes from
 changes.
 
 archy:owns        baseline_at_ref
-archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_diff,
-                  archy.score_compare
+archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
+                  archy.mcp_runs_diff
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
 from archy.diff import Snapshot, take_snapshot
+from archy.diff_models import LoadPair, ScanOptions
 from archy.gitcheckout import checkout_at
 from archy.gitlog import git_visible_python
 from archy.graph import scanning_ref
@@ -23,13 +23,6 @@ from archy.health import python_files
 from archy.layers import discover_config
 from archy.layers_config import health_rules
 from archy.smell_diff import collect_smells
-
-# `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
-LoadPair = Callable[[Path], tuple]
-
-
-# `(project folder) -> archy.yaml's scan options`, so smells cover the same files.
-ScanOptions = Callable[[Path], dict]
 
 
 def _never_in_a_ref(path: Path, scan: ScanOptions) -> frozenset[str]:
