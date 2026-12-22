@@ -107,46 +107,66 @@ def main() -> int:
         file=sys.stderr,
     )
 
-    rows: list[dict] = []
-    for proj in manifest:
-        name = proj["name"]
-        print(f"# {name:13s}", end="", file=sys.stderr, flush=True)
-        root = clone_or_update(proj)
-        if root is None:
-            print("  SKIP (clone/checkout failed)", file=sys.stderr)
-            continue
-        try:
-            results = {wname: run_hotspots(root, since=since) for wname, since in WINDOWS}
-        except Exception as exc:
-            print(f"  SKIP (sweep error: {exc})", file=sys.stderr)
-            continue
-        modules: dict[str, set[str]] = {
-            wname: {h["module"] for h in results[wname]} for wname, _ in WINDOWS
-        }
-        full_mods = modules["full"]
-        twelve = modules["12mo"]
-        row = {
-            "name": name,
-            "sha": proj["sha"],
-            "top_full": len(full_mods),
-            "top_12mo": len(twelve),
-            "top_6mo": len(modules["6mo"]),
-            "j_full_12mo": jaccard(full_mods, twelve),
-            "j_full_6mo": jaccard(full_mods, modules["6mo"]),
-            "j_12mo_6mo": jaccard(twelve, modules["6mo"]),
-            "stale_full_count": len(full_mods - twelve),
-            "stale_full_frac": (
-                len(full_mods - twelve) / len(full_mods) if full_mods else float("nan")
-            ),
-        }
-        rows.append(row)
-        print(
-            f"  full={len(full_mods)} 12mo={len(twelve)} "
-            f"j(full,12mo)={row['j_full_12mo']:.2f} "
-            f"stale_frac={row['stale_full_frac']:.2f}",
-            file=sys.stderr,
-        )
+    rows = [row for proj in manifest if (row := _sweep_project(proj)) is not None]
+    report = _report(rows)
+    if args.stdout:
+        sys.stdout.write(report)
+    else:
+        RESULTS.write_text(report)
+        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+    return 0
 
+
+def _sweep_project(proj: dict) -> dict | None:
+    name = proj["name"]
+    print(f"# {name:13s}", end="", file=sys.stderr, flush=True)
+    root = clone_or_update(proj)
+    if root is None:
+        print("  SKIP (clone/checkout failed)", file=sys.stderr)
+        return None
+    try:
+        results = {wname: run_hotspots(root, since=since) for wname, since in WINDOWS}
+    except Exception as exc:
+        print(f"  SKIP (sweep error: {exc})", file=sys.stderr)
+        return None
+    modules: dict[str, set[str]] = {
+        wname: {h["module"] for h in results[wname]} for wname, _ in WINDOWS
+    }
+    row = _window_row(name, proj["sha"], modules)
+    print(
+        f"  full={len(modules['full'])} 12mo={len(modules['12mo'])} "
+        f"j(full,12mo)={row['j_full_12mo']:.2f} "
+        f"stale_frac={row['stale_full_frac']:.2f}",
+        file=sys.stderr,
+    )
+    return row
+
+
+def _window_row(name: str, sha: str, modules: dict[str, set[str]]) -> dict:
+    full_mods = modules["full"]
+    twelve = modules["12mo"]
+    return {
+        "name": name,
+        "sha": sha,
+        "top_full": len(full_mods),
+        "top_12mo": len(twelve),
+        "top_6mo": len(modules["6mo"]),
+        "j_full_12mo": jaccard(full_mods, twelve),
+        "j_full_6mo": jaccard(full_mods, modules["6mo"]),
+        "j_12mo_6mo": jaccard(twelve, modules["6mo"]),
+        "stale_full_count": len(full_mods - twelve),
+        "stale_full_frac": (
+            len(full_mods - twelve) / len(full_mods) if full_mods else float("nan")
+        ),
+    }
+
+
+def _median(rows: list[dict], key: str) -> str:
+    vals = [r[key] for r in rows if isinstance(r[key], float) and r[key] == r[key]]
+    return f"{statistics.median(vals):.3f}" if vals else "n/a"
+
+
+def _report(rows: list[dict]) -> str:
     out_lines: list[str] = []
 
     def emit(line: str = "") -> None:
@@ -181,47 +201,30 @@ def main() -> int:
     emit("| " + " | ".join(cols) + " |")
     emit("| " + " | ".join("---" if c in ("project", "sha") else "---:" for c in cols) + " |")
     for r in rows:
-        emit(
-            "| {name} | `{sha}` | {tf} | {tt} | {ts} | "
-            "{jft:.2f} | {jfs:.2f} | {jts:.2f} | {sff} |".format(
-                name=r["name"],
-                sha=r["sha"],
-                tf=r["top_full"],
-                tt=r["top_12mo"],
-                ts=r["top_6mo"],
-                jft=r["j_full_12mo"],
-                jfs=r["j_full_6mo"],
-                jts=r["j_12mo_6mo"],
-                sff=(
-                    f"{r['stale_full_frac']:.2f}"
-                    if r["stale_full_frac"] == r["stale_full_frac"]  # NaN check
-                    else "n/a"
-                ),
-            )
-        )
+        emit(_table_row(r))
 
     emit()
     emit("## Aggregate (median across projects)")
     emit()
 
-    def median(key: str) -> str:
-        vals = [r[key] for r in rows if isinstance(r[key], float) and r[key] == r[key]]
-        return f"{statistics.median(vals):.3f}" if vals else "n/a"
-
     emit("| metric | median |")
     emit("| --- | ---: |")
-    emit(f"| J(full, 12mo) | {median('j_full_12mo')} |")
-    emit(f"| J(full, 6mo)  | {median('j_full_6mo')} |")
-    emit(f"| J(12mo, 6mo)  | {median('j_12mo_6mo')} |")
-    emit(f"| stale_full_frac | {median('stale_full_frac')} |")
+    emit(f"| J(full, 12mo) | {_median(rows, 'j_full_12mo')} |")
+    emit(f"| J(full, 6mo)  | {_median(rows, 'j_full_6mo')} |")
+    emit(f"| J(12mo, 6mo)  | {_median(rows, 'j_12mo_6mo')} |")
+    emit(f"| stale_full_frac | {_median(rows, 'stale_full_frac')} |")
 
-    report = "\n".join(out_lines) + "\n"
-    if args.stdout:
-        sys.stdout.write(report)
-    else:
-        RESULTS.write_text(report)
-        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
-    return 0
+    return "\n".join(out_lines) + "\n"
+
+
+def _table_row(r: dict) -> str:
+    stale = r["stale_full_frac"]
+    # NaN is the only value unequal to itself.
+    shown = f"{stale:.2f}" if stale == stale else "n/a"
+    return (
+        f"| {r['name']} | `{r['sha']}` | {r['top_full']} | {r['top_12mo']} | {r['top_6mo']} | "
+        f"{r['j_full_12mo']:.2f} | {r['j_full_6mo']:.2f} | {r['j_12mo_6mo']:.2f} | {shown} |"
+    )
 
 
 if __name__ == "__main__":
