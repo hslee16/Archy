@@ -13,7 +13,9 @@ Item kinds:
 * ``sdp_violation_added`` / ``sdp_violation_resolved`` - same as violation
 * ``required_reach_violation_added`` / ``..._resolved`` - risk = the offending
   module's edit_risk (0.0 for a whole-rule item, which names no module)
-* ``score_component_drop`` / ``score_component_gain`` - risk = clamp(|delta| * 5, 0, 1)
+* ``score_component_drop`` / ``score_component_gain`` - risk = clamp(|delta| * 5, 0, 1);
+  listed only when |delta| is above `score_compare_models.NOISE`, so a change
+  that prints as 0.000 is not one (#1717)
 
 Score-component items use magnitude rather than module risk because they're
 project-wide signals with no module to weight against. The x5 scaler maps
@@ -42,6 +44,7 @@ from archy.cycles import Cycle
 from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
 from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
+from archy.score_compare_models import NOISE
 from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
@@ -195,7 +198,8 @@ _CYCLE_DEPTH_NOTE = "a new cycle can raise depth by collapsing its modules, so n
 
 
 def _may_be_the_new_cycle(diff: DiffReport) -> bool:
-    return bool(diff.cycles.added) and diff.score_delta is not None and diff.score_delta.depth > 0
+    score = diff.score_delta
+    return bool(diff.cycles.added) and score is not None and score.depth > NOISE
 
 
 def _score_gain_item(
@@ -310,7 +314,7 @@ def _collect_regressions(
     drops = [
         _score_drop_item(name, delta, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta < 0
+        if delta < -NOISE
     ]
     return _weighted(findings, risk) + drops
 
@@ -370,7 +374,7 @@ def _collect_improvements(
     gains = [
         _score_gain_item(name, delta, diff, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta > 0
+        if delta > NOISE
     ]
     return _weighted(findings, risk) + gains
 
