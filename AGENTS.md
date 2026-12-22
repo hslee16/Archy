@@ -82,7 +82,8 @@ Fetch the job's failing *step*, then its log.
 
 - **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`
   The command wiring stays in the `src/archy/cli_*.py` command modules, which
-  `src/archy/cli.py` imports to register on `main`.
+  `src/archy/cli.py` imports to register on `main` (`mcp` alone is defined in
+  `cli.py`).
 - **CLI JSON:** the `_<cmd>_to_dict` payload, in the same `cli_render_*.py` files.
 - **MCP payload:** the tool's return model in `src/archy/mcp_payloads.py`. The
   tool wiring stays in `src/archy/mcp.py` and the work behind each tool in

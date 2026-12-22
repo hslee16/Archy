@@ -1,6 +1,6 @@
-"""Commands that manage archy itself: `install`, `uninstall`, `mcp` and `index`.
+"""Commands that manage archy itself: `install`, `uninstall` and `index`.
 
-archy:owns        index, index_clear, index_status, index_sync, install, mcp, uninstall
+archy:owns        index, index_clear, index_status, index_sync, install, uninstall
 """
 
 from __future__ import annotations
@@ -25,14 +25,6 @@ if TYPE_CHECKING:
     # Type-only: archy.install is imported lazily inside `install` to keep startup cheap.
     from archy.install import ConfigPreview, Scope
     from archy.install.writer import DryRunWriteSystem
-
-
-@main.command()
-def mcp() -> None:
-    """Run archy as an MCP server on stdio for AI agent integration."""
-    from archy.mcp import create_server
-
-    create_server().run()
 
 
 @main.group()
