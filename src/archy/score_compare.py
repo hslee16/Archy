@@ -1,7 +1,8 @@
 """`score --compare-to REF`: findings added and resolved since a git ref, then the score (#604).
 
 Nothing here measures anything new. The base is `diff --since`'s
-(`diff_since.baseline_at_ref`) and the added and resolved findings are
+(`diff_since.baseline_at_ref`, which the
+caller passes in) and the added and resolved findings are
 `diff.compute_diff`'s, so the two commands cannot disagree on which finding is
 the same one. This only decides whether the two sides can be compared, names the
 score change, and says what the reader should not conclude from it.
@@ -17,13 +18,14 @@ archy:mirrored-by Surface -> archy.cli_history, archy.mcp_runs_check,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 import networkx as nx
 
 from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
-from archy.diff_since import LoadPair, ScanOptions, baseline_at_ref
+from archy.diff_models import LoadPair, ScanOptions
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph import ScanTooLargeError, zero_modules_reason
 from archy.graph_namespace import namespace_gap_reason
@@ -54,12 +56,18 @@ NOT_ANCESTOR_NOTE = (
 )
 
 
+# `diff_since.baseline_at_ref`: a snapshot of a project as it was at a ref. Injected,
+# so comparing does not import the git checkout and scan behind it.
+LoadBaseline = Callable[[Path, str, LoadPair, ScanOptions], Snapshot]
+
+
 class Surface(NamedTuple):
-    """How the caller scans, and what it called the ref: the CLI's way or MCP's."""
+    """How the caller scans and loads the base, and what it called the ref."""
 
     load_pair: LoadPair
     scan: ScanOptions
     option: str
+    load_baseline: LoadBaseline
 
 
 class Compared(NamedTuple):
@@ -146,7 +154,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
         return graph, full
 
     try:
-        snapshot = baseline_at_ref(path, ref, _load, surface.scan)
+        snapshot = surface.load_baseline(path, ref, _load, surface.scan)
     except (ValueError, LayerConfigError, ScanTooLargeError) as exc:
         reason = str(exc)
         if folder := seen.get("folder"):

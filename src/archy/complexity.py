@@ -14,12 +14,11 @@ Module-level branches (top-level `if`/`for` outside any function) are
 not counted anywhere - they don't belong to any function, and Python's
 module scope doesn't have a CC analogue.
 
-archy:owns        FunctionComplexity, FunctionFeatures, compute_function_complexity,
+archy:owns        FunctionFeatures, compute_function_complexity,
                   extract_function_features, extract_token_bags, walk_functions
-archy:mirrored-by FunctionComplexity -> archy.duplicates, archy.graph_assemble,
-                  archy.parse_models, FunctionFeatures -> archy.duplicates,
-                  archy.smell_diff, extract_function_features -> archy.duplicates,
-                  archy.smell_diff, extract_token_bags -> archy.duplicates,
+archy:mirrored-by FunctionFeatures -> archy.duplicates, archy.smell_diff,
+                  extract_function_features -> archy.duplicates, archy.smell_diff,
+                  extract_token_bags -> archy.duplicates,
                   bench.duplicates_recall_experiment, bench.embedding_oracle_a_target
 """
 
@@ -31,6 +30,8 @@ from collections import Counter
 import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
 from tree_sitter import Language, Node, Parser
+
+from archy.parse_models import FunctionComplexity
 
 PY_LANGUAGE = Language(tsp.language())
 
@@ -54,31 +55,6 @@ _BRANCH_NODE_TYPES = frozenset(
         "if_clause",
     }
 )
-
-
-class FunctionComplexity(BaseModel):
-    """A single function (or method, or nested def) and its CC.
-
-    `qualified_name` is dotted via class/function ancestors, e.g.
-    `Foo.bar` for a method or `outer.inner` for a nested def. Module
-    functions are unqualified.
-
-    `shape_hash` / `size` describe the function *body* as a normalized
-    structural fingerprint (see `_analyze_body`): identifiers and literals
-    are folded to placeholders, so two functions that differ only by names
-    or literal values share a hash. `size` is the count of normalized tokens
-    (an AST-node count, layout-invariant). Both power duplicate-function
-    detection (`archy.duplicates`); `shape_hash` is `""` for an empty body.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    qualified_name: str
-    line: int
-    cyclomatic: int
-    shape_hash: str = ""
-    size: int = 0
 
 
 def _parse(source: bytes):

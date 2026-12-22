@@ -20,6 +20,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.cli_app import _load_graph_pair
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cycles import Cycle
 from archy.diff import CycleSetDiff, ReachViolationSetDiff, ScoreDelta, SdpViolationSetDiff
@@ -36,6 +37,8 @@ from archy.score_compare import (
     TOLERANCE,
     AxisScores,
     ScoreComparison,
+    Surface,
+    compare_to_ref,
     score_verdict,
 )
 from archy.smell_compare import SmellDiff
@@ -844,3 +847,23 @@ def test_the_markdown_tables_leave_acyclicity_out_and_the_terminal_keeps_it(comp
     assert "| modularity |" in markdown
     assert "| acyclicity |" not in markdown
     assert "acyclicity" in _compare_to_text(c)
+
+
+def test_the_base_comes_from_the_loader_the_caller_passes(repo: Path):
+    def scan(_folder: Path) -> dict:
+        return {}
+
+    asked: list[tuple] = []
+
+    def loader(path, ref, load_pair, scan_options):
+        asked.append((path, ref, load_pair(path), scan_options))
+        raise ValueError("the injected loader was asked")
+
+    surface = Surface(_load_graph_pair, scan, "--compare-to", loader)
+    comparison = compare_to_ref(repo, "HEAD", surface).comparison
+
+    [(path, ref, (graph, _full), scan_options)] = asked
+    assert (path, ref, scan_options) == (repo, "HEAD", scan)
+    assert len(graph) > 0  # the pair it was handed scans the folder
+    assert comparison.not_compared is not None
+    assert comparison.not_compared.endswith("the injected loader was asked")

@@ -1,27 +1,41 @@
-"""Result types for what changed between two snapshots.
+"""Result types for what changed between two snapshots, and the types of the scans behind them.
 
 They live apart from `archy.diff` so that a module needing only the shapes does
 not import the scan and comparison behind them.
 
-archy:owns        CycleSetDiff, ReachViolationSetDiff, ScoreDelta, SdpViolationSetDiff,
-                  ViolationSetDiff, depth_moved
-archy:mirrored-by CycleSetDiff -> archy.diff, archy.score_compare_models,
-                  archy.simulate, ReachViolationSetDiff -> archy.diff,
+archy:owns        CycleSetDiff, DiffSummary, DiffSummaryItem, ReachViolationSetDiff,
+                  ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved
+archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_summary,
+                  archy.score_compare_models, archy.simulate,
+                  DiffSummary -> archy.cli_render_common, archy.diff,
+                  archy.diff_summary, archy.simulate,
+                  ReachViolationSetDiff -> archy.diff, archy.diff_summary,
                   archy.score_compare_models, archy.simulate,
                   ScoreDelta -> archy.cli_render_common, archy.diff,
+                  archy.diff_summary, archy.score_compare_models, archy.simulate,
+                  SdpViolationSetDiff -> archy.diff, archy.diff_summary,
                   archy.score_compare_models, archy.simulate,
-                  SdpViolationSetDiff -> archy.diff, archy.score_compare_models,
-                  archy.simulate, ViolationSetDiff -> archy.diff,
+                  ViolationSetDiff -> archy.diff, archy.diff_summary,
                   archy.score_compare_models, archy.simulate,
                   depth_moved -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
+
 from pydantic import BaseModel, ConfigDict
 
 from archy.cycles import Cycle
 from archy.layers_models import ReachViolation, SdpViolation, Violation
+
+# `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
+LoadPair = Callable[[Path], tuple]
+
+
+# `(project folder) -> archy.yaml's scan options`, so smells cover the same files.
+ScanOptions = Callable[[Path], dict]
 
 
 class ScoreDelta(BaseModel):
@@ -75,3 +89,25 @@ class ReachViolationSetDiff(BaseModel):
 
     added: tuple[ReachViolation, ...] = ()
     resolved: tuple[ReachViolation, ...] = ()
+
+
+class DiffSummaryItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    kind: str
+    risk: float
+    modules: tuple[str, ...]
+    description: str
+    # `description` states the delta ("new cycle: a, b"); `prompt` reframes
+    # it as the judgment question a reviewer should answer ("...intended, or
+    # should an edge be inverted?"). Numbers don't tell a reviewer what to
+    # decide; the question does.
+    prompt: str
+
+
+class DiffSummary(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    headline: str
+    top_regressions: tuple[DiffSummaryItem, ...]
+    top_improvements: tuple[DiffSummaryItem, ...]

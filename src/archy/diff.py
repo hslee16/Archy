@@ -12,23 +12,21 @@ overwritten each capture). Sentrux uses an in-process `session_start`
 baseline; archy uses a file so the loop can survive process restarts
 and so the baseline shape is the same one the CLI emits.
 
-archy:owns        CapturedSnapshot, DiffReport, DiffSummary, DiffSummaryItem, Snapshot,
-                  StaleBaseline, compute_diff, create_baseline_command,
-                  default_baseline_path, missing_baseline_hint, read_snapshot,
-                  ref_remedy, score_delta, snapshot_to_dict, strict_baseline_problem,
-                  strict_verdict, take_snapshot, write_snapshot
+archy:owns        CapturedSnapshot, DiffReport, Snapshot, StaleBaseline, compute_diff,
+                  create_baseline_command, default_baseline_path,
+                  missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
+                  snapshot_to_dict, strict_baseline_problem, strict_verdict,
+                  take_snapshot, write_snapshot
 archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
-                  archy.score_compare, DiffSummary -> archy.cli_render_common,
-                  archy.diff_summary, archy.simulate, Snapshot -> archy.cli_history,
-                  archy.diff_since, archy.mcp_runs_diff, archy.score_compare,
-                  archy.stale_baseline, create_baseline_command -> archy.cli_history,
-                  archy.mcp_runs_diff, default_baseline_path -> archy.cli_history,
-                  archy.mcp_runs_diff, missing_baseline_hint -> archy.cli_history,
-                  archy.mcp_runs_diff, read_snapshot -> archy.cli_history,
-                  archy.mcp_runs_diff, strict_baseline_problem -> archy.cli_history,
-                  archy.mcp_runs_diff, strict_verdict -> archy.cli_history,
-                  archy.mcp_runs_diff, write_snapshot -> archy.cli_history,
-                  archy.mcp_runs_diff
+                  archy.score_compare, Snapshot -> archy.cli_history, archy.diff_since,
+                  archy.mcp_runs_diff, archy.score_compare, archy.stale_baseline,
+                  create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
+                  default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
+                  missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
+                  read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
+                  strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
+                  write_snapshot -> archy.cli_history, archy.mcp_runs_diff
 """
 
 from __future__ import annotations
@@ -45,6 +43,7 @@ from archy.cycles import Cycle, CycleEdge, find_cycles
 from archy.depth_chain import DepthChain
 from archy.diff_models import (
     CycleSetDiff,
+    DiffSummary,
     ReachViolationSetDiff,
     ScoreDelta,
     SdpViolationSetDiff,
@@ -134,28 +133,6 @@ class StaleBaseline(BaseModel):
     findings: int
     command: str
     note: str
-
-
-class DiffSummaryItem(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    kind: str
-    risk: float
-    modules: tuple[str, ...]
-    description: str
-    # `description` states the delta ("new cycle: a, b"); `prompt` reframes
-    # it as the judgment question a reviewer should answer ("...intended, or
-    # should an edge be inverted?"). Numbers don't tell a reviewer what to
-    # decide; the question does.
-    prompt: str
-
-
-class DiffSummary(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    headline: str
-    top_regressions: tuple[DiffSummaryItem, ...]
-    top_improvements: tuple[DiffSummaryItem, ...]
 
 
 class DiffReport(BaseModel):

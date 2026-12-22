@@ -201,7 +201,7 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
-        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to")
+        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to", baseline_at_ref)
         compared = compare_to_ref(path, ref, surface)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
