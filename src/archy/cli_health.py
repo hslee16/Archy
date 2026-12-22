@@ -57,13 +57,14 @@ def health(
     include_tests: bool,
     fmt: str,
 ) -> None:
-    """List functions over CodeScene-style smell thresholds, with the reason for each.
+    """List functions and files over CodeScene-style smell thresholds, with reasons.
 
-    Reports excess parameters, large methods, deep nesting, complex conditionals
-    and complex methods, each with the measured value and the value it is flagged
-    from. A diagnostic: it is not part of `archy score`. The Complex Method figure
-    is CodeScene's count, not `archy complexity` (#1160). A `--file` that
-    matches nothing is refused with the nearest names.
+    Reports excess parameters, large methods, deep nesting, complex conditionals,
+    complex methods and bumpy roads per function, and overall code complexity per
+    file, each with the measured value and the flagging threshold. A diagnostic:
+    it is not part of `archy score`. The Complex Method figure is CodeScene's
+    count, not `archy complexity` (#1160). A `--file` that matches nothing is
+    refused with the nearest names.
     """
     try:
         report = compute_health(

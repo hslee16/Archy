@@ -337,7 +337,7 @@ def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) ->
     notes = [
         f"{scan.path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
         for d in above
-        if d.smell not in flagged
+        if d.smell not in flagged and d.smell != SMELL_OVERALL
     ]
     return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
 
@@ -381,7 +381,8 @@ def file_findings(
     kept = _module_findings(tree, path, limits)
     suppressed: list[Finding] = []
     notes = [
-        f"{path}:{n}: disable={smell} does nothing; a file-level smell is turned off in archy.yaml"
+        f"{path}:{n}: disable={smell} does nothing; "
+        "a file-level smell can only be turned off in archy.yaml"
         for n, smell in directives.own.items()
         if smell == SMELL_OVERALL
     ]
@@ -395,6 +396,7 @@ def file_findings(
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
         for n in stray_directives(directives.own, used)
+        if directives.own[n] != SMELL_OVERALL
     )
     notes.extend(
         f"{path}:{n}: an archy directive after code is not supported; "

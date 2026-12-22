@@ -19,6 +19,7 @@ from archy.cli import main
 from archy.diff import Snapshot, compute_diff, read_snapshot, snapshot_to_dict
 from archy.graph import DEFAULT_IGNORED_DIRS
 from archy.health import COMPLEX_METHOD_NOTE, Thresholds, compute_health
+from archy.health_models import SMELL_OVERALL
 from archy.mcp import create_server
 from archy.smell_compare import (
     DETECTOR_VERSION,
@@ -73,6 +74,19 @@ def test_a_new_smell_is_gained_and_the_one_already_there_is_carried(tmp_path: Pa
 def test_the_same_function_is_not_a_new_finding(tmp_path: Path, after: dict[str, str]):
     diff = _compare(tmp_path, {"m.py": wide("f", WORK)}, after)
     assert len(collect_smells(tmp_path / "after").records) == 1  # the finding is still there
+    assert _outcome(diff) == ([], [])
+
+
+def _complex_file() -> str:
+    """Seven functions of five `if`s each: a mean of 6, over the file-level limit."""
+    body = "".join(f"    if a == {n}:\n        return {n}\n" for n in range(5))
+    return "".join(f"def f{n}(a):\n{body}\n" for n in range(7))
+
+
+def test_a_moved_file_keeps_its_file_level_finding(tmp_path: Path):
+    diff = _compare(tmp_path, {"m.py": _complex_file()}, {"n.py": _complex_file()})
+    records = collect_smells(tmp_path / "after").records
+    assert [r.finding.smell for r in records] == [SMELL_OVERALL]
     assert _outcome(diff) == ([], [])
 
 

@@ -58,6 +58,10 @@ SWALLOW = ("try:", "    pass", "except E:", "    print(1)")
         pytest.param(("for a in x:", *_indent(SWALLOW)) * 2, 2, id="except-is-a-level"),
         pytest.param(("if x:", f"    {TERNARY}", "for a in x:", f"    {TERNARY}"), 2, id="ternary"),
         pytest.param(("if x:", "    return 1 if x else 2") * 2, 0, id="returned-ternary"),
+        pytest.param(("if x:", "    g(1) if x else g(2)") * 2, 2, id="ternary-called"),
+        pytest.param(("async for a in x:", "    if a:", "        print(a)") * 2, 2, id="async-for"),
+        pytest.param(("if x:", "    g(1) if x else g(2)") * 2, 2, id="ternary-called"),
+        pytest.param(("async for a in x:", "    if a:", "        print(a)") * 2, 2, id="async-for"),
         pytest.param(("def g(y):", *_indent(LOOP + LOOP)), 2, id="nested-def"),
     ],
 )
@@ -97,7 +101,10 @@ def test_a_directive_does_not_suppress_a_file_level_finding():
     source = f"# archy: disable={SMELL_OVERALL}\n" + _module(*[5] * 7)
     found = file_findings(source, "m.py")
     assert [f.smell for f in found.kept] == [SMELL_OVERALL] and found.suppressed == ()
-    assert any("m.py:1: disable=Overall Code Complexity does nothing" in n for n in found.notes)
+    assert [n for n in found.notes if "disable=" in n or "directive" in n] == [
+        "m.py:1: disable=Overall Code Complexity does nothing; "
+        "a file-level smell can only be turned off in archy.yaml"
+    ]
 
 
 def test_a_file_level_finding_reaches_text_json_mcp_and_can_be_switched_off(tmp_path: Path):
@@ -136,15 +143,14 @@ def test_a_bumpy_function_reaches_text_json_and_mcp(tmp_path: Path):
 
 
 def test_two_files_flagged_as_a_whole_are_not_called_a_possible_move(tmp_path: Path):
-    """A function on line 1 lends its body to no file-level finding either."""
+    """A file-level finding is matched on the whole file, so different files stay apart."""
     before, after = tmp_path / "before", tmp_path / "after"
     for root, name, n in ((before, "a.py", 5), (after, "b.py", 6)):
         root.mkdir()
         (root / name).write_text(_module(*[n] * 7), encoding="utf-8")
     old, new = collect_smells(before), collect_smells(after)
-    assert [(r.finding.function, r.fingerprint, r.signature) for r in old.records] == [
-        ("<module>", "", "")
-    ]
+    assert [r.finding.function for r in old.records] == ["<module>"]
+    assert old.records[0].fingerprint != new.records[0].fingerprint
     diff = compare_smells(old, new)
     assert [f.path for f in diff.gained] == ["b.py"] and diff.possibly_moved == ()
 
@@ -152,3 +158,11 @@ def test_two_files_flagged_as_a_whole_are_not_called_a_possible_move(tmp_path: P
 def test_a_switched_off_overall_complexity_is_not_reported():
     off = Thresholds(disabled=(SMELL_OVERALL,))
     assert file_findings(_module(*[5] * 7), thresholds=off).kept == ()
+
+
+def test_a_file_level_disable_below_every_function_gets_one_note():
+    source = _module(*[5] * 7) + f"# archy: disable={SMELL_OVERALL}\n"
+    assert file_findings(source, "m.py").notes == (
+        f"m.py:{len(source.splitlines())}: disable={SMELL_OVERALL} does nothing; "
+        "a file-level smell can only be turned off in archy.yaml",
+    )

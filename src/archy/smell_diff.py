@@ -152,10 +152,11 @@ def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[Smel
 def _body(
     finding: Finding, features: dict[int, FunctionFeatures], signatures: dict[int, str]
 ) -> tuple[FunctionFeatures | None, str]:
-    """The body and signature the finding is about; a per-file one has neither, even
-    when a function starts on its line 1."""
+    """The body and signature the finding is about. A per-file one is about every
+    function in the file, so a file moved unchanged is carried, not gained."""
     if finding.function == MODULE_SCOPE:
-        return None, ""
+        hashes = sorted(f.concrete_hash for f in features.values())
+        return FunctionFeatures(concrete_hash=",".join(hashes)), ""
     return features.get(finding.line), signatures[finding.line]
 
 
