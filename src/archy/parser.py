@@ -209,18 +209,17 @@ def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
     Read from `__all__ = [...]`, `__all__ += [...]` and `__all__.extend([...])`,
     at the top level or inside an `if` or `try`.
     """
-    names: list[str] | None = None
+    writes: list[Node] = []
     pending = [root]
     while pending:
         node = pending.pop()
-        if node.type in _NOT_THIS_NAMESPACE:
-            continue
         if _writes_all(node, source):
-            names = [] if names is None else names
-            names += _strings_under(node, source)
-        else:
+            writes.append(node)
+        elif node.type not in _NOT_THIS_NAMESPACE:
             pending += reversed(node.named_children)
-    return None if names is None else tuple(names)
+    if not writes:
+        return None
+    return tuple(name for node in writes for name in _strings_under(node, source))
 
 
 def _writes_all(node: Node, source: bytes) -> bool:

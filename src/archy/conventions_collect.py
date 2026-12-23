@@ -16,8 +16,9 @@ from pathlib import Path
 from archy.conventions_exports import Exports, read_exports
 from archy.conventions_models import UnparsedModule
 from archy.graph_models import Module
+from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
-    _build_reexports,
+    _seen_by,
     _src_layout_base,
     resolve_from_import,
     resolve_relative_import,
@@ -340,11 +341,8 @@ def _resolved_imports(
     resolved = {_src_layout_base(m, known) for m in facts.imported_modules} & known
     for raw_base, names, is_relative in facts.import_froms:
         base = raw_base if is_relative else _src_layout_base(raw_base, known)
-        resolved |= set(
-            resolve_from_import(
-                base, (n for n, _ in names), known, reexports, importer=facts.qualname
-            )
-        )
+        seen = {base: _seen_by(facts.qualname, base, known, reexports)}
+        resolved |= set(resolve_from_import(base, (n for n, _ in names), known, seen))
     return resolved - {facts.qualname}
 
 

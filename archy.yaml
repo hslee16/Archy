@@ -51,6 +51,7 @@ layers:
       - "archy.graph_namespace"
       - "archy.graph_parse"
       - "archy.graph_resolve"
+      - "archy.graph_reexports"
       - "archy.cycles"
       - "archy.score"
       - "archy.history"

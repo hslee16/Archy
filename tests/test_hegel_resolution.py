@@ -6,11 +6,9 @@ archy's graph, then executes every statement in CPython. Where an imported
 object comes from (`__module__`, or the module's `__name__`) is the expected
 edge target, and its `__name__` is the expected name on the edge.
 
-Two gaps are kept out of the generator and pinned by the strict xfail tests at
-the end: a package re-exporting a SUBMODULE (only a direct child imported under
-its own name is routed right), and a name `__init__.py` binds that is also a
-submodule's name. A fix turns those tests XPASS, which fails the run: move the
-shape into the generator then.
+`__init__.py` also re-exports submodules, and binds names its submodules have,
+by import and by `def` (#1744, #1745). Each statement runs with nothing loaded,
+since what one importer loads can rebind a name for the next.
 """
 
 from __future__ import annotations
@@ -84,6 +82,112 @@ def common_prefix(here: list[str], target: list[str]) -> int:
     return common
 
 
+def offered_by(tc: hegel.TestCase, exports: dict[str, list[str]], base: str) -> list[str]:
+    offered = exports.get(base) or definitions(base)
+    # Favour what `base` itself re-exports, so chains are common.
+    if len(offered) > 2 and tc.draw(gs.booleans()):
+        return offered[2:]
+    return offered
+
+
+class Init:
+    """One package's `__init__.py`, drawn a statement at a time."""
+
+    def __init__(
+        self,
+        package: str,
+        exports: dict[str, list[str]],
+        chains: Chains,
+        shapes: Counter[str],
+    ) -> None:
+        self.package = package
+        self.exports = exports
+        self.chains = chains
+        self.shapes = shapes
+        below = [m for m in LEAVES if m.startswith(f"{package}.")]
+        self.bases = [*below, PACKAGES[1], PACKAGES[1]] if package == ROOT else below
+        # Leaves only: with `sub` rebound, CPython refuses `import zroot.sub.c as m`.
+        self.children = [leaf_of(m) for m in LEAVES if m.rpartition(".")[0] == package]
+        self.exported = list(definitions(package))
+        # `__init__` reading `from . import x` and also rebinding `x` is left out:
+        # what it reads depends on the statement, and the oracle runs afterwards.
+        self.read: set[str] = set()
+        self.rebound: set[str] = set()
+        self.statements: list[tuple[str, str]] = []
+
+    def add(self, tc: hegel.TestCase, index: int) -> None:
+        kind = tc.draw(gs.sampled_from(("name", "name", "module", "define")))
+        if kind == "define":
+            self.define(tc.draw(gs.sampled_from(self.children)))
+            return
+        base, name = self.draw_name(tc) if kind == "name" else self.draw_module(tc)
+        # A repeated local name is deliberate: CPython keeps the last binding.
+        renamed = f"r{index % 2}"
+        local = tc.draw(gs.sampled_from((name, name, renamed, renamed, *self.children)))
+        if not self.refused(base, name, local):
+            self.reexport(tc, base, name, local)
+
+    def define(self, local: str) -> None:
+        if local in self.read:
+            return
+        self.rebound.add(local)
+        self.shapes["defines_child"] += 1
+        self.record(f"def {local}(): pass", local)
+
+    def draw_name(self, tc: hegel.TestCase) -> tuple[str, str]:
+        base = tc.draw(gs.sampled_from(self.bases))
+        return base, tc.draw(gs.sampled_from(offered_by(tc, self.exports, base)))
+
+    def draw_module(self, tc: hegel.TestCase) -> tuple[str, str]:
+        if self.package == ROOT and tc.draw(gs.booleans()):
+            self.shapes["module_from_sub"] += 1
+            return PACKAGES[1], tc.draw(gs.sampled_from(("c", "d")))
+        self.shapes["module_from_self"] += 1
+        return self.package, tc.draw(gs.sampled_from(self.children))
+
+    def refused(self, base: str, name: str, local: str) -> bool:
+        """The shapes left out, noting what this statement reads and rebinds."""
+        if base == PACKAGES[1] != self.package and name in self.chains.rebound_below:
+            return True
+        if base == self.package:
+            if self.rebound & {name, local}:
+                return True
+            self.read.add(name)
+        if local != name and local in self.children:
+            if local in self.read:
+                return True
+            self.rebound.add(local)
+            self.shapes["shadows_child"] += 1
+        return False
+
+    def reexport(self, tc: hegel.TestCase, base: str, name: str, local: str) -> None:
+        clause = name if local == name else f"{name} as {local}"
+        spelled = spelled_from(tc, self.package, base, self.shapes)
+        if self.package != ROOT and local != name:
+            self.chains.renamed_below.add(local)
+        elif base == PACKAGES[1] and name in self.chains.renamed_below:
+            self.chains.renamed.add(local)
+        self.shapes["chain" if name not in definitions(base) else "reexport"] += 1
+        self.record(f"from {spelled} import {clause}", local)
+
+    def record(self, statement: str, local: str) -> None:
+        self.statements.append((statement, "plain"))
+        self.exported.append(local)
+
+
+class Chains:
+    """What the inner `__init__` did that the outer one's statements depend on."""
+
+    def __init__(self) -> None:
+        # Local names in the outer package that reach a leaf through two
+        # `__init__`s, under a name the leaf does not use.
+        self.renamed: set[str] = set()
+        self.renamed_below: set[str] = set()
+        # Names the inner package binds over its own submodules. The outer one
+        # does not copy them: see `test_a_copy_taken_before_the_source_is_rebound`.
+        self.rebound_below: set[str] = set()
+
+
 class TreeDraw:
     """One package tree being drawn: what each module says, and what packages re-export."""
 
@@ -94,44 +198,16 @@ class TreeDraw:
         self.source: dict[str, list[tuple[str, str]]] = {
             m: [] for m in (*PACKAGES, *LEAVES, *CONSUMERS)
         }
-        # Local names in the outer package that reach a leaf through two `__init__`s,
-        # under a name the leaf does not use.
-        self.renamed_chains: set[str] = set()
-        self.renamed_below: set[str] = set()
+        self.chains = Chains()
 
     def package(self, package: str) -> None:
-        below = [m for m in LEAVES if m.startswith(f"{package}.")]
-        bases = [*below, PACKAGES[1], PACKAGES[1]] if package == ROOT else below
-        exported = list(definitions(package))
-        for index in range(self.tc.draw(gs.integers(0, 3))):
-            exported.append(self._reexport(package, bases, index))
-        self.exports[package] = list(dict.fromkeys(exported))
-
-    def _offered(self, base: str) -> list[str]:
-        offered = self.exports.get(base) or definitions(base)
-        # Favour what `base` itself re-exports, so chains are common.
-        if len(offered) > 2 and self.tc.draw(gs.booleans()):
-            return offered[2:]
-        return offered
-
-    def _reexport(self, package: str, bases: list[str], index: int) -> str:
-        """Add one re-export to `package`; the local name it binds."""
-        base = self.tc.draw(gs.sampled_from(bases))
-        name = self.tc.draw(gs.sampled_from(self._offered(base)))
-        # A repeated local name is deliberate: CPython keeps the last binding.
-        local = f"r{index % 2}" if self.tc.draw(gs.booleans()) else name
-        clause = name if local == name else f"{name} as {local}"
-        statement = f"from {spelled_from(self.tc, package, base, self.shapes)} import {clause}"
-        self.source[package].append((statement, "plain"))
-        self._note_chain(package, base, name, local)
-        self.shapes["chain" if name not in definitions(base) else "reexport"] += 1
-        return local
-
-    def _note_chain(self, package: str, base: str, name: str, local: str) -> None:
-        if package != ROOT and local != name:
-            self.renamed_below.add(local)
-        elif base == PACKAGES[1] and name in self.renamed_below:
-            self.renamed_chains.add(local)
+        init = Init(package, self.exports, self.chains, self.shapes)
+        for index in range(self.tc.draw(gs.integers(0, 4))):
+            init.add(self.tc, index)
+        self.source[package] = init.statements
+        self.exports[package] = list(dict.fromkeys(init.exported))
+        if package != ROOT:
+            self.chains.rebound_below |= init.rebound
 
     def consumer(self, consumer: str) -> None:
         for _ in range(self.tc.draw(gs.integers(1, 3))):
@@ -156,7 +232,7 @@ class TreeDraw:
         return self._named_import(consumer, form, base)
 
     def _named_import(self, consumer: str, form: str, base: str) -> str:
-        offered = self._offered(base)
+        offered = offered_by(self.tc, self.exports, base)
         if form == "submodule" and base in PACKAGES:
             children = [m for m in (*LEAVES, *PACKAGES) if m.rpartition(".")[0] == base]
             offered = [*offered, *map(leaf_of, children)]
@@ -164,7 +240,7 @@ class TreeDraw:
         imported = statement.split(" import ")[1].split(", ")
         if base == ROOT:
             self.shapes["renamed_chain"] += any(
-                c.split()[0] in self.renamed_chains for c in imported
+                c.split()[0] in self.chains.renamed for c in imported
             )
         return statement
 
@@ -220,6 +296,7 @@ def write(top: Path, source: dict[str, list[tuple[str, str]]]) -> None:
 
 def run_in_cpython(importer: str, statement: str) -> list[tuple[str, str | None]]:
     """(defining module, name there or None for a whole module) per imported object."""
+    forget_the_tree()
     namespace: dict = {"__name__": importer, "__package__": package_of(importer)}
     exec(statement, namespace)
     words = statement.split()
@@ -254,16 +331,18 @@ def importable(top: Path) -> Iterator[None]:
     finally:
         sys.path.remove(str(top))
         sys.dont_write_bytecode = saved
-        for loaded in [m for m in sys.modules if is_generated(m)]:
-            del sys.modules[loaded]
+        forget_the_tree()
 
 
-def is_generated(module: str) -> bool:
-    return module == ROOT or module.startswith(f"{ROOT}.")
+def forget_the_tree() -> None:
+    for loaded in [m for m in sys.modules if m == ROOT or m.startswith(f"{ROOT}.")]:
+        del sys.modules[loaded]
 
 
 def imported_by(module: str, statement: str, prefix: str) -> list[tuple[str, str | None]]:
     """(target, name) per thing `statement` imports, as archy should name them."""
+    if statement.startswith("def "):
+        return []
     if statement in EXTERNAL_STATEMENTS:
         target, names = EXTERNAL_STATEMENTS[statement]
         return [(target, name) for name in names or (None,)]
@@ -330,7 +409,7 @@ def graph_edges(top: Path) -> dict[tuple[str, str], dict]:
 def test_import_edges_match_what_cpython_imports() -> None:
     shapes: Counter[str] = Counter()
 
-    @hegel_test(test_cases=120)
+    @hegel_test(test_cases=600)
     def run(tc: hegel.TestCase) -> None:
         source = tc.draw(trees(shapes))
         src_layout = tc.draw(gs.booleans())
@@ -347,7 +426,8 @@ def test_import_edges_match_what_cpython_imports() -> None:
     run()
     wanted = {"absolute", "relative_1", "relative_2", "aliased", "chain", "reexport", "from"}
     wanted |= {"plain", "submodule", "star", "external", "def", "guard"}
-    wanted |= {"src_layout", "flat_layout", "renamed_chain"}
+    wanted |= {"src_layout", "flat_layout", "renamed_chain", "defines_child"}
+    wanted |= {"module_from_sub", "module_from_self", "shadows_child"}
     assert wanted <= {k for k, v in shapes.items() if v}, shapes
 
 
@@ -371,10 +451,6 @@ def test_relative_resolution_matches_importlib() -> None:
     assert outcomes["refused"] and outcomes["resolved"], outcomes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug #1744: a re-exported submodule is routed to the package holding it, not itself",
-)
 @pytest.mark.parametrize(
     ("init", "imported", "defining"),
     [
@@ -466,3 +542,18 @@ def test_the_name_init_leaves_bound_is_the_one_imported(tmp_path: Path, init: st
 
     (tmp_path / "consumer.py").write_text("from pkg import util\n")
     assert list(build_graph(tmp_path).successors("consumer")) == [expected]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="a re-export is followed to what its source holds at the end, not at the copy",
+)
+def test_a_copy_taken_before_the_source_is_rebound(tmp_path: Path) -> None:
+    """`pkg.d` is the function `pkg.sub` had; loading `pkg.sub.d` later rebinds only `pkg.sub`."""
+    sub = tmp_path / "pkg" / "sub"
+    sub.mkdir(parents=True)
+    (tmp_path / "pkg" / "__init__.py").write_text("from .sub import d\nfrom .sub.d import x\n")
+    (sub / "__init__.py").write_text("def d():\n    pass\n")
+    (sub / "d.py").write_text("x = 1\n")
+    (tmp_path / "consumer.py").write_text("from pkg import d\n")
+    assert list(build_graph(tmp_path).successors("consumer")) == ["pkg.sub"]

@@ -25,11 +25,11 @@ from archy.entrypoints import Pyproject, derive_entrypoints, read_pyprojects
 from archy.graph_discovery import _relative_paths
 from archy.graph_models import Module
 from archy.graph_namespace import find_namespace_gaps, read_package_dirs
+from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
     Reexports,
     _absolute_import,
     _build_alias_table,
-    _build_reexports,
     _merge_names,
     _resolve_call_target,
     _resolve_target_names,

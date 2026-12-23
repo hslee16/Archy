@@ -5,8 +5,9 @@ written before such a change and compared after it shows a cycle nobody added.
 `GRAPH_SEMANTICS` is bumped when, and only when, a change alters which edges or
 cycles an unchanged tree produces. It is not the package version, so an ordinary
 release does not ask anyone to re-baseline. Forgetting to bump it is the cost of
-that choice; a change to `graph_resolve*.py` or `graph_hints.py` that moves a
-bench or fixture result is the cue.
+that choice; a change to `graph_resolve.py`, `graph_reexports.py`,
+`graph_bindings.py` or `graph_hints.py` that moves a bench or fixture result is
+the cue.
 
 A baseline written before this existed has no receipt. That is unknown, not a
 mismatch: a note on every old baseline would be noise nobody can act on until

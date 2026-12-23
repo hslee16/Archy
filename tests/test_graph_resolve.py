@@ -367,14 +367,14 @@ def test_call_through_reexport_chain(tmp_path: Path, pkg: Path):
 
 
 @pytest.mark.parametrize(
-    ("init", "winner", "loser"),
+    ("init", "winner"),
     [
-        ("from .impl import sub\n", "pkg.impl", "pkg.sub"),
-        ("from .impl import sub\nfrom .sub import do\n", "pkg.sub", "pkg.impl"),
+        ("from .impl import sub\n", "pkg.impl"),
+        ("from .impl import sub\nfrom .sub import do\n", "pkg.sub"),
     ],
 )
 def test_the_later_of_a_submodule_and_a_same_named_reexport_wins(
-    tmp_path: Path, pkg: Path, init: str, winner: str, loser: str
+    tmp_path: Path, pkg: Path, init: str, winner: str
 ):
     """`from pkg import sub` where `sub` is BOTH a submodule and a re-exported name.
 
@@ -386,8 +386,8 @@ def test_the_later_of_a_submodule_and_a_same_named_reexport_wins(
     (pkg / "sub.py").write_text("def do():\n    pass\n")
     (pkg / "consumer.py").write_text("from pkg import sub\nsub.do()\n")
     g = build_graph(tmp_path)
+    assert list(g.successors("pkg.consumer")) == [winner]
     assert g["pkg.consumer"][winner]["call_count"] == 1
-    assert not g.has_edge("pkg.consumer", loser)
 
 
 def test_add_kind_defaults_a_missing_kinds_to_import_for_either_kind():

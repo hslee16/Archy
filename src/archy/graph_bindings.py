@@ -56,6 +56,7 @@ class Namespaces(NamedTuple):
                 replay.bound = Bound(package, name)
             else:
                 replay.run(ref, star=local is not None)
+        replay.run_ancestors()
         bound = replay.bound
         return None if bound == Bound(f"{package}.{name}", None) else bound
 
@@ -120,13 +121,26 @@ class _Replay:
                 Bound(base, None) if base in self.spaces.modules else Bound(self.package, self.name)
             )
 
+    def run_ancestors(self) -> None:
+        """A parent `__init__` can load the submodule after the package has run.
+
+        That rebinds the name too, and it has happened by the time anything
+        outside reads it.
+        """
+        if self.loaded or self.bound is None:
+            return
+        self.executed = {self.package}
+        parent = self.package.rpartition(".")[0]
+        if parent:
+            self._load([parent])
+
     def _bind_from(self, ref: ImportRef, base: str) -> None:
         aliases = ref.imported_aliases
         for index, source_name in enumerate(ref.imported_names):
             alias = aliases[index] if index < len(aliases) else None
+            local = alias or source_name
             # `from . import name` takes what is already there: it loads, never rebinds.
-            own = base == self.package and source_name == self.name
-            if (alias or source_name) == self.name and not own:
+            if local == self.name and (base, source_name) != (self.package, self.name):
                 self.bound = self._from(ref, base, source_name)
 
     def _from(self, ref: ImportRef, base: str, source_name: str) -> Bound:
@@ -151,7 +165,7 @@ class _Replay:
 
     def _imports(self, base: str, name: str) -> bool:
         """Whether `from base import name` loads `base.name`: a bound name is just read."""
-        read = base == self.package and name == self.name and self.bound is not None
+        read = (base, name) == (self.package, self.name) and self.bound is not None
         return not read and f"{base}.{name}" in self.spaces.modules
 
     def _load(self, targets: list[str]) -> None:
@@ -168,16 +182,21 @@ class _Replay:
     def _first_run(self, target: str) -> list[str]:
         """What `target` and its parents import, for those not already run."""
         parts = target.split(".")
+        prefixes = (".".join(parts[: end + 1]) for end in range(len(parts)))
+        return [found for name in prefixes for found in self._run_once(name)]
+
+    def _run_once(self, name: str) -> list[str]:
+        """What running the module `name` imports; nothing if it already ran."""
+        if name in self.executed:
+            return []
+        self.executed.add(name)
+        module = self.spaces.modules.get(name)
+        result = self.spaces.parses.get(name)
+        if module is None or result is None:
+            return []
         found: list[str] = []
-        for end in range(len(parts)):
-            name = ".".join(parts[: end + 1])
-            module = self.spaces.modules.get(name)
-            result = self.spaces.parses.get(name)
-            if module is None or result is None or name in self.executed:
-                continue
-            self.executed.add(name)
-            for ref in filter(_runs_on_import, result.imports):
-                base = self.spaces.base_of(ref, module)
-                if base is not None:
-                    found += self._targets(ref, base)
+        for ref in filter(_runs_on_import, result.imports):
+            base = self.spaces.base_of(ref, module)
+            if base is not None:
+                found += self._targets(ref, base)
         return found
