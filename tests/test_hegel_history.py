@@ -246,7 +246,7 @@ def test_trend_shows_the_last_n_rows_in_order() -> None:
 # Found by these properties, not fixed here. `read_with_skipped` catches only
 # UnicodeDecodeError and JSONDecodeError around `json.loads`, so a line that makes
 # the parser raise anything else aborts the read instead of being skipped.
-@pytest.mark.xfail(strict=True, raises=(ValueError, RecursionError), reason="unfixed reader bug")
+@pytest.mark.xfail(strict=True, raises=(ValueError, RecursionError), reason="bug #1747: reader")
 @pytest.mark.parametrize(
     "line",
     [

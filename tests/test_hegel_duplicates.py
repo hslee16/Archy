@@ -246,7 +246,7 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
 # `size > smaller / min_similarity`, which rounds: 7 / 0.28 is 24.999999999999996,
 # so a pair of 7 and 25 tokens with similarity exactly 0.28 is never compared.
 @pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="unfixed float rounding in the near-miss size band"
+    strict=True, raises=AssertionError, reason="bug #1748: float rounding in the size band"
 )
 def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> None:
     short = "def f(a):\n    return a, a\n"
