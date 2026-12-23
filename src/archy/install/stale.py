@@ -15,6 +15,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+from archy import __version__
 from archy.install.base import (
     TOOL_NAMES,
     AgentAdapter,
@@ -38,12 +39,11 @@ class _RulesFile(NamedTuple):
 
 def stale_block_notes(adapters: Iterable[AgentAdapter], project_root: Path) -> list[str]:
     """One line per rules file, project or home, holding a block unlike the current one."""
-    notes: dict[Path, str] = {}
+    found_at: dict[Path, list[_RulesFile]] = {}
     for found in _rules_files(adapters, project_root):
-        note = _note(found, project_root)
-        if note is not None:
-            notes.setdefault(found.path.resolve(), note)
-    return list(notes.values())
+        found_at.setdefault(found.path.resolve(), []).append(found)
+    notes = (_note(found, project_root) for found in found_at.values())
+    return list(filter(None, notes))
 
 
 def _rules_files(adapters: Iterable[AgentAdapter], project_root: Path) -> Iterator[_RulesFile]:
@@ -68,30 +68,70 @@ def _instruction_paths(
     return [action.path for action in plan if action.kind == "instructions"]
 
 
-def _note(found: _RulesFile, project_root: Path) -> str | None:
-    try:
-        blocks = instruction_blocks(found.path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, InstallError):
+def _note(found: list[_RulesFile], project_root: Path) -> str | None:
+    """The note for one file, given every adapter and scope that names it."""
+    path = found[0].path
+    text = _read(path)
+    if text is None:
         return None
+    try:
+        blocks = instruction_blocks(text)
+    except InstallError as exc:
+        return f"note: {path}: the archy block could not be checked: {exc}."
     stale = [body for body in blocks if not is_current_block(body)]
     if not stale:
         return None
-    version = stamped_version(stale[0])
+    stamps = [stamp for body in stale if (stamp := stamped_version(body))]
+    newest = max(stamps, key=_release, default=None)
+    if newest and _release(newest) > _release(__version__):
+        return (
+            f"note: {path}: the archy block was written by archy {newest}, newer than this "
+            f"{__version__}. Upgrade archy."
+        )
+    fix = _fix(found, project_root, blocks=len(blocks), has_bom=text.startswith("\ufeff"))
+    return f"note: {path}: the archy block is out of date{_detail(stale, newest)}. {fix}."
+
+
+def _read(path: Path) -> str | None:
+    """The file's text, or None where there is nothing readable to check."""
+    # A FIFO at a rules path would block the read for ever.
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _detail(stale: list[str], version: str | None) -> str:
+    """Who wrote the stale blocks, and the tools they name that are gone."""
     by = f" (written by archy {version})" if version else ""
     gone = sorted({name for body in stale for name in _TOOL.findall(body)} - set(TOOL_NAMES))
     tools = f"; it names tools this server does not have: {', '.join(gone)}" if gone else ""
-    fix = _fix(found, project_root, len(blocks))
-    return f"note: {found.path}: the archy block is out of date{by}{tools}. {fix}."
+    return f"{by}{tools}"
 
 
-def _fix(found: _RulesFile, project_root: Path, blocks: int) -> str:
-    if not found.installed:
-        return "`archy install` does not rewrite this file, so delete the block"
-    command = f"archy install --target {found.adapter_id}"
-    # A global install writes no block; it removes the one an older archy left (#560).
-    if found.scope is Scope.GLOBAL:
-        return f"`{command}` removes it"
-    command += f" --location local --project-root {shlex.quote(str(project_root.resolve()))}"
+def _release(version: str) -> tuple[int, ...]:
+    """The leading numbers of a version, so `0.10.0` sorts above `0.9.0`."""
+    numbers = re.match(r"\d+(\.\d+)*", version)
+    return tuple(int(part) for part in numbers[0].split(".")) if numbers else ()
+
+
+def _fix(found: list[_RulesFile], project_root: Path, *, blocks: int, has_bom: bool) -> str:
+    if has_bom:
+        return "archy will not edit a file with a byte order mark, so delete the block"
+    # A global install would remove the block, but also set archy up for every project (#560).
+    targets = [f.adapter_id for f in found if f.installed and f.scope is Scope.LOCAL]
+    if not targets:
+        return "Delete the block"
+    target = targets[0] if len(targets) == 1 else "TARGET"
+    command = (
+        f"archy install --target {target} --location local --no-permissions "
+        f"--project-root {shlex.quote(str(project_root.resolve()))}"
+    )
+    choose = f", with TARGET one of {', '.join(targets)}" if len(targets) > 1 else ""
+    runs = f"`{command}`{choose}"
+    adds = "it also adds that client's MCP config if missing"
     if blocks > 1:
-        return f"The file has {blocks} blocks: delete all but one, then run `{command}`"
-    return f"`{command}` rewrites it"
+        return f"The file has {blocks} blocks: delete all but one, then run {runs} ({adds})"
+    return f"Delete the block, or rewrite it with {runs} ({adds})"

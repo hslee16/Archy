@@ -253,8 +253,7 @@ def upsert_instructions(existing: str | None) -> str:
     start, end = span
     # Same text: left alone, so a release does not rewrite a committed rules file
     # just to move the stamp.
-    bodies = instruction_blocks(existing)
-    if len(bodies) == 1 and is_current_block(bodies[0]):
+    if is_current_block(instruction_blocks(existing)[0]):
         return existing
     return f"{existing[:start]}{block}{_drop_leading_newline(existing[end:])}"
 
