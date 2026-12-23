@@ -55,6 +55,8 @@ NOISE = 0.0005
 # A drop past this is flagged as a regression. Mirrors `archy score --strict`'s
 # default tolerance, so the comment and the gate agree on what counts.
 TOLERANCE = 0.02
+# 0.01 - 0.03 is -0.019999999999999997 in binary.
+FLOAT_SLACK = 1e-9
 API_DEFAULT = "https://api.github.com"
 NO_CHANGE = "\N{HEAVY MINUS SIGN}"
 # A real score file is a few hundred bytes; anything near this is not one.
@@ -102,11 +104,11 @@ def _arrow(d: float) -> str:
 
 
 def _verdict(d: float) -> str:
-    if d <= -TOLERANCE:
+    if d <= -TOLERANCE + FLOAT_SLACK:
         return f"🔴 **regression** (drop of {TOLERANCE:g} or more)"
-    if d < -NOISE:
+    if d < -NOISE - FLOAT_SLACK:
         return "⚠️ slight drop"
-    if d > NOISE:
+    if d > NOISE + FLOAT_SLACK:
         return "✅ improved"
     return f"{NO_CHANGE} no change"
 

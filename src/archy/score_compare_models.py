@@ -3,9 +3,10 @@
 `archy.mcp_payloads` carries this shape on the wire, and importing it from
 `archy.score_compare` would bring in the whole comparison with it.
 
-archy:owns        AxisScores, ScoreComparison
+archy:owns        AxisScores, ScoreComparison, fell, is_regression, rose, within_noise
 archy:mirrored-by ScoreComparison -> archy.cli_render_compare, archy.mcp_payloads,
-                  archy.score_compare
+                  archy.score_compare, fell -> archy.diff_summary, archy.score_compare,
+                  rose -> archy.diff_summary, archy.score_compare
 """
 
 from __future__ import annotations
@@ -26,6 +27,25 @@ NOISE = 0.0005
 # A drop of this much or more overall is named a regression. The value of
 # `score --strict`'s default tolerance; naming it fails nothing.
 TOLERANCE = 0.02
+# A change written as 0.02 in decimal is not 0.02 in binary (0.01 - 0.03 is
+# -0.019999999999999997), so a comparison with either threshold allows this much.
+FLOAT_SLACK = 1e-9
+
+
+def within_noise(change: float) -> bool:
+    return abs(change) <= NOISE + FLOAT_SLACK
+
+
+def rose(change: float) -> bool:
+    return change > 0 and not within_noise(change)
+
+
+def fell(change: float) -> bool:
+    return change < 0 and not within_noise(change)
+
+
+def is_regression(change: float) -> bool:
+    return change <= -TOLERANCE + FLOAT_SLACK
 
 
 class AxisScores(BaseModel):

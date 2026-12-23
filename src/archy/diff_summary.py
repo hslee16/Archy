@@ -52,7 +52,7 @@ from archy.diff_models import (
 )
 from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
-from archy.score_compare_models import NOISE
+from archy.score_compare_models import fell, rose
 from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
@@ -228,7 +228,7 @@ _CYCLE_DEPTH_NOTE = "a new cycle can raise depth by collapsing its modules, so n
 
 def _may_be_the_new_cycle(diff: _Findings) -> bool:
     score = diff.score_delta
-    return bool(diff.cycles.added) and score is not None and score.depth > NOISE
+    return bool(diff.cycles.added) and score is not None and rose(score.depth)
 
 
 def _score_gain_item(
@@ -343,7 +343,7 @@ def _collect_regressions(
     drops = [
         _score_drop_item(name, delta, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta < -NOISE
+        if fell(delta)
     ]
     return _weighted(findings, risk) + drops
 
@@ -403,7 +403,7 @@ def _collect_improvements(
     gains = [
         _score_gain_item(name, delta, diff, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta > NOISE
+        if rose(delta)
     ]
     return _weighted(findings, risk) + gains
 

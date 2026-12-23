@@ -15,6 +15,8 @@ from fractions import Fraction
 from functools import partial
 from itertools import combinations
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -23,7 +25,7 @@ pytest.importorskip("hegel")
 import hegel.generators as gs
 
 from archy.complexity import extract_token_bags
-from archy.duplicates import compute_duplicates, compute_near_duplicates
+from archy.duplicates import _pairs_in_band, compute_duplicates, compute_near_duplicates
 from archy.graph import discover_modules
 from archy.parser import parse_file
 from tests.hegel_support import hegel_test
@@ -194,11 +196,6 @@ def _components(edges: list[tuple[str, str]]) -> list[set[str]]:
     return groups
 
 
-def _rounds_past_the_band(small: int, large: int, percent: int) -> bool:
-    """A pair exactly on the floor that the float size band drops. See the xfail below."""
-    return small * 100 >= percent * large and large > small / (percent / 100)
-
-
 def _draw_variant(tc, bases: list) -> tuple[Statement, ...]:
     """One of `bases` with up to two statements inserted or removed."""
     structure = list(tc.draw(gs.sampled_from(bases)))
@@ -215,11 +212,6 @@ def _candidates(functions) -> list[str]:
     """Only functions no other function shares a shape with are candidates."""
     shapes = Counter(f.shape_hash for f in functions)
     return sorted(f.qualified_name for f in functions if shapes[f.shape_hash] == 1)
-
-
-def _hits_known_bug(singles: list[str], bags: dict, percent: int) -> bool:
-    sizes = (sorted((bags[a].total(), bags[b].total())) for a, b in combinations(singles, 2))
-    return any(_rounds_past_the_band(s, large, percent) for s, large in sizes)
 
 
 def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset, float]:
@@ -247,9 +239,6 @@ def _check_near_misses(seen: Counter[str], root: Path, written: int, percent: in
     functions = results["app.m0"].functions
     bags = {f.qualified_name: bags_by_line[f.line] for f in functions}
     singles = _candidates(functions)
-    if _hits_known_bug(singles, bags, percent):
-        seen["skipped_for_known_bug"] += 1
-        return
     found = compute_near_duplicates(modules, results, min_size=1, min_similarity=percent / 100)
     assert not found.truncated
     got = {frozenset(m.qualified_name for m in g.members): g.similarity for g in found.groups}
@@ -275,7 +264,7 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
             structure = _draw_variant(tc, bases)
             names.append(f"f{number}")
             sources[0].append("\n".join(_function(tc, structure, names[-1], method=False)))
-        percent = tc.draw(gs.sampled_from((50, 70, 80, 85, 90, 95)))
+        percent = tc.draw(gs.sampled_from((28, 50, 56, 70, 80, 85, 90, 95)))
         with tempfile.TemporaryDirectory() as tmp:
             _write_modules(Path(tmp), sources)
             _check_near_misses(seen, Path(tmp), len(names), percent)
@@ -284,12 +273,6 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
     _assert_reached(seen, "exact_shape_excluded", "no_group", "chain", "two_groups")
 
 
-# Found while writing the brute force, not fixed here. `_pairs_in_band` stops at
-# `size > smaller / min_similarity`, which rounds: 7 / 0.28 is 24.999999999999996,
-# so a pair of 7 and 25 tokens with similarity exactly 0.28 is never compared.
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError, reason="bug #1748: float rounding in the size band"
-)
 def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> None:
     short = "def f(a):\n    return a, a\n"
     long = "def g(a):\n    a, a, a, a\n    a, a, a, a, a\n    return a, a\n"
@@ -297,8 +280,34 @@ def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> N
     modules, results = _parsed(tmp_path)
     bags = extract_token_bags((tmp_path / "app" / "m0.py").read_bytes())
     small, large = (bags[f.line] for f in results["app.m0"].functions)
-    # Not an assert: a fixture that drifted must fail the test, not satisfy the xfail.
     if (small.total(), large.total(), _similarity(small, large)) != (7, 25, Fraction(7, 25)):
         raise RuntimeError(f"fixture drifted: {small.total()}, {large.total()}")
     found = compute_near_duplicates(modules, results, min_size=1, min_similarity=0.28)
     assert [g.member_count for g in found.groups] == [2]
+
+
+def test_the_size_band_keeps_every_pair_that_can_reach_the_floor() -> None:
+    """Exact fractions are the oracle; sizes are drawn on and beside the floor."""
+    seen: Counter[str] = Counter()
+
+    @hegel_test(test_cases=200)
+    def run(tc) -> None:
+        percent = tc.draw(gs.integers(1, 100))
+        floor = Fraction(percent, 100)
+        scale = tc.draw(gs.integers(1, 40))
+        on_floor = [floor.numerator * scale, floor.denominator * scale]
+        sizes = sorted(on_floor + tc.draw(gs.lists(gs.integers(1, 500), max_size=4)))
+        items = [SimpleNamespace(fn=SimpleNamespace(size=size)) for size in sizes]
+
+        got = set(_pairs_in_band(cast("list", items), percent / 100))
+
+        assert got == {
+            (i, j)
+            for i, j in combinations(range(len(sizes)), 2)
+            if Fraction(sizes[i], sizes[j]) >= floor
+        }
+        seen["rounds_past"] += on_floor[1] > on_floor[0] / (percent / 100)
+        seen["out_of_band"] += len(got) < len(sizes) * (len(sizes) - 1) // 2
+
+    run()
+    assert seen["rounds_past"] and seen["out_of_band"], seen

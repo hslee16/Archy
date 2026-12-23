@@ -13,10 +13,12 @@ archy:mirrored-by check_external_patterns -> archy.contracts, archy.layers,
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import networkx as nx
 
 from archy.graph_hints import suggest_modules
-from archy.instability import compute_instability
+from archy.instability import instability_ratios
 from archy.layers_match import _qualname_matches_any, is_floating_pattern, match_layer
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
@@ -433,21 +435,25 @@ def find_sdp_violations(graph: nx.DiGraph, *, tolerance: float = 0.0) -> list[Sd
     so an edge from `Is = 0.2` to `It = 0.8` (target depends on more
     things, more likely to change) is a violation. Only internal-to-
     internal edges are considered; external dependencies have no I.
+
+    The comparison is exact: `tolerance` is read as the decimal it prints as,
+    so a difference equal to it passes (in floats, 0.7 + 0.1 < 0.8).
     """
-    instability = compute_instability(graph)
+    instability = instability_ratios(graph)
+    slack = Fraction(str(tolerance))
     violations: list[SdpViolation] = []
     for source, target, data in graph.edges(data=True):
         if source not in instability or target not in instability:
             continue
         i_src = instability[source]
         i_tgt = instability[target]
-        if i_tgt > i_src + tolerance:
+        if i_tgt > i_src + slack:
             violations.append(
                 SdpViolation(
                     source=source,
                     target=target,
-                    source_instability=i_src,
-                    target_instability=i_tgt,
+                    source_instability=float(i_src),
+                    target_instability=float(i_tgt),
                     lines=tuple(data.get("lines", ())),
                     path=graph.graph.get("relative_paths", {}).get(source, ""),
                     names=data.get("names"),

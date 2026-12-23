@@ -325,17 +325,20 @@ def _jaccard_of_totals(a: Counter[str], total_a: int, b: Counter[str], total_b: 
 _Weighed = tuple[Counter[str], int]
 
 
-def _similarity_toward(floor: float, a: _Weighed, b: _Weighed) -> float:
-    """`_jaccard_of_totals`, or 0.0 for a pair that cannot reach `floor`.
+def _out_of_reach(smaller: int, larger: int, floor: float) -> bool:
+    """Whether the totals alone put a pair under `floor`.
 
-    The overlap is at most the smaller bag and the union at least the larger, so
-    the totals alone rule some pairs out. Divide, as the similarity itself does:
-    `smaller < floor * larger` rounds differently and loses pairs sitting exactly
-    on a floor such as 0.28.
+    The overlap is at most the smaller bag and the union at least the larger.
+    Divide, as the similarity itself does: `floor * larger` and `smaller / floor`
+    round differently and lose pairs sitting exactly on a floor such as 0.28.
     """
+    return bool(larger) and smaller / larger < floor
+
+
+def _similarity_toward(floor: float, a: _Weighed, b: _Weighed) -> float:
+    """`_jaccard_of_totals`, or 0.0 for a pair that cannot reach `floor`."""
     total_a, total_b = a[1], b[1]
-    larger = max(total_a, total_b)
-    if larger and min(total_a, total_b) / larger < floor:
+    if _out_of_reach(min(total_a, total_b), max(total_a, total_b), floor):
         return 0.0
     return _jaccard_of_totals(a[0], total_a, b[0], total_b)
 
@@ -449,12 +452,11 @@ def _pairs_in_band(items: list[_Candidate], min_similarity: float) -> Iterator[t
     """Each `(i, j)`, `i < j`, whose sizes are close enough to reach the floor.
 
     `items` is sorted by size ascending, so for each `i` the scan over `j` stops
-    at the first size above `size / min_similarity`: no later `j` is in band.
+    at the first size out of reach: no later `j` is in band.
     """
     for i in range(len(items)):
-        limit = items[i].fn.size / min_similarity  # sizes above this cannot reach the floor
         for j in range(i + 1, len(items)):
-            if items[j].fn.size > limit:
+            if _out_of_reach(items[i].fn.size, items[j].fn.size, min_similarity):
                 break
             yield i, j
 

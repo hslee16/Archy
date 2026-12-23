@@ -73,6 +73,8 @@ from archy.risk import compute_edit_risk
 #: surfaced on the structural lens. See the module docstring for the
 #: rationale; overridable per call.
 DEFAULT_MIN_RISK = 0.15
+# A risk that is exactly 0.4 can compute as 0.39999999999999997.
+_RISK_SLACK = 1e-9
 
 #: Behavioral floor: a module carries the ``hotspot`` lens only when its
 #: CC x churn score is at least this share of the project's maximum. Chosen
@@ -190,7 +192,7 @@ def _gather_signals(
 
     # Candidate set stays independent of the hotspot labeling floor so low
     # behavioral scores keep their position in the fused ranking.
-    risky = {m for m, r in edit_risk.items() if r >= min_risk}
+    risky = {m for m, r in edit_risk.items() if r >= min_risk - _RISK_SLACK}
     candidates = set(hotspot_by_module) | risky
 
     # Per-lens project maxima for the normalized ordering blend. Guarded so a

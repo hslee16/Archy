@@ -36,7 +36,7 @@ def _rows(tc) -> HistoryRow:
     text = gs.text(max_size=12)
     axis = gs.floats(0.0, 1.0)
     return HistoryRow(
-        timestamp=tc.draw(text),
+        timestamp=tc.draw(gs.one_of(text, gs.sampled_from(("a\nb", "\r", "\u2028")))),
         commit=tc.draw(gs.one_of(gs.just(None), text)),
         branch=tc.draw(gs.one_of(gs.just(None), text)),
         internal_only=tc.draw(gs.sampled_from(SCOPES)),
@@ -113,6 +113,11 @@ def _wrong_type(tc) -> bytes:
     return json.dumps(_record(**{field: value})).encode()
 
 
+def _past_parser_limit(tc) -> bytes:
+    """Past the JSON parser's own limits, which raise something other than JSONDecodeError."""
+    return tc.draw(gs.sampled_from((b'{"n": ' + b"1" * 5000 + b"}", b"[" * 200_000)))
+
+
 def _out_of_range(tc) -> bytes:
     field = tc.draw(gs.sampled_from([*AXES, "complexity"]))
     value = tc.draw(gs.sampled_from((-0.001, 1.001, float("inf"), 10**400)))
@@ -127,6 +132,7 @@ DAMAGE = {
     "missing": _missing_field,
     "value": _wrong_type,
     "range": _out_of_range,
+    "limit": _past_parser_limit,
 }
 
 
@@ -300,10 +306,6 @@ def test_trend_shows_the_last_n_rows_in_order() -> None:
     assert seen["cut"] and seen["all"], seen
 
 
-# Found by these properties, not fixed here. `read_with_skipped` catches only
-# UnicodeDecodeError and JSONDecodeError around `json.loads`, so a line that makes
-# the parser raise anything else aborts the read instead of being skipped.
-@pytest.mark.xfail(strict=True, raises=(ValueError, RecursionError), reason="bug #1747: reader")
 @pytest.mark.parametrize(
     "line",
     [

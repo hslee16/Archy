@@ -12,6 +12,7 @@ from archy.cli import main
 from archy.cli_render_git import _refactor_to_dict, _refactor_to_text, _RefactorView
 from archy.hotspots import compute_hotspots
 from archy.refactor import DEFAULT_MIN_RISK, HOTSPOT_LABEL_FLOOR, compute_refactor_priorities
+from archy.risk import compute_edit_risk
 
 
 def _g(
@@ -371,3 +372,23 @@ def test_self_import_does_not_inflate_fan_in():
     row = next(r for r in rows if r.module == "pkg.box")
     assert row.fan_in == 1
     assert row.instability == pytest.approx(0.5)
+
+
+def test_a_risk_exactly_on_min_risk_is_listed():
+    """24/25 reach * 2/24 fan-in * 8/10 instability = 0.064 = 0.4 ** 3 (#1750)."""
+    leaves = [f"x{i}" for i in range(8)]
+    g = _g(
+        ("p", "t"),
+        ("q", "t"),
+        *(("t", x) for x in leaves),
+        *((x, "p") for x in leaves),
+        ("p", "q"),
+        ("q", "p"),
+        *((f"y{i}", "p") for i in range(13)),
+    )
+    g.add_node("alone", external=False, path=None, cc_sum=0)
+    assert compute_edit_risk(g)["t"] == 0.39999999999999997  # just under, in binary
+
+    rows = compute_refactor_priorities(g, churn=None, min_risk=0.4)
+
+    assert "t" in [r.module for r in rows]

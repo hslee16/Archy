@@ -27,7 +27,7 @@ _RAISED = 0.5
 
 @pytest.fixture
 def raised_noise(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("archy.diff_summary.NOISE", _RAISED)
+    monkeypatch.setattr("archy.score_compare_models.NOISE", _RAISED)
 
 
 def _project(root: Path) -> Path:
