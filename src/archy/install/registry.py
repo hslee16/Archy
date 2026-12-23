@@ -5,8 +5,9 @@ else (CLI, runner, tests) iterates this registry rather than naming adapters
 directly.
 
 archy:owns        adapter_ids, all_adapters, get_adapter
-archy:mirrored-by all_adapters -> archy.install, archy.install.runner,
-                  get_adapter -> archy.install, archy.install.runner
+archy:mirrored-by all_adapters -> archy.cli_install, archy.install,
+                  archy.install.runner, get_adapter -> archy.cli_install,
+                  archy.install, archy.install.runner
 """
 
 from __future__ import annotations

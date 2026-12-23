@@ -75,6 +75,13 @@ uvx archy install --no-permissions             # skip the Claude allowlist seed
 
 `pipx run archy install` works too if you use pipx instead of uv.
 
+Upgrading archy does not rewrite the block in your rules files. `archy index
+status` and `archy install --print-config <id>` print a `note:` on stderr for a
+block that differs from the current one, naming any tool it mentions that the
+server no longer has. `archy install --location local` rewrites a project's block.
+Delete one left in your home directory by hand: a global `archy install` removes it
+too, but also sets archy up for every project.
+
 ### 2. Claude Code plugin (Claude Code only)
 
 The bundled plugin at [`plugins/claude/`](../plugins/claude/) packages the MCP
