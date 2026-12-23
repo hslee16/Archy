@@ -543,8 +543,10 @@ class DuplicatesPayload(BaseModel):
     boilerplate, and test/vendored/independent copies - see `variant_reason`).
     `near_miss` is the opt-in (`co_change` unrelated; `near_miss=True`) Type-3
     tier: gapped clones found by token overlap, each with a `similarity`, LOWER
-    confidence. `total` / `variant_total` / `near_total` count each tier; `shown`
-    is how many of the primary tier are returned (capped by `top_n`).
+    confidence. A near-miss group also lists the exact copies of what it matched,
+    so its members can appear in the other two tiers. `total` / `variant_total` /
+    `near_total` count each tier; `shown` is how many of the primary tier are
+    returned (capped by `top_n`).
     `near_truncated` means the near-miss pass stopped early: clusters may be
     missing, partial or split, so `near_total` is not a count, and `note` says so.
     An empty
