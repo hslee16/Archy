@@ -120,7 +120,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: hslee16/archy@v0.68.0
+      - uses: hslee16/archy@v0.69.0
         with:
           command: diff
 ```
