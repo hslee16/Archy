@@ -77,7 +77,7 @@ def read_dsm(path: Path) -> DSM | None:
         )
     try:
         return dsm_from_dict(json.loads(path.read_text()))
-    except (json.JSONDecodeError, KeyError, TypeError, ValidationError) as exc:
+    except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:
         if isinstance(exc, KeyError):
             missing = exc.args[0] if exc.args else exc
             reason = f"missing {missing!r}"

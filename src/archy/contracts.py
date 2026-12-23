@@ -235,7 +235,7 @@ def _cfg_has_section(path: Path) -> bool:
 def _toml_has_section(path: Path) -> bool:
     try:
         data = tomli.loads(path.read_text(encoding="utf-8"))
-    except (tomli.TOMLDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         return False
     tool = data.get("tool")
     return isinstance(tool, dict) and "importlinter" in tool

@@ -333,7 +333,9 @@ def _read_text(path: Path) -> str:
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
         payload = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
+        # An integer past the str-digit limit is a bare ValueError; nesting too
+        # deep to parse is a RecursionError (#1751).
         raise _unreadable_snapshot(path, f"invalid JSON ({exc})") from exc
     if not isinstance(payload, dict):
         got = type(payload).__name__

@@ -191,8 +191,17 @@ def _load_yaml(path: Path) -> object:
         return yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictSafeLoader)
     except (OSError, UnicodeError) as exc:
         raise LayerConfigError(f"could not read config at {path}: {exc}") from exc
-    except yaml.YAMLError as exc:
-        raise LayerConfigError(f"could not parse YAML at {path}: {exc}") from exc
+    # PyYAML's constructors leak these for a value they cannot build, such as
+    # the date 2020-13-45 or `!!bool abc` (#1751).
+    except (
+        yaml.YAMLError,
+        ValueError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+    ) as exc:
+        raise LayerConfigError(f"could not parse YAML at {path}: {exc!s}") from exc
 
 
 def _parse_exclude(raw: object, path: Path) -> list[str]:

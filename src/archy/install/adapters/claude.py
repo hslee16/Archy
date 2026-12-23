@@ -93,9 +93,10 @@ class ClaudeAdapter(AgentAdapter):
         try:
             for manifest in plugins_dir.glob("*/.claude-plugin/plugin.json"):
                 try:
-                    if json.loads(manifest.read_text(encoding="utf-8")).get("name") == "archy":
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    if isinstance(data, dict) and data.get("name") == "archy":
                         return True
-                except (OSError, ValueError):
+                except (OSError, ValueError, RecursionError):
                     continue
         except OSError:
             return False

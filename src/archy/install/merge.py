@@ -73,7 +73,7 @@ def _load_json_obj(existing: str | None) -> JsonObj:
         return {}
     try:
         loaded = json.loads(existing)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         raise InstallError(f"JSON decode error: {exc}") from exc
     if not isinstance(loaded, dict):
         raise InstallError("expected a JSON object at the top level")
@@ -86,7 +86,7 @@ def _load_toml_obj(existing: str | None) -> JsonObj:
         return {}
     try:
         return cast(JsonObj, tomli.loads(existing))
-    except tomli.TOMLDecodeError as exc:
+    except (ValueError, RecursionError) as exc:  # TOMLDecodeError is a ValueError
         raise InstallError(f"TOML decode error: {exc}") from exc
 
 

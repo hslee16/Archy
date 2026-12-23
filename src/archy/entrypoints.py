@@ -177,7 +177,7 @@ def _script_targets(pyproject: Pyproject) -> tuple[list[tuple[str, str]], str | 
         return [], _unreadable(pyproject.path, pyproject.error)
     try:
         data = tomli.loads(pyproject.text)
-    except tomli.TOMLDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         return [], _unreadable(pyproject.path, exc)
     targets: list[tuple[str, str]] = []
     for table in _script_tables(data):
