@@ -46,6 +46,7 @@ _CYCLE = Cycle(modules=("a", "b"), edges=())
 def _summary(deltas: dict[str, float], new_cycle: bool):
     diff = SimpleNamespace(
         score_delta=ScoreDelta(overall=0.0, **deltas),
+        baseline_empty=False,
         cycles=CycleSetDiff(added=(_CYCLE,) if new_cycle else ()),
         violations=ViolationSetDiff(),
         sdp_violations=SdpViolationSetDiff(),

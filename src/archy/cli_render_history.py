@@ -213,7 +213,9 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
     if result.summary is not None:
         lines.extend(_summary_to_text(result.summary))
         lines.append("")
-    if result.score_delta is None:
+    if result.baseline_empty:
+        lines.append("# score deltas: not available (the baseline has no Python module)")
+    elif result.score_delta is None:
         lines.append("# score deltas: not available (the baseline records findings only)")
     else:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))

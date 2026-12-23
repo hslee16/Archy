@@ -74,6 +74,8 @@ class _Findings(Protocol):
     @property
     def score_delta(self) -> ScoreDelta | None: ...
     @property
+    def baseline_empty(self) -> bool: ...
+    @property
     def cycles(self) -> CycleSetDiff: ...
     @property
     def violations(self) -> ViolationSetDiff: ...
@@ -112,14 +114,16 @@ def summarize_diff(
 # stay in sync as the vocabulary evolves.
 
 
-def _cycle_added_prompt(members: str, hypothetical: bool) -> str:
+def _cycle_added_prompt(members: str, hypothetical: bool, scored: bool) -> str:
     if hypothetical:
         return (
             f"Acyclicity would drop because {members} would form an import cycle. "
             "Proceed, or pick a different seam?"
         )
+    # With no score delta there is no drop to speak of (#1240).
+    lead = "Acyclicity dropped because " if scored else ""
     return (
-        f"Acyclicity dropped because {members} now form an import cycle. "
+        f"{lead}{members} now form an import cycle. "
         "Intended, or should an edge be inverted or removed to break it?"
     )
 
@@ -276,9 +280,9 @@ def _weighted(findings: Iterable[_Finding], risk: dict[str, float]) -> list[Diff
     ]
 
 
-def _cycle_added(cycle: Cycle, hypothetical: bool) -> _Finding:
+def _cycle_added(cycle: Cycle, hypothetical: bool, scored: bool) -> _Finding:
     members = _format_modules(cycle.modules)
-    prompt = _cycle_added_prompt(members, hypothetical)
+    prompt = _cycle_added_prompt(members, hypothetical, scored)
     return _Finding("cycle_added", tuple(cycle.modules), f"new cycle: {members}", prompt)
 
 
@@ -335,7 +339,7 @@ def _collect_regressions(
     diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
-        *(_cycle_added(c, hypothetical) for c in diff.cycles.added),
+        *(_cycle_added(c, hypothetical, diff.score_delta is not None) for c in diff.cycles.added),
         *(_violation_added(v, hypothetical) for v in diff.violations.added),
         *(_sdp_added(v, hypothetical) for v in diff.sdp_violations.added),
         *(_reach_added(v, hypothetical) for v in diff.required_violations.added),
@@ -435,7 +439,9 @@ def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ..
 
 
 def _overall_part(diff: _Findings) -> str:
-    # A findings-only baseline records no score, so there is no delta to state.
+    # No delta to state: the baseline scanned no module, or records no score.
+    if diff.baseline_empty:
+        return "baseline has no Python module"
     score = diff.score_delta
     if score is None:
         return "score not in baseline"
