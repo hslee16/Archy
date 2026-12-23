@@ -392,19 +392,17 @@ def assert_violations(violations, expected: list, value: dict[str, Fraction]) ->
 def check_sdp(tc: hegel.TestCase, shapes: Counter[str]) -> None:
     graph = tc.draw(import_graphs())
     draw_self_loops(tc, graph, shapes)
-    # Dyadic tolerances, so an exact tie is also a tie in floating point.
-    tolerance = tc.draw(gs.sampled_from((0.0, 0.25, 0.5)))
+    percent = tc.draw(gs.sampled_from((0, 10, 20, 25, 30, 50, 70)))
+    tolerance, exact = percent / 100, Fraction(percent, 100)
     internal = set(modules_of(graph, external=False))
     value = {n: exact_instability(graph, internal, n) for n in graph}
     between_modules = list(graph.subgraph(internal).edges)
 
-    expected = sorted(
-        (u, v) for u, v in between_modules if value[v] > value[u] + Fraction(tolerance)
-    )
+    expected = sorted((u, v) for u, v in between_modules if value[v] > value[u] + exact)
     assert_violations(find_sdp_violations(graph, tolerance=tolerance), expected, value)
     shapes["violating"] += bool(expected)
     shapes["tolerated"] += tolerance > 0 and any(
-        0 < value[v] - value[u] <= tolerance for u, v in between_modules
+        0 < value[v] - value[u] <= exact for u, v in between_modules
     )
 
 
@@ -419,7 +417,6 @@ def test_sdp_violations_match_exact_instability() -> None:
     assert_reached(shapes, "self_loop violating tolerated")
 
 
-@pytest.mark.xfail(strict=True, reason="bug #1746: SDP compares floats, so an exact tie fails")
 def test_sdp_tolerance_admits_an_exact_tie() -> None:
     """I(s) = 7/10 and I(t) = 4/5, so I(t) is not above I(s) + 0.1.
 
@@ -433,3 +430,42 @@ def test_sdp_tolerance_admits_an_exact_tie() -> None:
     nx.set_node_attributes(graph, False, "external")
     flagged = {(v.source, v.target) for v in find_sdp_violations(graph, tolerance=0.1)}
     assert ("s", "t") not in flagged
+
+
+def draw_boundary_pair(tc: hegel.TestCase) -> tuple[nx.DiGraph, Fraction]:
+    """An edge s -> t with drawn neighbours, and the exact I(t) - I(s)."""
+    graph = nx.DiGraph([("s", "t")])
+    total_s = tc.draw(gs.sampled_from((2, 4, 5, 10, 20)))
+    out_s = tc.draw(gs.integers(1, total_s - 1))
+    total_t = tc.draw(gs.sampled_from((2, 4, 5, 10, 20)))
+    out_t = tc.draw(gs.integers(1, total_t - 1))
+    graph.add_edges_from(("s", f"os{i}") for i in range(out_s - 1))
+    graph.add_edges_from((f"is{i}", "s") for i in range(total_s - out_s))
+    graph.add_edges_from(("t", f"ot{i}") for i in range(out_t))
+    graph.add_edges_from((f"it{i}", "t") for i in range(total_t - out_t - 1))
+    nx.set_node_attributes(graph, False, "external")
+    return graph, Fraction(out_t, total_t) - Fraction(out_s, total_s)
+
+
+def check_sdp_boundary(tc: hegel.TestCase, shapes: Counter[str]) -> None:
+    graph, gap = draw_boundary_pair(tc)
+    percent = min(100, max(0, int(gap * 100) + tc.draw(gs.integers(-1, 1))))
+
+    found = find_sdp_violations(graph, tolerance=percent / 100)
+    flagged = {(v.source, v.target) for v in found}
+
+    assert (("s", "t") in flagged) is (gap > Fraction(percent, 100))
+    shapes["tie"] += percent > 0 and gap == Fraction(percent, 100)
+    shapes["flagged"] += ("s", "t") in flagged
+
+
+def test_sdp_tolerance_boundary_is_exact() -> None:
+    """Totals that divide 100, so `I(t) - I(s)` is a whole percent the tolerance can equal."""
+    shapes: Counter[str] = Counter()
+
+    @hegel_test(test_cases=200)
+    def run(tc: hegel.TestCase) -> None:
+        check_sdp_boundary(tc, shapes)
+
+    run()
+    assert_reached(shapes, "tie flagged")
