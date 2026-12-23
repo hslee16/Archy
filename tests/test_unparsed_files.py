@@ -11,10 +11,24 @@ from click.testing import CliRunner
 from pydantic import BaseModel
 
 from archy.cli import main
-from archy.graph import build_graph
+from archy.dsm import build_dsm, render_json
+from archy.graph import UnparsedFileWarning, build_graph
+from archy.graph_assemble import unparsed_files
+from archy.graph_discovery import Module
 from archy.index import build_graph_cached
-from archy.mcp_runs import run_affected, run_check, run_cycles, run_diff, run_impact, run_score
+from archy.mcp_runs import (
+    run_affected,
+    run_check,
+    run_cycles,
+    run_diff,
+    run_dsm,
+    run_impact,
+    run_score,
+    run_simulate,
+    run_snapshot,
+)
 from archy.parser import parse_file
+from archy.simulate import EdgeSpec
 
 _BROKEN = "import app.a\ndef broken(:\n    pass\nclass X(\n"
 # The path under the scan root, not the qualname `graph` lists (`app.bad`).
@@ -207,3 +221,78 @@ def test_the_cached_build_carries_them_too(project: Path, tmp_path_factory):
 
     assert graph.graph["parse_errors"] == ("app.bad",)
     assert list(graph.graph["unparsed_files"]) == _NAMED
+
+
+_MCP_NAMING = [
+    lambda root: run_snapshot(root),
+    lambda root: run_simulate(root, add=[EdgeSpec(**{"from": "app.a", "to": "app"})], remove=[]),
+    lambda root: _dsm(root, "summary"),
+    lambda root: _dsm(root, "full"),
+    lambda root: _dsm(root, "summary", focus="app.a"),
+    lambda root: _dsm(root, "summary", package="app"),
+]
+
+
+@pytest.mark.parametrize("call", _MCP_NAMING)
+def test_the_other_mcp_payloads_name_it(project: Path, call):
+    assert call(project).model_dump(mode="json")["unparsed_files"] == _NAMED
+
+
+def test_a_dsm_diff_names_what_the_current_tree_did_not_parse(project: Path):
+    graph = build_graph(project)
+    (project / "before.json").write_text(json.dumps(render_json(build_dsm(graph))))
+
+    diffed = _dsm(project, "summary", baseline_path="before.json")
+
+    assert diffed.model_dump(mode="json")["unparsed_files"] == _NAMED
+
+
+def test_a_snapshot_file_does_not_record_it(project: Path):
+    written = run_snapshot(project).baseline_path
+
+    assert "unparsed_files" not in json.loads(Path(written).read_text())
+
+
+def test_diff_since_names_a_file_broken_only_at_the_ref(project: Path):
+    (project / "src/app/bad.py").write_text("")
+
+    since = run_diff(project, since="HEAD").model_dump(mode="json")
+
+    assert since["base_unparsed_files"] == _NAMED
+    assert since["unparsed_files"] == []
+
+
+def test_diff_against_a_file_baseline_has_no_base_list(project: Path):
+    assert run_diff(project).model_dump(mode="json")["base_unparsed_files"] == []
+
+
+def test_the_file_is_named_under_the_root_when_the_root_is_relative(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(project)
+
+    with pytest.warns(UnparsedFileWarning, match=r": src/app/bad\.py$"):
+        graph = build_graph(Path())
+
+    assert list(graph.graph["unparsed_files"]) == _NAMED
+
+
+def test_the_names_are_sorted_whatever_order_the_modules_came_in(tmp_path: Path):
+    for name in ("b.py", "a.py"):
+        (tmp_path / name).write_text(_BROKEN)
+    modules = [Module(qualname=n[0], path=tmp_path / n, is_package=False) for n in ("b.py", "a.py")]
+    parsed = {m.qualname: parse_file(m.path) for m in modules}
+
+    assert unparsed_files(modules, parsed, tmp_path.resolve()) == ("a.py", "b.py")
+
+
+def _dsm(root: Path, response_format: str, **scope) -> BaseModel:
+    arguments = {"focus": None, "package": None, "baseline_path": None, **scope}
+    return run_dsm(
+        root,
+        response_format=response_format,
+        group_by="community",
+        weight="imports",
+        focus_depth=1,
+        **arguments,
+    )

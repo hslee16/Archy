@@ -53,6 +53,7 @@ def diff_dsm(before: DSM, after: DSM) -> DSMDiff:
         removed_edges=_named(removed, before),
         weight_changed_edges=_named_changes(weight_changed, after),
         cycle_closing_edges=_named(new_back_edges, after),
+        unparsed_files=after.unparsed_files,
     )
 
 

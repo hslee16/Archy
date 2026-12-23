@@ -37,7 +37,7 @@ from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from archy.cycles import Cycle, CycleEdge, find_cycles
 from archy.depth_chain import DepthChain
@@ -112,6 +112,9 @@ class Snapshot(BaseModel):
     smells: SmellInventory | None = None
     # What shaped the graph (#1184). None on a file written before it was recorded.
     receipt: ScanReceipt | None = None
+    # Files of the scanned tree that did not parse cleanly (#1329). Never written:
+    # it is known for a `--since` baseline, which is scanned, and not for a file.
+    unparsed_files: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CapturedSnapshot(Snapshot):
@@ -160,6 +163,8 @@ class DiffReport(BaseModel):
     unreadable_dirs: tuple[str, ...] = ()
     # Files of the current tree that did not parse cleanly (#1187), filled the same way.
     unparsed_files: tuple[str, ...] = ()
+    # The same for the `--since` ref: what it holds is missing from the baseline.
+    base_unparsed_files: tuple[str, ...] = ()
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None
@@ -231,6 +236,7 @@ def take_snapshot(
         modules=tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external"))),
         rules=rules,
         receipt=current_receipt(),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
 
 
@@ -369,6 +375,7 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
     """
     empty = baseline.score is not None and baseline.score.inputs.module_count == 0
     return DiffReport(
+        base_unparsed_files=baseline.unparsed_files,
         score_delta=(
             None
             if empty or baseline.score is None or current.score is None
