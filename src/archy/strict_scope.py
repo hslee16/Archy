@@ -27,7 +27,7 @@ def layers_not_checked(
 
 
 def _unfireable_forbids(coverage: LayerCoverage, forbid_rules: int, checkable: int) -> str | None:
-    """Why no `forbid` rule can fire in the ratchet, in `archy check`'s terms."""
+    """Why the ratchet could find no layer violation, in `archy check`'s terms."""
     if not forbid_rules:
         return "archy.yaml declares no forbid rule"
     if coverage.governs_nothing:
@@ -40,7 +40,8 @@ def _unfireable_forbids(coverage: LayerCoverage, forbid_rules: int, checkable: i
             return None
         return "no forbid rule has modules in both its layers"
     return (
-        f"archy.yaml governs 0 of {coverage.edges_total} internal edges, so no forbid rule can fire"
+        f"archy.yaml governs 0 of {coverage.edges_total} internal edges, "
+        "so no forbid rule has an edge to judge"
     )
 
 

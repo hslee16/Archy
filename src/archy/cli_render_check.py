@@ -106,7 +106,7 @@ def _clean_verdict(config_path: Path, coverage: LayerCoverage, config: LayerConf
         return (
             f"# No layer violations, but this config governs "
             f"{coverage.edges_governed} of {coverage.edges_total} internal edges "
-            f"(0%), so no forbid rule can fire (config: {config_path})."
+            f"(0%), so no forbid rule has an edge to judge (config: {config_path})."
         )
     return f"# No layer violations (config: {config_path})."
 
