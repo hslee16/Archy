@@ -52,7 +52,7 @@ from archy.diff_models import (
 )
 from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
-from archy.score_compare_models import fell, rose
+from archy.score_compare_models import fell, rose, within_noise
 from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
@@ -437,7 +437,11 @@ def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ..
 def _overall_part(diff: _Findings) -> str:
     # A findings-only baseline records no score, so there is no delta to state.
     score = diff.score_delta
-    return f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"
+    if score is None:
+        return "score not in baseline"
+    # An agent investigates `overall -...`, so noise must not print as -0.000 (#1731).
+    overall = 0.0 if within_noise(score.overall) else score.overall
+    return f"overall {overall:+.3f}"
 
 
 def _driver_parts(diff: _Findings) -> list[str]:
