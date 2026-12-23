@@ -225,6 +225,14 @@ def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset
     }
 
 
+def _with_copies(clusters: dict[frozenset, float], shapes: dict) -> dict[frozenset, float]:
+    """Each cluster of shapes as the functions it stands for."""
+    return {
+        frozenset(name for one in group for name in shapes[one]): weakest
+        for group, weakest in clusters.items()
+    }
+
+
 def _is_chain(expected: dict, bags: dict, floor: Fraction) -> bool:
     """Whether some cluster holds two members that are below the floor to each other."""
     return any(
@@ -245,12 +253,9 @@ def _check_near_misses(seen: Counter[str], root: Path, written: int, percent: in
     assert not found.truncated
     got = {frozenset(m.qualified_name for m in g.members): g.similarity for g in found.groups}
     between_shapes = _clusters(sorted(shapes), bags, floor)
-    expected = {
-        frozenset(name for one in group for name in shapes[one]): weakest
-        for group, weakest in between_shapes.items()
-    }
+    expected = _with_copies(between_shapes, shapes)
     assert got == expected
-    seen["copies_listed"] += any(len(shapes[one]) > 1 for g in between_shapes for one in g)
+    seen["copies_listed"] += sum(map(len, expected)) > sum(map(len, between_shapes))
     seen["no_group"] += not expected
     seen["chain"] += _is_chain(between_shapes, bags, floor)
     seen["two_groups"] += len(expected) > 1
