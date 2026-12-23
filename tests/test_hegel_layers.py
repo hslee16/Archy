@@ -335,7 +335,7 @@ def test_sdp_violations_match_exact_instability() -> None:
     assert all(shapes[k] for k in ("self_loop", "violating", "tolerated")), shapes
 
 
-@pytest.mark.xfail(strict=True, reason="bug: SDP tolerance compares floats, so an exact tie fails")
+@pytest.mark.xfail(strict=True, reason="bug #1746: SDP compares floats, so an exact tie fails")
 def test_sdp_tolerance_admits_an_exact_tie() -> None:
     """I(s) = 7/10 and I(t) = 4/5, so I(t) is not above I(s) + 0.1.
 

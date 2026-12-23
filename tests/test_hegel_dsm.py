@@ -15,7 +15,7 @@ import hegel.generators as gs
 
 from archy.dsm import build_dsm, diff_dsm, read_dsm, summarize_dsm, write_dsm
 from archy.dsm_fas import back_edge_order
-from tests.hegel_oracles import components, distances_to, reach, sparse_digraphs
+from tests.hegel_analysis_oracles import components, distances_to, reach, sparse_digraphs
 from tests.hegel_support import hegel_test, to_digraph
 
 GROUPINGS = ("topological", "layer", "community")

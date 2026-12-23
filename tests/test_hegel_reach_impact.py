@@ -20,7 +20,13 @@ from archy.impact import find_impact
 from archy.instability import compute_instability
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
-from tests.hegel_oracles import distances_to, instability, parent_edges, reach, sparse_digraphs
+from tests.hegel_analysis_oracles import (
+    distances_to,
+    instability,
+    parent_edges,
+    reach,
+    sparse_digraphs,
+)
 from tests.hegel_support import Project, hegel_test, projects, to_digraph
 
 ROOT = Path("/nonexistent-archy-hegel-root")

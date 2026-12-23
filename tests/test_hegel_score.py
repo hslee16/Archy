@@ -13,7 +13,7 @@ pytest.importorskip("hegel")
 import hegel.generators as gs
 
 from archy.score import compute_score
-from tests.hegel_oracles import (
+from tests.hegel_analysis_oracles import (
     components,
     cyclic_components,
     directed_modularity,

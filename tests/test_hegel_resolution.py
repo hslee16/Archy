@@ -318,7 +318,7 @@ def test_relative_resolution_matches_importlib() -> None:
 
 @pytest.mark.xfail(
     strict=True,
-    reason="bug: a re-exported submodule is routed to the package holding it, not itself",
+    reason="bug #1744: a re-exported submodule is routed to the package holding it, not itself",
 )
 @pytest.mark.parametrize(
     ("init", "imported", "defining"),
@@ -342,7 +342,7 @@ def test_reexported_submodule_routes_to_the_submodule(
 
 @pytest.mark.xfail(
     strict=True,
-    reason="bug: a submodule is preferred over the same-named attribute __init__ binds",
+    reason="bug #1745: a submodule is preferred over the same-named attribute __init__ binds",
 )
 def test_init_binding_shadows_a_same_named_submodule(tmp_path: Path) -> None:
     """CPython gives `consumer` the function from `pkg.other`; `pkg/util.py` never runs."""

@@ -19,7 +19,7 @@ from archy.cycles import find_cycles
 from archy.diff import compute_diff, read_snapshot, take_snapshot, write_snapshot
 from archy.ratchet import RulesFingerprint, evaluate_strict, weakened_rules
 from archy.simulate import find_simulate
-from tests.hegel_oracles import (
+from tests.hegel_analysis_oracles import (
     cyclic_components,
     instability,
     longest_chain,
