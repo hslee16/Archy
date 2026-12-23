@@ -47,7 +47,7 @@ only the rules that could have fired.
 
 archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
                   apply_rules_fingerprint, evaluate_strict, module_paths_for,
-                  weakened_rules
+                  refuse_empty_ref, weakened_rules
 archy:mirrored-by StrictFinding -> archy.diff, archy.strict_smells,
                   StrictVerdict -> archy.cli_render_github, archy.diff,
                   archy.strict_smells
@@ -162,6 +162,17 @@ class StrictVerdict(BaseModel):
         if self.layers_not_checked:
             lines.append(self.layers_not_checked)
         return lines
+
+
+def refuse_empty_ref(ref: str, regenerate: str) -> StrictVerdict:
+    """The refusal for a `--since` ref whose project folder had no module (#1240)."""
+    return StrictVerdict(
+        baseline=ref,
+        refused=(
+            f"no Python module in the project folder at {ref!r}, so there is nothing "
+            f"to ratchet against. Compare with `{regenerate}`."
+        ),
+    )
 
 
 def evaluate_strict(
