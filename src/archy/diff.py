@@ -70,6 +70,7 @@ from archy.ratchet import (
     apply_rules_fingerprint,
     evaluate_strict,
     module_paths_for,
+    refuse_empty_ref,
 )
 from archy.scan_receipt import (
     ScanReceipt,
@@ -138,8 +139,10 @@ class StaleBaseline(BaseModel):
 class DiffReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # None when either side has no score (a findings-only baseline).
+    # None when the baseline has no score (a findings-only file) or scanned nothing.
     score_delta: ScoreDelta | None
+    # True when the baseline scanned no module: its score is vacuous (#1240).
+    baseline_empty: bool = False
     cycles: CycleSetDiff
     violations: ViolationSetDiff
     sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
@@ -364,12 +367,14 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
     that gains an extra module reads as "resolved + added" rather than
     "modified", which is fine for a first-pass agent signal.
     """
+    empty = baseline.score is not None and baseline.score.inputs.module_count == 0
     return DiffReport(
         score_delta=(
             None
-            if baseline.score is None or current.score is None
+            if empty or baseline.score is None or current.score is None
             else score_delta(baseline.score, current.score)
         ),
+        baseline_empty=empty,
         cycles=_cycle_set_diff(baseline.cycles, current.cycles),
         violations=_violation_set_diff(baseline.violations, current.violations),
         sdp_violations=(
@@ -480,6 +485,9 @@ def strict_verdict(
     """
     regenerate = ref_remedy(root) if target is None else create_baseline_command(root, target)
     config = _load_config_if_present(config_path)
+    if target is None and not baseline.modules:
+        refusal = refuse_empty_ref(label, regenerate)
+        return refusal.model_copy(update=scope_fields(graph, config))
     ungoverned = _ungoverned_violations(baseline, graph, config) if config is not None else None
     verdict = evaluate_strict(
         baseline_label=label,
