@@ -10,18 +10,20 @@ from __future__ import annotations
 import ast
 import sys
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
 from archy.conventions_exports import Exports, read_exports
 from archy.conventions_models import UnparsedModule
 from archy.graph_models import Module
 from archy.graph_resolve import (
-    _follow_reexport_chains,
+    _build_reexports,
     _src_layout_base,
     resolve_from_import,
     resolve_relative_import,
 )
+from archy.parse_models import ParseResult
+from archy.parser import parse_file
 
 
 class _ModuleFacts:
@@ -291,56 +293,38 @@ def _names_outside_prefix(prefix: str, names: list[str]) -> set[str]:
     }
 
 
-def _reexport_maps(
-    facts: dict[str, _ModuleFacts], known: frozenset[str]
-) -> dict[str, dict[str, str]]:
-    """`{package: {exported name: the module it actually lives in}}`.
+class _LazyParses(Mapping[str, ParseResult]):
+    """The graph's parse of a module, made when first asked for."""
 
-    Re-exports live in package `__init__.py` files. Without this map, `from
-    archy.install import run_install` resolves to the package `archy.install`,
-    and the module that really defines `run_install` (`archy.install.runner`)
-    never appears -- a FALSE NEGATIVE on archy's own source, which `archy
-    impact` gets right. Mirrors `graph._build_reexport_maps`; the two must
-    agree, because a lookup that contradicts the dependency graph is worse
-    than no lookup.
+    def __init__(self, modules: list[Module]) -> None:
+        self._paths = {m.qualname: m.path for m in modules}
+        self._parsed: dict[str, ParseResult] = {}
+
+    def __getitem__(self, qualname: str) -> ParseResult:
+        if qualname not in self._parsed:
+            self._parsed[qualname] = parse_file(self._paths[qualname])
+        return self._parsed[qualname]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._paths)
+
+    def __len__(self) -> int:
+        return len(self._paths)
+
+
+def _reexport_maps(modules: list[Module], known: frozenset[str]) -> dict[str, dict[str, str]]:
+    """For each package, the module each name its `__init__` re-exports lives in.
+
+    Without this, `from archy.install import run_install` resolves to the package
+    `archy.install`, and the module that really defines `run_install`
+    (`archy.install.runner`) never appears, a FALSE NEGATIVE on archy's own
+    source that `archy impact` gets right.
+
+    The graph's own builder, not a copy of it: a lookup that contradicts the
+    dependency graph is worse than no lookup.
     """
-    maps: dict[str, dict[str, tuple[str, str]]] = {}
-    for qualname, f in facts.items():
-        if not f.is_package:
-            continue
-        pkg_map = _package_reexports(qualname, f, known)
-        if pkg_map:
-            maps[qualname] = pkg_map
-    # The graph's own walker, not a copy of it. The two resolvers have to agree
-    # about where a re-exported name lives, and a second hand-synchronized
-    # implementation is exactly the drift this module already had to fix.
-    return _follow_reexport_chains(maps)
-
-
-def _package_reexports(
-    qualname: str, f: _ModuleFacts, known: frozenset[str]
-) -> dict[str, tuple[str, str]]:
-    """Each local re-export binding mapped to its source module and source name."""
-    pkg_map: dict[str, tuple[str, str]] = {}
-    for raw_base, names, is_relative in f.import_froms:
-        base = raw_base if is_relative else _src_layout_base(raw_base, known)
-        # Only a SELF-referential import re-exports. `graph._reexport_source`
-        # skips anything else, on the grounds that re-exporting a module from
-        # outside the package says nothing about where the package's own names
-        # live; treating it as a re-export routed `from pkgA import Thing` to
-        # `pkgB.impl` and reported nothing importing `pkgA`, where the graph
-        # reports the `pkgA` edge. A relative import always lands inside the
-        # package by construction, so this one check covers both forms.
-        if base != qualname and not base.startswith(qualname + "."):
-            continue
-        # `from .x import y` re-exports `y` from the submodule `x`, always.
-        # Whether `x.y` is a module or a symbol `x` defines is not in the
-        # syntax: Python prefers the attribute, so a symbol `y` shadows a
-        # sibling `x/y.py`, and mapping to `x.y` would invent an import
-        # the program never makes (#436). `x` is an edge in both cases.
-        if base in known and base != qualname:
-            pkg_map.update({local: (base, name) for name, local in names})
-    return pkg_map
+    censused = [m for m in modules if m.qualname in known]
+    return _build_reexports(censused, _LazyParses(censused), set(known)).targets
 
 
 def _resolved_imports(
@@ -356,7 +340,11 @@ def _resolved_imports(
     resolved = {_src_layout_base(m, known) for m in facts.imported_modules} & known
     for raw_base, names, is_relative in facts.import_froms:
         base = raw_base if is_relative else _src_layout_base(raw_base, known)
-        resolved |= set(resolve_from_import(base, (n for n, _ in names), known, reexports))
+        resolved |= set(
+            resolve_from_import(
+                base, (n for n, _ in names), known, reexports, importer=facts.qualname
+            )
+        )
     return resolved - {facts.qualname}
 
 

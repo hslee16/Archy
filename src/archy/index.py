@@ -57,8 +57,10 @@ from archy.parser import parse_file_bytes
 # replaces the float mtime key with integer mtime/ctime, a text inode and a parse
 # time in ns. v8 drops rows holding a real parse of a `.pyi` or extension leaf,
 # which the cold build never reads. v9 added `ImportRef.deferred`: a v8 row would
-# validate with False and label every function-level import import-time.
-SCHEMA_VERSION = 9
+# validate with False and label every function-level import import-time. v10
+# added `ParseResult.bindings` and `star_names`: a v9 row would validate with none and route a
+# name `__init__` defines to the same-named submodule.
+SCHEMA_VERSION = 10
 
 # The file clock and time.time_ns() are different clocks: Linux stamps mtime
 # from a coarse clock that can lag a tick, and FAT rounds it down to 2 s. An

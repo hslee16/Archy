@@ -395,10 +395,6 @@ def test_reexported_submodule_routes_to_the_submodule(
     assert list(build_graph(tmp_path).successors("consumer")) == [defining]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="bug #1745: a submodule is preferred over the same-named attribute __init__ binds",
-)
 def test_init_binding_shadows_a_same_named_submodule(tmp_path: Path) -> None:
     """CPython gives `consumer` the function from `pkg.other`; `pkg/util.py` never runs."""
     (tmp_path / "pkg").mkdir()
@@ -407,3 +403,66 @@ def test_init_binding_shadows_a_same_named_submodule(tmp_path: Path) -> None:
     (tmp_path / "pkg" / "util.py").write_text("")
     (tmp_path / "consumer.py").write_text("from pkg import util\n")
     assert list(build_graph(tmp_path).successors("consumer")) == ["pkg.other"]
+
+
+@pytest.mark.parametrize(
+    "init",
+    [
+        "from .other import util",
+        "def util():\n    pass",
+        "class util:\n    pass",
+        "util = 1",
+        "from .util import x\nfrom .other import util",
+        "from .other import util\nfrom .util import x",
+        "from .other import util\nfrom . import util",
+        "from . import util\nfrom .other import util",
+        "from .other import util\nimport pkg.util",
+        "import pkg.util\nfrom .other import util",
+        "from .other import util\nfrom . import loader",
+        "from . import loader\nfrom .other import util",
+        "from .other import *",
+        "from .util import x\nfrom .other import *",
+        "from .util import *",
+        "from .listed import *",
+        "from .unlisted import *",
+        "from .other import util\ntry:\n    pass\nexcept ImportError:\n    util = None",
+        "import os as util",
+        "",
+    ],
+)
+def test_the_name_init_leaves_bound_is_the_one_imported(tmp_path: Path, init: str) -> None:
+    """`pkg.util` is a submodule; what `from pkg import util` gives depends on `__init__`."""
+    files = {
+        "pkg/__init__.py": init,
+        "pkg/other.py": "def util():\n    pass",
+        "pkg/util.py": "x = 1",
+        "pkg/loader.py": "import pkg.util",
+        "pkg/listed.py": "def util():\n    pass\n__all__ = []\n__all__ += ['util']",
+        "pkg/unlisted.py": "def util():\n    pass\n__all__ = ['x']\nx = 1",
+        "consumer.py": "",
+    }
+    for relative, text in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"{text}\n")
+
+    sys.path.insert(0, str(tmp_path))
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        importlib.invalidate_caches()
+        namespace: dict = {}
+        exec("from pkg import util", namespace)
+        value = namespace["util"]
+        if isinstance(value, types.ModuleType):
+            expected = value.__name__ if value.__name__.startswith("pkg") else "pkg"
+        else:
+            expected = getattr(value, "__module__", "pkg")
+    finally:
+        sys.path.remove(str(tmp_path))
+        sys.dont_write_bytecode = saved
+        for loaded in [m for m in sys.modules if m == "pkg" or m.startswith("pkg.")]:
+            del sys.modules[loaded]
+
+    (tmp_path / "consumer.py").write_text("from pkg import util\n")
+    assert list(build_graph(tmp_path).successors("consumer")) == [expected]

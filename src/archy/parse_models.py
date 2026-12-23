@@ -7,7 +7,7 @@ archy:owns        CallRef, FunctionComplexity, ImportRef, OpaqueImport, ParseRes
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
                   FunctionComplexity -> archy.complexity, archy.duplicates,
                   archy.graph_assemble, ImportRef -> archy.graph_assemble,
-                  archy.graph_resolve, archy.parser,
+                  archy.graph_bindings, archy.graph_resolve, archy.parser,
                   format_names -> archy.cli_render_check, archy.cli_render_depth,
                   archy.cli_render_graph, archy.cli_render_history, archy.ratchet
 """
@@ -121,6 +121,11 @@ class OpaqueImport(BaseModel):
     function: str | None = None
 
 
+# The name `ParseResult.bindings` gives a `from x import *` statement, which
+# `ImportRef` alone cannot tell from `import x`.
+STAR_BINDING = "*"
+
+
 class ParseResult(BaseModel):
     """Everything archy reads from one file in a single parse.
 
@@ -143,3 +148,10 @@ class ParseResult(BaseModel):
     calls: tuple[CallRef, ...] = ()
     functions: tuple[FunctionComplexity, ...] = ()
     has_main_guard: bool = False
+    # (name, line) for each name the module body binds other than by
+    # `from x import name`: defs, classes, assignments, `import x`, and
+    # `STAR_BINDING` for a star import (#1745).
+    bindings: tuple[tuple[str, int], ...] = ()
+    # The names `__all__` spells out, which are all `import *` takes; None if
+    # the module never writes it. A computed part is not read.
+    star_names: tuple[str, ...] | None = None

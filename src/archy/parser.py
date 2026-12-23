@@ -4,6 +4,7 @@ Robust to syntax errors: tree-sitter produces a partial tree with ERROR nodes,
 and we still recover whatever imports parsed cleanly.
 
 archy:owns        parse_file, parse_file_bytes, parse_source
+archy:mirrored-by parse_file -> archy.conventions_collect, archy.graph
 """
 
 from __future__ import annotations
@@ -21,7 +22,13 @@ from archy.complexity import (
     _parse,
     walk_functions,
 )
-from archy.parse_models import CallRef, ImportRef, OpaqueImport, ParseResult
+from archy.parse_models import (
+    STAR_BINDING,
+    CallRef,
+    ImportRef,
+    OpaqueImport,
+    ParseResult,
+)
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -170,7 +177,98 @@ def parse_source(source: bytes) -> ParseResult:
         calls=tuple(calls),
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
+        bindings=tuple(_module_bindings(tree.root_node, source)),
+        star_names=_star_names(tree.root_node, source),
     )
+
+
+# What a module body holds that runs in the module's own namespace.
+_NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
+
+
+def _module_bindings(root: Node, source: bytes) -> Iterator[tuple[str, int]]:
+    """`ParseResult.bindings`: what the module body binds, `except` handlers apart."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        for name in _bound_here(node, source):
+            yield name, node.start_point[0] + 1
+        if node.type not in _NOT_THIS_NAMESPACE:
+            pending += reversed(
+                [
+                    child
+                    for child in node.named_children
+                    if not _is_type_checking_body(node, child, source)
+                ]
+            )
+
+
+def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
+    """`ParseResult.star_names`: the strings written into `__all__` at module level.
+
+    Read from `__all__ = [...]`, `__all__ += [...]` and `__all__.extend([...])`,
+    at the top level or inside an `if` or `try`.
+    """
+    names: list[str] | None = None
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.type in _NOT_THIS_NAMESPACE:
+            continue
+        if _writes_all(node, source):
+            names = [] if names is None else names
+            names += _strings_under(node, source)
+        else:
+            pending += reversed(node.named_children)
+    return None if names is None else tuple(names)
+
+
+def _writes_all(node: Node, source: bytes) -> bool:
+    if node.type in ("assignment", "augmented_assignment"):
+        target = node.child_by_field_name("left")
+    elif node.type == "call":
+        function = node.child_by_field_name("function")
+        is_attribute = function is not None and function.type == "attribute"
+        target = function.child_by_field_name("object") if is_attribute else None
+    else:
+        return False
+    return target is not None and _node_text(target, source) == "__all__"
+
+
+def _strings_under(node: Node, source: bytes) -> list[str]:
+    if node.type == "string":
+        value = _str_value(node, source)
+        return [] if value is None else [value]
+    return [s for child in node.named_children for s in _strings_under(child, source)]
+
+
+def _bound_here(node: Node, source: bytes) -> list[str]:
+    """The names `node` itself binds, for the statement kinds `ImportRef` does not cover."""
+    if node.type in ("function_definition", "class_definition"):
+        name = node.child_by_field_name("name")
+        return [] if name is None else [_node_text(name, source)]
+    if node.type == "assignment" and node.child_by_field_name("right") is not None:
+        return _target_names(node.child_by_field_name("left"), source)
+    if node.type == "import_statement":
+        return [
+            _extract_module_name(child, source).partition(".")[0]
+            for child in node.children_by_field_name("name")
+            if child.type != "aliased_import"
+        ]
+    if node.type == "import_from_statement":
+        return [STAR_BINDING for child in node.named_children if child.type == "wildcard_import"]
+    return []
+
+
+def _target_names(node: Node | None, source: bytes) -> list[str]:
+    """The plain names an assignment target binds; `a.b = x` and `a[0] = x` bind none."""
+    if node is None:
+        return []
+    if node.type == "identifier":
+        return [_node_text(node, source)]
+    if node.type in ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern"):
+        return [name for child in node.named_children for name in _target_names(child, source)]
+    return []
 
 
 # Newer syntax the pinned tree-sitter-python (0.25.0) cannot parse yet. It leaves an ERROR
