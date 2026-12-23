@@ -58,13 +58,18 @@ def _y(value: float) -> float:
     return BOTTOM - (BOTTOM - TOP) * (value - LOW) / (HIGH - LOW)
 
 
-def _text(x: float, y: float, body: str, anchor: str = "start", size: int = 12) -> str:
+XY = tuple[float, float]
+
+
+def _text(at: XY, body: str, anchor: str = "start", size: int = 12) -> str:
+    x, y = at
     fill = INK if size > 12 else MUTED
     where = f'x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}"'
     return f'<text {where} font-size="{size}" fill="{fill}">{body}</text>'
 
 
-def _line(x1: float, y1: float, x2: float, y2: float, stroke: str, dash: str = "") -> str:
+def _line(start: XY, end: XY, stroke: str, dash: str = "") -> str:
+    (x1, y1), (x2, y2) = start, end
     dashed = f' stroke-dasharray="{dash}"' if dash else ""
     ends = f'x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}"'
     return f'<line {ends} stroke="{stroke}"{dashed}/>'
@@ -73,12 +78,12 @@ def _line(x1: float, y1: float, x2: float, y2: float, stroke: str, dash: str = "
 def _axes(first: dt.date, last: dt.date) -> list[str]:
     parts: list[str] = []
     for tick in (0.55, 0.60, 0.65, 0.70):
-        parts.append(_line(LEFT, _y(tick), RIGHT, _y(tick), GRID))
-        parts.append(_text(LEFT - 8, _y(tick) + 4, f"{tick:.2f}", "end"))
+        parts.append(_line((LEFT, _y(tick)), (RIGHT, _y(tick)), GRID))
+        parts.append(_text((LEFT - 8, _y(tick) + 4), f"{tick:.2f}", "end"))
     month = first.replace(day=1)
     while month <= last:
         if month >= first:
-            parts.append(_text(_x(month, first, last), BOTTOM + 20, f"{month:%b}", "middle"))
+            parts.append(_text((_x(month, first, last), BOTTOM + 20), f"{month:%b}", "middle"))
         month = (month + dt.timedelta(days=32)).replace(day=1)
     return parts
 
@@ -91,7 +96,7 @@ def _series(points: list[Point], first: dt.date, last: dt.date) -> list[str]:
     for point, anchor, shift in ((start, "start", 0), (end, "middle", 8)):
         x, y = _x(point.day, first, last), _y(point.overall)
         parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{SERIES}"/>')
-        parts.append(_text(x + shift, y - 10, f"{point.overall:.3f}", anchor))
+        parts.append(_text((x + shift, y - 10), f"{point.overall:.3f}", anchor))
     return parts
 
 
@@ -102,23 +107,23 @@ def _join(points: list[Point], first: dt.date, last: dt.date) -> list[str]:
         return []
     x = _x(recorded.day, first, last)
     return [
-        _line(x, TOP, x, BOTTOM, MUTED, "3 4"),
-        _text(x - 6, BOTTOM - 8, "backfilled", "end"),
-        _text(x + 6, BOTTOM - 8, "recorded"),
+        _line((x, TOP), (x, BOTTOM), MUTED, "3 4"),
+        _text((x - 6, BOTTOM - 8), "backfilled", "end"),
+        _text((x + 6, BOTTOM - 8), "recorded"),
     ]
 
 
 def _footer() -> str:
     note = "The y axis starts at 0.55. Scorer and config changes move the line too."
-    return _text(16, HEIGHT - 12, note)
+    return _text((16, HEIGHT - 12), note)
 
 
 def render(points: list[Point]) -> str:
     first, last = points[0].day, points[-1].day
     body = [
         f'<rect width="{WIDTH}" height="{HEIGHT}" fill="#fcfcfb"/>',
-        _text(16, 28, "archy scoring its own repository", size=16),
-        _text(16, 48, f"Overall score, last value of each day, {first:%d %b} to {last:%d %b %Y}"),
+        _text((16, 28), "archy scoring its own repository", size=16),
+        _text((16, 48), f"Overall score, last value of each day, {first:%d %b} to {last:%d %b %Y}"),
         *_axes(first, last),
         *_join(points, first, last),
         *_series(points, first, last),
