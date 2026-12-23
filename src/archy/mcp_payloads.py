@@ -517,6 +517,7 @@ class DSMTooLargePayload(BaseModel):
     error: str
     cell_count: int
     max_cells: int
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DuplicateGroupSummary(BaseModel):

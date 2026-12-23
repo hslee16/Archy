@@ -163,7 +163,7 @@ class DiffReport(BaseModel):
     unreadable_dirs: tuple[str, ...] = ()
     # Files of the current tree that did not parse cleanly (#1187), filled the same way.
     unparsed_files: tuple[str, ...] = ()
-    # The same for the `--since` ref: what it holds is missing from the baseline.
+    # The same for the `--since` ref: the baseline may be missing edges from these.
     base_unparsed_files: tuple[str, ...] = ()
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).

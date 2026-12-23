@@ -10,12 +10,14 @@ import pytest
 from click.testing import CliRunner
 from pydantic import BaseModel
 
+from archy import mcp_runs_graph
 from archy.cli import main
 from archy.dsm import build_dsm, render_json
 from archy.graph import UnparsedFileWarning, build_graph
 from archy.graph_assemble import unparsed_files
 from archy.graph_discovery import Module
 from archy.index import build_graph_cached
+from archy.mcp_payloads import DSMTooLargePayload
 from archy.mcp_runs import (
     run_affected,
     run_check,
@@ -245,6 +247,21 @@ def test_a_dsm_diff_names_what_the_current_tree_did_not_parse(project: Path):
     diffed = _dsm(project, "summary", baseline_path="before.json")
 
     assert diffed.model_dump(mode="json")["unparsed_files"] == _NAMED
+
+
+def test_dsm_json_from_the_cli_names_it(project: Path):
+    result = CliRunner().invoke(main, ["dsm", str(project), "--format", "json"])
+
+    assert json.loads(result.stdout)["unparsed_files"] == _NAMED, result.output
+
+
+def test_a_dsm_too_large_to_send_still_names_it(project: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(mcp_runs_graph, "DEFAULT_MAX_DSM_CELLS", -1)
+
+    capped = _dsm(project, "full")
+
+    assert isinstance(capped, DSMTooLargePayload)
+    assert list(capped.unparsed_files) == _NAMED
 
 
 def test_a_snapshot_file_does_not_record_it(project: Path):
