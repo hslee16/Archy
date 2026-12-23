@@ -41,21 +41,19 @@ from __future__ import annotations
 
 import configparser
 import contextlib
-import importlib.util
 import os
 import re
 import sys
 import warnings
 from collections.abc import Callable, Iterable, Iterator
 from functools import partial
-from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.contracts_copies import held_dirs, is_project_copy, same_package
+from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
 from archy.contracts_models import ContractCheck
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
@@ -281,33 +279,9 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     that is not there at all.
     """
     for root in _root_packages(user_options):
-        location = _foreign_location(root, project_dir)
+        location = foreign_location(root, project_dir)
         if location is not None:
-            raise ContractsConfigError(_other_copy_message(root, location, project_dir))
-
-
-def _foreign_location(root: str, project_dir: Path) -> str | None:
-    """Where import-linter would load `root` from, if that is another copy of it."""
-    outside = [
-        location
-        for location in _import_locations(root)
-        if not is_project_copy(location, project_dir)
-    ]
-    held = held_dirs(project_dir, root) if outside else []
-    if not held:
-        return None
-    return next(
-        (at for at in outside if not any(same_package(at, directory) for directory in held)), None
-    )
-
-
-def _other_copy_message(root: str, location: str, project_dir: Path) -> str:
-    return (
-        f"import-linter would analyse {root!r} from {location}, which is not the copy "
-        f"scanned under {project_dir}, so its verdict would be about other code. Point PATH "
-        "at the directory that contains the package, or remove the other copy (an install "
-        "or another checkout) from the Python path."
-    )
+            raise ContractsConfigError(other_copy_message(root, location, project_dir))
 
 
 def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
@@ -541,20 +515,12 @@ def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
 
 def _regular_package_dir(root: str) -> Path | None:
     """The directory of `root`'s `__init__.py`; None for anything but a regular package."""
-    spec = _find_spec(root)
+    spec = find_spec(root)
     if spec is None or spec.origin is None:
         return None
     if not spec.submodule_search_locations:
         return None
     return Path(spec.origin).parent
-
-
-def _find_spec(root: str) -> ModuleSpec | None:
-    """`find_spec`, with a name it cannot resolve at all read as not found."""
-    try:
-        return importlib.util.find_spec(root)
-    except (ImportError, ValueError):
-        return None
 
 
 def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
@@ -794,15 +760,9 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
     with _ProjectOnSysPath(project_dir):
         for root in roots:
             scanned = _scanned_dirs(graph, root)
-            for location in _import_locations(root):
+            for location in import_locations(root):
                 if not any(_same_file(location, directory) for directory in scanned):
-                    raise LayerConfigError(_other_copy_message(root, location, project_dir))
-
-
-def _import_locations(root: str) -> tuple[str, ...]:
-    """The directories importing `root` would load it from; empty if it cannot."""
-    spec = _find_spec(root)
-    return tuple(spec.submodule_search_locations or ()) if spec is not None else ()
+                    raise LayerConfigError(other_copy_message(root, location, project_dir))
 
 
 def _scanned_dirs(graph: nx.DiGraph, root: str) -> set[Path]:

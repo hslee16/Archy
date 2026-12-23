@@ -1,15 +1,18 @@
-"""Where a project directory holds a root package, read from the filesystem (#1278).
+"""Whether import-linter would load a root package from another copy than PATH's (#1278).
 
 Scanned module names depend on `roots:`, `exclude:` and where PATH sits, so a guard
 built on them skipped the very package it was meant to compare. Directories do not.
 
-archy:owns        held_dirs, is_project_copy, same_package
+archy:owns        find_spec, foreign_location, held_dirs, import_locations,
+                  is_project_copy, other_copy_message, same_package
 """
 
 from __future__ import annotations
 
+import importlib.util
 import os
 from collections.abc import Iterator
+from importlib.machinery import ModuleSpec
 from pathlib import Path
 
 from archy.graph_models import DEFAULT_IGNORED_DIRS
@@ -19,6 +22,44 @@ _SAMPLE_DIRS = frozenset(
     {"examples", "fixtures", "test", "testdata", "testing", "tests", "vendor", "vendored"}
 )
 _INSTALL_DIRS = frozenset({"dist-packages", "site-packages"})
+
+
+def foreign_location(root: str, project_dir: Path) -> str | None:
+    """Where import-linter would load `root` from, if that is another copy of it."""
+    outside = [
+        location
+        for location in import_locations(root)
+        if not is_project_copy(location, project_dir)
+    ]
+    held = held_dirs(project_dir, root) if outside else []
+    if not held:
+        return None
+    return next(
+        (at for at in outside if not any(same_package(at, directory) for directory in held)), None
+    )
+
+
+def other_copy_message(root: str, location: str, project_dir: Path) -> str:
+    return (
+        f"import-linter would analyse {root!r} from {location}, which is not the copy "
+        f"scanned under {project_dir}, so its verdict would be about other code. Point PATH "
+        "at the directory that contains the package, or remove the other copy (an install "
+        "or another checkout) from the Python path."
+    )
+
+
+def find_spec(root: str) -> ModuleSpec | None:
+    """`find_spec`, with a name it cannot resolve at all read as not found."""
+    try:
+        return importlib.util.find_spec(root)
+    except (ImportError, ValueError):
+        return None
+
+
+def import_locations(root: str) -> tuple[str, ...]:
+    """The directories importing `root` would load it from; empty if it cannot."""
+    spec = find_spec(root)
+    return tuple(spec.submodule_search_locations or ()) if spec is not None else ()
 
 
 def is_project_copy(location: str, project_dir: Path) -> bool:
