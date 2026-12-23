@@ -68,6 +68,14 @@ directory, which is removed afterwards, and never touches your working tree,
 index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
 
+A run that is killed can leave that directory behind. A later `--since` or
+`--compare-to` run using the same temp directory deletes your own abandoned
+`archy-at-ref-*` directories that carry archy's lock file (not on Windows or where
+`flock` fails; directories left by earlier versions have no lock file and stay).
+(pinned in `tests/test_gitcheckout_abandoned.py`:
+`test_the_next_checkout_removes_what_a_killed_run_left`,
+`test_only_this_users_locked_directories_are_swept`)
+
 `archy contracts` and `archy check --contracts` run import-linter inside the
 same Python process, not as a subprocess.
 
@@ -138,9 +146,11 @@ Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
 ## The MCP server
 
-Every MCP tool except `archy_snapshot` is annotated read-only. While serving,
-they write at most one thing, `.archy/index.db`, the same derived cache as above:
-the server keeps it warm and refreshes it when your files change.
+Every MCP tool except `archy_snapshot` is annotated read-only. While serving, in
+your project and home directory they write at most one thing, `.archy/index.db`,
+the same derived cache as above: the server keeps it warm and refreshes it when
+your files change. A comparison with a git ref also writes a temporary checkout in
+the system temp directory and deletes abandoned ones, as described above.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
 not annotated read-only. No tool writes anywhere else in the project or your home
 directory. Deleting `.archy/` is always safe.
