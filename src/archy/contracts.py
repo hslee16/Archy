@@ -424,6 +424,7 @@ def _refusal_message(
 ) -> str:
     """Why import-linter could not run, prefixed with the config at fault."""
     from grimp.exceptions import NotATopLevelModule
+    from importlinter.application.user_options import InvalidUserOptions
 
     derived_name = Path(derived_from or "archy.yaml").name
     source = (
@@ -432,6 +433,8 @@ def _refusal_message(
     reason = " ".join(str(exc).splitlines()) or type(exc).__name__
     if isinstance(exc, NotATopLevelModule) and user_options is not None:
         reason += _top_level_hint(user_options)
+    elif isinstance(exc, InvalidUserOptions) and "is a module, not a package" in reason:
+        reason += "; root_package must name a package, but the configured root is a module"
     elif isinstance(exc, ValueError) and re.fullmatch(r"Module '.+' does not exist\.", reason):
         reason = _unknown_module_reason(reason, derived_name)
     return f"{source}: {reason}"

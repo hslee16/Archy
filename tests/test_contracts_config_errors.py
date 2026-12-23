@@ -89,11 +89,14 @@ class _Project(NamedTuple):
     config: Path
 
 
-def _error_class(error_type: str) -> type[BaseException]:
+def _error_class(
+    error_type: str,
+) -> type[BaseException] | tuple[type[BaseException], ...]:
     import configparser
 
     from grimp.exceptions import NotATopLevelModule
     from importlinter.adapters.user_options import tomllib
+    from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
 
     return {
@@ -101,7 +104,7 @@ def _error_class(error_type: str) -> type[BaseException]:
         "NoSuchContractType": NoSuchContractType,
         "FileNotFoundError": FileNotFoundError,
         "TOMLDecodeError": tomllib.TOMLDecodeError,
-        "NotATopLevelModule": NotATopLevelModule,
+        "NotATopLevelModule": (NotATopLevelModule, InvalidUserOptions),
         "ValueError": ValueError,
     }[error_type]
 
@@ -146,8 +149,11 @@ def test_import_linter_itself_refuses_the_fixture(
             options = read_user_options(config_filename=project.case.filename)
             _register_contract_types(options)
             create_report(options, cache_dir=None)
-    if project.name in {"dotted", "single-module"}:
+    if project.name == "dotted":
         assert str(dependency_error.value) == ""
+    elif project.name == "single-module":
+        message = str(dependency_error.value)
+        assert message == "" or "is a module, not a package" in message
     else:
         assert any(reason in str(dependency_error.value) for reason in project.case.reasons)
 
