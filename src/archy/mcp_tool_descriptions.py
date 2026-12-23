@@ -7,9 +7,9 @@ from archy.duplicates import DEFAULT_MIN_SIZE
 from archy.refactor import DEFAULT_MIN_RISK
 
 ARCHY_SCORE_DESCRIPTION = (
-    "Compute the composite quality score (modularity, acyclicity, depth, "
-    "equality, complexity - geometric mean of five axes) for a Python "
-    "project. `view='current'` (the DEFAULT) returns the five-axis score "
+    "Score the code quality and architecture health of a Python project: a composite "
+    "of five axes (modularity, acyclicity, depth, equality, complexity; geometric "
+    "mean). `view='current'` (the DEFAULT) returns the five-axis score "
     "payload; optionally append the result to .archy/history.jsonl "
     "(record=True) and/or compare against the most recent same-scope run as "
     "a regression gate (strict=True). Without a match, the newest legacy row "
@@ -36,8 +36,9 @@ ARCHY_SCORE_DESCRIPTION = (
 )
 
 ARCHY_CYCLES_DESCRIPTION = (
-    "Find import cycles (Tarjan SCCs of size >= min_size, plus self-loops) "
-    "in a Python project. Returns import-time cycles first, then largest-first. A cycle with "
+    "Find circular imports (import cycles) in a Python project, as Tarjan SCCs of "
+    "size >= min_size plus self-loops. Returns import-time cycles first, then "
+    "largest-first. A cycle with "
     "`import_time=false` is deferred: every path round it crosses an import "
     "inside a function or a PEP 810 `lazy import`, so it cannot fail while "
     "modules load. It still counts as a cycle. Each cycle's "
@@ -50,8 +51,9 @@ ARCHY_CYCLES_DESCRIPTION = (
 )
 
 ARCHY_CHECK_DESCRIPTION = (
-    "**Call after any Python edit that adds, removes, or changes an "
-    "import statement.** Returns forbidden direct edges between layers "
+    "**Call after any Python edit that adds, removes, or changes an import "
+    "statement**: does an import break a layer rule? Returns forbidden direct edges "
+    "between layers "
     "declared in archy.yaml under `violations`, plus Stable Dependencies "
     "Principle violations (when `sdp.enabled: true` in archy.yaml) under "
     "`sdp_violations`. Empty lists on both mean no direct boundary "
@@ -86,7 +88,8 @@ ARCHY_CHECK_DESCRIPTION = (
 )
 
 ARCHY_SNAPSHOT_DESCRIPTION = (
-    "Capture score, cycles, and layer violations to .archy/baseline.json "
+    "Save a baseline before editing: score, cycles, and layer violations, written to "
+    ".archy/baseline.json "
     "as a baseline that archy_diff will compare against. Call at the "
     "start of an editing session. Also returns `invariant_brief`: the "
     "constraints to know before your first edit (declared layers, "
@@ -98,7 +101,8 @@ ARCHY_SNAPSHOT_DESCRIPTION = (
 )
 
 ARCHY_DIFF_DESCRIPTION = (
-    "Compare the current project state to the last snapshot. Returns "
+    "Did my edit add a new import cycle or layer violation? Compares the project "
+    "before and after, against the last snapshot. Returns "
     "a risk-weighted `summary` (headline + top regressions / "
     "improvements), per-component score deltas, and the cycles and "
     "layer violations that have been added or resolved since the "
@@ -134,7 +138,8 @@ ARCHY_DIFF_DESCRIPTION = (
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
-    "Counterfactual pre-edit check: given a proposed import-edge delta "
+    "Before writing an import: would adding it create a cycle or violate the "
+    "layering? Counterfactual pre-edit check: given a proposed edge delta "
     "(`add` / `remove` lists of {from, to} module-or-path pairs), return "
     "the structural consequence BEFORE any file is written -- new/resolved "
     "cycles, cycle-closing edges, new layer/SDP violations, per-axis score "
@@ -158,7 +163,8 @@ ARCHY_SIMULATE_DESCRIPTION = (
 )
 
 ARCHY_BRIEF_DESCRIPTION = (
-    "**Call once, before starting on an unfamiliar repository.** "
+    "**Call once, before starting on an unfamiliar repository**, for an overview of "
+    "its architecture and conventions. "
     "Composes `archy_conventions` (naming, mirrored surfaces, gates, "
     "export and doc gaps), the layer `coverage` of `archy.yaml` and, "
     "with `contracts=True`, the transitive import-linter verdict, into "
@@ -220,7 +226,8 @@ ARCHY_CONVENTIONS_DESCRIPTION = (
 )
 
 ARCHY_MODULE_VIEW_DESCRIPTION = (
-    "**Call when the question is a NEGATIVE.** `archy_conventions` "
+    "**Is this module unused, or imported by nothing?** Call when the question is a "
+    "NEGATIVE. `archy_conventions` "
     "ranks and truncates, so a module's absence from it means "
     "nothing; every list here is COMPLETE for the one `module` "
     "named, so absence IS the answer, about STATIC edges only: an "
@@ -248,7 +255,8 @@ ARCHY_MODULE_VIEW_DESCRIPTION = (
 )
 
 ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
-    "Ranked refactor-priority list (replaces the removed archy_hotspots "
+    "What should I refactor next? Ranked hotspots and high-risk modules (replaces the "
+    "removed archy_hotspots "
     "and archy_high_risk_modules via `lens`). `lens='fused'` (the "
     "DEFAULT) merges the behavioral lens (cyclomatic complexity x git "
     "churn) and the structural lens (the edit-risk composite: central "
@@ -280,7 +288,7 @@ ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
 )
 
 ARCHY_DUPLICATES_DESCRIPTION = (
-    "Cluster functions with an identical normalized body shape "
+    "Find duplicate code: clusters functions with an identical normalized body shape "
     "(identifiers/literals folded to placeholders). Returns two tiers: "
     "`duplicates` (the primary 'likely duplicate' list to investigate) "
     "and `variants` (demoted clusters that are likely intentional: "
@@ -312,7 +320,8 @@ ARCHY_DUPLICATES_DESCRIPTION = (
 )
 
 ARCHY_IMPACT_DESCRIPTION = (
-    "Given a list of changed file paths, return what they affect. "
+    "Which tests does this change affect, and what depends on these files "
+    "(`mode='affected'` for tests)? Takes a list of changed file paths. "
     "Relative `files` are tried under `path` first; missing paths are "
     "retried at its git work-tree root and used if they exist there, inside `path`. "
     "`mode='blast'` (the DEFAULT) returns the internal modules that "
@@ -385,7 +394,8 @@ ARCHY_IMPACT_DESCRIPTION = (
 )
 
 ARCHY_GRAPH_DESCRIPTION = (
-    "Inspect the dependency graph. With no `focus`, "
+    "Inspect the dependency graph: what a module imports and what depends on it. With "
+    "no `focus`, "
     "`response_format='summary'` (the DEFAULT, replaces the removed "
     "archy_graph_summary) returns a compact top-N overview (modules by "
     "fan-in, fan-out, PageRank, and edit-risk, plus top external deps; "
@@ -411,7 +421,8 @@ ARCHY_GRAPH_DESCRIPTION = (
 )
 
 ARCHY_DSM_DESCRIPTION = (
-    "Design Structure Matrix view of the import graph. "
+    "Design Structure Matrix (DSM) view of the import graph, showing back-edges "
+    "against the dependency order. "
     "`response_format='summary'` (the DEFAULT) returns a compact "
     "overview -- block structure (group labels + sizes), counts, the "
     "back-edges (source later than target in dependency order = the cycle "
@@ -435,7 +446,8 @@ ARCHY_DSM_DESCRIPTION = (
 )
 
 ARCHY_HEALTH_DESCRIPTION = (
-    "List the functions and files that are over CodeScene-style smell thresholds, "
+    "Code smells: long, complex, deeply nested functions, and files with high overall "
+    "complexity, over CodeScene-style thresholds, "
     "each with the reason: excess parameters (5 or more), large methods (70 or more "
     "code lines), deep nesting (4 or more levels), complex conditionals (2 or "
     "more boolean operators in one condition). Every finding carries the "
