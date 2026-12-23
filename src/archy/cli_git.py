@@ -397,7 +397,7 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     "near_miss",
     is_flag=True,
     default=False,
-    help="Also find Type-3 (gapped) near-miss clones via token overlap (slower, lower confidence).",
+    help="Also find Type-3 (gapped) clones by token overlap, with their exact copies (slower).",
 )
 @format_option()
 @_bundled(_DuplicatesOptions)
@@ -432,8 +432,8 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         rows = _demote_without_cochange(rows, path, modules)
     near_truncated = False
     if opts.near_miss:
-        # Type-3 recall layer (#246): opt-in token-overlap pass over the
-        # singletons the exact hash missed, appended as `near_miss` groups the
+        # Type-3 recall layer (#246): opt-in token-overlap pass between shapes
+        # the exact hash keeps apart, appended as `near_miss` groups the
         # renderers show in their own lower-confidence section.
         found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
         rows = rows + list(found.groups)

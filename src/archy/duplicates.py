@@ -166,8 +166,8 @@ class DuplicateGroup(BaseModel):
     `category` is `"duplicate"` (a likely-real duplicate) or `"variant"` (a
     likely-intentional cluster demoted by the semantic de-noiser); a third value
     `"near_miss"` (issue #246) is produced separately by `compute_near_duplicates`
-    for Type-3 (gapped) clones, which share no `shape_hash` and instead carry a
-    graded `similarity`. `variant_reason` names which de-noise signal fired
+    for Type-3 (gapped) clones, whose members do not all share one `shape_hash`,
+    so it carries a graded `similarity` instead. `variant_reason` names which de-noise signal fired
     (`overload` / `property` / `vendored` / `test` / `trivial` / `same_class` /
     `independent`). `vendored` / `test` are pure-path signals (issue #247): every
     member sits in a vendoring/isolation dir or a test suite, so the shared body is
@@ -348,6 +348,12 @@ class _Candidate(NamedTuple):
     path: str
     fn: FunctionComplexity
     bag: Counter[str]
+    # Every `(qual, path, fn)` of this shape, this one included. Empty means only itself.
+    copies: tuple[tuple[str, str, FunctionComplexity], ...] = ()
+
+    @property
+    def functions(self) -> tuple[tuple[str, str, FunctionComplexity], ...]:
+        return self.copies or ((self.qual, self.path, self.fn),)
 
 
 class NearDuplicates(BaseModel):
@@ -377,9 +383,11 @@ def compute_near_duplicates(
     threshold, which a small edit barely perturbs. Returns `category="near_miss"`
     groups carrying a `similarity` (the component's weakest edge).
 
-    Only functions with `size >= min_size` whose `shape_hash` is a **singleton**
-    (fewer than 2 occurrences) are candidates: a Type-3 pair are both singletons,
-    and this keeps the near-miss tier disjoint from the exact/near tiers. Because
+    Functions with `size >= min_size` are candidates, one per `shape_hash`: a
+    shape with exact copies is compared once, and a group that matches it lists
+    every copy, so those functions can be in an exact cluster as well (#1244). A
+    group needs two different shapes, and ranks by how many it has, not by how
+    many copies. Because
     Jaccard `>= t` forces the two sizes within a factor `1/t`, candidates are
     sorted by size and each is compared only forward while the size stays in
     band - the cheap prefilter that avoids the O(n^2) blow-up the tiny token
@@ -393,29 +401,32 @@ def compute_near_duplicates(
         items, min_similarity, max_comparisons
     )
 
-    groups = [
-        _near_miss_group(items, members_idx, edge_weight, min_similarity)
+    ranked = [
+        (_near_miss_group(items, members_idx, edge_weight, min_similarity), len(members_idx))
         for members_idx in components.values()
         if len(members_idx) >= DEFAULT_MIN_MEMBERS
     ]
-    groups.sort(key=lambda g: (-(g.similarity or 0.0), -g.redundancy, -g.size))
-    return NearDuplicates(groups=tuple(groups), truncated=truncated)
+    # Copies are the exact tier's redundancy, so they must not lift a group here.
+    ranked.sort(key=lambda r: (-(r[0].similarity or 0.0), -r[0].size * (r[1] - 1), -r[0].size))
+    return NearDuplicates(groups=tuple(g for g, _ in ranked), truncated=truncated)
 
 
 def _near_miss_candidates(sized: list[tuple[str, str, FunctionComplexity]]) -> list[_Candidate]:
-    """Singleton-shaped functions with their token bags, sorted by size.
+    """One function per shape, carrying its copies and token bag, sorted by size.
 
-    Exact-hash already surfaces the rest. Each file is re-parsed at most once.
+    Each file is re-parsed at most once.
     """
-    shape_counts: Counter[str] = Counter(fn.shape_hash for _, _, fn in sized)
+    by_shape: dict[str, list[tuple[str, str, FunctionComplexity]]] = {}
+    for entry in sized:
+        by_shape.setdefault(entry[2].shape_hash, []).append(entry)
     bags_by_path: dict[str, dict[int, Counter[str]]] = {}
     items: list[_Candidate] = []
-    for qual, path, fn in sized:
-        if shape_counts[fn.shape_hash] >= DEFAULT_MIN_MEMBERS:
-            continue
+    for copies in by_shape.values():
+        qual, path, fn = copies[0]
+        # Copies share their normalized tokens, so one bag stands for them all.
         bag = _read_cached(bags_by_path, path, extract_token_bags).get(fn.line)
         if bag:
-            items.append(_Candidate(qual, path, fn, bag))
+            items.append(_Candidate(qual, path, fn, bag, tuple(copies)))
     items.sort(key=lambda it: it.fn.size)
     return items
 
@@ -501,11 +512,12 @@ def _near_miss_group(
     similarity = min(sims) if sims else min_similarity
     # A near-miss group's members differ in size (unlike an exact cluster's
     # one shared size), so use the median as the representative for ranking.
-    sizes = sorted(items[k].fn.size for k in members_idx)
+    functions = [f for k in members_idx for f in items[k].functions]
+    sizes = sorted(fn.size for _, _, fn in functions)
     rep_size = sizes[len(sizes) // 2]
     members = tuple(
         sorted(
-            (_member(items[k].qual, items[k].path, items[k].fn) for k in members_idx),
+            (_member(*f) for f in functions),
             key=_member_sort_key,
         )
     )

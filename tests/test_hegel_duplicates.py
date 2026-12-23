@@ -208,10 +208,12 @@ def _draw_variant(tc, bases: list) -> tuple[Statement, ...]:
     return tuple(structure)
 
 
-def _candidates(functions) -> list[str]:
-    """Only functions no other function shares a shape with are candidates."""
-    shapes = Counter(f.shape_hash for f in functions)
-    return sorted(f.qualified_name for f in functions if shapes[f.shape_hash] == 1)
+def _candidates(functions) -> dict[str, list[str]]:
+    """One candidate per shape, mapped to every function that has that shape."""
+    by_shape: dict[str, list[str]] = {}
+    for f in functions:
+        by_shape.setdefault(f.shape_hash, []).append(f.qualified_name)
+    return {names[0]: names for names in by_shape.values()}
 
 
 def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset, float]:
@@ -220,6 +222,14 @@ def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset
     return {
         frozenset(group): float(min(_similarity(bags[a], bags[b]) for a, b in edges if a in group))
         for group in _components(edges)
+    }
+
+
+def _with_copies(clusters: dict[frozenset, float], shapes: dict) -> dict[frozenset, float]:
+    """Each cluster of shapes as the functions it stands for."""
+    return {
+        frozenset(name for one in group for name in shapes[one]): weakest
+        for group, weakest in clusters.items()
     }
 
 
@@ -238,15 +248,16 @@ def _check_near_misses(seen: Counter[str], root: Path, written: int, percent: in
     bags_by_line = extract_token_bags((root / "app" / "m0.py").read_bytes())
     functions = results["app.m0"].functions
     bags = {f.qualified_name: bags_by_line[f.line] for f in functions}
-    singles = _candidates(functions)
+    shapes = _candidates(functions)
     found = compute_near_duplicates(modules, results, min_size=1, min_similarity=percent / 100)
     assert not found.truncated
     got = {frozenset(m.qualified_name for m in g.members): g.similarity for g in found.groups}
-    expected = _clusters(singles, bags, floor)
+    between_shapes = _clusters(sorted(shapes), bags, floor)
+    expected = _with_copies(between_shapes, shapes)
     assert got == expected
-    seen["exact_shape_excluded"] += len(singles) < written
+    seen["copies_listed"] += sum(map(len, expected)) > sum(map(len, between_shapes))
     seen["no_group"] += not expected
-    seen["chain"] += _is_chain(expected, bags, floor)
+    seen["chain"] += _is_chain(between_shapes, bags, floor)
     seen["two_groups"] += len(expected) > 1
 
 
@@ -270,7 +281,7 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
             _check_near_misses(seen, Path(tmp), len(names), percent)
 
     run()
-    _assert_reached(seen, "exact_shape_excluded", "no_group", "chain", "two_groups")
+    _assert_reached(seen, "copies_listed", "no_group", "chain", "two_groups")
 
 
 def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> None:
