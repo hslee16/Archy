@@ -224,7 +224,7 @@ archy contracts path/to/project --format json
 
 On Python 3.11 and later this installs import-linter up to 2.17. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
 
-A contract import-linter cannot read (a missing or malformed field, and from 2.16 an option it does not recognise) is a config error naming the contract, not a skipped contract. Upgrading to 2.16 can therefore turn a config that ran before into a refusal.
+A contract whose options import-linter rejects (a missing `source_modules`, a malformed module name, and from 2.16 an option it does not recognise) is a config error naming the contract, not a skipped contract. Upgrading to 2.16 can therefore turn a config that ran before into a refusal.
 
 `archy check --contracts` runs this same transitive verdict inline, nested under the check output. It never changes `check`'s own exit code: a flag that can turn a passing check into a failing one because an optional dependency is absent would be unsafe to leave on in CI. Use the standalone `archy contracts` when the transitive result should itself gate the build.
 

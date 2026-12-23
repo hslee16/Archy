@@ -113,3 +113,26 @@ def test_a_single_module_root_package_is_a_refusal_not_a_traceback(
     # The wording differs by version, so assert what every one owes: a refusal
     # that names the config.
     _assert_refused_everywhere(root, ".importlinter: ")
+
+
+@pytest.mark.parametrize(
+    ("layer", "rules"),
+    [("high", 2), ('"x:high"', 1)],
+    ids=["repeated-rule", "colon-in-layer-name"],
+)
+def test_a_valid_forbid_rule_is_not_refused_over_a_generated_id(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str, rules: int
+) -> None:
+    root = _project(tmp_path, monkeypatch, "")
+    (root / ".importlinter").unlink()
+    rule = f"  - {{from: {layer}, to: low}}\n"
+    (root / "archy.yaml").write_text(
+        f"layers:\n  low: {{modules: [badpkg.a]}}\n  {layer}: {{modules: [badpkg.b]}}\n"
+        "forbid:\n" + rule * rules
+    )
+
+    payload = mcp_contracts(root, config_filename=None).model_dump(mode="json")
+
+    assert payload["error"] is None
+    assert payload["verified"] is True
+    assert len(payload["contracts"]) == rules

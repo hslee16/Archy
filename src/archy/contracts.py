@@ -686,7 +686,8 @@ def _forbidden_contracts(config: LayerConfig) -> list[dict[str, object]]:
     layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
     return [
         {
-            "id": f"{rule.from_layer}-must-not-reach-{rule.to_layer}",
+            # No "id": 2.17 rejects a repeated one, or one holding ":", which a
+            # repeated rule or a layer name can produce, and archy never reads it.
             "name": f"{rule.from_layer} layer must not reach {rule.to_layer} layer",
             "type": "forbidden",
             "source_modules": _to_import_linter_expressions(layer_modules.get(rule.from_layer, ())),
