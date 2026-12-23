@@ -68,6 +68,7 @@ from archy.layers import (
 if TYPE_CHECKING:
     import networkx as nx
     from grimp import ImportGraph
+    from importlinter.application.ports.reporting import Report
     from importlinter.application.user_options import UserOptions
     from importlinter.domain.imports import ModuleExpression
 
@@ -346,18 +347,37 @@ def _drive_import_linter(
     finally:
         os.chdir(prior_cwd)
 
-    # import-linter returns, rather than raises, on a contract it cannot read, and
-    # stops there: that contract and every later one are missing from the checks,
-    # so what is left must not be reported as a verdict (#1581).
-    if report.could_not_run:
-        source = str(config_path) if config_path is not None else derived_from
-        reasons = "; ".join(
-            f"contract {name!r} is not configured correctly: "
-            + ", ".join(f"{field}: {error}" for field, error in invalid.errors.items())
-            for name, invalid in report.invalid_contract_options.items()
-        )
-        raise ContractsConfigError(f"{source}: {reasons}")
+    source = str(config_path) if config_path is not None else derived_from
+    _reject_unreadable_contracts(report, source)
+    return ContractsResult(
+        source=str(config_path) if config_path is not None else derived_from,
+        derived_from_archy_yaml=config_path is None and derived_from is not None,
+        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
+        kept=int(report.kept_count),
+        broken=int(report.broken_count),
+        module_count=int(report.module_count),
+        import_count=int(report.import_count),
+        contracts=_contract_checks(report),
+    )
 
+
+def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
+    """Refuse a run in which import-linter could not read a contract.
+
+    It returns rather than raises, and stops there: that contract and every later
+    one are missing from the checks, so what is left is not a verdict (#1581).
+    """
+    if not report.could_not_run:
+        return
+    reasons = "; ".join(
+        f"contract {name!r} is not configured correctly: "
+        + ", ".join(f"{field}: {error}" for field, error in invalid.errors.items())
+        for name, invalid in report.invalid_contract_options.items()
+    )
+    raise ContractsConfigError(f"{source}: {reasons}")
+
+
+def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
     for contract, check in report.get_contracts_and_checks():
         unmatched, matched_nothing = _expression_coverage(contract, report.graph)
@@ -377,16 +397,7 @@ def _drive_import_linter(
                 matched_nothing=matched_nothing,
             )
         )
-    return ContractsResult(
-        source=str(config_path) if config_path is not None else derived_from,
-        derived_from_archy_yaml=config_path is None and derived_from is not None,
-        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-        kept=int(report.kept_count),
-        broken=int(report.broken_count),
-        module_count=int(report.module_count),
-        import_count=int(report.import_count),
-        contracts=tuple(contracts),
-    )
+    return tuple(contracts)
 
 
 def _register_contract_types(user_options: UserOptions) -> None:
