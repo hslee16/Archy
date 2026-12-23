@@ -320,8 +320,8 @@ ARCHY_DUPLICATES_DESCRIPTION = (
 )
 
 ARCHY_IMPACT_DESCRIPTION = (
-    "Which tests does this change affect, and what depends on these files? Takes a "
-    "list of changed file paths. "
+    "Which tests does this change affect, and what depends on these files "
+    "(`mode='affected'` for tests)? Takes a list of changed file paths. "
     "Relative `files` are tried under `path` first; missing paths are "
     "retried at its git work-tree root and used if they exist there, inside `path`. "
     "`mode='blast'` (the DEFAULT) returns the internal modules that "
@@ -446,8 +446,8 @@ ARCHY_DSM_DESCRIPTION = (
 )
 
 ARCHY_HEALTH_DESCRIPTION = (
-    "Code smells: long, complex, deeply nested functions and files over "
-    "CodeScene-style thresholds, "
+    "Code smells: long, complex, deeply nested functions, and files with high overall "
+    "complexity, over CodeScene-style thresholds, "
     "each with the reason: excess parameters (5 or more), large methods (70 or more "
     "code lines), deep nesting (4 or more levels), complex conditionals (2 or "
     "more boolean operators in one condition). Every finding carries the "
