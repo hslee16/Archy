@@ -52,24 +52,26 @@ def _package_maps(
     internal_qualnames: set[str],
 ) -> dict[str, dict[str, tuple[str, str]]]:
     """Each package's re-export bindings as written, chains not yet followed."""
-    maps: dict[str, dict[str, tuple[str, str]]] = {}
-    for m in modules:
-        result = parse_results.get(m.qualname) if m.is_package else None
-        if result is None:
-            continue
-        pkg_map = _package_reexports(m, result, internal_qualnames)
-        if pkg_map:
-            maps[m.qualname] = pkg_map
-    return maps
+    maps = {
+        m.qualname: _package_reexports(m, parse_results[m.qualname], internal_qualnames)
+        for m in modules
+        if m.is_package and m.qualname in parse_results
+    }
+    return {package: pkg_map for package, pkg_map in maps.items() if pkg_map}
 
 
 def _reexported_names(
     maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
 ) -> Iterator[tuple[str, str]]:
     """Every (package, name) re-exported, and every submodule name `__init__` may bind."""
-    for package, name_map in maps.items():
-        for name in name_map:
-            yield package, name
+    yield from ((package, name) for package, name_map in maps.items() for name in name_map)
+    yield from _bound_submodules(maps, spaces)
+
+
+def _bound_submodules(
+    maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
+) -> Iterator[tuple[str, str]]:
+    """The submodule names `__init__` may bind that no `from` import re-exports."""
     for qualname in spaces.modules:
         package, _, name = qualname.rpartition(".")
         if name not in maps.get(package, {}) and _may_bind(spaces, package, name):
@@ -184,6 +186,4 @@ def _reexport_source(
             # Re-exports of *external* modules don't help us resolve cycles inside
             # the project, so we skip them.
             return None
-    if base is None or base not in internal_qualnames:
-        return None
-    return base
+    return base if base in internal_qualnames else None

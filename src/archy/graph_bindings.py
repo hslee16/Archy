@@ -116,10 +116,12 @@ class _Replay:
         elif ref.imported_names:
             self._bind_from(ref, base)
         elif self.name in ref.imported_aliases:
-            # `import a.b as name`
-            self.bound = (
-                Bound(base, None) if base in self.spaces.modules else Bound(self.package, self.name)
-            )
+            self._bind_alias(base)
+
+    def _bind_alias(self, base: str) -> None:
+        """`import a.b as name`."""
+        inside = base in self.spaces.modules
+        self.bound = Bound(base, None) if inside else Bound(self.package, self.name)
 
     def run_ancestors(self) -> None:
         """A parent `__init__` can load the submodule after the package has run.

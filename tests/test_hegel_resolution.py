@@ -149,10 +149,16 @@ class Init:
         """The shapes left out, noting what this statement reads and rebinds."""
         if base == PACKAGES[1] != self.package and name in self.chains.rebound_below:
             return True
+        return self._refused_read(base, name, local) or self._refused_shadow(name, local)
+
+    def _refused_read(self, base: str, name: str, local: str) -> bool:
         if base == self.package:
             if self.rebound & {name, local}:
                 return True
             self.read.add(name)
+        return False
+
+    def _refused_shadow(self, name: str, local: str) -> bool:
         if local != name and local in self.children:
             if local in self.read:
                 return True
