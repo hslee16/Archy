@@ -63,7 +63,11 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
 
 @contextmanager
 def _scratch_dir() -> Iterator[Path]:
-    """A new temporary directory, removed on exit, or by a later run if this one is killed."""
+    """A new temporary directory, removed on exit.
+
+    If this run is killed, a later checkout using the same temp directory removes
+    it, where locking works (not on Windows).
+    """
     _sweep_abandoned(Path(tempfile.gettempdir()))
     scratch = Path(tempfile.mkdtemp(prefix=_PREFIX))
     try:
