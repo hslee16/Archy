@@ -2,8 +2,8 @@
 
 The ref is extracted into a temporary directory (`gitcheckout`), scanned the way
 the current tree is, and snapshotted; the directory is gone when this returns or
-raises. Same snapshot, same `compute_diff`: only where the baseline comes from
-changes.
+raises. Same `compute_diff`; the baseline differs from a saved one in where it
+comes from and in also carrying the findings of today's rules (`baseline_at_ref`).
 
 archy:owns        baseline_at_ref
 archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
@@ -12,7 +12,11 @@ archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
 
 from __future__ import annotations
 
+import warnings
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import TypeVar
 
 from archy.diff import Snapshot, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
@@ -21,8 +25,10 @@ from archy.gitlog import git_visible_python
 from archy.graph import scanning_ref
 from archy.health import python_files
 from archy.layers import discover_config
-from archy.layers_config import health_rules
+from archy.layers_config import LayerConfigError, health_rules
 from archy.smell_diff import collect_smells
+
+_Row = TypeVar("_Row")
 
 
 def _never_in_a_ref(path: Path, scan: ScanOptions) -> frozenset[str]:
@@ -35,10 +41,69 @@ def _never_in_a_ref(path: Path, scan: ScanOptions) -> frozenset[str]:
 
 
 def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions) -> Snapshot:
-    """A snapshot of `path` as it was at `ref`; ValueError names why that is impossible."""
+    """A snapshot of `path` as it was at `ref`; ValueError names why that is impossible.
+
+    Its findings are those of the ref tree, scanned with the ref's own `exclude` and
+    `roots`, judged by today's rules and by its own. Today's keep an import `ref`
+    already had from reading as new when a layer, forbid, required or sdp rule is
+    added or tightened (#1236), though not when the scan itself is widened. The
+    ref's keep the findings of a removed rule visible, which the report and the
+    weakened-rule check need. The rules fingerprint is the ref's.
+    Today's rules that cannot be applied to that tree are skipped, with a warning.
+    """
     with checkout_at(path, ref) as base, scanning_ref(ref):
         graph, full = load_pair(base)
-        snapshot = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
+        then = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
+        today = partial(
+            take_snapshot,
+            graph,
+            config_path=discover_config(path),
+            reach_graph=full,
+            score=then.score,
+        )
+        findings = _with_todays_findings(then, today, ref)
         only = frozenset(python_files(base, scan(base))) - _never_in_a_ref(path, scan)
         smells = collect_smells(base, only=only, thresholds=health_rules(base), **scan(base))
-        return snapshot.model_copy(update={"smells": smells})
+        return findings.model_copy(update={"smells": smells})
+
+
+def _with_todays_findings(then: Snapshot, today: Callable[[], Snapshot], ref: str) -> Snapshot:
+    """`then` plus what only today's rules report on the ref's tree.
+
+    A forbid or sdp row is left out when the ref's own rules already flag that
+    import, so a renamed layer still reads as one; a required row only when they
+    report the same rule for that module. A dead rule's row (no module) is never
+    added: a rule that could not fire is nothing the ref's code had.
+    """
+    try:
+        now = today()
+    except LayerConfigError as e:
+        warnings.warn(
+            f"today's rules do not fit the tree at {ref}, so only its own rules judged it: {e}",
+            stacklevel=2,
+        )
+        return then
+    live = tuple(v for v in now.required_violations if v.module is not None)
+    return then.model_copy(
+        update={
+            "violations": _plus_unflagged(
+                then.violations, now.violations, lambda v: (v.source, v.target)
+            ),
+            "required_violations": _plus_unflagged(
+                then.required_violations,
+                live,
+                lambda v: (v.rule.source, v.rule.within, v.rule.must_reach, v.module),
+            ),
+            "sdp_violations": _plus_unflagged(
+                then.sdp_violations, now.sdp_violations, lambda v: (v.source, v.target)
+            ),
+        }
+    )
+
+
+def _plus_unflagged(
+    own: tuple[_Row, ...], todays: tuple[_Row, ...], what: Callable[[_Row], object]
+) -> tuple[_Row, ...]:
+    """`own`, then each of `todays` about something no row of `own` is about."""
+    flagged = {what(v) for v in own}
+    return own + tuple(v for v in todays if what(v) not in flagged)

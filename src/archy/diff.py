@@ -218,7 +218,7 @@ def take_snapshot(
         reach_violations = tuple(find_reach_violations(judged, config))
         if config.sdp.enabled:
             sdp_violations = tuple(find_sdp_violations(graph, tolerance=config.sdp.tolerance))
-        rules = _rules_fingerprint(config)
+        rules = RulesFingerprint.of(config)
     return CapturedSnapshot(
         score=score,
         cycles=cycles,
@@ -515,10 +515,13 @@ def strict_verdict(
     )
     if required:
         verdict = verdict.model_copy(update={"findings": (*verdict.findings, *required)})
+    # A ref with no config had no rule to weaken, and no file to regenerate.
+    if target is None and baseline.rules is None:
+        return verdict
     return apply_rules_fingerprint(
         verdict,
         baseline.rules,
-        None if config is None else _rules_fingerprint(config),
+        None if config is None else RulesFingerprint.of(config),
         regenerate=regenerate,
     )
 
@@ -717,17 +720,6 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
     return sorted(
         ({k: v for k, v in expect_dict(row).items() if k != "detail"} for row in expect_list(rows)),
         key=canonical,
-    )
-
-
-def _rules_fingerprint(config: LayerConfig) -> RulesFingerprint:
-    """Canonical rules for a findings-only baseline when an archy.yaml was loaded."""
-    return RulesFingerprint.canonical(
-        forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
-        layers=((layer.name, layer.patterns) for layer in config.layers),
-        required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
-        exclude=config.exclude,
-        roots=config.roots,
     )
 
 

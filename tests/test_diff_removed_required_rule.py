@@ -74,15 +74,16 @@ def test_an_added_import_is_reported_the_same_way(tmp_path: Path):
 
 
 def test_a_narrowed_rule_names_the_old_rule_on_the_resolved_row(tmp_path: Path):
-    """Narrowing `p.**` to `p.m` resolves the old rule's row and adds the same failure
-    under the new rule; the resolved row must not read as if `p.m` now passes."""
+    """Narrowing `p.**` to `p.m` resolves the old rule's row while `p.m` still fails,
+    so the row must not read as a pass. The ref already failed the new rule, so it is
+    carried, not added (#1236)."""
     broad = "required:\n  - source: p.**\n    must_reach: p.must\n"
     root = _repo(tmp_path, keep_rule=True, add_import=False, base_required=broad)
     (root / "archy.yaml").write_text(LAYERS + REQUIRED)
 
     payload = json.loads(_diff(root, "json"))
     added = payload["required_violations"]["added"]
-    assert [(v["module"], v["rule"]["source"]) for v in added] == [("p.m", "p.m")]
+    assert added == []
     resolved = [i for i in _reach_items(payload) if i["modules"] == ["p.m"]]
     assert [i["description"] for i in resolved] == [
         "required-reach violation no longer reported: p.m (rule: p.** must reach p.must)"
