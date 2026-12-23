@@ -34,7 +34,7 @@ wheels = [
 
 [[package]]
 name = "archy"
-version = "0.68.0"
+version = "0.69.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
