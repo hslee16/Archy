@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING
 import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
+from archy.contracts_copies import held_dirs, same_package
 from archy.contracts_models import ContractCheck
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
@@ -276,19 +277,23 @@ def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     """The derived run's other-copy refusal, for a config read from a file (#1278).
 
-    Only a root the scan found is compared: a config may name a package that is not
-    under `project_dir` at all.
+    A root `project_dir` does not hold is left alone: a config may name a package
+    that is not there at all.
     """
-    try:
-        config = load_config(project_dir / "archy.yaml")
-    except (LayerConfigError, OSError):
-        config = LayerConfig(layers=(), forbid=())  # a file run does not depend on archy.yaml
-    scanned, graph = _scanned_roots(project_dir, config)
-    roots = [root for root in _root_packages(user_options) if root in scanned]
-    try:
-        _reject_unscanned_copies(graph, roots, project_dir)
-    except LayerConfigError as exc:
-        raise ContractsConfigError(str(exc)) from exc
+    for root in _root_packages(user_options):
+        held = held_dirs(project_dir, root)
+        for location in _import_locations(root) if held else ():
+            if not any(same_package(location, directory) for directory in held):
+                raise ContractsConfigError(_other_copy_message(root, location, project_dir))
+
+
+def _other_copy_message(root: str, location: str, project_dir: Path) -> str:
+    return (
+        f"import-linter would analyse {root!r} from {location}, which is not the copy "
+        f"scanned under {project_dir}, so its verdict would be about other code. Point PATH "
+        "at the directory that contains the package, or remove the other copy (an install "
+        "or another checkout) from the Python path."
+    )
 
 
 def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
@@ -777,13 +782,7 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
             scanned = _scanned_dirs(graph, root)
             for location in _import_locations(root):
                 if not any(_same_file(location, directory) for directory in scanned):
-                    raise LayerConfigError(
-                        f"import-linter would analyse {root!r} from {location}, which is not "
-                        f"the copy scanned under {project_dir}, so its verdict would be about "
-                        "other code. Point PATH at the directory that contains the package, or "
-                        "remove the other copy (an install or another checkout) from the "
-                        "Python path."
-                    )
+                    raise LayerConfigError(_other_copy_message(root, location, project_dir))
 
 
 def _import_locations(root: str) -> tuple[str, ...]:
