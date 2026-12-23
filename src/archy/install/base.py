@@ -12,13 +12,12 @@ contract tests (layer 4) parse back; the filesystem only enters when
 :func:`apply_plan` feeds those renders through a :class:`WriteSystem`.
 
 archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
-                  delete_file, instructions_action, instructions_block, local_root,
+                  delete_file, instruction_blocks, instructions_action,
+                  instructions_block, is_current_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  scoped_dot_dir, upsert_instructions, windows_dirs, write_rendered
-archy:mirrored-by local_root -> archy.install.adapters.claude,
-                  archy.install.adapters.codex, archy.install.adapters.copilot,
-                  archy.install.adapters.gemini, archy.install.adapters.opencode,
-                  scoped_dot_dir -> archy.install.adapters.continue_,
+                  scoped_dot_dir, stamped_version, upsert_instructions, windows_dirs,
+                  write_rendered
+archy:mirrored-by scoped_dot_dir -> archy.install.adapters.continue_,
                   archy.install.adapters.cursor, archy.install.adapters.gemini,
                   windows_dirs -> archy.install.adapters.claude,
                   archy.install.adapters.codex, archy.install.adapters.continue_,
@@ -37,6 +36,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
+from archy import __version__
 from archy.install import paths
 from archy.install.writer import InstallError, PendingWrites, WriteSystem, check_writable
 
@@ -111,7 +111,39 @@ def permission_patterns() -> list[str]:
 
 def instructions_block() -> str:
     """The full marker-fenced instruction block written into a rules file."""
-    return f"{INSTRUCTIONS_BEGIN}\n{INSTRUCTIONS_BODY}{INSTRUCTIONS_END}\n"
+    stamp = f"<!-- archy:version {__version__} -->"
+    return f"{INSTRUCTIONS_BEGIN}\n{stamp}\n{INSTRUCTIONS_BODY}{INSTRUCTIONS_END}\n"
+
+
+_STAMP = re.compile(r"<!-- archy:version (\S+) -->[ \t]*\n")
+
+
+def is_current_block(body: str) -> bool:
+    """Whether a block's text is this archy's, whichever version stamped it."""
+    lines = (line.rstrip() for line in _STAMP.sub("", body).split("\n"))
+    return "\n".join(lines).strip() == INSTRUCTIONS_BODY.strip()
+
+
+def stamped_version(body: str) -> str | None:
+    """The archy version a block says wrote it, or None for an unstamped block."""
+    match = _STAMP.search(body)
+    return match[1] if match else None
+
+
+def instruction_blocks(text: str) -> list[str]:
+    """The text between each pair of markers, with `\\n` line endings.
+
+    Raises:
+        InstallError: as :func:`_marker_block_range`.
+    """
+    text = text.replace("\r\n", "\n")
+    bodies: list[str] = []
+    while (span := _marker_block_range(text)) is not None:
+        start, end = span
+        inner = text[start + len(INSTRUCTIONS_BEGIN) : end - len(INSTRUCTIONS_END)]
+        bodies.append(inner.removeprefix("\n"))
+        text = text[end:]
+    return bodies
 
 
 def _drop_leading_newline(text: str) -> str:
@@ -219,6 +251,10 @@ def upsert_instructions(existing: str | None) -> str:
         sep = "" if existing.endswith("\n") else "\n"
         return f"{existing}{sep}\n{block}"
     start, end = span
+    # Same text: left alone, so a release does not rewrite a committed rules file
+    # just to move the stamp.
+    if is_current_block(instruction_blocks(existing)[0]):
+        return existing
     return f"{existing[:start]}{block}{_drop_leading_newline(existing[end:])}"
 
 

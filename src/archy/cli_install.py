@@ -104,7 +104,9 @@ def index_status(path: Path) -> None:
     `watching` is an MCP-server-only concept and does not apply to a one-shot CLI call.
     """
     from archy.index import default_db_path
+    from archy.install import all_adapters
 
+    _echo_stale_blocks(all_adapters(), path)
     db = default_db_path(path)
     if not db.exists():
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
@@ -337,9 +339,18 @@ def _echo_install_result(result) -> None:
     click.echo("Restart your agent client(s) to pick up the archy MCP server.")
 
 
+def _echo_stale_blocks(adapters, project_root: Path) -> None:
+    """Say which installed instruction blocks are out of date (#1259), on stderr."""
+    from archy.install.stale import stale_block_notes
+
+    for note in stale_block_notes(adapters, project_root):
+        click.echo(note, err=True)
+
+
 def _echo_print_config(print_id: str, args: _TargetArgs, *, full: bool) -> None:
     """`install --print-config`: show what would be written for one agent."""
-    from archy.install import preview_config
+    from archy.install import get_adapter, preview_config
+    from archy.install.base import local_root
 
     previews = preview_config(
         print_id,
@@ -350,6 +361,7 @@ def _echo_print_config(print_id: str, args: _TargetArgs, *, full: bool) -> None:
     for preview in previews:
         click.echo(f"# {preview.path}")
         click.echo(preview.rendered if full else _config_change(preview))
+    _echo_stale_blocks([get_adapter(print_id)], local_root(args.project_root))
 
 
 def _run_install_confirmed(args: _TargetArgs):

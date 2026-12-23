@@ -167,6 +167,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -237,6 +238,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -307,6 +309,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -387,6 +390,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -428,6 +432,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -469,6 +474,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -565,6 +571,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -610,6 +617,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -655,6 +663,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -753,6 +762,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -803,6 +813,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -853,6 +864,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -971,6 +983,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1017,6 +1030,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1063,6 +1077,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1163,6 +1178,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1209,6 +1225,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1255,6 +1272,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1347,6 +1365,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1395,6 +1414,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1443,6 +1463,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
