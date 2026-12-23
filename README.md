@@ -149,6 +149,12 @@ This registers the archy MCP server with the agents it detects, after asking. De
 | See why archy exists and what was measured | [Background](https://github.com/hslee16/archy/blob/main/docs/BACKGROUND.md) |
 | Know what archy reads and writes on your machine | [Safety](https://github.com/hslee16/archy/blob/main/docs/SAFETY.md) |
 
+## archy on itself
+
+![Line chart of the overall score of the archy repository, one value per day since May 2026.](https://raw.githubusercontent.com/hslee16/archy/main/docs/assets/score-history.png)
+
+Every merge records a row on the [`archy-history` branch](https://github.com/hslee16/archy/tree/archy-history). Earlier days were scored afterwards with one version and one config.
+
 ## Contributing, security, license
 
 Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear what it found, even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).
