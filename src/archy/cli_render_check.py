@@ -587,12 +587,18 @@ def _contract_lines(c) -> list[str]:
 def _invalid_chain_lines(c) -> list[str]:
     # `metadata` is `dict[str, object]` (import-linter's per-contract-
     # type shape). Forbidden and independence contracts carry
-    # `invalid_chains`, layers carries `invalid_dependencies`; a shape that
-    # is neither degrades to one note rather than a traceback (#1221).
+    # `invalid_chains`, layers carries `invalid_dependencies`, protected and
+    # private_modules carry `illegal_imports`, acyclic_siblings carries
+    # `summaries`; a shape that is none of these
+    # degrades to one note rather than a traceback (#1221).
     metadata = c.metadata
     chains = metadata.get("invalid_chains")
     if isinstance(chains, list):
         lines = _chain_group_lines(chains)
+    elif "illegal_imports" in metadata:
+        lines = _illegal_import_lines(metadata["illegal_imports"])
+    elif "summaries" in metadata:
+        lines = _sibling_cycle_lines(metadata["summaries"])
     else:
         lines = _layer_dependency_lines(metadata.get("invalid_dependencies"))
     if not lines:
@@ -638,6 +644,57 @@ def _chain_group_lines(chains: list) -> list[str]:
         downstream = chain.get("downstream_module", "?")
         lines.append(f"    {downstream} -> {upstream}")
         lines.extend(_via_lines(chain.get("chains")))
+    return lines
+
+
+def _field(entry: object, name: str) -> object:
+    """A metadata field. In-process, import-linter's protected and
+    acyclic_siblings entries are dataclasses; other entries are dicts."""
+    if isinstance(entry, dict):
+        return cast(dict[str, object], entry).get(name)
+    return getattr(entry, name, None)
+
+
+def _items(value: object) -> list | tuple:
+    """`value` as a sequence, in a stable order; empty for anything else."""
+    if isinstance(value, (set, frozenset)):
+        return sorted(value, key=str)
+    return value if isinstance(value, (list, tuple)) else ()
+
+
+def _illegal_import_lines(entries: object) -> list[str]:
+    """private_modules lists the imports; protected groups them by protected
+    package, under `illegal_links`."""
+    lines: list[str] = []
+    for entry in _items(entries):
+        links = _field(entry, "illegal_links")
+        for link in _items(links) if links is not None else (entry,):
+            importer, imported = _field(link, "importer"), _field(link, "imported")
+            if importer is None or imported is None:
+                continue
+            lines.append(f"    {importer} -> {imported}{_line_suffix(link)}")
+    return lines
+
+
+def _line_suffix(link: object) -> str:
+    """` (lines: 3, 7)`, or nothing when the graph does not know the lines."""
+    known = tuple(n for n in _items(_field(link, "line_numbers")) if isinstance(n, int))
+    return f" {_format_lines(known)}" if known else ""
+
+
+def _sibling_cycle_lines(summaries: object) -> list[str]:
+    """acyclic_siblings names, per package, the dependencies to remove to break
+    the cycles among its children."""
+    lines: list[str] = []
+    for summary in _items(summaries):
+        package = _field(summary, "package")
+        for dependency in _items(_field(summary, "dependencies")):
+            count = _field(dependency, "num_imports")
+            noun = "import" if count == 1 else "imports"
+            lines.append(
+                f"    cycle in {package}: remove {_field(dependency, 'downstream')} -> "
+                f"{_field(dependency, 'upstream')} ({count} {noun})"
+            )
     return lines
 
 

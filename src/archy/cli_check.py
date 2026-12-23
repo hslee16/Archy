@@ -332,7 +332,7 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
 
     Config resolution: `--config` wins; otherwise checks `setup.cfg`,
     `.importlinter`, then `pyproject.toml` in PATH for import-linter contracts
-    (canonical, supports all five contract types and ignore_imports whitelists);
+    (canonical, supports every import-linter contract type and ignore_imports whitelists);
     falls back to translating `archy.yaml`'s `forbid:` rules to Forbidden
     contracts (best-effort, no whitelists).
     """

@@ -222,6 +222,10 @@ archy contracts path/to/project
 archy contracts path/to/project --format json
 ```
 
+On Python 3.11 and later this installs import-linter up to 2.17. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
+
+A contract import-linter cannot read (a missing or malformed field, and from 2.16 an option it does not recognise) is a config error naming the contract, not a skipped contract. Upgrading to 2.16 can therefore turn a config that ran before into a refusal.
+
 `archy check --contracts` runs this same transitive verdict inline, nested under the check output. It never changes `check`'s own exit code: a flag that can turn a passing check into a failing one because an optional dependency is absent would be unsafe to leave on in CI. Use the standalone `archy contracts` when the transitive result should itself gate the build.
 
 **A kept contract is not automatically protection.** A contract whose module expressions match nothing in the graph holds no matter what the code does, so `all_kept` calls it kept while nothing was ever checked. `archy contracts` exits non-zero on `verified` (evaluated *and* held), not on `all_kept`, and `archy check --contracts` reports `transitive_checked: false` for the same reason: a rule that could not have failed was not evaluated. The text output marks such a contract `??` rather than `OK` and names the expressions that matched no module; `--format json` adds top-level `verified` and `unverifiable` alongside `kept`/`broken`, and per-contract `matched_nothing` and `unmatched_expressions`. A config that is present but defines no contract (an `.importlinter` with no contract sections, an `archy.yaml` with no `forbid:` rules) is not verified either: `verified` is false, `unverified_reason` names the config, and `archy contracts` exits non-zero. A `.importlinter` `type = layers` contract needs no such flag: import-linter itself refuses to run when a required layer's module is absent, which archy reports as a config error, and an optional layer (written `(name)`) is absent by design.
@@ -237,7 +241,7 @@ archy contracts path/to/project --format json
 Two configs, one concern each:
 
 - **`archy.yaml`** owns layer definitions, direct-edge gating (`archy check`), required-reach rules (`required:`), `sdp:`, `exclude:`, and `roots:`.
-- **`.importlinter`** owns transitive contracts: all five contract types (Forbidden, Layers, Independence, Protected, AcyclicSiblings) and `ignore_imports` whitelists.
+- **`.importlinter`** owns transitive contracts: all six contract types (Forbidden, Layers, Independence, Protected, AcyclicSiblings, PrivateModules) and `ignore_imports` whitelists.
 
 Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types.html) for the full grammar.
 

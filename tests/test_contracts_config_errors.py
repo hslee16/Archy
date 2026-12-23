@@ -126,11 +126,9 @@ def test_import_linter_itself_refuses_the_fixture(
 ) -> None:
     """#801/#802: first prove the real dependency refuses this exact fixture."""
     from importlinter import configuration
-    from importlinter.application.use_cases import (
-        _register_contract_types,
-        create_report,
-        read_user_options,
-    )
+    from importlinter.application.use_cases import create_report, read_user_options
+
+    from archy.contracts import _register_contract_types
 
     with monkeypatch.context() as raw:
         raw.chdir(project.root)
@@ -229,13 +227,16 @@ def test_contracts_unexpected_failures_restore_process_state(
     """An archy/dependency bug or interruption must still escape, with cleanup."""
     from importlinter.application import use_cases
 
+    import archy.contracts
+
     _purge_top(monkeypatch)
     _write_fixture(tmp_path, with_violation=False)
 
     def fail(*args: object, **kwargs: object) -> None:
         raise error
 
-    monkeypatch.setattr(use_cases, stage, fail)
+    owner = archy.contracts if stage == "_register_contract_types" else use_cases
+    monkeypatch.setattr(owner, stage, fail)
     prior_cwd, prior_path = Path.cwd(), sys.path[:]
     with pytest.raises(type(error)) as caught:
         run_contracts(tmp_path)
