@@ -26,6 +26,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, StrictBool
 
+from archy import __version__
 from archy.score import Score
 
 
@@ -36,6 +37,9 @@ class HistoryRow(BaseModel):
     commit: str | None
     branch: str | None
     internal_only: StrictBool | None = None
+    # The archy that scored the row: a scorer change moves the number on an unchanged tree.
+    # None on rows written before it was recorded.
+    archy_version: str | None = None
     overall: float
     modularity: float
     acyclicity: float
@@ -124,6 +128,7 @@ def row_from_score(
         commit=commit,
         branch=branch,
         internal_only=internal_only,
+        archy_version=__version__,
         overall=score.overall,
         modularity=score.modularity,
         acyclicity=score.acyclicity,
@@ -269,6 +274,7 @@ def _row_to_dict(row: HistoryRow) -> dict:
         "commit": row.commit,
         "branch": row.branch,
         "internal_only": row.internal_only,
+        "archy_version": row.archy_version,
         "score": {
             "overall": row.overall,
             "modularity": row.modularity,
@@ -312,6 +318,7 @@ def _row_from_dict(data: object) -> HistoryRow | None:
             commit=_optional_str(top.get("commit")),
             branch=_optional_str(top.get("branch")),
             internal_only=internal_only,
+            archy_version=_optional_str(top.get("archy_version")),
             overall=_as_axis(score["overall"]),
             modularity=_as_axis(score["modularity"]),
             acyclicity=_as_axis(score["acyclicity"]),

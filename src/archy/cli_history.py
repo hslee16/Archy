@@ -316,6 +316,7 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
                         "commit": r.commit,
                         "branch": r.branch,
                         "internal_only": r.internal_only,
+                        "archy_version": r.archy_version,
                         "score": {
                             "overall": r.overall,
                             "modularity": r.modularity,

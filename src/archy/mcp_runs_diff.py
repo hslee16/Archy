@@ -334,6 +334,7 @@ def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
             commit=r.commit,
             branch=r.branch,
             internal_only=r.internal_only,
+            archy_version=r.archy_version,
             score=TrendRowScore(
                 overall=r.overall,
                 modularity=r.modularity,
