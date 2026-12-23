@@ -24,7 +24,8 @@ from pydantic import BaseModel, ConfigDict
 # 1: the resolver as of v0.66.0 (init-less directories, src layouts and implicit
 # package-init edges resolve).
 # 2: a name a package re-exports lands where CPython takes it from (#1744, #1745).
-# 3: under the `src.` rewrite, a package importing its own name stays internal (#1277).
+# 3: under the `src.` rewrite, a subpackage importing itself through its parent stays
+# internal (#1277).
 GRAPH_SEMANTICS = 3
 
 

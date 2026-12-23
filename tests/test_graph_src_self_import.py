@@ -17,44 +17,50 @@ def _write_src(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
+_SUB = {"pkg/__init__.py": "", "pkg/sub/c.py": "def f(): pass\n"}
+
+
 @pytest.mark.parametrize(
-    ("files", "importer", "callee"),
+    "init",
     [
-        (
-            {
-                "pkg/__init__.py": "",
-                "pkg/sub/__init__.py": "from pkg import sub\nsub.c.f()\n",
-                "pkg/sub/c.py": "def f(): pass\n",
-            },
-            "src.pkg.sub",
-            "src.pkg.sub.c",
-        ),
-        (
-            {"pkg/__init__.py": "import pkg\npkg.a.f()\n", "pkg/a.py": "def f(): pass\n"},
-            "src.pkg",
-            "src.pkg.a",
-        ),
-        (
-            {
-                "pkg/__init__.py": 'import importlib\nimportlib.import_module("pkg")\n'
-                "import pkg\npkg.a.f()\n",
-                "pkg/a.py": "def f(): pass\n",
-            },
-            "src.pkg",
-            "src.pkg.a",
-        ),
+        "from pkg import sub\nsub.c.f()\n",
+        "import pkg.sub\npkg.sub.c.f()\n",
+        'import importlib\nimportlib.import_module("pkg.sub")\nfrom pkg import sub\nsub.c.f()\n',
     ],
-    ids=["from-parent", "own-name", "literal-own-name"],
+    ids=["from-parent", "dotted", "literal"],
 )
-def test_src_rewrite_keeps_a_packages_import_of_its_own_name_internal(
-    tmp_path: Path, files: dict[str, str], importer: str, callee: str
-):
+def test_src_rewrite_keeps_a_subpackages_import_of_itself_internal(tmp_path: Path, init: str):
     """#1277: the calls through the name reach the submodule, and nothing loops."""
+    graph = build_graph(_write_src(tmp_path, {**_SUB, "pkg/sub/__init__.py": init}))
+
+    assert graph.edges["src.pkg.sub", "src.pkg.sub.c"]["kinds"] == ("call",)
+    assert not graph.has_edge("src.pkg.sub", "src.pkg.sub")
+    assert "pkg" not in graph
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {
+            "redis/__init__.py": "from redis import Redis\nRedis()\n",
+            "redis/helpers.py": "",
+        },
+        {
+            "redis/__init__.py": "import redis\nredis.client.Redis()\n",
+            "redis/client.py": "",
+        },
+        {"redis.py": "import redis\nredis.Redis()\n", "redis/scripts.py": ""},
+    ],
+    ids=["from-import", "submodule-named-alike", "module-beside-directory"],
+)
+def test_src_rewrite_keeps_a_wrappers_external_edge(tmp_path: Path, files: dict[str, str]):
+    """A top-level `src/<name>` importing `<name>` may mean the installed package, and a
+    rule forbidding it must still see the edge.
+    """
     graph = build_graph(_write_src(tmp_path, files))
 
-    assert graph.edges[importer, callee]["kinds"] == ("call",)
-    assert not graph.has_edge(importer, importer)
-    assert "pkg" not in graph
+    assert "import" in graph.edges["src.redis", "redis"]["kinds"]
+    assert [target for _, target in graph.out_edges("src.redis")] == ["redis"]
 
 
 @pytest.mark.parametrize(
