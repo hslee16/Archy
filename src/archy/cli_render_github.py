@@ -31,6 +31,7 @@ from archy.diff import DiffReport
 from archy.gitlog import resolve_repo_root
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
+from archy.ratchet import StrictVerdict
 
 # GitHub's documented limit: 10 annotations per level (error, warning, notice) per step.
 MAX_PER_LEVEL = 10
@@ -172,16 +173,45 @@ def _sdp(v: SdpViolation, level: str, tail: str, anchor: _Anchor) -> Annotation:
     )
 
 
-def _cycle(c: Cycle, level: str, anchor: _Anchor) -> Annotation:
+def _cycle(c: Cycle, level: str, anchor: _Anchor, *, title: str = "") -> Annotation:
     located = next((e for e in c.edges if e.path and e.lines), None)
-    ring = " -> ".join([*c.modules, c.modules[0]]) if c.modules else ""
+    # Members are sorted, so they are listed: arrows would claim imports that
+    # may not exist.
+    members = ", ".join(c.modules)
     return Annotation(
         level=level,
-        title="archy new cycle",
-        message=f"new import cycle of {len(c.modules)} module(s): {ring}",
+        title=title or "archy new cycle",
+        message=f"{'new ' if not title else ''}import cycle of {len(c.modules)} module(s): "
+        f"{members}",
         path=anchor.path_of(located.path) if located else "",
         line=located.lines[0] if located else None,
     )
+
+
+def _judging_verdict(result: DiffReport) -> StrictVerdict | None:
+    """The `--strict` verdict, unless there is none or it was refused: a refused
+    one judged no cycle and fails, so the command's level stands."""
+    verdict = result.strict
+    if verdict is None or verdict.refused is not None:
+        return None
+    return verdict
+
+
+def _diff_cycle(c: Cycle, result: DiffReport, level: str, anchor: _Anchor) -> Annotation:
+    """A cycle the diff added, as the `--strict` verdict judges it: an error at
+    an edge that closed it, or a warning when the ratchet carries it."""
+    verdict = _judging_verdict(result)
+    if verdict is None:
+        return _cycle(c, level, anchor)
+    members = set(c.modules)
+    finding = next(
+        (f for f in verdict.findings if f.kind == "cycle" and set(f.modules) == members), None
+    )
+    if finding is None:
+        return _cycle(c, "warning", anchor, title="archy cycle carried by the ratchet")
+    closing = {(e.source, e.target) for e in finding.edges}
+    edges = tuple(sorted(c.edges, key=lambda e: (e.source, e.target) not in closing))
+    return _cycle(c.model_copy(update={"edges": edges}), level, anchor)
 
 
 def _smell(
@@ -201,8 +231,9 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
 
     An error only under `--strict`, the one case where the command fails on it;
     otherwise a warning, so the annotation never claims a failure the exit code
-    does not carry. A gained smell is an error only under `--strict-smells`, which
-    is when the strict verdict carries a finding of kind `smell`.
+    does not carry: a cycle the ratchet carries is a warning. A gained smell is
+    an error only under `--strict-smells`, which is when the strict verdict
+    carries a finding of kind `smell`.
     """
     level = "error" if strict else "warning"
     tail = "; the baseline has no such edge"
@@ -214,7 +245,7 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_cycle(c, level, anchor) for c in result.cycles.added),
+        *(_diff_cycle(c, result, level, anchor) for c in result.cycles.added),
         *(
             _sdp(v, "warning", "; not an SDP violation in the baseline", anchor)
             for v in result.sdp_violations.added
