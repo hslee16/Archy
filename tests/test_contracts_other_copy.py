@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from archy import contracts_copies
 from archy.contracts import ContractsConfigError, run_contracts
 
 pytest.importorskip("importlinter")
@@ -187,3 +188,37 @@ def test_a_copy_under_path_is_accepted_however_its_folder_is_named(tmp_path: Pat
     with pytest.MonkeyPatch.context() as patched:
         patched.syspath_prepend(package.parent)
         assert run_contracts(project, config).kept == 1
+
+
+@pytest.mark.parametrize(
+    ("extra_is_a_package", "refused"), [(False, False), (True, True)], ids=["build", "copy"]
+)
+def test_a_second_location_beside_the_projects_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra_is_a_package: bool, refused: bool
+):
+    """scikit-build-core's editable install loads compiled files from a bare folder."""
+    project = tmp_path / "proj"
+    package = _package(project, "built_1278")
+    extra = tmp_path / "site" / "built_1278"
+    extra.mkdir(parents=True)
+    if extra_is_a_package:
+        (extra / "__init__.py").write_text("")
+    locations = (str(extra), str(package))
+    monkeypatch.setattr(contracts_copies, "import_locations", lambda root: locations)
+
+    found = contracts_copies.foreign_location("built_1278", project)
+
+    assert found == (str(extra) if refused else None)
+
+
+def test_a_bare_folder_loaded_instead_of_the_project_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """With no project copy among the locations, it is not build output beside one."""
+    project = tmp_path / "proj"
+    _package(project, "bare_1278")
+    extra = tmp_path / "site" / "bare_1278"
+    extra.mkdir(parents=True)
+    monkeypatch.setattr(contracts_copies, "import_locations", lambda root: (str(extra),))
+
+    assert contracts_copies.foreign_location("bare_1278", project) == str(extra)

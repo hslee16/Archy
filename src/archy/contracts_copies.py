@@ -26,17 +26,25 @@ _INSTALL_DIRS = frozenset({"dist-packages", "site-packages"})
 
 def foreign_location(root: str, project_dir: Path) -> str | None:
     """Where import-linter would load `root` from, if that is another copy of it."""
-    outside = [
-        location
-        for location in import_locations(root)
-        if not is_project_copy(location, project_dir)
-    ]
+    outside = _outside_locations(import_locations(root), project_dir)
     held = held_dirs(project_dir, root) if outside else []
     if not held:
         return None
     return next(
         (at for at in outside if not any(same_package(at, directory) for directory in held)), None
     )
+
+
+def _outside_locations(locations: tuple[str, ...], project_dir: Path) -> list[str]:
+    """The locations of a package that are not the project's own.
+
+    Beside a project copy, a location with no `__init__.py` is build output, not a
+    copy: an editable install with compiled files adds one (scikit-build-core).
+    """
+    outside = [at for at in locations if not is_project_copy(at, project_dir)]
+    if len(outside) == len(locations):
+        return outside
+    return [at for at in outside if _is_package(Path(at))]
 
 
 def other_copy_message(root: str, location: str, project_dir: Path) -> str:
