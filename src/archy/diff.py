@@ -141,7 +141,7 @@ class DiffReport(BaseModel):
 
     # None when the baseline has no score (a findings-only file) or scanned nothing.
     score_delta: ScoreDelta | None
-    # True when the baseline scanned no module: its score is vacuous (#1240).
+    # True when a scored baseline scanned no module (#1240); False for findings-only files.
     baseline_empty: bool = False
     cycles: CycleSetDiff
     violations: ViolationSetDiff
