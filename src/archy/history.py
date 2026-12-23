@@ -92,7 +92,9 @@ def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
 
         try:
             data = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
+        except (ValueError, RecursionError):
+            # ValueError covers bad UTF-8, bad JSON and an integer past the
+            # str-digit limit; RecursionError is nesting too deep to parse.
             # Malformed lines skipped rather than aborted; the file is
             # append-only and a half-flushed write should not break trend.
             skipped += 1
