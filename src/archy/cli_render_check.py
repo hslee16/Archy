@@ -585,16 +585,18 @@ def _contract_lines(c) -> list[str]:
 
 
 def _invalid_chain_lines(c) -> list[str]:
-    # `metadata` is `dict[str, object]` (import-linter's per-contract-
-    # type shape). Forbidden and independence contracts carry
-    # `invalid_chains`, layers carries `invalid_dependencies`; a shape that
-    # is neither degrades to one note rather than a traceback (#1221).
+    # `metadata` is `dict[str, object]` (import-linter's per-contract-type
+    # shape), so each reader below returns nothing for a key its type does not
+    # carry. A shape none of them knows degrades to one note rather than a
+    # traceback (#1221).
     metadata = c.metadata
-    chains = metadata.get("invalid_chains")
-    if isinstance(chains, list):
-        lines = _chain_group_lines(chains)
-    else:
-        lines = _layer_dependency_lines(metadata.get("invalid_dependencies"))
+    lines = [
+        *_chain_group_lines(metadata.get("invalid_chains")),  # forbidden, independence
+        *_layer_dependency_lines(metadata.get("invalid_dependencies")),  # layers
+        *_undeclared_module_lines(metadata.get("undeclared_modules")),  # exhaustive layers
+        *_illegal_import_lines(metadata.get("illegal_imports")),  # protected
+        *_cycle_breaker_lines(metadata.get("cycle_breakers_by_package")),  # acyclic_siblings
+    ]
     if not lines:
         lines.append("    ! broken, but the contract's metadata names no offending import")
     return lines
@@ -628,8 +630,10 @@ def _via_lines(routes: object) -> list[str]:
     return [f"      via {_route_line(steps)}" for steps in all_steps if len(steps) > 1]
 
 
-def _chain_group_lines(chains: list) -> list[str]:
+def _chain_group_lines(chains: object) -> list[str]:
     lines: list[str] = []
+    if not isinstance(chains, list):
+        return lines
     for entry in chains:
         if not isinstance(entry, dict):
             continue
@@ -652,4 +656,37 @@ def _layer_dependency_lines(dependencies: object) -> list[str]:
         importer, imported = dependency.get("importer", "?"), dependency.get("imported", "?")
         lines.append(f"    {importer} -> {imported}")
         lines.extend(_via_lines(dependency.get("routes")))
+    return lines
+
+
+def _undeclared_module_lines(modules: object) -> list[str]:
+    # An exhaustive layers contract also breaks on a module no layer lists.
+    if not isinstance(modules, list):
+        return []
+    return [f"    {module} is not listed as a layer" for module in modules]
+
+
+def _illegal_import_lines(groups: object) -> list[str]:
+    lines: list[str] = []
+    if not isinstance(groups, list):
+        return lines
+    for group in groups:
+        # import-linter's own dataclass, one per protected module.
+        for step in _route_steps(getattr(group, "illegal_links", None)):
+            numbers = step.get("line_numbers")
+            where = _format_lines(
+                cast(tuple[int, ...], numbers) if isinstance(numbers, tuple) else ()
+            )
+            lines.append(f"    {_route_line([step])}  {where}")
+    return lines
+
+
+def _cycle_breaker_lines(breakers_by_package: object) -> list[str]:
+    lines: list[str] = []
+    if not isinstance(breakers_by_package, dict):
+        return lines
+    for package, breakers in cast(dict[str, set[tuple[str, str]]], breakers_by_package).items():
+        lines.append(f"    cycle between the children of {package}, broken by removing:")
+        # A set of (importer, imported) pairs, so sort it for a stable order.
+        lines.extend(f"      {importer} -> {imported}" for importer, imported in sorted(breakers))
     return lines
