@@ -31,7 +31,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 - **Facts for design decisions** ([#1718](https://github.com/hslee16/archy/issues/1718)): importers by name. Names on import edges and the longest chain have shipped; the suggested cut that would shorten it failed its precision bar and is not shown ([result](research/DEPTH_CHAIN_RESULT.md)). The agent proposes the design; no pattern is inferred from the graph ([research](research/ARCHITECTURE_GUIDANCE.md)).
 - **Testing a design before writing it** ([#1719](https://github.com/hslee16/archy/issues/1719)): `simulate` new modules and moved definitions. It now says why an axis did not move.
 - **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)).
-- **Keeping up with the ecosystem** ([#1193](https://github.com/hslee16/archy/issues/1193)): admit newer import-linter releases ([#1194](https://github.com/hslee16/archy/issues/1194)), refresh the landscape notes ([#1196](https://github.com/hslee16/archy/issues/1196)).
+- **Keeping up with the ecosystem** ([#1193](https://github.com/hslee16/archy/issues/1193)): admit newer import-linter releases ([#1194](https://github.com/hslee16/archy/issues/1194)).
 - **The installed instruction block:** drop the pre-edit directive ([#1258](https://github.com/hslee16/archy/issues/1258)) and version the block ([#1259](https://github.com/hslee16/archy/issues/1259)).
 - **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)), and report low cohesion ([#923](https://github.com/hslee16/archy/issues/923)).
 
