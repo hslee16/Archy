@@ -61,7 +61,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
-from archy.layers_models import ENTRYPOINTS_SOURCE, LayerCoverage, Violation
+from archy.layers_models import ENTRYPOINTS_SOURCE, LayerConfig, LayerCoverage, Violation
 from archy.parse_models import format_names
 from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
@@ -417,6 +417,17 @@ class RulesFingerprint(BaseModel):
     required: tuple[tuple[str, str, str | None], ...] = ()
     exclude: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, config: LayerConfig) -> RulesFingerprint:
+        """The canonical rules of a loaded archy.yaml."""
+        return cls.canonical(
+            forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
+            layers=((layer.name, layer.patterns) for layer in config.layers),
+            required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
+            exclude=config.exclude,
+            roots=config.roots,
+        )
 
     @classmethod
     def canonical(
