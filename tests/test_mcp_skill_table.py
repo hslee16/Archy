@@ -6,7 +6,8 @@ import ast
 import re
 from pathlib import Path
 
-from tests.mcp_helpers import _list_tools, _server
+from archy.mcp import create_server
+from tests.mcp_helpers import _list_tools
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_PATHS = [
@@ -55,7 +56,7 @@ def _table(path: Path) -> dict[str, dict[str, object]]:
 
 def _schemas() -> dict[str, dict]:
     schemas: dict[str, dict] = {}
-    for tool in _list_tools(_server()):
+    for tool in _list_tools(create_server()):
         dumped = tool.model_dump(by_alias=True)
         schemas[dumped["name"]] = dumped["inputSchema"].get("properties", {})
     return schemas
@@ -70,5 +71,4 @@ def test_skill_table_matches_mcp_schemas() -> None:
         properties = schemas[tool]
         assert set(params) == set(properties), tool
         for name, default in params.items():
-            if default is not MISSING and "default" in properties[name]:
-                assert default == properties[name]["default"], f"{tool}.{name}"
+            assert default == properties[name].get("default", MISSING), f"{tool}.{name}"
