@@ -31,7 +31,16 @@ from archy.graph import ScanTooLargeError, zero_modules_reason
 from archy.graph_namespace import namespace_gap_reason
 from archy.layers import LayerConfigError, discover_config, load_config
 from archy.score import VACUOUS_SCORE_NOTE, Score
-from archy.score_compare_models import NOISE, TOLERANCE, AxisScores, ScoreComparison
+from archy.score_compare_models import (
+    TOLERANCE as TOLERANCE,  # re-exported for the CLI and MCP
+)
+from archy.score_compare_models import (
+    AxisScores,
+    ScoreComparison,
+    fell,
+    is_regression,
+    rose,
+)
 from archy.smell_diff import with_smells
 
 IMPROVED = "improved"
@@ -88,11 +97,11 @@ class _Base(NamedTuple):
 
 def score_verdict(change: float) -> str:
     """What an overall change is called."""
-    if change <= -TOLERANCE:
+    if is_regression(change):
         return REGRESSION
-    if change < -NOISE:
+    if fell(change):
         return SLIGHT_DROP
-    if change > NOISE:
+    if rose(change):
         return IMPROVED
     return NO_CHANGE
 

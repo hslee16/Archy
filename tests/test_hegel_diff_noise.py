@@ -26,12 +26,14 @@ from tests.hegel_support import hegel_test
 
 # The documented limit, written out so a changed constant is noticed.
 LIMIT = 0.0005
+# What binary rounding may add to a change that is exactly the limit (#1750).
+REACH = LIMIT + 1e-9
 AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
 
 _EDGES = [
     sign * value
     for sign in (1, -1)
-    for value in (LIMIT, math.nextafter(LIMIT, 1), math.nextafter(LIMIT, 0), 1e-9)
+    for value in (LIMIT, math.nextafter(LIMIT, 1), math.nextafter(REACH, 1), 1e-9)
 ]
 _DELTAS = gs.one_of(
     gs.sampled_from([0.0, *_EDGES]),
@@ -66,26 +68,26 @@ def _shapes(deltas: dict[str, float], new_cycle: bool) -> set[str]:
 
 def _value_shapes(values) -> dict[str, bool]:
     return {
-        "noise up": any(0 < d <= LIMIT for d in values),
-        "noise down": any(-LIMIT <= d < 0 for d in values),
+        "noise up": any(0 < d <= REACH for d in values),
+        "noise down": any(-REACH <= d < 0 for d in values),
         "exactly the limit": any(abs(d) == LIMIT for d in values),
-        "listed up": any(d > LIMIT for d in values),
-        "listed down": any(d < -LIMIT for d in values),
+        "listed up": any(d > REACH for d in values),
+        "listed down": any(d < -REACH for d in values),
     }
 
 
 def _cycle_shapes(depth: float) -> dict[str, bool]:
     return {
-        "new cycle, depth noise": 0 < depth <= LIMIT,
-        "new cycle, depth rose": depth > LIMIT,
+        "new cycle, depth noise": 0 < depth <= REACH,
+        "new cycle, depth rose": depth > REACH,
     }
 
 
 def _check_lists(summary, deltas: dict[str, float]) -> None:
     drops = _listed(summary.top_regressions, "score_component_drop")
     gains = _listed(summary.top_improvements, "score_component_gain")
-    assert drops == {a for a, d in deltas.items() if d < -LIMIT}
-    assert gains == {a for a, d in deltas.items() if d > LIMIT}
+    assert drops == {a for a, d in deltas.items() if d < -REACH}
+    assert gains == {a for a, d in deltas.items() if d > REACH}
     printed = {f"{deltas[axis]:+.3f}" for axis in drops | gains}
     assert not printed & {"+0.000", "-0.000"}
 
@@ -102,10 +104,10 @@ def test_only_changes_beyond_the_noise_limit_are_listed() -> None:
 
         # A depth gain beside a new cycle is flagged as possibly not a gain (#1057).
         flagged = [i for i in summary.top_improvements if "not a real gain" in i.description]
-        assert len(flagged) == (1 if new_cycle and deltas["depth"] > LIMIT else 0)
+        assert len(flagged) == (1 if new_cycle and deltas["depth"] > REACH else 0)
 
         # Noise reads exactly like no change at all, headline included.
-        quiet = {a: d if abs(d) > LIMIT else 0.0 for a, d in deltas.items()}
+        quiet = {a: d if abs(d) > REACH else 0.0 for a, d in deltas.items()}
         assert summary == _summary(quiet, new_cycle)
         seen.update(_shapes(deltas, new_cycle))
 
