@@ -432,14 +432,25 @@ def _refusal_message(
     reason = " ".join(str(exc).splitlines()) or type(exc).__name__
     if isinstance(exc, NotATopLevelModule) and user_options is not None:
         reason += _top_level_hint(user_options)
+    elif _is_single_module_root_error(exc, reason):
+        reason += "; root_package must name a package, but the configured root is a module"
     elif isinstance(exc, ValueError) and re.fullmatch(r"Module '.+' does not exist\.", reason):
         reason = _unknown_module_reason(reason, derived_name)
     return f"{source}: {reason}"
 
 
+def _is_single_module_root_error(exc: Exception, reason: str) -> bool:
+    """Whether import-linter rejected a single-file module as a package root."""
+    from importlinter.application.user_options import InvalidUserOptions
+
+    return isinstance(exc, InvalidUserOptions) and "is a module, not a package" in reason
+
+
 def _top_level_hint(user_options: UserOptions) -> str:
-    """What to write instead of a dotted `root_package`."""
+    """What to write instead of a root package that is not a package."""
     dotted = [root for root in _root_packages(user_options) if "." in root]
+    if not dotted:
+        return "; root_package must name a package, but the configured root is a module"
     got = ", ".join(repr(root) for root in dotted)
     tops = dict.fromkeys(root.split(".")[0] for root in dotted)
     use = ", ".join(repr(top) for top in tops)
