@@ -59,9 +59,9 @@ from archy.graph_models import (
     effective_max_modules,
 )
 from archy.graph_parse import leaf_parse, unreadable_parse
+from archy.graph_reexports import _follow_reexport_chains
 from archy.graph_ref_scan import is_scanning_ref, scanning_ref
 from archy.graph_resolve import (
-    _follow_reexport_chains,
     resolve_from_import,
     resolve_relative_import,
 )

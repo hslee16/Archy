@@ -230,7 +230,7 @@ def _collected_module_view(module: str, census: _Census, *, include_tests: bool)
     f = facts[module]
     shadows = _shadow_roots(m.qualname for m in census.modules)
     known = frozenset(facts)
-    reexports = _reexport_maps(facts, known)
+    reexports = _reexport_maps(census.modules, known)
     resolved = {q: _resolved_imports(g, known, reexports) for q, g in facts.items()}
     # Complete on both sides. A "does X import Y" question is answered by the
     # presence or ABSENCE of Y here, so a partial list is worse than none.
