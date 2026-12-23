@@ -1,7 +1,8 @@
 """Wrap import-linter's contract checks behind a stable archy interface.
 
 archy.yaml ships direct-edge layer rules; import-linter ships transitive
-contracts (Layers, Forbidden, Independence, Protected, AcyclicSiblings).
+contracts (Layers, Forbidden, Independence, Protected, AcyclicSiblings, and
+from 2.17 PrivateModules).
 This module surfaces import-linter results as frozen pydantic models, ready
 for `archy contracts` (CLI) or `archy_check(contracts=True)` (MCP, which
 nests the result under `CheckPayload.contracts`) to consume.
@@ -11,8 +12,7 @@ Config resolution order:
   2. A `[importlinter]` section in `setup.cfg`, else `.importlinter`, else
      `[tool.importlinter]` in `pyproject.toml`, in the project root (#1227, #1584): the
      canonical contracts config.
-     Supports all five contract types (Layers, Forbidden, Independence,
-     Protected, AcyclicSiblings) and `ignore_imports` whitelists for
+     Supports every import-linter contract type and `ignore_imports` whitelists for
      legitimate transitive edges. Recommended for any project that needs
      more than a clean direct-edge rule.
   3. `archy.yaml`, translated to a list of Forbidden contracts (one per
@@ -24,10 +24,11 @@ Config resolution order:
 
 import-linter is an optional dependency. Without it installed, the public
 functions raise `ContractsNotAvailable` with an actionable message. The
-wrap depends on a non-public entry point (`_register_contract_types`)
-and on the `UserOptions` shape; both are pinned to a single import-linter
-minor in `pyproject.toml`, and `tests/test_contracts.py` exercises the
-surface end-to-end so a pin override breaks loudly.
+wrap depends on non-public entry points (`_register_contract_types`, or
+`_register_built_in_contract_types` from 2.17) and on the `UserOptions`
+shape; `pyproject.toml` caps the range at the newest tested minor, and
+`tests/test_contracts.py` exercises the surface end-to-end so a pin override
+breaks loudly.
 
 archy:owns        ContractsConfigError, ContractsNotAvailable, ContractsResult,
                   run_contracts
@@ -67,6 +68,7 @@ from archy.layers import (
 if TYPE_CHECKING:
     import networkx as nx
     from grimp import ImportGraph
+    from importlinter.application.ports.reporting import Report
     from importlinter.application.user_options import UserOptions
     from importlinter.domain.imports import ModuleExpression
 
@@ -185,7 +187,7 @@ def run_contracts(
             f"no contracts config found in {project_dir}: expected `setup.cfg` "
             "(`[importlinter]`), `.importlinter`, "
             "`pyproject.toml` (`[tool.importlinter]`) "
-            "(canonical, supports all five contract types and ignore_imports whitelists) "
+            "(canonical, supports every import-linter contract type and ignore_imports whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
             "transitive Forbidden contracts). See "
             "https://import-linter.readthedocs.io/en/stable/contract_types.html"
@@ -314,11 +316,8 @@ def _drive_import_linter(
     """
     from grimp.exceptions import GrimpException
     from importlinter import configuration
-    from importlinter.application.use_cases import (
-        _register_contract_types,
-        create_report,
-        read_user_options,
-    )
+    from importlinter.application.use_cases import create_report, read_user_options
+    from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
     from importlinter.domain.helpers import MissingImport
 
@@ -340,6 +339,7 @@ def _drive_import_linter(
         MissingImport,
         NoSuchContractType,
         GrimpException,
+        InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
         ValueError,  # includes TOMLDecodeError from either TOML parser
     ) as exc:
         message = _refusal_message(exc, config_path, user_options, derived_from)
@@ -347,6 +347,37 @@ def _drive_import_linter(
     finally:
         os.chdir(prior_cwd)
 
+    source = str(config_path) if config_path is not None else derived_from
+    _reject_unreadable_contracts(report, source)
+    return ContractsResult(
+        source=str(config_path) if config_path is not None else derived_from,
+        derived_from_archy_yaml=config_path is None and derived_from is not None,
+        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
+        kept=int(report.kept_count),
+        broken=int(report.broken_count),
+        module_count=int(report.module_count),
+        import_count=int(report.import_count),
+        contracts=_contract_checks(report),
+    )
+
+
+def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
+    """Refuse a run in which import-linter could not read a contract.
+
+    It returns rather than raises, and stops there: that contract and every later
+    one are missing from the checks, so what is left is not a verdict (#1581).
+    """
+    if not report.could_not_run:
+        return
+    reasons = "; ".join(
+        f"contract {name!r} is not configured correctly: "
+        + ", ".join(f"{field}: {error}" for field, error in invalid.errors.items())
+        for name, invalid in report.invalid_contract_options.items()
+    )
+    raise ContractsConfigError(f"{source}: {reasons}")
+
+
+def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
     for contract, check in report.get_contracts_and_checks():
         unmatched, matched_nothing = _expression_coverage(contract, report.graph)
@@ -366,16 +397,23 @@ def _drive_import_linter(
                 matched_nothing=matched_nothing,
             )
         )
-    return ContractsResult(
-        source=str(config_path) if config_path is not None else derived_from,
-        derived_from_archy_yaml=config_path is None and derived_from is not None,
-        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-        kept=int(report.kept_count),
-        broken=int(report.broken_count),
-        module_count=int(report.module_count),
-        import_count=int(report.import_count),
-        contracts=tuple(contracts),
-    )
+    return tuple(contracts)
+
+
+def _register_contract_types(user_options: UserOptions) -> None:
+    """Fill import-linter's contract-type registry before `create_report`.
+
+    Both names are private. Up to 2.16 one function registers the built-in and the
+    config's custom types; 2.17 registers only the built-ins here and resolves the
+    custom ones itself while building the report.
+    """
+    from importlinter.application import use_cases
+
+    register = getattr(use_cases, "_register_contract_types", None)
+    if register is not None:
+        register(user_options)
+    else:
+        use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
 
 
 def _refusal_message(
@@ -659,7 +697,8 @@ def _forbidden_contracts(config: LayerConfig) -> list[dict[str, object]]:
     layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
     return [
         {
-            "id": f"{rule.from_layer}-must-not-reach-{rule.to_layer}",
+            # No "id": 2.17 rejects a repeated one, or one holding ":", which a
+            # repeated rule or a layer name can produce, and archy never reads it.
             "name": f"{rule.from_layer} layer must not reach {rule.to_layer} layer",
             "type": "forbidden",
             "source_modules": _to_import_linter_expressions(layer_modules.get(rule.from_layer, ())),
