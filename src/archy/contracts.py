@@ -46,7 +46,8 @@ import os
 import re
 import sys
 import warnings
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -267,7 +268,27 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
     with _ProjectOnSysPath(project_dir):
-        return _drive_import_linter(config_path=config_path)
+        return _drive_import_linter(
+            config_path=config_path, vet_roots=partial(_reject_other_copies, project_dir)
+        )
+
+
+def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
+    """The derived run's other-copy refusal, for a config read from a file (#1278).
+
+    Only a root the scan found is compared: a config may name a package that is not
+    under `project_dir` at all.
+    """
+    try:
+        config = load_config(project_dir / "archy.yaml")
+    except (LayerConfigError, OSError):
+        config = LayerConfig(layers=(), forbid=())  # a file run does not depend on archy.yaml
+    scanned, graph = _scanned_roots(project_dir, config)
+    roots = [root for root in _root_packages(user_options) if root in scanned]
+    try:
+        _reject_unscanned_copies(graph, roots, project_dir)
+    except LayerConfigError as exc:
+        raise ContractsConfigError(str(exc)) from exc
 
 
 def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
@@ -306,6 +327,7 @@ def _drive_import_linter(
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
+    vet_roots: Callable[[UserOptions], None] | None = None,
 ) -> ContractsResult:
     """The narrow surface we depend on inside import-linter.
 
@@ -332,6 +354,8 @@ def _drive_import_linter(
             os.chdir(config_path.parent)
             user_options = read_user_options(config_filename=config_path.name)
         _register_contract_types(user_options)
+        if vet_roots is not None:
+            vet_roots(user_options)
         report = _silenced_consoles()(create_report)(user_options, cache_dir=None)
     except (
         configparser.Error,
