@@ -1,0 +1,105 @@
+"""A module importing its own name under the `src.` rewrite keeps its internal edges (#1277)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from archy.graph import build_graph
+
+
+def _write_src(tmp_path: Path, files: dict[str, str]) -> Path:
+    for name, text in {"__init__.py": "", **files}.items():
+        path = tmp_path / "src" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("files", "importer", "callee"),
+    [
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/sub/__init__.py": "from pkg import sub\nsub.c.f()\n",
+                "pkg/sub/c.py": "def f(): pass\n",
+            },
+            "src.pkg.sub",
+            "src.pkg.sub.c",
+        ),
+        (
+            {"pkg/__init__.py": "import pkg\npkg.a.f()\n", "pkg/a.py": "def f(): pass\n"},
+            "src.pkg",
+            "src.pkg.a",
+        ),
+        (
+            {
+                "pkg/__init__.py": 'import importlib\nimportlib.import_module("pkg")\n'
+                "import pkg\npkg.a.f()\n",
+                "pkg/a.py": "def f(): pass\n",
+            },
+            "src.pkg",
+            "src.pkg.a",
+        ),
+    ],
+    ids=["from-parent", "own-name", "literal-own-name"],
+)
+def test_src_rewrite_keeps_a_packages_import_of_its_own_name_internal(
+    tmp_path: Path, files: dict[str, str], importer: str, callee: str
+):
+    """#1277: the calls through the name reach the submodule, and nothing loops."""
+    graph = build_graph(_write_src(tmp_path, files))
+
+    assert graph.edges[importer, callee]["kinds"] == ("call",)
+    assert not graph.has_edge(importer, importer)
+    assert "pkg" not in graph
+
+
+@pytest.mark.parametrize(
+    ("files", "importer", "kept"),
+    [
+        (
+            {
+                "pkg/__init__.py": "def helper(): pass\n",
+                "pkg/a.py": "from pkg import a, helper\nhelper()\n",
+            },
+            "src.pkg.a",
+            "src.pkg",
+        ),
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/sub/__init__.py": "def thing(): pass\n",
+                "pkg/sub/c.py": "from pkg.sub import c, thing\nthing()\n",
+            },
+            "src.pkg.sub.c",
+            "src.pkg.sub",
+        ),
+    ],
+)
+def test_src_rewrite_keeps_the_other_names_of_a_self_import(
+    tmp_path: Path, files: dict[str, str], importer: str, kept: str
+):
+    graph = build_graph(_write_src(tmp_path, files))
+
+    assert graph.edges[importer, kept]["kinds"] == ("import", "call")
+    assert not graph.has_edge(importer, importer)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["from pkg import a, b\n", 'import importlib\nimportlib.import_module("pkg.a")\n'],
+    ids=["from-import", "literal"],
+)
+def test_a_self_edge_written_without_the_rewrite_is_left_alone(tmp_path: Path, statement: str):
+    """Only a rewritten name is filtered: the flat layout reports what it always did."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "a.py").write_text(statement)
+    (tmp_path / "pkg" / "b.py").write_text("")
+
+    graph = build_graph(tmp_path)
+
+    assert graph.has_edge("pkg.a", "pkg.a")

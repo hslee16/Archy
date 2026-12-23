@@ -492,7 +492,8 @@ def _absolute_import(
 
     A `src.` rewrite never targets `source` itself. Only that target is dropped, and
     the import is read as written only when nothing else is left: a wrapper
-    `src/redis.py` doing `import redis` means the installed package (#1202).
+    `src/redis.py` doing `import redis` means the installed package (#1202). A package
+    with submodules is no such wrapper, so its own name stays internal (#1277).
     """
     base = _src_layout_base(ref.module, internal_qualnames)
     site = _FromImport(base, ref.imported_names, source)
@@ -500,10 +501,14 @@ def _absolute_import(
     if base == ref.module:
         return base, targets
     others = [target for target in targets if target != source]
-    if others:
+    if others or _has_submodules(source, internal_qualnames):
         return base, others
     as_written = _FromImport(ref.module, ref.imported_names, source)
     return ref.module, _expand_with_imported_names(as_written, internal_qualnames, reexport_maps)
+
+
+def _has_submodules(module: str, internal_qualnames: set[str]) -> bool:
+    return any(name.startswith(f"{module}.") for name in internal_qualnames)
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:

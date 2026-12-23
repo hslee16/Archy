@@ -234,7 +234,9 @@ def _add_literal_import_edges(
         for ref in result.dynamic_imports
     )
     for target, ref in named:
-        if target in resolver.qualname_set:
+        # A `src.` rewrite must not turn a module's import of its own name into a loop.
+        rewritten_onto_itself = target == m.qualname != ref.module
+        if target in resolver.qualname_set and not rewritten_onto_itself:
             _add_or_extend_edge(graph, (m.qualname, target), ref, None)
 
 
