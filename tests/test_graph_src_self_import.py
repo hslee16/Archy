@@ -109,3 +109,19 @@ def test_a_self_edge_written_without_the_rewrite_is_left_alone(tmp_path: Path, s
     graph = build_graph(tmp_path)
 
     assert graph.has_edge("pkg.a", "pkg.a")
+
+
+def test_src_rewrite_keeps_the_edge_for_a_name_the_subpackage_lacks(tmp_path: Path):
+    """A `pkgutil.extend_path` overlay can take `storage` from the installed portion."""
+    root = _write_src(
+        tmp_path,
+        {
+            "google/__init__.py": "",
+            "google/cloud/__init__.py": "from google.cloud import storage\nstorage.Client()\n",
+            "google/cloud/mine.py": "",
+        },
+    )
+
+    graph = build_graph(root)
+
+    assert graph.edges["src.google.cloud", "google"]["kinds"] == ("import", "call")

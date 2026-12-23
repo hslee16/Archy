@@ -501,19 +501,25 @@ def _absolute_import(
     if base == ref.module:
         return base, targets
     others = [target for target in targets if target != source]
-    if others or _is_nested_package(source, targets, internal_qualnames):
+    if others or _is_nested_self_import(site, targets, internal_qualnames):
         return base, others
     as_written = _FromImport(ref.module, ref.imported_names, source)
     return ref.module, _expand_with_imported_names(as_written, internal_qualnames, reexport_maps)
 
 
-def _is_nested_package(source: str, targets: list[str], internal_qualnames: set[str]) -> bool:
-    """Whether `source` reached itself and is a package below `src.<name>`.
+def _is_nested_self_import(
+    site: _FromImport, targets: list[str], internal_qualnames: set[str]
+) -> bool:
+    """Whether a package below `src.<name>` reached itself by names the project holds.
 
-    A top-level `src/<name>` importing `<name>` may wrap the installed package, so it
-    is never counted.
+    A top-level `src/<name>` importing `<name>` may wrap the installed package, and a
+    name the project lacks may come from an installed portion of the same package
+    (`pkgutil.extend_path`), so neither is counted.
     """
+    source = site.importer
     if source not in targets or source.count(".") < 2:
+        return False
+    if any(f"{site.base}.{name}" not in internal_qualnames for name in site.imported_names):
         return False
     return any(name.startswith(f"{source}.") for name in internal_qualnames)
 
