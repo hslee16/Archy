@@ -9,7 +9,6 @@ archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -23,6 +22,7 @@ from archy.cli_render_common import (
     _name_is_the_rule,
     _rule_of,
 )
+from archy.cli_render_contracts import _contract_lines
 from archy.contracts import (
     ContractsResult,
 )

@@ -63,8 +63,9 @@ contracts = [
     # constructor shape, both of which can shift across minors. The lockfile
     # holds the oldest tested minor and the `import-linter range top` CI job
     # runs the suite on the newest one this range admits, so widening the
-    # range tests what it adds.
-    "import-linter>=2.11,<2.16",
+    # range tests what it adds. Split by Python because 2.16 dropped 3.10.
+    "import-linter>=2.11,<2.16 ; python_version < '3.11'",
+    "import-linter>=2.11,<2.18 ; python_version >= '3.11'",
 ]
 
 [project.scripts]
@@ -80,7 +81,8 @@ dev = [
     "pytest-cov>=5.0",
     "ruff>=0.6",
     "ty>=0.0.1a1",
-    "import-linter>=2.11,<2.16",
+    "import-linter>=2.11,<2.16 ; python_version < '3.11'",
+    "import-linter>=2.11,<2.18 ; python_version >= '3.11'",
     # Used by tests/test_mcp_*.py to validate each tool's returned
     # `structuredContent` against its declared `outputSchema` (the 2025-06-18
     # MCP structured-output contract). Ships transitively with `mcp` already;

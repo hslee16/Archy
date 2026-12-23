@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.cli_render_check import _contract_lines
+from archy.cli_render_contracts import _contract_lines
 
 
 def _ring(tmp_path: Path, contract_type: str) -> Path:
