@@ -99,7 +99,7 @@ def test_clean_check_does_not_claim_that_no_forbid_rule_can_fire(tmp_path: Path)
     result = CliRunner().invoke(main, ["check", str(root)])
 
     assert result.exit_code == 0, result.output
-    assert "no forbid rule can fire" not in result.output
+    assert "no forbid rule has an edge to judge" not in result.output
 
 
 def test_check_json_carries_presence_and_the_external_edge_count(tmp_path: Path):

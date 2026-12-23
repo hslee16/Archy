@@ -180,7 +180,7 @@ When the reach is degenerate, the verdict says so instead of leaving it to the n
 
 ```console
 $ archy check .
-# No layer violations, but this config governs 0 of 1 internal edges (0%), so no forbid rule can fire (config: /path/to/project/archy.yaml).
+# No layer violations, but this config governs 0 of 1 internal edges (0%), so no forbid rule has an edge to judge (config: /path/to/project/archy.yaml).
 #   layer coverage: 2 of 5 modules (40%), 0 of 1 internal edges (0%); 3 module(s) match no layer (`archy check --show-unlayered`)
 #   layer 'domain' matches myapp.domain exactly; 1 descendant module is unlayered (myapp.domain.models). Did you mean "myapp.domain.**"?
 #   layer 'web' matches myapp.web exactly; 1 descendant module is unlayered (myapp.web.views). Did you mean "myapp.web.**"?

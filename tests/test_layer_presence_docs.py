@@ -39,7 +39,7 @@ def test_empty_layer_packages_satisfy_the_floor_and_coverage_says_why(tmp_path: 
 
     assert result.exit_code == 0, result.output
     assert "0 of 0 internal edges" in result.output
-    assert "no forbid rule can fire" in result.output
+    assert "no forbid rule has an edge to judge" in result.output
 
 
 def test_the_floor_fails_once_a_layer_package_is_gone(tmp_path: Path):
@@ -66,7 +66,7 @@ def test_code_collapsed_into_one_layer_reads_as_fully_governed(tmp_path: Path):
 
     assert result.exit_code == 0, result.output
     assert "1 of 1 internal edges (100%)" in result.output
-    assert "no forbid rule can fire" not in result.output
+    assert "no forbid rule has an edge to judge" not in result.output
 
 
 def test_a_layer_directory_without_a_python_file_is_not_present(tmp_path: Path):
