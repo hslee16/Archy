@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter
+from collections.abc import Iterator
 
 import pytest
 
@@ -52,20 +53,34 @@ def alias(tc: hegel.TestCase, name: str) -> str:
     return f"{name} as al_{tc.draw(gs.sampled_from(NAMES))}" if tc.draw(gs.booleans()) else name
 
 
-def import_line(tc: hegel.TestCase, shapes: Counter[str]) -> str:
-    if tc.draw(gs.booleans()):
-        shapes["plain"] += 1
-        parts = [alias(tc, dotted(tc)) for _ in range(tc.draw(gs.integers(1, 3)))]
-        return "import " + ", ".join(parts)
+def plain_import(tc: hegel.TestCase) -> str:
+    parts = [alias(tc, dotted(tc)) for _ in range(tc.draw(gs.integers(1, 3)))]
+    return "import " + ", ".join(parts)
+
+
+def from_head(tc: hegel.TestCase, shapes: Counter[str]) -> str:
+    """`from <dots><module> import `, with the spellings the dots and module allow."""
     level = tc.draw(gs.integers(0, 3))
     spaced = level > 1 and tc.draw(gs.booleans())
     dots = (" " if spaced else "").join("." * level)
+    module = from_module(tc, shapes, level)
+    shapes["relative" if level else "absolute_from"] += 1
+    return f"from {dots}{module} import "
+
+
+def from_module(tc: hegel.TestCase, shapes: Counter[str], level: int) -> str:
     module = dotted(tc) if level == 0 or tc.draw(gs.booleans()) else ""
     if module and tc.draw(gs.booleans()):
         shapes["spaced_dots"] += 1
         module = " . ".join(module.split("."))
-    shapes["relative" if level else "absolute_from"] += 1
-    head = f"from {dots}{module} import "
+    return module
+
+
+def import_line(tc: hegel.TestCase, shapes: Counter[str]) -> str:
+    if tc.draw(gs.booleans()):
+        shapes["plain"] += 1
+        return plain_import(tc)
+    head = from_head(tc, shapes)
     if tc.draw(gs.integers(0, 4)) == 0:
         shapes["star"] += 1
         return head + "*"
@@ -108,43 +123,84 @@ def nest(blocks: list[tuple[str, str]], statement: str) -> str:
     return f"{text}\n{tail.format(pad='')}" if tail else text
 
 
-def expected_imports(source: str) -> list[tuple]:
-    """What CPython's parser says, with archy's two flags worked out from the tree."""
-    tree = ast.parse(source)
-    lines = source.splitlines()
-    out: list[tuple] = []
+class ImportWalk:
+    """Every import in a tree, with whether it is guarded and whether it is deferred."""
 
-    def is_guard(node: ast.If) -> bool:
+    def __init__(self, source: str) -> None:
+        self.lines = source.splitlines()
+        self.out: list[tuple] = []
+
+    def is_guard(self, node: ast.If) -> bool:
         # An `elif` is an `ast.If` too; only a written `if` is a guard.
-        if not lines[node.lineno - 1].encode()[node.col_offset :].startswith(b"if "):
+        if not self.lines[node.lineno - 1].encode()[node.col_offset :].startswith(b"if "):
             return False
         return ast.unparse(node.test) in ("TYPE_CHECKING", "typing.TYPE_CHECKING")
 
-    def walk(node: ast.AST, deferred: bool, guarded: bool) -> None:
+    def walk(self, node: ast.AST, deferred: bool, guarded: bool) -> None:
+        self.record(node, deferred, guarded)
+        for field, child in children(node):
+            self.walk(child, *self.flags_of(node, field, deferred, guarded))
+
+    def flags_of(
+        self, node: ast.AST, field: str, deferred: bool, guarded: bool
+    ) -> tuple[bool, bool]:
+        """(deferred, guarded) for the statements under `field` of `node`."""
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return True, False
+        return deferred, guarded or self.guards(node, field)
+
+    def guards(self, node: ast.AST, field: str) -> bool:
+        if field != "body" or not isinstance(node, ast.If):
+            return False
+        return self.is_guard(node)
+
+    def record(self, node: ast.AST, deferred: bool, guarded: bool) -> None:
         if isinstance(node, ast.Import):
             for a in node.names:
                 aliases = (a.asname,) if a.asname else ()
-                out.append((node.lineno, a.name, (), aliases, False, guarded, deferred))
+                self.out.append((node.lineno, a.name, (), aliases, False, guarded, deferred))
         elif isinstance(node, ast.ImportFrom):
-            star = [a.name for a in node.names] == ["*"]
-            names = () if star else tuple(a.name for a in node.names)
-            aliases = () if star else tuple(a.asname for a in node.names)
+            names, aliases = from_names(node)
             module = "." * node.level + (node.module or "")
-            out.append((node.lineno, module, names, aliases, node.level > 0, guarded, deferred))
-        in_function = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-        for field, value in ast.iter_fields(node):
-            for child in value if isinstance(value, list) else [value]:
-                if not isinstance(child, ast.AST):
-                    continue
-                if in_function:
-                    walk(child, True, False)
-                elif isinstance(node, ast.If) and field == "body" and is_guard(node):
-                    walk(child, deferred, True)
-                else:
-                    walk(child, deferred, guarded)
+            row = (node.lineno, module, names, aliases, node.level > 0, guarded, deferred)
+            self.out.append(row)
 
-    walk(tree, False, False)
-    return sorted(out, key=repr)
+
+def children(node: ast.AST) -> Iterator[tuple[str, ast.AST]]:
+    for field, value in ast.iter_fields(node):
+        for child in value if isinstance(value, list) else [value]:
+            if isinstance(child, ast.AST):
+                yield field, child
+
+
+def from_names(node: ast.ImportFrom) -> tuple[tuple, tuple]:
+    """(names, aliases); a star import names neither."""
+    if [a.name for a in node.names] == ["*"]:
+        return (), ()
+    return tuple(a.name for a in node.names), tuple(a.asname for a in node.names)
+
+
+def expected_imports(source: str) -> list[tuple]:
+    """What CPython's parser says, with archy's two flags worked out from the tree."""
+    walk = ImportWalk(source)
+    walk.walk(ast.parse(source), False, False)
+    return sorted(walk.out, key=repr)
+
+
+def found_imports(result) -> list[tuple]:
+    rows = (
+        (
+            r.line,
+            r.module,
+            r.imported_names,
+            r.imported_aliases,
+            r.is_relative,
+            r.type_checking,
+            r.deferred,
+        )
+        for r in result.imports
+    )
+    return sorted(rows, key=repr)
 
 
 def test_imports_match_cpython_ast() -> None:
@@ -157,22 +213,7 @@ def test_imports_match_cpython_ast() -> None:
         text = source.decode().replace("\r\n", "\n").replace("\r", "\n")
         expected = expected_imports(text)
         result = parse_source(source)
-        actual = sorted(
-            (
-                (
-                    r.line,
-                    r.module,
-                    r.imported_names,
-                    r.imported_aliases,
-                    r.is_relative,
-                    r.type_checking,
-                    r.deferred,
-                )
-                for r in result.imports
-            ),
-            key=repr,
-        )
-        assert actual == expected, text
+        assert found_imports(result) == expected, text
         assert not result.has_errors, text
         flags.update((row[5], row[6]) for row in expected)
 
@@ -181,6 +222,18 @@ def test_imports_match_cpython_ast() -> None:
     wanted |= {"spaced_dots", repr("\n"), repr("\r\n"), repr("\r")}
     assert wanted | {head for head, _ in BLOCKS} <= set(shapes), shapes
     assert set(flags) == {(False, False), (True, False), (False, True)}, flags
+
+
+def check_lazy(tc: hegel.TestCase, shapes: Counter[str]) -> None:
+    statement = import_line(tc, shapes)
+    tc.assume("*" not in statement)  # a lazy star import is not legal
+    nested = tc.draw(gs.booleans())
+    shapes["nested" if nested else "top"] += 1
+    head = "if flag:\n    " if nested else ""
+    expected = [(*row[:6], True) for row in expected_imports(head + statement)]
+    result = parse_source(f"{head}lazy {statement}\n".encode())
+    assert found_imports(result) == sorted(expected, key=repr), statement
+    assert not result.has_errors, statement
 
 
 def test_lazy_imports_are_deferred() -> None:
@@ -192,27 +245,7 @@ def test_lazy_imports_are_deferred() -> None:
 
     @hegel_test(test_cases=60)
     def run(tc: hegel.TestCase) -> None:
-        statement = import_line(tc, shapes)
-        tc.assume("*" not in statement)  # a lazy star import is not legal
-        nested = tc.draw(gs.booleans())
-        shapes["nested" if nested else "top"] += 1
-        head = "if flag:\n    " if nested else ""
-        expected = [(*row[:6], True) for row in expected_imports(head + statement)]
-        result = parse_source(f"{head}lazy {statement}\n".encode())
-        actual = [
-            (
-                r.line,
-                r.module,
-                r.imported_names,
-                r.imported_aliases,
-                r.is_relative,
-                r.type_checking,
-                r.deferred,
-            )
-            for r in result.imports
-        ]
-        assert sorted(actual, key=repr) == sorted(expected, key=repr), statement
-        assert not result.has_errors, statement
+        check_lazy(tc, shapes)
 
     run()
     assert all(shapes[k] for k in ("top", "nested", "plain", "relative")), shapes

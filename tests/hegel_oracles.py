@@ -70,29 +70,28 @@ def depth(nodes: list[str], edges: list[Edge]) -> int:
 def longest_through(nodes: list[str], edges: list[Edge], edge: Edge) -> int | None:
     """Links on the longest chain using `edge`, or None when it sits inside a cycle group."""
     group = groups(nodes, edges)
-    source, target = group[edge[0]], group[edge[1]]
-    if source == target:
+    if group[edge[0]] == group[edge[1]]:
         return None
+    backward = successors(nodes, [(b, a) for a, b in edges])
+    forward = successors(nodes, edges)
+    return _longest_from(backward, group, edge[0]) + 1 + _longest_from(forward, group, edge[1])
 
-    def longest_from(start: str, forward: bool) -> int:
-        links = [(a, b) if forward else (b, a) for a, b in edges]
-        out = successors(nodes, links)
-        best = 0
 
-        def walk(node: str, seen: set[Step], length: int) -> None:
-            nonlocal best
-            best = max(best, length)
-            for following in out[node]:
-                if group[following] == group[node]:
-                    continue
-                if group[following] not in seen:
-                    walk_group(following, seen | {group[following]}, length + 1)
+def _longest_from(out: dict[str, set[str]], group: dict[str, Step], start: str) -> int:
+    """Links on the longest path from `start`'s cycle group, one per group entered."""
+    best = 0
 
-        def walk_group(entry: str, seen: set[Step], length: int) -> None:
-            for member in group[entry]:
-                walk(member, seen, length)
+    def walk_group(entry: str, seen: set[Step], length: int) -> None:
+        for member in group[entry]:
+            walk(member, seen, length)
 
-        walk_group(start, {group[start]}, 0)
-        return best
+    def walk(node: str, seen: set[Step], length: int) -> None:
+        nonlocal best
+        best = max(best, length)
+        for following in out[node]:
+            # `seen` holds `node`'s own group, so steps inside it are skipped too.
+            if group[following] not in seen:
+                walk_group(following, seen | {group[following]}, length + 1)
 
-    return longest_from(edge[0], False) + 1 + longest_from(edge[1], True)
+    walk_group(start, {group[start]}, 0)
+    return best

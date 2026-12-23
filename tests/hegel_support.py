@@ -60,23 +60,16 @@ def digraphs(
     min_nodes: int = 1,
     max_nodes: int = 6,
     self_loops: bool = False,
-    acyclic: bool = False,
 ) -> tuple[list[str], list[tuple[str, str]]]:
     """Small directed graphs, dense enough to hold cycles and long chains.
 
     Every ordered pair is a separate boolean draw, so shrinking removes edges one
-    at a time. With `acyclic`, only edges from a lower to a higher index exist.
+    at a time.
     """
     n = tc.draw(gs.integers(min_nodes, max_nodes))
     nodes = [f"m{i}" for i in range(n)]
-    edges = []
-    for i, source in enumerate(nodes):
-        for j, target in enumerate(nodes):
-            if (i == j and not self_loops) or (acyclic and j < i):
-                continue
-            if tc.draw(gs.booleans()):
-                edges.append((source, target))
-    return nodes, edges
+    pairs = [(u, v) for u in nodes for v in nodes if self_loops or u != v]
+    return nodes, [pair for pair in pairs if tc.draw(gs.booleans())]
 
 
 def to_digraph(nodes: list[str], edges: list[tuple[str, str]]) -> nx.DiGraph:

@@ -99,14 +99,27 @@ def _check_chain(chain, chains, edges, in_tests) -> set[str]:
         "several imports on a hop": several,
         "tied": len(chains) > 1,
         "unique": len(chains) == 1,
+        **_step_shapes(best, in_tests),
+        **_root_shapes(chain),
+    }
+    return {shape for shape, hit in reached.items() if hit}
+
+
+def _step_shapes(best: tuple, in_tests: set[str]) -> dict[str, bool]:
+    root = set(best[0])
+    return {
         "truncated step": any(len(s) > MAX_STEP_MODULES for s in best),
+        "mixed cycle root": bool(in_tests & root) and not root <= in_tests,
+        "cycle step": any(len(s) > 1 for s in best),
+    }
+
+
+def _root_shapes(chain) -> dict[str, bool]:
+    return {
         "test rooted": chain.test_rooted,
         "product rooted": not chain.test_rooted,
         "ties of both roots": 0 < chain.test_rooted_ties < chain.ties,
-        "mixed cycle root": bool(in_tests & set(best[0])) and not all_tests(best[0]),
-        "cycle step": any(len(s) > 1 for s in best),
     }
-    return {shape for shape, hit in reached.items() if hit}
 
 
 def test_the_chain_facts_match_brute_force_enumeration() -> None:

@@ -78,14 +78,18 @@ def _merge_shapes(statements, expected) -> set[str]:
     """Whether two statements met on one edge, and with what result."""
     shapes = set()
     for target, names in expected.items():
-        on_edge = [n for _, pairs in statements for t, n in pairs if t == target]
-        if sum(any(t == target for t, _ in pairs) for _, pairs in statements) < 2:
+        if _statements_on(statements, target) < 2:
             continue
+        on_edge = [n for _, pairs in statements for t, n in pairs if t == target]
         if names is not None:
             shapes.add("merged, known")
         elif any(on_edge):
             shapes.add("merged, one unknown")
     return shapes
+
+
+def _statements_on(statements, target: str) -> int:
+    return sum(any(t == target for t, _ in pairs) for _, pairs in statements)
 
 
 def _names_on_edges(source: str) -> dict[str, tuple[str, ...] | None]:

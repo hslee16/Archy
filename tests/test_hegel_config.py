@@ -79,43 +79,81 @@ def thresholds(base: Thresholds, rules: dict) -> Thresholds:
     return base.model_copy(update=updates)
 
 
-@hegel.composite
-def documents(tc: hegel.TestCase, shapes: Counter[str]) -> tuple[dict, LayerConfig]:
-    """A valid document, and the config it must load as."""
-    names = some(tc, LAYERS, min_size=1)
-    layers = {name: {"modules": some(tc, PATTERNS)} for name in names}
-    document: dict = {"layers": layers}
-    expected: dict = {
-        "layers": tuple(LayerSpec(name=n, patterns=tuple(layers[n]["modules"])) for n in names),
-        "forbid": (),
-    }
+class Document:
+    """A document being drawn, beside the config fields it must load as."""
 
-    def put(key: str, raw: object, loaded: object) -> None:
-        if maybe(tc):
-            shapes[key] += 1
-            document[key] = raw
-            expected[key] = loaded
+    def __init__(self, tc: hegel.TestCase, shapes: Counter[str]) -> None:
+        self.tc = tc
+        self.shapes = shapes
+        self.names = some(tc, LAYERS, min_size=1)
+        layers = {name: {"modules": some(tc, PATTERNS)} for name in self.names}
+        self.raw: dict = {"layers": layers}
+        self.expected: dict = {
+            "layers": tuple(
+                LayerSpec(name=n, patterns=tuple(layers[n]["modules"])) for n in self.names
+            ),
+            "forbid": (),
+        }
 
-    pairs = tc.draw(gs.lists(gs.tuples(gs.sampled_from(names), gs.sampled_from(names)), max_size=3))
-    put(
-        "forbid",
-        [{"from": a, "to": b} for a, b in pairs],
-        tuple(ForbidRule(from_layer=a, to_layer=b) for a, b in pairs),
-    )
-    required = []
-    for _ in range(tc.draw(gs.integers(0, 2))):
-        entry = {"source": "@entrypoints", "must_reach": tc.draw(gs.sampled_from(PATTERNS[:3]))}
-        if maybe(tc):
-            entry["source"] = "app.cli.**"
-        elif maybe(tc):
-            entry["within"] = "app.**"
-        if maybe(tc):
-            entry["reason"] = "why: it must"
-        required.append(entry)
-    put("required", required, tuple(RequiredRule(**entry) for entry in required))
-    for key in ("exclude", "roots"):
-        values = some(tc, ("gen", "vendor", "third_party"))
-        put(key, values, tuple(values))
+    def put(self, key: str, raw: object, loaded: object) -> None:
+        if maybe(self.tc):
+            self.shapes[key] += 1
+            self.raw[key] = raw
+            self.expected[key] = loaded
+
+    def put_forbid(self) -> None:
+        name = gs.sampled_from(self.names)
+        pairs = self.tc.draw(gs.lists(gs.tuples(name, name), max_size=3))
+        self.put(
+            "forbid",
+            [{"from": a, "to": b} for a, b in pairs],
+            tuple(ForbidRule(from_layer=a, to_layer=b) for a, b in pairs),
+        )
+
+    def put_scalars(self) -> None:
+        limit = self.tc.draw(gs.integers(0, 10_000))
+        self.put("max_modules", limit, limit)
+        floor = self.tc.draw(gs.integers(0, len(self.names)))
+        self.put("min_layers_present", floor, floor)
+        flag = maybe(self.tc)
+        self.put("exclude_type_checking_imports", flag, flag)
+
+    def put_affected(self) -> None:
+        globs = some(self.tc, ("uv.lock", "data/**/*.json", "docs/*"))
+        if maybe(self.tc):
+            self.raw["affected"] = {"run_all_when_changed": globs}
+            self.expected["run_all_when_changed"] = tuple(globs)
+            self.shapes["affected"] += 1
+
+    def put_health(self) -> None:
+        project = smells(self.tc)
+        sections = {glob: smells(self.tc) for glob in some(self.tc, ("tests/**", "bench/*.py"))}
+        default = thresholds(Thresholds(), project)
+        self.put(
+            "health",
+            {"smells": project, "paths": {g: {"smells": s} for g, s in sections.items()}},
+            HealthRules(
+                default=default,
+                sections=tuple(
+                    PathLimits(glob=g, thresholds=thresholds(default, s))
+                    for g, s in sections.items()
+                ),
+            ),
+        )
+
+
+def required_entry(tc: hegel.TestCase) -> dict:
+    entry = {"source": "@entrypoints", "must_reach": tc.draw(gs.sampled_from(PATTERNS[:3]))}
+    if maybe(tc):
+        entry["source"] = "app.cli.**"
+    elif maybe(tc):
+        entry["within"] = "app.**"
+    if maybe(tc):
+        entry["reason"] = "why: it must"
+    return entry
+
+
+def sdp_section(tc: hegel.TestCase) -> dict:
     sdp = {}
     if maybe(tc):
         sdp["enabled"] = maybe(tc)
@@ -123,32 +161,25 @@ def documents(tc: hegel.TestCase, shapes: Counter[str]) -> tuple[dict, LayerConf
         sdp["tolerance"] = tc.draw(gs.sampled_from((0, 1, 0.25, 0.1)))
     if maybe(tc):
         sdp["mode"] = tc.draw(gs.sampled_from(("error", "warn")))
-    put("sdp", sdp, SdpConfig(**sdp))
-    limit = tc.draw(gs.integers(0, 10_000))
-    put("max_modules", limit, limit)
-    floor = tc.draw(gs.integers(0, len(names)))
-    put("min_layers_present", floor, floor)
-    flag = maybe(tc)
-    put("exclude_type_checking_imports", flag, flag)
-    globs = some(tc, ("uv.lock", "data/**/*.json", "docs/*"))
-    if maybe(tc):
-        document["affected"] = {"run_all_when_changed": globs}
-        expected["run_all_when_changed"] = tuple(globs)
-        shapes["affected"] += 1
-    project = smells(tc)
-    sections = {glob: smells(tc) for glob in some(tc, ("tests/**", "bench/*.py"))}
-    default = thresholds(Thresholds(), project)
-    put(
-        "health",
-        {"smells": project, "paths": {g: {"smells": s} for g, s in sections.items()}},
-        HealthRules(
-            default=default,
-            sections=tuple(
-                PathLimits(glob=g, thresholds=thresholds(default, s)) for g, s in sections.items()
-            ),
-        ),
-    )
-    return document, LayerConfig(**expected)
+    return sdp
+
+
+@hegel.composite
+def documents(tc: hegel.TestCase, shapes: Counter[str]) -> tuple[dict, LayerConfig]:
+    """A valid document, and the config it must load as."""
+    document = Document(tc, shapes)
+    document.put_forbid()
+    required = [required_entry(tc) for _ in range(tc.draw(gs.integers(0, 2)))]
+    document.put("required", required, tuple(RequiredRule(**entry) for entry in required))
+    for key in ("exclude", "roots"):
+        values = some(tc, ("gen", "vendor", "third_party"))
+        document.put(key, values, tuple(values))
+    sdp = sdp_section(tc)
+    document.put("sdp", sdp, SdpConfig(**sdp))
+    document.put_scalars()
+    document.put_affected()
+    document.put_health()
+    return document.raw, LayerConfig(**document.expected)
 
 
 def write(directory: Path, document: dict, roots: tuple[str, ...], text: str | None = None) -> Path:
@@ -262,26 +293,38 @@ def test_each_defect_is_refused_and_named() -> None:
     assert set(drawn) == set(range(len(DEFECTS))), drawn
 
 
+def indent_of(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def in_block(line: str, indent: int) -> bool:
+    """Whether `line` still belongs to the block of a key written at `indent`.
+
+    PyYAML does not indent a list under its key, so `- ` lines at that depth belong to it.
+    """
+    if indent_of(line) == indent:
+        return line.lstrip().startswith("- ")
+    return indent_of(line) > indent
+
+
+def repeating(key: str) -> str:
+    """`BASE` as YAML, with `key` written a second time."""
+    lines = yaml.safe_dump(BASE, sort_keys=False).splitlines()
+    at = next(i for i, line in enumerate(lines) if line.lstrip("- ").startswith(f"{key}:"))
+    repeat = lines[at].partition(":")[0].replace("- ", "  ") + ": x"
+    # Repeat the key after its own block, at the same indentation.
+    indent = indent_of(repeat)
+    end = at + 1
+    while end < len(lines) and in_block(lines[end], indent):
+        end += 1
+    return "\n".join([*lines[:end], repeat, *lines[end:]])
+
+
 def test_a_repeated_key_is_refused() -> None:
     @hegel_test(test_cases=30)
     def run(tc: hegel.TestCase) -> None:
         key = tc.draw(gs.sampled_from(("layers", "forbid", "low", "modules", "from")))
-        lines = yaml.safe_dump(BASE, sort_keys=False).splitlines()
-        at = next(i for i, line in enumerate(lines) if line.lstrip("- ").startswith(f"{key}:"))
-        repeat = lines[at].partition(":")[0].replace("- ", "  ") + ": x"
-        # Repeat the key after its own block, at the same indentation. PyYAML does
-        # not indent a list under its key, so `- ` lines at that depth belong to it.
-        indent = len(repeat) - len(repeat.lstrip())
-        end = at + 1
-        while end < len(lines) and (
-            len(lines[end]) - len(lines[end].lstrip()) > indent
-            or (
-                len(lines[end]) - len(lines[end].lstrip()) == indent
-                and lines[end].lstrip().startswith("- ")
-            )
-        ):
-            end += 1
-        text = "\n".join([*lines[:end], repeat, *lines[end:]])
+        text = repeating(key)
         refused = pytest.raises(LayerConfigError, match=f"duplicate key '{key}'")
         with tempfile.TemporaryDirectory() as tmp, refused:
             load_config(write(Path(tmp), BASE, (), text))
@@ -289,33 +332,41 @@ def test_a_repeated_key_is_refused() -> None:
     run()
 
 
+def check_discovery(tc: hegel.TestCase, top: Path, shapes: Counter[str]) -> None:
+    depth = tc.draw(gs.integers(1, 4))
+    chain = [top]
+    for i in range(depth):
+        chain.append(chain[-1] / f"d{i}")
+    chain[-1].mkdir(parents=True)
+    holders = [d for d in chain if maybe(tc)]
+    for directory in holders:
+        (directory / "archy.yaml").write_text("layers: {}\n")
+    start = chain[-1]
+    if maybe(tc):
+        start = start / "module.py"
+        start.write_text("")
+    assert_nearest(discover_config(start), holders, top, shapes)
+
+
+def assert_nearest(
+    found: Path | None, holders: list[Path], top: Path, shapes: Counter[str]
+) -> None:
+    if holders:
+        assert found == holders[-1] / "archy.yaml"
+        shapes["several" if len(holders) > 1 else "one"] += 1
+    else:
+        # Anything found must sit above the scratch tree.
+        assert found is None or not found.is_relative_to(top)
+        shapes["none"] += 1
+
+
 def test_discovery_picks_the_nearest_config() -> None:
     shapes: Counter[str] = Counter()
 
     @hegel_test(test_cases=40)
     def run(tc: hegel.TestCase) -> None:
-        depth = tc.draw(gs.integers(1, 4))
         with tempfile.TemporaryDirectory() as tmp:
-            top = Path(tmp).resolve()
-            chain = [top]
-            for i in range(depth):
-                chain.append(chain[-1] / f"d{i}")
-            chain[-1].mkdir(parents=True)
-            holders = [d for d in chain if maybe(tc)]
-            for directory in holders:
-                (directory / "archy.yaml").write_text("layers: {}\n")
-            start = chain[-1]
-            if maybe(tc):
-                start = start / "module.py"
-                start.write_text("")
-            found = discover_config(start)
-            if holders:
-                assert found == holders[-1] / "archy.yaml"
-                shapes["several" if len(holders) > 1 else "one"] += 1
-            else:
-                # Anything found must sit above the scratch tree.
-                assert found is None or not found.is_relative_to(top)
-                shapes["none"] += 1
+            check_discovery(tc, Path(tmp).resolve(), shapes)
 
     run()
     assert all(shapes[k] for k in ("none", "one", "several")), shapes

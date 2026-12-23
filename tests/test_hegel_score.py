@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from itertools import combinations
 
 import networkx as nx
 import pytest
@@ -54,17 +55,21 @@ def test_acyclicity_and_depth_match_reachability_definitions() -> None:
     assert seen["acyclic_with_edges"] > 0, seen
 
 
+def _gini(degrees: list[int]) -> float:
+    """The pairwise Gini coefficient, 0 when every degree is 0."""
+    mean = sum(degrees) / len(degrees)
+    if not mean:
+        return 0.0
+    return sum(abs(a - b) for a in degrees for b in degrees) / (2 * len(degrees) ** 2 * mean)
+
+
 @hegel_test(test_cases=150)
 def _equality(tc, seen: Counter[str]) -> None:
     nodes, edges = tc.draw(sparse_digraphs(max_nodes=7))
     score = compute_score(to_digraph(nodes, edges), call_weighted=False)
     degrees = [sum(1 for u, v in edges if u == n and v != n) for n in nodes]
     mean = sum(degrees) / len(degrees)
-    gini = (
-        sum(abs(a - b) for a in degrees for b in degrees) / (2 * len(degrees) ** 2 * mean)
-        if mean
-        else 0.0
-    )
+    gini = _gini(degrees)
     assert score.inputs.raw_gini == _close(gini)
     assert score.equality == _close(1 - gini)
     seen["uneven"] += gini > 0.3
@@ -79,14 +84,26 @@ def test_equality_is_one_minus_the_pairwise_gini_of_out_degrees() -> None:
     assert set(+seen) == {"uneven", "even", "self_loop", "no_imports"}, seen
 
 
+def _merged(p: list[set[str]], i: int, j: int) -> list[set[str]]:
+    return [b for k, b in enumerate(p) if k not in (i, j)] + [p[i] | p[j]]
+
+
+def _no_merge_improves(p: list[set[str]], weights: dict, raw_q: float) -> bool:
+    return all(
+        directed_modularity(_merged(p, i, j), weights) <= raw_q + 1e-9
+        for i, j in combinations(range(len(p)), 2)
+    )
+
+
+def _normalized(raw_q: float) -> float:
+    return min(1.0, max(0.0, (raw_q + 0.5) / 1.5))
+
+
 def _assert_partition_of(
-    raw_q: float,
-    normalized: float,
-    count: int,
-    nodes: list[str],
-    weights: dict[tuple[str, str], int],
+    found: tuple[float, float, int], nodes: list[str], weights: dict[tuple[str, str], int]
 ) -> None:
     """`raw_q` is the Q of a `count`-block partition that no pairwise merge improves."""
+    raw_q, normalized, count = found
     witnesses = [
         p
         for p in partitions(nodes)
@@ -94,18 +111,22 @@ def _assert_partition_of(
     ]
     assert witnesses, (raw_q, count)
 
-    def merged(p: list[set[str]], i: int, j: int) -> list[set[str]]:
-        return [b for k, b in enumerate(p) if k not in (i, j)] + [p[i] | p[j]]
+    assert any(_no_merge_improves(p, weights, raw_q) for p in witnesses), (raw_q, witnesses)
+    assert normalized == _close(_normalized(raw_q))
 
-    assert any(
-        all(
-            directed_modularity(merged(p, i, j), weights) <= raw_q + 1e-9
-            for i in range(count)
-            for j in range(i + 1, count)
-        )
-        for p in witnesses
-    ), (raw_q, witnesses)
-    assert normalized == _close(min(1.0, max(0.0, (raw_q + 0.5) / 1.5)))
+
+def _assert_call_stats(inputs, calls: dict) -> None:
+    carrying = [c for c in calls.values() if c > 0]
+    assert inputs.call_edge_count == len(carrying)
+    assert inputs.total_calls == sum(carrying)
+    assert inputs.calls_per_edge == _close(sum(carrying) / len(carrying) if carrying else 0.0)
+
+
+def _assert_trivial(score, node_count: int) -> None:
+    inputs = score.inputs
+    assert (score.modularity, inputs.raw_modularity) == (1.0, 1.0)
+    assert inputs.community_count == node_count
+    assert inputs.raw_modularity_weighted == 1.0
 
 
 @hegel_test(test_cases=100)
@@ -119,32 +140,21 @@ def _modularity(tc, seen: Counter[str]) -> None:
     inputs = score.inputs
     linking = [(u, v) for u, v in edges if u != v]
 
-    carrying = [c for c in calls.values() if c > 0]
-    assert inputs.call_edge_count == len(carrying)
-    assert inputs.total_calls == sum(carrying)
-    assert inputs.calls_per_edge == _close(sum(carrying) / len(carrying) if carrying else 0.0)
+    _assert_call_stats(inputs, calls)
 
     if not linking or len(nodes) < 2:
-        assert (score.modularity, inputs.raw_modularity) == (1.0, 1.0)
-        assert inputs.community_count == len(nodes)
-        assert inputs.raw_modularity_weighted == 1.0
+        _assert_trivial(score, len(nodes))
         seen["trivial"] += 1
         return
     _assert_partition_of(
-        inputs.raw_modularity,
-        score.modularity,
-        inputs.community_count,
+        (inputs.raw_modularity, score.modularity, inputs.community_count),
         nodes,
         dict.fromkeys(linking, 1),
     )
     weights = {e: calls[e] or 1 for e in linking}
     raw = inputs.raw_modularity_weighted
     _assert_partition_of(
-        raw,
-        min(1.0, max(0.0, (raw + 0.5) / 1.5)),
-        inputs.modularity_weighted_community_count,
-        nodes,
-        weights,
+        (raw, _normalized(raw), inputs.modularity_weighted_community_count), nodes, weights
     )
     seen["several_communities"] += inputs.community_count > 1
     seen["negative_or_zero_q"] += inputs.raw_modularity <= 1e-9

@@ -9,6 +9,7 @@ cycle among those modules.
 from __future__ import annotations
 
 from collections import Counter
+from itertools import product
 
 import pytest
 
@@ -36,30 +37,32 @@ def reachable(edges: list[Edge], start: str) -> set[str]:
     return seen
 
 
+def is_cycle(modules: tuple[str, ...], flags: dict, min_size: int) -> bool:
+    if len(modules) == 1:
+        return (modules[0], modules[0]) in flags
+    return len(modules) >= min_size
+
+
+def row(modules: tuple[str, ...], flags: dict[Edge, dict[str, bool]]) -> tuple:
+    """What a scan should report for the cycle among `modules`."""
+    inside = sorted(e for e in flags if e[0] in modules and e[1] in modules)
+    eager = [e for e in inside if not flags[e]["deferred"]]
+    import_time = any(n in reachable(eager, n) for n in modules)
+    return (
+        modules,
+        tuple((e, flags[e]["deferred"]) for e in inside),
+        sum(flags[e]["type_checking_only"] for e in inside),
+        sum(flags[e]["deferred"] for e in inside),
+        import_time,
+    )
+
+
 def reference(nodes: list[str], flags: dict[Edge, dict[str, bool]], min_size: int) -> list[tuple]:
     edges = list(flags)
     reach = {n: reachable(edges, n) for n in nodes}
     components = {frozenset({n} | {m for m in reach[n] if n in reach[m]}) for n in nodes}
-    out = []
-    for component in components:
-        modules = tuple(sorted(component))
-        if len(modules) == 1:
-            if (modules[0], modules[0]) not in flags:
-                continue
-        elif len(modules) < min_size:
-            continue
-        inside = sorted(e for e in edges if e[0] in component and e[1] in component)
-        eager = [e for e in inside if not flags[e]["deferred"]]
-        import_time = any(n in reachable(eager, n) for n in modules)
-        out.append(
-            (
-                modules,
-                tuple((e, flags[e]["deferred"]) for e in inside),
-                sum(flags[e]["type_checking_only"] for e in inside),
-                sum(flags[e]["deferred"] for e in inside),
-                import_time,
-            )
-        )
+    members = (tuple(sorted(component)) for component in components)
+    out = [row(modules, flags) for modules in members if is_cycle(modules, flags, min_size)]
     out.sort(key=lambda c: (not c[4], -len(c[0]), c[0][0]))
     return out
 
@@ -77,43 +80,76 @@ def observed(cycles) -> list[tuple]:
     ]
 
 
+def draw_flags(tc: hegel.TestCase, edges: list[Edge]) -> dict[Edge, dict[str, bool]]:
+    return {
+        edge: {
+            "deferred": tc.draw(gs.booleans()),
+            "type_checking_only": tc.draw(gs.booleans()),
+        }
+        for edge in edges
+    }
+
+
+def outranks(a: tuple, b: tuple) -> bool:
+    """`a` can fail at import time and is listed above the larger `b`, which cannot."""
+    return a[4] and not b[4] and len(a[0]) < len(b[0])
+
+
+def note_shapes(shapes: Counter[str], full: list[tuple]) -> None:
+    shapes["none"] += not full
+    shapes["several"] += len(full) > 1
+    shapes["self_loop_only"] += any(len(c[0]) == 1 for c in full)
+    shapes["big"] += any(len(c[0]) > 3 for c in full)
+    shapes["not_import_time"] += any(not c[4] for c in full)
+    shapes["import_time_outranks_size"] += any(outranks(a, b) for a, b in product(full, full))
+
+
+def flagged_graph(nodes: list[str], flags: dict[Edge, dict[str, bool]]):
+    graph = to_digraph(nodes, list(flags))
+    for (source, target), data in flags.items():
+        graph[source][target].update(data)
+    return graph
+
+
+def without_type_checking(flags: dict, exclude: bool) -> dict:
+    return {e: f for e, f in flags.items() if not (exclude and f["type_checking_only"])}
+
+
+def check_cycles(tc: hegel.TestCase, shapes: Counter[str]) -> None:
+    nodes, edges = tc.draw(digraphs(max_nodes=6, self_loops=True))
+    flags = draw_flags(tc, edges)
+    graph = flagged_graph(nodes, flags)
+    min_size = tc.draw(gs.integers(2, 3))
+    exclude = tc.draw(gs.booleans())
+
+    full = reference(nodes, flags, min_size)
+    expected = reference(nodes, without_type_checking(flags, exclude), min_size)
+    scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
+    assert observed(scan.cycles) == expected
+    assert scan.excluded_type_checking_edges == (sum(c[2] for c in full) if exclude else 0)
+
+    note_shapes(shapes, full)
+    shapes["exclusion_changes_answer"] += exclude and full != expected
+    shapes["pair_under_min_size"] += has_hidden_pair(edges, min_size, full)
+
+
+def has_hidden_pair(edges: list[Edge], min_size: int, full: list[tuple]) -> bool:
+    """Two modules import each other, and `min_size` keeps that from being reported."""
+    if min_size != 3 or full:
+        return False
+    return any(is_mutual(a, b, edges) for a, b in edges)
+
+
+def is_mutual(a: str, b: str, edges: list[Edge]) -> bool:
+    return a < b and (b, a) in edges
+
+
 def test_cycles_match_brute_force() -> None:
     shapes: Counter[str] = Counter()
 
     @hegel_test(test_cases=200)
     def run(tc: hegel.TestCase) -> None:
-        nodes, edges = tc.draw(digraphs(max_nodes=6, self_loops=True))
-        flags = {
-            edge: {
-                "deferred": tc.draw(gs.booleans()),
-                "type_checking_only": tc.draw(gs.booleans()),
-            }
-            for edge in edges
-        }
-        graph = to_digraph(nodes, edges)
-        for (source, target), data in flags.items():
-            graph[source][target].update(data)
-        min_size = tc.draw(gs.integers(2, 3))
-        exclude = tc.draw(gs.booleans())
-
-        full = reference(nodes, flags, min_size)
-        kept = {e: f for e, f in flags.items() if not (exclude and f["type_checking_only"])}
-        expected = reference(nodes, kept, min_size)
-        scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
-        assert observed(scan.cycles) == expected
-        assert scan.excluded_type_checking_edges == (sum(c[2] for c in full) if exclude else 0)
-
-        shapes["none"] += not full
-        shapes["several"] += len(full) > 1
-        shapes["self_loop_only"] += any(len(c[0]) == 1 for c in full)
-        shapes["big"] += any(len(c[0]) > 3 for c in full)
-        shapes["not_import_time"] += any(not c[4] for c in full)
-        shapes["import_time_outranks_size"] += any(
-            a[4] and not b[4] and len(a[0]) < len(b[0]) for a in full for b in full
-        )
-        shapes["exclusion_changes_answer"] += exclude and full != expected
-        pairs = [e for e in edges if e[0] < e[1] and (e[1], e[0]) in edges]
-        shapes["pair_under_min_size"] += min_size == 3 and bool(pairs) and not full
+        check_cycles(tc, shapes)
 
     run()
     wanted = ["none", "several", "self_loop_only", "big", "not_import_time"]

@@ -68,25 +68,40 @@ def _graph(nodes: list[str], edges: set[tuple[str, str]]):
     return graph
 
 
-def _findings(nodes: list[str], edges: set[tuple[str, str]]) -> dict[str, set]:
-    """Every finding `CONFIG` should produce, keyed by what identifies it."""
+def _required(nodes: list[str], edges: set[tuple[str, str]]) -> set[tuple[str, str | None]]:
+    """The `required` findings: a dead rule is `(must_reach, None)`."""
     layer = {n: n.split(".")[0] for n in nodes}
-    unstable = instability(nodes, edges)
     closure = reach(nodes, edges | parent_edges(nodes))
     required: set[tuple[str, str | None]] = set()
     for source_layer, matches in (("a", lambda n: n.split(".")[0] == "c"), ("b", "c".__eq__)):
         must = "c.**" if source_layer == "a" else "c"
         targets = {n for n in nodes if matches(n)}
         sources = [n for n in nodes if layer[n] == source_layer]
-        if not targets or not sources:
-            required.add((must, None))
-            continue
-        required |= {(must, n) for n in sources if not closure[n] & targets}
+        required |= _unmet(must, sources, targets, closure)
+    return required
+
+
+def _unmet(
+    must: str, sources: list[str], targets: set[str], closure: dict[str, set]
+) -> set[tuple[str, str | None]]:
+    if not targets or not sources:
+        return {(must, None)}
+    return {(must, n) for n in sources if not closure[n] & targets}
+
+
+def _violations(nodes: list[str], edges: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    layer = {n: n.split(".")[0] for n in nodes}
+    return {(u, v) for u, v in edges if (layer[u], layer[v]) in FORBID}
+
+
+def _findings(nodes: list[str], edges: set[tuple[str, str]]) -> dict[str, set]:
+    """Every finding `CONFIG` should produce, keyed by what identifies it."""
+    unstable = instability(nodes, edges)
     return {
         "cycles": set(cyclic_components(nodes, edges)),
-        "violations": {(u, v) for u, v in edges if (layer[u], layer[v]) in FORBID},
+        "violations": _violations(nodes, edges),
         "sdp": {(u, v) for u, v in edges if unstable[v] > unstable[u]},
-        "required": required,
+        "required": _required(nodes, edges),
     }
 
 
@@ -99,6 +114,46 @@ def _keys(report_side: str, diff) -> dict[str, set]:
             (v.rule.must_reach, v.module) for v in getattr(diff.required_violations, report_side)
         },
     }
+
+
+def _assert_sets(diff, old: dict[str, set], new: dict[str, set], dead_now: set) -> None:
+    for kind in old:
+        resolved = old[kind] - new[kind]
+        if kind == "required":
+            resolved = {(must, m) for must, m in resolved if must not in dead_now}
+        assert _keys("added", diff)[kind] == new[kind] - old[kind], kind
+        assert _keys("resolved", diff)[kind] == resolved, kind
+
+
+def _assert_score_delta(diff, before, after) -> None:
+    for axis in ("overall", "modularity", "acyclicity", "depth", "equality", "complexity"):
+        assert getattr(diff.score_delta, axis) == pytest.approx(
+            getattr(after.score, axis) - getattr(before.score, axis)
+        )
+
+
+def _assert_same_keys(left, right, kinds: Sequence[str]) -> None:
+    for kind in kinds:
+        assert _keys("added", left)[kind] == _keys("added", right)[kind], kind
+        assert _keys("resolved", left)[kind] == _keys("resolved", right)[kind], kind
+
+
+def _assert_round_trip(diff, read, before, after) -> None:
+    """What is written and read back finds nothing new against its own source."""
+    assert read.score == before.score and read.modules == before.modules
+    again = compute_diff(read, before)
+    assert not any(_keys("added", again).values()) and not any(_keys("resolved", again).values())
+    assert again.score_delta is not None and set(again.score_delta.model_dump().values()) == {0.0}
+    reread = compute_diff(read, after)
+    assert _keys("added", reread) == _keys("added", diff)
+    assert _keys("resolved", reread) == _keys("resolved", diff)
+
+
+def _assert_findings_only(diff, findings_only, after) -> None:
+    lean = compute_diff(findings_only, after)
+    assert findings_only.score is None and lean.score_delta is None
+    _assert_same_keys(lean, diff, ("cycles", "violations", "required"))
+    assert not _keys("added", lean)["sdp"] and not _keys("resolved", lean)["sdp"]
 
 
 @hegel_test(test_cases=80)
@@ -119,32 +174,10 @@ def _diff(tc, seen: Counter[str]) -> None:
     diff = compute_diff(before, after)
     assert before.modules == tuple(sorted(nodes_a))
     dead_now = {must for must, module in new["required"] if module is None}
-    for kind in old:
-        resolved = old[kind] - new[kind]
-        if kind == "required":
-            resolved = {(must, m) for must, m in resolved if must not in dead_now}
-        assert _keys("added", diff)[kind] == new[kind] - old[kind], kind
-        assert _keys("resolved", diff)[kind] == resolved, kind
-    for axis in ("overall", "modularity", "acyclicity", "depth", "equality", "complexity"):
-        assert getattr(diff.score_delta, axis) == pytest.approx(
-            getattr(after.score, axis) - getattr(before.score, axis)
-        )
-
-    # What is written and read back finds nothing new against its own source.
-    assert read.score == before.score and read.modules == before.modules
-    again = compute_diff(read, before)
-    assert not any(_keys("added", again).values()) and not any(_keys("resolved", again).values())
-    assert again.score_delta is not None and set(again.score_delta.model_dump().values()) == {0.0}
-    reread = compute_diff(read, after)
-    assert _keys("added", reread) == _keys("added", diff)
-    assert _keys("resolved", reread) == _keys("resolved", diff)
-
-    lean = compute_diff(findings_only, after)
-    assert findings_only.score is None and lean.score_delta is None
-    for kind in ("cycles", "violations", "required"):
-        assert _keys("added", lean)[kind] == _keys("added", diff)[kind], kind
-        assert _keys("resolved", lean)[kind] == _keys("resolved", diff)[kind], kind
-    assert not _keys("added", lean)["sdp"] and not _keys("resolved", lean)["sdp"]
+    _assert_sets(diff, old, new, dead_now)
+    _assert_score_delta(diff, before, after)
+    _assert_round_trip(diff, read, before, after)
+    _assert_findings_only(diff, findings_only, after)
 
     seen.update(f"added_{k}" for k, v in _keys("added", diff).items() if v)
     seen.update(f"resolved_{k}" for k, v in _keys("resolved", diff).items() if v)
@@ -158,23 +191,24 @@ def test_diff_is_the_set_difference_of_findings_and_survives_the_file() -> None:
     assert wanted | {"dead_rule"} <= set(+seen), seen
 
 
-@hegel_test(test_cases=200)
-def _ratchet(tc, seen: Counter[str]) -> None:
-    nodes_a, edges_a = tc.draw(layered_graphs())
-    mode = tc.draw(gs.sampled_from(["other", "shrunk", "grown"]))
+def _draw_current(
+    tc: hegel.TestCase, mode: str, nodes_a: list[str], edges_a: set[tuple[str, str]]
+) -> tuple[list[str], set[tuple[str, str]]]:
     if mode == "other":
-        nodes_b, edges_b = tc.draw(layered_graphs())
-    else:
-        nodes_b = nodes_a
-        pool = sorted(edges_a) if mode == "shrunk" else [(u, v) for u in nodes_a for v in nodes_a]
-        drawn = tc.draw(gs.lists(gs.sampled_from(pool), unique=True)) if pool else []
-        edges_b = set(drawn) if mode == "shrunk" else edges_a | set(drawn)
+        return tc.draw(layered_graphs())
+    pool = sorted(edges_a) if mode == "shrunk" else [(u, v) for u in nodes_a for v in nodes_a]
+    drawn = tc.draw(gs.lists(gs.sampled_from(pool), unique=True)) if pool else []
+    edges_b = set(drawn) if mode == "shrunk" else edges_a | set(drawn)
+    return nodes_a, edges_b
+
+
+def _strict_verdict(nodes_a, edges_a, nodes_b, edges_b):
     with tempfile.TemporaryDirectory() as tmp:
         config = Path(tmp) / "archy.yaml"
         config.write_text(CONFIG)
         before = take_snapshot(_graph(nodes_a, edges_a), config, call_weighted=False)
         after = take_snapshot(_graph(nodes_b, edges_b), config, call_weighted=False)
-    verdict = evaluate_strict(
+    return evaluate_strict(
         baseline_label="base",
         baseline_modules=before.modules,
         baseline_cycles=before.cycles,
@@ -185,21 +219,54 @@ def _ratchet(tc, seen: Counter[str]) -> None:
         ungoverned=(),
         regenerate="x",
     )
+
+
+def _edges_within(edges: set, components: list) -> set:
+    return {(u, v) for u, v in edges for c in components if u in c and v in c}
+
+
+def _is_carried(cycle: frozenset, nodes_a: list[str], old_cycles: list, old_inside: set) -> bool:
+    known = cycle & set(nodes_a)
+    if len(cycle) == 1:
+        return (min(cycle), min(cycle)) in old_inside
+    return bool(known) and any(known <= old for old in old_cycles)
+
+
+def _in_one_old_cycle(u: str, v: str, old_cycles: list) -> bool:
+    return any(u in old and v in old for old in old_cycles)
+
+
+def _assert_cycle_finding(finding, inside: set, closing: set) -> None:
+    assert [(e.source, e.target) for e in finding.edges] == sorted(closing or inside)
+    assert all(e.locations == (f"{e.source}.py:1",) for e in finding.edges)
+
+
+def _assert_cycle_findings(
+    seen: Counter[str], got_cycles: dict, edges_b: set, old: tuple[list, set]
+) -> None:
+    old_cycles, old_inside = old
+    for members, finding in got_cycles.items():
+        inside = _edges_within(edges_b, [members])
+        closing = {
+            (u, v) for u, v in inside - old_inside if not _in_one_old_cycle(u, v, old_cycles)
+        }
+        _assert_cycle_finding(finding, inside, closing)
+        seen["closing_is_a_subset"] += bool(closing) and closing != inside
+
+
+@hegel_test(test_cases=200)
+def _ratchet(tc, seen: Counter[str]) -> None:
+    nodes_a, edges_a = tc.draw(layered_graphs())
+    mode = tc.draw(gs.sampled_from(["other", "shrunk", "grown"]))
+    nodes_b, edges_b = _draw_current(tc, mode, nodes_a, edges_a)
+    verdict = _strict_verdict(nodes_a, edges_a, nodes_b, edges_b)
     old_cycles = cyclic_components(nodes_a, edges_a)
-    old_inside = {(u, v) for u, v in edges_a for c in old_cycles if u in c and v in c}
-    new_cycles, carried = [], 0
-    for cycle in cyclic_components(nodes_b, edges_b):
-        known = cycle & set(nodes_a)
-        if len(cycle) == 1:
-            kept = (min(cycle), min(cycle)) in old_inside
-        else:
-            kept = bool(known) and any(known <= old for old in old_cycles)
-        if kept:
-            carried += 1
-        else:
-            new_cycles.append(cycle)
-    old_violations = _findings(nodes_a, edges_a)["violations"]
-    violations = _findings(nodes_b, edges_b)["violations"]
+    old_inside = _edges_within(edges_a, old_cycles)
+    cycles_b = cyclic_components(nodes_b, edges_b)
+    new_cycles = [c for c in cycles_b if not _is_carried(c, nodes_a, old_cycles, old_inside)]
+    carried = len(cycles_b) - len(new_cycles)
+    old_violations = _violations(nodes_a, edges_a)
+    violations = _violations(nodes_b, edges_b)
     got_cycles = {frozenset(f.modules): f for f in verdict.findings if f.kind == "cycle"}
     assert set(got_cycles) == set(new_cycles)
     assert {f.modules for f in verdict.findings if f.kind == "violation"} == (
@@ -209,22 +276,11 @@ def _ratchet(tc, seen: Counter[str]) -> None:
     assert verdict.carried_violations == len(violations & old_violations)
     assert verdict.passed == (not new_cycles and not violations - old_violations)
     assert verdict.refused is None
-    for members, finding in got_cycles.items():
-        inside = {(u, v) for u, v in edges_b if u in members and v in members}
-        closing = {
-            (u, v)
-            for u, v in inside - old_inside
-            if not any(u in old and v in old for old in old_cycles)
-        }
-        assert [(e.source, e.target) for e in finding.edges] == sorted(closing or inside)
-        assert all(e.locations == (f"{e.source}.py:1",) for e in finding.edges)
-        seen["closing_is_a_subset"] += bool(closing) and closing != inside
+    _assert_cycle_findings(seen, got_cycles, edges_b, (old_cycles, old_inside))
     if mode == "shrunk":
         # Deleting imports can never fail the ratchet.
         assert verdict.passed, verdict.reason
-        seen["shrunk_split"] += carried > 0 and set(old_cycles) != set(
-            cyclic_components(nodes_b, edges_b)
-        )
+        seen["shrunk_split"] += carried > 0 and set(old_cycles) != set(cycles_b)
     seen["new_cycle"] += bool(new_cycles)
     seen["carried_cycle"] += carried > 0
     seen["new_violation"] += bool(violations - old_violations)
@@ -318,6 +374,24 @@ def fingerprints(tc: hegel.TestCase) -> dict[str, list]:
     }
 
 
+def _assert_drop_and_add(seen, rule: tuple[str, object], spec: dict, changes: tuple) -> None:
+    (field, item), (dropped, added) = rule, changes
+    if field == "exclude":
+        # Excluding a directory weakens the gate; dropping an exclusion does not.
+        assert dropped == () and added == (f"exclude {item} added since s",)
+        return
+    assert added == ()
+    # `**` still obliges everything `x.**` did.
+    covered = _still_covered(field, item, spec)
+    assert len(dropped) == (0 if covered else 1), (item, dropped)
+    seen["covered"] += covered
+
+
+def _still_covered(field: str, item, spec: dict) -> bool:
+    narrow = field == "required" and item == ("x.**", "y", None)
+    return narrow and ("**", "y", None) in spec[field]
+
+
 @hegel_test(test_cases=100)
 def _rules(tc, seen: Counter[str]) -> None:
     spec = tc.draw(fingerprints())
@@ -330,17 +404,7 @@ def _rules(tc, seen: Counter[str]) -> None:
     fewer = RulesFingerprint.canonical(**{**spec, field: [i for i in spec[field] if i != item]})
     dropped = weakened_rules(base, fewer, since="s")
     added = weakened_rules(fewer, base, since="s")
-    if field == "exclude":
-        # Excluding a directory weakens the gate; dropping an exclusion does not.
-        assert dropped == () and added == (f"exclude {item} added since s",)
-    else:
-        assert added == ()
-        # `**` still obliges everything `x.**` did.
-        covered = (
-            field == "required" and item == ("x.**", "y", None) and ("**", "y", None) in spec[field]
-        )
-        assert len(dropped) == (0 if covered else 1), (item, dropped)
-        seen["covered"] += covered
+    _assert_drop_and_add(seen, (field, item), spec, (dropped, added))
     seen[field] += 1
 
 
@@ -351,15 +415,98 @@ def test_removing_a_rule_is_a_weakening_and_adding_one_is_not() -> None:
     assert set(+seen) == wanted, seen
 
 
-@hegel_test(test_cases=100)
-def _simulate(tc, seen: Counter[str]) -> None:
-    nodes, edges = tc.draw(layered_graphs())
+def _draw_edits(tc: hegel.TestCase, nodes: list[str], edges: set) -> tuple[list, list]:
     specs = gs.lists(
         gs.tuples(gs.sampled_from([*nodes, "nope"]), gs.sampled_from(nodes)), max_size=4
     )
     add, remove = tc.draw(specs), tc.draw(specs)
     if edges and tc.draw(gs.booleans()):
         remove = [*remove, tc.draw(gs.sampled_from(sorted(edges)))]
+    return add, remove
+
+
+def _pairs(refs) -> list[tuple[str, str]]:
+    return [(r.source, r.target) for r in refs]
+
+
+def _known(edits: list) -> list:
+    return [p for p in dict.fromkeys(edits) if "nope" not in p]
+
+
+def _without(pairs: list, conflicts: set) -> list:
+    return [p for p in pairs if p not in conflicts]
+
+
+def _expected_coverage(missing: bool, answered: bool) -> str:
+    if not missing:
+        return "complete"
+    return "partial" if answered else "none"
+
+
+def _assert_applied(applied, add: list, remove: list, edges: set) -> tuple[list, list, set, str]:
+    """Check what was applied, and return what was added, removed, refused and covered."""
+    known_add, known_remove = _known(add), _known(remove)
+    conflicts = set(known_add) & set(known_remove)
+    added = [p for p in _without(known_add, conflicts) if p not in edges]
+    removed = [p for p in _without(known_remove, conflicts) if p in edges]
+
+    assert _pairs(applied.added_edges) == added
+    assert _pairs(applied.removed_edges) == removed
+    assert _pairs(applied.no_op_adds) == [p for p in _without(known_add, conflicts) if p in edges]
+    assert _pairs(applied.no_op_removes) == [
+        p for p in _without(known_remove, conflicts) if p not in edges
+    ]
+    assert len(applied.rejected) == len(conflicts)
+    unknown = [p for p in [*add, *remove] if "nope" in p]
+    assert applied.unresolved == (("nope",) if unknown else ())
+    missing = bool(unknown or conflicts)
+    answered = bool(set(known_add + known_remove) - conflicts)
+    coverage = _expected_coverage(missing, answered)
+    assert applied.coverage == coverage
+    return added, removed, conflicts, coverage
+
+
+def _tangle(nodes: list[str], edges: set) -> float:
+    return sum(len(c) for c in cyclic_components(nodes, edges)) / len(nodes)
+
+
+def _cost(nodes: list[str], edges: set) -> float:
+    closure = reach(nodes, edges)
+    return sum(len(closure[n] | {n}) for n in nodes) / len(nodes) ** 2
+
+
+def _depth_score(nodes: list[str], edges: set) -> float:
+    return 1 / (1 + longest_chain(nodes, edges) / 8)
+
+
+def _assert_deltas(report, nodes: list[str], edges: set, result: set) -> None:
+    assert report.score_delta.acyclicity == pytest.approx(
+        _tangle(nodes, edges) - _tangle(nodes, result)
+    )
+    assert report.score_delta.depth == pytest.approx(
+        _depth_score(nodes, result) - _depth_score(nodes, edges)
+    )
+    assert report.propagation_cost.before == pytest.approx(_cost(nodes, edges))
+    assert report.propagation_cost.after == pytest.approx(_cost(nodes, result))
+    assert report.propagation_cost.delta == pytest.approx(
+        _cost(nodes, result) - _cost(nodes, edges)
+    )
+
+
+def _closing_edges(nodes: list[str], edges: set, result: set, added: list) -> set:
+    with_new = reach(nodes, result)
+    without = reach(nodes, edges & result)
+
+    def was_looped(u, v):
+        return v in without[u] and u in without[v]
+
+    return {(u, v) for u, v in added if u != v and u in with_new[v] and not was_looped(u, v)}
+
+
+@hegel_test(test_cases=100)
+def _simulate(tc, seen: Counter[str]) -> None:
+    nodes, edges = tc.draw(layered_graphs())
+    add, remove = _draw_edits(tc, nodes, edges)
     graph = _graph(nodes, edges)
     if not add and not remove:
         with pytest.raises(ValueError):
@@ -371,59 +518,17 @@ def _simulate(tc, seen: Counter[str]) -> None:
         report = find_simulate(graph, add=add, remove=remove, config_path=config)
     assert set(graph.edges) == edges
 
-    known_add = [p for p in dict.fromkeys(add) if "nope" not in p]
-    known_remove = [p for p in dict.fromkeys(remove) if "nope" not in p]
-    conflicts = set(known_add) & set(known_remove)
-    added = [p for p in known_add if p not in conflicts and p not in edges]
-    removed = [p for p in known_remove if p not in conflicts and p in edges]
-    applied = report.applied
-
-    def pairs(refs):
-        return [(r.source, r.target) for r in refs]
-
-    assert pairs(applied.added_edges) == added
-    assert pairs(applied.removed_edges) == removed
-    assert pairs(applied.no_op_adds) == [p for p in known_add if p not in conflicts and p in edges]
-    assert pairs(applied.no_op_removes) == [
-        p for p in known_remove if p not in conflicts and p not in edges
-    ]
-    assert len(applied.rejected) == len(conflicts)
-    unknown = [p for p in [*add, *remove] if "nope" in p]
-    assert applied.unresolved == (("nope",) if unknown else ())
-    missing = bool(unknown or conflicts)
-    answered = bool(set(known_add + known_remove) - conflicts)
-    coverage = "complete" if not missing else "partial" if answered else "none"
-    assert applied.coverage == coverage
+    added, removed, conflicts, coverage = _assert_applied(report.applied, add, remove, edges)
 
     result = (edges | set(added)) - set(removed)
     old, new = _findings(nodes, edges), _findings(nodes, result)
     for kind in ("cycles", "violations", "sdp"):
         assert _keys("added", report)[kind] == new[kind] - old[kind], kind
         assert _keys("resolved", report)[kind] == old[kind] - new[kind], kind
+    _assert_deltas(report, nodes, edges, result)
 
-    def tangle(e):
-        return sum(len(c) for c in cyclic_components(nodes, e)) / len(nodes)
-
-    def cost(e):
-        closure = reach(nodes, e)
-        return sum(len(closure[n] | {n}) for n in nodes) / len(nodes) ** 2
-
-    assert report.score_delta.acyclicity == pytest.approx(tangle(edges) - tangle(result))
-    assert report.score_delta.depth == pytest.approx(
-        1 / (1 + longest_chain(nodes, result) / 8) - 1 / (1 + longest_chain(nodes, edges) / 8)
-    )
-    assert report.propagation_cost.before == pytest.approx(cost(edges))
-    assert report.propagation_cost.after == pytest.approx(cost(result))
-    assert report.propagation_cost.delta == pytest.approx(cost(result) - cost(edges))
-
-    with_new = reach(nodes, result)
-    without = reach(nodes, edges & result)
-    closing = {
-        (u, v)
-        for u, v in added
-        if u != v and u in with_new[v] and not (v in without[u] and u in without[v])
-    }
-    assert set(pairs(report.new_back_edges)) == closing
+    closing = _closing_edges(nodes, edges, result, added)
+    assert set(_pairs(report.new_back_edges)) == closing
 
     seen["added"] += bool(added)
     seen["removed"] += bool(removed)

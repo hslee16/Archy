@@ -120,52 +120,73 @@ def _meaningful(lines: list[str]) -> list[str]:
     return [line.strip(" \t") for line in "\n".join(lines).split("\n") if line.strip(" \t")]
 
 
+def _draw_block(tc) -> str:
+    return render_header(_header(tc), width=tc.draw(gs.integers(30, 90)))
+
+
+def _assert_docstring(source: str, written: str, block: str, human: list[str]) -> None:
+    """The docstring holds the human lines, then the new block and nothing else."""
+    tree = ast.parse(written)
+    doc = ast.get_docstring(tree, clean=False)
+    assert doc is not None
+    rest = doc.rstrip("\n")
+    if block:
+        assert rest.endswith(block), (source, written)
+        rest = rest.removesuffix(block)
+    assert _meaningful([rest]) == _meaningful(human), (source, written)
+
+
+def _assert_replaced(source: str, written: str, block: str, old: str) -> None:
+    """Replacing a block leaves no trace of the one before it."""
+    fresh = source.replace(f"{old}\n", "", 1) if old else source
+    assert apply_header(written, block) == apply_header(apply_header(fresh, block), block)
+
+
+def _note_apply(seen: Counter[str], old: str, block: str, after: list[str]) -> None:
+    seen["replaced"] += bool(old and block and old != block)
+    seen["removed"] += bool(old and not block)
+    seen["wrapped_old"] += "\n " in old
+    seen["prose_after_block"] += bool(old and _meaningful(after))
+
+
+def _check_apply(tc, seen: Counter[str]) -> None:
+    lines = gs.lists(gs.sampled_from(HUMAN), max_size=4)
+    bare = tc.draw(gs.integers(0, 3)) == 0  # nothing but the block
+    before = [] if bare else tc.draw(lines)
+    after = [] if bare else tc.draw(lines)
+    old = _draw_block(tc)
+    removing = tc.draw(gs.integers(0, 3)) == 0
+    block = "" if removing else _draw_block(tc)
+    source, code = _source(tc, before, old, after)
+    human = before + after
+    if not any(p.strip() for p in [*before, old, *after]):
+        human = ["Prose."]
+    # Indented prose straight under a field that ends in a comma cannot be told
+    # from a wrapped value; `render_header` never ends a block that way.
+    if not block and not _meaningful(human):
+        with pytest.raises(ValueError):
+            apply_header(source, block)
+        seen["refused_to_leave_nothing"] += 1
+        return
+
+    written = apply_header(source, block)
+
+    _assert_docstring(source, written, block, human)
+    assert written.endswith(code)
+    assert existing_block(written) == (block or None)
+    assert apply_header(written, block) == written
+    if block and _meaningful(human):
+        _assert_replaced(source, written, block, old)
+    seen["code_after_quote"] += code.startswith("; ")
+    _note_apply(seen, old, block, after)
+
+
 def test_applying_a_header_keeps_human_lines_and_code_and_is_idempotent() -> None:
     seen: Counter[str] = Counter()
 
     @hegel_test(test_cases=200)
     def run(tc) -> None:
-        lines = gs.lists(gs.sampled_from(HUMAN), max_size=4)
-        bare = tc.draw(gs.integers(0, 3)) == 0  # nothing but the block
-        before = [] if bare else tc.draw(lines)
-        after = [] if bare else tc.draw(lines)
-        old = render_header(_header(tc), width=tc.draw(gs.integers(30, 90)))
-        removing = tc.draw(gs.integers(0, 3)) == 0
-        block = "" if removing else render_header(_header(tc), width=tc.draw(gs.integers(30, 90)))
-        source, code = _source(tc, before, old, after)
-        human = before + after
-        if not any(p.strip() for p in [*before, old, *after]):
-            human = ["Prose."]
-        # Indented prose straight under a field that ends in a comma cannot be told
-        # from a wrapped value; `render_header` never ends a block that way.
-        if not block and not _meaningful(human):
-            with pytest.raises(ValueError):
-                apply_header(source, block)
-            seen["refused_to_leave_nothing"] += 1
-            return
-
-        written = apply_header(source, block)
-
-        tree = ast.parse(written)
-        doc = ast.get_docstring(tree, clean=False)
-        assert doc is not None
-        rest = doc.rstrip("\n")
-        if block:
-            assert rest.endswith(block), (source, written)
-            rest = rest.removesuffix(block)
-        assert _meaningful([rest]) == _meaningful(human), (source, written)
-        assert written.endswith(code)
-        assert existing_block(written) == (block or None)
-        assert apply_header(written, block) == written
-        # Replacing a block leaves no trace of the one before it.
-        if block and _meaningful(human):
-            fresh = source.replace(f"{old}\n", "", 1) if old else source
-            assert apply_header(written, block) == apply_header(apply_header(fresh, block), block)
-        seen["code_after_quote"] += code.startswith("; ")
-        seen["replaced"] += bool(old and block and old != block)
-        seen["removed"] += bool(old and not block)
-        seen["wrapped_old"] += "\n " in old
-        seen["prose_after_block"] += bool(old and _meaningful(after))
+        _check_apply(tc, seen)
 
     run()
     for shape in (
@@ -237,54 +258,80 @@ def test_a_rewritten_file_keeps_its_bom_and_line_endings() -> None:
     assert seen["bom"] and seen["crlf"] and seen["lf"], seen
 
 
+def _emit(root: Path, flag: str) -> int:
+    args = ["conventions", str(root), "--emit-headers", flag]
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code in (0, 1), (result.output, result.exception)
+    return result.exit_code
+
+
+def _module_path(root: Path, module: str) -> Path:
+    return root / f"{module.replace('.', '/')}.py"
+
+
+def _sources(root: Path) -> dict[Path, str]:
+    return {p: p.read_text() for p in root.rglob("*.py")}
+
+
+def _add_docstrings(tc, root: Path, modules: tuple[str, ...]) -> dict[str, str]:
+    """Give some modules a human docstring; what each was given."""
+    human = {}
+    for module in modules:
+        path = _module_path(root, module)
+        human[module] = tc.draw(gs.sampled_from(("", "What this module is for.")))
+        if human[module]:
+            path.write_text(f'"""{human[module]}"""\n\n{path.read_text()}')
+    return human
+
+
+def _assert_header(seen: Counter[str], written: str, source: str, human: str) -> None:
+    doc = ast.get_docstring(ast.parse(written))
+    assert doc is not None
+    assert _fields(existing_block(written) or "")["owns"] == list(SYMBOLS)
+    if human:
+        assert doc.startswith(human)
+        seen["kept_prose"] += 1
+    else:
+        assert doc.startswith("archy:")
+        seen["new_docstring"] += 1
+    assert written.endswith(source.split('"""\n\n')[-1])
+
+
+def _assert_new_function_goes_stale(root: Path, victim: Path) -> None:
+    """A new public function makes exactly that module's header stale."""
+    victim.write_text(victim.read_text() + "\n\ndef added():\n    return 1\n")
+    assert _emit(root, "--check") == 1
+    assert _emit(root, "--write") == 0
+    assert "added" in _fields(existing_block(victim.read_text()) or "")["owns"]
+
+
+def _check_emit(tc, seen: Counter[str], tmp: Path) -> None:
+    project = tc.draw(projects())
+    root = project.write(tmp)
+    human = _add_docstrings(tc, root, project.modules)
+    sources = _sources(root)
+
+    assert _emit(root, "--check") == 1
+    assert _emit(root, "--write") == 0
+    written = _sources(root)
+    assert _emit(root, "--check") == 0
+    assert _emit(root, "--write") == 0
+    assert _sources(root) == written
+
+    for module in project.modules:
+        path = _module_path(root, module)
+        _assert_header(seen, written[path], sources[path], human[module])
+
+    _assert_new_function_goes_stale(root, _module_path(root, project.modules[0]))
+
+
 def test_emit_headers_write_then_check_round_trips_a_project() -> None:
     seen: Counter[str] = Counter()
 
-    def emit(root: Path, flag: str) -> int:
-        args = ["conventions", str(root), "--emit-headers", flag]
-        result = CliRunner().invoke(main, args)
-        assert result.exit_code in (0, 1), (result.output, result.exception)
-        return result.exit_code
-
     @hegel_test(test_cases=15)
     def run(tc) -> None:
-        project = tc.draw(projects())
         with tempfile.TemporaryDirectory() as tmp:
-            root = project.write(Path(tmp))
-            human = {}
-            for module in project.modules:
-                path = root / f"{module.replace('.', '/')}.py"
-                human[module] = tc.draw(gs.sampled_from(("", "What this module is for.")))
-                if human[module]:
-                    path.write_text(f'"""{human[module]}"""\n\n{path.read_text()}')
-            sources = {p: p.read_text() for p in root.rglob("*.py")}
-
-            assert emit(root, "--check") == 1
-            assert emit(root, "--write") == 0
-            written = {p: p.read_text() for p in root.rglob("*.py")}
-            assert emit(root, "--check") == 0
-            assert emit(root, "--write") == 0
-            assert {p: p.read_text() for p in root.rglob("*.py")} == written
-
-            for module in project.modules:
-                path = root / f"{module.replace('.', '/')}.py"
-                doc = ast.get_docstring(ast.parse(written[path]))
-                assert doc is not None
-                assert _fields(existing_block(written[path]) or "")["owns"] == list(SYMBOLS)
-                if human[module]:
-                    assert doc.startswith(human[module])
-                    seen["kept_prose"] += 1
-                else:
-                    assert doc.startswith("archy:")
-                    seen["new_docstring"] += 1
-                assert written[path].endswith(sources[path].split('"""\n\n')[-1])
-
-            # A new public function makes exactly that module's header stale.
-            victim = root / f"{project.modules[0].replace('.', '/')}.py"
-            victim.write_text(victim.read_text() + "\n\ndef added():\n    return 1\n")
-            assert emit(root, "--check") == 1
-            assert emit(root, "--write") == 0
-            assert "added" in _fields(existing_block(victim.read_text()) or "")["owns"]
+            _check_emit(tc, seen, Path(tmp))
 
     run()
     assert seen["kept_prose"] and seen["new_docstring"], seen

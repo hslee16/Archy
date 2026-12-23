@@ -58,17 +58,27 @@ def _listed(items, kind: str) -> set[str]:
 
 
 def _shapes(deltas: dict[str, float], new_cycle: bool) -> set[str]:
-    values = deltas.values()
-    reached = {
+    reached = _value_shapes(deltas.values())
+    if new_cycle:
+        reached |= _cycle_shapes(deltas["depth"])
+    return {shape for shape, hit in reached.items() if hit}
+
+
+def _value_shapes(values) -> dict[str, bool]:
+    return {
         "noise up": any(0 < d <= LIMIT for d in values),
         "noise down": any(-LIMIT <= d < 0 for d in values),
         "exactly the limit": any(abs(d) == LIMIT for d in values),
         "listed up": any(d > LIMIT for d in values),
         "listed down": any(d < -LIMIT for d in values),
-        "new cycle, depth noise": new_cycle and 0 < deltas["depth"] <= LIMIT,
-        "new cycle, depth rose": new_cycle and deltas["depth"] > LIMIT,
     }
-    return {shape for shape, hit in reached.items() if hit}
+
+
+def _cycle_shapes(depth: float) -> dict[str, bool]:
+    return {
+        "new cycle, depth noise": 0 < depth <= LIMIT,
+        "new cycle, depth rose": depth > LIMIT,
+    }
 
 
 def _check_lists(summary, deltas: dict[str, float]) -> None:

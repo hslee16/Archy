@@ -12,6 +12,7 @@ from __future__ import annotations
 import tempfile
 from collections import Counter
 from fractions import Fraction
+from functools import partial
 from itertools import combinations
 from pathlib import Path
 
@@ -82,73 +83,100 @@ def _parsed(root: Path):
     return modules, {m.qualname: parse_file(m.path) for m in modules}
 
 
+def _assert_reached(seen: Counter[str], *shapes: str) -> None:
+    for shape in shapes:
+        assert seen[shape], (shape, seen)
+
+
+def _draw_structures(tc) -> tuple[list[tuple[Statement, ...]], tuple[Statement, ...]]:
+    """Distinct structures, and a sibling differing from the first in one operator only."""
+    structures = tc.draw(
+        gs.lists(
+            gs.lists(_statements(), min_size=1, max_size=4).map(tuple),
+            min_size=1,
+            max_size=3,
+            unique=True,
+        )
+    )
+    kind, op = structures[0][0]
+    sibling = (
+        (kind, tc.draw(gs.sampled_from([o for o in OPS if o != op]))),
+        *structures[0][1:],
+    )
+    if sibling not in structures:
+        structures.append(sibling)
+    return structures, sibling
+
+
+def _draw_instances(tc, structures: list) -> tuple[list[list[str]], dict]:
+    """The sources of two modules, and which functions share each structure."""
+    sources: list[list[str]] = [[], []]
+    expected: dict[tuple[Statement, ...], set[tuple[str, str]]] = {}
+    for number in range(tc.draw(gs.integers(2, 6))):
+        structure = tc.draw(gs.sampled_from(structures))
+        module = tc.draw(gs.integers(0, 1))
+        method = tc.draw(gs.booleans())
+        name = f"f{number}"
+        sources[module].append("\n".join(_function(tc, structure, name, method=method)))
+        qualified = f"C_{name}.{name}" if method else name
+        expected.setdefault(structure, set()).add((f"app.m{module}", qualified))
+    return sources, expected
+
+
+def _assert_ranked(groups) -> None:
+    for group in groups:
+        assert group.member_count == len(group.members)
+        assert group.redundancy == group.size * (len(group.members) - 1)
+    assert [g.redundancy for g in groups] == sorted((g.redundancy for g in groups), reverse=True)
+
+
+def _assert_floor(tc, seen: Counter[str], detect, groups) -> None:
+    """The size floor only removes groups, and removes exactly the small ones."""
+    # At and beside the real group sizes, where an off-by-one shows.
+    near_sizes = sorted({max(1, g.size + d) for g in groups for d in (-1, 0, 1)})
+    floor = tc.draw(gs.sampled_from(near_sizes or [1]))
+    floored = detect(min_size=floor)
+    assert floored == [g for g in groups if g.size >= floor]
+    seen["cut_by_size"] += len(floored) < len(groups)
+    seen["kept_at_size"] += any(g.size == floor for g in floored)
+
+
+def _check_exact_clones(tc, seen: Counter[str]) -> None:
+    structures, sibling = _draw_structures(tc)
+    sources, expected = _draw_instances(tc, structures)
+    min_members = tc.draw(gs.integers(2, 3))
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_modules(Path(tmp), sources)
+        parsed = _parsed(Path(tmp))
+        detect = partial(compute_duplicates, *parsed, min_members=min_members)
+        groups = detect(min_size=1)
+        got = {frozenset((m.module, m.qualified_name) for m in g.members) for g in groups}
+        assert got == {frozenset(v) for v in expected.values() if len(v) >= min_members}
+        _assert_ranked(groups)
+        _assert_floor(tc, seen, detect, groups)
+    seen["operator_only_pair"] += structures[0] in expected and sibling in expected
+    seen["below_min_members"] += any(len(v) < min_members for v in expected.values())
+    seen["several_groups"] += len(got) > 1
+    seen["three_members"] += any(len(g) > 2 for g in got)
+
+
 def test_renamed_copies_group_together_and_different_structures_do_not() -> None:
     seen: Counter[str] = Counter()
 
     @hegel_test(test_cases=60)
     def run(tc) -> None:
-        structures = tc.draw(
-            gs.lists(
-                gs.lists(_statements(), min_size=1, max_size=4).map(tuple),
-                min_size=1,
-                max_size=3,
-                unique=True,
-            )
-        )
-        # A sibling differing from the first structure in one operator only.
-        kind, op = structures[0][0]
-        sibling = (
-            (kind, tc.draw(gs.sampled_from([o for o in OPS if o != op]))),
-            *structures[0][1:],
-        )
-        if sibling not in structures:
-            structures.append(sibling)
-        sources: list[list[str]] = [[], []]
-        expected: dict[tuple[Statement, ...], set[tuple[str, str]]] = {}
-        for number in range(tc.draw(gs.integers(2, 6))):
-            structure = tc.draw(gs.sampled_from(structures))
-            module = tc.draw(gs.integers(0, 1))
-            method = tc.draw(gs.booleans())
-            name = f"f{number}"
-            sources[module].append("\n".join(_function(tc, structure, name, method=method)))
-            qualified = f"C_{name}.{name}" if method else name
-            expected.setdefault(structure, set()).add((f"app.m{module}", qualified))
-        min_members = tc.draw(gs.integers(2, 3))
-        with tempfile.TemporaryDirectory() as tmp:
-            _write_modules(Path(tmp), sources)
-            modules, results = _parsed(Path(tmp))
-            groups = compute_duplicates(modules, results, min_size=1, min_members=min_members)
-            got = {frozenset((m.module, m.qualified_name) for m in g.members) for g in groups}
-            assert got == {frozenset(v) for v in expected.values() if len(v) >= min_members}
-            for group in groups:
-                assert group.member_count == len(group.members)
-                assert group.redundancy == group.size * (len(group.members) - 1)
-            assert [g.redundancy for g in groups] == sorted(
-                (g.redundancy for g in groups), reverse=True
-            )
-            # The size floor only removes groups, and removes exactly the small ones.
-            # At and beside the real group sizes, where an off-by-one shows.
-            near_sizes = sorted({max(1, g.size + d) for g in groups for d in (-1, 0, 1)})
-            floor = tc.draw(gs.sampled_from(near_sizes or [1]))
-            floored = compute_duplicates(modules, results, min_size=floor, min_members=min_members)
-            assert floored == [g for g in groups if g.size >= floor]
-            seen["cut_by_size"] += len(floored) < len(groups)
-            seen["kept_at_size"] += any(g.size == floor for g in floored)
-        seen["operator_only_pair"] += structures[0] in expected and sibling in expected
-        seen["below_min_members"] += any(len(v) < min_members for v in expected.values())
-        seen["several_groups"] += len(got) > 1
-        seen["three_members"] += any(len(g) > 2 for g in got)
+        _check_exact_clones(tc, seen)
 
     run()
-    for shape in (
+    _assert_reached(
+        seen,
         "cut_by_size",
         "kept_at_size",
         "below_min_members",
         "several_groups",
         "three_members",
         "operator_only_pair",
-    ):
-        assert seen[shape], (shape, seen)
+    )
 
 
 def _similarity(a: Counter[str], b: Counter[str]) -> Fraction:
@@ -171,6 +199,68 @@ def _rounds_past_the_band(small: int, large: int, percent: int) -> bool:
     return small * 100 >= percent * large and large > small / (percent / 100)
 
 
+def _draw_variant(tc, bases: list) -> tuple[Statement, ...]:
+    """One of `bases` with up to two statements inserted or removed."""
+    structure = list(tc.draw(gs.sampled_from(bases)))
+    for _ in range(tc.draw(gs.integers(0, 2))):
+        at = tc.draw(gs.integers(0, len(structure) - 1))
+        if tc.draw(gs.booleans()) or len(structure) == 1:
+            structure.insert(at, tc.draw(_statements()))
+        else:
+            del structure[at]
+    return tuple(structure)
+
+
+def _candidates(functions) -> list[str]:
+    """Only functions no other function shares a shape with are candidates."""
+    shapes = Counter(f.shape_hash for f in functions)
+    return sorted(f.qualified_name for f in functions if shapes[f.shape_hash] == 1)
+
+
+def _hits_known_bug(singles: list[str], bags: dict, percent: int) -> bool:
+    sizes = (sorted((bags[a].total(), bags[b].total())) for a, b in combinations(singles, 2))
+    return any(_rounds_past_the_band(s, large, percent) for s, large in sizes)
+
+
+def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset, float]:
+    """Each connected cluster over the floor, with its weakest linked similarity."""
+    edges = [(a, b) for a, b in combinations(singles, 2) if _similarity(bags[a], bags[b]) >= floor]
+    return {
+        frozenset(group): float(min(_similarity(bags[a], bags[b]) for a, b in edges if a in group))
+        for group in _components(edges)
+    }
+
+
+def _is_chain(expected: dict, bags: dict, floor: Fraction) -> bool:
+    """Whether some cluster holds two members that are below the floor to each other."""
+    return any(
+        _similarity(bags[a], bags[b]) < floor
+        for group in expected
+        for a, b in combinations(group, 2)
+    )
+
+
+def _check_near_misses(seen: Counter[str], root: Path, written: int, percent: int) -> None:
+    floor = Fraction(percent, 100)
+    modules, results = _parsed(root)
+    bags_by_line = extract_token_bags((root / "app" / "m0.py").read_bytes())
+    functions = results["app.m0"].functions
+    bags = {f.qualified_name: bags_by_line[f.line] for f in functions}
+    singles = _candidates(functions)
+    if _hits_known_bug(singles, bags, percent):
+        seen["skipped_for_known_bug"] += 1
+        return
+    found = compute_near_duplicates(modules, results, min_size=1, min_similarity=percent / 100)
+    assert not found.truncated
+    got = {frozenset(m.qualified_name for m in g.members): g.similarity for g in found.groups}
+    expected = _clusters(singles, bags, floor)
+    assert got == expected
+    seen["exact_shape_excluded"] += len(singles) < written
+    seen["no_group"] += not expected
+    seen["chain"] += _is_chain(expected, bags, floor)
+    seen["two_groups"] += len(expected) > 1
+
+
 def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
     seen: Counter[str] = Counter()
 
@@ -182,64 +272,16 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
         sources: list[list[str]] = [[]]
         names = []
         for number in range(tc.draw(gs.integers(2, 6))):
-            structure = list(tc.draw(gs.sampled_from(bases)))
-            for _ in range(tc.draw(gs.integers(0, 2))):
-                at = tc.draw(gs.integers(0, len(structure) - 1))
-                if tc.draw(gs.booleans()) or len(structure) == 1:
-                    structure.insert(at, tc.draw(_statements()))
-                else:
-                    del structure[at]
+            structure = _draw_variant(tc, bases)
             names.append(f"f{number}")
-            sources[0].append("\n".join(_function(tc, tuple(structure), names[-1], method=False)))
+            sources[0].append("\n".join(_function(tc, structure, names[-1], method=False)))
         percent = tc.draw(gs.sampled_from((50, 70, 80, 85, 90, 95)))
-        floor = Fraction(percent, 100)
         with tempfile.TemporaryDirectory() as tmp:
             _write_modules(Path(tmp), sources)
-            modules, results = _parsed(Path(tmp))
-            path = Path(tmp) / "app" / "m0.py"
-            bags_by_line = extract_token_bags(path.read_bytes())
-            functions = results["app.m0"].functions
-            bags = {f.qualified_name: bags_by_line[f.line] for f in functions}
-            # Only functions no other function shares a shape with are candidates.
-            shapes = Counter(f.shape_hash for f in functions)
-            singles = sorted(f.qualified_name for f in functions if shapes[f.shape_hash] == 1)
-            sizes = [
-                sorted((bags[a].total(), bags[b].total())) for a, b in combinations(singles, 2)
-            ]
-            if any(_rounds_past_the_band(s, large, percent) for s, large in sizes):
-                seen["skipped_for_known_bug"] += 1
-                return
-            edges = [
-                (a, b)
-                for a, b in combinations(singles, 2)
-                if _similarity(bags[a], bags[b]) >= floor
-            ]
-            found = compute_near_duplicates(
-                modules, results, min_size=1, min_similarity=percent / 100
-            )
-            assert not found.truncated
-            got = {
-                frozenset(m.qualified_name for m in g.members): g.similarity for g in found.groups
-            }
-            expected = {
-                frozenset(group): float(
-                    min(_similarity(bags[a], bags[b]) for a, b in edges if a in group)
-                )
-                for group in _components(edges)
-            }
-            assert got == expected
-            seen["exact_shape_excluded"] += len(singles) < len(names)
-            seen["no_group"] += not expected
-            seen["chain"] += any(
-                _similarity(bags[a], bags[b]) < floor
-                for group in expected
-                for a, b in combinations(group, 2)
-            )
-            seen["two_groups"] += len(expected) > 1
+            _check_near_misses(seen, Path(tmp), len(names), percent)
 
     run()
-    for shape in ("exact_shape_excluded", "no_group", "chain", "two_groups"):
-        assert seen[shape], (shape, seen)
+    _assert_reached(seen, "exact_shape_excluded", "no_group", "chain", "two_groups")
 
 
 # Found while writing the brute force, not fixed here. `_pairs_in_band` stops at

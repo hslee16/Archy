@@ -281,17 +281,20 @@ def _module(counts: list[int], methods: int) -> str:
 
 
 def _shapes(counts: list[int]) -> set[str]:
-    measured = len(counts) >= 7
     mean = Fraction(sum(counts), len(counts))
-    reached = {
-        "too few, high mean": not measured and mean > 4,
-        "exactly seven": len(counts) == 7 and mean > 4,
-        "mean exactly four": measured and mean == 4,
-        "mean above": measured and mean > 4,
-        "mean below": measured and mean < 4,
-        "rounded up": measured and mean > 4 and (mean * 100).denominator > 1,
-    }
+    reached = _measured_shapes(len(counts), mean) if len(counts) >= 7 else {}
+    reached["too few, high mean"] = len(counts) < 7 and mean > 4
     return {shape for shape, hit in reached.items() if hit}
+
+
+def _measured_shapes(functions: int, mean: Fraction) -> dict[str, bool]:
+    return {
+        "exactly seven": functions == 7 and mean > 4,
+        "mean exactly four": mean == 4,
+        "mean above": mean > 4,
+        "mean below": mean < 4,
+        "rounded up": mean > 4 and (mean * 100).denominator > 1,
+    }
 
 
 def test_overall_complexity_needs_seven_functions_and_a_mean_above_four() -> None:

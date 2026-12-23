@@ -34,18 +34,18 @@ def sparse_digraphs(
 
 def reach(nodes: Iterable[str], edges: Edges) -> dict[str, set[str]]:
     """For each node, what a path of one or more edges leads to."""
-    out: dict[str, set[str]] = {}
-    for start in nodes:
-        seen: set[str] = set()
-        stack = [start]
-        while stack:
-            here = stack.pop()
-            for u, v in edges:
-                if u == here and v not in seen:
-                    seen.add(v)
-                    stack.append(v)
-        out[start] = seen
-    return out
+    return {start: _reached_from(start, edges) for start in nodes}
+
+
+def _reached_from(start: str, edges: Edges) -> set[str]:
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        here = stack.pop()
+        found = {v for u, v in edges if u == here} - seen
+        seen |= found
+        stack.extend(found)
+    return seen
 
 
 def distances_to(targets: set[str], edges: Edges) -> dict[str, int]:
@@ -64,13 +64,21 @@ def components(nodes: Iterable[str], edges: Edges) -> list[frozenset[str]]:
     """Strongly connected components: the classes of mutual reachability."""
     nodes = list(nodes)
     closure = reach(nodes, edges)
-    found = {frozenset({n} | {m for m in closure[n] if n in closure.get(m, set())}) for n in nodes}
+    found = {_component(n, closure) for n in nodes}
     return sorted(found, key=sorted)
+
+
+def _component(node: str, closure: dict[str, set[str]]) -> frozenset[str]:
+    return frozenset({node} | {m for m in closure[node] if node in closure.get(m, set())})
 
 
 def cyclic_components(nodes: Iterable[str], edges: Edges) -> list[frozenset[str]]:
     """Components holding an import cycle: two or more members, or a self-import."""
-    return [c for c in components(nodes, edges) if len(c) > 1 or (min(c), min(c)) in edges]
+    return [c for c in components(nodes, edges) if _is_cyclic(c, edges)]
+
+
+def _is_cyclic(component: frozenset[str], edges: Edges) -> bool:
+    return len(component) > 1 or (min(component), min(component)) in edges
 
 
 def longest_chain(nodes: Iterable[str], edges: Edges) -> int:
@@ -113,18 +121,26 @@ def instability(nodes: Iterable[str], edges: Edges) -> dict[str, float]:
     nodes = set(nodes)
     out = {}
     for n in nodes:
-        ce = len({v for u, v in edges if u == n and v != n and v in nodes})
-        ca = len({u for u, v in edges if v == n and u != n and u in nodes})
+        ce = len(_imported_by(n, edges) & nodes)
+        ca = len(_importers_of(n, edges) & nodes)
         out[n] = ce / (ce + ca) if ce + ca else 0.0
     return out
+
+
+def _imported_by(node: str, edges: Edges) -> set[str]:
+    return {v for u, v in edges if u == node and v != node}
+
+
+def _importers_of(node: str, edges: Edges) -> set[str]:
+    return {u for u, v in edges if v == node and u != node}
 
 
 def parent_edges(internal: Iterable[str]) -> Edges:
     """`a.b.c -> a.b` and `a.b.c -> a` for each parent that is itself a module."""
     internal = set(internal)
-    return {
-        (n, ".".join(n.split(".")[:i]))
-        for n in internal
-        for i in range(1, n.count(".") + 1)
-        if ".".join(n.split(".")[:i]) in internal
-    }
+    return {(n, parent) for n in internal for parent in _packages_above(n) if parent in internal}
+
+
+def _packages_above(name: str) -> list[str]:
+    parts = name.split(".")
+    return [".".join(parts[:i]) for i in range(1, len(parts))]

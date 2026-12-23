@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tempfile
 from collections import Counter
+from itertools import product
 from pathlib import Path
 
 import networkx as nx
@@ -55,16 +56,47 @@ def _file(name: str) -> Path:
     return path / "__init__.py" if name in PACKAGES else path.with_suffix(".py")
 
 
-@hegel_test(test_cases=150)
-def _coupling(tc, seen: Counter[str]) -> None:
-    nodes, edges = tc.draw(sparse_digraphs(max_nodes=6))
-    graph = to_digraph(nodes, edges)
+def _add_externals(tc, graph: nx.DiGraph, nodes: list[str]) -> list[tuple[str, str]]:
+    """Up to two external modules, imported by some of `nodes`."""
     externals = [f"x{i}" for i in range(tc.draw(gs.integers(0, 2)))]
     outward = []
     for external in externals:
         graph.add_node(external, external=True)
         outward += [(n, external) for n in nodes if tc.draw(gs.booleans())]
     graph.add_edges_from(outward)
+    return outward
+
+
+def _expected_risk(nodes: list, edges: list, per_module: dict, unstable: dict) -> dict:
+    count = len(nodes)
+    risk = {}
+    for n in nodes if count > 1 else []:
+        fan_in = len({u for u, v in edges if v == n and u != n}) / (count - 1)
+        risk[n] = (per_module[n] * fan_in * unstable[n]) ** (1 / 3)
+    return risk
+
+
+def _assert_reach_grows(tc, seen: Counter[str], graph: nx.DiGraph, per_module: dict) -> None:
+    """One more import never shrinks any module's reach."""
+    nodes = [n for n in graph if n in per_module]  # the order they were drawn in
+    missing = [pair for pair in product(nodes, nodes) if pair not in graph.edges]
+    if not missing:
+        return
+    graph.add_edge(*tc.draw(gs.sampled_from(missing)))
+    grown = compute_propagation_cost(graph)[1]
+    assert all(grown[n] >= per_module[n] for n in per_module)
+    seen["reach_grew"] += any(grown[n] > per_module[n] for n in per_module)
+
+
+def _is_transitive(nodes: list, edges: list, closure: dict) -> bool:
+    return any(len(closure[n]) > len({v for u, v in edges if u == n}) for n in nodes)
+
+
+@hegel_test(test_cases=150)
+def _coupling(tc, seen: Counter[str]) -> None:
+    nodes, edges = tc.draw(sparse_digraphs(max_nodes=6))
+    graph = to_digraph(nodes, edges)
+    outward = _add_externals(tc, graph, nodes)
     edge_set = set(edges)
     count = len(nodes)
 
@@ -77,22 +109,14 @@ def _coupling(tc, seen: Counter[str]) -> None:
     unstable = instability(nodes, edge_set)
     assert compute_instability(graph) == pytest.approx(unstable)
 
-    expected_risk = {}
-    for n in nodes if count > 1 else []:
-        fan_in = len({u for u, v in edges if v == n and u != n}) / (count - 1)
-        expected_risk[n] = (per_module[n] * fan_in * unstable[n]) ** (1 / 3)
+    expected_risk = _expected_risk(nodes, edges, per_module, unstable)
     assert compute_edit_risk(graph) == pytest.approx(expected_risk)
 
-    missing = [(u, v) for u in nodes for v in nodes if (u, v) not in edge_set]
-    if missing:
-        graph.add_edge(*tc.draw(gs.sampled_from(missing)))
-        grown = compute_propagation_cost(graph)[1]
-        assert all(grown[n] >= per_module[n] for n in nodes)
-        seen["reach_grew"] += any(grown[n] > per_module[n] for n in nodes)
+    _assert_reach_grows(tc, seen, graph, per_module)
     seen["external"] += bool(outward)
     seen["risky"] += any(expected_risk.values())
     seen["single"] += count == 1
-    seen["transitive"] += any(len(closure[n]) > len({v for u, v in edges if u == n}) for n in nodes)
+    seen["transitive"] += _is_transitive(nodes, edges, closure)
 
 
 def test_reach_instability_and_risk_match_their_definitions() -> None:
@@ -124,6 +148,24 @@ def _path_graph(nodes: list[str], edges: set[tuple[str, str]]) -> nx.DiGraph:
     return graph
 
 
+def _assert_chain(chain, changed: set, distance: dict, edges: tuple[set, set]) -> None:
+    written, everything = edges
+    assert chain.via[0] == chain.impacted
+    assert chain.via[-1] == chain.changed
+    assert chain.changed in changed
+    assert len(chain.via) == distance[chain.impacted] + 1
+    for hop, step in zip(chain.hops, zip(chain.via, chain.via[1:], strict=False), strict=True):
+        assert (hop.source, hop.target) == step
+        assert step in everything
+        _assert_hop(hop, step in written)
+
+
+def _assert_hop(hop, written: bool) -> None:
+    """A written import has its line; the other kind of hop is a package's `__init__`."""
+    assert hop.implicit == (None if written else "package_init")
+    assert hop.lines == ((1,) if written else ())
+
+
 @hegel_test(test_cases=200)
 def _impact(tc, seen: Counter[str]) -> None:
     nodes, edges = tc.draw(dotted_graphs())
@@ -146,20 +188,16 @@ def _impact(tc, seen: Counter[str]) -> None:
     assert [c.impacted for c in got.chains] == shown
     assert got.chains_omitted == len(ranked) - len(shown)
     for chain in got.chains:
-        assert chain.via[0] == chain.impacted
-        assert chain.via[-1] == chain.changed
-        assert chain.changed in changed
-        assert len(chain.via) == distance[chain.impacted] + 1
-        for hop, step in zip(chain.hops, zip(chain.via, chain.via[1:], strict=False), strict=True):
-            assert (hop.source, hop.target) == step
-            assert step in everything
-            assert hop.implicit == (None if step in edges else "package_init")
-            assert hop.lines == ((1,) if step in edges else ())
+        _assert_chain(chain, changed, distance, (edges, everything))
     seen["implicit"] += any(h.implicit for c in got.chains for h in c.hops)
     seen["long"] += any(len(c.via) > 2 for c in got.chains)
     seen["capped"] += got.chains_omitted > 0
-    seen["uncapped"] += cap == -1 and len(ranked) > 0
+    seen["uncapped"] += _is_uncapped(cap, ranked)
     seen["several_changed"] += len(changed) > 1 and bool(impacted)
+
+
+def _is_uncapped(cap: int, ranked: list) -> bool:
+    return cap == -1 and len(ranked) > 0
 
 
 def test_impact_is_the_reverse_closure_with_shortest_chains() -> None:
@@ -171,32 +209,61 @@ def test_impact_is_the_reverse_closure_with_shortest_chains() -> None:
 
 def _is_test(name: str) -> bool:
     path = _file(name)
-    return (
-        path.name.startswith("test_")
-        or path.name.endswith("_test.py")
-        or "tests" in path.relative_to(ROOT).parts
-    )
+    if path.name.startswith("test_") or path.name.endswith("_test.py"):
+        return True
+    return "tests" in path.relative_to(ROOT).parts
+
+
+def _is_conftest(name: str) -> bool:
+    return _file(name).name == "conftest.py"
+
+
+def _is_test_file(name: str) -> bool:
+    return _is_test(name) and _file(name).name not in NOT_A_TEST
+
+
+def _runs_itself(name: str) -> bool:
+    """Whether a changed module is to be run as a test."""
+    if _is_conftest(name):
+        return True
+    return _is_test(name) and _file(name).name != "__init__.py"
+
+
+def _served_by(conftest: str, name: str) -> bool:
+    return _file(name).is_relative_to(_file(conftest).parent)
 
 
 def _select(nodes: list[str], changed: set[str], impacted: set[str]) -> tuple[set[str], set[str]]:
     """(tests to run, other impacted modules), written from the documented rules."""
     tests = {m for m in impacted if _is_test(m)}
     modules = impacted - tests
-    tests |= {
-        m
-        for m in changed
-        if (_is_test(m) and _file(m).name != "__init__.py") or _file(m).name == "conftest.py"
-    }
-    for conftest in {m for m in tests | modules if _file(m).name == "conftest.py"}:
+    tests |= set(filter(_runs_itself, changed))
+    for conftest in set(filter(_is_conftest, tests | modules)):
         tests.discard(conftest)
         modules.discard(conftest)
-        tests |= {
-            m
-            for m in nodes
-            if _is_test(m)
-            and _file(m).name not in NOT_A_TEST
-            and _file(m).is_relative_to(_file(conftest).parent)
-        }
+        tests |= {m for m in nodes if _is_test_file(m) and _served_by(conftest, m)}
+    return tests, modules
+
+
+def _covers_the_suite(nodes: list[str], changed: set[str]) -> bool:
+    """Whether one changed conftest serves every test file."""
+    suite = set(filter(_is_test_file, nodes))
+    return bool(suite) and any(
+        all(_served_by(m, t) for t in suite) for m in filter(_is_conftest, changed)
+    )
+
+
+def _assert_selection(got, nodes: list, changed: set, impacted: tuple[set, set]) -> tuple:
+    """Check what `affected` selected; the tests and modules expected within depth."""
+    within, everything = impacted
+    tests, modules = _select(nodes, changed, within)
+    all_tests, all_modules = _select(nodes, changed, everything)
+    assert got.changed == tuple(sorted(changed))
+    assert got.impacted_tests == tuple(sorted(tests))
+    assert got.impacted_modules == tuple(sorted(modules))
+    assert got.tests_beyond_depth == len(all_tests - tests)
+    assert got.modules_beyond_depth == len(all_modules - modules)
+    assert not got.nothing_resolved
     return tests, modules
 
 
@@ -208,34 +275,24 @@ def _affected(tc, seen: Counter[str]) -> None:
     depth = tc.draw(gs.sampled_from([None, 1, 2, 3]))
     distance = distances_to(changed, edges | parent_edges(nodes))
     everything = set(distance) - changed
-    within = {m for m in everything if depth is None or distance[m] <= depth}
-    tests, modules = _select(nodes, changed, within)
-    all_tests, all_modules = _select(nodes, changed, everything)
+    within = {m for m in everything if _within(distance[m], depth)}
 
     got = find_affected(graph, list(map(_file, sorted(changed))), project_root=ROOT, depth=depth)
-    assert got.changed == tuple(sorted(changed))
-    assert got.impacted_tests == tuple(sorted(tests))
-    assert got.impacted_modules == tuple(sorted(modules))
-    assert got.tests_beyond_depth == len(all_tests - tests)
-    assert got.modules_beyond_depth == len(all_modules - modules)
-    assert not got.nothing_resolved
+    tests, modules = _assert_selection(got, nodes, changed, (within, everything))
     seen["cut"] += bool(got.tests_beyond_depth or got.modules_beyond_depth)
-    seen["conftest"] += any(_file(m).name == "conftest.py" for m in changed | within)
+    seen["conftest"] += any(map(_is_conftest, changed | within))
     seen["changed_test"] += bool(tests & changed)
     seen["test_by_import"] += bool(tests & within)
     seen["whole_suite"] += got.whole_suite_reason is not None
     # The reason is given exactly when one changed conftest serves every test file.
-    suite = {m for m in nodes if _is_test(m) and _file(m).name not in NOT_A_TEST}
-    covers_all = bool(suite) and any(
-        all(_file(t).is_relative_to(_file(m).parent) for t in suite)
-        for m in changed
-        if _file(m).name == "conftest.py"
-    )
+    covers_all = _covers_the_suite(nodes, changed)
     assert (got.whole_suite_reason is not None) == covers_all
-    seen["partial_conftest"] += not covers_all and any(
-        _file(m).name == "conftest.py" for m in changed
-    )
+    seen["partial_conftest"] += not covers_all and any(map(_is_conftest, changed))
     seen["plain_module"] += bool(modules)
+
+
+def _within(distance: int, depth: int | None) -> bool:
+    return depth is None or distance <= depth
 
 
 def test_affected_splits_the_reverse_closure_into_tests_and_modules() -> None:
@@ -258,15 +315,19 @@ def test_affected_refuses_a_depth_below_one() -> None:
         find_affected(to_digraph(["p"], []), [], project_root=ROOT, depth=0)
 
 
-@hegel_test(test_cases=40)
-def _built_project(tc, seen: Counter[str]) -> None:
-    project: Project = tc.draw(projects(min_modules=2, max_modules=5))
-    edges = {
+def _written_imports(project: Project) -> set[tuple[str, str]]:
+    return {
         (module, statement.target)
         for module, statements in project.statements.items()
         for statement in statements
         if statement.form != "external"
     }
+
+
+@hegel_test(test_cases=40)
+def _built_project(tc, seen: Counter[str]) -> None:
+    project: Project = tc.draw(projects(min_modules=2, max_modules=5))
+    edges = _written_imports(project)
     target = tc.draw(gs.sampled_from(project.modules))
     expected = set(distances_to({target}, edges)) - {target}
     with tempfile.TemporaryDirectory() as tmp:

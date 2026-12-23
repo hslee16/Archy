@@ -21,6 +21,8 @@ import sys
 import tempfile
 import types
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -64,9 +66,7 @@ def spelled_from(tc: hegel.TestCase, importer: str, base: str, shapes: Counter[s
     """`base` as `importer` may write it: absolute, or relative with the right dots."""
     here = package_of(importer).split(".")
     target = base.split(".")
-    common = 0
-    while common < min(len(here), len(target)) and here[common] == target[common]:
-        common += 1
+    common = common_prefix(here, target)
     if not tc.draw(gs.booleans()):
         shapes["absolute"] += 1
         return base
@@ -75,87 +75,122 @@ def spelled_from(tc: hegel.TestCase, importer: str, base: str, shapes: Counter[s
     return "." * level + ".".join(target[common:])
 
 
-def from_statement(
-    tc: hegel.TestCase,
-    importer: str,
-    base: str,
-    offered: list[str],
-    shapes: Counter[str],
-) -> str:
-    names = tc.draw(gs.lists(gs.sampled_from(offered), min_size=1, max_size=3, unique=True))
-    clause = [
-        f"{n} as {leaf_of(importer)}_{i}" if tc.draw(gs.booleans()) else n
-        for i, n in enumerate(names)
-    ]
-    shapes["aliased"] += any(" as " in c for c in clause)
-    return f"from {spelled_from(tc, importer, base, shapes)} import {', '.join(clause)}"
+def common_prefix(here: list[str], target: list[str]) -> int:
+    common = 0
+    for mine, theirs in zip(here, target, strict=False):
+        if mine != theirs:
+            break
+        common += 1
+    return common
+
+
+class TreeDraw:
+    """One package tree being drawn: what each module says, and what packages re-export."""
+
+    def __init__(self, tc: hegel.TestCase, shapes: Counter[str]) -> None:
+        self.tc = tc
+        self.shapes = shapes
+        self.exports: dict[str, list[str]] = {}
+        self.source: dict[str, list[tuple[str, str]]] = {
+            m: [] for m in (*PACKAGES, *LEAVES, *CONSUMERS)
+        }
+        # Local names in the outer package that reach a leaf through two `__init__`s,
+        # under a name the leaf does not use.
+        self.renamed_chains: set[str] = set()
+        self.renamed_below: set[str] = set()
+
+    def package(self, package: str) -> None:
+        below = [m for m in LEAVES if m.startswith(f"{package}.")]
+        bases = [*below, PACKAGES[1], PACKAGES[1]] if package == ROOT else below
+        exported = list(definitions(package))
+        for index in range(self.tc.draw(gs.integers(0, 3))):
+            exported.append(self._reexport(package, bases, index))
+        self.exports[package] = list(dict.fromkeys(exported))
+
+    def _offered(self, base: str) -> list[str]:
+        offered = self.exports.get(base) or definitions(base)
+        # Favour what `base` itself re-exports, so chains are common.
+        if len(offered) > 2 and self.tc.draw(gs.booleans()):
+            return offered[2:]
+        return offered
+
+    def _reexport(self, package: str, bases: list[str], index: int) -> str:
+        """Add one re-export to `package`; the local name it binds."""
+        base = self.tc.draw(gs.sampled_from(bases))
+        name = self.tc.draw(gs.sampled_from(self._offered(base)))
+        # A repeated local name is deliberate: CPython keeps the last binding.
+        local = f"r{index % 2}" if self.tc.draw(gs.booleans()) else name
+        clause = name if local == name else f"{name} as {local}"
+        statement = f"from {spelled_from(self.tc, package, base, self.shapes)} import {clause}"
+        self.source[package].append((statement, "plain"))
+        self._note_chain(package, base, name, local)
+        self.shapes["chain" if name not in definitions(base) else "reexport"] += 1
+        return local
+
+    def _note_chain(self, package: str, base: str, name: str, local: str) -> None:
+        if package != ROOT and local != name:
+            self.renamed_below.add(local)
+        elif base == PACKAGES[1] and name in self.renamed_below:
+            self.renamed_chains.add(local)
+
+    def consumer(self, consumer: str) -> None:
+        for _ in range(self.tc.draw(gs.integers(1, 3))):
+            form = self.tc.draw(gs.sampled_from(("from", "plain", "submodule", "star", "external")))
+            statement = self._statement(consumer, form)
+            self.shapes[form] += 1
+            context = self.tc.draw(gs.sampled_from(("plain", "def", "guard")))
+            self.shapes[context] += 1
+            self.source[consumer].append((statement, context))
+
+    def _statement(self, consumer: str, form: str) -> str:
+        if form == "external":
+            return self.tc.draw(gs.sampled_from(tuple(EXTERNAL_STATEMENTS)))
+        if form == "plain":
+            target = self.tc.draw(gs.sampled_from((*PACKAGES, *LEAVES)))
+            suffix = " as m" if self.tc.draw(gs.booleans()) else ""
+            return f"import {target}{suffix}"
+        # Packages twice: re-exports are where resolution has work to do.
+        base = self.tc.draw(gs.sampled_from((*PACKAGES, *PACKAGES, *LEAVES)))
+        if form == "star":
+            return f"from {spelled_from(self.tc, consumer, base, self.shapes)} import *"
+        return self._named_import(consumer, form, base)
+
+    def _named_import(self, consumer: str, form: str, base: str) -> str:
+        offered = self._offered(base)
+        if form == "submodule" and base in PACKAGES:
+            children = [m for m in (*LEAVES, *PACKAGES) if m.rpartition(".")[0] == base]
+            offered = [*offered, *map(leaf_of, children)]
+        statement = self._from_statement(consumer, base, offered)
+        imported = statement.split(" import ")[1].split(", ")
+        if base == ROOT:
+            self.shapes["renamed_chain"] += any(
+                c.split()[0] in self.renamed_chains for c in imported
+            )
+        return statement
+
+    def _from_statement(self, importer: str, base: str, offered: list[str]) -> str:
+        names = self.tc.draw(
+            gs.lists(gs.sampled_from(offered), min_size=1, max_size=3, unique=True)
+        )
+        clause = [
+            f"{n} as {leaf_of(importer)}_{i}" if self.tc.draw(gs.booleans()) else n
+            for i, n in enumerate(names)
+        ]
+        self.shapes["aliased"] += any(" as " in c for c in clause)
+        spelled = spelled_from(self.tc, importer, base, self.shapes)
+        return f"from {spelled} import {', '.join(clause)}"
 
 
 @hegel.composite
 def trees(tc: hegel.TestCase, shapes: Counter[str]) -> dict[str, list[tuple[str, str]]]:
     """module -> [(statement, context)]. `__init__` re-exports, consumers import."""
-    exports: dict[str, list[str]] = {}
-    source: dict[str, list[tuple[str, str]]] = {m: [] for m in (*PACKAGES, *LEAVES, *CONSUMERS)}
-    # Local names in the outer package that reach a leaf through two `__init__`s,
-    # under a name the leaf does not use.
-    renamed_chains: set[str] = set()
-    renamed_below: set[str] = set()
+    tree = TreeDraw(tc, shapes)
     # The inner package first, so the outer one can re-export its re-exports.
     for package in (PACKAGES[1], PACKAGES[0]):
-        below = [m for m in LEAVES if m.startswith(f"{package}.")]
-        bases = [*below, PACKAGES[1], PACKAGES[1]] if package == ROOT else below
-        exported = list(definitions(package))
-        for index in range(tc.draw(gs.integers(0, 3))):
-            base = tc.draw(gs.sampled_from(bases))
-            offered = exports.get(base) or definitions(base)
-            # Favour what `base` itself re-exports, so chains are common.
-            if len(offered) > 2 and tc.draw(gs.booleans()):
-                offered = offered[2:]
-            name = tc.draw(gs.sampled_from(offered))
-            # A repeated local name is deliberate: CPython keeps the last binding.
-            local = f"r{index % 2}" if tc.draw(gs.booleans()) else name
-            clause = name if local == name else f"{name} as {local}"
-            statement = f"from {spelled_from(tc, package, base, shapes)} import {clause}"
-            source[package].append((statement, "plain"))
-            exported.append(local)
-            if package != ROOT and local != name:
-                renamed_below.add(local)
-            elif base == PACKAGES[1] and name in renamed_below:
-                renamed_chains.add(local)
-            shapes["chain" if name not in definitions(base) else "reexport"] += 1
-        exports[package] = list(dict.fromkeys(exported))
+        tree.package(package)
     for consumer in CONSUMERS:
-        for _ in range(tc.draw(gs.integers(1, 3))):
-            form = tc.draw(gs.sampled_from(("from", "plain", "submodule", "star", "external")))
-            if form == "external":
-                statement = tc.draw(gs.sampled_from(tuple(EXTERNAL_STATEMENTS)))
-            elif form == "plain":
-                target = tc.draw(gs.sampled_from((*PACKAGES, *LEAVES)))
-                suffix = " as m" if tc.draw(gs.booleans()) else ""
-                statement = f"import {target}{suffix}"
-            else:
-                # Packages twice: re-exports are where resolution has work to do.
-                base = tc.draw(gs.sampled_from((*PACKAGES, *PACKAGES, *LEAVES)))
-                if form == "star":
-                    statement = f"from {spelled_from(tc, consumer, base, shapes)} import *"
-                else:
-                    offered = exports.get(base) or definitions(base)
-                    if len(offered) > 2 and tc.draw(gs.booleans()):
-                        offered = offered[2:]
-                    if form == "submodule" and base in PACKAGES:
-                        children = [m for m in (*LEAVES, *PACKAGES) if m.rpartition(".")[0] == base]
-                        offered = [*offered, *map(leaf_of, children)]
-                    statement = from_statement(tc, consumer, base, offered, shapes)
-                    imported = statement.split(" import ")[1].split(", ")
-                    if base == ROOT:
-                        shapes["renamed_chain"] += any(
-                            c.split()[0] in renamed_chains for c in imported
-                        )
-            shapes[form] += 1
-            context = tc.draw(gs.sampled_from(("plain", "def", "guard")))
-            shapes[context] += 1
-            source[consumer].append((statement, context))
-    return source
+        tree.consumer(consumer)
+    return tree.source
 
 
 def context_of(statement: str, context: str) -> str:
@@ -163,20 +198,22 @@ def context_of(statement: str, context: str) -> str:
     return "plain" if "*" in statement and context == "def" else context
 
 
+def rendered(statement: str, context: str) -> list[str]:
+    if context_of(statement, context) == "def":
+        return ["def later():", f"    {statement}"]
+    if context == "guard":
+        return ["if TYPE_CHECKING:", f"    {statement}"]
+    return [statement]
+
+
 def write(top: Path, source: dict[str, list[tuple[str, str]]]) -> None:
     for module, statements in source.items():
         relative = Path(*module.split("."))
         path = top / relative / "__init__.py" if module in PACKAGES else top / f"{relative}.py"
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = []
+        lines = ["TYPE_CHECKING = False"]
         for statement, context in statements:
-            if context_of(statement, context) == "def":
-                lines += ["def later():", f"    {statement}"]
-            elif context == "guard":
-                lines += ["if TYPE_CHECKING:", f"    {statement}"]
-            else:
-                lines.append(statement)
-        lines = ["TYPE_CHECKING = False", *lines]
+            lines += rendered(statement, context)
         lines += [f"def {name}():\n    pass" for name in definitions(module)]
         path.write_text("\n".join(lines) + "\n")
 
@@ -205,35 +242,62 @@ def run_in_cpython(importer: str, statement: str) -> list[tuple[str, str | None]
     return out
 
 
-def expected_edges(
-    top: Path, source: dict[str, list[tuple[str, str]]], prefix: str
-) -> dict[tuple[str, str], dict]:
-    """Run every statement and fold the results into one record per (importer, target)."""
-    facts: list[tuple[str, str, str | None, int, str, str]] = []
+@contextmanager
+def importable(top: Path) -> Iterator[None]:
+    """`top` on `sys.path` and no bytecode; the generated modules are forgotten after."""
     sys.path.insert(0, str(top))
     saved = sys.dont_write_bytecode
     sys.dont_write_bytecode = True
     try:
         importlib.invalidate_caches()
-        for module, statements in source.items():
-            line = 2  # after `TYPE_CHECKING = False`
-            for statement, context in statements:
-                context = context_of(statement, context)
-                line_of = line if context == "plain" else line + 1
-                line = line_of + 1
-                if statement in EXTERNAL_STATEMENTS:
-                    target, names = EXTERNAL_STATEMENTS[statement]
-                    for name in names or (None,):
-                        facts.append((prefix + module, target, name, line_of, context, statement))
-                    continue
-                for target, name in run_in_cpython(module, statement):
-                    target = prefix + target
-                    facts.append((prefix + module, target, name, line_of, context, statement))
+        yield
     finally:
         sys.path.remove(str(top))
         sys.dont_write_bytecode = saved
-        for loaded in [m for m in sys.modules if m == ROOT or m.startswith(f"{ROOT}.")]:
+        for loaded in [m for m in sys.modules if is_generated(m)]:
             del sys.modules[loaded]
+
+
+def is_generated(module: str) -> bool:
+    return module == ROOT or module.startswith(f"{ROOT}.")
+
+
+def imported_by(module: str, statement: str, prefix: str) -> list[tuple[str, str | None]]:
+    """(target, name) per thing `statement` imports, as archy should name them."""
+    if statement in EXTERNAL_STATEMENTS:
+        target, names = EXTERNAL_STATEMENTS[statement]
+        return [(target, name) for name in names or (None,)]
+    return [(prefix + target, name) for target, name in run_in_cpython(module, statement)]
+
+
+def facts_of(module: str, statements: list[tuple[str, str]], prefix: str) -> list[tuple]:
+    facts = []
+    line = 2  # after `TYPE_CHECKING = False`
+    for statement, context in statements:
+        context = context_of(statement, context)
+        line_of = line if context == "plain" else line + 1
+        line = line_of + 1
+        for target, name in imported_by(module, statement, prefix):
+            facts.append((prefix + module, target, name, line_of, context, statement))
+    return facts
+
+
+def summarise(edge: dict) -> dict:
+    return {
+        "lines": sorted(edge["statements"]),
+        "names": None if None in edge["names"] else sorted(set(edge["names"])),
+        "is_relative": edge["relative"],
+        "type_checking_only": all(c == "guard" for c in edge["contexts"]),
+        "deferred": all(c == "def" for c in edge["contexts"]),
+    }
+
+
+def expected_edges(
+    top: Path, source: dict[str, list[tuple[str, str]]], prefix: str
+) -> dict[tuple[str, str], dict]:
+    """Run every statement and fold the results into one record per (importer, target)."""
+    with importable(top):
+        facts = [f for m, statements in source.items() for f in facts_of(m, statements, prefix)]
 
     edges: dict[tuple[str, str], dict] = {}
     for importer, target, name, line_of, context, statement in facts:
@@ -245,16 +309,7 @@ def expected_edges(
         edge["names"].append(name)
         edge["relative"] |= statement.startswith("from .")
         edge["contexts"].append(context)
-    return {
-        key: {
-            "lines": sorted(edge["statements"]),
-            "names": None if None in edge["names"] else sorted(set(edge["names"])),
-            "is_relative": edge["relative"],
-            "type_checking_only": all(c == "guard" for c in edge["contexts"]),
-            "deferred": all(c == "def" for c in edge["contexts"]),
-        }
-        for key, edge in edges.items()
-    }
+    return {key: summarise(edge) for key, edge in edges.items()}
 
 
 def graph_edges(top: Path) -> dict[tuple[str, str], dict]:

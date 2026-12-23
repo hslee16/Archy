@@ -15,6 +15,7 @@ import hegel.generators as gs
 
 from archy.dsm import build_dsm, diff_dsm, read_dsm, summarize_dsm, write_dsm
 from archy.dsm_fas import back_edge_order
+from archy.dsm_models import DSM
 from tests.hegel_analysis_oracles import components, distances_to, reach, sparse_digraphs
 from tests.hegel_support import hegel_test, to_digraph
 
@@ -35,6 +36,77 @@ def _named_cells(dsm) -> dict[tuple[str, str], float]:
     return {(dsm.ordering[c.row], dsm.ordering[c.col]): c.weight for c in dsm.cells}
 
 
+def _expected_weights(edges: list, calls: dict, weight: str) -> dict[tuple[str, str], float]:
+    if weight == "calls":
+        return {e: float(calls[e] or 1) for e in edges}
+    return dict.fromkeys(edges, 1.0)
+
+
+def _assert_summary(summary, dsm, edges: list, minimum: int) -> None:
+    assert summary.back_edge_count == minimum
+    group_of = {m: i for i, g in enumerate(dsm.groups) for m in g.members}
+    assert summary.cross_group_edge_count == sum(group_of[u] != group_of[v] for u, v in edges)
+    assert [(g.label, g.size) for g in summary.groups] == [
+        (g.label, len(g.members)) for g in dsm.groups
+    ]
+
+
+def _one_way(edges: list, closure: dict) -> set[tuple[str, str]]:
+    """The edges between components: the target does not reach the importer back."""
+    return {(u, v) for u, v in edges if u not in closure[v]}
+
+
+def _assert_contiguous(ordering, groups_of: list) -> None:
+    at = {name: i for i, name in enumerate(ordering)}
+    for component in groups_of:
+        places = sorted(at[m] for m in component)
+        assert places == list(range(places[0], places[0] + len(component)))
+
+
+def _assert_topological(dsm, edges: list, groups_of: list, closure: dict) -> None:
+    _assert_contiguous(dsm.ordering, groups_of)
+    at = {name: i for i, name in enumerate(dsm.ordering)}
+    # Across components an importer always precedes what it imports.
+    assert all(at[u] < at[v] for u, v in _one_way(edges, closure))
+    for g in dsm.groups:
+        if g.label == "DAG":
+            assert all(frozenset({m}) in groups_of for m in g.members)
+        else:
+            assert frozenset(g.members) in groups_of
+            assert len(g.members) > 1
+
+
+def _assert_layers(dsm, nodes: list, condensed: set, groups_of: list) -> None:
+    def depth(node: str) -> int:
+        own = next(c for c in groups_of if node in c)
+        above = [u for u, v in condensed if v in own]
+        return max((1 + depth(u) for u in above), default=0)
+
+    expected = {n: depth(n) for n in nodes}
+    assert [(g.label, g.members) for g in dsm.groups] == [
+        (f"Layer-{d}", tuple(sorted(n for n in nodes if expected[n] == d)))
+        for d in sorted(set(expected.values()))
+    ]
+
+
+def _assert_communities(dsm) -> None:
+    sizes = [len(g.members) for g in dsm.groups]
+    assert sizes == sorted(sizes, reverse=True)
+    assert all(list(g.members) == sorted(g.members) for g in dsm.groups)
+
+
+def _assert_grouping(dsm, group_by: str, nodes: list, edges: list) -> None:
+    edge_set = set(edges)
+    groups_of = components(nodes, edge_set)
+    closure = reach(nodes, edge_set)
+    if group_by == "topological":
+        _assert_topological(dsm, edges, groups_of, closure)
+    elif group_by == "layer":
+        _assert_layers(dsm, nodes, _one_way(edges, closure), groups_of)
+    else:
+        _assert_communities(dsm)
+
+
 @hegel_test(test_cases=150)
 def _layout(tc, seen: Counter[str]) -> None:
     nodes, edges = tc.draw(sparse_digraphs(max_nodes=6))
@@ -46,58 +118,19 @@ def _layout(tc, seen: Counter[str]) -> None:
     for edge, count in calls.items():
         graph.edges[edge]["call_count"] = count
     edge_set = set(edges)
-    groups_of = components(nodes, edge_set)
-    minimum = sum(_best(c, edge_set)[0] for c in groups_of)
-    closure = reach(nodes, edge_set)
+    minimum = sum(_best(c, edge_set)[0] for c in components(nodes, edge_set))
     samples = set()
 
     for group_by in GROUPINGS:
         dsm = build_dsm(graph, group_by=group_by, weight=weight)
         assert sorted(dsm.ordering) == sorted(nodes)
         assert dsm.ordering == tuple(m for g in dsm.groups for m in g.members)
-        assert _named_cells(dsm) == {
-            e: float(calls[e] or 1) if weight == "calls" else 1.0 for e in edges
-        }
+        assert _named_cells(dsm) == _expected_weights(edges, calls, weight)
         assert len(dsm.cells) == len(edges)
         summary = summarize_dsm(dsm)
-        assert summary.back_edge_count == minimum
         samples.add(summary.back_edges)
-        group_of = {m: i for i, g in enumerate(dsm.groups) for m in g.members}
-        assert summary.cross_group_edge_count == sum(group_of[u] != group_of[v] for u, v in edges)
-        assert [(g.label, g.size) for g in summary.groups] == [
-            (g.label, len(g.members)) for g in dsm.groups
-        ]
-
-        if group_by == "topological":
-            at = {name: i for i, name in enumerate(dsm.ordering)}
-            for component in groups_of:
-                places = sorted(at[m] for m in component)
-                assert places == list(range(places[0], places[0] + len(component)))
-            # Across components an importer always precedes what it imports.
-            assert all(at[u] < at[v] for u, v in edges if u not in closure[v])
-            for g in dsm.groups:
-                if g.label == "DAG":
-                    assert all(frozenset({m}) in groups_of for m in g.members)
-                else:
-                    assert frozenset(g.members) in groups_of
-                    assert len(g.members) > 1
-        elif group_by == "layer":
-            condensed = {(u, v) for u, v in edges if u not in closure[v]}
-
-            def depth(node: str, condensed=condensed) -> int:
-                own = next(c for c in groups_of if node in c)
-                above = [u for u, v in condensed if v in own]
-                return max((1 + depth(u) for u in above), default=0)
-
-            expected = {n: depth(n) for n in nodes}
-            assert [(g.label, g.members) for g in dsm.groups] == [
-                (f"Layer-{d}", tuple(sorted(n for n in nodes if expected[n] == d)))
-                for d in sorted(set(expected.values()))
-            ]
-        else:
-            sizes = [len(g.members) for g in dsm.groups]
-            assert sizes == sorted(sizes, reverse=True)
-            assert all(list(g.members) == sorted(g.members) for g in dsm.groups)
+        _assert_summary(summary, dsm, edges, minimum)
+        _assert_grouping(dsm, group_by, nodes, edges)
 
     assert len(samples) == 1
     assert len(next(iter(samples))) == min(minimum, 10)
@@ -105,7 +138,11 @@ def _layout(tc, seen: Counter[str]) -> None:
     seen["two_back"] += minimum > 1
     seen["layers3"] += len(build_dsm(graph, group_by="layer").groups) > 2
     seen["communities"] += len(build_dsm(graph, group_by="community").groups) > 1
-    seen["weighted"] += weight == "calls" and any(c > 1 for c in calls.values())
+    seen["weighted"] += _is_weighted(weight, calls)
+
+
+def _is_weighted(weight: str, calls: dict) -> bool:
+    return weight == "calls" and any(c > 1 for c in calls.values())
 
 
 def test_every_grouping_permutes_the_modules_and_counts_the_same_back_edges() -> None:
@@ -178,36 +215,51 @@ def test_a_large_component_is_ordered_within_the_peel_bound() -> None:
     assert seen["ring"] > 0 and seen["dense"] > 0, seen
 
 
+def _in_package(name: str, package: str | None) -> bool:
+    return package is None or name == package or name.startswith(f"{package}.")
+
+
+def _is_refused(keep: set[str], focus: str | None) -> bool:
+    return not keep or (focus is not None and focus not in keep)
+
+
+def _edges_among(edges, names: set[str]) -> set[tuple[str, str]]:
+    return {(u, v) for u, v in edges if u in names and v in names}
+
+
+def _neighbourhood(
+    seen: Counter[str], inside: set[tuple[str, str]], focus: str, depth: int
+) -> set[str]:
+    """The modules within `depth` imports of `focus`, followed in either direction."""
+    either_way = inside | {(v, u) for u, v in inside}
+    hops = distances_to({focus}, either_way)
+    keep = {n for n, d in hops.items() if d <= depth}
+    seen["focus_cut"] += len(keep) < len(hops)
+    seen["focus_grew"] += len(keep) > 1
+    return keep
+
+
 @hegel_test(test_cases=120)
 def _scope(tc, seen: Counter[str]) -> None:
     names = ["a", "a.x", "a.y", "ab", "b.x", "b.y"]
     edges = tc.draw(
-        gs.lists(
-            gs.sampled_from([(u, v) for u in names for v in names if u != v]),
-            unique=True,
-            max_size=10,
-        )
+        gs.lists(gs.sampled_from(list(permutations(names, 2))), unique=True, max_size=10)
     )
     package = tc.draw(gs.sampled_from([None, "a", "b", "a.x", "zz"]))
     focus = tc.draw(gs.sampled_from([None, "a.x", "ab", "b.y", "zz"]))
     depth = tc.draw(gs.integers(0, 2))
-    keep = {n for n in names if package is None or n == package or n.startswith(f"{package}.")}
+    keep = {n for n in names if _in_package(n, package)}
     graph = to_digraph(names, edges)
-    if not keep or (focus is not None and focus not in keep):
+    if _is_refused(keep, focus):
         with pytest.raises(ValueError, match="zz" if "zz" in (package, focus) else "focus"):
             build_dsm(graph, package=package, focus=focus, focus_depth=depth)
         seen["refused"] += 1
         return
-    inside = {(u, v) for u, v in edges if u in keep and v in keep}
     if focus is not None:
-        either_way = inside | {(v, u) for u, v in inside}
-        hops = distances_to({focus}, either_way)
-        keep = {n for n, d in hops.items() if d <= depth}
-        seen["focus_cut"] += len(keep) < len(hops)
-        seen["focus_grew"] += len(keep) > 1
+        keep = _neighbourhood(seen, _edges_among(edges, keep), focus, depth)
     dsm = build_dsm(graph, group_by="topological", package=package, focus=focus, focus_depth=depth)
     assert set(dsm.ordering) == keep
-    assert set(_named_cells(dsm)) == {(u, v) for u, v in edges if u in keep and v in keep}
+    assert set(_named_cells(dsm)) == _edges_among(edges, keep)
     seen["package"] += package is not None
 
 
@@ -217,41 +269,39 @@ def test_package_and_focus_keep_exactly_the_named_neighbourhood() -> None:
     assert set(+seen) == {"refused", "focus_cut", "focus_grew", "package"}, seen
 
 
-@hegel_test(test_cases=200)
-def _diffing(tc, seen: Counter[str]) -> None:
-    sides = []
-    for _ in range(2):
-        nodes, edges = tc.draw(sparse_digraphs(max_nodes=5))
-        calls = {e: tc.draw(gs.integers(1, 2)) for e in edges}
-        graph = to_digraph(nodes, edges)
-        for edge, count in calls.items():
-            graph.edges[edge]["call_count"] = count
-        dsm = build_dsm(graph, weight="calls", group_by=tc.draw(gs.sampled_from(GROUPINGS)))
-        sides.append((set(nodes), {e: float(c) for e, c in calls.items()}, dsm))
-    (nodes_a, a, before), (nodes_b, b, after) = sides
-    diff = diff_dsm(before, after)
+def _draw_side(tc) -> tuple[set[str], dict[tuple[str, str], float], DSM]:
+    """One side of a diff: its modules, its edge weights and its DSM."""
+    nodes, edges = tc.draw(sparse_digraphs(max_nodes=5))
+    calls = {e: tc.draw(gs.integers(1, 2)) for e in edges}
+    graph = to_digraph(nodes, edges)
+    for edge, count in calls.items():
+        graph.edges[edge]["call_count"] = count
+    dsm = build_dsm(graph, weight="calls", group_by=tc.draw(gs.sampled_from(GROUPINGS)))
+    return set(nodes), {e: float(c) for e, c in calls.items()}, dsm
 
-    def triples(named) -> set[tuple[str, str, float]]:
-        return {(e.source, e.target, e.weight) for e in named}
 
-    assert triples(diff.added_edges) == {(*e, b[e]) for e in b.keys() - a.keys()}
-    assert triples(diff.removed_edges) == {(*e, a[e]) for e in a.keys() - b.keys()}
+def _triples(named) -> set[tuple[str, str, float]]:
+    return {(e.source, e.target, e.weight) for e in named}
+
+
+def _assert_changes(diff, a: dict, b: dict) -> None:
+    assert _triples(diff.added_edges) == {(*e, b[e]) for e in b.keys() - a.keys()}
+    assert _triples(diff.removed_edges) == {(*e, a[e]) for e in a.keys() - b.keys()}
     assert {
         (e.source, e.target, e.previous_weight, e.weight) for e in diff.weight_changed_edges
     } == {(*e, a[e], b[e]) for e in a.keys() & b.keys() if a[e] != b[e]}
-    assert diff.nodes_added == tuple(sorted(nodes_b - nodes_a))
-    assert diff.nodes_removed == tuple(sorted(nodes_a - nodes_b))
 
-    with_new = reach(nodes_b, set(b))
-    without = reach(nodes_b, a.keys() & b.keys())
-    closing = {
-        (u, v)
-        for u, v in b.keys() - a.keys()
-        if u != v and u in with_new[v] and not (v in without[u] and u in without[v])
-    }
-    assert {(e.source, e.target) for e in diff.cycle_closing_edges} == closing
 
-    # Each cell list and its named twin line up, in the ordering the cells index.
+def _both_ways(without: dict, u: str, v: str) -> bool:
+    return v in without[u] and u in without[v]
+
+
+def _closes(with_new: dict, without: dict, u: str, v: str) -> bool:
+    return u != v and u in with_new[v] and not _both_ways(without, u, v)
+
+
+def _assert_cells_line_up(diff, before, after) -> None:
+    """Each cell list and its named twin line up, in the ordering the cells index."""
     for cells, named, dsm in (
         (diff.added, diff.added_edges, after),
         (diff.removed, diff.removed_edges, before),
@@ -260,6 +310,9 @@ def _diffing(tc, seen: Counter[str]) -> None:
         assert [(dsm.ordering[c.row], dsm.ordering[c.col]) for c in cells] == [
             (e.source, e.target) for e in named
         ]
+
+
+def _assert_self_diff_and_file(before, after) -> None:
     same = diff_dsm(before, before)
     assert not (same.added or same.removed or same.weight_changed or same.new_back_edges)
 
@@ -267,11 +320,29 @@ def _diffing(tc, seen: Counter[str]) -> None:
         path = Path(tmp) / "dsm.json"
         write_dsm(after, path)
         assert read_dsm(path) == after
+
+
+@hegel_test(test_cases=200)
+def _diffing(tc, seen: Counter[str]) -> None:
+    (nodes_a, a, before), (nodes_b, b, after) = [_draw_side(tc) for _ in range(2)]
+    diff = diff_dsm(before, after)
+
+    _assert_changes(diff, a, b)
+    assert diff.nodes_added == tuple(sorted(nodes_b - nodes_a))
+    assert diff.nodes_removed == tuple(sorted(nodes_a - nodes_b))
+
+    with_new = reach(nodes_b, set(b))
+    without = reach(nodes_b, a.keys() & b.keys())
+    closing = {(u, v) for u, v in b.keys() - a.keys() if _closes(with_new, without, u, v)}
+    assert {(e.source, e.target) for e in diff.cycle_closing_edges} == closing
+
+    _assert_cells_line_up(diff, before, after)
+    _assert_self_diff_and_file(before, after)
     seen["closing"] += bool(closing)
     seen["added_not_closing"] += bool((b.keys() - a.keys()) - closing)
     seen["weight"] += bool(diff.weight_changed)
     seen["inside_standing_cycle"] += any(
-        u != v and v in without[u] and u in without[v] for u, v in b.keys() - a.keys()
+        u != v and _both_ways(without, u, v) for u, v in b.keys() - a.keys()
     )
 
 
