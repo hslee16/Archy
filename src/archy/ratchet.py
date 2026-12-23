@@ -49,7 +49,8 @@ archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
                   apply_rules_fingerprint, evaluate_strict, module_paths_for,
                   weakened_rules
 archy:mirrored-by StrictFinding -> archy.diff, archy.strict_smells,
-                  StrictVerdict -> archy.diff, archy.strict_smells
+                  StrictVerdict -> archy.cli_render_github, archy.diff,
+                  archy.strict_smells
 """
 
 from __future__ import annotations
