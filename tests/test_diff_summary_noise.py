@@ -156,3 +156,19 @@ def test_the_new_cycle_depth_note_ignores_a_noise_rise(depth: float, noted: bool
     headline = summarize_diff(report, nx.DiGraph()).model_dump()["headline"]
 
     assert ("not a real gain" in headline) is noted
+
+
+@pytest.mark.parametrize(
+    ("overall", "shown"),
+    [(-0.0002, "+0.000"), (-NOISE, "+0.000"), (-NOISE * 1.01, "-0.001"), (NOISE * 1.01, "+0.001")],
+)
+def test_the_headline_shows_a_noise_change_as_unchanged(overall: float, shown: str):
+    """Agents are told to investigate a headline that shows `overall -...` (#1731)."""
+    axes = dict.fromkeys(ScoreDelta.model_fields, 0.0)
+    report = DiffReport(
+        score_delta=ScoreDelta(**{**axes, "overall": overall}),
+        cycles=CycleSetDiff(),
+        violations=ViolationSetDiff(),
+    )
+
+    assert summarize_diff(report, nx.DiGraph()).headline == f"overall {shown}"
