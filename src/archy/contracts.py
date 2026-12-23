@@ -438,8 +438,10 @@ def _refusal_message(
 
 
 def _top_level_hint(user_options: UserOptions) -> str:
-    """What to write instead of a dotted `root_package`."""
+    """What to write instead of a root package that is not a package."""
     dotted = [root for root in _root_packages(user_options) if "." in root]
+    if not dotted:
+        return "; root_package must name a package, but the configured root is a module"
     got = ", ".join(repr(root) for root in dotted)
     tops = dict.fromkeys(root.split(".")[0] for root in dotted)
     use = ", ".join(repr(top) for top in tops)

@@ -65,6 +65,12 @@ _CASES = {
         "NotATopLevelModule",
         ("use 'configcase'",),
     ),
+    "single-module": _Case(
+        ".importlinter",
+        "[importlinter]\nroot_package = single\n",
+        "NotATopLevelModule",
+        ("root_package must name a package",),
+    ),
     "overlap": _Case(
         ".importlinter",
         "[importlinter]\nroot_package = configcase\n\n"
@@ -116,6 +122,8 @@ def project(
     (sub.parent / "b.py").write_text("")
     (tmp_path / "archy.yaml").write_text("layers:\n  app:\n    modules: [configcase.**]\n")
     case = _CASES[request.param]
+    if request.param == "single-module":
+        (tmp_path / "single.py").write_text("\n")
     config = tmp_path / case.filename
     config.write_text(case.contents)
     return _Project(tmp_path, request.param, case, config)
@@ -138,7 +146,7 @@ def test_import_linter_itself_refuses_the_fixture(
             options = read_user_options(config_filename=project.case.filename)
             _register_contract_types(options)
             create_report(options, cache_dir=None)
-    if project.name == "dotted":
+    if project.name in {"dotted", "single-module"}:
         assert str(dependency_error.value) == ""
     else:
         assert any(reason in str(dependency_error.value) for reason in project.case.reasons)
