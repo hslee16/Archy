@@ -65,7 +65,9 @@ that differ from a ref (`archy health --since REF`), and `ls-files --cached` the
 a ref could hold (`archy diff --since REF`). `archive` is what
 `archy diff --since REF` uses: it writes the tree at the ref to a temporary
 directory, which is removed afterwards, and never touches your working tree,
-index or `.git`.
+index or `.git`. A run that is killed can leave that directory behind, so the next
+one also deletes your own abandoned `archy-at-ref-*` directories from the system
+temp directory (not on Windows).
 (`test_runtime_subprocesses_are_read_only_git`)
 
 `archy contracts` and `archy check --contracts` run import-linter inside the
