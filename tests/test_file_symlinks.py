@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from archy.cli import main
 from archy.conventions import compute_conventions, compute_module_view
 from archy.graph import build_graph, discover_modules
 from archy.headers import compute_headers
+from archy.mcp_runs_git import run_duplicates
 from archy.simulate_move import move_graph
 
 _BODY = "def work():\n    return 1\n"
@@ -232,6 +234,62 @@ def test_a_link_is_reported_at_its_own_path(project: Path):
     _link(project / "pkg" / "linked.py", "../../shared/real.py")
 
     assert build_graph(project).graph["relative_paths"]["pkg.linked"] == "pkg/linked.py"
+
+
+def _affected(project: Path, changed: str) -> str:
+    args = ["affected", str(project), str(project / changed)]
+    return CliRunner().invoke(main, args).stdout
+
+
+def test_a_conftest_selects_a_linked_test_beside_it(project: Path):
+    _write(project.parent, "shared/test_shared.py", "from pkg import b\n")
+    _write(project, "pkg/b.py", _BODY)
+    _write(project, "tests/conftest.py")
+    _link(project / "tests" / "test_shared.py", "../../shared/test_shared.py")
+
+    assert "tests.test_shared" in _affected(project, "tests/conftest.py")
+
+
+def test_a_linked_conftest_serves_the_tests_where_it_sits(project: Path):
+    _write(project.parent, "shared/conftest.py")
+    _write(project, "tests/test_local.py")
+    _link(project / "tests" / "conftest.py", "../../shared/conftest.py")
+
+    out = _affected(project, "tests/conftest.py")
+
+    assert "tests.test_local" in out
+    assert "whole suite is selected" in out
+
+
+def _commit(repo: Path, message: str) -> None:
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", message], check=True)
+
+
+def test_copies_behind_a_link_are_demoted_like_real_files(tmp_path: Path):
+    """Git names a changed file by the link's target, so co-change has to as well."""
+    body = "def work(items, k):\n    out = []\n    for i in items:\n"
+    body += "        out.append(i * k if i > k else i + k)\n    return out\n"
+    root = tmp_path / "app"
+    _write(root, "pkg/__init__.py")
+    _write(tmp_path, "shared/s.py", body)
+    _write(root, "pkg/t.py", body)
+    _link(root / "pkg" / "s.py", "../../shared/s.py")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    _commit(tmp_path, "start")
+    for name in ("shared/s.py", "app/pkg/t.py"):
+        for n in range(8):
+            (tmp_path / name).write_text(body + f"# {n}\n")
+            _commit(tmp_path, f"{name} {n}")
+
+    out = CliRunner().invoke(main, ["duplicates", str(root), "--min-nodes", "5"]).stdout
+
+    assert "independent" in out
+    mcp = run_duplicates(
+        root, min_nodes=5, response_format="full", top_n=10, members=10
+    ).model_dump()
+    assert [row["category"] for row in mcp["variants"]] == ["independent"]
 
 
 def test_headers_are_never_derived_for_a_file_outside_the_project(project: Path):

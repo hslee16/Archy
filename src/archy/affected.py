@@ -407,7 +407,7 @@ def _tests_under(graph: nx.DiGraph, directory: Path, is_test) -> set[str]:
         npath = data.get("path")
         if not npath:
             continue
-        np = Path(npath).resolve()
+        np = _in_tree(Path(npath))
         if np.name in {"conftest.py", "__init__.py"}:
             continue
         if is_test(np) and np.is_relative_to(directory):
@@ -433,7 +433,7 @@ def _expand_conftests(
     tests = set(tests)
     modules = set(modules)
     for cq in _conftests(graph, tests | modules):
-        served = _tests_under(graph, Path(graph.nodes[cq]["path"]).resolve().parent, is_test)
+        served = _tests_under(graph, _in_tree(Path(graph.nodes[cq]["path"])).parent, is_test)
         tests.discard(cq)
         modules.discard(cq)
         tests |= served
@@ -451,7 +451,7 @@ def _whole_suite_reason(
     suite = _tests_under(graph, root, is_test)
     if not suite:
         return None
-    for path in sorted(Path(graph.nodes[q]["path"]).resolve() for q in conftests):
+    for path in sorted(_in_tree(Path(graph.nodes[q]["path"])) for q in conftests):
         if _tests_under(graph, path.parent, is_test) == suite:
             return (
                 f"{path.relative_to(root).as_posix()} changed and applies to every test file "
@@ -527,6 +527,11 @@ def _test_classifier(project_root: Path, test_filter: str | None):
     return _auto
 
 
+def _in_tree(path: Path) -> Path:
+    """`path` with its directory resolved: a symlinked file stays where it sits (#1575)."""
+    return path.parent.resolve() / path.name
+
+
 def _rel_to_root(path: Path, root: Path) -> Path | None:
     """`path` relative to `root`, its directory resolved, or None if it falls outside.
 
@@ -534,7 +539,6 @@ def _rel_to_root(path: Path, root: Path) -> Path | None:
     resolve + `relative_to` guard keeps the out-of-tree handling identical.
     """
     try:
-        # A symlinked test file is a test where it sits, not where it points (#1575).
-        return (path.parent.resolve() / path.name).relative_to(root)
+        return _in_tree(path).relative_to(root)
     except ValueError:
         return None

@@ -223,7 +223,8 @@ def _sized_functions(
     size floor with a non-empty shape - the candidate set shared by the exact
     (`compute_duplicates`) and near-miss (`compute_near_duplicates`) passes. The
     resolved `path` matches what `git_cochange` / a graph node emit."""
-    path_by_qual = {m.qualname: str(m.path) for m in modules}
+    # Resolved, as git names a symlinked file by its target.
+    path_by_qual = {m.qualname: str(m.path.resolve()) for m in modules}
     for qual, result in parse_results.items():
         path = path_by_qual.get(qual)
         if path is not None:
