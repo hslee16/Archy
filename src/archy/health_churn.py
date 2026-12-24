@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.gitlog import ArgumentRefusal, NoCommitsError, git_churn
+from archy.gitlog import ArgumentRefusal, NoCommitsError, git_churn, no_history_phrase
 
 
 def commits_per_file(root: Path, files: dict[str, Path]) -> dict[str, int]:
@@ -29,6 +29,7 @@ def commits_per_file(root: Path, files: dict[str, Path]) -> dict[str, int]:
         why = f" needs history, and {root.resolve()} has no commits yet"
         raise ArgumentRefusal("--churn", "", why) from exc
     if counts is None:
-        why = f" needs git history, and {root.resolve()} is not inside a git repository"
+        plain = f"{root.resolve()} is not inside a git repository"
+        why = f" needs git history, and {no_history_phrase(root.resolve(), plain)}"
         raise ArgumentRefusal("--churn", "", why)
     return {rel: counts.get(str(path.resolve()), 0) for rel, path in files.items()}

@@ -43,6 +43,7 @@ from archy.mcp_runs_core import (
 from archy.refactor import compute_refactor_priorities
 from archy.refactor_lens import (
     RefactorNoteInputs,
+    git_reason_for,
     missing_git_phrase,
     refactor_churn,
     refactor_note,
@@ -258,6 +259,7 @@ def run_what_to_refactor_next(
                 git_available=git_available,
                 min_risk=min_risk,
                 missing_git=missing_git_phrase(path, no_commits),
+                git_reason=git_reason_for(path, git_available),
                 no_commits=no_commits,
                 empty_window_since=since if empty_window else None,
             )

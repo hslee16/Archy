@@ -60,6 +60,7 @@ from archy.gitlog import (
     NoCommitsError,
     git_churn,
     is_shallow_history,
+    no_history_phrase,
     resolve_repo_root,
     since_window_empty,
 )
@@ -74,6 +75,7 @@ from archy.refactor import (
     compute_refactor_priorities,
 )
 from archy.refactor_lens import (
+    git_reason_for,
     missing_git_phrase,
     refactor_churn,
     rows_for_lens,
@@ -237,8 +239,9 @@ def _file_churn_or_exit(path: Path, since: str | None):
             "`archy hotspots` needs commits to compute per-file churn."
         ) from exc
     if churn is None:
+        plain = f"{path} is not inside a git repository (or git is unavailable)"
         raise Refusal(
-            f"{path} is not inside a git repository (or git is unavailable); "
+            f"{no_history_phrase(path, plain)}; "
             "`archy hotspots` needs git history to compute per-file churn."
         )
     return churn
@@ -352,9 +355,12 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     with _since_errors():
         cochange = git_cochange(path, since=opts.since, keep_paths=keep)
     if cochange is None:
+        plain = (
+            f"{path} is not inside a git repository, has no commit history, or git is unavailable"
+        )
         raise Refusal(
-            f"{path} is not inside a git repository, has no commit history, or git "
-            "is unavailable; `archy coupling` needs git history to compute co-change."
+            f"{no_history_phrase(path, plain)}; "
+            "`archy coupling` needs git history to compute co-change."
         )
     return cochange
 
@@ -544,6 +550,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         git_available=git_available,
         lens=opts.lens,
         missing_git=missing_git,
+        git_reason=git_reason_for(path, git_available),
         no_commits=no_commits,
         flags=_HistoryFlags(
             empty_window=empty_window, shallow=bool(git_available) and is_shallow_history(path)

@@ -56,6 +56,7 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
+from archy.gitlog import git_failure
 from archy.graph import (
     internal_module_count,
     unmatched_excludes,
@@ -288,6 +289,8 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
 
 def _record_score(path: Path, s, history_path: Path, *, internal_only: bool) -> None:
     commit, branch = git_metadata(path)
+    if commit is None and (why := git_failure(path, "rev-parse", "--show-toplevel")) is not None:
+        click.echo(f"[archy] warning: recorded without a commit or branch: {why}", err=True)
     append_history(
         history_path, row_from_score(s, commit=commit, branch=branch, internal_only=internal_only)
     )

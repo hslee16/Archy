@@ -374,6 +374,7 @@ class _RefactorView(BaseModel):
     since: str | None = None
     lens: str = "fused"
     missing_git: str = ""
+    git_reason: str | None = None
     no_commits: bool = False
     flags: _HistoryFlags = _NO_FLAGS
 
@@ -383,6 +384,7 @@ def _refactor_view_note(view: _RefactorView, *, has_rows: bool) -> str | None:
         RefactorNoteInputs(
             lens=view.lens,
             missing_git=view.missing_git,
+            git_reason=view.git_reason,
             has_rows=has_rows,
             min_risk=view.min_risk,
             git_available=view.git_available,
@@ -439,6 +441,8 @@ def _refactor_header_suffix(view: _RefactorView) -> str:
         return ""
     if view.no_commits:
         return " (structural-only: no commits yet)"
+    if view.git_reason:
+        return " (structural-only: git could not read this repository)"
     return " (structural-only: not a git repo or git is unavailable)"
 
 

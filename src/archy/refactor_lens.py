@@ -3,9 +3,10 @@
 The CLI and the MCP server are sibling surfaces and neither imports the other, so
 what they share lives below both.
 
-archy:owns        RefactorNoteInputs, missing_git_phrase, refactor_churn,
-                  refactor_note, rows_for_lens, validate_since
+archy:owns        RefactorNoteInputs, git_reason_for, missing_git_phrase,
+                  refactor_churn, refactor_note, rows_for_lens, validate_since
 archy:mirrored-by RefactorNoteInputs -> archy.cli_render_git, archy.mcp_runs_git,
+                  git_reason_for -> archy.cli_git, archy.mcp_runs_git,
                   missing_git_phrase -> archy.cli_git, archy.mcp_runs_git,
                   refactor_churn -> archy.cli_git, archy.mcp_runs_git,
                   refactor_note -> archy.cli_render_git, archy.mcp_runs_git,
@@ -19,7 +20,14 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.gitlog import NoCommitsError, git_churn, resolve_repo_root, resolve_since_log_args
+from archy.gitlog import (
+    NoCommitsError,
+    git_churn,
+    history_failure,
+    no_history_phrase,
+    resolve_repo_root,
+    resolve_since_log_args,
+)
 from archy.hotspots import _hotspot_rank_key
 from archy.refactor_notes import FusedNoteInputs, empty_window_note, fused_refactor_note
 
@@ -37,13 +45,21 @@ class RefactorNoteInputs(BaseModel):
     no_commits: bool = False
     # Set only when git ran and the --since window held no commits at all.
     empty_window_since: str | None = None
+    git_reason: str | None = None
+
+
+def git_reason_for(path: Path, git_available: bool | None) -> str | None:
+    """Git's own reason when the churn lens ran and could not read the history."""
+    return history_failure(path) if git_available is False else None
 
 
 def missing_git_phrase(path: Path, no_commits: bool) -> str:
     return (
         f"{path} has no commit history yet"
         if no_commits
-        else f"{path} is not inside a git repository (or git is unavailable)"
+        else no_history_phrase(
+            path, f"{path} is not inside a git repository (or git is unavailable)"
+        )
     )
 
 
@@ -62,6 +78,7 @@ def refactor_note(note: RefactorNoteInputs) -> str | None:
                 git_available=bool(note.git_available),
                 no_commits=note.no_commits,
                 window_since=note.empty_window_since,
+                git_reason=note.git_reason,
             )
         )
     if note.has_rows:
