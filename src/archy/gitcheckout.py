@@ -11,7 +11,8 @@ files, gitignored files and submodule contents, all of which the current scan re
 `gitcheckout_overlay` adds their Python files back (#1231). The whole repository is extracted, not
 just the project folder, so a config or package above the project still resolves.
 
-archy:owns        checkout_at
+archy:owns        RefScanError, checkout_at, without_checkout
+archy:mirrored-by RefScanError -> archy.diff_since, archy.score_compare
 """
 
 from __future__ import annotations
@@ -42,6 +43,36 @@ _LOCK = ".archy-lock"
 _TREE = "tree"
 
 
+class RefScanError(ValueError):
+    """The copy of the project at `ref` could not be scanned.
+
+    `reason` names files relative to the project folder, or to the repository root
+    for one above it: the temporary checkout they were read from is gone by the
+    time the message is read (#1563).
+    """
+
+    def __init__(self, ref: str, reason: str) -> None:
+        self.ref, self.reason = ref, reason
+        super().__init__(
+            f"the project at {ref!r} could not be scanned: {reason}\n"
+            "That is the copy at the ref, not the working tree; compare with another ref."
+        )
+
+
+def without_checkout(message: str, folder: Path) -> str:
+    """`message` with no path into the temporary checkout that holds `folder`."""
+    top = next(
+        (p for p in (folder, *folder.parents) if p.parent.parent.name.startswith(_PREFIX)),
+        folder,
+    )
+    # `top.parent` too: a link in the ref may resolve beside the copy, not inside it.
+    places = ((folder, "the project"), (top, "the repository"), (top.parent, "the checkout"))
+    for place, name in places:
+        for spelling in (str(place.resolve()), str(place)):
+            message = message.replace(f"{spelling}{os.sep}", "").replace(spelling, name)
+    return message
+
+
 @contextmanager
 def checkout_at(root: Path, ref: str) -> Iterator[Path]:
     """The project folder `root` as it was at `ref`, inside a temporary directory.
@@ -56,8 +87,12 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
         # takes its top-level module name from that directory (#1232).
         top = scratch / _TREE / repo.resolve().name
         top.mkdir(parents=True)
-        _extract(repo, ref, top)
-        overlay_unarchived(repo, ref, top)
+        try:
+            _extract(repo, ref, top)
+            overlay_unarchived(repo, ref, top)
+        except OSError as exc:
+            # A link loop in the ref's tree, for one.
+            raise RefScanError(ref, without_checkout(str(exc), top)) from exc
         yield top / root.resolve().relative_to(repo.resolve())
 
 
@@ -164,10 +199,9 @@ def _cause(exc: Exception, into: Path) -> str:
     if isinstance(exc, OSError) and exc.filename:
         name = str(exc.filename)
         # The `data` filter resolves paths first, so the copy has two spellings (macOS /var).
-        for copy in (os.path.realpath(into), str(into)):
-            name = name.removeprefix(copy + os.sep)
+        name = without_checkout(name, into)
         return f"{exc.strerror}: {Path(name).as_posix()!r}"
-    return str(exc)
+    return without_checkout(str(exc), into)
 
 
 def _unpack(tarball: IO[bytes], into: Path) -> None:

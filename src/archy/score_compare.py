@@ -26,6 +26,7 @@ import networkx as nx
 
 from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
+from archy.gitcheckout import RefScanError
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph import ScanTooLargeError, zero_modules_reason
 from archy.graph_namespace import namespace_gap_reason
@@ -156,7 +157,6 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
     seen: dict = {}
 
     def _load(folder: Path) -> tuple:
-        seen["folder"] = folder
         graph, full = surface.load_pair(folder)
         seen["attrs"] = dict(graph.graph)
         seen["sdp"] = _sdp_settings(folder)
@@ -165,11 +165,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
     try:
         snapshot = surface.load_baseline(path, ref, _load, surface.scan)
     except (ValueError, LayerConfigError, ScanTooLargeError) as exc:
-        reason = str(exc)
-        if folder := seen.get("folder"):
-            # The temporary checkout is already gone; name files relative to it.
-            for spelling in (str(folder.resolve()), str(folder)):
-                reason = reason.replace(f"{spelling}/", "")
+        reason = exc.reason if isinstance(exc, RefScanError) else exc
         return None, f"the project at {ref!r} could not be scanned: {reason}"
     assert snapshot.score is not None
     if snapshot.score.inputs.module_count == 0:

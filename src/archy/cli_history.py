@@ -487,7 +487,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+        return baseline_at_ref(path, ref, _ref_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
