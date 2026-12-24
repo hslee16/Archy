@@ -4,8 +4,8 @@ Split out of `archy.mcp` (#395) because they change for a different reason than
 the tool bodies do: a field here is a change to what agents receive. The
 protocol suite (`tests/test_mcp_protocol.py`) pins their serialised schemas.
 
-archy:owns        BriefConventions, BriefLayer, BriefPayload, CheckErrorPayload,
-                  CheckPayload, ContractsPayload, DSMErrorPayload, DSMTooLargePayload,
+archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
+                  ContractsPayload, DSMErrorPayload, DSMTooLargePayload,
                   DiffErrorPayload, DuplicateGroupSummary, DuplicatesPayload,
                   ForbiddenEdge, GraphEdge, GraphNode, GraphPayload, GraphSummaryEntry,
                   GraphSummaryPayload, GraphTooLargePayload, HealthPayload,
@@ -46,7 +46,7 @@ from pydantic import (
 )
 
 from archy.contracts_models import ContractCheck
-from archy.conventions_models import ConventionsReport
+from archy.conventions_models import RankedConventions
 from archy.cycles import Cycle
 from archy.depth_chain import DepthChain
 from archy.duplicates import DuplicateGroup
@@ -210,21 +210,6 @@ class CheckErrorPayload(BaseModel):
     error: str
 
 
-class BriefConventions(ConventionsReport):
-    """`ConventionsReport` bounded to `top_n` rows in its ranked sections.
-
-    Says how much it dropped (`totals`) rather than handing back a short list
-    that looks complete; the CLI's `brief --format json` follows the same
-    truncation contract (`_conventions_to_dict`).
-    `gates`, `errors`, `export_gaps` and `doc_gaps` are never truncated: a
-    partial inventory of "things you forgot to wire up" reads as a finished
-    checklist.
-    """
-
-    top_n: int
-    totals: dict[str, int]
-
-
 class BriefPayload(BaseModel):
     """What to know before touching an unfamiliar repository, in one call.
 
@@ -235,7 +220,7 @@ class BriefPayload(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    conventions: BriefConventions
+    conventions: RankedConventions
     # None when there is no usable archy.yaml: brief tolerates a missing or
     # malformed config and still reports, where `archy_check` cannot.
     coverage: LayerCoverage | None = None

@@ -229,7 +229,9 @@ ARCHY_CONVENTIONS_DESCRIPTION = (
     "for reporting a family (default 2, raise it on a large project "
     "to cut noise). `include_tests` censuses test modules too "
     "(default false: test fixtures dilute a real family). This "
-    "report is RANKED and truncated, so absence from it proves "
+    "report is RANKED and truncated: `naming`, `surfaces`, `bases` "
+    "and `registries` hold at most `top_n` rows (default 12) and "
+    "`totals` counts each section before the cut, so absence from it proves "
     "nothing; for a negative (`does risk import hotspots`) call "
     "`archy_module_view` instead."
 )

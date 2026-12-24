@@ -5,46 +5,22 @@ from __future__ import annotations
 from archy.cli_render_common import (
     _added_block,
     _distribution,
-    _dumped,
     _gate_row,
     _name_is_the_rule,
     _shown,
 )
-from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN, ConventionsReport, ModuleView
+from archy.conventions_models import (
+    REGISTRY_LITERAL_NAMES_SHOWN,
+    ConventionsReport,
+    ModuleView,
+    ranked,
+)
 
 
 def _conventions_to_dict(report: ConventionsReport, *, top_n: int) -> dict:
-    """Hand-rolled payload, per this module's convention: the CLI decides what
-    to truncate, so the JSON says how much it dropped rather than silently
-    handing back a short list that looks complete. Gates and errors are never
-    truncated -- the whole point of the section is the complete inventory."""
-    payload = report.model_dump()
-    payload["top_n"] = top_n
-    payload["naming"] = _dumped(report.naming[:top_n])
-    payload["surfaces"] = _dumped(report.surfaces[:top_n])
-    payload["gates"] = _dumped(report.gates)
-    payload["errors"] = _dumped(report.errors)
-    payload["bases"] = _dumped(report.bases[:top_n])
-    payload["registries"] = [
-        {**r.model_dump(), "literal_names": list(r.literal_names[:REGISTRY_LITERAL_NAMES_SHOWN])}
-        for r in report.registries[:top_n]
-    ]
-    # Export gaps are never truncated: the section exists to be complete, for
-    # the same reason gates are. A truncated list of "things you forgot to
-    # wire up" is worse than none, because it reads as a finished checklist.
-    payload["export_gaps"] = _dumped(report.export_gaps)
-    payload["doc_gaps"] = _dumped(report.doc_gaps)
-    payload["totals"] = {
-        "naming": len(report.naming),
-        "surfaces": len(report.surfaces),
-        "gates": len(report.gates),
-        "errors": len(report.errors),
-        "bases": len(report.bases),
-        "registries": len(report.registries),
-        "export_gaps": len(report.export_gaps),
-        "doc_gaps": len(report.doc_gaps),
-    }
-    return payload
+    """The CLI decides what to truncate, so the JSON says how much it dropped
+    rather than silently handing back a short list that looks complete."""
+    return ranked(report, top_n=top_n).model_dump()
 
 
 def _listed(items: tuple[str, ...], *, partial: bool) -> str:

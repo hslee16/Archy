@@ -5,7 +5,7 @@ archy:owns        register_archy_conventions, register_archy_module_view
 
 from __future__ import annotations
 
-from archy.conventions_models import ConventionsReport, ModuleView
+from archy.conventions_models import ModuleView, RankedConventions
 from archy.mcp_compat import Server
 from archy.mcp_runs_brief import run_conventions, run_module_view
 from archy.mcp_tool_descriptions import ARCHY_CONVENTIONS_DESCRIPTION, ARCHY_MODULE_VIEW_DESCRIPTION
@@ -20,10 +20,10 @@ def register_archy_conventions(server: Server) -> None:
         description=ARCHY_CONVENTIONS_DESCRIPTION,
     )
     def archy_conventions(
-        path: str, min_family: int = 2, include_tests: bool = False
-    ) -> ConventionsReport:
+        path: str, min_family: int = 2, include_tests: bool = False, top_n: int = 12
+    ) -> RankedConventions:
         return run_conventions(
-            _project_dir(path), min_family=min_family, include_tests=include_tests
+            _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
         )
 
 
