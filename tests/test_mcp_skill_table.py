@@ -14,7 +14,7 @@ SKILL_PATHS = [
     ROOT / "skills" / "archy" / "SKILL.md",
     ROOT / "plugins" / "claude" / "skills" / "archy" / "SKILL.md",
 ]
-ROW = re.compile(r"^\| (archy_\w+) \| `([^`]+)` \|", re.MULTILINE)
+ROW = re.compile(r"^\| `(archy_\w+)(\([^`]*\))` \|", re.MULTILINE)
 MISSING = object()
 
 
@@ -36,7 +36,7 @@ def _split_params(signature: str) -> list[str]:
 
 
 def _param(part: str) -> tuple[str, object]:
-    name = re.match(r"(\w+)", part).group(1)
+    name = next(iter(re.findall(r"\w+", part)))
     if "=" not in part:
         return name, MISSING
     default = part.rsplit("=", 1)[1].strip()
