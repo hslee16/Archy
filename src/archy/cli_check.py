@@ -251,6 +251,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "violations": _violations_to_json(list(run.violations)),
         "required_violations": _reach_violations_to_json(list(run.reach_violations)),
         "sdp_violations": _sdp_violations_to_json(list(run.sdp_violations)),
+        "sdp_enabled": run.config.sdp.enabled,
         "sdp_mode": run.config.sdp.mode,
         "coverage": _coverage_to_json(run.coverage),
         "min_layers_present": run.config.min_layers_present,

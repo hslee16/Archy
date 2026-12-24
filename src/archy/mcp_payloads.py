@@ -152,6 +152,8 @@ class CheckPayload(BaseModel):
     config_path: str
     violations: tuple[Violation, ...]
     sdp_violations: tuple[SdpViolation, ...] = ()
+    # False means no SDP check ran, so an empty `sdp_violations` says nothing.
+    sdp_enabled: bool = False
     sdp_mode: str = "error"
     # Unsatisfied `required:` rules: a module that must transitively reach
     # another and does not. Each carries its own `detail`, because the agent

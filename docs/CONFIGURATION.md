@@ -219,6 +219,8 @@ sdp:
   mode: error      # 'error' fails the gate (default); 'warn' reports but exits 0
 ```
 
+A block that sets `mode` or `tolerance` without `enabled` is refused. `archy check` JSON and `archy_check` carry `sdp_enabled`, so an empty `sdp_violations` can be told from a check that never ran.
+
 When enabled, `archy check` flags every internal import edge whose target's `I` strictly exceeds the source's (plus tolerance). Per-module `I` is also surfaced in `archy graph --format json` whether or not `sdp:` is enabled, so you can audit before turning enforcement on.
 
 **Gradual adoption.** Existing codebases will often have SDP violations on day one. Set `mode: warn` to report violations in the output (and `archy_check`'s `sdp_violations` payload) without failing the gate, then flip to `mode: error` once the count is at zero. Layer-rule violations always fail the gate regardless of `sdp.mode`.

@@ -121,6 +121,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         config_path=str(config_path),
         violations=tuple(violations),
         sdp_violations=tuple(sdp_violations),
+        sdp_enabled=config.sdp.enabled,
         sdp_mode=config.sdp.mode,
         required_violations=tuple(reach_violations),
         passed=(

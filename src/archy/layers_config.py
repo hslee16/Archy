@@ -469,7 +469,7 @@ def _parse_forbid_entry(
 
 
 def _parse_required(raw: object, path: Path) -> list[RequiredRule]:
-    """Validate `required:`. Absent or empty -> no required-reach rules.
+    """Validate `required:`. Absent, null or `[]` -> no required-reach rules.
 
     Both patterns are validated as dotted-name globs at load time for the same
     reason layer patterns are: `commands` matches one exact module while
@@ -477,7 +477,7 @@ def _parse_required(raw: object, path: Path) -> list[RequiredRule]:
     meant the latter and wrote the former produces a dead rule that reads as a
     clean pass.
     """
-    if not raw:
+    if raw is None:
         return []
     if not isinstance(raw, list):
         raise LayerConfigError(f"`required` must be a list in {path}")
@@ -536,7 +536,18 @@ def _parse_sdp(raw: object, path: Path) -> SdpConfig:
     mode = body.get("mode", "error")
     if not isinstance(mode, str) or mode not in ("error", "warn"):
         raise LayerConfigError(f"`sdp.mode` must be 'error' or 'warn' in {path} (got {mode!r})")
-    return SdpConfig(enabled=enabled, tolerance=tolerance, mode=mode)
+    config = SdpConfig(enabled=enabled, tolerance=tolerance, mode=mode)
+    _reject_silent_sdp(body, path)
+    return config
+
+
+def _reject_silent_sdp(body: dict[str, object], path: Path) -> None:
+    """Settings without `enabled` configure a check that never runs (#1591)."""
+    if body and "enabled" not in body:
+        raise LayerConfigError(
+            f"`sdp` sets {', '.join(sorted(body))} without `enabled`, so no check would run, "
+            f"in {path}; add `enabled: true`, or `enabled: false` to leave it off."
+        )
 
 
 def _parse_sdp_tolerance(value: object, path: Path) -> float:
@@ -558,7 +569,8 @@ def _parse_str_list(raw: object, field: str, path: Path) -> list[str]:
     # codegen and vendored trees. `roots` declares PEP 420 namespace-package
     # roots so descendants get rooted qualnames without forcing __init__.py
     # markers into the source tree.
-    if not raw:
+    # Only null counts as absent: `false`, `0` and `{}` are mistakes (#1591).
+    if raw is None:
         return []
     if not _is_non_empty_str_list(raw):
         raise LayerConfigError(f"`{field}` must be a list of non-empty strings in {path}")
