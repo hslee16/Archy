@@ -5,13 +5,14 @@ archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
                   discover_with_unreadable, is_ignored_path, unmatched_excludes,
                   unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
+                  UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
                   archy.health, archy.simulate_move, archy.watcher,
                   unmatched_excludes -> archy.cli_check, archy.cli_history,
-                  archy.graph, archy.mcp_runs_check,
+                  archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
 """
 
@@ -263,7 +264,23 @@ def _unmatched_messages(
         return ()
     if not (root / "archy.yaml").is_file():
         return ()
+    missing = _nowhere_under(root, set(missing))
     return tuple(_unmatched_message(entry, names) for entry in missing)
+
+
+def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
+    """The `entries` no directory is called, skipped trees included.
+
+    The scan's walk stops at what it skips, so a name inside `build/` or another
+    excluded directory is only seen here. None are claimed when a directory cannot
+    be listed: it may hold them.
+    """
+    refused: list[OSError] = []
+    for _folder, subfolders, _files in os.walk(root, onerror=refused.append):
+        entries.difference_update(subfolders)
+        if not entries:
+            break
+    return [] if refused else sorted(entries)
 
 
 def _unmatched_message(entry: str, names: frozenset[str]) -> str:

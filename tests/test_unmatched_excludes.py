@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import warnings
 from pathlib import Path
@@ -78,6 +79,36 @@ def test_a_ref_checkout_says_nothing(tmp_path: Path):
 
     assert result.exit_code == 0, result.output
     assert "matches no directory" not in result.stderr
+
+
+@pytest.mark.parametrize("skipped", ["build", ".tox", "vendor"])
+def test_a_directory_inside_a_skipped_one_counts_as_found(tmp_path: Path, skipped: str):
+    root = _project(tmp_path, "vendor", "third")
+    (root / skipped / "third").mkdir(parents=True)
+    (root / "vendor").mkdir(exist_ok=True)
+
+    assert _messages(root) == ()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_nothing_is_claimed_beside_a_directory_that_cannot_be_listed(tmp_path: Path):
+    if os.geteuid() == 0:
+        pytest.skip("root may read anything")
+    root = _project(tmp_path, "inner")
+    (root / "locked" / "inner").mkdir(parents=True)
+    (root / "locked").chmod(0)
+    try:
+        assert _messages(root) == ()
+    finally:
+        (root / "locked").chmod(0o755)
+
+
+def test_health_warns_too(tmp_path: Path):
+    root = str(_project(tmp_path, "migraitons"))
+
+    result = CliRunner().invoke(main, ["health", root])
+
+    assert "'migraitons' matches no directory" in result.stderr
 
 
 def test_a_matching_entry_is_silent(tmp_path: Path):
