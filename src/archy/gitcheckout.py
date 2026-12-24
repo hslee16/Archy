@@ -11,7 +11,8 @@ files, gitignored files and submodule contents, all of which the current scan re
 `gitcheckout_overlay` adds their Python files back (#1231). The whole repository is extracted, not
 just the project folder, so a config or package above the project still resolves.
 
-archy:owns        checkout_at
+archy:owns        RefScanError, checkout_at
+archy:mirrored-by RefScanError -> archy.diff_since, archy.score_compare
 """
 
 from __future__ import annotations
@@ -40,6 +41,21 @@ _PREFIX = "archy-at-ref-"
 _LOCK = ".archy-lock"
 # The checkout goes one level down, so no repository folder name can meet the lock's.
 _TREE = "tree"
+
+
+class RefScanError(ValueError):
+    """The copy of the project at `ref` could not be scanned.
+
+    `reason` names files relative to the project folder: the temporary checkout
+    they were read from is gone by the time the message is read (#1563).
+    """
+
+    def __init__(self, ref: str, reason: str) -> None:
+        self.ref, self.reason = ref, reason
+        super().__init__(
+            f"the project at {ref!r} could not be scanned: {reason}\n"
+            "That is the copy at the ref, not the working tree; compare with another ref."
+        )
 
 
 @contextmanager

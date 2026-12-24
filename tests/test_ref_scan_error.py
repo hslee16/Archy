@@ -1,0 +1,68 @@
+"""A ref that cannot be scanned is reported without the temporary checkout's path (#1563)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.mcp import create_server
+from tests.git_helpers import git, init_git_repo
+from tests.mcp_helpers import call_tool
+
+LAYERS = "layers:\n  app:\n    modules: [pkg.**]\n"
+
+
+def _commit(repo: Path, message: str) -> None:
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", message)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    """A project whose `archy.yaml` had a bad key one commit ago and is fine now."""
+    init_git_repo(tmp_path)
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "archy.yaml").write_text(LAYERS + "forbidden: []\n")
+    _commit(tmp_path, "bad")
+    (tmp_path / "archy.yaml").write_text(LAYERS)
+    _commit(tmp_path, "good")
+    return tmp_path
+
+
+def _assert_explains_the_ref(message: str) -> None:
+    assert message.startswith("the project at 'HEAD~1' could not be scanned: ")
+    assert "in the top level of archy.yaml: `forbidden`" in message
+    assert message.endswith("not the working tree; compare with another ref.")
+    assert "archy-at-ref" not in message
+
+
+def test_diff_since_on_the_command_line(repo: Path):
+    result = CliRunner().invoke(main, ["diff", str(repo), "--since", "HEAD~1"])
+
+    assert result.exit_code != 0
+    _assert_explains_the_ref(result.output.strip().removeprefix("Error: "))
+
+
+def test_diff_since_over_mcp(repo: Path):
+    _content, wire = call_tool(
+        create_server(), "archy_diff", {"path": str(repo), "since": "HEAD~1"}
+    )
+
+    assert wire is not None
+    _assert_explains_the_ref(wire.get("result", wire)["error"])
+
+
+def test_score_comparison_states_the_reason_once(repo: Path):
+    args = ["score", str(repo), "--compare-to", "HEAD~1", "--format", "json"]
+
+    result = CliRunner().invoke(main, args)
+
+    text = json.dumps(json.loads(result.stdout))
+    assert text.count("could not be scanned") == 1
+    assert "archy-at-ref" not in text
+    assert "compare with another ref" not in text
