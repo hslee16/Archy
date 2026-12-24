@@ -76,6 +76,30 @@ def test_a_cycle_added_since_head_is_reported_with_no_snapshot(repo: Path):
     assert _cycle_members(payload, "resolved") == []
 
 
+def test_a_clean_sparse_checkout_does_not_compare_absent_files(tmp_path: Path):
+    """#1623: `git archive` exports files this sparse checkout leaves out."""
+    root = tmp_path / "sparse"
+    (root / "pkg" / "sub").mkdir(parents=True)
+    init_git_repo(root)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "a.py").write_text("from pkg.sub import b\n")
+    (root / "pkg" / "sub" / "__init__.py").write_text("")
+    (root / "pkg" / "sub" / "b.py").write_text("from pkg import a\n")
+    _commit(root, "cycle")
+
+    git(root, "sparse-checkout", "set", "--no-cone", "/*", "!/pkg/sub/")
+    assert not (root / "pkg" / "sub").exists()
+
+    with checkout_at(root, "HEAD") as base:
+        assert (base / "pkg" / "a.py").exists()
+        assert not (base / "pkg" / "sub" / "b.py").exists()
+
+    payload = _diff_json(root, "--since", "HEAD")
+    assert _cycle_members(payload, "added") == []
+    assert _cycle_members(payload, "resolved") == []
+    assert payload["score_delta"]["overall"] == 0.0
+
+
 def test_a_changed_submodule_contributes_its_files(tmp_path: Path):
     """#1625: a gitlink is one path to git, but its contents can change."""
     root = tmp_path / "repo"

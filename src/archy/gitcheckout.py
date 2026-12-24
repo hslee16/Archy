@@ -90,6 +90,7 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
         try:
             _extract(repo, ref, top)
             overlay_unarchived(repo, ref, top)
+            _drop_absent_sparse_paths(repo, top)
         except OSError as exc:
             # A link loop in the ref's tree, for one.
             raise RefScanError(ref, without_checkout(str(exc), top)) from exc
@@ -119,6 +120,34 @@ def _delete(scratch: Path) -> None:
     shutil.rmtree(tree, ignore_errors=True)
     if not tree.exists():
         shutil.rmtree(scratch, ignore_errors=True)
+
+
+def _drop_absent_sparse_paths(repo: Path, extracted: Path) -> None:
+    """Remove files this sparse checkout leaves out of the working tree.
+
+    `git archive` exports the full tree at `ref`, but a sparse checkout scans only
+    the paths present on disk. A clean sparse tree otherwise looks like it
+    resolved every cycle whose member was left out (#1623). A skip-worktree path
+    that is still on disk stays, because the current scan can still read it.
+    """
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "-v", "-z"],
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return
+    for entry in proc.stdout.split(b"\0"):
+        tag, _, raw = entry.partition(b" ")
+        if tag != b"S" or not raw:
+            continue
+        name = raw.decode("utf-8", "surrogateescape")
+        if (repo / name).exists():
+            continue
+        target = extracted / name
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
 
 
 @contextmanager
