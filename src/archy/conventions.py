@@ -66,6 +66,7 @@ from typing import NamedTuple
 
 import networkx as nx
 
+from archy.conventions_census import _model_census
 from archy.conventions_classes import ClassIndex
 from archy.conventions_collect import (
     _classify_module,
@@ -77,7 +78,6 @@ from archy.conventions_collect import (
 )
 from archy.conventions_docs import _doc_gaps, _export_gaps, _harvest_docs
 from archy.conventions_families import (
-    _model_census,
     _naming_families,
     _registries,
     _rooted_families,

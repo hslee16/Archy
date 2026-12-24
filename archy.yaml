@@ -72,6 +72,7 @@ layers:
     modules:
       - "archy.affected"
       - "archy.conventions"
+      - "archy.conventions_census"
       - "archy.conventions_classes"
       - "archy.conventions_collect"
       - "archy.conventions_docs"
