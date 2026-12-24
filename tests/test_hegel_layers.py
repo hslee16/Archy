@@ -249,6 +249,19 @@ def in_roots(module: str, roots: set[str]) -> bool:
     return not roots or module.split(".")[0] in roots
 
 
+def external_only_forbid_source(graph: nx.DiGraph, config: LayerConfig) -> bool:
+    """The independent form of the config refusal: external matches, no internal one."""
+    by_name = {layer.name: layer for layer in config.layers}
+    external = set(modules_of(graph, external=True))
+    internal = set(modules_of(graph, external=False))
+    for rule in config.forbid:
+        layer = by_name[rule.from_layer]
+        matched = {n for n in graph if any(glob_matches(p, n) for p in layer.patterns)}
+        if matched & external and not matched & internal:
+            return True
+    return False
+
+
 def found_violations(graph: nx.DiGraph, config: LayerConfig) -> list[tuple]:
     return [
         (v.rule.from_layer, v.rule.to_layer, v.source, v.target, v.lines)
@@ -282,7 +295,12 @@ def check_forbid_and_coverage(tc: hegel.TestCase, shapes: Counter[str]) -> None:
     tc.assume(all(len(m) < 2 for m in matched.values()))
     reference = Reference(graph, config, matched)
     expected = reference.violations()
-    assert found_violations(graph, config) == expected
+    if external_only_forbid_source(graph, config):
+        shapes["external_source_refused"] += 1
+        with pytest.raises(LayerConfigError, match="cannot be a source"):
+            find_violations(graph, config)
+    else:
+        assert found_violations(graph, config) == expected
 
     shapes["floating"] += reference.floating
     coverage = compute_coverage(graph, config)
@@ -306,7 +324,8 @@ def test_forbid_violations_and_coverage_match_the_reference() -> None:
     run()
     assert_reached(
         shapes,
-        "violations clean outside_roots external_governed unlayered ruled_below_matched floating",
+        "violations clean outside_roots external_governed unlayered ruled_below_matched floating "
+        "external_source_refused",
     )
 
 

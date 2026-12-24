@@ -282,8 +282,31 @@ def _named_patterns(config: LayerConfig) -> list[tuple[str, str]]:
     return named
 
 
+def _all_external(graph: nx.DiGraph, nodes: list[str]) -> bool:
+    return all(graph.nodes[node].get("external") for node in nodes)
+
+
+def _check_external_forbid_sources(graph: nx.DiGraph, config: LayerConfig) -> None:
+    """Refuse a forbid source no project module can ever take.
+
+    The graph reads imports made by the scanned tree, so an external package has
+    incoming edges only. A root absent from the tree is not judged here: it may
+    be a typo, and coverage already names the empty layer.
+    """
+    patterns = {layer.name: layer.patterns for layer in config.layers}
+    for name in dict.fromkeys(rule.from_layer for rule in config.forbid):
+        matched = [node for node in graph if _qualname_matches_any(node, patterns[name])]
+        if matched and _all_external(graph, matched):
+            raise LayerConfigError(
+                f"layer {name!r} is the source of a forbid rule but names only "
+                f"external packages ({min(matched)!r}); the graph reads imports made "
+                "by the project's own modules, so an external package cannot be a source."
+            )
+
+
 def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
     check_external_patterns(graph, config)
+    _check_external_forbid_sources(graph, config)
     forbid_index = {(rule.from_layer, rule.to_layer): rule for rule in config.forbid}
     violations: list[Violation] = []
     for source, target, data in graph.edges(data=True):
