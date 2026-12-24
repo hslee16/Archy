@@ -29,7 +29,15 @@ from pydantic import BaseModel
 
 from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
-from archy.health import file_findings, limits_for, python_files, refuse_dead_sections
+from archy.health import (
+    _config_base,
+    _config_project,
+    _config_relative,
+    file_findings,
+    limits_for,
+    python_files,
+    refuse_dead_sections,
+)
 from archy.health_models import MODULE_SCOPE, Finding, SkippedFile, Thresholds
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
@@ -95,14 +103,16 @@ def collect_smells(
     rules = as_rules(thresholds)
     records: list[SmellRecord] = []
     skipped: list[SkippedFile] = []
+    base = _config_base(root)
     known = python_files(root, scan_kwargs)
-    refuse_dead_sections(rules, known)
+    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
     for rel, file in sorted(known.items()):
         if only is not None and rel not in only:
             continue
         try:
             source = _SourceKey(file.read_text(encoding="utf-8"))
-            records.extend(_source_records(source, rel, limits_for(rules, rel)))
+            limits = limits_for(rules, _config_relative(root, rel, base))
+            records.extend(_source_records(source, rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;
         # RecursionError, an expression too deep for the nesting walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:

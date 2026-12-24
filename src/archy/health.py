@@ -40,6 +40,7 @@ import io
 import math
 import os
 import warnings
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
@@ -88,7 +89,7 @@ from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
 from archy.health_walk import Function, module_functions
-from archy.layers_config import health_rules
+from archy.layers_config import discover_config, health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
 from archy.smell_thresholds import SMELL_FIELD, HealthRules
@@ -440,8 +441,29 @@ def _relative(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def _config_base(root: Path) -> Path:
+    """The directory `health.paths` globs are written against: the config's folder."""
+    config = discover_config(root)
+    return config.parent if config is not None else root
+
+
+def _config_relative(root: Path, rel: str, base: Path) -> str:
+    """A scan-root-relative path rewritten against the config directory."""
+    try:
+        return (root / rel).resolve().relative_to(base.resolve()).as_posix()
+    except ValueError:
+        return rel
+
+
+def _config_project(root: Path, known: dict[str, Path], scan_kwargs: dict) -> dict[str, Path]:
+    """The files `health.paths` sections are validated against: the whole project at the
+    config's directory, even when the scan starts in a subdirectory."""
+    base = _config_base(root)
+    return known if base == root.resolve() else python_files(base, scan_kwargs)
+
+
 def limits_for(rules: HealthRules, rel: str) -> Thresholds:
-    """The limits for the project-relative file `rel`: its first matching section, else default."""
+    """The limits for the config-relative file `rel`: first matching section, else default."""
     for section in rules.sections:
         if compile_glob(section.glob).fullmatch(rel):
             return section.thresholds
@@ -528,7 +550,10 @@ def _warn_unreadable(root: Path, scan_kwargs: dict) -> tuple[str, ...]:
 
 
 def _scan_files(
-    known: dict[str, Path], rules: HealthRules, commits: dict[str, int], notes: list[str]
+    known: dict[str, Path],
+    limits: Callable[[str], Thresholds],
+    commits: dict[str, int],
+    notes: list[str],
 ) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
     """Read and measure each file in path order; its notes are appended to `notes`."""
     scanned: list[FileHealth] = []
@@ -538,7 +563,7 @@ def _scan_files(
     for rel in sorted(known):
         try:
             source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel, limits_for(rules, rel))
+            found = file_findings(source, rel, limits(rel))
         except DirectiveError:
             raise
         except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
@@ -582,7 +607,8 @@ def compute_health(
     """
     rules = health_rules(root)
     known = python_files(root, scan_kwargs)
-    refuse_dead_sections(rules, known)
+    base = _config_base(root)
+    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
     unreadable = _warn_unreadable(root, scan_kwargs)
     if files:
         known = _select(known, files)
@@ -601,7 +627,12 @@ def compute_health(
         # the note must say so rather than describe files that were then dropped.
         notes.insert(1, _since_note(since, found=len(known)))
     commits = commits_per_file(root, known) if churn else {}
-    scanned, findings, suppressed, skipped = _scan_files(known, rules, commits, notes)
+    scanned, findings, suppressed, skipped = _scan_files(
+        known,
+        lambda rel: limits_for(rules, _config_relative(root, rel, base)),
+        commits,
+        notes,
+    )
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),

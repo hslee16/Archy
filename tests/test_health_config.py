@@ -318,6 +318,29 @@ def test_a_section_is_named_in_loosened_with_its_glob(tmp_path: Path):
     )
 
 
+def test_a_section_glob_is_relative_to_the_config_directory(tmp_path: Path):
+    """#1604: scanning `pkg` must apply `pkg/m.py`, not look for a top-level `pkg/`."""
+    health = (
+        "health:\n  paths:\n"
+        '    "pkg/m.py":\n'
+        "      smells:\n"
+        f"        {SMELL_ARGUMENTS}: {{enabled: false}}\n"
+    )
+    root = _project(tmp_path, health)
+
+    from_root = compute_health(root, include_tests=True)
+    from_pkg = compute_health(root / "pkg", include_tests=True)
+    assert [f for f in from_root.findings if f.smell == SMELL_ARGUMENTS] == []
+    assert [f for f in from_pkg.findings if f.smell == SMELL_ARGUMENTS] == []
+
+    root_smells = collect_smells(root, thresholds=health_rules(root))
+    pkg_smells = collect_smells(root / "pkg", thresholds=health_rules(root / "pkg"))
+    assert [
+        r.finding.smell for r in root_smells.records if r.finding.smell == SMELL_ARGUMENTS
+    ] == []
+    assert [r.finding.smell for r in pkg_smells.records if r.finding.smell == SMELL_ARGUMENTS] == []
+
+
 def test_a_section_matching_no_file_is_refused_not_ignored(tmp_path: Path):
     health = (
         f'health:\n  paths:\n    "scripts/**":\n      smells:\n        {SMELL_LARGE}: '
