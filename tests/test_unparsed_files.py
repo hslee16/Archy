@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from archy import mcp_runs_graph
 from archy.cli import main
+from archy.cli_render_github import check_annotations, github_lines
 from archy.dsm import build_dsm, render_json
 from archy.graph import UnparsedFileWarning, build_graph
 from archy.graph_assemble import unparsed_files
@@ -341,3 +342,19 @@ def test_github_format_annotates_the_file_as_a_warning(project: Path, command: s
         "::warning file=src/app/bad.py,title=archy file did not parse::"
         "did not parse cleanly, so edges may be missing"
     ) in result.stdout.splitlines()
+
+
+def test_a_newline_in_a_name_past_the_cap_starts_no_workflow_command(tmp_path: Path):
+    hostile = "z\n::error title=injected::boom.py"
+    files = [f"a{i:02}.py" for i in range(10)] + [hostile]
+    lines = github_lines(check_annotations((), (), root=tmp_path, unparsed_files=files))
+
+    printed = "\n".join(lines).splitlines()
+    assert any("::error" in line for line in printed), "the hostile name must be printed"
+    assert not any(line.startswith("::error") for line in printed)
+
+
+def test_a_file_listed_twice_is_annotated_once(tmp_path: Path):
+    lines = github_lines(check_annotations((), (), root=tmp_path, unparsed_files=["v.py", "v.py"]))
+
+    assert len(lines) == 1

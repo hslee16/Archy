@@ -106,7 +106,9 @@ def _plain(a: Annotation) -> str:
         if a.path and a.line is not None
         else (f"{a.path}: " if a.path else "")
     )
-    return f"archy: {where}{a.title}: {a.message}"
+    line = f"archy: {where}{a.title}: {a.message}"
+    # A newline in a file name would otherwise start a line the runner reads as a command.
+    return line.replace("\r", "%0D").replace("\n", "%0A")
 
 
 def github_lines(annotations: Sequence[Annotation]) -> list[str]:
@@ -235,12 +237,15 @@ def _unparsed(files: Iterable[str], anchor: _Anchor) -> list[Annotation]:
             message="did not parse cleanly, so edges may be missing",
             path=anchor.path_of(f),
         )
-        for f in files
+        for f in dict.fromkeys(files)
     ]
 
 
 def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[Annotation]:
-    """One annotation per finding the diff reports as added.
+    """One annotation per finding the diff reports as added, then the unparsed files.
+
+    A file of the current tree that did not parse cleanly is a warning even under
+    `--strict`, whether or not the baseline had it.
 
     An error only under `--strict`, the one case where the command fails on it;
     otherwise a warning, so the annotation never claims a failure the exit code
@@ -300,7 +305,10 @@ def check_annotations(
     presence_failure: str | None = None,
     unparsed_files: Iterable[str] = (),
 ) -> list[Annotation]:
-    """One error per failing finding; callers pass only SDP violations in error mode."""
+    """One error per failing finding, then a warning per file in `unparsed_files`.
+
+    Callers pass only SDP violations in error mode.
+    """
     anchor = _Anchor(root=root, bases=_anchor_candidates(root))
     annotations = [
         *(_violation(v, "error", "", anchor) for v in violations),
