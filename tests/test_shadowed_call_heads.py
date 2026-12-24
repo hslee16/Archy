@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -91,6 +92,11 @@ def test_a_name_the_scope_binds_is_not_the_import(body: str) -> None:
         "def f(app):\n    class C:\n        import app\n        app.run()\n",
         "def f(app):\n    class C:\n        global app\n        app.run()\n",
         "def f(app):\n    class C:\n        app = z\n        app.run()\n",
+        "def f(app):\n    class C:\n        import app\n"
+        "        def g(self, x=app.a()):\n            pass\n",
+        "def f(app):\n    class C:\n        import app\n        g = lambda x=app.a(): x\n",
+        "def f(app):\n    class C:\n        import app\n"
+        "        def g(self) -> app.T():\n            pass\n",
         "def f():\n    app = None\n    def g():\n        nonlocal app\n        import app\n"
         "    app.run()\n",
         "def f(v):\n    match v:\n        case app.X:\n            app.run()\n",
@@ -136,6 +142,60 @@ def test_deeply_nested_functions_do_not_recurse() -> None:
     source = "\n".join(["import app", *lines, f"{'    ' * 400}app.run()"])
 
     assert [call.head for call in parse_source(source.encode()).calls] == ["app"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "x = " + " + ".join(["app.a()"] * 3000),
+        "x = " + "app.a(" * 1500 + ")" * 1500,
+    ],
+)
+def test_a_deep_expression_is_read_without_climbing_to_the_root(
+    source: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asking each call for its parents took 40 s here; the walk asks no node for one."""
+    walked: list[int] = []
+    original = parse_shadowing._enters
+
+    def counting(node: Node, child: Node) -> bool:
+        walked.append(node.id)
+        return original(node, child)
+
+    monkeypatch.setattr(parse_shadowing, "_enters", counting)
+    started = time.perf_counter()
+
+    calls = parse_source(f"import app\n{source}\n".encode()).calls
+
+    assert len(calls) >= 1500
+    assert len(walked) < 8 * len(calls)
+    assert time.perf_counter() - started < 10
+
+
+def test_a_call_on_a_local_that_names_no_import_is_still_listed() -> None:
+    assert [call.head for call in parse_source(b"def f(x):\n    x.run()\n").calls] == ["x"]
+
+
+def test_functions_without_a_call_to_judge_are_not_walked(monkeypatch: pytest.MonkeyPatch) -> None:
+    walked: list[str] = []
+    original = parse_shadowing._enters
+
+    def counting(node: Node, child: Node) -> bool:
+        walked.append(node.type)
+        return original(node, child)
+
+    monkeypatch.setattr(parse_shadowing, "_enters", counting)
+
+    parse_source(b"import app\napp.run()\n" + b"def f():\n    x = 1\n" * 50)
+
+    assert walked.count("function_definition") == 0
+
+
+def test_a_deeply_wrapped_target_does_not_recurse() -> None:
+    target = "(" * 2000 + "app" + ")" * 2000
+    source = f"import app\ndef f():\n    {target} = 1\n    app.run()\n"
+
+    assert parse_source(source.encode()).calls == ()
 
 
 def test_the_reported_project_has_no_edge_from_a_shadowed_call(tmp_path: Path) -> None:
