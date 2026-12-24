@@ -118,11 +118,11 @@ def _keys(report_side: str, diff) -> dict[str, set]:
     }
 
 
-def _assert_resolved(diff, old: dict[str, set], new: dict[str, set], kind: str, gone: set) -> None:
+def _assert_resolved(diff, kind: str, added: set, gone: set) -> None:
     """`gone` left the set. A cycle now inside a larger new one grew instead (#1560)."""
     grown = set()
     if kind == "cycles":
-        grown = {c for c in gone if any(c < other for other in new[kind] - old[kind])}
+        grown = {c for c in gone if any(c < other for other in added)}
         assert _keys("grown", diff)[kind] == grown
     assert _keys("resolved", diff)[kind] == gone - grown, kind
 
@@ -133,7 +133,7 @@ def _assert_sets(diff, old: dict[str, set], new: dict[str, set], dead_now: set) 
         if kind == "required":
             resolved = {(must, m) for must, m in resolved if must not in dead_now}
         assert _keys("added", diff)[kind] == new[kind] - old[kind], kind
-        _assert_resolved(diff, old, new, kind, resolved)
+        _assert_resolved(diff, kind, new[kind] - old[kind], resolved)
 
 
 def _assert_score_delta(diff, before, after) -> None:
@@ -536,7 +536,7 @@ def _simulate(tc, seen: Counter[str]) -> None:
     old, new = _findings(nodes, edges), _findings(nodes, result)
     for kind in ("cycles", "violations", "sdp"):
         assert _keys("added", report)[kind] == new[kind] - old[kind], kind
-        _assert_resolved(report, old, new, kind, old[kind] - new[kind])
+        _assert_resolved(report, kind, new[kind] - old[kind], old[kind] - new[kind])
     _assert_deltas(report, nodes, edges, result)
 
     closing = _closing_edges(nodes, edges, result, added)
