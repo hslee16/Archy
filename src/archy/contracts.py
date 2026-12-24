@@ -671,7 +671,8 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path, project_dir: Path) -> Use
         session_options["include_external_packages"] = "True"
 
     return UserOptions(
-        session_options=session_options, contracts_options=_forbidden_contracts(config)
+        session_options=session_options,
+        contracts_options=_forbidden_contracts(config, set(external_graph.nodes)),
     )
 
 
@@ -714,7 +715,7 @@ def _forbids_external_package(config: LayerConfig, external_roots: set[str]) -> 
     )
 
 
-def _forbidden_contracts(config: LayerConfig) -> list[dict[str, object]]:
+def _forbidden_contracts(config: LayerConfig, modules: set[str]) -> list[dict[str, object]]:
     layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
     return [
         {
@@ -722,9 +723,11 @@ def _forbidden_contracts(config: LayerConfig) -> list[dict[str, object]]:
             # repeated rule or a layer name can produce, and archy never reads it.
             "name": f"{rule.from_layer} layer must not reach {rule.to_layer} layer",
             "type": "forbidden",
-            "source_modules": _to_import_linter_expressions(layer_modules.get(rule.from_layer, ())),
+            "source_modules": _to_import_linter_expressions(
+                layer_modules.get(rule.from_layer, ()), modules
+            ),
             "forbidden_modules": _to_import_linter_expressions(
-                layer_modules.get(rule.to_layer, ())
+                layer_modules.get(rule.to_layer, ()), modules
             ),
         }
         for rule in config.forbid
@@ -789,7 +792,7 @@ def _same_file(location: str, scanned: Path) -> bool:
         return False
 
 
-def _to_import_linter_expressions(patterns: Iterable[str]) -> list[str]:
+def _to_import_linter_expressions(patterns: Iterable[str], modules: set[str]) -> list[str]:
     """Translate archy layer patterns into import-linter module expressions.
 
     The two dialects disagree on one thing, and it is the one archy tells
@@ -806,13 +809,40 @@ def _to_import_linter_expressions(patterns: Iterable[str]) -> list[str]:
     would add nothing and would report `pkg.**` as matching no module every
     time `pkg` is a leaf, which is noise archy itself generated.
 
-    Nothing else is rewritten. A bare `pkg` keeps whatever `as_packages`
-    gives it, which is how every existing config already behaves.
+    A `**` further in differs the same way, and is written out both with and
+    without it (#1582). Nothing else is rewritten. A bare `pkg` keeps whatever
+    `as_packages` gives it, which is how every existing config already behaves.
     """
     expressions: list[str] = []
     for pattern in patterns:
-        expressions.append(pattern[: -len(".**")] if pattern.endswith(".**") else pattern)
+        expression = pattern[: -len(".**")] if pattern.endswith(".**") else pattern
+        expressions.extend(_zero_segment_spellings(expression, modules))
     return list(dict.fromkeys(expressions))
+
+
+def _zero_segment_spellings(expression: str, modules: set[str]) -> list[str]:
+    """`a.**.b` as import-linter needs it to mean what archy means: also `a.b`.
+
+    Only spellings that name a module are kept, because import-linter refuses a
+    literal one it cannot find. With none, the expression is left to be reported
+    as matching nothing.
+    """
+    first, *rest = expression.split(".")
+    if "**" not in rest:
+        return [expression]
+    spellings = [[first]]
+    for segment in rest:
+        kept = [[*spelling, segment] for spelling in spellings]
+        spellings = kept + spellings if segment == "**" else kept
+    names = [".".join(spelling) for spelling in spellings]
+    return [name for name in names if _names_a_module(name, modules)] or [expression]
+
+
+def _names_a_module(expression: str, modules: set[str]) -> bool:
+    """Whether import-linter's reading of `expression` (`**` is one or more) finds one."""
+    segments = {"**": r"[^.]+(?:\.[^.]+)*", "*": r"[^.]+"}
+    pattern = re.compile(r"\.".join(segments.get(s, re.escape(s)) for s in expression.split(".")))
+    return any(pattern.fullmatch(module) for module in modules)
 
 
 class _ProjectOnSysPath:
