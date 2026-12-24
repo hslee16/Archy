@@ -78,13 +78,12 @@ from typing import NamedTuple, TypeVar
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import (
-    FunctionComplexity,
     FunctionFeatures,
     extract_function_features,
     extract_token_bags,
 )
 from archy.graph_models import Module
-from archy.parser import ParseResult
+from archy.parse_models import FunctionComplexity, ParseResult
 from archy.path_kinds import is_test_path, project_relative_path
 
 _V = TypeVar("_V")
@@ -167,8 +166,8 @@ class DuplicateGroup(BaseModel):
     `category` is `"duplicate"` (a likely-real duplicate) or `"variant"` (a
     likely-intentional cluster demoted by the semantic de-noiser); a third value
     `"near_miss"` (issue #246) is produced separately by `compute_near_duplicates`
-    for Type-3 (gapped) clones, which share no `shape_hash` and instead carry a
-    graded `similarity`. `variant_reason` names which de-noise signal fired
+    for Type-3 (gapped) clones, whose members do not all share one `shape_hash`,
+    so it carries a graded `similarity` instead. `variant_reason` names which de-noise signal fired
     (`overload` / `property` / `vendored` / `test` / `trivial` / `same_class` /
     `independent`). `vendored` / `test` are pure-path signals (issue #247): every
     member sits in a vendoring/isolation dir or a test suite, so the shared body is
@@ -224,7 +223,8 @@ def _sized_functions(
     size floor with a non-empty shape - the candidate set shared by the exact
     (`compute_duplicates`) and near-miss (`compute_near_duplicates`) passes. The
     resolved `path` matches what `git_cochange` / a graph node emit."""
-    path_by_qual = {m.qualname: str(m.path) for m in modules}
+    # Resolved, as git names a symlinked file by its target.
+    path_by_qual = {m.qualname: str(m.path.resolve()) for m in modules}
     for qual, result in parse_results.items():
         path = path_by_qual.get(qual)
         if path is not None:
@@ -326,17 +326,20 @@ def _jaccard_of_totals(a: Counter[str], total_a: int, b: Counter[str], total_b: 
 _Weighed = tuple[Counter[str], int]
 
 
-def _similarity_toward(floor: float, a: _Weighed, b: _Weighed) -> float:
-    """`_jaccard_of_totals`, or 0.0 for a pair that cannot reach `floor`.
+def _out_of_reach(smaller: int, larger: int, floor: float) -> bool:
+    """Whether the totals alone put a pair under `floor`.
 
-    The overlap is at most the smaller bag and the union at least the larger, so
-    the totals alone rule some pairs out. Divide, as the similarity itself does:
-    `smaller < floor * larger` rounds differently and loses pairs sitting exactly
-    on a floor such as 0.28.
+    The overlap is at most the smaller bag and the union at least the larger.
+    Divide, as the similarity itself does: `floor * larger` and `smaller / floor`
+    round differently and lose pairs sitting exactly on a floor such as 0.28.
     """
+    return bool(larger) and smaller / larger < floor
+
+
+def _similarity_toward(floor: float, a: _Weighed, b: _Weighed) -> float:
+    """`_jaccard_of_totals`, or 0.0 for a pair that cannot reach `floor`."""
     total_a, total_b = a[1], b[1]
-    larger = max(total_a, total_b)
-    if larger and min(total_a, total_b) / larger < floor:
+    if _out_of_reach(min(total_a, total_b), max(total_a, total_b), floor):
         return 0.0
     return _jaccard_of_totals(a[0], total_a, b[0], total_b)
 
@@ -346,6 +349,12 @@ class _Candidate(NamedTuple):
     path: str
     fn: FunctionComplexity
     bag: Counter[str]
+    # Every `(qual, path, fn)` of this shape, this one included. Empty means only itself.
+    copies: tuple[tuple[str, str, FunctionComplexity], ...] = ()
+
+    @property
+    def functions(self) -> tuple[tuple[str, str, FunctionComplexity], ...]:
+        return self.copies or ((self.qual, self.path, self.fn),)
 
 
 class NearDuplicates(BaseModel):
@@ -375,9 +384,11 @@ def compute_near_duplicates(
     threshold, which a small edit barely perturbs. Returns `category="near_miss"`
     groups carrying a `similarity` (the component's weakest edge).
 
-    Only functions with `size >= min_size` whose `shape_hash` is a **singleton**
-    (fewer than 2 occurrences) are candidates: a Type-3 pair are both singletons,
-    and this keeps the near-miss tier disjoint from the exact/near tiers. Because
+    Functions with `size >= min_size` are candidates, one per `shape_hash`: a
+    shape with exact copies is compared once, and a group that matches it lists
+    every copy, so those functions can be in an exact cluster as well (#1244). A
+    group needs two different shapes, and ranks by how many it has, not by how
+    many copies. Because
     Jaccard `>= t` forces the two sizes within a factor `1/t`, candidates are
     sorted by size and each is compared only forward while the size stays in
     band - the cheap prefilter that avoids the O(n^2) blow-up the tiny token
@@ -391,29 +402,32 @@ def compute_near_duplicates(
         items, min_similarity, max_comparisons
     )
 
-    groups = [
-        _near_miss_group(items, members_idx, edge_weight, min_similarity)
+    ranked = [
+        (_near_miss_group(items, members_idx, edge_weight, min_similarity), len(members_idx))
         for members_idx in components.values()
         if len(members_idx) >= DEFAULT_MIN_MEMBERS
     ]
-    groups.sort(key=lambda g: (-(g.similarity or 0.0), -g.redundancy, -g.size))
-    return NearDuplicates(groups=tuple(groups), truncated=truncated)
+    # Copies are the exact tier's redundancy, so they must not lift a group here.
+    ranked.sort(key=lambda r: (-(r[0].similarity or 0.0), -r[0].size * (r[1] - 1), -r[0].size))
+    return NearDuplicates(groups=tuple(g for g, _ in ranked), truncated=truncated)
 
 
 def _near_miss_candidates(sized: list[tuple[str, str, FunctionComplexity]]) -> list[_Candidate]:
-    """Singleton-shaped functions with their token bags, sorted by size.
+    """One function per shape, carrying its copies and token bag, sorted by size.
 
-    Exact-hash already surfaces the rest. Each file is re-parsed at most once.
+    Each file is re-parsed at most once.
     """
-    shape_counts: Counter[str] = Counter(fn.shape_hash for _, _, fn in sized)
+    by_shape: dict[str, list[tuple[str, str, FunctionComplexity]]] = {}
+    for entry in sized:
+        by_shape.setdefault(entry[2].shape_hash, []).append(entry)
     bags_by_path: dict[str, dict[int, Counter[str]]] = {}
     items: list[_Candidate] = []
-    for qual, path, fn in sized:
-        if shape_counts[fn.shape_hash] >= DEFAULT_MIN_MEMBERS:
-            continue
+    for copies in by_shape.values():
+        qual, path, fn = copies[0]
+        # Copies share their normalized tokens, so one bag stands for them all.
         bag = _read_cached(bags_by_path, path, extract_token_bags).get(fn.line)
         if bag:
-            items.append(_Candidate(qual, path, fn, bag))
+            items.append(_Candidate(qual, path, fn, bag, tuple(copies)))
     items.sort(key=lambda it: it.fn.size)
     return items
 
@@ -450,12 +464,11 @@ def _pairs_in_band(items: list[_Candidate], min_similarity: float) -> Iterator[t
     """Each `(i, j)`, `i < j`, whose sizes are close enough to reach the floor.
 
     `items` is sorted by size ascending, so for each `i` the scan over `j` stops
-    at the first size above `size / min_similarity`: no later `j` is in band.
+    at the first size out of reach: no later `j` is in band.
     """
     for i in range(len(items)):
-        limit = items[i].fn.size / min_similarity  # sizes above this cannot reach the floor
         for j in range(i + 1, len(items)):
-            if items[j].fn.size > limit:
+            if _out_of_reach(items[i].fn.size, items[j].fn.size, min_similarity):
                 break
             yield i, j
 
@@ -500,11 +513,12 @@ def _near_miss_group(
     similarity = min(sims) if sims else min_similarity
     # A near-miss group's members differ in size (unlike an exact cluster's
     # one shared size), so use the median as the representative for ranking.
-    sizes = sorted(items[k].fn.size for k in members_idx)
+    functions = [f for k in members_idx for f in items[k].functions]
+    sizes = sorted(fn.size for _, _, fn in functions)
     rep_size = sizes[len(sizes) // 2]
     members = tuple(
         sorted(
-            (_member(items[k].qual, items[k].path, items[k].fn) for k in members_idx),
+            (_member(*f) for f in functions),
             key=_member_sort_key,
         )
     )

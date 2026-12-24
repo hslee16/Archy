@@ -51,7 +51,7 @@ _TOP_LEVEL_KEYS = (
 _LAYER_KEYS = ("modules",)
 
 
-_FORBID_KEYS = ("from", "to")
+_FORBID_KEYS = ("from", "to", "reason")
 
 
 _REQUIRED_KEYS = ("source", "must_reach", "reason", "within")
@@ -81,7 +81,7 @@ def _reject_unknown_keys(
 
     Every unknown key is named, each with its closest allowed spelling when there
     is one, because the usual cause is a typo (`forbidden`, `module`, `enable`).
-    A key with no close match (`reason` on a forbid entry) gets the allowed list
+    A key with no close match (`severity` on a forbid entry) gets the allowed list
     instead, since that is a misunderstanding of the format rather than a slip.
     """
     unknown = [key for key in keys if key not in allowed]
@@ -191,8 +191,17 @@ def _load_yaml(path: Path) -> object:
         return yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictSafeLoader)
     except (OSError, UnicodeError) as exc:
         raise LayerConfigError(f"could not read config at {path}: {exc}") from exc
-    except yaml.YAMLError as exc:
-        raise LayerConfigError(f"could not parse YAML at {path}: {exc}") from exc
+    # PyYAML's constructors leak these for a value they cannot build, such as
+    # the date 2020-13-45 or `!!bool abc` (#1751).
+    except (
+        yaml.YAMLError,
+        ValueError,
+        KeyError,
+        IndexError,
+        AttributeError,
+        RecursionError,
+    ) as exc:
+        raise LayerConfigError(f"could not parse YAML at {path}: {exc!s}") from exc
 
 
 def _parse_exclude(raw: object, path: Path) -> list[str]:
@@ -448,7 +457,12 @@ def _parse_forbid_entry(
     source, target = _require_str_keys(entry, ("from", "to"), "forbid", path)
     _check_known_layer(source, "from", known_layers, path)
     _check_known_layer(target, "to", known_layers, path)
-    return ForbidRule(from_layer=source, to_layer=target)
+    reason = entry.get("reason", "")
+    if not isinstance(reason, str):
+        raise LayerConfigError(f"forbid `reason` must be a string in {path}")
+    # A YAML block scalar keeps its newlines, which would break the line it is printed on.
+    reason = " ".join(reason.split())
+    return ForbidRule(from_layer=source, to_layer=target, reason=reason)
 
 
 def _parse_required(raw: object, path: Path) -> list[RequiredRule]:
@@ -474,6 +488,7 @@ def _parse_required_entry(entry_raw: object, index: int, path: Path) -> Required
     reason = entry.get("reason", "")
     if not isinstance(reason, str):
         raise LayerConfigError(f"required `reason` must be a string in {path}")
+    reason = " ".join(reason.split())
     within = entry.get("within")
     if within is not None and not isinstance(within, str):
         raise LayerConfigError(f"required `within` must be a string in {path}")

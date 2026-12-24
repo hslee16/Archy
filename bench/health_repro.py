@@ -135,6 +135,13 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
     return not (isinstance(parent, ast.If) and _is_elif(parent, child))
 
 
+def _counts_without_nesting(parent: ast.AST, child: ast.AST) -> bool:
+    """One level for this child itself, without deepening what is inside it."""
+    if isinstance(child, ast.ExceptHandler):
+        return True
+    return isinstance(child, ast.IfExp) and isinstance(parent, ast.Assign | ast.Expr)
+
+
 def _depth(node: ast.AST, current: int = 0) -> int:
     """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
     deepest = current
@@ -142,9 +149,7 @@ def _depth(node: ast.AST, current: int = 0) -> int:
         if isinstance(child, _SCOPES):
             continue
         step = 1 if _adds_depth(node, child) else 0
-        if isinstance(child, ast.ExceptHandler) or (
-            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
-        ):
+        if _counts_without_nesting(node, child):
             deepest = max(deepest, current + 1)
         deepest = max(deepest, _depth(child, current + step))
     return deepest
@@ -255,6 +260,16 @@ def _finding_key(path: str, tables: dict, finding: dict) -> tuple[str, int] | No
     return _resolve(tables.get(path, []), name, finding.get("start-line"), inside)
 
 
+def _cs_findings(entry: dict) -> list[tuple[str, dict]]:
+    """(category, function finding) pairs of one file, in the compared categories."""
+    return [
+        (issue["category"], f)
+        for issue in entry.get("review", [])
+        if issue["category"] in CS_CATEGORIES
+        for f in issue.get("functions", [])
+    ]
+
+
 def cs_flags(cs_review: list[dict], tables: dict[str, list[tuple[str, int, int]]]) -> dict:
     """{path: Flags} from `cs review --output-format json`, plus unresolved findings."""
     flags: dict[str, Flags] = {}
@@ -263,13 +278,7 @@ def cs_flags(cs_review: list[dict], tables: dict[str, list[tuple[str, int, int]]
     for entry in cs_review:
         path = entry["path"]
         per_file: Flags = {s: set() for s in COUNTS}
-        findings = [
-            (issue["category"], f)
-            for issue in entry.get("review", [])
-            if issue["category"] in CS_CATEGORIES
-            for f in issue.get("functions", [])
-        ]
-        for category, f in findings:
+        for category, f in _cs_findings(entry):
             key = _finding_key(path, tables, f)
             if key is None:
                 unresolved.append((path, category, f["title"]))
@@ -369,6 +378,33 @@ def _serializable(flags: dict[str, Flags]) -> dict[str, dict[str, list[tuple[str
     return {p: {s: sorted(v) for s, v in f.items()} for p, f in flags.items()}
 
 
+def _measure_reviewed(
+    review: list[dict],
+) -> tuple[
+    dict[str, float],
+    dict[str, Flags],
+    dict[str, list[tuple[str, int, int]]],
+    dict[str, str],
+]:
+    """(cs scores, archy flags, function tables, dropped files) over `cs`'s entries."""
+    scores: dict[str, float] = {}
+    mine: dict[str, Flags] = {}
+    tables: dict[str, list[tuple[str, int, int]]] = {}
+    dropped_files: dict[str, str] = {}  # path -> reason, never counted as clean
+    for entry in review:
+        path = entry["path"]
+        if entry.get("score") is None:
+            dropped_files[path] = NULL_SCORE if Path(path).is_file() else UNREADABLE
+            continue
+        measured = _measure_file(path)
+        if isinstance(measured, str):
+            dropped_files[path] = measured
+            continue
+        mine[path], tables[path] = measured
+        scores[path] = entry["score"]
+    return scores, mine, tables, dropped_files
+
+
 def run_project(name: str, root: Path) -> dict:
     """One unit: archy and `cs` flags for every source file of one project."""
     started = time.time()
@@ -392,21 +428,7 @@ def run_project(name: str, root: Path) -> dict:
         review = json.loads(proc.stdout)
     except json.JSONDecodeError:
         return {"project": name, "status": "error", "reason": proc.stderr[-300:]}
-    scores: dict[str, float] = {}
-    mine: dict[str, Flags] = {}
-    tables: dict[str, list[tuple[str, int, int]]] = {}
-    dropped_files: dict[str, str] = {}  # path -> reason, never counted as clean
-    for entry in review:
-        path = entry["path"]
-        if entry.get("score") is None:
-            dropped_files[path] = NULL_SCORE if Path(path).is_file() else UNREADABLE
-            continue
-        measured = _measure_file(path)
-        if isinstance(measured, str):
-            dropped_files[path] = measured
-            continue
-        mine[path], tables[path] = measured
-        scores[path] = entry["score"]
+    scores, mine, tables, dropped_files = _measure_reviewed(review)
     theirs = cs_flags([e for e in review if e["path"] in scores], tables)
     return {
         "project": name,
@@ -519,20 +541,29 @@ def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     kept = [r for r in rows if r.get("status") == "ok" and r["project"] not in skip]
     pooled, xs, ys = _pool(kept)
     lines = [f"projects: {len(kept)}   files: {sum(r['files'] for r in kept)}"]
-    split = _dropped_split(kept)
-    dropped = ", ".join(f"{reason} {n}" for reason, n in split.items() if n or reason != UNRECORDED)
-    lines.append(f"dropped: {sum(split.values())} ({dropped})")
+    lines.append(_dropped_line(kept))
     lines += [_agreement_line(s, *pooled[s]) for s in COUNTS]
     lines.append(f"file-level spearman (archy smell count vs cs score): {spearman(xs, ys)}")
-    shared, equal, spread = _value_agreement(kept)
-    if shared:
-        lines.append(
-            f"{SMELL_CS_COUNT}: value equal on {equal} of {shared} shared flags "
-            f"({equal / shared:.3f}); archy minus cs: {spread}"
-        )
-        lines.append(f"{SMELL_CS_COUNT}, per project:")
-        lines += [_per_project_line(r) for r in kept]
+    lines += _value_lines(kept)
     return "\n".join(lines)
+
+
+def _dropped_line(kept: list[dict]) -> str:
+    split = _dropped_split(kept)
+    dropped = ", ".join(f"{reason} {n}" for reason, n in split.items() if n or reason != UNRECORDED)
+    return f"dropped: {sum(split.values())} ({dropped})"
+
+
+def _value_lines(kept: list[dict]) -> list[str]:
+    shared, equal, spread = _value_agreement(kept)
+    if not shared:
+        return []
+    return [
+        f"{SMELL_CS_COUNT}: value equal on {equal} of {shared} shared flags "
+        f"({equal / shared:.3f}); archy minus cs: {spread}",
+        f"{SMELL_CS_COUNT}, per project:",
+        *(_per_project_line(r) for r in kept),
+    ]
 
 
 def _should_run(name: str, args: argparse.Namespace, done: set[str]) -> bool:

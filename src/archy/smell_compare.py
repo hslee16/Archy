@@ -30,8 +30,9 @@ identity (no similarity threshold is involved).
 
 archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, compare_smells,
                   smells_from_raw, unreadable_baseline
-archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary, archy.score_compare,
-                  archy.strict_smells, SmellInventory -> archy.diff, archy.smell_diff
+archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
+                  archy.score_compare_models, archy.strict_smells,
+                  SmellInventory -> archy.diff, archy.smell_diff
 """
 
 from __future__ import annotations
@@ -40,7 +41,13 @@ from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 
-from archy.health_models import COMPLEX_METHOD_NOTE, Finding, SkippedFile, Thresholds
+from archy.health_models import (
+    COMPLEX_METHOD_NOTE,
+    MODULE_SCOPE,
+    Finding,
+    SkippedFile,
+    Thresholds,
+)
 from archy.smell_thresholds import HealthRules, PathLimits, as_rules
 
 NO_SMELL_DATA = (
@@ -63,7 +70,7 @@ _UNREAD_DETECTOR = 0
 # Bump when the same source can give different records: a detector or threshold
 # rule, the body fingerprint or the signature. `tests/test_diff_smells.py` pins
 # the records of a sample, so such a change cannot land without it.
-DETECTOR_VERSION = 4
+DETECTOR_VERSION = 6
 
 
 class SmellRecord(BaseModel):
@@ -123,6 +130,9 @@ class SmellDiff(BaseModel):
     # Findings a `# archy: disable=` comment now hides. Not cleared: the code
     # still has them.
     newly_suppressed: tuple[Finding, ...] = ()
+    # Findings a removed `# archy: disable=` comment now exposes. Not gained:
+    # the baseline already carried them, but the change makes them actionable.
+    newly_unsuppressed: tuple[Finding, ...] = ()
     # Gained and cleared findings that look like one function moved to another file
     # and edited. A label only: both stay in `gained` and `cleared` (#1467).
     possibly_moved: tuple[PossibleMove, ...] = ()
@@ -175,7 +185,7 @@ def compare_smells(
     # A finding is not called new or gone when the other side could not read its file.
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
-    hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
+    hidden, exposed = _suppression_changes(pairs)
     gained = [r for r in new if not r.suppressed]
     cleared = [r for r in old if not r.suppressed]
     return SmellDiff(
@@ -183,9 +193,19 @@ def compare_smells(
         cleared=_findings(cleared),
         possibly_moved=_possibly_moved(cleared, gained),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
+        newly_unsuppressed=_findings(exposed),
         skipped=_by_path(*baseline.skipped, *current.skipped),
         notes=(COMPLEX_METHOD_NOTE,),
     )
+
+
+def _suppression_changes(
+    pairs: list[tuple[SmellRecord, SmellRecord]],
+) -> tuple[list[SmellRecord], list[SmellRecord]]:
+    """Carried findings that gained a suppression, and those that lost one."""
+    hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
+    exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
+    return hidden, exposed
 
 
 def _possibly_moved(
@@ -198,9 +218,7 @@ def _possibly_moved(
     `_edited` already matched a name and smell within one file, so a leftover cleared
     finding is always in another.
     """
-    pairs, _ = _pair_by(
-        _same_function, sorted(cleared, key=_report_order), sorted(gained, key=_report_order)
-    )
+    pairs, _ = _pair_by(_same_function, _functions_only(cleared), _functions_only(gained))
     return tuple(
         PossibleMove(
             smell=now.finding.smell,
@@ -210,6 +228,11 @@ def _possibly_moved(
         )
         for before, now in pairs
     )
+
+
+def _functions_only(records: list[SmellRecord]) -> list[SmellRecord]:
+    """In report order, without the per-file findings: two files share no identity."""
+    return sorted((r for r in records if r.finding.function != MODULE_SCOPE), key=_report_order)
 
 
 def _same_function(r: SmellRecord) -> Hashable:

@@ -22,7 +22,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from archy.gitlog import refuse_files_outside, resolve_changed_paths, resolve_repo_root
-from archy.graph import DEFAULT_IGNORED_DIRS
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 
 
 class RunAllMatch(BaseModel):

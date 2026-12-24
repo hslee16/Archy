@@ -10,8 +10,10 @@ Usage:
     uv run --with networkx --with pyyaml python bench/run.py --vulture
     uv run --with networkx --with pyyaml python bench/run.py --stdout
 
+The report itself and the axis-independence gate live in `run_report.py`.
+
 archy:owns        archy_score, clone_or_update, fetch_head_sha, load_manifest, loc,
-                  main, pearson, update_shas, vulture_count
+                  main, update_shas, vulture_count
 """
 
 from __future__ import annotations
@@ -19,15 +21,27 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import math
 import os
 import shutil
 import subprocess
 import sys
-from itertools import combinations
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
+from run_report import axis_correlations, moderate_pairs, pearson, redundant_pairs, render_report
+
+__all__ = [
+    "REPO_ROOT",
+    "archy_score",
+    "clone_or_update",
+    "fetch_head_sha",
+    "load_manifest",
+    "loc",
+    "main",
+    "pearson",
+    "update_shas",
+    "vulture_count",
+]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
@@ -197,21 +211,7 @@ def update_shas() -> int:
     return 0
 
 
-def pearson(xs: list[float], ys: list[float]) -> float:
-    m = len(xs)
-    if m < 2:
-        return float("nan")
-    mx = sum(xs) / m
-    my = sum(ys) / m
-    num = sum((x - mx) * (y - my) for x, y in zip(xs, ys, strict=True))
-    dx = math.sqrt(sum((x - mx) ** 2 for x in xs))
-    dy = math.sqrt(sum((y - my) ** 2 for y in ys))
-    if dx == 0 or dy == 0:
-        return float("nan")
-    return num / (dx * dy)
-
-
-def main() -> int:
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--vulture", action="store_true", help="also run vulture")
     parser.add_argument(
@@ -225,17 +225,10 @@ def main() -> int:
         help="refresh non-tag-pinned project SHAs to remote HEAD and exit",
     )
     args = parser.parse_args()
+    return args
 
-    if args.update_shas:
-        return update_shas()
 
-    out_lines: list[str] = []
-
-    def emit(line: str = "") -> None:
-        out_lines.append(line)
-
-    manifest = load_manifest()
-
+def _neutralize_parent_config() -> None:
     # archy's OWN archy.yaml (repo root) excludes `repo_cache` (#213), so that a
     # self-score does not descend into the vendored clones. But `archy score`
     # discovers config by walking UP from the target, and the clones carry no
@@ -248,268 +241,97 @@ def main() -> int:
         WORKDIR.mkdir(parents=True, exist_ok=True)
         (WORKDIR / "archy.yaml").write_text("exclude: []\n")
 
+
+def _score_project(proj: dict) -> tuple[Path, dict] | None:
+    """Clone, pin and score one project; None (after saying why) if any step fails."""
+    try:
+        root = clone_or_update(proj)
+    except subprocess.CalledProcessError as exc:
+        print(f"  CLONE/CHECKOUT FAILED: {exc}", file=sys.stderr)
+        return None
+    src = root / proj["src_dir"]
+    if not src.exists():
+        print(f"  SRC MISSING: {src}", file=sys.stderr)
+        return None
+    try:
+        return src, archy_score(src)
+    except subprocess.CalledProcessError as exc:
+        print(f"  ARCHY FAILED: {exc}", file=sys.stderr)
+        return None
+
+
+def _score_row(proj: dict, src: Path, score: dict) -> dict:
+    comp = score["components"]
+    inputs = score["inputs"]
+    row = {
+        "name": proj["name"],
+        "sha": proj["sha"],
+        "loc": loc(src),
+        "modules": inputs["module_count"],
+        "edges": inputs["edge_count"],
+        "overall": score["overall"],
+        "modularity": comp["modularity"],
+        "acyclicity": comp["acyclicity"],
+        "depth": comp["depth"],
+        "equality": comp["equality"],
+        # complexity was promoted from diagnostic to score axis in v0.20.
+        # Default to 1.0 (the vacuous case the axis uses) for older
+        # archy that doesn't surface it; the bench should always run
+        # against current archy so this is just defensive.
+        "complexity": comp.get("complexity", 1.0),
+        "cycle_count": inputs["cycle_count"],
+        "tangle_ratio": inputs.get("tangle_ratio", 0.0),
+        "propagation_cost": inputs.get("propagation_cost", 0.0),
+        "call_edge_count": inputs.get("call_edge_count", 0),
+        "total_calls": inputs.get("total_calls", 0),
+        "calls_per_edge": inputs.get("calls_per_edge", 0.0),
+        "function_count": inputs.get("function_count", 0),
+        "cc_total": inputs.get("cc_total", 0),
+        "cc_max": inputs.get("cc_max", 0),
+        "cc_mean": inputs.get("cc_mean", 0.0),
+        # Call-weighted Newman Q diagnostic shipped in v0.21. The gap
+        # between unweighted and weighted raw Q is the load-bearing
+        # signal; see docs/research/CALL_WEIGHTED_Q_EMPIRICS.md.
+        "raw_modularity": inputs.get("raw_modularity", 0.0),
+        "raw_modularity_weighted": inputs.get("raw_modularity_weighted", 0.0),
+    }
+    return row
+
+
+def _collect_rows(vulture: bool) -> list[dict]:
+    manifest = load_manifest()
+    _neutralize_parent_config()
     rows: list[dict] = []
     print(f"# benchmark over {len(manifest)} projects", file=sys.stderr)
     for proj in manifest:
         print(f"# {proj['name']:13s} ", end="", file=sys.stderr, flush=True)
-        try:
-            root = clone_or_update(proj)
-        except subprocess.CalledProcessError as exc:
-            print(f"  CLONE/CHECKOUT FAILED: {exc}", file=sys.stderr)
+        scored = _score_project(proj)
+        if scored is None:
             continue
-        src = root / proj["src_dir"]
-        if not src.exists():
-            print(f"  SRC MISSING: {src}", file=sys.stderr)
-            continue
-        try:
-            score = archy_score(src)
-        except subprocess.CalledProcessError as exc:
-            print(f"  ARCHY FAILED: {exc}", file=sys.stderr)
-            continue
-        comp = score["components"]
-        inputs = score["inputs"]
-        row = {
-            "name": proj["name"],
-            "sha": proj["sha"],
-            "loc": loc(src),
-            "modules": inputs["module_count"],
-            "edges": inputs["edge_count"],
-            "overall": score["overall"],
-            "modularity": comp["modularity"],
-            "acyclicity": comp["acyclicity"],
-            "depth": comp["depth"],
-            "equality": comp["equality"],
-            # complexity was promoted from diagnostic to score axis in v0.20.
-            # Default to 1.0 (the vacuous case the axis uses) for older
-            # archy that doesn't surface it; the bench should always run
-            # against current archy so this is just defensive.
-            "complexity": comp.get("complexity", 1.0),
-            "cycle_count": inputs["cycle_count"],
-            "tangle_ratio": inputs.get("tangle_ratio", 0.0),
-            "propagation_cost": inputs.get("propagation_cost", 0.0),
-            "call_edge_count": inputs.get("call_edge_count", 0),
-            "total_calls": inputs.get("total_calls", 0),
-            "calls_per_edge": inputs.get("calls_per_edge", 0.0),
-            "function_count": inputs.get("function_count", 0),
-            "cc_total": inputs.get("cc_total", 0),
-            "cc_max": inputs.get("cc_max", 0),
-            "cc_mean": inputs.get("cc_mean", 0.0),
-            # Call-weighted Newman Q diagnostic shipped in v0.21. The gap
-            # between unweighted and weighted raw Q is the load-bearing
-            # signal; see docs/research/CALL_WEIGHTED_Q_EMPIRICS.md.
-            "raw_modularity": inputs.get("raw_modularity", 0.0),
-            "raw_modularity_weighted": inputs.get("raw_modularity_weighted", 0.0),
-        }
-        if args.vulture:
+        src, score = scored
+        row = _score_row(proj, src, score)
+        if vulture:
             row["vulture_60"] = vulture_count(src, 60)
             row["vulture_90"] = vulture_count(src, 90)
         rows.append(row)
-        msg = f"  overall={score['overall']:.3f}  modules={inputs['module_count']}"
+        msg = f"  overall={score['overall']:.3f}  modules={row['modules']}"
         print(msg, file=sys.stderr)
+    return rows
 
-    rows.sort(key=lambda r: -r["overall"])
 
-    today = dt.date.today().isoformat()
-    cmd = "uv run --with networkx --with pyyaml python bench/run.py"
-    if args.vulture:
-        cmd += " --vulture"
-    emit("# Benchmark results")
-    emit()
-    emit(f"Output of `{cmd}`.")
-    emit(f"SHAs pinned in `bench/projects.yaml`. Captured {today}.")
-    emit()
-    emit("## Score table")
-    emit()
-    cols = [
-        "name",
-        "sha",
-        "modules",
-        "edges",
-        "overall",
-        "modularity",
-        "acyclicity",
-        "depth",
-        "equality",
-        "complexity",
-    ]
-    emit("| " + " | ".join(cols) + " |")
-    emit("| " + " | ".join("---:" if c not in {"name", "sha"} else "---" for c in cols) + " |")
-    for r in rows:
-        cells = [
-            r["name"],
-            f"`{r['sha']}`",
-            str(r["modules"]),
-            str(r["edges"]),
-            f"{r['overall']:.3f}",
-            f"{r['modularity']:.3f}",
-            f"{r['acyclicity']:.3f}",
-            f"{r['depth']:.3f}",
-            f"{r['equality']:.3f}",
-            f"{r['complexity']:.3f}",
-        ]
-        emit("| " + " | ".join(cells) + " |")
-
-    emit()
-    emit("## Pairwise Pearson correlations")
-    emit()
-    axes = ["modularity", "acyclicity", "depth", "equality", "complexity"]
-    cols2 = {a: [r[a] for r in rows] for a in axes}
-    emit("| pair | r |")
-    emit("| --- | ---: |")
-    axis_corrs: list[tuple[str, float]] = []
-    for a, b in combinations(axes, 2):
-        r = pearson(cols2[a], cols2[b])
-        axis_corrs.append((f"{a} ↔ {b}", r))
-        emit(f"| {a} ↔ {b} | {r:+.3f} |")
-
-    emit()
-    emit("## Call-graph diagnostics")
-    emit()
-    emit(
-        "`coverage` = call_edges / import_edges: the fraction of import edges that "
-        "carry at least one resolved call. Static call resolution is partial (dynamic "
-        "dispatch, decorators, and re-exports are not followed), so the call-graph "
-        "diagnostics below are computed on this fraction, not the whole import graph."
-    )
-    emit()
-    emit("| project | sha | modules | edges | call_edges | coverage | total_calls | calls/edge |")
-    emit("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for r in rows:
-        coverage = r["call_edge_count"] / r["edges"] if r["edges"] else 0.0
-        emit(
-            f"| {r['name']} | `{r['sha']}` | {r['modules']} | {r['edges']} | "
-            f"{r['call_edge_count']} | {coverage:.1%} | {r['total_calls']} | "
-            f"{r['calls_per_edge']:.2f} |"
-        )
-
-    emit()
-    emit("## Call-density orthogonality to existing axes")
-    emit()
-    emit("Pearson correlation of `calls_per_edge` against each axis + propagation cost.")
-    emit("Values below `|r| = 0.7` are below the OECD redundancy threshold.")
-    emit()
-    cpe = [r["calls_per_edge"] for r in rows]
-    pc = [r["propagation_cost"] for r in rows]
-    emit("| signal | r vs calls/edge |")
-    emit("| --- | ---: |")
-    for a in axes:
-        emit(f"| {a} | {pearson(cols2[a], cpe):+.3f} |")
-    emit(f"| propagation_cost | {pearson(pc, cpe):+.3f} |")
-
-    emit()
-    emit("## Cyclomatic complexity diagnostics")
-    emit()
-    emit("| project | sha | functions | cc_mean | cc_max |")
-    emit("| --- | --- | ---: | ---: | ---: |")
-    for r in rows:
-        emit(
-            f"| {r['name']} | `{r['sha']}` | {r['function_count']:,} | "
-            f"{r['cc_mean']:.2f} | {r['cc_max']} |"
-        )
-
-    emit()
-    emit("## CC orthogonality to existing axes")
-    emit()
-    emit("Pearson correlation of `cc_mean` against each axis + the two prior diagnostics.")
-    emit("Values below `|r| = 0.7` are below the OECD redundancy threshold.")
-    emit()
-    cm = [r["cc_mean"] for r in rows]
-    emit("| signal | r vs cc_mean |")
-    emit("| --- | ---: |")
-    for a in axes:
-        if a == "complexity":
-            # cc_mean is what the complexity axis is computed from, so the
-            # correlation is mechanical (cc_mean=1 -> complexity=1, monotone
-            # decreasing). Skip to avoid the misleading near-1.0 row.
-            continue
-        emit(f"| {a} | {pearson(cols2[a], cm):+.3f} |")
-    emit(f"| propagation_cost | {pearson(pc, cm):+.3f} |")
-    emit(f"| calls_per_edge | {pearson(cpe, cm):+.3f} |")
-
-    emit()
-    emit("## Call-weighted modularity diagnostic (v0.21)")
-    emit()
-    emit(
-        "Per-project unweighted vs call-weighted raw Newman Q. The gap "
-        "(weighted - unweighted) is the load-bearing signal; see "
-        "`docs/research/CALL_WEIGHTED_Q_EMPIRICS.md`."
-    )
-    emit()
-    emit("| project | sha | unweighted Q | weighted Q | gap |")
-    emit("| --- | --- | ---: | ---: | ---: |")
-    for r in rows:
-        gap = r["raw_modularity_weighted"] - r["raw_modularity"]
-        emit(
-            f"| {r['name']} | `{r['sha']}` | "
-            f"{r['raw_modularity']:+.3f} | "
-            f"{r['raw_modularity_weighted']:+.3f} | "
-            f"{gap:+.3f} |"
-        )
-
-    emit()
-    emit("Pearson correlation of normalized weighted Q against the existing axes.")
-    emit("Lower absolute values indicate stronger orthogonality.")
-    emit()
-    # Normalize raw Q the same way the unweighted axis does, so cross-axis
-    # comparison is on the same [0, 1] scale.
-    qw_norm = [max(0.0, min(1.0, (r["raw_modularity_weighted"] + 0.5) / 1.5)) for r in rows]
-    emit("| signal | r vs weighted Q (normalized) |")
-    emit("| --- | ---: |")
-    for a in axes:
-        emit(f"| {a} | {pearson(cols2[a], qw_norm):+.3f} |")
-
-    if args.vulture:
-        emit()
-        emit("## Vulture findings")
-        emit()
-        emit("| project | sha | LOC | vulture @60% | vulture @90% |")
-        emit("| --- | --- | ---: | ---: | ---: |")
-        # Vulture findings scale with project size, so LOC ordering is more
-        # informative for this table than the score-derived sort above.
-        for r in sorted(rows, key=lambda r: -r["loc"]):
-            emit(
-                f"| {r['name']} | `{r['sha']}` | {r['loc']:,} | "
-                f"{r.get('vulture_60', '?')} | {r.get('vulture_90', '?')} |"
-            )
-
-    # Falsification gate (issue #177). The bench's load-bearing claim is that the
-    # five axes are non-redundant: every inter-axis |r| stays below the OECD
-    # redundancy threshold (0.7). Make that claim FAIL loudly instead of silently
-    # passing if a future formula change pushes a pair into redundancy, and WARN on
-    # the moderate band so the two known depth pairs stay visible rather than buried.
-    REDUNDANT = 0.7
-    MODERATE = 0.5
-    redundant = [(p, r) for p, r in axis_corrs if abs(r) > REDUNDANT]
-    moderate = [(p, r) for p, r in axis_corrs if MODERATE <= abs(r) <= REDUNDANT]
-    emit()
-    emit("## Axis-independence gate")
-    emit()
-    if redundant:
-        emit(
-            f"**FAIL**: {len(redundant)} axis pair(s) exceed the OECD redundancy "
-            f"threshold `|r| > 0.7`:"
-        )
-        for p, r in redundant:
-            emit(f"- `{p}`: `{r:+.3f}`")
-    else:
-        emit(
-            f"**PASS**: all {len(axis_corrs)} axis pairs are below the OECD "
-            f"redundancy threshold `|r| = 0.7`."
-        )
-    if moderate:
-        emit("")
-        emit("Moderate coupling (`0.5 <= |r| <= 0.7`), acceptable but watched:")
-        for p, r in moderate:
-            emit(f"- `{p}`: `{r:+.3f}`")
-    emit()
-
-    report = "\n".join(out_lines) + "\n"
-    if args.stdout:
+def _write_report(report: str, stdout: bool) -> None:
+    if stdout:
         sys.stdout.write(report)
     else:
         RESULTS.write_text(report)
         print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
 
+
+def _gate_exit_code(rows: list[dict]) -> int:
+    """1 if a pair of axes is redundant (issue #177); warns on the moderate band."""
+    corrs = axis_correlations(rows)
+    redundant = redundant_pairs(corrs)
+    moderate = moderate_pairs(corrs)
     if redundant:
         print(
             f"# AXIS-INDEPENDENCE GATE FAILED: {len(redundant)} pair(s) over |r|=0.7: "
@@ -524,6 +346,17 @@ def main() -> int:
             file=sys.stderr,
         )
     return 0
+
+
+def main() -> int:
+    args = _parse_args()
+    if args.update_shas:
+        return update_shas()
+    rows = _collect_rows(args.vulture)
+    rows.sort(key=lambda r: -r["overall"])
+    report = render_report(rows, today=dt.date.today().isoformat(), vulture=args.vulture)
+    _write_report(report, args.stdout)
+    return _gate_exit_code(rows)
 
 
 if __name__ == "__main__":

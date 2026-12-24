@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.gitlog import git_env, resolve_repo_root
-from archy.hotspots import git_churn
+from archy.gitlog import git_churn, git_env, resolve_repo_root
 from tests.git_helpers import git, init_git_repo
 
 

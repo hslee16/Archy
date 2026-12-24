@@ -54,6 +54,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, clone_or_update, load_manifest
 
 RESULTS = REPO_ROOT / "bench" / "duplicates_results.md"
@@ -105,33 +106,58 @@ def main() -> int:
         file=sys.stderr,
     )
 
-    rows: list[dict] = []
-    for proj in manifest:
-        name = proj["name"]
-        print(f"# {name:13s}", end="", file=sys.stderr, flush=True)
-        root = clone_or_update(proj)
-        if root is None:
-            print("  SKIP (clone/checkout failed)", file=sys.stderr)
-            continue
-        src = root / proj.get("src_dir", ".")
-        if not src.exists():
-            print(f"  SKIP (missing src_dir {proj.get('src_dir')})", file=sys.stderr)
-            continue
-        try:
-            payloads = {t: run_duplicates(src, min_nodes=t) for t in THRESHOLDS}
-        except Exception as exc:
-            print(f"  SKIP (sweep error: {exc})", file=sys.stderr)
-            continue
-        row = {"name": name, "sha": proj["sha"]}
-        for t in THRESHOLDS:
-            row[f"groups_{t}"] = int(payloads[t].get("total", 0))
-            row[f"dupfns_{t}"] = int(payloads[t].get("duplicated_functions", 0))
-        rows.append(row)
-        print(
-            "  " + " ".join(f"n{t}={row[f'groups_{t}']}" for t in THRESHOLDS),
-            file=sys.stderr,
-        )
+    rows = [row for proj in manifest if (row := _sweep_project(proj)) is not None]
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        per_project={
+            key: [r[key] for r in rows]
+            for t in THRESHOLDS
+            for key in (f"groups_{t}", f"dupfns_{t}")
+        },
+    )
+    report = _report(rows)
+    if args.stdout:
+        sys.stdout.write(report)
+    else:
+        RESULTS.write_text(report)
+        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+    return 0
 
+
+def _sweep_project(proj: dict) -> dict | None:
+    name = proj["name"]
+    print(f"# {name:13s}", end="", file=sys.stderr, flush=True)
+    root = clone_or_update(proj)
+    if root is None:
+        print("  SKIP (clone/checkout failed)", file=sys.stderr)
+        return None
+    src = root / proj.get("src_dir", ".")
+    if not src.exists():
+        print(f"  SKIP (missing src_dir {proj.get('src_dir')})", file=sys.stderr)
+        return None
+    try:
+        payloads = {t: run_duplicates(src, min_nodes=t) for t in THRESHOLDS}
+    except Exception as exc:
+        print(f"  SKIP (sweep error: {exc})", file=sys.stderr)
+        return None
+    row = {"name": name, "sha": proj["sha"]}
+    for t in THRESHOLDS:
+        row[f"groups_{t}"] = int(payloads[t].get("total", 0))
+        row[f"dupfns_{t}"] = int(payloads[t].get("duplicated_functions", 0))
+    print(
+        "  " + " ".join(f"n{t}={row[f'groups_{t}']}" for t in THRESHOLDS),
+        file=sys.stderr,
+    )
+    return row
+
+
+def _median(rows: list[dict], key: str) -> str:
+    vals = [r[key] for r in rows if isinstance(r[key], int)]
+    return f"{statistics.median(vals):.1f}" if vals else "n/a"
+
+
+def _report(rows: list[dict]) -> str:
     out_lines: list[str] = []
 
     def emit(line: str = "") -> None:
@@ -169,14 +195,10 @@ def main() -> int:
     emit("## Aggregate (median across projects)")
     emit()
 
-    def median(key: str) -> str:
-        vals = [r[key] for r in rows if isinstance(r[key], int)]
-        return f"{statistics.median(vals):.1f}" if vals else "n/a"
-
     emit("| min-nodes | median groups | median dup fns |")
     emit("| ---: | ---: | ---: |")
     for t in THRESHOLDS:
-        emit(f"| {t} | {median(f'groups_{t}')} | {median(f'dupfns_{t}')} |")
+        emit(f"| {t} | {_median(rows, f'groups_{t}')} | {_median(rows, f'dupfns_{t}')} |")
 
     emit()
     emit("## FP spot-check")
@@ -190,13 +212,7 @@ def main() -> int:
         "is the template."
     )
 
-    report = "\n".join(out_lines) + "\n"
-    if args.stdout:
-        sys.stdout.write(report)
-    else:
-        RESULTS.write_text(report)
-        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
-    return 0
+    return "\n".join(out_lines) + "\n"
 
 
 if __name__ == "__main__":

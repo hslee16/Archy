@@ -622,7 +622,7 @@ Results either side of those fixes should not be pooled.
 The feature stays. It is cheap, it is derived rather than hand-authored, and
 `--check` keeps it from rotting; this repository gates itself on it because a
 stale generated block is worse than none. What does not stay is any claim that
-it helps a model, and the README entry now says so with the number attached.
+it helps a model, and the README entry at the time said so with the number attached.
 
 The transferable finding is narrower and more useful than the feature: **on this
 rig, at this size, delivering a fact to the model costs more than letting it
@@ -665,7 +665,7 @@ and would need its own pre-registration. The declared half of #387 stands.
 
 ## Study 10: would a diff-scoped "you re-implemented an existing function" finding be right?
 
-[`archy duplicates`](../README.md) reports the duplication backlog of a whole tree. A
+[`archy duplicates`](CLI.md#all-commands) reports the duplication backlog of a whole tree. A
 reviewer asks something narrower at change time: did this diff add a function that
 already exists? Keeping only the clusters with one member in the diff's added lines and
 one that already existed at base would turn the report into that check
@@ -781,7 +781,7 @@ What survived is a narrower and more defensible job. A competitive analysis I
 ran against the most successful tool in the adjacent category found the
 distinction is **descriptive versus normative**. Navigation-first graph tools
 describe the structure that *exists*: what is here, what calls what. They are
-better at that than archy is, and archy's README says so by name.
+better at that than archy is, and [`BACKGROUND.md`](BACKGROUND.md) says so by name.
 
 archy holds the structure you *declared*: layers, forbidden edges, an
 acyclicity invariant, a recorded score baseline. That job needs user-supplied
@@ -807,6 +807,9 @@ about the three archy surfaces that miss it.
 
 ## What I decided, 2026-07-27: archy is finished, not abandoned
 
+> A record of the position on that date, not the current one. The current status is at the top of
+> [`ROADMAP.md`](ROADMAP.md).
+
 Six studies. The tool works and I am no longer adding to it.
 
 **The argument, in one paragraph.** There were only ever two ways to justify
@@ -823,6 +826,9 @@ Python versions and three operating systems. Bugs get fixed. Pull requests get
 reviewed. The `good first issue` tickets stay open and several have already been
 landed by people who are not me. What stops is me driving new features, and the
 roadmap is marked closed rather than quietly left to rot.
+
+*(Added 2026-12-21: the [roadmap](ROADMAP.md) is open again, narrowed to the loop
+archy already serves. The measurements above stand.)*
 
 **What I am explicitly not claiming.** Not that archy is useless: it catches a
 real defect, and a separate study found that once one of these lands it is never

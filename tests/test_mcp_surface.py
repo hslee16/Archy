@@ -52,27 +52,32 @@ def test_all_tools_declare_output_schema():
         assert schema.get("type") == "object", f"{tool.name} outputSchema is not an object"
 
 
-def test_output_schema_advertises_every_computed_field():
-    server = create_server()
+def _computed_fields(server) -> list[tuple[str, str, str, set[str]]]:
+    """(tool, model, computed field, properties the tool's schema gives that model)."""
     schemas = {tool.name: _output_schema(tool) for tool in asyncio.run(server.list_tools())}
-    seen: set[tuple[str, str]] = set()
-    missing: list[str] = []
+    rows = []
     for tool in server._tool_manager.list_tools():
         schema = schemas[tool.name]
         assert schema is not None, tool.name
         for model in _return_models(tool.fn):
             props = _schema_properties_named(schema, model.__name__)
-            for field_name in model.model_computed_fields:
-                seen.add((model.__name__, field_name))
-                if field_name not in props:
-                    missing.append(f"{tool.name} {model.__name__}.{field_name}")
+            rows += [(tool.name, model.__name__, f, props) for f in model.model_computed_fields]
+    return rows
+
+
+def test_output_schema_advertises_every_computed_field():
+    rows = _computed_fields(create_server())
+    seen = {(model, field) for _, model, field, _ in rows}
+    missing = [
+        f"{tool} {model}.{field}" for tool, model, field, props in rows if field not in props
+    ]
 
     assert ("Impact", "empty_caveat") in seen
     assert ("Affected", "empty_caveat") in seen
     assert ("Affected", "deleted_reason") in seen
     assert ("StrictVerdict", "passed") in seen
     assert ("StrictVerdict", "reason") in seen
-    assert ("ConventionsReport", "gate_modules") in seen
+    assert ("RankedConventions", "gate_modules") in seen
     assert ("LayerCoverage", "layers_present") in seen
     assert missing == []
 
@@ -139,6 +144,42 @@ def test_manager_for_reuses_or_evicts_by_config(tmp_path: Path):
         for manager in set(created):
             manager.stop()
         _MANAGERS.clear()
+
+
+def test_a_subtree_that_loses_ownership_retires_its_manager(tmp_path: Path):
+    """#1615: `git init` above a served folder must stop the folder's watcher."""
+    from archy.mcp_runs import _MANAGERS, _manager_for
+
+    root = tmp_path / "repo"
+    child = root / "pkg"
+    child.mkdir(parents=True)
+    (child / "m.py").write_text("x = 1\n")
+    manager = _manager_for(child)
+    assert manager is not None
+    assert len(_MANAGERS) == 1
+
+    _init_git_repo(root)
+
+    assert _manager_for(child) is None
+    assert _MANAGERS == {}
+    assert manager.watching is False
+
+
+def test_a_parent_manager_retires_a_child_manager(tmp_path: Path):
+    """#1615: a child served before its parent must not keep a second index."""
+    from archy.mcp_runs import _MANAGERS, _manager_for
+
+    base = tmp_path / "g4"
+    child = base / "sub" / "child"
+    child.mkdir(parents=True)
+    (child / "m.py").write_text("x = 1\n")
+    child_manager = _manager_for(child)
+    parent_manager = _manager_for(base)
+    assert child_manager is not None and parent_manager is not None
+
+    assert _manager_for(child) is None
+    assert list(_MANAGERS.values()) == [parent_manager]
+    assert child_manager.watching is False
 
 
 def _subdir_project(root: Path) -> Path:

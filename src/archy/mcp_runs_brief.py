@@ -17,9 +17,9 @@ from archy.conventions import (
     compute_module_view,
 )
 from archy.conventions_models import (
-    REGISTRY_LITERAL_NAMES_SHOWN,
-    ConventionsReport,
     ModuleView,
+    RankedConventions,
+    ranked,
 )
 from archy.graph import (
     DEFAULT_MAX_MODULES,
@@ -34,7 +34,6 @@ from archy.layers import (
     load_config,
 )
 from archy.mcp_payloads import (
-    BriefConventions,
     BriefPayload,
     ContractsPayload,
 )
@@ -49,16 +48,22 @@ from archy.scan_config import (
 )
 
 
-def run_conventions(path: Path, *, min_family: int, include_tests: bool) -> ConventionsReport:
+def run_conventions(
+    path: Path, *, min_family: int, include_tests: bool, top_n: int = 12
+) -> RankedConventions:
     if min_family < 2:
         raise ValueError(f"min_family must be >= 2; got {min_family}")
-    return compute_conventions(
+    if top_n < 1:
+        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    report = compute_conventions(
         path,
         **graph_kwargs(path),
         max_modules=resolve_max_modules(path),
         min_family=min_family,
         include_tests=include_tests,
     )
+    # Every literal name: only the summaries cap them (#614).
+    return ranked(report, top_n=top_n, names=None)
 
 
 def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleView:
@@ -108,7 +113,7 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
     checked, reason = _brief_verdict(config, coverage, contracts)
 
     return BriefPayload(
-        conventions=_bound_conventions(report, top_n),
+        conventions=ranked(report, top_n=top_n),
         coverage=coverage,
         coverage_error=coverage_error,
         contracts=contracts,
@@ -163,32 +168,4 @@ def _unverified_forbid_reason(
         f"{stem}, but this brief runs no direct-edge check and the layers "
         "govern too little of the graph to verify them; "
         "archy_brief(contracts=True) evaluates them transitively via import-linter."
-    )
-
-
-def _bound_conventions(report: ConventionsReport, top_n: int) -> BriefConventions:
-    """Truncate the ranked sections to `top_n`, recording the untruncated totals."""
-    fields = {name: getattr(report, name) for name in ConventionsReport.model_fields}
-    fields.update(
-        naming=report.naming[:top_n],
-        surfaces=report.surfaces[:top_n],
-        bases=report.bases[:top_n],
-        registries=tuple(
-            r.model_copy(update={"literal_names": r.literal_names[:REGISTRY_LITERAL_NAMES_SHOWN]})
-            for r in report.registries[:top_n]
-        ),
-    )
-    return BriefConventions(
-        **fields,
-        top_n=top_n,
-        totals={
-            "naming": len(report.naming),
-            "surfaces": len(report.surfaces),
-            "gates": len(report.gates),
-            "errors": len(report.errors),
-            "bases": len(report.bases),
-            "registries": len(report.registries),
-            "export_gaps": len(report.export_gaps),
-            "doc_gaps": len(report.doc_gaps),
-        },
     )

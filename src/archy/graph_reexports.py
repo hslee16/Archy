@@ -1,0 +1,190 @@
+"""Which names each package re-exports, and the module each one lands in.
+
+archy:mirrored-by _build_reexports -> archy.conventions_collect, archy.graph_assemble,
+                  archy.simulate_rewrite
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Mapping
+from typing import NamedTuple
+
+from archy.graph_bindings import Namespaces
+from archy.graph_models import Module
+from archy.graph_resolve import (
+    Reexports,
+    _local_bindings,
+    _resolve_relative_base,
+    _src_layout_base,
+)
+from archy.parse_models import STAR_BINDING, ImportRef, ParseResult
+
+
+def _build_reexports(
+    modules: list[Module],
+    parse_results: Mapping[str, ParseResult],
+    internal_qualnames: set[str],
+) -> Reexports:
+    # Re-exports live in package __init__.py files. For each `from .x import Foo`
+    # (or absolute self-reference), retain the source module AND symbol name so
+    # an alias at one hop does not change which binding the next hop follows. The
+    # consumer-side resolver can route `from pkg import Foo` to `pkg.x` instead
+    # of falling back to `pkg`.
+    maps = _package_maps(modules, parse_results, internal_qualnames)
+    spaces = Namespaces(
+        {m.qualname: m for m in modules},
+        parse_results,
+        lambda ref, module: _base_of(ref, module, internal_qualnames),
+        lambda ref, module: _reexport_source(ref, module, internal_qualnames),
+    )
+    chains = _Chains(maps, internal_qualnames, spaces)
+    targets: dict[str, dict[str, str]] = {}
+    names: dict[str, dict[str, str | None]] = {}
+    for package, name in _reexported_names(maps, spaces):
+        final = chains.final(package, name)
+        if final is not None:
+            targets.setdefault(package, {})[name], names.setdefault(package, {})[name] = final
+    return Reexports(targets, names)
+
+
+def _package_maps(
+    modules: list[Module],
+    parse_results: Mapping[str, ParseResult],
+    internal_qualnames: set[str],
+) -> dict[str, dict[str, tuple[str, str]]]:
+    """Each package's re-export bindings as written, chains not yet followed."""
+    maps = {
+        m.qualname: _package_reexports(m, parse_results[m.qualname], internal_qualnames)
+        for m in modules
+        if m.is_package and m.qualname in parse_results
+    }
+    return {package: pkg_map for package, pkg_map in maps.items() if pkg_map}
+
+
+def _reexported_names(
+    maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
+) -> Iterator[tuple[str, str]]:
+    """Every (package, name) re-exported, and every submodule name `__init__` may bind."""
+    yield from ((package, name) for package, name_map in maps.items() for name in name_map)
+    yield from _bound_submodules(maps, spaces)
+
+
+def _bound_submodules(
+    maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
+) -> Iterator[tuple[str, str]]:
+    """The submodule names `__init__` may bind that no `from` import re-exports."""
+    for qualname in spaces.modules:
+        package, _, name = qualname.rpartition(".")
+        if name not in maps.get(package, {}) and _may_bind(spaces, package, name):
+            yield package, name
+
+
+def _may_bind(spaces: Namespaces, package: str, name: str) -> bool:
+    """Whether `package`'s `__init__` binds `name` other than by `from x import`."""
+    module = spaces.modules.get(package)
+    result = spaces.parses.get(package) if module and module.is_package else None
+    if result is None:
+        return False
+    # A star import binds names that cannot be listed, so it may bind any.
+    bound = {bound for bound, _ in result.bindings}
+    return bool(bound & {name, STAR_BINDING}) or name in _aliased_imports(result)
+
+
+def _aliased_imports(result: ParseResult) -> set[str]:
+    plain = (ref for ref in result.imports if not ref.imported_names)
+    return {alias for ref in plain for alias in ref.imported_aliases if alias}
+
+
+def _base_of(ref: ImportRef, module: Module, internal_qualnames: set[str]) -> str | None:
+    """The module `ref` in `module` imports from, or names."""
+    if ref.is_relative:
+        return _resolve_relative_base(ref.module, module)
+    return _src_layout_base(ref.module, internal_qualnames)
+
+
+def _package_reexports(
+    package: Module, result: ParseResult, internal_qualnames: set[str]
+) -> dict[str, tuple[str, str]]:
+    pkg_map: dict[str, tuple[str, str]] = {}
+    for ref in result.imports:
+        source = _reexport_source(ref, package, internal_qualnames)
+        if source is None:
+            continue
+        for name, local in _local_bindings(ref):
+            pkg_map[local] = (source, name)
+    return pkg_map
+
+
+class _Chains(NamedTuple):
+    """Follows one re-exported name to the module that has it."""
+
+    maps: dict[str, dict[str, tuple[str, str]]]
+    modules: set[str] | frozenset[str]
+    spaces: Namespaces | None
+    max_depth: int = 8
+
+    def final(
+        self, package: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()
+    ) -> tuple[str, str | None] | None:
+        """Where `from package import name` lands, or None for the default rule.
+
+        A -> B -> A re-exports stop at the first repeat, and `max_depth` bounds
+        a long chain.
+        """
+        # If pkg/__init__.py re-exports name X from pkg.sub, and pkg.sub/__init__.py
+        # re-exports X from pkg.sub.impl, the consumer's `from pkg import X`
+        # should land on pkg.sub.impl, following source names through any aliases.
+        step = self._step(package, name)
+        if step is None:
+            return None
+        source, source_name = step
+        if source_name is None:
+            return step
+        seen = seen | {(package, name)}
+        if (source, source_name) in seen:
+            return package, name
+        if len(seen) > self.max_depth:
+            return step
+        return self.final(source, source_name, seen) or self._module(source, source_name) or step
+
+    def _step(self, package: str, name: str) -> tuple[str, str | None] | None:
+        """One hop: what `package`'s `__init__` takes `name` from."""
+        if self.spaces is None or f"{package}.{name}" not in self.modules:
+            return self.maps.get(package, {}).get(name)
+        return self.spaces.binding(package, name)
+
+    def _module(self, source: str, name: str) -> tuple[str, None] | None:
+        """A name that turns out to be a module (`from .sub import leaf`) ends the
+        chain ON that module, not on the package holding it (#1744).
+        """
+        submodule = f"{source}.{name}"
+        return (submodule, None) if submodule in self.modules else None
+
+
+def _follow_reexport_chains(
+    maps: dict[str, dict[str, tuple[str, str]]], *, max_depth: int = 8
+) -> dict[str, dict[str, str]]:
+    """Each (package, name) -> module map, with chains followed; no module knowledge."""
+    chains = _Chains(maps, frozenset(), None, max_depth)
+    return {
+        package: {name: (chains.final(package, name) or step)[0] for name, step in names.items()}
+        for package, names in maps.items()
+    }
+
+
+def _reexport_source(
+    ref: ImportRef,
+    package: Module,
+    internal_qualnames: set[str],
+) -> str | None:
+    if not ref.imported_names:
+        return None
+    if ref.is_relative:
+        base = _resolve_relative_base(ref.module, package)
+    else:
+        base = _src_layout_base(ref.module, internal_qualnames)
+        if base != package.qualname and not base.startswith(package.qualname + "."):
+            # Re-exports of *external* modules don't help us resolve cycles inside
+            # the project, so we skip them.
+            return None
+    return base if base in internal_qualnames else None

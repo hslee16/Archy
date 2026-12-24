@@ -9,7 +9,6 @@ archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,15 +17,18 @@ from archy.cli_render_common import (
     _format_lines,
     _gate_row,
     _indent_block,
+    _json_names,
     _location,
     _name_is_the_rule,
     _rule_of,
 )
+from archy.cli_render_contracts import _contract_lines
 from archy.contracts import (
     ContractsResult,
 )
 from archy.conventions_models import ConventionsReport
 from archy.layers import (
+    ForbidRule,
     LayerConfig,
     LayerCoverage,
     ReachViolation,
@@ -35,16 +37,29 @@ from archy.layers import (
     Violation,
     contracts_unverified,
 )
+from archy.parse_models import format_names
+
+
+def _forbid_rule_to_json(rule: ForbidRule) -> dict:
+    """The rule under the CLI's `from`/`to` and under `archy_check`'s names for them (#1559)."""
+    return {
+        "from": rule.from_layer,
+        "to": rule.to_layer,
+        "from_layer": rule.from_layer,
+        "to_layer": rule.to_layer,
+        "reason": rule.reason,
+    }
 
 
 def _violations_to_json(violations: list[Violation]) -> list[dict]:
     return [
         {
-            "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer},
+            "rule": _forbid_rule_to_json(v.rule),
             "source": v.source,
             "target": v.target,
             "lines": list(v.lines),
             "path": v.path,
+            "names": _json_names(v.names),
         }
         for v in violations
     ]
@@ -90,6 +105,24 @@ def _reach_violations_to_text(
     return "\n".join(lines)
 
 
+def _clean_verdict(config_path: Path, coverage: LayerCoverage, config: LayerConfig) -> str:
+    """The headline for a run with no violations, saying what kept it from finding any."""
+    if reason := config.no_rules_reason():
+        return f"# No layer violations, but {reason} (config: {config_path})."
+    if coverage.governs_nothing:
+        return (
+            f"# No layer violations, but no module in the tree falls under any root "
+            f"this config names, so no rule here can fire (config: {config_path})."
+        )
+    if coverage.governs_no_edges:
+        return (
+            f"# No layer violations, but this config governs "
+            f"{coverage.edges_governed} of {coverage.edges_total} internal edges "
+            f"(0%), so no forbid rule has an edge to judge (config: {config_path})."
+        )
+    return f"# No layer violations (config: {config_path})."
+
+
 def _violations_to_text(
     violations: list[Violation], config_path: Path, coverage: LayerCoverage, config: LayerConfig
 ) -> str:
@@ -106,29 +139,19 @@ def _violations_to_text(
     replacement. The exit code is untouched -- see `check`.
     """
     if not violations:
-        if reason := config.no_rules_reason():
-            return f"# No layer violations, but {reason} (config: {config_path})."
-        if coverage.governs_nothing:
-            return (
-                f"# No layer violations, but no module in the tree falls under any root "
-                f"this config names, so no rule here can fire (config: {config_path})."
-            )
-        if coverage.governs_no_edges:
-            return (
-                f"# No layer violations, but this config governs "
-                f"{coverage.edges_governed} of {coverage.edges_total} internal edges "
-                f"(0%), so no forbid rule can fire (config: {config_path})."
-            )
-        return f"# No layer violations (config: {config_path})."
+        return _clean_verdict(config_path, coverage, config)
     lines = [f"# {len(violations)} layer violation(s) (config: {config_path})"]
     current_rule: tuple[str, str] | None = None
     for v in violations:
         rule_pair = (v.rule.from_layer, v.rule.to_layer)
         if rule_pair != current_rule:
             lines.append(f"\n{_rule_of(v)} (forbidden):")
+            if v.rule.reason:
+                lines.append(f"  reason: {v.rule.reason}")
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"
+            f"{format_names(v.names)}"
         )
     return "\n".join(lines)
 
@@ -467,6 +490,7 @@ def _sdp_violations_to_json(violations: list[SdpViolation]) -> list[dict]:
             "target_instability": v.target_instability,
             "lines": list(v.lines),
             "path": v.path,
+            "names": _json_names(v.names),
         }
         for v in violations
     ]
@@ -481,7 +505,7 @@ def _sdp_violations_to_text(violations: list[SdpViolation], tolerance: float) ->
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
             f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})  "
-            f"{_format_lines(v.lines)}"
+            f"{_format_lines(v.lines)}{format_names(v.names)}"
         )
     return "\n".join(lines)
 
@@ -552,94 +576,3 @@ def _contracts_to_text(result: ContractsResult) -> str:
     for c in result.contracts:
         lines.extend(_contract_lines(c))
     return "\n".join(lines)
-
-
-def _contract_lines(c) -> list[str]:
-    # A contract that could not have failed gets its own marker. Rendering
-    # it as `OK` is the whole of #435: it reads as protection that is not
-    # there, and the exit code agrees with the marker.
-    marker = "??" if c.matched_nothing else ("OK" if c.kept else "X ")
-    lines = [f"{marker} {c.name}  [{c.contract_type}]"]
-    if c.matched_nothing:
-        lines.append(
-            "    ! could not have failed: no module matched, so this "
-            "contract holds whatever the code does"
-        )
-    for expression in c.unmatched_expressions:
-        lines.append(f"    ! matched no module: {expression}")
-    for w in c.warnings:
-        lines.append(f"    ! {w}")
-    if not c.kept:
-        lines.extend(_invalid_chain_lines(c))
-    return lines
-
-
-def _invalid_chain_lines(c) -> list[str]:
-    # `metadata` is `dict[str, object]` (import-linter's per-contract-
-    # type shape). Forbidden and independence contracts carry
-    # `invalid_chains`, layers carries `invalid_dependencies`; a shape that
-    # is neither degrades to one note rather than a traceback (#1221).
-    metadata = c.metadata
-    chains = metadata.get("invalid_chains")
-    if isinstance(chains, list):
-        lines = _chain_group_lines(chains)
-    else:
-        lines = _layer_dependency_lines(metadata.get("invalid_dependencies"))
-    if not lines:
-        lines.append("    ! broken, but the contract's metadata names no offending import")
-    return lines
-
-
-def _route_steps(route: object) -> list[dict[str, object]]:
-    """The import steps of one route, whatever contract type produced it.
-
-    Forbidden contracts give a route as a bare list of steps; independence and
-    layers wrap it as `{"chain": [steps], "extra_firsts": ..., "extra_lasts": ...}`.
-    """
-    if isinstance(route, dict):
-        route = cast(dict[str, object], route).get("chain")
-    if not isinstance(route, list):
-        return []
-    return [cast(dict[str, object], step) for step in route if isinstance(step, dict)]
-
-
-def _route_line(steps: list[dict[str, object]]) -> str:
-    nodes = [str(steps[0].get("importer", "?"))]
-    nodes.extend(str(step.get("imported", "?")) for step in steps)
-    return " -> ".join(nodes)
-
-
-def _via_lines(routes: object) -> list[str]:
-    # Multi-step paths are worth showing; single-step paths are already in
-    # the line above them.
-    if not isinstance(routes, list):
-        return []
-    all_steps = (_route_steps(r) for r in routes)
-    return [f"      via {_route_line(steps)}" for steps in all_steps if len(steps) > 1]
-
-
-def _chain_group_lines(chains: list) -> list[str]:
-    lines: list[str] = []
-    for entry in chains:
-        if not isinstance(entry, dict):
-            continue
-        chain = cast(dict[str, object], entry)
-        upstream = chain.get("upstream_module", "?")
-        downstream = chain.get("downstream_module", "?")
-        lines.append(f"    {downstream} -> {upstream}")
-        lines.extend(_via_lines(chain.get("chains")))
-    return lines
-
-
-def _layer_dependency_lines(dependencies: object) -> list[str]:
-    lines: list[str] = []
-    if not isinstance(dependencies, list):
-        return lines
-    for entry in dependencies:
-        if not isinstance(entry, dict):
-            continue
-        dependency = cast(dict[str, object], entry)
-        importer, imported = dependency.get("importer", "?"), dependency.get("imported", "?")
-        lines.append(f"    {importer} -> {imported}")
-        lines.extend(_via_lines(dependency.get("routes")))
-    return lines

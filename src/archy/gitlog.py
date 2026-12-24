@@ -16,30 +16,37 @@ what "the same file" is, so their outputs line up module-for-module.
 "now" (matching 0 commits). :func:`resolve_since_log_args` turns a real ref into
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
-archy:owns        ChangedPython, InvalidSinceError, changed_files_since,
-                  changed_python_since, fold_rename, git_env, git_visible_python,
-                  is_ancestor_of_head, is_shallow_history, normalize_py_path,
-                  refuse_files_outside, require_commit, resolve_changed_paths,
-                  resolve_repo_root, resolve_since_log_args, since_window_empty
-archy:mirrored-by changed_python_since -> archy.health, archy.since_change,
-                  fold_rename -> archy.coupling, archy.hotspots,
-                  git_env -> archy.coupling, archy.gitcheckout,
+archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
+                  NoCommitsError, argument_message, changed_files_since,
+                  changed_python_since, fold_rename, git_churn, git_env,
+                  git_visible_python, is_ancestor_of_head, is_shallow_history,
+                  normalize_py_path, parse_name_status_z, refuse_files_outside,
+                  require_commit, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
+archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
+                  archy.refactor_lens, argument_message -> archy.mcp,
+                  archy.mcp_runs_diff, changed_python_since -> archy.health,
+                  archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
+                  archy.refactor_lens, git_env -> archy.coupling, archy.gitcheckout,
                   archy.gitcheckout_overlay, archy.history, archy.hotspots,
                   git_visible_python -> archy.diff_since, archy.smell_diff,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
-                  normalize_py_path -> archy.coupling, archy.hotspots,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
                   archy.run_all, resolve_since_log_args -> archy.coupling,
-                  archy.hotspots, archy.mcp_runs_git,
-                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
+                  archy.refactor_lens, since_window_empty -> archy.cli_git,
+                  archy.mcp_runs_git
 """
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import time
+from collections import Counter
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -47,13 +54,53 @@ from typing import NamedTuple
 # resolves to now, so these words are the allowlist that keeps a deliberate
 # `--since now` from being refused as a typo.
 _NOW_LIKE = frozenset({"now", "today"})
+_DATE_WORDS = frozenset({*_NOW_LIKE, "yesterday", "midnight", "noon"})
+_RELATIVE_DATE = re.compile(
+    r"^\d+\s+(second|minute|hour|day|week|month|year)s?\s+ago$", re.IGNORECASE
+)
+_DOTTED_RELATIVE_DATE = re.compile(
+    r"^\d+\.(second|minute|hour|day|week|month|year)s?$", re.IGNORECASE
+)
+_LAST_PERIOD = re.compile(r"^last\s+(week|month|year)$", re.IGNORECASE)
+_DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%Y%m%d",
+    "%Y-%m",
+    "%Y",
+    "%b %d %Y",
+    "%B %d %Y",
+    "%d %b %Y",
+    "%d %B %Y",
+    "%m/%d/%Y",
+)
 # git's "about now" for an unparseable --since is the current epoch second;
 # only absorb the resolve-call skew itself. A wider window (e.g. 120s) also
 # refused legitimate relative dates like "1 minute ago" / "30 seconds ago".
 _NOW_SKEW_SECONDS = 2
 
 
-class InvalidSinceError(ValueError):
+class ArgumentRefusal(ValueError):
+    """A refusal that names one of the caller's arguments.
+
+    Each surface spells that argument its own way: the message carries the CLI
+    flag, and `for_argument` gives the MCP argument of the same name (#1565).
+    """
+
+    def __init__(self, flag: str, before: str, after: str) -> None:
+        self.flag, self.before, self.after = flag, before, after
+        super().__init__(f"{before}{flag}{after}")
+
+    def for_argument(self) -> str:
+        return f"{self.before}{self.flag.removeprefix('--').replace('-', '_')}{self.after}"
+
+
+def argument_message(exc: Exception) -> str:
+    """The refusal as an MCP caller reads it: arguments spelled as the tool takes them."""
+    return exc.for_argument() if isinstance(exc, ArgumentRefusal) else str(exc)
+
+
+class InvalidSinceError(ArgumentRefusal):
     """``since`` is neither a git ref nor a date git understands.
 
     Carries the original value so CLI/MCP surfaces can name it in the refusal
@@ -63,7 +110,9 @@ class InvalidSinceError(ValueError):
     def __init__(self, value: str) -> None:
         self.value = value
         super().__init__(
-            f"invalid --since value {value!r}: not a git ref and not a date git understands"
+            "--since",
+            "invalid ",
+            f" value {value!r}: not a git ref and not a date git understands",
         )
 
 
@@ -142,16 +191,28 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     if not missing:
         return resolved
     project = path.resolve()
+    roots = _fallback_roots(path)
+    for i in missing:
+        found = _first_inside(project, [root / files[i] for root in roots])
+        if found is not None:
+            resolved[i] = found
+    return resolved
+
+
+def _fallback_roots(path: Path) -> list[Path]:
+    """Roots to retry a missing relative file against: the git root, then the cwd."""
     roots = [Path.cwd()]
     if (repo_root := resolve_repo_root(path)) is not None:
         roots.insert(0, repo_root)
-    for i in missing:
-        for root in roots:
-            candidate = root / files[i]
-            if candidate.exists() and candidate.resolve().is_relative_to(project):
-                resolved[i] = candidate
-                break
-    return resolved
+    return roots
+
+
+def _first_inside(project: Path, candidates: list[Path]) -> Path | None:
+    """The first candidate that exists and lies inside `project`, else `None`."""
+    for candidate in candidates:
+        if candidate.exists() and candidate.resolve().is_relative_to(project):
+            return candidate
+    return None
 
 
 def refuse_files_outside(path: Path, files: list[Path]) -> None:
@@ -182,15 +243,14 @@ def _resolves_to_commit(repo: Path, ref: str) -> bool:
 def require_commit(root: Path, ref: str, *, option: str = "--since") -> Path:
     """The git top-level for `root`, once `ref` is known to resolve to a commit.
 
-    Raises ValueError naming the cause: not in a git repository, or `ref` is not a
-    commit (a typo, a date, or a ref a shallow clone does not have).
+    Raises ValueError naming the cause: not in a git repository (an `ArgumentRefusal`
+    naming `option`), or `ref` is not a commit (a typo, a date, or a ref a shallow
+    clone does not have).
     """
     repo = resolve_repo_root(root)
     if repo is None:
-        raise ValueError(
-            f"{root} is not inside a git repository (or git is unavailable); "
-            f"{option} compares against a git ref."
-        )
+        where = f"{root.resolve()} is not inside a git repository (or git is unavailable); "
+        raise ArgumentRefusal(option, where, " compares against a git ref.")
     # `^X` passes `rev-parse --verify` but excludes X; it names no commit to read.
     if ref.startswith("^") or not _resolves_to_commit(repo, ref):
         raise ValueError(
@@ -205,38 +265,105 @@ def is_ancestor_of_head(root: Path, ref: str) -> bool:
     return verdict.returncode == 0
 
 
+def _is_date_like(value: str) -> bool:
+    """Whether `value` has a date spelling archy can validate before git parses it.
+
+    Git's approxidate accepts a trailing fragment of many strings: `v2` becomes
+    the 2nd of the month, `HEAD~99` a year, and `2 weks ago` two weeks. A missing
+    ref then reads as a date and produces a window instead of a refusal (#1621).
+    Refuse anything this modest allowlist does not recognise rather than guess.
+    """
+    text = value.strip()
+    return (
+        text.lower() in _DATE_WORDS
+        or _is_relative_spelling(text)
+        or _parses_as_iso(text)
+        or _parses_as_rfc2822(text)
+        or _parses_as_known_format(text)
+    )
+
+
+def _is_relative_spelling(text: str) -> bool:
+    """Whether `text` is a relative date such as `2 weeks ago`, `3.days` or `last month`."""
+    return any(
+        pattern.fullmatch(text) for pattern in (_RELATIVE_DATE, _DOTTED_RELATIVE_DATE, _LAST_PERIOD)
+    )
+
+
+def _parses_as_iso(text: str) -> bool:
+    """Whether `text` is an ISO 8601 date or datetime (a trailing `Z` meaning UTC)."""
+    iso = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        datetime.fromisoformat(iso)
+    except ValueError:
+        return False
+    return True
+
+
+def _parses_as_rfc2822(text: str) -> bool:
+    """Whether `text` is an RFC 2822 date."""
+    try:
+        parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _parses_as_known_format(text: str) -> bool:
+    """Whether `text` matches one of the spellings in `_DATE_FORMATS`."""
+    for fmt in _DATE_FORMATS:
+        try:
+            datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        return True
+    return False
+
+
 def resolve_since_log_args(repo_root: Path, since: str) -> tuple[str, ...]:
     """Translate a ``--since`` value into ``git log`` argv fragments.
 
     - A value that resolves as a commit (tag, branch, SHA, ``HEAD~N``, ...)
       becomes ``("<value>..HEAD",)`` so the window is the commits after that
       ref, matching the help text's "refspec" promise.
-    - A value git parses as a date becomes ``("--since=<value>",)``.
+    - A value with a recognised date spelling becomes ``("--since=<value>",)``.
+      The allowlist precedes git's approximate parser so a missing ref such as
+      ``v2`` or ``HEAD~99`` cannot be read as a date (#1621).
     - A value that is neither (typo / garbage) raises :class:`InvalidSinceError`
       instead of silently matching 0 commits the way bare ``--since=garbage``
       does (git treats unparseable dates as "now").
     """
     if _resolves_to_commit(repo_root, since):
         return (f"{since}..HEAD",)
+    if not _is_date_like(since):
+        raise InvalidSinceError(since)
 
+    max_age = _since_max_age(repo_root, since)
+    if _is_unparsed_now(max_age, since):
+        raise InvalidSinceError(since)
+    return (f"--since={since}",)
+
+
+def _since_max_age(repo_root: Path, since: str) -> int:
+    """The epoch git resolves `--since=<since>` to, or raise `InvalidSinceError`."""
     try:
         parsed = _run_git(repo_root, "rev-parse", f"--since={since}")
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
         raise InvalidSinceError(since) from exc
-
     # `git rev-parse --since=X` prints `--max-age=<epoch>`.
     token = parsed.stdout.strip()
     try:
-        max_age = int(token.split("=", 1)[1])
+        return int(token.split("=", 1)[1])
     except (IndexError, ValueError) as exc:
         raise InvalidSinceError(since) from exc
 
-    if (
+
+def _is_unparsed_now(max_age: int, since: str) -> bool:
+    """True when git resolved `since` to about now without `since` asking for now."""
+    return (
         abs(max_age - int(time.time())) <= _NOW_SKEW_SECONDS
         and since.strip().lower() not in _NOW_LIKE
-    ):
-        raise InvalidSinceError(since)
-    return (f"--since={since}",)
+    )
 
 
 def since_window_empty(repo_root: Path, since: str) -> bool:
@@ -269,6 +396,68 @@ def fold_rename(renames: dict[str, str], path: str) -> str:
             break
         seen.add(path)
     return path
+
+
+class NameStatusEntry(NamedTuple):
+    """One record from `git log --name-status -z`: status and its path(s)."""
+
+    commit: str | None
+    status: str
+    paths: tuple[str, ...]
+
+
+def parse_name_status_z(output: str) -> list[NameStatusEntry]:
+    """Parse NUL-delimited `--name-status` output without C-quoting.
+
+    With `-z`, git emits ``status\\0path\\0`` and ``R100\\0old\\0new\\0``; with
+    ``--format=%H`` it prepends a commit hash and a newline before each status.
+    Splitting on NUL keeps quotes, tabs, backslashes and newlines in a path
+    intact. Without this, a path git C-quotes never matches a graph node, so a
+    real file reports churn 0 (#1628).
+    """
+    tokens = output.split("\0")
+    entries: list[NameStatusEntry] = []
+    commit: str | None = None
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        index += 1
+        if not token:
+            continue
+        if token.startswith("\n"):
+            status = token[1:]
+        elif _is_commit_hash(token):
+            commit = token
+            continue
+        else:
+            # `--format=` has no commit marker and its first status has no newline.
+            status = token
+        entry = _read_entry(commit, status, tokens, index)
+        entries.append(entry)
+        index += len(entry.paths)
+    return entries
+
+
+def _read_entry(commit: str | None, status: str, tokens: list[str], index: int) -> NameStatusEntry:
+    """The entry for `status` whose path tokens start at `tokens[index]`."""
+    if not status:
+        raise ValueError("git --name-status output contains an empty status")
+    width = 2 if status[0] in ("R", "C") else 1
+    if index + width > len(tokens):
+        raise ValueError("git --name-status output ended before its path")
+    paths = tuple(tokens[index : index + width])
+    if any(not path for path in paths):
+        raise ValueError("git --name-status output contains an empty path")
+    return NameStatusEntry(commit=commit, status=status, paths=paths)
+
+
+def _is_commit_hash(token: str) -> bool:
+    """True for a bare SHA-1 or SHA-256 commit id."""
+    return (
+        len(token) in (40, 64)
+        and "\t" not in token
+        and all(character in "0123456789abcdef" for character in token)
+    )
 
 
 def normalize_py_path(repo_root: Path, path: str) -> str | None:
@@ -332,6 +521,8 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
             continue
         path = next(fields)
         (removed if status == "D" else present).add(path)
+    # `git rm --cached` reports a deletion but leaves the file on disk.
+    removed = {path for path in removed if not (repo / path).exists()}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
@@ -364,3 +555,108 @@ def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> t
         except ValueError:
             continue
     return tuple(sorted(kept))
+
+
+class NoCommitsError(Exception):
+    """``root`` is a valid git repository that has no commits yet.
+
+    Distinct from :func:`git_churn` returning ``None`` (``root`` isn't inside
+    a repository, or git is unavailable): the user is in a repo, so callers
+    can tell them to commit instead of sending them off to debug git.
+    """
+
+
+def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
+    """Per-``.py``-file commit count from ``git log --name-status -M``.
+
+    Keys are absolute, resolved paths so callers can match against the
+    graph's per-node ``path`` attribute without worrying about
+    working-directory or repo-root differences. Returns ``None`` if
+    ``root`` isn't inside a git repository or git isn't available;
+    raises :class:`NoCommitsError` if it is a repository with zero
+    commits; returns ``{}`` for an empty (or fully-filtered) history.
+
+    Renamed files keep their full history: a ``git mv`` splits a file's
+    commits across the old and new path, so rename (``R``) status lines
+    fold the pre-rename count onto the current path. Without this a moved
+    file is undercounted and its old-path history becomes a phantom entry
+    that matches no live graph node, systematically under-ranking exactly
+    the files that have been reorganized.
+    """
+    repo_root = resolve_repo_root(root)
+    if repo_root is None:
+        return None
+    log_stdout = _churn_log(root, repo_root, since)
+    if log_stdout is None:
+        return None
+    return _count_churn(log_stdout, repo_root)
+
+
+def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
+    """The `git log --name-status` text, None when git cannot read it, or NoCommitsError."""
+    # `-M` forces rename detection regardless of the user's `diff.renames`
+    # config so the `R` records we rely on are always present. `-z` gives raw
+    # NUL-delimited paths: without it, git C-quotes a path containing a quote,
+    # backslash, tab or newline, and that quoted name never joins to a graph
+    # node (#1628).
+    cmd = [
+        "git",
+        "-C",
+        str(repo_root),
+        "log",
+        "--root",  # Count the initial commit even with log.showRoot=false.
+        "-M",
+        "-z",
+        "--name-status",
+        "--format=",
+    ]
+    if since:
+        cmd.extend(resolve_since_log_args(repo_root, since))
+    try:
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+            env=git_env(),
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        # A fresh `git init` (zero commits) is a repo, not a missing one: git
+        # fails with exit 128 and "does not have any commits yet", which used
+        # to collapse into the same "not a git repository" message. Surface it
+        # so callers can point the user at committing instead of at git.
+        if exc.stderr and "does not have any commits yet" in exc.stderr:
+            raise NoCommitsError(f"{root} has no commits yet") from exc
+        return None
+
+
+def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
+    """Per-path commit counts and the rename links (old path to new path) in the log."""
+    raw_counts: Counter[str] = Counter()
+    renames: dict[str, str] = {}
+    for entry in parse_name_status_z(log_stdout):
+        kind = entry.status[:1]
+        if kind not in ("R", "C"):
+            raw_counts[entry.paths[0]] += 1
+            continue
+        # `R<sim>` / `C<sim>`: the rename/copy commit itself touched the
+        # file, so count the current path. For a rename (not a copy, where
+        # the old path still exists) remember the link so the old path's
+        # earlier commits fold onto the new path in the caller.
+        old, new = entry.paths
+        raw_counts[new] += 1
+        if kind == "R":
+            renames[old] = fold_rename(renames, new)
+    return raw_counts, renames
+
+
+def _count_churn(log_stdout: str, repo_root: Path) -> dict[str, int]:
+    """Commit counts per live `.py` path, with rename history folded onto the current path."""
+    raw_counts, renames = _raw_counts(log_stdout)
+    counts: Counter[str] = Counter()
+    for path, n in raw_counts.items():
+        normalized = normalize_py_path(repo_root, fold_rename(renames, path))
+        if normalized is not None:
+            counts[normalized] += n
+    return dict(counts)

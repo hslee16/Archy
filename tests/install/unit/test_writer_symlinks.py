@@ -211,7 +211,10 @@ def test_uninstall_skips_preexisting_dangling_instructions(simulate_os, entry):
     mcp = project / ".mcp.json"
     other = {"command": "other-server"}
     mcp.write_text(
-        json.dumps({"mcpServers": {"archy": {"command": "uvx"}, "o": other}}), encoding="utf-8"
+        json.dumps(
+            {"mcpServers": {"archy": {"command": "uvx", "args": ["archy", "mcp"]}, "o": other}}
+        ),
+        encoding="utf-8",
     )
 
     _uninstall("claude", project, entry)

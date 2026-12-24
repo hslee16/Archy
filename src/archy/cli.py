@@ -3,7 +3,10 @@
 The commands live in the `cli_*` modules, grouped by what they do; importing them
 here registers each one on the `main` group from `archy.cli_app`. This file is the
 `archy` console-script entry point (`archy.cli:main`) and keeps the names other
-code has always imported from it.
+code has always imported from it. `mcp` is defined here: a command module in
+between would add a step to the longest import chain (cli -> server -> tools).
+
+archy:owns        mcp
 """
 
 from __future__ import annotations
@@ -33,6 +36,15 @@ __all__ = [
     "_simulate_to_text",
     "main",
 ]
+
+
+@main.command()
+def mcp() -> None:
+    """Run archy as an MCP server on stdio for AI agent integration."""
+    from archy.mcp import create_server
+
+    create_server().run()
+
 
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(main())

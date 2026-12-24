@@ -86,35 +86,26 @@ def _install_then_break_codex_uninstall(simulate_os):
     return fake, project, adapters
 
 
-def test_uninstall_all_targets_preflights_before_writing(simulate_os):
+def _assert_uninstall_refused(simulate_os, write_system) -> None:
+    """A broken AGENTS.md block refuses the whole uninstall, leaving the home as it was."""
     fake, project, adapters = _install_then_break_codex_uninstall(simulate_os)
     before = _tree_snapshot(fake.home)
 
     with pytest.raises(InstallError, match=r"AGENTS\.md"):
-        run_uninstall(
-            adapters,
-            Scope.LOCAL,
-            project_root=project,
-            write_system=RealWriteSystem(),
-        )
+        run_uninstall(adapters, Scope.LOCAL, project_root=project, write_system=write_system)
 
     assert before == _tree_snapshot(fake.home)
+
+
+def test_uninstall_all_targets_preflights_before_writing(simulate_os):
+    _assert_uninstall_refused(simulate_os, RealWriteSystem())
 
 
 def test_uninstall_all_targets_preflights_before_recording_dry_run(simulate_os):
-    fake, project, adapters = _install_then_break_codex_uninstall(simulate_os)
-    before = _tree_snapshot(fake.home)
     dry_run = DryRunWriteSystem()
 
-    with pytest.raises(InstallError, match=r"AGENTS\.md"):
-        run_uninstall(
-            adapters,
-            Scope.LOCAL,
-            project_root=project,
-            write_system=dry_run,
-        )
+    _assert_uninstall_refused(simulate_os, dry_run)
 
-    assert before == _tree_snapshot(fake.home)
     assert dry_run.records == []
     assert dry_run.removed == []
 

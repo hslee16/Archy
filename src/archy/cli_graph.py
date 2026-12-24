@@ -470,7 +470,11 @@ def dsm(
     elif fmt == "json":
         click.echo(json.dumps(render_json(current), indent=2, sort_keys=True))
     else:
-        click.echo(render_ascii(current, max_nodes=max_nodes))
+        rendered = render_ascii(current, max_nodes=max_nodes)
+        # The renderer returns guidance instead of a matrix above the ASCII limit.
+        if len(current.ordering) > max_nodes:
+            raise Refusal(rendered.rstrip("\n"))
+        click.echo(rendered)
 
 
 def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:

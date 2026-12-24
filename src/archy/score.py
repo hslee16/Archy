@@ -231,7 +231,10 @@ def compute_modularity(graph: nx.DiGraph) -> tuple[float, int, float]:
     Normalization follows sentrux: `(Q + 0.5) / 1.5`, mapping the
     canonical Newman range [-0.5, 1.0] onto [0, 1]. Trivial graphs
     (no edges, or fewer than two nodes) return 1.0 vacuously.
+    A self-import forms a cycle but connects no distinct modules, so
+    it contributes nothing to the partition or Q.
     """
+    graph = without_self_imports(graph)
     if (trivial := _trivial_modularity(graph)) is not None:
         return trivial
     communities = list(nx.community.greedy_modularity_communities(graph))
@@ -262,6 +265,7 @@ def compute_modularity_weighted(graph: nx.DiGraph) -> tuple[float, int, float]:
     fallback (call_count else 1) is a deliberate weight policy choice
     described in the bench script and the empirics doc.
     """
+    graph = without_self_imports(graph)
     if (trivial := _trivial_modularity(graph)) is not None:
         return trivial
     weighted = graph.copy()

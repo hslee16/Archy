@@ -78,6 +78,15 @@ def _scc_topo_order(graph: nx.DiGraph) -> list[str]:
     return order
 
 
+def _off_diagonal(graph: nx.DiGraph, pos: dict[str, int]):
+    """(row, column) of every edge between two different ordered modules."""
+    for u, v in graph.edges():
+        if u not in pos or v not in pos:
+            continue
+        if pos[u] != pos[v]:
+            yield pos[u], pos[v]
+
+
 def _feedback_and_bandwidth(graph: nx.DiGraph, order: list[str]) -> tuple[float, float]:
     if graph.number_of_edges() == 0 or len(order) < 2:
         return 0.0, 0.0
@@ -86,12 +95,7 @@ def _feedback_and_bandwidth(graph: nx.DiGraph, order: list[str]) -> tuple[float,
     above = 0
     band_total = 0
     edges = 0
-    for u, v in graph.edges():
-        if u not in pos or v not in pos:
-            continue
-        i, j = pos[u], pos[v]
-        if i == j:
-            continue
+    for i, j in _off_diagonal(graph, pos):
         edges += 1
         # Convention: row = source, col = target. An edge (u -> v) with
         # pos[u] > pos[v] sits above the diagonal when rows/cols share
@@ -152,62 +156,74 @@ def _depth_buckets(graph: nx.DiGraph) -> dict[str, int]:
     return {n: depth[scc_of[n]] for n in graph.nodes()}
 
 
-def main() -> int:
-    rows: list[dict] = []
-    for proj in load_manifest():
-        name = proj["name"]
-        print(f"# {name}", file=sys.stderr)
-        try:
-            graph = build_graph(clone_or_update(proj))
-        except Exception as exc:
-            print(f"#   SKIPPED ({type(exc).__name__}: {exc})", file=sys.stderr)
+DSM_SIGNALS = ("feedback", "bandwidth", "block_comm", "block_layer")
+# Axis label in the report -> key in a project row.
+AXIS_KEYS = {
+    "modularity": "mod",
+    "acyclicity": "acy",
+    "depth": "dep",
+    "equality": "eq",
+    "complexity": "cpx",
+    "propagation_cost": "pc",
+}
+
+
+def _complexity_axis(graph: nx.DiGraph) -> float:
+    n_funcs = 0
+    cc_total = 0
+    for _, data in graph.nodes(data=True):
+        cnt = data.get("function_count", 0)
+        if cnt == 0:
             continue
+        n_funcs += cnt
+        cc_total += data.get("cc_sum", 0)
+    cc_mean = (cc_total / n_funcs) if n_funcs else 0.0
+    return compute_complexity(cc_mean, n_funcs)
 
-        # Existing axes for the orthogonality math.
-        mod_norm, _, _ = compute_modularity(graph)
-        acy_norm, _, _ = compute_acyclicity(graph)
-        dep_norm, _ = compute_depth(graph)
-        eq_norm, _ = compute_equality(graph)
-        n_funcs = 0
-        cc_total = 0
-        for _, data in graph.nodes(data=True):
-            cnt = data.get("function_count", 0)
-            if cnt == 0:
-                continue
-            n_funcs += cnt
-            cc_total += data.get("cc_sum", 0)
-        cc_mean = (cc_total / n_funcs) if n_funcs else 0.0
-        cpx_norm = compute_complexity(cc_mean, n_funcs)
-        pc, _ = compute_propagation_cost(graph)
 
-        ig = _internal_subgraph(graph)
-        order = _scc_topo_order(ig)
-        feedback, bandwidth = _feedback_and_bandwidth(ig, order)
-        community_label = _community_blocks(ig)
-        layer_label = _depth_buckets(ig)
-        block_comm = _block_density(ig, community_label)
-        block_layer = _block_density(ig, layer_label)
+def _project_row(proj: dict) -> dict | None:
+    name = proj["name"]
+    print(f"# {name}", file=sys.stderr)
+    try:
+        graph = build_graph(clone_or_update(proj))
+    except Exception as exc:
+        print(f"#   SKIPPED ({type(exc).__name__}: {exc})", file=sys.stderr)
+        return None
 
-        rows.append(
-            {
-                "name": name,
-                "modules": ig.number_of_nodes(),
-                "edges": ig.number_of_edges(),
-                "feedback": feedback,
-                "bandwidth": bandwidth,
-                "block_comm": block_comm,
-                "block_layer": block_layer,
-                "mod": mod_norm,
-                "acy": acy_norm,
-                "dep": dep_norm,
-                "eq": eq_norm,
-                "cpx": cpx_norm,
-                "pc": pc,
-            }
-        )
+    # Existing axes for the orthogonality math.
+    mod_norm, _, _ = compute_modularity(graph)
+    acy_norm, _, _ = compute_acyclicity(graph)
+    dep_norm, _ = compute_depth(graph)
+    eq_norm, _ = compute_equality(graph)
+    cpx_norm = _complexity_axis(graph)
+    pc, _ = compute_propagation_cost(graph)
 
-    rows.sort(key=lambda r: -r["feedback"])
+    ig = _internal_subgraph(graph)
+    order = _scc_topo_order(ig)
+    feedback, bandwidth = _feedback_and_bandwidth(ig, order)
+    community_label = _community_blocks(ig)
+    layer_label = _depth_buckets(ig)
+    block_comm = _block_density(ig, community_label)
+    block_layer = _block_density(ig, layer_label)
 
+    return {
+        "name": name,
+        "modules": ig.number_of_nodes(),
+        "edges": ig.number_of_edges(),
+        "feedback": feedback,
+        "bandwidth": bandwidth,
+        "block_comm": block_comm,
+        "block_layer": block_layer,
+        "mod": mod_norm,
+        "acy": acy_norm,
+        "dep": dep_norm,
+        "eq": eq_norm,
+        "cpx": cpx_norm,
+        "pc": pc,
+    }
+
+
+def _print_signals(rows: list[dict]) -> None:
     print("# DSM-derived signals vs the existing score axes\n")
     print("Bench: 27 projects pinned in `bench/projects.yaml`. Captured locally.\n")
     print(
@@ -230,42 +246,37 @@ def main() -> int:
     print("- `block_comm`: edges inside Newman-community blocks.")
     print("- `block_layer`: edges inside depth-bucketed layer blocks.")
 
+
+def _print_axis_correlations(rows: list[dict]) -> None:
     print("\n## Pearson r of each DSM signal against existing axes + propagation_cost\n")
     print("Values with `|r| < 0.7` are below the OECD redundancy threshold (distinct signal).\n")
 
-    targets = {
-        "modularity": [r["mod"] for r in rows],
-        "acyclicity": [r["acy"] for r in rows],
-        "depth": [r["dep"] for r in rows],
-        "equality": [r["eq"] for r in rows],
-        "complexity": [r["cpx"] for r in rows],
-        "propagation_cost": [r["pc"] for r in rows],
-    }
-    axes_order = (
-        "modularity",
-        "acyclicity",
-        "depth",
-        "equality",
-        "complexity",
-        "propagation_cost",
-    )
-    header = "| signal | " + " | ".join(f"vs {a}" for a in axes_order) + " |"
+    targets = {axis: [r[key] for r in rows] for axis, key in AXIS_KEYS.items()}
+    header = "| signal | " + " | ".join(f"vs {a}" for a in AXIS_KEYS) + " |"
     print(header)
-    print("| --- | " + " | ".join("---:" for _ in axes_order) + " |")
-    for sig in ("feedback", "bandwidth", "block_comm", "block_layer"):
+    print("| --- | " + " | ".join("---:" for _ in AXIS_KEYS) + " |")
+    for sig in DSM_SIGNALS:
         vals = [r[sig] for r in rows]
-        cells = [f"{pearson(vals, targets[t]):+.3f}" for t in axes_order]
+        cells = [f"{pearson(vals, targets[t]):+.3f}" for t in AXIS_KEYS]
         print(f"| {sig} | " + " | ".join(cells) + " |")
 
+
+def _print_pairwise(rows: list[dict]) -> None:
     print("\n## Pairwise Pearson r among the four DSM signals\n")
-    sigs = ("feedback", "bandwidth", "block_comm", "block_layer")
     print("| pair | r |")
     print("| --- | ---: |")
-    for i, a in enumerate(sigs):
-        for b in sigs[i + 1 :]:
+    for i, a in enumerate(DSM_SIGNALS):
+        for b in DSM_SIGNALS[i + 1 :]:
             r_val = pearson([r[a] for r in rows], [r[b] for r in rows])
             print(f"| {a} ↔ {b} | {r_val:+.3f} |")
 
+
+def main() -> int:
+    rows = [row for proj in load_manifest() if (row := _project_row(proj)) is not None]
+    rows.sort(key=lambda r: -r["feedback"])
+    _print_signals(rows)
+    _print_axis_correlations(rows)
+    _print_pairwise(rows)
     return 0
 
 
