@@ -339,6 +339,9 @@ def find_reach_violations(graph: nx.DiGraph, config: LayerConfig) -> list[ReachV
     for all of its submodules. A module trivially satisfies a rule it matches on
     both sides (it reaches itself).
 
+    An import under `if TYPE_CHECKING:` never runs, so it satisfies no rule,
+    whatever `exclude_type_checking_imports` says about cycles (#1585).
+
     Rules that cannot fire are reported here too, as violations with
     `module=None`. Skipping them would reproduce the failure that motivated
     layer coverage: a typo'd pattern matching nothing looks exactly like a
@@ -364,7 +367,7 @@ def find_reach_violations(graph: nx.DiGraph, config: LayerConfig) -> list[ReachV
     # depth cost are identical either way.
     from archy.reach import with_package_init_edges
 
-    augmented = with_package_init_edges(graph)
+    augmented = with_package_init_edges(_runtime_edges(graph))
     internal = [n for n, d in graph.nodes(data=True) if not d.get("external")]
 
     violations: list[ReachViolation] = []
@@ -374,6 +377,21 @@ def find_reach_violations(graph: nx.DiGraph, config: LayerConfig) -> list[ReachV
         key=lambda v: (v.rule.source, v.rule.within or "", v.rule.must_reach, v.module or "")
     )
     return violations
+
+
+def _runtime_edges(graph: nx.DiGraph) -> nx.DiGraph:
+    return nx.subgraph_view(
+        graph, filter_edge=lambda u, v: not graph[u][v].get("type_checking_only", False)
+    )
+
+
+def _type_checking_note(graph: nx.DiGraph, module: str, targets: set[str]) -> str:
+    """Said when the rule would hold if imports that never run counted."""
+    from archy.reach import with_package_init_edges
+
+    if not (nx.descendants(with_package_init_edges(graph), module) & targets):
+        return ""
+    return " It reaches it only through imports under `if TYPE_CHECKING:`, which never run."
 
 
 def _reach_violations_for_rule(
@@ -397,6 +415,7 @@ def _reach_violations_for_rule(
                 f"{module} does not transitively reach {rule.must_reach!r} "
                 "(package __init__ imports included)."
                 + (f" It is an entrypoint: {why[module]}." if module in why else "")
+                + _type_checking_note(graph, module, targets)
             ),
         )
         for module in sources
