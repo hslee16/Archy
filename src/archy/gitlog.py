@@ -51,6 +51,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from archy.disk_names import DiskNames
+
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
 # `--since now` from being refused as a typo.
@@ -461,7 +463,7 @@ def _is_commit_hash(token: str) -> bool:
     )
 
 
-def normalize_py_path(repo_root: Path, path: str) -> str | None:
+def normalize_py_path(repo_root: Path, path: str, names: DiskNames) -> str | None:
     """Repo-relative git path -> absolute resolved ``str``, or ``None`` if not ``.py``.
 
     ``resolve()`` normalizes against symlinks and ``..`` segments so the key
@@ -470,7 +472,7 @@ def normalize_py_path(repo_root: Path, path: str) -> str | None:
     """
     if not path.endswith(".py"):
         return None
-    return str((repo_root / path).resolve())
+    return str(names.locate((repo_root / path).resolve()))
 
 
 class ChangedPython(NamedTuple):
@@ -599,7 +601,8 @@ def git_visible_python(root: Path) -> frozenset[str]:
     what a checkout of a ref can never hold.
     """
     listed = ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py")
-    return frozenset(_git_z(root, *listed))
+    names = DiskNames(root)
+    return frozenset(names.spell(name) for name in _git_z(root, *listed))
 
 
 def _git_z(repo: Path, *args: str) -> list[str]:
@@ -609,12 +612,13 @@ def _git_z(repo: Path, *args: str) -> list[str]:
 def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> tuple[str, ...]:
     """Repo-relative paths ending in `suffix`, made relative to `root`; outside it, dropped."""
     base = root.resolve()
+    names = DiskNames(base)
     kept: set[str] = set()
     for rel in paths:
         if not rel.endswith(suffix):
             continue
         try:
-            kept.add((repo / rel).resolve().relative_to(base).as_posix())
+            kept.add(names.locate((repo / rel).resolve()).relative_to(base).as_posix())
         except ValueError:
             continue
     return tuple(sorted(kept))
@@ -652,7 +656,7 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     log_stdout = _churn_log(root, repo_root, since)
     if log_stdout is None:
         return None
-    return _count_churn(log_stdout, repo_root)
+    return _count_churn(log_stdout, repo_root, DiskNames(root.resolve()))
 
 
 def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
@@ -714,12 +718,12 @@ def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
     return raw_counts, renames
 
 
-def _count_churn(log_stdout: str, repo_root: Path) -> dict[str, int]:
+def _count_churn(log_stdout: str, repo_root: Path, names: DiskNames) -> dict[str, int]:
     """Commit counts per live `.py` path, with rename history folded onto the current path."""
     raw_counts, renames = _raw_counts(log_stdout)
     counts: Counter[str] = Counter()
     for path, n in raw_counts.items():
-        normalized = normalize_py_path(repo_root, fold_rename(renames, path))
+        normalized = normalize_py_path(repo_root, fold_rename(renames, path), names)
         if normalized is not None:
             counts[normalized] += n
     return dict(counts)

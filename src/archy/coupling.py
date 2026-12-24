@@ -57,6 +57,7 @@ from typing import NamedTuple
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy.disk_names import DiskNames
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
@@ -183,8 +184,9 @@ def git_cochange(
         return None
 
     commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))
+    names = DiskNames(root.resolve())
     return _count_cochanges(
-        (_py_files(repo_root, raw_files, renames) for raw_files in commits),
+        (_py_files(repo_root, raw_files, renames, names) for raw_files in commits),
         max_commit_files=max_commit_files,
         keep_paths=keep_paths,
     )
@@ -242,9 +244,13 @@ def _current_path(entry: NameStatusEntry, renames: dict[str, str]) -> str:
     return new
 
 
-def _py_files(repo_root: Path, raw_files: list[str], renames: dict[str, str]) -> set[str]:
+def _py_files(
+    repo_root: Path, raw_files: list[str], renames: dict[str, str], names: DiskNames
+) -> set[str]:
     """One commit's `.py` files, resolved and folded onto their final names."""
-    normalized = (normalize_py_path(repo_root, fold_rename(renames, raw)) for raw in raw_files)
+    normalized = (
+        normalize_py_path(repo_root, fold_rename(renames, raw), names) for raw in raw_files
+    )
     return {path for path in normalized if path is not None}
 
 
