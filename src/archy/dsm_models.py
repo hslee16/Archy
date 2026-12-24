@@ -54,6 +54,8 @@ class DSM(BaseModel):
     cells: tuple[DSMCell, ...]
     group_by: GroupBy
     weight: Weight
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DSMEdgeName(BaseModel):
@@ -102,6 +104,10 @@ class DSMDiff(BaseModel):
     removed_edges: tuple[DSMEdgeName, ...] = ()
     weight_changed_edges: tuple[DSMEdgeName, ...] = ()
     cycle_closing_edges: tuple[DSMEdgeName, ...] = ()
+    # The same for the saved DSM: it may be missing edges from these.
+    base_unparsed_files: tuple[str, ...] = ()
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DSMGroupSummary(BaseModel):
@@ -153,3 +159,5 @@ class DSMSummary(BaseModel):
     back_edge_count: int
     back_edges: tuple[tuple[str, str], ...]
     cross_group_edge_count: int
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()

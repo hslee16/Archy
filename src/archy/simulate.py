@@ -158,6 +158,8 @@ class SimulateReport(BaseModel):
     # Empty when nothing was simulated: every delta is then 0 for that reason alone.
     unmoved_axes: tuple[UnmovedAxis, ...] = ()
     summary: DiffSummary
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
 
 
 def find_simulate(
@@ -215,6 +217,7 @@ def find_simulate(
     prop_after = compute_propagation_cost(hypo)[0]
 
     return SimulateReport(
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         applied=applied,
         # Both sides are live captures, so both have a score; `report`'s own
         # delta is optional only because a findings-only baseline has none.

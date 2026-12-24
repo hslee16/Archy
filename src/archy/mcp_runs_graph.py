@@ -473,6 +473,7 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
             ),
             cell_count=len(current.cells),
             max_cells=DEFAULT_MAX_DSM_CELLS,
+            unparsed_files=current.unparsed_files,
         )
     return current
 

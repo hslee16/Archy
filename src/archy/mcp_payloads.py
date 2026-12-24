@@ -325,6 +325,8 @@ class SnapshotPayload(BaseModel):
     required_violations: tuple[ReachViolation, ...] = ()
     baseline_path: str
     invariant_brief: InvariantBrief
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DiffErrorPayload(BaseModel):
@@ -515,6 +517,7 @@ class DSMTooLargePayload(BaseModel):
     error: str
     cell_count: int
     max_cells: int
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DuplicateGroupSummary(BaseModel):

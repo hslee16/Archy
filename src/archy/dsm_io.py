@@ -24,6 +24,7 @@ def render_json(dsm: DSM) -> dict[str, object]:
         "ordering": list(dsm.ordering),
         "groups": [{"label": g.label, "members": list(g.members)} for g in dsm.groups],
         "cells": [{"row": c.row, "col": c.col, "weight": c.weight} for c in dsm.cells],
+        "unparsed_files": list(dsm.unparsed_files),
     }
 
 
@@ -33,6 +34,7 @@ def dsm_from_dict(payload: dict[str, object]) -> DSM:
     raw_cells = cast(list[dict[str, object]], payload["cells"])
     return DSM(
         ordering=tuple(ordering),
+        unparsed_files=tuple(cast(list[str], payload.get("unparsed_files", []))),
         groups=tuple(
             DSMGroup(
                 label=cast(str, g["label"]),
