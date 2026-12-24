@@ -19,7 +19,7 @@ a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
                   NoCommitsError, argument_message, changed_files_since,
                   changed_python_since, fatal_line, fold_rename, git_churn, git_env,
-                  git_failure, git_visible_python, history_failure,
+                  git_failure, git_visible_python, head_failure, history_failure,
                   is_ancestor_of_head, is_shallow_history, no_history_phrase,
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
                   require_commit, resolve_changed_paths, resolve_repo_root,
@@ -214,16 +214,32 @@ def fatal_line(stderr: str) -> str | None:
 
 
 def history_failure(root: Path) -> str | None:
-    """Why git history under `root` cannot be read, when git has a reason to give."""
-    return git_failure(root, "rev-parse", "--show-toplevel") or git_failure(
-        root, "log", "--root", "-M", "-1", "--name-status", "--format="
+    """Why git history under `root` cannot be read, when git has a reason to give.
+
+    Runs the whole log, as the callers' own does, so a missing older object is found.
+    Only a failure path calls this. A repository with no commits yet is not a
+    failure here: the callers name that themselves.
+    """
+    reason = git_failure(root, "rev-parse", "--show-toplevel") or git_failure(
+        root, "log", "--root", "-M", "--name-status", "--format="
     )
+    return None if _is_unborn(reason) else reason
+
+
+def head_failure(root: Path) -> str | None:
+    """Why the HEAD commit under `root` cannot be read, unless there is none yet."""
+    reason = git_failure(root, "log", "-1", "--format=%H")
+    return None if _is_unborn(reason) else reason
+
+
+def _is_unborn(reason: str | None) -> bool:
+    return reason is not None and "does not have any commits yet" in reason
 
 
 def no_history_phrase(root: Path, otherwise: str) -> str:
     """`otherwise`, unless git itself said why it could not read the repository."""
     reason = history_failure(root)
-    return otherwise if reason is None else f"git could not read the history of {root}: {reason}"
+    return otherwise if reason is None else f"git failed in {root}: {reason}"
 
 
 def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:

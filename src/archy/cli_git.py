@@ -531,7 +531,9 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     with _since_errors():
         validate_since(path, opts.since)
         churn, no_commits = refactor_churn(path, opts.lens, opts.since)
-    missing_git = missing_git_phrase(path, no_commits)
+    # Asking git why costs a process, so only when the churn lens had nothing to read.
+    skipped = opts.lens != "structural" and churn is None
+    missing_git = missing_git_phrase(path, no_commits) if skipped else ""
     if opts.lens == "behavioral" and churn is None:
         raise Refusal(
             f"{missing_git}; the behavioral lens needs git "

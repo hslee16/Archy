@@ -113,8 +113,13 @@ def _empty_ranking_note(note: FusedNoteInputs) -> str:
         f"{_no_git(note.git_reason)}, so the CC x churn lens was skipped "
         f"and only the structural lens ran; no module is central and fragile above "
         f"min_risk={min_risk}. Lower min_risk to widen the structural lens. "
-        "Run inside git for the fused view."
+        f"{_way_back(note.git_reason)} for the fused view."
     )
+
+
+def _way_back(git_reason: str | None) -> str:
+    """What gets the churn lens running again."""
+    return "Run inside git" if git_reason is None else "Fix what git reports"
 
 
 def _no_git(git_reason: str | None) -> str:

@@ -95,6 +95,8 @@ class ScorePayload(BaseModel):
     components: ScoreComponents
     inputs: ScoreInputs
     gate: ScoreGate | None = None
+    # Why `record` wrote a row with no commit although git has one (#1629).
+    record_warning: str | None = None
     # None unless asked for, so an absent comparison never reads as an empty one.
     comparison: ScoreComparison | None = None
     # The longest import chain behind `depth` (#1721); None at depth 0.
