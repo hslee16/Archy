@@ -238,13 +238,21 @@ def _nesting_depth(node: ast.AST, current: int = 0) -> int:
 
     A function or class defined inside counts into the one around it, at the depth it
     sits at, as `cs` counts it.
+
+    An explicit stack, not recursion: a 1,000-term expression nests deeply enough
+    to exhaust Python's call stack, and `health` must report the file rather than
+    a traceback (#1571).
     """
     deepest = current
-    for child in ast.iter_child_nodes(node):
-        step = 1 if _adds_depth(node, child) else 0
-        if _is_depth_leaf(node, child):
-            deepest = max(deepest, current + 1)
-        deepest = max(deepest, _nesting_depth(child, current + step))
+    stack: list[tuple[ast.AST, int]] = [(node, current)]
+    while stack:
+        parent, depth = stack.pop()
+        for child in ast.iter_child_nodes(parent):
+            child_depth = depth + (1 if _adds_depth(parent, child) else 0)
+            if _is_depth_leaf(parent, child):
+                deepest = max(deepest, depth + 1)
+            deepest = max(deepest, child_depth)
+            stack.append((child, child_depth))
     return deepest
 
 

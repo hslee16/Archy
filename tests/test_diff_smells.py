@@ -166,8 +166,6 @@ def test_a_disable_comment_is_reported_as_hidden_never_as_cleared(
     [
         pytest.param("def (:\n", id="syntax-error"),
         pytest.param("# archy: disable=No Such Smell\ndef f():\n    pass\n", id="bad-directive"),
-        pytest.param("x = " + " + ".join(["1"] * 5000) + "\ndef f(a, b, c, d, e):\n    return "
-                     + " + ".join(["a"] * 5000) + "\n", id="too-deep"),
     ],
 )  # fmt: skip
 def test_a_file_unreadable_on_either_side_is_named_not_called_gained_or_cleared(
@@ -178,6 +176,14 @@ def test_a_file_unreadable_on_either_side_is_named_not_called_gained_or_cleared(
     for diff in (broke, fixed):
         assert _outcome(diff) == ([], [])
         assert [s.path for s in diff.skipped] == ["m.py"]
+
+
+def test_a_very_deep_expression_is_measured_not_skipped(tmp_path: Path):
+    deep = "def f(a, b, c, d, e):\n    return " + " + ".join(["a"] * 1500) + "\n"
+
+    diff = _compare(tmp_path, {"m.py": wide("f")}, {"m.py": deep})
+
+    assert diff.skipped == ()
 
 
 def test_a_record_without_a_fingerprint_matches_by_name_only(tmp_path: Path):
