@@ -56,7 +56,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
-from archy.contracts_spellings import forbidden_contracts, has_middle_wildcard
+from archy.contracts_spellings import forbidden_contracts
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
@@ -692,7 +692,7 @@ def _archy_yaml_to_user_options(
         session_options=session_options,
         contracts_options=forbidden_contracts(
             config,
-            _engine_modules(config, roots, project_dir),
+            _engine_modules(roots, project_dir),
             {} if notes is None else notes,
         ),
     )
@@ -795,14 +795,11 @@ def _same_file(location: str, scanned: Path) -> bool:
         return False
 
 
-def _engine_modules(config: LayerConfig, roots: list[str], project_dir: Path) -> Collection[str]:
-    """The modules import-linter will check, read only when a pattern needs them.
+def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
+    """The modules import-linter will check.
 
     A tree it cannot read gives none here, and the run itself reports why.
     """
-    patterns = (pattern for layer in config.layers for pattern in layer.patterns)
-    if not any(map(has_middle_wildcard, patterns)):
-        return ()
     import grimp
     from grimp.exceptions import GrimpException
 
