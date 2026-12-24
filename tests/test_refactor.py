@@ -257,6 +257,28 @@ def test_hotspot_floor_removes_tail_labels_without_changing_rank():
         assert "High edit-risk" not in row.rationale
 
 
+def test_subfloor_risk_does_not_supply_the_structural_maximum():
+    """`mid` is below both floors, so only its 4/100 hotspot share counts (#1593).
+
+    The 30 filler modules make the one importer a small fraction of the graph:
+    `mid`'s edit-risk is positive but below the 0.15 floor. With no module at
+    the floor, there is no structural maximum to normalize against.
+    """
+    edges = [("x", "mid"), ("mid", "dep")]
+    g = _g(*edges, paths={"mid": "/mid.py"}, cc={"mid": 2})
+    g.add_node("big", external=False, path="/big.py", cc_sum=20)
+    for i in range(30):
+        g.add_node(f"filler{i}", external=False, path=None, cc_sum=0)
+
+    rows = compute_refactor_priorities(g, churn={"/big.py": 5, "/mid.py": 2})
+
+    by_module = {r.module: r for r in rows}
+    assert 0.0 < by_module["mid"].edit_risk < DEFAULT_MIN_RISK
+    assert by_module["mid"].lenses == ()
+    assert rows[0].module == "big"
+    assert by_module["mid"].priority == pytest.approx(0.04)
+
+
 @pytest.mark.parametrize("score,qualifies", [(49, False), (50, True), (51, True)])
 def test_hotspot_floor_is_inclusive(score: int, qualifies: bool):
     g, churn = _hotspot_tail_graph()
