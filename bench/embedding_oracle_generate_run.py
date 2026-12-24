@@ -26,7 +26,6 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
 from pathlib import Path
 
 from _supervise import Ledger
@@ -95,24 +94,26 @@ def _payload(ps: PrScores, binding: dict[str, object]) -> dict[str, object]:
         "unshipped": ps.unshipped,
         "ambiguous": ps.ambiguous,
         "scored": [
-            {"new": asdict(s.new), "existing": asdict(s.existing), "sim": s.sim} for s in ps.scored
+            {"new": s.new.model_dump(), "existing": s.existing.model_dump(), "sim": s.sim}
+            for s in ps.scored
         ],
     }
 
 
 def _scores_from(row: dict[str, object]) -> PrScores:
     scored = tuple(
-        Scored(UnitFn(**s["new"]), UnitFn(**s["existing"]), s["sim"]) for s in row["scored"]
+        Scored(new=UnitFn(**s["new"]), existing=UnitFn(**s["existing"]), sim=s["sim"])
+        for s in row["scored"]
     )
     return PrScores(
-        row["pr"],
-        row["repo"],
-        row["n_new"],
-        scored,
-        row["no_neighbour"],
-        row["lost_not_at_head"],
-        row["unshipped"],
-        row["ambiguous"],
+        pr=row["pr"],
+        repo=row["repo"],
+        n_new=row["n_new"],
+        scored=scored,
+        no_neighbour=row["no_neighbour"],
+        lost_not_at_head=row["lost_not_at_head"],
+        unshipped=row["unshipped"],
+        ambiguous=row["ambiguous"],
     )
 
 

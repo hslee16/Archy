@@ -35,7 +35,6 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 
 from footprint_report import (
@@ -52,6 +51,7 @@ from footprint_transcript import (
     load_file_map,
     parse_transcript,
 )
+from pydantic import BaseModel, ConfigDict
 
 __all__ = [
     "Brief",
@@ -79,21 +79,21 @@ __all__ = [
 DEFAULT_ALLOWED_TOOLS = ("Read", "Write", "Edit", "Bash", "Grep", "Glob")
 
 
-@dataclass(frozen=True)
-class Study:
+class Study(BaseModel):
     """What every run of one study shares."""
+
+    model_config = ConfigDict(frozen=True)
 
     task_prompt: str
     n: int
     model: str
     artifact_dir: Path
-    test_cmd: list[str] | None = None
+    test_cmd: tuple[str, ...] | None = None
     allowed_tools: tuple[str, ...] = DEFAULT_ALLOWED_TOOLS
     reset_repo: bool = True
 
 
-@dataclass(frozen=True)
-class Cell:
+class Cell(BaseModel):
     """What distinguishes one agent run from the others in its study.
 
     `prompt_prefix` is the #289 arm-C injection (spec section 14.4): the archy
@@ -101,6 +101,8 @@ class Cell:
     `input_tokens` (and thus `pre_edit_input_tokens`), making the net-accounting
     guard structural rather than bolted on (spec section 14.6). Arm A passes "".
     """
+
+    model_config = ConfigDict(frozen=True)
 
     variant: str
     run_index: int
@@ -111,18 +113,20 @@ class Cell:
     file_map: dict[str, str] | None = None
 
 
-@dataclass(frozen=True)
-class VariantPair:
+class VariantPair(BaseModel):
     """The two checkouts of an A/B study, and B's file-equivalence map."""
+
+    model_config = ConfigDict(frozen=True)
 
     a_dir: Path
     b_dir: Path
     b_file_map: dict[str, str] | None = None
 
 
-@dataclass(frozen=True)
-class Brief:
+class Brief(BaseModel):
     """The archy brief injected into arm C, and the tokens charged for it."""
+
+    model_config = ConfigDict(frozen=True)
 
     text: str
     tokens: int = 0
@@ -301,7 +305,7 @@ def _warn_on_provenance_leak(variant_a_dir: Path, variant_b_dir: Path) -> dict:
     return verdict
 
 
-def _baseline_failed(repo_dir: Path, test_cmd: list[str] | None) -> bool:
+def _baseline_failed(repo_dir: Path, test_cmd: tuple[str, ...] | None) -> bool:
     """Whether the variant's own pristine suite is already red (spec section 7).
 
     A variant with a red baseline cannot be used to detect regressions, so this
@@ -314,7 +318,7 @@ def _baseline_failed(repo_dir: Path, test_cmd: list[str] | None) -> bool:
     return subprocess.run(test_cmd, cwd=repo_dir, capture_output=True).returncode != 0
 
 
-def _run_test_gate(repo_dir: Path, test_cmd: list[str], baseline_failed: bool) -> bool:
+def _run_test_gate(repo_dir: Path, test_cmd: tuple[str, ...], baseline_failed: bool) -> bool:
     """Return True if the agent's output regressed the pre-existing suite.
 
     `baseline_failed` is whether the pristine variant's own suite was already
@@ -410,9 +414,9 @@ def run_pair(variants: VariantPair, study: Study) -> list[FootprintRecord]:
             order = tuple(reversed(order))
         for variant, repo_dir in order:
             cell = Cell(
-                variant,
-                i,
-                repo_dir,
+                variant=variant,
+                run_index=i,
+                repo_dir=repo_dir,
                 baseline_failed=baseline[variant],
                 # Only B's paths need mapping back; A's map is identity, so
                 # both arms end up counted over the same pre-refactor surface.
@@ -442,9 +446,9 @@ def run_arm_c(repo_dir: Path, brief: Brief, study: Study) -> list[FootprintRecor
             arms = tuple(reversed(arms))
         for variant, prefix, btoks in arms:
             cell = Cell(
-                variant,
-                i,
-                repo_dir,
+                variant=variant,
+                run_index=i,
+                repo_dir=repo_dir,
                 baseline_failed=baseline_red,
                 prompt_prefix=prefix,
                 brief_tokens=btoks,
@@ -556,14 +560,22 @@ def _load_study(args: argparse.Namespace) -> Callable[[], list[FootprintRecord]]
     """Read every input the study needs, and return the run that uses them."""
     task_prompt = args.task_file.read_text(encoding="utf-8")
     test_cmd = args.test_cmd.split() if args.test_cmd else None
-    study = Study(task_prompt, args.n, args.model, args.out, test_cmd=test_cmd)
+    study = Study(
+        task_prompt=task_prompt,
+        n=args.n,
+        model=args.model,
+        artifact_dir=args.out,
+        test_cmd=test_cmd,
+    )
     if args.mode == "ab":
-        variants = VariantPair(args.repo_a, args.repo_b, load_file_map(args.file_map))
+        variants = VariantPair(
+            a_dir=args.repo_a, b_dir=args.repo_b, b_file_map=load_file_map(args.file_map)
+        )
         return lambda: run_pair(variants, study)
     text = args.brief_file.read_text(encoding="utf-8")
     # A rough token estimate charged to arm C for the results table; the
     # real cost is already inside pre_edit_input_tokens by construction.
-    brief = Brief(text, max(1, len(text) // 4))
+    brief = Brief(text=text, tokens=max(1, len(text) // 4))
     return lambda: run_arm_c(args.repo_a, brief, study)
 
 

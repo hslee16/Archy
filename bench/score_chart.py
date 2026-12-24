@@ -14,8 +14,9 @@ import datetime as dt
 import json
 import shutil
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 ROOT = Path(__file__).resolve().parent.parent
 SVG = ROOT / "docs" / "assets" / "score-history.svg"
@@ -28,8 +29,8 @@ LOW, HIGH = 0.55, 0.70
 INK, MUTED, GRID, SERIES = "#0b0b0b", "#52514e", "#e4e3df", "#2a78d6"
 
 
-@dataclass(frozen=True)
-class Point:
+class Point(BaseModel):
+    model_config = ConfigDict(frozen=True)
     day: dt.date
     overall: float
     backfilled: bool
@@ -46,7 +47,9 @@ def load() -> list[Point]:
         for line in _git("show", f"{REF}:{name}").splitlines():
             row = json.loads(line)
             day = dt.date.fromisoformat(row["timestamp"][:10])
-            days[day] = Point(day, row["score"]["overall"], bool(row.get("backfilled")))
+            days[day] = Point(
+                day=day, overall=row["score"]["overall"], backfilled=bool(row.get("backfilled"))
+            )
     return [days[day] for day in sorted(days)]
 
 
