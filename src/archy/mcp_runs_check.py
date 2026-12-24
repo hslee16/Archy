@@ -29,7 +29,7 @@ from archy.graph import (
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, row_from_score, score_gate
+from archy.history import git_metadata, record_warning, row_from_score, score_gate
 from archy.layers import (
     LayerConfig,
     LayerCoverage,
@@ -198,8 +198,10 @@ def run_score(
         else None
     )
 
+    unrecorded = None
     if record:
         commit, branch = git_metadata(path)
+        unrecorded = record_warning(path, commit)
         append_history(
             history_path,
             row_from_score(score, commit=commit, branch=branch, internal_only=internal_only),
@@ -210,6 +212,7 @@ def run_score(
         components=score_components(score),
         inputs=score.inputs,
         gate=gate,
+        record_warning=unrecorded,
         depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),

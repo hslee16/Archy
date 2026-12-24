@@ -68,20 +68,17 @@ class FusedNoteInputs(BaseModel):
     no_commits: bool = False
     # Set only when git ran and the --since window held no commits at all.
     window_since: str | None = None
+    # Git's own reason when it refused a repository that does exist (#1629).
+    git_reason: str | None = None
 
 
 def fused_refactor_note(note: FusedNoteInputs) -> str | None:
     """Explain an empty or degraded fused ranking on CLI text, CLI JSON and MCP surfaces."""
     if not note.has_rows:
-        return _empty_ranking_note(
-            min_risk=note.min_risk,
-            git_available=note.git_available,
-            no_commits=note.no_commits,
-            window_since=note.window_since,
-        )
+        return _empty_ranking_note(note)
     if note.git_available:
         return _structural_only_window_note(note.window_since) if note.window_since else None
-    return _structural_only_note(no_commits=note.no_commits)
+    return _structural_only_note(no_commits=note.no_commits, git_reason=note.git_reason)
 
 
 def _structural_only_window_note(since: str) -> str:
@@ -93,20 +90,19 @@ def _structural_only_window_note(since: str) -> str:
     )
 
 
-def _empty_ranking_note(
-    *, min_risk: float, git_available: bool, no_commits: bool, window_since: str | None
-) -> str:
+def _empty_ranking_note(note: FusedNoteInputs) -> str:
     """Why the fused ranking has no rows."""
-    if git_available:
-        if window_since:
-            return empty_window_note(window_since)
+    min_risk = note.min_risk
+    if note.git_available:
+        if note.window_since:
+            return empty_window_note(note.window_since)
         return (
             "No refactoring priorities surfaced: no file is both complex "
             "and frequently changed, and no module is central and fragile "
             f"above min_risk={min_risk}; nothing to prioritize. Lower min_risk to widen the "
             "structural lens."
         )
-    if no_commits:
+    if note.no_commits:
         return (
             "No commit history yet, so the CC x churn lens was skipped and "
             f"only the structural lens ran; no module is central and fragile "
@@ -114,14 +110,26 @@ def _empty_ranking_note(
             "structural lens. Run inside git for the fused view."
         )
     return (
-        "Not a git repository (or git is unavailable), so the CC x churn lens was skipped "
+        f"{_no_git(note.git_reason)}, so the CC x churn lens was skipped "
         f"and only the structural lens ran; no module is central and fragile above "
         f"min_risk={min_risk}. Lower min_risk to widen the structural lens. "
-        "Run inside git for the fused view."
+        f"{_way_back(note.git_reason)} for the fused view."
     )
 
 
-def _structural_only_note(*, no_commits: bool) -> str:
+def _way_back(git_reason: str | None) -> str:
+    """What gets the churn lens running again."""
+    return "Run inside git" if git_reason is None else "Fix what git reports"
+
+
+def _no_git(git_reason: str | None) -> str:
+    """What stopped the churn lens: git's own reason, else that there is no repository."""
+    if git_reason is None:
+        return "Not a git repository (or git is unavailable)"
+    return f"Git could not read this repository: {git_reason}"
+
+
+def _structural_only_note(*, no_commits: bool, git_reason: str | None) -> str:
     """Why a non-empty fused ranking is structural-only."""
     if no_commits:
         return (
@@ -129,6 +137,6 @@ def _structural_only_note(*, no_commits: bool) -> str:
             "this ranking is structural-only (edit-risk)."
         )
     return (
-        "Not a git repository (or git is unavailable); the CC x churn lens was skipped "
+        f"{_no_git(git_reason)}; the CC x churn lens was skipped "
         "and this ranking is structural-only (edit-risk)."
     )

@@ -54,7 +54,9 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
 from archy.gitlog import (
+    fatal_line,
     git_env,
+    no_history_phrase,
     resolve_repo_root,
 )
 from archy.graph_hints import suggest_modules
@@ -157,13 +159,11 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
             text=True,
             errors="surrogateescape",
             check=True,
-            env=git_env(),
+            env={**git_env(), "LC_ALL": "C"},
         ).stdout
     except subprocess.CalledProcessError as exc:
-        raise ValueError(
-            f"`git blame` could not read {file}: it is not tracked by git, or the "
-            "repository has no commits yet."
-        ) from exc
+        why = _blame_refusal(exc.stderr)
+        raise ValueError(f"`git blame` could not read {file}: {why}") from exc
     by_line: dict[int, str] = {}
     for text in out.split("\n"):
         found = _BLAME_LINE.match(text)
@@ -173,6 +173,16 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
             continue
         by_line[int(found.group(2))] = found.group(1)
     return by_line
+
+
+def _blame_refusal(stderr: str) -> str:
+    """Why blame failed: the two causes archy can name, else git's own line."""
+    line = fatal_line(stderr)
+    # git spells an untracked file "no such path" and an unborn HEAD "no such ref".
+    expected = ("no such path", "no such ref")
+    if line is None or any(phrase in line for phrase in expected):
+        return "it is not tracked by git, or the repository has no commits yet."
+    return f"git said: {line}"
 
 
 def _tracked_python_files(root: Path) -> list[str]:
@@ -201,10 +211,8 @@ def _checked_target(root: Path, file: str) -> Path:
 def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]:
     """`file`'s source and function spans, refusing a missing, unreadable or unparseable file."""
     if resolve_repo_root(root) is None:
-        raise ValueError(
-            f"{root} is not inside a git repository (or git is unavailable); "
-            "function hotspots need git history."
-        )
+        plain = f"{root} is not inside a git repository (or git is unavailable)"
+        raise ValueError(f"{no_history_phrase(root, plain)}; function hotspots need git history.")
     target = _checked_target(root, file)
     try:
         source = target.read_text(encoding="utf-8")

@@ -5,12 +5,14 @@ branch where available), and rough scale inputs. The file is append-only
 and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
 archy:owns        HistoryRow, append, git_metadata, has_mixed_scopes, read,
-                  read_with_skipped, row_from_score, row_to_dict, score_gate
+                  read_with_skipped, record_warning, row_from_score, row_to_dict,
+                  score_gate
 archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
                   archy.mcp_runs_check, git_metadata -> archy.cli_history,
                   archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
                   read_with_skipped -> archy.cli_graph, archy.cli_history,
-                  archy.mcp_runs_diff, row_from_score -> archy.cli_history,
+                  archy.mcp_runs_diff, record_warning -> archy.cli_history,
+                  archy.mcp_runs_check, row_from_score -> archy.cli_history,
                   archy.mcp_runs_check, score_gate -> archy.cli_history,
                   archy.mcp_runs_check
 """
@@ -27,7 +29,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from archy import __version__
-from archy.gitlog import git_env
+from archy.gitlog import git_env, head_failure
 from archy.score import Score
 
 
@@ -245,6 +247,12 @@ def git_metadata(path: Path) -> tuple[str | None, str | None]:
         branch = None
 
     return commit, branch
+
+
+def record_warning(path: Path, commit: str | None) -> str | None:
+    """Why a row is being recorded with no commit, when git refused rather than had none."""
+    why = head_failure(path) if commit is None else None
+    return None if why is None else f"recorded without a commit or branch: {why}"
 
 
 # --- internals ----------------------------------------------------------------

@@ -18,8 +18,9 @@ a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
                   NoCommitsError, argument_message, changed_files_since,
-                  changed_python_since, fold_rename, git_churn, git_env,
-                  git_visible_python, is_ancestor_of_head, is_shallow_history,
+                  changed_python_since, fatal_line, fold_rename, git_churn, git_env,
+                  git_failure, git_visible_python, head_failure, history_failure,
+                  is_ancestor_of_head, is_shallow_history, no_history_phrase,
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
                   require_commit, resolve_changed_paths, resolve_repo_root,
                   resolve_since_log_args, since_window_empty
@@ -31,6 +32,8 @@ archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.gitcheckout_overlay, archy.history, archy.hotspots,
                   git_visible_python -> archy.diff_since, archy.smell_diff,
                   is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
+                  no_history_phrase -> archy.cli_git, archy.health_churn,
+                  archy.hotspots, archy.refactor_lens,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
                   archy.run_all, resolve_since_log_args -> archy.coupling,
@@ -179,6 +182,66 @@ def resolve_repo_root(root: Path) -> Path | None:
     return Path(proc.stdout.strip())
 
 
+def git_failure(repo: Path, *args: str) -> str | None:
+    """Git's own reason for refusing `git -C repo args`, or None.
+
+    None when the command succeeds, when git is not installed, and when `repo` is
+    simply outside any repository: the callers' own wording covers those. Anything
+    else (`safe.directory`, a broken config, a corrupt object) is git's to explain.
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            check=False,
+            env={**git_env(), "LC_ALL": "C"},
+        )
+    except FileNotFoundError:
+        return None
+    if proc.returncode == 0 or "not a git repository (or any" in proc.stderr:
+        return None
+    return fatal_line(proc.stderr)
+
+
+def fatal_line(stderr: str) -> str | None:
+    """The first `fatal:` or `error:` line of git's stderr, else its last line."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    if not lines:
+        return None
+    return next((line for line in lines if line.startswith(("fatal:", "error:"))), lines[-1])
+
+
+def history_failure(root: Path) -> str | None:
+    """Why git history under `root` cannot be read, when git has a reason to give.
+
+    Runs the whole log, as the callers' own does, so a missing older object is found.
+    Only a failure path calls this. A repository with no commits yet is not a
+    failure here: the callers name that themselves.
+    """
+    reason = git_failure(root, "rev-parse", "--show-toplevel") or git_failure(
+        root, "log", "--root", "-M", "--name-status", "--format="
+    )
+    return None if _is_unborn(reason) else reason
+
+
+def head_failure(root: Path) -> str | None:
+    """Why the HEAD commit under `root` cannot be read, unless there is none yet."""
+    reason = git_failure(root, "log", "-1", "--format=%H")
+    return None if _is_unborn(reason) else reason
+
+
+def _is_unborn(reason: str | None) -> bool:
+    return reason is not None and "does not have any commits yet" in reason
+
+
+def no_history_phrase(root: Path, otherwise: str) -> str:
+    """`otherwise`, unless git itself said why it could not read the repository."""
+    reason = history_failure(root)
+    return otherwise if reason is None else f"git failed in {root}: {reason}"
+
+
 def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     """Anchor changed-file args against PATH, retrying missing relatives elsewhere.
 
@@ -252,7 +315,8 @@ def require_commit(root: Path, ref: str, *, option: str = "--since") -> Path:
     """
     repo = resolve_repo_root(root)
     if repo is None:
-        where = f"{root.resolve()} is not inside a git repository (or git is unavailable); "
+        plain = f"{root.resolve()} is not inside a git repository (or git is unavailable)"
+        where = f"{no_history_phrase(root.resolve(), plain)}; "
         raise ArgumentRefusal(option, where, " compares against a git ref.")
     # `^X` passes `rev-parse --verify` but excludes X; it names no commit to read.
     if ref.startswith("^") or not _resolves_to_commit(repo, ref):
