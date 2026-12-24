@@ -109,6 +109,7 @@ def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str
     groups = [
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
+        ("Now part of a larger cycle", [_cycle_row(x, code) for x in c.cycles.grown]),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
         ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
     ]

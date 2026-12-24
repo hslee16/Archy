@@ -917,8 +917,10 @@ def _added_resolved(
 
 
 def _cycle_set_diff(baseline: tuple[Cycle, ...], current: tuple[Cycle, ...]) -> CycleSetDiff:
-    added, resolved = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
-    return CycleSetDiff(added=added, resolved=resolved)
+    added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
+    larger = [set(c.modules) for c in added]
+    grown = tuple(c for c in gone if any(set(c.modules) < members for members in larger))
+    return CycleSetDiff(added=added, resolved=tuple(c for c in gone if c not in grown), grown=grown)
 
 
 def _violation_set_diff(

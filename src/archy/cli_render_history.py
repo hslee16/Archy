@@ -231,6 +231,8 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  + cycle: {', '.join(c.modules)}")
     for c in cycles.resolved:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}")
+    for c in cycles.grown:
+        lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
     return lines
 
 

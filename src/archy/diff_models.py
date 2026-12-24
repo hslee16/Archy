@@ -59,6 +59,9 @@ class CycleSetDiff(BaseModel):
 
     added: tuple[Cycle, ...] = ()
     resolved: tuple[Cycle, ...] = ()
+    # Baseline cycles whose modules all sit in a larger `added` cycle. They got
+    # worse, so they are not `resolved` (#1560).
+    grown: tuple[Cycle, ...] = ()
 
 
 class ViolationSetDiff(BaseModel):
