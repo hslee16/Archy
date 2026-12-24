@@ -128,7 +128,7 @@ class Module(BaseModel):
     qualname: str
     path: Path
     is_package: bool
-    # A file symlink in the tree: `path` is its target, `qualname` its own place.
+    # `path` is a file symlink: it and `qualname` say where the link sits, not its target.
     linked: bool = False
     # Other dotted names of this file: symlinks to it that are not modules (#1576).
     aliases: tuple[str, ...] = ()

@@ -163,7 +163,7 @@ def _censused_paths(modules: Iterable[Module], root: Path, include_tests: bool) 
         m.qualname: m.path.resolve()
         for m in discovered
         # A link's target outside the project is read, never written to (#1575).
-        if m.qualname in censused and not (m.linked and not m.path.is_relative_to(root))
+        if m.qualname in censused and not (m.linked and not m.path.resolve().is_relative_to(root))
     }
 
 

@@ -129,14 +129,9 @@ def assemble_from_inputs(
     graph.graph["unparsed_files"] = _file_names(
         parse_errors, graph.graph["relative_paths"], modules
     )
+    entrypoints, entrypoint_errors = _entrypoints(modules, parse_results, inputs)
     # Graph-level, not per-node: a node attribute would reach every node of
     # `archy graph --format json` for the benefit of one `required:` source.
-    entrypoints, entrypoint_errors = derive_entrypoints(
-        inputs.root,
-        guarded=(m.qualname for m in modules if parse_results[m.qualname].has_main_guard),
-        modules={m.qualname: m.path for m in modules},
-        pyprojects=inputs.pyprojects,
-    )
     graph.graph["entrypoints"] = entrypoints
     graph.graph["entrypoint_errors"] = entrypoint_errors
     graph.graph["namespace_gaps"] = find_namespace_gaps(
@@ -144,6 +139,21 @@ def assemble_from_inputs(
     )
     graph.graph["unreadable_dirs"] = inputs.unreadable_dirs
     return graph
+
+
+def _entrypoints(
+    modules: list[Module], parse_results: dict[str, ParseResult], inputs: AssemblyInputs
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """`derive_entrypoints` over every name of every module, answered by module."""
+    names = {name: m for m in modules for name in (m.qualname, *m.aliases)}
+    found, errors = derive_entrypoints(
+        inputs.root,
+        guarded=(m.qualname for m in modules if parse_results[m.qualname].has_main_guard),
+        modules={name: m.path for name, m in names.items()},
+        pyprojects=inputs.pyprojects,
+    )
+    # A script may name a file by a link to it.
+    return {names[name].qualname: why for name, why in found.items()}, errors
 
 
 def unparsed_files(

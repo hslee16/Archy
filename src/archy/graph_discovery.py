@@ -289,7 +289,7 @@ def _package_modules(
         modules.append(
             Module(
                 qualname=qualname,
-                path=py_file.resolve(),
+                path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
                 linked=py_file.is_symlink(),
             )
@@ -302,7 +302,7 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     return [
         Module(
             qualname=qualname,
-            path=py_file.resolve(),
+            path=_in_tree(py_file),
             is_package=False,
             linked=py_file.is_symlink(),
         )
@@ -330,24 +330,41 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
         qualname = _qualname_for_stem(leaf_path, stem, package_roots)
         if qualname is None or qualname in seen:
             continue
-        leaves.append(Module(qualname=qualname, path=leaf_path.resolve(), is_package=False))
+        leaf = Module(
+            qualname=qualname,
+            path=_in_tree(leaf_path),
+            is_package=False,
+            linked=leaf_path.is_symlink(),
+        )
+        leaves.append(leaf)
         seen.add(qualname)
     return leaves
 
 
 def _fold_file_links(modules: list[Module]) -> list[Module]:
-    """One module per file: a symlink to a file already scanned is an alias of it (#1576).
-
-    The file's own name wins over a link's; between two links to a file outside the
-    scan, the first name does.
-    """
+    """One module per file: a symlink to a file already scanned is an alias of it (#1576)."""
     by_file: dict[Path, list[Module]] = {}
-    for module in sorted(modules, key=lambda m: (m.linked, m.qualname)):
-        by_file.setdefault(module.path, []).append(module)
-    return [
-        first.model_copy(update={"aliases": tuple(m.qualname for m in rest)}) if rest else first
-        for first, *rest in by_file.values()
-    ]
+    for module in sorted(modules, key=_name_preference):
+        by_file.setdefault(module.path.resolve(), []).append(module)
+    return [module for group in by_file.values() for module in _fold_group(group)]
+
+
+def _name_preference(module: Module) -> tuple[bool, bool, str]:
+    """A name Python can import, then the file's own over a link's, then the first."""
+    unimportable = not module.linked and not module.path.stem.isidentifier()
+    return (unimportable, module.linked, module.qualname)
+
+
+def _fold_group(group: list[Module]) -> list[Module]:
+    """The modules one file makes, the others' names held as aliases of the first.
+
+    A package is never an alias: it has submodules and relative imports of its own.
+    """
+    kept = [m for m in group if m.is_package] or group[:1]
+    aliases = tuple(m.qualname for m in group if m not in kept)
+    if not aliases:
+        return kept
+    return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
 
 
 def _in_tree(path: Path) -> Path:

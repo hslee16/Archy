@@ -296,7 +296,11 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         renamed = rename.apply(module.qualname)
         modules.append(
             module.model_copy(
-                update={"qualname": renamed, "path": paths.get(module.qualname, module.path)}
+                update={
+                    "qualname": renamed,
+                    "path": paths.get(module.qualname, module.path),
+                    "aliases": tuple(rename.apply(a) for a in module.aliases),
+                }
             )
         )
         parses[renamed] = done.result

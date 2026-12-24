@@ -528,12 +528,13 @@ def _test_classifier(project_root: Path, test_filter: str | None):
 
 
 def _rel_to_root(path: Path, root: Path) -> Path | None:
-    """Resolve `path` relative to `root`, or None if it falls outside.
+    """`path` relative to `root`, its directory resolved, or None if it falls outside.
 
     Both classifier closures need the project-relative path; centralizing the
     resolve + `relative_to` guard keeps the out-of-tree handling identical.
     """
     try:
-        return path.resolve().relative_to(root)
+        # A symlinked test file is a test where it sits, not where it points (#1575).
+        return (path.parent.resolve() / path.name).relative_to(root)
     except ValueError:
         return None
