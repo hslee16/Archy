@@ -111,7 +111,7 @@ def _build_invariant_brief(
             BriefLayer(name=layer.name, patterns=layer.patterns) for layer in config.layers
         )
         forbidden = tuple(
-            ForbiddenEdge(from_layer=rule.from_layer, to_layer=rule.to_layer)
+            ForbiddenEdge(from_layer=rule.from_layer, to_layer=rule.to_layer, reason=rule.reason)
             for rule in config.forbid
         )
         required = tuple(

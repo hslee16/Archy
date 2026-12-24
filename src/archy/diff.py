@@ -589,7 +589,7 @@ def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
 
 def _violation_to_dict(v: Violation) -> dict[str, object]:
     return {
-        "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer},
+        "rule": v.rule.to_dict(),
         "source": v.source,
         "target": v.target,
         "lines": list(v.lines),
@@ -848,9 +848,8 @@ def _cycle_from_dict(d: dict[str, object]) -> Cycle:
 
 
 def _violation_from_dict(d: dict[str, object]) -> Violation:
-    rule = expect_dict(d["rule"])
     return Violation(
-        rule=ForbidRule(from_layer=str(rule["from"]), to_layer=str(rule["to"])),
+        rule=ForbidRule.from_dict(expect_dict(d["rule"])),
         source=str(d["source"]),
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),

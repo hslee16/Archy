@@ -51,7 +51,7 @@ _TOP_LEVEL_KEYS = (
 _LAYER_KEYS = ("modules",)
 
 
-_FORBID_KEYS = ("from", "to")
+_FORBID_KEYS = ("from", "to", "reason")
 
 
 _REQUIRED_KEYS = ("source", "must_reach", "reason", "within")
@@ -81,7 +81,7 @@ def _reject_unknown_keys(
 
     Every unknown key is named, each with its closest allowed spelling when there
     is one, because the usual cause is a typo (`forbidden`, `module`, `enable`).
-    A key with no close match (`reason` on a forbid entry) gets the allowed list
+    A key with no close match (`severity` on a forbid entry) gets the allowed list
     instead, since that is a misunderstanding of the format rather than a slip.
     """
     unknown = [key for key in keys if key not in allowed]
@@ -457,7 +457,10 @@ def _parse_forbid_entry(
     source, target = _require_str_keys(entry, ("from", "to"), "forbid", path)
     _check_known_layer(source, "from", known_layers, path)
     _check_known_layer(target, "to", known_layers, path)
-    return ForbidRule(from_layer=source, to_layer=target)
+    reason = entry.get("reason", "")
+    if not isinstance(reason, str):
+        raise LayerConfigError(f"forbid `reason` must be a string in {path}")
+    return ForbidRule(from_layer=source, to_layer=target, reason=reason)
 
 
 def _parse_required(raw: object, path: Path) -> list[RequiredRule]:

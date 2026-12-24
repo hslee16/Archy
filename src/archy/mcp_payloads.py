@@ -261,6 +261,7 @@ class ForbiddenEdge(BaseModel):
 
     from_layer: str
     to_layer: str
+    reason: str = ""
 
 
 class RequiredReach(BaseModel):

@@ -358,10 +358,15 @@ def _new_violations(
                 detail=(
                     f"new layer violation ({v.rule.from_layer} -> {v.rule.to_layer}): "
                     f"{_edge_text(edge)}"
+                    f"{_reason_text(v.rule.reason)}"
                 ),
             )
         )
     return findings, carried_violations
+
+
+def _reason_text(reason: str) -> str:
+    return f"; reason: {reason}" if reason else ""
 
 
 def _cycle_detail(

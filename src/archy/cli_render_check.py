@@ -42,7 +42,7 @@ from archy.parse_models import format_names
 def _violations_to_json(violations: list[Violation]) -> list[dict]:
     return [
         {
-            "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer},
+            "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer, "reason": v.rule.reason},
             "source": v.source,
             "target": v.target,
             "lines": list(v.lines),
@@ -134,6 +134,8 @@ def _violations_to_text(
         rule_pair = (v.rule.from_layer, v.rule.to_layer)
         if rule_pair != current_rule:
             lines.append(f"\n{_rule_of(v)} (forbidden):")
+            if v.rule.reason:
+                lines.append(f"  reason: {v.rule.reason}")
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"

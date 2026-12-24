@@ -144,13 +144,17 @@ class _Anchor(BaseModel):
         return _anchored(path, self.root, bases=self.bases)
 
 
+def _because(reason: str) -> str:
+    return f" ({reason})" if reason else ""
+
+
 def _violation(v: Violation, level: str, tail: str, anchor: _Anchor) -> Annotation:
     return Annotation(
         level=level,
         title="archy layer violation",
         message=(
             f"{v.source} imports {v.target}, which breaks "
-            f"{v.rule.from_layer} -> {v.rule.to_layer}{tail}"
+            f"{v.rule.from_layer} -> {v.rule.to_layer}{_because(v.rule.reason)}{tail}"
         ),
         path=anchor.path_of(v.path),
         line=v.lines[0] if v.path and v.lines else None,

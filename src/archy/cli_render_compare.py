@@ -61,7 +61,8 @@ def _cycle_row(cycle: Cycle, code: _Code) -> str:
 def _violation_row(v: Violation, code: _Code, *, current: bool) -> str:
     at = _at(v.path, v.lines, code) if current else ""
     rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)})"
+    reason = f": {code(v.rule.reason)}" if v.rule.reason else ""
+    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)}{reason})"
 
 
 def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
