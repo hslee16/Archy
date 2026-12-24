@@ -400,6 +400,7 @@ CASES: list[Case] = [
                 "applied.no_op_adds",
                 "applied.no_op_removes",
                 "applied.rejected",
+                "cycles.grown",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "required_violations.added",
@@ -446,6 +447,7 @@ CASES: list[Case] = [
         hollow=frozenset(
             {
                 "comparison.base_unreadable_dirs",
+                "comparison.cycles.grown",
                 "comparison.cycles.added[].edges[].call_lines",
                 "comparison.cycles.added[].edges[].names",
                 "comparison.not_compared",
@@ -478,6 +480,7 @@ CASES: list[Case] = [
         hollow=frozenset(
             {
                 "base_unparsed_files",
+                "cycles.grown",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "cycles.resolved[].edges[].call_lines",
@@ -508,6 +511,7 @@ CASES: list[Case] = [
         hollow=frozenset(
             {
                 "base_unparsed_files",
+                "cycles.grown",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "cycles.resolved[].edges[].call_lines",

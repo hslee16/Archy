@@ -231,6 +231,8 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  + cycle: {', '.join(c.modules)}")
     for c in cycles.resolved:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}")
+    for c in cycles.grown:
+        lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
     return lines
 
 
@@ -414,6 +416,10 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     return [
         *_added_block(
             f"# new cycles (+{len(cycles)}):", [f"  + {', '.join(c.modules)}" for c in cycles]
+        ),
+        *_added_block(
+            "# now part of a larger cycle:",
+            [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",

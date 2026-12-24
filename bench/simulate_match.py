@@ -44,6 +44,7 @@ def _cycle_keys(cd):
 
     return (
         frozenset(key(c) for c in cd.added),
+        frozenset(key(c) for c in cd.grown),
         frozenset(key(c) for c in cd.resolved),
     )
 
