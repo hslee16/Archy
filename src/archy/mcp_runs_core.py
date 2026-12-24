@@ -141,6 +141,14 @@ def _owns_manager(root: Path) -> bool:
     return root == root.parent or repo_root(root.parent) is None
 
 
+def _retire_manager(manager: IndexManager) -> None:
+    """Remove `manager` from the cache, then stop its watcher and connection."""
+    with _MANAGERS_LOCK:
+        for key in [k for k, value in _MANAGERS.items() if value is manager]:
+            _MANAGERS.pop(key)
+    manager.stop()
+
+
 def _retire_managers_at_or_below(root: Path) -> None:
     """Stop managers whose root is `root` or a descendant of it.
 
@@ -191,6 +199,10 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
             # #1252), which is the one discovery walk that call already makes.
             _refuse_oversized_tree(root, max_modules, kwargs)
             manager = _start_manager(key, root, kwargs)
+        else:
+            # Restart a watcher whose observer thread died (for example after
+            # the project directory was moved away and back).
+            manager.start_watching()
         return manager
 
 
@@ -278,12 +290,18 @@ def _warm_or_cold(
     A scan of a git ref's checkout is always cold (#1233): the directory is gone
     when the call returns, so a manager and its watcher for it would only leak.
     """
+    manager: IndexManager | None = None
     try:
         manager = None if is_scanning_ref() else _manager_for(path, **kwargs)
         if manager is not None:
             return warm(manager, max_modules=kwargs.get("max_modules"))
     except (sqlite3.Error, OSError):
-        pass
+        # `index clear`, `rm -rf .archy`, or a recreated project directory
+        # leaves the manager holding a dead connection. Retire it so the next
+        # call opens a fresh index instead of failing warm for the server's
+        # lifetime (#1614).
+        if manager is not None:
+            _retire_manager(manager)
     return cold(path, **kwargs)
 
 

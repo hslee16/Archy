@@ -146,6 +146,28 @@ def test_manager_for_reuses_or_evicts_by_config(tmp_path: Path):
         _MANAGERS.clear()
 
 
+def test_a_cache_failure_retires_the_manager_for_recreation(tmp_path: Path):
+    """#1614: a dead SQLite handle must not fail warm calls for the server's life."""
+    from archy.mcp_runs import _MANAGERS, _manager_for
+    from archy.mcp_runs_core import _warm_or_cold
+
+    manager = _manager_for(tmp_path)
+    assert manager is not None
+
+    def broken_warm(_manager, **_kwargs):
+        raise sqlite3.OperationalError("attempt to write a readonly database")
+
+    def cold(_path, **_kwargs):
+        return "cold"
+
+    assert _warm_or_cold(tmp_path, {}, broken_warm, cold) == "cold"
+    assert manager not in _MANAGERS.values()
+    assert manager.watching is False
+
+    replacement = _manager_for(tmp_path)
+    assert replacement is not None and replacement is not manager
+
+
 def test_a_subtree_that_loses_ownership_retires_its_manager(tmp_path: Path):
     """#1615: `git init` above a served folder must stop the folder's watcher."""
     from archy.mcp_runs import _MANAGERS, _manager_for
