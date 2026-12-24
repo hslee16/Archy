@@ -12,23 +12,14 @@ overwritten each capture). Sentrux uses an in-process `session_start`
 baseline; archy uses a file so the loop can survive process restarts
 and so the baseline shape is the same one the CLI emits.
 
-archy:owns        CapturedSnapshot, CycleSetDiff, DiffReport, DiffSummary,
-                  DiffSummaryItem, ReachViolationSetDiff, ScoreDelta,
-                  SdpViolationSetDiff, Snapshot, StaleBaseline, ViolationSetDiff,
-                  compute_diff, create_baseline_command, default_baseline_path,
+archy:owns        CapturedSnapshot, DiffReport, Snapshot, StaleBaseline, compute_diff,
+                  create_baseline_command, default_baseline_path,
                   missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
                   snapshot_to_dict, strict_baseline_problem, strict_verdict,
                   take_snapshot, write_snapshot
 archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
-                  archy.score_compare, CycleSetDiff -> archy.score_compare,
-                  archy.simulate, DiffSummary -> archy.cli_render_common,
-                  archy.diff_summary, archy.simulate,
-                  ReachViolationSetDiff -> archy.score_compare, archy.simulate,
-                  ScoreDelta -> archy.cli_render_common, archy.score_compare,
-                  archy.simulate, SdpViolationSetDiff -> archy.score_compare,
-                  archy.simulate, Snapshot -> archy.cli_history, archy.diff_since,
+                  archy.score_compare, Snapshot -> archy.cli_history, archy.diff_since,
                   archy.mcp_runs_diff, archy.score_compare, archy.stale_baseline,
-                  ViolationSetDiff -> archy.score_compare, archy.simulate,
                   create_baseline_command -> archy.cli_history, archy.mcp_runs_diff,
                   default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
                   missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
@@ -46,9 +37,18 @@ from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import TypeVar
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from archy.cycles import Cycle, CycleEdge, find_cycles
+from archy.depth_chain import DepthChain
+from archy.diff_models import (
+    CycleSetDiff,
+    DiffSummary,
+    ReachViolationSetDiff,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
 from archy.layers import (
     ForbidRule,
@@ -70,6 +70,7 @@ from archy.ratchet import (
     apply_rules_fingerprint,
     evaluate_strict,
     module_paths_for,
+    refuse_empty_ref,
 )
 from archy.scan_receipt import (
     ScanReceipt,
@@ -81,7 +82,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.strict_scope import scope_fields
+from archy.strict_coverage import scope_fields
 
 
 class Snapshot(BaseModel):
@@ -111,6 +112,9 @@ class Snapshot(BaseModel):
     smells: SmellInventory | None = None
     # What shaped the graph (#1184). None on a file written before it was recorded.
     receipt: ScanReceipt | None = None
+    # Files of the scanned tree that did not parse cleanly (#1329). Never written:
+    # it is known for a `--since` baseline, which is scanned, and not for a file.
+    unparsed_files: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CapturedSnapshot(Snapshot):
@@ -118,54 +122,6 @@ class CapturedSnapshot(Snapshot):
     baseline read back from disk can lack one."""
 
     score: Score
-
-
-class ScoreDelta(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    overall: float
-    modularity: float
-    acyclicity: float
-    depth: float
-    equality: float
-    complexity: float
-
-
-class CycleSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[Cycle, ...] = ()
-    resolved: tuple[Cycle, ...] = ()
-
-
-class ViolationSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[Violation, ...] = ()
-    resolved: tuple[Violation, ...] = ()
-
-
-class SdpViolationSetDiff(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[SdpViolation, ...] = ()
-    resolved: tuple[SdpViolation, ...] = ()
-
-
-class ReachViolationSetDiff(BaseModel):
-    """Required-reach failures that appeared or were fixed since the baseline.
-
-    This is the ratchet the feature is actually for. Nothing static derives
-    "these entrypoints need the model registry" on its own; once a human writes
-    the rule, this is what stops the next edit from quietly undoing it. An
-    `added` entry here typically means a bootstrap import was deleted as unused,
-    which is exactly what it looks like to a linter and to an agent.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[ReachViolation, ...] = ()
-    resolved: tuple[ReachViolation, ...] = ()
 
 
 class StaleBaseline(BaseModel):
@@ -183,33 +139,13 @@ class StaleBaseline(BaseModel):
     note: str
 
 
-class DiffSummaryItem(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    kind: str
-    risk: float
-    modules: tuple[str, ...]
-    description: str
-    # `description` states the delta ("new cycle: a, b"); `prompt` reframes
-    # it as the judgment question a reviewer should answer ("...intended, or
-    # should an edge be inverted?"). Numbers don't tell a reviewer what to
-    # decide; the question does.
-    prompt: str
-
-
-class DiffSummary(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    headline: str
-    top_regressions: tuple[DiffSummaryItem, ...]
-    top_improvements: tuple[DiffSummaryItem, ...]
-
-
 class DiffReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # None when either side has no score (a findings-only baseline).
+    # None when the baseline has no score (a findings-only file) or scanned nothing.
     score_delta: ScoreDelta | None
+    # True when a scored baseline scanned no module (#1240); False for findings-only files.
+    baseline_empty: bool = False
     cycles: CycleSetDiff
     violations: ViolationSetDiff
     sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
@@ -227,6 +163,8 @@ class DiffReport(BaseModel):
     unreadable_dirs: tuple[str, ...] = ()
     # Files of the current tree that did not parse cleanly (#1187), filled the same way.
     unparsed_files: tuple[str, ...] = ()
+    # The same for the `--since` ref: the baseline may be missing edges from these.
+    base_unparsed_files: tuple[str, ...] = ()
     # Smells gained and cleared (#872). Report only: `strict` never reads it.
     # None when the current side did not collect smells (`simulate`).
     smells: SmellDiff | None = None
@@ -237,6 +175,9 @@ class DiffReport(BaseModel):
     since_change: SinceChange | None = None
     # Set only for a committed `--findings-only` baseline read from a file (#1182).
     stale_baseline: StaleBaseline | None = None
+    # The current tree's longest chain (#1721), set by the callers only
+    # when the depth axis moved; None otherwise.
+    depth_chain: DepthChain | None = None
 
 
 def take_snapshot(
@@ -285,7 +226,7 @@ def take_snapshot(
         reach_violations = tuple(find_reach_violations(judged, config))
         if config.sdp.enabled:
             sdp_violations = tuple(find_sdp_violations(graph, tolerance=config.sdp.tolerance))
-        rules = _rules_fingerprint(config)
+        rules = RulesFingerprint.of(config)
     return CapturedSnapshot(
         score=score,
         cycles=cycles,
@@ -295,6 +236,7 @@ def take_snapshot(
         modules=tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external"))),
         rules=rules,
         receipt=current_receipt(),
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
 
 
@@ -400,7 +342,9 @@ def _read_text(path: Path) -> str:
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
         payload = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
+        # An integer past the str-digit limit is a bare ValueError; nesting too
+        # deep to parse is a RecursionError (#1751).
         raise _unreadable_snapshot(path, f"invalid JSON ({exc})") from exc
     if not isinstance(payload, dict):
         got = type(payload).__name__
@@ -425,16 +369,18 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
 
     Cycle identity = the frozenset of member modules; violation identity =
-    (rule.from_layer, rule.to_layer, source, target). These mean a cycle
-    that gains an extra module reads as "resolved + added" rather than
-    "modified", which is fine for a first-pass agent signal.
+    (rule.from_layer, rule.to_layer, source, target). A cycle that gains a module
+    is `added`, and the old one is listed under `grown`, not `resolved` (#1560).
     """
+    empty = baseline.score is not None and baseline.score.inputs.module_count == 0
     return DiffReport(
+        base_unparsed_files=baseline.unparsed_files,
         score_delta=(
             None
-            if baseline.score is None or current.score is None
+            if empty or baseline.score is None or current.score is None
             else score_delta(baseline.score, current.score)
         ),
+        baseline_empty=empty,
         cycles=_cycle_set_diff(baseline.cycles, current.cycles),
         violations=_violation_set_diff(baseline.violations, current.violations),
         sdp_violations=(
@@ -545,6 +491,9 @@ def strict_verdict(
     """
     regenerate = ref_remedy(root) if target is None else create_baseline_command(root, target)
     config = _load_config_if_present(config_path)
+    if target is None and not baseline.modules:
+        refusal = refuse_empty_ref(label, regenerate)
+        return refusal.model_copy(update=scope_fields(graph, config))
     ungoverned = _ungoverned_violations(baseline, graph, config) if config is not None else None
     verdict = evaluate_strict(
         baseline_label=label,
@@ -580,10 +529,13 @@ def strict_verdict(
     )
     if required:
         verdict = verdict.model_copy(update={"findings": (*verdict.findings, *required)})
+    # A ref with no config had no rule to weaken, and no file to regenerate.
+    if target is None and baseline.rules is None:
+        return verdict
     return apply_rules_fingerprint(
         verdict,
         baseline.rules,
-        None if config is None else _rules_fingerprint(config),
+        None if config is None else RulesFingerprint.of(config),
         regenerate=regenerate,
     )
 
@@ -636,7 +588,7 @@ def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
 
 def _violation_to_dict(v: Violation) -> dict[str, object]:
     return {
-        "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer},
+        "rule": v.rule.to_dict(),
         "source": v.source,
         "target": v.target,
         "lines": list(v.lines),
@@ -785,17 +737,6 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
     )
 
 
-def _rules_fingerprint(config: LayerConfig) -> RulesFingerprint:
-    """Canonical rules for a findings-only baseline when an archy.yaml was loaded."""
-    return RulesFingerprint.canonical(
-        forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
-        layers=((layer.name, layer.patterns) for layer in config.layers),
-        required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
-        exclude=config.exclude,
-        roots=config.roots,
-    )
-
-
 def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
     return {
         "exclude": list(rules.exclude),
@@ -906,9 +847,8 @@ def _cycle_from_dict(d: dict[str, object]) -> Cycle:
 
 
 def _violation_from_dict(d: dict[str, object]) -> Violation:
-    rule = expect_dict(d["rule"])
     return Violation(
-        rule=ForbidRule(from_layer=str(rule["from"]), to_layer=str(rule["to"])),
+        rule=ForbidRule.from_dict(expect_dict(d["rule"])),
         source=str(d["source"]),
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),
@@ -976,8 +916,10 @@ def _added_resolved(
 
 
 def _cycle_set_diff(baseline: tuple[Cycle, ...], current: tuple[Cycle, ...]) -> CycleSetDiff:
-    added, resolved = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
-    return CycleSetDiff(added=added, resolved=resolved)
+    added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
+    larger = [set(c.modules) for c in added]
+    grown = tuple(c for c in gone if any(set(c.modules) < members for members in larger))
+    return CycleSetDiff(added=added, resolved=tuple(c for c in gone if c not in grown), grown=grown)
 
 
 def _violation_set_diff(

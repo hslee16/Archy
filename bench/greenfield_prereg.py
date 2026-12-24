@@ -197,6 +197,7 @@ import json
 import math
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
@@ -330,35 +331,51 @@ def verdict(arm_a: ArmSummary, arm_b: ArmSummary) -> Verdict:
             guardrail="unevaluable",
         )
 
-    delta_pp = (rate_b - rate_a) * 100
+    measured = _measure(arm_a, arm_b, (rate_b - rate_a) * 100)
+    name, reason = _reading(measured)
+    return Verdict(
+        verdict=name,
+        reason=reason,
+        delta_pp=measured.delta_pp,
+        ci_low_pp=measured.ci_low_pp,
+        ci_high_pp=measured.ci_high_pp,
+        behavioral_delta_pp=measured.behavioral_delta_pp,
+        guardrail=measured.guardrail,
+    )
+
+
+class _Measured(NamedTuple):
+    """The numbers the thresholds are read against, all in percentage points."""
+
+    delta_pp: float
+    ci_low_pp: float
+    ci_high_pp: float
+    behavioral_delta_pp: float | None
+    guardrail: str
+
+
+def _measure(arm_a: ArmSummary, arm_b: ArmSummary, delta_pp: float) -> _Measured:
     low, high = newcombe_diff_ci(
         arm_a.n_compliant,
         arm_a.n_structural_evaluable,
         arm_b.n_compliant,
         arm_b.n_structural_evaluable,
     )
-    ci_low_pp, ci_high_pp = low * 100, high * 100
-    ci_excludes_zero = ci_low_pp > 0 or ci_high_pp < 0
-
     if arm_a.behavioral_mean is None or arm_b.behavioral_mean is None:
         guardrail, behavioral_delta_pp = "unevaluable", None
     else:
         behavioral_delta_pp = (arm_b.behavioral_mean - arm_a.behavioral_mean) * 100
         guardrail = "regressed" if behavioral_delta_pp < -MAX_BEHAVIORAL_REGRESSION_PP else "held"
+    return _Measured(delta_pp, low * 100, high * 100, behavioral_delta_pp, guardrail)
 
-    def _v(name: str, reason: str) -> Verdict:
-        return Verdict(
-            verdict=name,
-            reason=reason,
-            delta_pp=delta_pp,
-            ci_low_pp=ci_low_pp,
-            ci_high_pp=ci_high_pp,
-            behavioral_delta_pp=behavioral_delta_pp,
-            guardrail=guardrail,
-        )
+
+def _reading(measured: _Measured) -> tuple[str, str]:
+    """(verdict, reason) under the pre-registered thresholds."""
+    delta_pp, ci_low_pp, ci_high_pp = measured[:3]
+    ci_excludes_zero = ci_low_pp > 0 or ci_high_pp < 0
 
     if delta_pp < KILL_DELTA_PP:
-        return _v(
+        return (
             "KILL",
             f"delta {delta_pp:+.1f} pp is below the pre-registered "
             f"{KILL_DELTA_PP:+.0f} pp floor. archy in the loop does not move "
@@ -367,38 +384,44 @@ def verdict(arm_a: ArmSummary, arm_b: ArmSummary) -> Verdict:
         )
 
     if delta_pp >= WIN_DELTA_PP and ci_excludes_zero:
-        if guardrail == "regressed":
-            return _v(
-                "VOID",
-                f"structural delta {delta_pp:+.1f} pp cleared the bar, but the "
-                f"behavioral pass rate among compliant runs fell "
-                f"{behavioral_delta_pp:+.1f} pp, past the "
-                f"{-MAX_BEHAVIORAL_REGRESSION_PP:.0f} pp guardrail. The "
-                "structure was bought by breaking the server.",
-            )
-        if guardrail == "unevaluable":
-            return _v(
-                "VOID",
-                f"structural delta {delta_pp:+.1f} pp cleared the bar, but no "
-                "arm has an evaluable behavioral rate, so the guardrail could "
-                "not be checked. An unchecked guardrail is not a passed one.",
-            )
-        return _v(
-            "WIN",
-            f"delta {delta_pp:+.1f} pp (95% CI {ci_low_pp:+.1f} to "
-            f"{ci_high_pp:+.1f}) clears {WIN_DELTA_PP:+.0f} pp with the "
-            "interval excluding 0, and behaviour held. Claim: greenfield "
-            "scaffolding compliance only. This says nothing about guarding an "
-            "existing codebase, which #356 tested and found no headroom for.",
-        )
+        return _cleared_bar_reading(measured)
 
-    return _v(
+    return (
         "EXPAND",
         f"delta {delta_pp:+.1f} pp (95% CI {ci_low_pp:+.1f} to {ci_high_pp:+.1f}) "
         f"is above the {KILL_DELTA_PP:+.0f} pp floor but not a powered win at "
         f"N={N_PER_ARM}. Run {' and '.join(EXPANSION_FRAMEWORKS)} at the same N "
         "and re-read the pooled result against these same thresholds. This runs "
         "once; a middling pooled result is a null.",
+    )
+
+
+def _cleared_bar_reading(measured: _Measured) -> tuple[str, str]:
+    """A delta over the win bar still depends on the behavioral guardrail."""
+    delta_pp, ci_low_pp, ci_high_pp, behavioral_delta_pp, guardrail = measured
+    if guardrail == "regressed":
+        return (
+            "VOID",
+            f"structural delta {delta_pp:+.1f} pp cleared the bar, but the "
+            f"behavioral pass rate among compliant runs fell "
+            f"{behavioral_delta_pp:+.1f} pp, past the "
+            f"{-MAX_BEHAVIORAL_REGRESSION_PP:.0f} pp guardrail. The "
+            "structure was bought by breaking the server.",
+        )
+    if guardrail == "unevaluable":
+        return (
+            "VOID",
+            f"structural delta {delta_pp:+.1f} pp cleared the bar, but no "
+            "arm has an evaluable behavioral rate, so the guardrail could "
+            "not be checked. An unchecked guardrail is not a passed one.",
+        )
+    return (
+        "WIN",
+        f"delta {delta_pp:+.1f} pp (95% CI {ci_low_pp:+.1f} to "
+        f"{ci_high_pp:+.1f}) clears {WIN_DELTA_PP:+.0f} pp with the "
+        "interval excluding 0, and behaviour held. Claim: greenfield "
+        "scaffolding compliance only. This says nothing about guarding an "
+        "existing codebase, which #356 tested and found no headroom for.",
     )
 
 
@@ -412,6 +435,18 @@ def _behaviorally_evaluable(row: dict) -> bool:
     return bool(behavioral.get("evaluable")) and behavioral.get("pass_rate") is not None
 
 
+def _mean(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def _structural(row: dict) -> dict:
+    return row.get("structural") or {}
+
+
+def _composite(row: dict) -> float:
+    return row["behavioral"]["pass_rate"] if row["structural"]["compliant"] else 0.0
+
+
 def summarize_rows(rows: list[dict], arm: str) -> ArmSummary:
     """Reduce ledger rows to an `ArmSummary`.
 
@@ -420,26 +455,16 @@ def summarize_rows(rows: list[dict], arm: str) -> ArmSummary:
     """
     mine = [r for r in rows if r.get("arm") == arm and r.get("status") == "ok"]
 
-    structural = [r for r in mine if (r.get("structural") or {}).get("evaluable")]
-    compliant = [r for r in structural if (r["structural"] or {}).get("compliant")]
+    structural = [r for r in mine if _structural(r).get("evaluable")]
+    compliant = [r for r in structural if _structural(r).get("compliant")]
 
     behavioral = [r for r in compliant if _behaviorally_evaluable(r)]
-    behavioral_mean = (
-        sum(r["behavioral"]["pass_rate"] for r in behavioral) / len(behavioral)
-        if behavioral
-        else None
-    )
+    behavioral_mean = _mean([r["behavioral"]["pass_rate"] for r in behavioral])
 
     # Composite needs both axes, so its denominator is the runs evaluable on
     # both. A non-compliant run contributes 0, which is the paper's rule; an
     # unevaluable one is absent, which is this repo's.
-    both = [r for r in structural if _behaviorally_evaluable(r)]
-    composite_mean = (
-        sum(r["behavioral"]["pass_rate"] if r["structural"]["compliant"] else 0.0 for r in both)
-        / len(both)
-        if both
-        else None
-    )
+    composite_mean = _mean([_composite(r) for r in structural if _behaviorally_evaluable(r)])
 
     return ArmSummary(
         arm=arm,

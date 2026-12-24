@@ -22,14 +22,15 @@ from archy.mcp_payloads import (
     GraphSummaryPayload,
     GraphTooLargePayload,
 )
-from archy.mcp_runs import (
+from archy.mcp_runs_core import validate_impact_mode
+from archy.mcp_runs_graph import (
+    require_mode_arguments,
     require_since_alone,
     run_affected,
     run_affected_since,
     run_dsm,
     run_graph,
     run_impact,
-    validate_impact_mode,
 )
 from archy.mcp_tool_descriptions import (
     ARCHY_DSM_DESCRIPTION,
@@ -58,6 +59,15 @@ def register_archy_impact(server: Server) -> None:
     ) -> Impact | Affected:
         root = _project_dir(path)
         validate_impact_mode(mode)
+        require_mode_arguments(
+            mode,
+            {
+                "max_chains": max_chains != DEFAULT_MAX_CHAINS,
+                "co_change": co_change,
+                "depth": depth is not None,
+                "test_filter": test_filter is not None,
+            },
+        )
         if since is not None:
             require_since_alone(mode, files)
             return run_affected_since(root, since=since, depth=depth, test_filter=test_filter)
@@ -88,6 +98,7 @@ def register_archy_graph(server: Server) -> None:
         internal_only: bool = True,
         max_nodes: int = 500,
         top_n: int = 20,
+        include_names: bool = False,
     ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
         return run_graph(
             _project_dir(path),
@@ -98,6 +109,7 @@ def register_archy_graph(server: Server) -> None:
             internal_only=internal_only,
             max_nodes=max_nodes,
             top_n=top_n,
+            include_names=include_names,
         )
 
 

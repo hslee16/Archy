@@ -1,0 +1,44 @@
+"""The parse recorded for a module whose source is not read.
+
+Shared by the cold build and the cached index, below both.
+
+archy:owns        leaf_parse, unreadable_parse
+archy:mirrored-by leaf_parse -> archy.graph, archy.index,
+                  unreadable_parse -> archy.graph, archy.index
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from archy.graph_discovery import _is_extension_or_stub_leaf
+from archy.parse_models import ParseResult
+
+_EMPTY_PARSE = ParseResult(imports=(), has_errors=False)
+
+
+def leaf_parse(path: Path) -> ParseResult | None:
+    """The parse of a file whose source is never read, else None.
+
+    Compiled extensions are not Python source, and stub-only leaves are recorded
+    so imports resolve, with no import graph of their own (#665). Shared with the
+    cached path, which once parsed stubs the cold path did not.
+    """
+    return _EMPTY_PARSE if _is_extension_or_stub_leaf(path) else None
+
+
+_UNREADABLE_PARSE = ParseResult(imports=(), has_errors=True)
+
+
+def unreadable_parse(path: Path) -> ParseResult | None:
+    """The parse recorded for a file that raised `OSError` on read, else None.
+
+    A file that still exists but cannot be read (mode 000, a broken mount) is a
+    module archy could not parse, so it is flagged like a syntax error: a node
+    with no edges, listed under `parse_errors` and warned about, instead of
+    vanishing from every result (#800). A file that is gone (a branch switch, a
+    concurrent edit, or the `archy mcp` watcher rebuilding mid-flight) returns
+    None and is skipped; `assemble_graph` drops modules with no parse result and
+    the next build picks it up once disk settles. Shared with the cached path.
+    """
+    return _UNREADABLE_PARSE if path.exists() else None

@@ -1,17 +1,17 @@
 """Dotted-name glob matching: which layer a module belongs to.
 
-archy:owns        is_floating_pattern, match_layer
+archy:owns        match_layer
 archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check,
-                  is_floating_pattern -> archy.contracts, archy.layers,
-                  archy.layers_check, archy.layers_patterns, match_layer -> archy.diff,
-                  archy.layers, archy.layers_check, archy.strict_scope
+                  match_layer -> archy.diff, archy.layers, archy.layers_check,
+                  archy.strict_coverage
 """
 
 from __future__ import annotations
 
 import re
 
-from archy.layers_models import LayerConfigError, LayerSpec
+from archy.graph_models import LayerConfigError
+from archy.layer_spec import _FLOATING_PREFIX, LayerSpec, is_floating_pattern
 
 
 def match_layer(qualname: str, layers: tuple[LayerSpec, ...]) -> str | None:
@@ -31,14 +31,6 @@ def match_layer(qualname: str, layers: tuple[LayerSpec, ...]) -> str | None:
     return matches[0] if matches else None
 
 
-_FLOATING_PREFIX = "**."
-
-
-def is_floating_pattern(pattern: str) -> bool:
-    """True for a pattern that starts with `**.`: it has no fixed root package."""
-    return pattern.startswith(_FLOATING_PREFIX)
-
-
 def _qualname_matches_any(qualname: str, patterns: tuple[str, ...]) -> bool:
     return any(_compile_pattern(p).fullmatch(qualname) for p in patterns)
 
@@ -55,6 +47,24 @@ def _compile_pattern(pattern: str) -> re.Pattern[str]:
     return compiled
 
 
+# A glob is read left to right as `**`, `*`, or one literal character.
+_TOKEN = re.compile(r"\*\*|\*|[^*]")
+
+
+def _append_token(parts: list[str], token: str) -> None:
+    """Add the regex for one glob token to `parts`."""
+    if token == "*":
+        parts.append(r"[^.]*")
+    elif token != "**":
+        parts.append(re.escape(token))
+    elif parts and parts[-1] == r"\.":
+        # Trailing `**` after a `.`: collapse the literal dot so the bare
+        # parent matches too.
+        parts[-1] = r"(?:\..*)?"
+    else:
+        parts.append(r".*")
+
+
 def _translate_pattern(pattern: str) -> str:
     # Each pattern is a dotted-name glob:
     #   `**` matches zero or more dotted segments
@@ -63,30 +73,11 @@ def _translate_pattern(pattern: str) -> str:
     # `pkg.**` is canonical for "the package and all descendants"; we expand
     # the trailing `**` into "(\..*)?$" so the package itself is covered.
     parts: list[str] = []
-    i = 0
     if is_floating_pattern(pattern):
         # Leading `**.` is zero or more WHOLE segments: `**.services.**` matches
         # `services` and `app.services.x` but not `myservices.x`.
         parts.append(r"(?:.*\.)?")
-        i = len(_FLOATING_PREFIX)
-    while i < len(pattern):
-        ch = pattern[i]
-        if ch == "*" and i + 1 < len(pattern) and pattern[i + 1] == "*":
-            # Trailing `**` after a `.`: collapse the literal dot so the bare
-            # parent matches too.
-            if parts and parts[-1] == r"\.":
-                parts.pop()
-                parts.append(r"(?:\..*)?")
-            else:
-                parts.append(r".*")
-            i += 2
-        elif ch == "*":
-            parts.append(r"[^.]*")
-            i += 1
-        elif ch == ".":
-            parts.append(r"\.")
-            i += 1
-        else:
-            parts.append(re.escape(ch))
-            i += 1
+        pattern = pattern[len(_FLOATING_PREFIX) :]
+    for token in _TOKEN.findall(pattern):
+        _append_token(parts, token)
     return "^" + "".join(parts) + "$"

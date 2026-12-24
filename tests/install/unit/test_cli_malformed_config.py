@@ -9,18 +9,23 @@ from archy.cli import main
 from archy.install.base import INSTRUCTIONS_BEGIN, INSTRUCTIONS_END
 
 
+def _assert_install_refused(target: str, *expected: str) -> None:
+    """`archy install` exits 1, says each of `expected`, and shows no traceback."""
+    result = CliRunner().invoke(main, ["install", "--target", target, "-y"])
+
+    assert result.exit_code == 1
+    for text in expected:
+        assert text in result.output
+    assert "Traceback" not in result.output
+
+
 def test_install_rejects_non_object_json_config(simulate_os):
     fake = simulate_os("linux")
     bad_file = fake.home / ".claude.json"
     bad_file.write_text("[]\n", encoding="utf-8")
     assert bad_file.read_text(encoding="utf-8") == "[]\n"
 
-    result = CliRunner().invoke(main, ["install", "--target", "claude", "-y"])
-
-    assert result.exit_code == 1
-    assert str(bad_file) in result.output
-    assert "expected a JSON object at the top level" in result.output
-    assert "Traceback" not in result.output
+    _assert_install_refused("claude", str(bad_file), "expected a JSON object at the top level")
 
 
 def test_install_rejects_malformed_json_config(simulate_os):
@@ -30,13 +35,16 @@ def test_install_rejects_malformed_json_config(simulate_os):
     bad_file.write_text("{ not json\n", encoding="utf-8")
     assert bad_file.read_text(encoding="utf-8") == "{ not json\n"
 
-    result = CliRunner().invoke(main, ["install", "--target", "cursor", "-y"])
+    _assert_install_refused("cursor", str(bad_file), "JSON decode error", "line 1 column 3")
 
-    assert result.exit_code == 1
-    assert str(bad_file) in result.output
-    assert "JSON decode error" in result.output
-    assert "line 1 column 3" in result.output
-    assert "Traceback" not in result.output
+
+def test_install_permissions_error_names_the_client_and_file(simulate_os):
+    fake = simulate_os("linux")
+    bad_file = fake.home / ".claude" / "settings.json"
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_text("{\n  // invalid\n}\n", encoding="utf-8")
+
+    _assert_install_refused("claude", "claude:", str(bad_file), "JSON decode error")
 
 
 def test_install_rejects_malformed_toml_config(simulate_os):
@@ -46,13 +54,7 @@ def test_install_rejects_malformed_toml_config(simulate_os):
     bad_file.write_text("[[[\n", encoding="utf-8")
     assert bad_file.read_text(encoding="utf-8") == "[[[\n"
 
-    result = CliRunner().invoke(main, ["install", "--target", "codex", "-y"])
-
-    assert result.exit_code == 1
-    assert str(bad_file) in result.output
-    assert "TOML decode error" in result.output
-    assert "line 1, column 3" in result.output
-    assert "Traceback" not in result.output
+    _assert_install_refused("codex", str(bad_file), "TOML decode error", "line 1, column 3")
 
 
 def test_install_rejects_config_path_that_is_a_directory(simulate_os):
@@ -61,12 +63,7 @@ def test_install_rejects_config_path_that_is_a_directory(simulate_os):
     bad_dir.mkdir(parents=True, exist_ok=True)
     assert bad_dir.is_dir()
 
-    result = CliRunner().invoke(main, ["install", "--target", "claude", "-y"])
-
-    assert result.exit_code == 1
-    assert str(bad_dir) in result.output
-    assert "is a directory" in result.output
-    assert "Traceback" not in result.output
+    _assert_install_refused("claude", str(bad_dir), "is a directory")
 
 
 def test_uninstall_rejects_malformed_config(simulate_os):

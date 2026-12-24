@@ -272,3 +272,6 @@ bench/greenfield_transcripts/
 # Local research output (not curated docs)
 reports/
 research_notes/
+
+# Hegel property tests (tests/hegel_support.py)
+.hegel/

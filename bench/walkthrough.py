@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -165,21 +166,124 @@ def show(title: str, code: int, out: str, *, limit: int = 24) -> None:
     print(f"[exit {code}]")
 
 
+def _before_the_edit(root: Path, expect: Callable[[bool, str], None]) -> None:
+    print("=" * 72)
+    print("BEFORE the edit: the codebase obeys its own rules")
+    print("=" * 72)
+    code, out = run(root, "check", "--config", str(root / "archy.yaml"))
+    show("check .", code, out)
+    expect(code == 0, "baseline `archy check` should pass")
+    # A config of bare qualnames passes too, while governing nothing: the rules
+    # must be able to fire for "check misses it" to be about transitivity.
+    expect("Did you mean" not in out, "the fixture's layer patterns must cover their modules")
+    expect("internal edges (100%)" in out, "every internal edge is governed")
+    code_c, out_c = run(root, "contracts")
+    show("contracts .", code_c, out_c)
+    expect(code_c == 0, "baseline `archy contracts` should pass")
+
+
+def _make_the_edit(root: Path) -> None:
+    print()
+    print("=" * 72)
+    print("THE EDIT: stamp the tenant on each saved order")
+    print("=" * 72)
+    print(f"\n--- a/{TARGET}\n+++ b/{TARGET}")
+    print("+from shipping.common.tenancy import tenant_or_default")
+    print('+    ... "tenant": tenant_or_default()')
+    print("\nNote what is NOT in this diff: any mention of `api`.")
+    (root / TARGET).write_text(AFTER, encoding="utf-8")
+
+
+def _after_the_edit(root: Path, expect: Callable[[bool, str], None]) -> None:
+    print()
+    print("=" * 72)
+    print("AFTER: three surfaces miss it, one catches it")
+    print("=" * 72)
+
+    code, out = run(root, "check", "--config", str(root / "archy.yaml"))
+    show("check .   <-- MISSES IT", code, out)
+    expect(code == 0, "`archy check` is expected to MISS this (direct edges only)")
+    expect("No layer violations" in out, "`archy check` should report no violations")
+
+    code, out = run(root, "cycles")
+    show("cycles .   <-- nothing to see, this is not a cycle", code, out)
+    expect("No cycles" in out, "the edit should not create a cycle")
+
+    code, out = run(root, "dsm", "--group", "topological")
+    show("dsm . --group topological   <-- no back-edge", code, out, limit=30)
+    # Assert the miss rather than just displaying it. Under topological
+    # grouping a back-edge is a cell below the diagonal (row > col); this
+    # violation is a FORWARD edge that happens to cross a forbidden
+    # boundary, so there is nothing for the DSM to flag.
+    _, out_j = run(root, "dsm", "--group", "topological", "--format", "json")
+    cells = json.loads(out_j)["cells"]
+    below = [c for c in cells if c["row"] > c["col"]]
+    expect(not below, "dsm is expected to show NO back-edge for this violation")
+
+    code, out = run(root, "contracts")
+    show("contracts .   <-- CATCHES IT", code, out, limit=30)
+    expect(code == 1, "`archy contracts` must exit 1 on the transitive violation")
+    expect(
+        "shipping.store.repository -> shipping.common.tenancy -> shipping.api.context" in out,
+        "contracts must print the full import chain",
+    )
+    expect(
+        "service" in out and "shipping.service.orders" in out,
+        "contracts must also surface the SECOND, unintended violation (service -> api)",
+    )
+
+
+def _explain() -> None:
+    print()
+    print("=" * 72)
+    print("WHAT THIS DOES AND DOES NOT SHOW")
+    print("=" * 72)
+    print(
+        "\n"
+        "The edit adds no forbidden import. Reading the diff, or reading\n"
+        "archy.yaml, tells you nothing is wrong: the store imported a helper\n"
+        "it is allowed to import. The rule breaks two hops away.\n"
+        "\n"
+        "`archy check` misses it by design (direct edges only).\n"
+        "`archy cycles` misses it: this is not a cycle.\n"
+        "`archy dsm` misses it: a forward edge across a forbidden boundary\n"
+        "  is not a back-edge, so nothing turns red.\n"
+        "`archy contracts` catches it, names the chain, and finds a SECOND\n"
+        "  violation the agent never touched: service now reaches api too,\n"
+        "  three hops out, through a module the edit never opened.\n"
+        "\n"
+        "That second one is the actual argument for the tool. Tracing it by\n"
+        "hand means holding the whole import graph in your head.\n"
+    )
+
+
+def _fresh_root(keep: Path | None) -> tuple[Path, str | None]:
+    """An empty directory for the fixture, and the temp dir to delete afterwards."""
+    if not keep:
+        tmp = tempfile.mkdtemp(prefix="archy_walkthrough_")
+        return Path(tmp), tmp
+    if keep.exists():
+        shutil.rmtree(keep)
+    keep.mkdir(parents=True)
+    return keep, None
+
+
+def _conclude(failures: list[str]) -> int:
+    if failures:
+        print("WALKTHROUGH DRIFTED, these expectations no longer hold:")
+        for f in failures:
+            print(f"  - {f}")
+        return 1
+    print("All walkthrough expectations hold.")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--keep", type=Path, help="write the fixture here and leave it")
     args = parser.parse_args()
 
-    tmp = None
-    if args.keep:
-        root = args.keep
-        if root.exists():
-            shutil.rmtree(root)
-        root.mkdir(parents=True)
-    else:
-        tmp = tempfile.mkdtemp(prefix="archy_walkthrough_")
-        root = Path(tmp)
-
+    root, tmp = _fresh_root(args.keep)
     failures: list[str] = []
 
     def expect(cond: bool, what: str) -> None:
@@ -189,96 +293,12 @@ def main() -> int:
     try:
         materialize(root)
 
-        print("=" * 72)
-        print("BEFORE the edit: the codebase obeys its own rules")
-        print("=" * 72)
-        code, out = run(root, "check", "--config", str(root / "archy.yaml"))
-        show("check .", code, out)
-        expect(code == 0, "baseline `archy check` should pass")
-        # A config of bare qualnames passes too, while governing nothing: the rules
-        # must be able to fire for "check misses it" to be about transitivity.
-        expect("Did you mean" not in out, "the fixture's layer patterns must cover their modules")
-        expect("internal edges (100%)" in out, "every internal edge is governed")
-        code_c, out_c = run(root, "contracts")
-        show("contracts .", code_c, out_c)
-        expect(code_c == 0, "baseline `archy contracts` should pass")
+        _before_the_edit(root, expect)
+        _make_the_edit(root)
+        _after_the_edit(root, expect)
+        _explain()
 
-        print()
-        print("=" * 72)
-        print("THE EDIT: stamp the tenant on each saved order")
-        print("=" * 72)
-        print(f"\n--- a/{TARGET}\n+++ b/{TARGET}")
-        print("+from shipping.common.tenancy import tenant_or_default")
-        print('+    ... "tenant": tenant_or_default()')
-        print("\nNote what is NOT in this diff: any mention of `api`.")
-        (root / TARGET).write_text(AFTER, encoding="utf-8")
-
-        print()
-        print("=" * 72)
-        print("AFTER: three surfaces miss it, one catches it")
-        print("=" * 72)
-
-        code, out = run(root, "check", "--config", str(root / "archy.yaml"))
-        show("check .   <-- MISSES IT", code, out)
-        expect(code == 0, "`archy check` is expected to MISS this (direct edges only)")
-        expect("No layer violations" in out, "`archy check` should report no violations")
-
-        code, out = run(root, "cycles")
-        show("cycles .   <-- nothing to see, this is not a cycle", code, out)
-        expect("No cycles" in out, "the edit should not create a cycle")
-
-        code, out = run(root, "dsm", "--group", "topological")
-        show("dsm . --group topological   <-- no back-edge", code, out, limit=30)
-        # Assert the miss rather than just displaying it. Under topological
-        # grouping a back-edge is a cell below the diagonal (row > col); this
-        # violation is a FORWARD edge that happens to cross a forbidden
-        # boundary, so there is nothing for the DSM to flag.
-        _, out_j = run(root, "dsm", "--group", "topological", "--format", "json")
-        cells = json.loads(out_j)["cells"]
-        below = [c for c in cells if c["row"] > c["col"]]
-        expect(not below, "dsm is expected to show NO back-edge for this violation")
-
-        code, out = run(root, "contracts")
-        show("contracts .   <-- CATCHES IT", code, out, limit=30)
-        expect(code == 1, "`archy contracts` must exit 1 on the transitive violation")
-        expect(
-            "shipping.store.repository -> shipping.common.tenancy -> shipping.api.context" in out,
-            "contracts must print the full import chain",
-        )
-        expect(
-            "service" in out and "shipping.service.orders" in out,
-            "contracts must also surface the SECOND, unintended violation (service -> api)",
-        )
-
-        print()
-        print("=" * 72)
-        print("WHAT THIS DOES AND DOES NOT SHOW")
-        print("=" * 72)
-        print(
-            "\n"
-            "The edit adds no forbidden import. Reading the diff, or reading\n"
-            "archy.yaml, tells you nothing is wrong: the store imported a helper\n"
-            "it is allowed to import. The rule breaks two hops away.\n"
-            "\n"
-            "`archy check` misses it by design (direct edges only).\n"
-            "`archy cycles` misses it: this is not a cycle.\n"
-            "`archy dsm` misses it: a forward edge across a forbidden boundary\n"
-            "  is not a back-edge, so nothing turns red.\n"
-            "`archy contracts` catches it, names the chain, and finds a SECOND\n"
-            "  violation the agent never touched: service now reaches api too,\n"
-            "  three hops out, through a module the edit never opened.\n"
-            "\n"
-            "That second one is the actual argument for the tool. Tracing it by\n"
-            "hand means holding the whole import graph in your head.\n"
-        )
-
-        if failures:
-            print("WALKTHROUGH DRIFTED, these expectations no longer hold:")
-            for f in failures:
-                print(f"  - {f}")
-            return 1
-        print("All walkthrough expectations hold.")
-        return 0
+        return _conclude(failures)
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)

@@ -522,6 +522,29 @@ def test_three_concatenated_strings_are_still_not_a_single_literal():
         apply_header("'a' 'b' 'c'\n", "archy:owns        z")
 
 
+@pytest.mark.parametrize(
+    ("old", "human"),
+    [
+        ("", "    archy:owns        Something\n        continued, here\n"),
+        ("archy:owns        stale\n", "    A human note below the old block.\n"),
+    ],
+)
+def test_write_keeps_indented_prose(tmp_path: Path, old: str, human: str):
+    root = _project(tmp_path, prose=f"Summary.\n{old}{human}More prose.\n")
+    rules = root / "myapp" / "core" / "rules.py"
+
+    result = _write(root)
+
+    assert result.exit_code == 0, result.output
+    written = rules.read_bytes()
+    expected = f'"""Summary.\n{human}More prose.'.encode().splitlines()
+    assert written.splitlines()[: len(expected)] == expected
+    assert b"archy:owns        stale" not in written
+    assert _check(root).exit_code == 0
+    assert _write(root).exit_code == 0
+    assert rules.read_bytes() == written
+
+
 def test_emit_headers_write_keeps_human_prose_starting_with_archy_colon(tmp_path: Path):
     root = tmp_path / "proj"
     (root / "pkg").mkdir(parents=True)
@@ -597,8 +620,9 @@ def test_a_first_value_longer_than_the_width_is_kept_whole_with_the_rest_on_its_
         ("archy:owns        a,\n\tb\nprose", ["archy:owns        a,", "\tb"], ["prose"]),
         # prose that opens with a blank line keeps it
         ("\nProse\n", [], ["", "Prose"]),
-        # an indented block line loses its trailing whitespace only
-        ("    archy:owns a   ", ["    archy:owns a"], []),
+        # Only a real field loses its trailing whitespace.
+        ("archy:owns a   ", ["archy:owns a"], []),
+        ("    archy:owns a   ", [], ["    archy:owns a   "]),
     ],
 )
 def test_split_block_edge_cases(doc: str, block: list[str], prose: list[str]):

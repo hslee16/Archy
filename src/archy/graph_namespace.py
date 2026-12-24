@@ -26,7 +26,7 @@ from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 
 class NamespaceGap(BaseModel):
@@ -42,6 +42,11 @@ class NamespaceGap(BaseModel):
     """The names directly under those directories that hold scanned modules."""
     importers: int
     """How many internal modules import `name`."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def reason(self) -> str:
+        return namespace_gap_reason(self)
 
 
 def namespace_gap_reason(gap: NamespaceGap) -> str:

@@ -48,6 +48,33 @@ complexity:  1.000  (0 functions, cc_mean=0.00, cc_max=0)
 
 The headline number is the geometric mean of the five sub-axes (modularity, acyclicity, depth, equality, complexity). Higher is better; 1.0 is the ceiling. See [`SCORING.md`](SCORING.md) for how each axis is computed and how to read the bands.
 
+## Turn this into a gate in 2 minutes
+
+A score is a reading. A gate fails when an import goes where you said it must not.
+
+1. Create `archy.yaml` in the project root. Name two or three of your own packages as layers, and say which imports are not allowed:
+
+   ```yaml
+   layers:
+     domain:
+       modules: ["myapp.domain.**"]
+     infra:
+       modules: ["myapp.infra.**"]
+
+   forbid:
+     - {from: domain, to: infra}
+   ```
+
+2. Run the check:
+
+   ```bash
+   archy check .
+   ```
+
+   Exit code 1 means a forbidden import or another broken rule. Read the `layer coverage` line: a rule that matches no code passes, and that line is how you tell. To see the gate fire, add one forbidden import, run it again, then take the import out.
+
+3. Run `archy check .` in CI. If the project already has violations or cycles, fail only on new ones: see [Adopting on a codebase that already has cycles](CI.md#adopting-on-a-codebase-that-already-has-cycles).
+
 ## Three things to try next
 
 1. **Find import cycles.**

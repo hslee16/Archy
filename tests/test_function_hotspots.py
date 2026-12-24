@@ -121,6 +121,18 @@ def test_an_uncommitted_edit_does_not_add_a_commit(busy_vs_stable: Path):
     assert after == {"simple_busy": 11, "complex_stable": 1}
 
 
+def test_functions_under_a_module_block_and_in_nested_classes_are_ranked(tmp_path: Path):
+    init_git_repo(tmp_path)
+    (tmp_path / "c.py").write_text(
+        "try:\n    import x\nexcept ImportError:\n    def fallback():\n        return 1\n"
+        "class Outer:\n    class Inner:\n        def deep(self):\n            return 1\n",
+        encoding="utf-8",
+    )
+    _commit(tmp_path, "one")
+    found = sorted(r.function for r in compute_function_hotspots(tmp_path, "c.py"))
+    assert found == ["Outer.Inner.deep", "fallback"]
+
+
 def test_a_file_with_no_functions_is_an_empty_answer_with_a_note(tmp_path: Path):
     init_git_repo(tmp_path)
     (tmp_path / "k.py").write_text("X = 1\n", encoding="utf-8")

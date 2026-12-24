@@ -16,10 +16,12 @@ from archy.cli import (
 from archy.diff import (
     CycleSetDiff,
     DiffReport,
-    DiffSummary,
     ReachViolationSetDiff,
     SdpViolationSetDiff,
     ViolationSetDiff,
+)
+from archy.diff_models import (
+    DiffSummary,
 )
 from archy.layers import LayerConfigError, ReachViolation, RequiredRule, load_config, match_layer
 from archy.simulate import AppliedDelta, PropagationDelta, SimulateReport

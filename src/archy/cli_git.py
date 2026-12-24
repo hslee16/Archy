@@ -38,6 +38,7 @@ from archy.cli_render_git import (
     _hotspots_to_text,
     _refactor_to_dict,
     _refactor_to_text,
+    _RefactorView,
     _text_with_truncation,
     _truncation_marked,
 )
@@ -56,6 +57,8 @@ from archy.duplicates import (
 )
 from archy.gitlog import (
     InvalidSinceError,
+    NoCommitsError,
+    git_churn,
     is_shallow_history,
     resolve_repo_root,
     since_window_empty,
@@ -64,22 +67,17 @@ from archy.graph import (
     ScanTooLargeError,
     parse_project,
 )
-from archy.hotspots import (
-    NoCommitsError,
-    compute_function_hotspots,
-    compute_hotspots,
-    git_churn,
-)
-from archy.mcp_runs_git import (
-    _missing_git_phrase,
-    _refactor_churn,
-    _rows_for_lens,
-    _validate_since,
-)
+from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
     DEFAULT_MIN_RISK,
     compute_refactor_priorities,
+)
+from archy.refactor_lens import (
+    missing_git_phrase,
+    refactor_churn,
+    rows_for_lens,
+    validate_since,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
 
@@ -139,19 +137,6 @@ class _CouplingView(TypedDict):
     top_n: int
     since: str | None
     min_support: int
-    flags: _HistoryFlags
-
-
-class _RefactorView(TypedDict):
-    """The keyword arguments `_refactor_to_dict` and `_refactor_to_text` share."""
-
-    top_n: int
-    since: str | None
-    min_risk: float
-    git_available: bool | None
-    lens: str
-    missing_git: str
-    no_commits: bool
     flags: _HistoryFlags
 
 
@@ -412,7 +397,7 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     "near_miss",
     is_flag=True,
     default=False,
-    help="Also find Type-3 (gapped) near-miss clones via token overlap (slower, lower confidence).",
+    help="Also find Type-3 (gapped) clones by token overlap, with their exact copies (slower).",
 )
 @format_option()
 @_bundled(_DuplicatesOptions)
@@ -447,8 +432,8 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         rows = _demote_without_cochange(rows, path, modules)
     near_truncated = False
     if opts.near_miss:
-        # Type-3 recall layer (#246): opt-in token-overlap pass over the
-        # singletons the exact hash missed, appended as `near_miss` groups the
+        # Type-3 recall layer (#246): opt-in token-overlap pass between shapes
+        # the exact hash keeps apart, appended as `near_miss` groups the
         # renderers show in their own lower-confidence section.
         found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
         rows = rows + list(found.groups)
@@ -479,7 +464,7 @@ def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
 
     Best-effort: a non-git tree simply leaves the tiers as-is.
     """
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
     if cochange is None:
         return rows
     return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
@@ -538,9 +523,9 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
     g = _load_graph(path, internal_only=True)
     with _since_errors():
-        _validate_since(path, opts.since)
-        churn, no_commits = _refactor_churn(path, opts.lens, opts.since)
-    missing_git = _missing_git_phrase(path, no_commits)
+        validate_since(path, opts.since)
+        churn, no_commits = refactor_churn(path, opts.lens, opts.since)
+    missing_git = missing_git_phrase(path, no_commits)
     if opts.lens == "behavioral" and churn is None:
         raise Refusal(
             f"{missing_git}; the behavioral lens needs git "
@@ -551,8 +536,8 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     priorities = compute_refactor_priorities(
         g, churn=churn, min_risk=opts.min_risk, churn_window_empty=empty_window
     )
-    rows = _rows_for_lens(priorities, opts.lens)
-    shared = _RefactorView(
+    rows = rows_for_lens(priorities, opts.lens)
+    view = _RefactorView(
         top_n=opts.top_n,
         since=opts.since,
         min_risk=opts.min_risk,
@@ -566,8 +551,8 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     )
     _emit(
         opts.fmt,
-        lambda: _refactor_to_dict(rows, **shared),
-        lambda: _refactor_to_text(rows, **shared),
+        lambda: _refactor_to_dict(rows, view),
+        lambda: _refactor_to_text(rows, view),
     )
 
 

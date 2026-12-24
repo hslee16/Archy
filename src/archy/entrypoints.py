@@ -17,12 +17,13 @@ Three signals, each a fact Python itself acts on rather than a naming guess:
 Each derived module carries the reason it was derived, so a violation can say
 why the rule applied to a module the author never named.
 
-archy:owns        Pyproject, derive_entrypoints, read_pyprojects, repo_root
+archy:owns        Pyproject, declared_targets, derive_entrypoints, read_pyprojects,
+                  repo_root
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -71,10 +72,7 @@ def derive_entrypoints(
     as TOML. That is reported rather than swallowed, because dropping its
     script targets would let a rule pass over exactly the modules they name.
     """
-    found: dict[str, str] = {}
-    for qualname in sorted(guarded):
-        if qualname in modules:
-            found.setdefault(qualname, MAIN_GUARD)
+    found = {qualname: MAIN_GUARD for qualname in sorted(guarded) if qualname in modules}
     for qualname in sorted(modules):
         if qualname == "__main__" or qualname.endswith(".__main__"):
             found.setdefault(qualname, MAIN_MODULE)
@@ -97,6 +95,35 @@ def _add_script_targets(
             if module is not None:
                 found.setdefault(module, f"console script `{name}` in {path.name}")
     return tuple(error for _, _, error in declared if error)
+
+
+def declared_targets(
+    modules: Mapping[str, Path], pyprojects: Iterable[Pyproject]
+) -> frozenset[str]:
+    """The internal modules any `pyproject.toml` names by string: scripts and entry points.
+
+    Wider than `derive_entrypoints`, which leaves plugin entry points out and reports
+    one reason per module. A move has to edit every one of these.
+    """
+    top_level = {qualname.split(".", 1)[0] for qualname in modules}
+    targets = (target for pyproject in pyprojects for target in _all_targets(pyproject))
+    resolved = (_resolve_target(target, modules, top_level) for target in targets)
+    return frozenset(module for module in resolved if module is not None)
+
+
+def _all_targets(pyproject: Pyproject) -> list[str]:
+    scripts, error = _script_targets(pyproject)
+    if error or pyproject.text is None:
+        return []
+    data = tomli.loads(pyproject.text)
+    groups = [
+        _table(_table(data.get("project")).get("entry-points")),
+        _table(_table(_table(data.get("tool")).get("poetry")).get("plugins")),
+    ]
+    plugins = [
+        t for group in groups for table in group.values() for t in _table_targets(_table(table))
+    ]
+    return [target for _, target in (*scripts, *plugins)]
 
 
 def read_pyprojects(root: Path, paths: Iterable[Path]) -> tuple[Pyproject, ...]:
@@ -180,19 +207,22 @@ def _script_targets(pyproject: Pyproject) -> tuple[list[tuple[str, str]], str | 
         return [], _unreadable(pyproject.path, pyproject.error)
     try:
         data = tomli.loads(pyproject.text)
-    except tomli.TOMLDecodeError as exc:
+    except (ValueError, RecursionError) as exc:
         return [], _unreadable(pyproject.path, exc)
     targets: list[tuple[str, str]] = []
     for table in _script_tables(data):
-        if not isinstance(table, Mapping):
-            continue
-        for name, spec in table.items():
-            reference = _script_reference(spec)
-            # `pkg.mod:func`, optionally `pkg.mod:obj.attr [extra]`.
-            module = reference.split(":", 1)[0].strip() if reference else ""
-            if module:
-                targets.append((str(name), module))
+        targets.extend(_table_targets(_table(table)))
     return sorted(targets), None
+
+
+def _table_targets(table: Mapping[str, object]) -> Iterator[tuple[str, str]]:
+    """`(script name, target module)` for each entry of one script table."""
+    for name, spec in table.items():
+        reference = _script_reference(spec)
+        # `pkg.mod:func`, optionally `pkg.mod:obj.attr [extra]`.
+        module = reference.split(":", 1)[0].strip() if reference else ""
+        if module:
+            yield str(name), module
 
 
 def _script_tables(data: Mapping[str, object]) -> list[object]:

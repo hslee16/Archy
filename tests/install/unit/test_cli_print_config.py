@@ -271,7 +271,8 @@ def test_archy_tool_names_in_deny_are_not_added_to_allow(simulate_os):
 
 def test_an_owned_file_without_markers_prints_whole_and_drops_the_old_env(simulate_os):
     """Continue's archy.yaml is archy's own and has no marker block. The old
-    version's user `env` is deleted, so it must be counted, never printed."""
+    version's user `env` is deleted under --force, so it must be counted, never
+    printed."""
     fake = simulate_os("linux")
     _seed(
         fake.home / ".continue" / "mcpServers" / "archy.yaml",
@@ -279,7 +280,7 @@ def test_an_owned_file_without_markers_prints_whole_and_drops_the_old_env(simula
         f"    env:\n      TOKEN: {SENTINEL}\n",
     )
 
-    out = _print_config("continue")
+    out = _print_config("continue", "--force")
 
     section = out.split("archy.yaml", 1)[1].split("# ", 1)[0]
     assert "+mcpServers:" in section

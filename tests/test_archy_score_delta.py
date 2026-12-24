@@ -34,7 +34,7 @@ def test_a_drop_past_the_tolerance_is_a_regression_with_hand_worked_numbers():
     assert "**Overall: 0.6000 → 0.5700 (-0.0300)** 🔴 **regression**" in body
     # modularity 0.6000 -> 0.5500 is -0.0500; the untouched axes are exactly 0.
     assert "| modularity | 0.6000 | 0.5500 | 🔻 -0.0500 |" in body
-    assert f"| acyclicity | 1.0000 | 1.0000 | {asd.NO_CHANGE} 0.0000 |" in body
+    assert "acyclicity" not in body
     assert "base (`abc1234`)" in body
 
 

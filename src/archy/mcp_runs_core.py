@@ -120,9 +120,11 @@ def _project_root(path: Path) -> Path:
     start = path.resolve()
     vcs = repo_root(start)
     config = discover_config(start)
-    if config is not None and (vcs is None or config.parent.is_relative_to(vcs)):
+    if config is None:
+        return vcs or start
+    if vcs is None or config.parent.is_relative_to(vcs):
         return config.parent
-    return vcs or start
+    return vcs
 
 
 def _owns_manager(root: Path) -> bool:
@@ -145,6 +147,17 @@ def _retire_manager(manager: IndexManager) -> None:
         for key in [k for k, value in _MANAGERS.items() if value is manager]:
             _MANAGERS.pop(key)
     manager.stop()
+
+
+def _retire_managers_at_or_below(root: Path) -> None:
+    """Stop managers whose root is `root` or a descendant of it.
+
+    A subtree that stopped owning its tree (a repository appeared above it) or
+    that now sits under a live project root must not keep its own watcher,
+    connection, and `.archy/index.db` alive (#1615).
+    """
+    for key in [k for k in _MANAGERS if Path(k[0]).is_relative_to(root)]:
+        _MANAGERS.pop(key).stop()
 
 
 def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> IndexManager | None:
@@ -175,10 +188,8 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
     root = path.resolve()
     key = _manager_cache_key(root, kwargs)
     with _MANAGERS_LOCK:
-        live_roots = {Path(k[0]) for k in _MANAGERS}
-        if not _owns_manager(root) or any(
-            root != live and root.is_relative_to(live) for live in live_roots
-        ):
+        if not _owns_manager(root) or _inside_live_root(root):
+            _retire_managers_at_or_below(root)
             return None
         manager = _MANAGERS.get(key)
         if manager is None:
@@ -186,30 +197,47 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
             # recursive watcher is scheduled. A warm call must not walk again - it
             # checks the limit inside its own sync instead (IndexManager._check_limit,
             # #1252), which is the one discovery walk that call already makes.
-            if max_modules and max_modules > 0:
-                count = len(
-                    discover_modules(
-                        root,
-                        ignored_dirs=kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS),
-                        extra_roots=kwargs.get("extra_roots", ()),
-                    )
-                )
-                if count > max_modules:
-                    raise ScanTooLargeError(count, root, max_modules)
-            # The config for this root changed (different key, same path): retire
-            # any manager built with the superseded config so we don't leak its
-            # watcher thread + cache connection on the same directory. A root has
-            # exactly one live config at a time, so at most one manager per root.
-            for stale_key in [k for k in _MANAGERS if k[0] == key[0]]:
-                _MANAGERS.pop(stale_key).stop()
-            manager = IndexManager(root, **kwargs)
-            manager.start_watching()  # best-effort; on-demand sync works regardless
-            _MANAGERS[key] = manager
+            _refuse_oversized_tree(root, max_modules, kwargs)
+            manager = _start_manager(key, root, kwargs)
         else:
             # Restart a watcher whose observer thread died (for example after
             # the project directory was moved away and back).
             manager.start_watching()
         return manager
+
+
+def _inside_live_root(root: Path) -> bool:
+    """Whether a live manager's root strictly contains `root`."""
+    live_roots = {Path(k[0]) for k in _MANAGERS}
+    return any(root != live and root.is_relative_to(live) for live in live_roots)
+
+
+def _refuse_oversized_tree(root: Path, max_modules: int | None, kwargs: dict) -> None:
+    if not max_modules or max_modules <= 0:
+        return
+    count = len(
+        discover_modules(
+            root,
+            ignored_dirs=kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS),
+            extra_roots=kwargs.get("extra_roots", ()),
+        )
+    )
+    if count > max_modules:
+        raise ScanTooLargeError(count, root, max_modules)
+
+
+def _start_manager(key: _ManagerKey, root: Path, kwargs: dict) -> IndexManager:
+    """Create, watch and register the manager for `key`, under `_MANAGERS_LOCK`."""
+    # The config for this root changed (different key, same path): retire
+    # any manager built with the superseded config so we don't leak its
+    # watcher thread + cache connection on the same directory. A root has
+    # exactly one live config at a time, so at most one manager per root.
+    for stale_key in [k for k in _MANAGERS if k[0] == key[0]]:
+        _MANAGERS.pop(stale_key).stop()
+    manager = IndexManager(root, **kwargs)
+    manager.start_watching()  # best-effort; on-demand sync works regardless
+    _MANAGERS[key] = manager
+    return manager
 
 
 def _build_graph(path: Path, *, max_modules: int | None = None, **kwargs):

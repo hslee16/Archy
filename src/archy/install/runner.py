@@ -5,11 +5,10 @@ formats output; everything here returns structured results so the same logic is
 driven directly by unit tests without going through ``CliRunner``.
 
 archy:owns        AdapterResult, ConfigPreview, Detection, InstallResult, detect_all,
-                  plan_for, preview_config, print_config, resolve_targets, run_install,
-                  run_uninstall
+                  forced, known_adapter, plan_for, preview_adapter, preview_config,
+                  print_config, resolve_targets, run_install, run_uninstall
 archy:mirrored-by ConfigPreview -> archy.cli_install, archy.install,
                   detect_all -> archy.cli_install, archy.install,
-                  preview_config -> archy.cli_install, archy.install,
                   resolve_targets -> archy.cli_install, archy.install,
                   run_install -> archy.cli_install, archy.install,
                   run_uninstall -> archy.cli_install, archy.install
@@ -83,7 +82,8 @@ class InstallResult(BaseModel):
         return list(dict.fromkeys(p for r in self.results for p in r.written))
 
     def all_notes(self) -> list[str]:
-        return [n for r in self.results for n in r.notes]
+        """Each note once: clients sharing a file each report what was left in it."""
+        return list(dict.fromkeys(n for r in self.results for n in r.notes))
 
 
 def detect_all() -> list[Detection]:
@@ -104,22 +104,27 @@ def resolve_targets(target: str) -> list[AgentAdapter]:
     if spec == TARGET_ALL:
         return list(all_adapters())
     if spec == TARGET_AUTO:
-        detected = [d.adapter for d in detect_all() if d.detected]
-        if not detected:
-            raise InstallError(
-                "No supported agent clients detected. Pass --target=<id> "
-                "explicitly or --target=all. Known agents: "
-                + ", ".join(a.id for a in all_adapters())
-                + "."
-            )
-        return detected
+        return _detected_adapters()
     requested = [piece.strip() for piece in spec.split(",") if piece.strip()]
     if not requested:
         raise InstallError("Empty --target. Use auto, all, or a comma list of ids.")
-    return [_known_adapter(adapter_id) for adapter_id in requested]
+    return [known_adapter(adapter_id) for adapter_id in requested]
 
 
-def _known_adapter(adapter_id: str) -> AgentAdapter:
+def _detected_adapters() -> list[AgentAdapter]:
+    """What ``auto`` means here; finding no client at all is an error."""
+    detected = [d.adapter for d in detect_all() if d.detected]
+    if not detected:
+        raise InstallError(
+            "No supported agent clients detected. Pass --target=<id> "
+            "explicitly or --target=all. Known agents: "
+            + ", ".join(a.id for a in all_adapters())
+            + "."
+        )
+    return detected
+
+
+def known_adapter(adapter_id: str) -> AgentAdapter:
     """`get_adapter`, but an unknown id is the user's input error, not a crash.
 
     The CLI turns `InstallError` into a clean `Error:` line (#337). `args[0]`
@@ -147,10 +152,49 @@ def plan_for(
     )
 
 
+def _forced(plan: list[FileAction]) -> list[FileAction]:
+    """``plan`` with nothing held back: what ``--force`` installs."""
+    return [action.model_copy(update={"hold": None}) for action in plan]
+
+
+class _Forced(AgentAdapter):
+    """An adapter whose install replaces what it would otherwise leave."""
+
+    def __init__(self, inner: AgentAdapter) -> None:
+        self.inner = inner
+        self.id, self.name, self.cli_name = inner.id, inner.name, inner.cli_name
+
+    def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
+        return self.inner.config_paths(scope, project_root)
+
+    def plan(
+        self,
+        scope: Scope,
+        *,
+        project_root: Path | None = None,
+        seed_permissions: bool = True,
+        for_uninstall: bool = False,
+    ) -> list[FileAction]:
+        return _forced(
+            self.inner.plan(
+                scope,
+                project_root=project_root,
+                seed_permissions=seed_permissions,
+                for_uninstall=for_uninstall,
+            )
+        )
+
+
+def forced(adapters: list[AgentAdapter]) -> list[AgentAdapter]:
+    """``adapters`` set to replace a customised `archy` entry on install."""
+    return [_Forced(adapter) for adapter in adapters]
+
+
 def _render_uninstall(
     plan: list[FileAction],
     write_system: WriteSystem,
     errors: list[str],
+    notes: list[str],
 ) -> list[tuple[Path, str | None]]:
     """Prepare uninstall changes without writing, recording refusals for all actions."""
     pending = PendingWrites(write_system)
@@ -164,6 +208,10 @@ def _render_uninstall(
         if existing is None:
             continue
         try:
+            reason = action.held(existing, uninstalling=True)
+            if reason is not None:
+                notes.append(f"{action.path}: {reason}")
+                continue
             content = action.unrender(existing)
         except InstallError as exc:
             message = str(exc)
@@ -190,7 +238,9 @@ def _prepare_uninstall(
     write_system: WriteSystem,
     errors: list[str],
 ) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
-    return _render_uninstall(plan, write_system, errors), ()
+    notes: list[str] = []
+    pairs = _render_uninstall(plan, write_system, errors, notes)
+    return pairs, (*notes, *_warnings(plan))
 
 
 def _prepare_install(
@@ -199,12 +249,27 @@ def _prepare_install(
     write_system: WriteSystem,
     errors: list[str],
 ) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
-    notes = _denied_notes(plan, write_system)
     try:
-        return render_plan(plan, write_system), notes
+        notes = _denied_notes(plan, write_system)
+        pairs = render_plan(plan, write_system)
+        return pairs, (*notes, *_held_notes(plan, write_system), *_warnings(plan))
     except InstallError as exc:
         errors.append(f"{adapter.id}: {exc}")
-        return [], notes
+        return [], ()
+
+
+def _warnings(plan: list[FileAction]) -> tuple[str, ...]:
+    return tuple(action.warning for action in plan if action.warning is not None)
+
+
+def _held_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
+    """Say which files install left alone. ``render_plan`` has already parsed them."""
+    reasons = (
+        (a.path, a.held(write_system.read_text(a.path), uninstalling=False))
+        for a in plan
+        if a.hold is not None
+    )
+    return tuple(f"{path}: {reason}" for path, reason in reasons if reason is not None)
 
 
 def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
@@ -213,7 +278,13 @@ def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[st
     for action in plan:
         if action.kind != "permissions":
             continue
-        skipped = denied_archy_permission_patterns(write_system.read_text(action.path))
+        try:
+            skipped = denied_archy_permission_patterns(write_system.read_text(action.path))
+        except InstallError as exc:
+            message = str(exc)
+            if str(action.path) not in message:
+                raise InstallError(f"{action.path}: {message}") from exc
+            raise
         if skipped:
             notes.append("left denied (not added to allow): " + ", ".join(skipped))
     return tuple(notes)
@@ -343,6 +414,7 @@ class ConfigPreview(BaseModel):
     rendered: str
     without_archy: str
     unchanged: bool
+    note: str | None = None
 
 
 def _without_archy(action: FileAction, rendered: str) -> str:
@@ -361,6 +433,13 @@ def _without_archy(action: FileAction, rendered: str) -> str:
         return stripped
     kept = remove_instructions(rendered)
     return "" if kept is None or kept == rendered else kept
+
+
+def _baseline(action: FileAction, existing_text: str | None, rendered: str) -> str:
+    """What to diff ``rendered`` against to isolate the lines install adds."""
+    if action.added is None:
+        return _without_archy(action, rendered)
+    return action.added(existing_text, rendered)
 
 
 def _refuse_if_install_would(action: FileAction, existing_text: str | None) -> None:
@@ -385,7 +464,22 @@ def preview_config(
     seed_permissions: bool = True,
 ) -> list[ConfigPreview]:
     """Dry-run a single adapter and pair each rendered file with its baselines."""
-    adapter = _known_adapter(adapter_id)
+    return preview_adapter(
+        known_adapter(adapter_id),
+        scope,
+        project_root=project_root,
+        seed_permissions=seed_permissions,
+    )
+
+
+def preview_adapter(
+    adapter: AgentAdapter,
+    scope: Scope,
+    *,
+    project_root: Path | None,
+    seed_permissions: bool,
+) -> list[ConfigPreview]:
+    """:func:`preview_config` for an adapter in hand, such as a :func:`forced` one."""
     # Layered as install is, so two paths that are one file preview as one (#1075).
     pending = PendingWrites(DryRunWriteSystem())
     plan = plan_for(
@@ -402,23 +496,34 @@ def preview_config(
         if action.retire:
             _refuse_if_install_would(action, existing_text)
             continue
-        try:
-            rendered = action.render(existing_text)
-        except InstallError as exc:
-            msg = str(exc)
-            if str(action.path) not in msg:
-                raise InstallError(f"{action.path}: {msg}") from exc
-            raise
-        pending.write_text(action.path, rendered)
-        # Bytes, not read_text: universal newlines would hide a CRLF rewrite.
-        existing = action.path.read_bytes().decode("utf-8") if action.path.exists() else None
-        previews.append(
-            ConfigPreview(
-                path=action.path,
-                existing=existing,
-                rendered=rendered,
-                without_archy=_without_archy(action, rendered),
-                unchanged=rendered == existing_text,
-            )
-        )
+        previews.append(_preview_action(action, existing_text, pending))
     return previews
+
+
+def _preview_action(
+    action: FileAction, existing_text: str | None, pending: PendingWrites
+) -> ConfigPreview:
+    """What install would leave in one file, written to ``pending`` for the next."""
+    note = action.warning
+    try:
+        reason = action.held(existing_text, uninstalling=False)
+        if reason is None:
+            rendered = action.render(existing_text)
+        else:
+            rendered, note = existing_text or "", f"{action.path}: {reason}"
+    except InstallError as exc:
+        msg = str(exc)
+        if str(action.path) not in msg:
+            raise InstallError(f"{action.path}: {msg}") from exc
+        raise
+    pending.write_text(action.path, rendered)
+    # Bytes, not read_text: universal newlines would hide a CRLF rewrite.
+    existing = action.path.read_bytes().decode("utf-8") if action.path.exists() else None
+    return ConfigPreview(
+        path=action.path,
+        existing=existing,
+        rendered=rendered,
+        without_archy=_baseline(action, existing_text, rendered),
+        unchanged=rendered == existing_text,
+        note=note,
+    )
