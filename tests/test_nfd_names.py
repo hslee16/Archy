@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from archy.disk_names import disk_spelling
+from archy.disk_names import DiskNames
 from archy.gitlog import changed_python_since, git_churn, git_visible_python
 from tests.git_helpers import git, init_git_repo
 
@@ -19,10 +19,29 @@ NFC = unicodedata.normalize("NFC", "café")
 def test_the_disks_own_spelling_is_returned(tmp_path: Path):
     (tmp_path / NFD).mkdir()
     (tmp_path / NFD / f"{NFD}.py").write_text("")
+    names = DiskNames(tmp_path)
 
-    assert disk_spelling(tmp_path, f"{NFC}/{NFC}.py") == f"{NFD}/{NFD}.py"
-    assert disk_spelling(tmp_path, f"{NFC}/gone.py") == f"{NFD}/gone.py"
-    assert disk_spelling(tmp_path, f"none/{NFC}.py") == f"none/{NFC}.py"
+    assert names.spell(f"{NFC}/{NFC}.py") == f"{NFD}/{NFD}.py"
+    assert names.spell(f"{NFC}/gone.py") == f"{NFD}/gone.py"
+    assert names.spell(f"none/{NFC}.py") == f"none/{NFC}.py"
+
+
+@pytest.mark.parametrize("typed", [NFC, NFD])
+def test_the_scanned_directory_keeps_the_callers_spelling(tmp_path: Path, typed: str):
+    """A composed PATH to a decomposed directory reported nothing at all."""
+    init_git_repo(tmp_path)
+    (tmp_path / NFD).mkdir()
+    file = tmp_path / NFD / "m.py"
+    file.write_text("x = 1\n")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "one")
+    file.write_text("x = 2\n")
+    scanned = tmp_path / typed
+    if not scanned.is_dir():
+        pytest.skip("this file system tells the two spellings apart")
+
+    assert list(git_churn(scanned) or {}) == [str(scanned.resolve() / "m.py")]
+    assert changed_python_since(scanned, "HEAD").present == ("m.py",)
 
 
 def test_churn_changes_and_listing_name_the_file_on_disk(tmp_path: Path):
