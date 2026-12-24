@@ -106,9 +106,9 @@ each exits 0 (a usage error would "write nothing" for free):
 | `archy score --record` | appends to `.archy/history.jsonl` | `test_score_record_writes_only_the_history_file` |
 | `archy index sync` | `.archy/index.db`, a parse cache; `archy index clear` deletes it | `test_index_sync_writes_only_the_cache` |
 | `archy render --out FILE` | `FILE` only | `test_render_out_writes_only_the_named_file` |
-| `archy install --target all` (global, the default) | the 8 files listed below, in your home directory | `test_global_install_writes_exactly_the_listed_files_in_home` |
-| `archy install --target all --location local` | the 14 files listed below, in the project | `test_local_install_writes_exactly_the_listed_files_in_the_project` |
-| `archy uninstall` | removes archy's entries from those files | `test_uninstall_removes_what_install_added` |
+| `archy install --target all` (global, the default) | the 9 files listed below, in your home directory | `test_global_install_writes_exactly_the_listed_files_in_home` |
+| `archy install --target all --location local` | the 15 files listed below, in the project | `test_local_install_writes_exactly_the_listed_files_in_the_project` |
+| `archy uninstall` | removes what install added to those files | `test_uninstall_removes_what_install_added` |
 | `archy mcp` | see next section | `test_mcp_tools_write_only_cache_and_baseline` |
 
 Install, global (paths relative to your home directory):
@@ -116,8 +116,9 @@ Install, global (paths relative to your home directory):
 ```
 .claude.json                       .codex/config.toml
 .claude/settings.json              .config/opencode/opencode.json
-.cursor/mcp.json                   .continue/mcpServers/archy.yaml
-.copilot/mcp-config.json           .gemini/settings.json
+.claude/archy-permissions.json     .continue/mcpServers/archy.yaml
+.cursor/mcp.json                   .gemini/settings.json
+.copilot/mcp-config.json
 ```
 
 A global install writes no instruction block into a client-wide file such as
@@ -132,6 +133,7 @@ Install, local (paths relative to the project):
 
 ```
 .mcp.json   CLAUDE.md   .claude/settings.json   AGENTS.md   opencode.json
+.claude/archy-permissions.json
 .codex/config.toml   .cursor/mcp.json   .cursor/rules/archy.mdc
 .continue/mcpServers/archy.yaml   .continue/rules/archy.md
 .github/mcp.json   .github/copilot-instructions.md   .gemini/settings.json   GEMINI.md
@@ -143,6 +145,13 @@ files, another server already in the file is kept through install and uninstall
 (`test_install_and_uninstall_edit_an_existing_config_in_place`). By default
 `archy install` only configures the agents it detects; `--target all` is what the test uses. The
 Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
+
+An `archy` server entry that differs from the one archy writes is yours: install
+leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
+in place. `.claude/archy-permissions.json` records the allow rules install added,
+so uninstall removes only those and then deletes the record.
+(`test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip`) This
+does not cover Continue's `archy.yaml`, a file archy owns and overwrites.
 
 ## The MCP server
 

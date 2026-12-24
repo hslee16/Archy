@@ -374,6 +374,11 @@ def _check_install(case: _Seeded) -> dict:
         k for k in installed.keys() | untouched.keys() if installed.get(k) != untouched.get(k)
     }
     expected = {relative for relative, kind in chosen if kind != "block"}
+    expected |= {
+        relative.replace("settings.json", "archy-permissions.json")
+        for relative, kind in chosen
+        if kind == "permissions"
+    }
     assert changed == expected, (changed, expected)
     assert {p.relative_to(root).as_posix() for p in result.all_paths()} == changed
     for relative, kind in chosen:

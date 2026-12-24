@@ -38,7 +38,9 @@ Code plugin. Per client it writes up to three things:
    machine where an earlier version wrote that block removes it, leaving the text
    around it as it was (a rules file holding only that block is deleted).
 3. **A permission allowlist (Claude Code only)** so you are not prompted to
-   approve each of the 15 `mcp__archy__*` tools on first use.
+   approve each of the 15 `mcp__archy__*` tools on first use. The rules it
+   added are listed in `archy-permissions.json` next to `settings.json`, so that
+   uninstall removes those and leaves any you had written yourself.
 
 It does **not** phone home, create an account, auto-update, or install the
 `archy` CLI. (If you want the `archy` command on your PATH for direct CLI use,
@@ -51,7 +53,14 @@ There are three ways to wire archy in, plus the optional CLI install.
 ### 1. `archy install` (recommended, all clients)
 
 Auto-detects which clients are present and configures each one. Idempotent, and
-unrelated config in shared files is preserved. A shared rules file (`CLAUDE.md`,
+unrelated config in shared files is preserved.
+
+An `archy` server entry that is not one archy writes (another command, extra
+arguments, an `env`) is left as it is, with a warning; the rest of the install
+still happens. `archy install --force` replaces it. Continue's `archy.yaml` is
+archy's own file and is always rewritten.
+
+A shared rules file (`CLAUDE.md`,
 `AGENTS.md`) with an `<!-- archy:begin -->` line that has no `<!-- archy:end -->`
 of its own is refused and left as it is: `archy install` and `archy uninstall`
 name the file and the line. Delete that marker, or add the end marker right after
@@ -71,6 +80,7 @@ uvx archy install --target all --yes           # every known client, detected or
 uvx archy install --location local             # configure just the current project
 uvx archy install --print-config claude        # preview archy's lines for one client, write nothing
 uvx archy install --no-permissions             # skip the Claude allowlist seed
+uvx archy install --force                      # replace a customised `archy` entry
 ```
 
 `pipx run archy install` works too if you use pipx instead of uv.
@@ -181,7 +191,7 @@ time; it connects once that finishes.
 
 ## Uninstalling
 
-`archy uninstall` is the exact inverse and takes the same flags:
+`archy uninstall` is the inverse, and takes the same target and location flags:
 
 ```bash
 uvx archy uninstall                       # remove from detected clients (after confirm)
@@ -197,6 +207,14 @@ can change in layout). The `archy.mdc` and
 `archy.md` rule files are treated the same way. It deletes Continue's `archy.yaml`,
 which archy owns, and any instruction file that contained nothing but archy's block.
 Uninstall is idempotent: running it on a clean machine does nothing.
+
+It leaves a customised `archy` server entry in place and says so. In Claude's
+`settings.json` it removes the rules listed in `archy-permissions.json`, then
+deletes that record. An install made by an archy without the record has none, and
+then every `mcp__archy__*` tool rule is removed, as before; so is a rule you wrote
+yourself if you run uninstall when there is no record. Installing again over such
+an older install adopts its rules into the record when the rules every version
+seeded are all present. A record archy cannot read is left, with every rule.
 
 A file that would not change is neither written nor listed, by install or
 uninstall, so it stays byte-for-byte. A file that does change can differ in
@@ -221,7 +239,7 @@ of the file works instead).
 ## Flag reference
 
 Both commands share `--target`, `--location`, `--project-root`, `--yes`, and
-`--no-permissions`. `install` adds `--print-config <id>` (the lines archy would
+`--no-permissions`. `install` adds `--force` (above) and `--print-config <id>` (the lines archy would
 write into one client's files, plus a count of any other lines install would
 change there, so your other servers' settings never print; `--full` prints each
 whole file instead, secrets included);

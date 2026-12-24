@@ -717,6 +717,7 @@ def test_mcp_tools_write_only_cache_and_baseline(sandbox):
 
 GLOBAL_INSTALL_WRITES = [
     ".claude.json",
+    ".claude/archy-permissions.json",
     ".claude/settings.json",
     ".codex/config.toml",
     ".config/opencode/opencode.json",
@@ -727,6 +728,7 @@ GLOBAL_INSTALL_WRITES = [
 ]
 
 LOCAL_INSTALL_WRITES = [
+    ".claude/archy-permissions.json",
     ".claude/settings.json",
     ".codex/config.toml",
     ".continue/mcpServers/archy.yaml",
