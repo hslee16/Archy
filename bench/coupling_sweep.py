@@ -36,6 +36,7 @@ import statistics
 import sys
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.coupling import compute_coupling, git_cochange, internal_module_paths
@@ -94,6 +95,11 @@ def main() -> int:
     args = parser.parse_args()
 
     rows = _sweep(load_manifest())
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        per_project={f"total@{key}": _column(rows, key, "total") for key in GRID},
+    )
     report = _report(rows)
     if args.stdout:
         sys.stdout.write(report)

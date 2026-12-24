@@ -36,6 +36,7 @@ from functools import partial
 from pathlib import Path
 
 import networkx as nx
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, clone_or_update, load_manifest
 from pydantic import BaseModel, ConfigDict
 
@@ -264,6 +265,8 @@ def cmd_sample() -> int:
         by_module = {f.module: f for f in row.findings if f.rule_r}
         for module in sample_findings(list(by_module)):
             rows.append(by_module[module].model_dump())
+    # No canary; per-project metrics are checked by `report`.
+    refuse_artifacts(units=len(rows), canary_fired=None, per_project={})
     (DATA / "sample.json").write_text(json.dumps(rows, indent=1))
     print(f"{len(rows)} findings to label in {DATA / 'sample.json'}")
     return 0
@@ -357,6 +360,15 @@ def cmd_report() -> int:
         live_rules.update(
             str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
         )
+    # After the table, so a refusal still shows which projects caused it.
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this study has no canary
+        per_project={
+            "modules": [r.modules for r in rows],
+            "R findings": [per_project[r.project][0] for r in rows],
+        },
+    )
     _print_footer(verdict(per_project, {r.project: r.modules for r in rows}), live_rules)
     return 0
 

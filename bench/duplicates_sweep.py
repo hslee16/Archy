@@ -54,6 +54,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, clone_or_update, load_manifest
 
 RESULTS = REPO_ROOT / "bench" / "duplicates_results.md"
@@ -106,6 +107,15 @@ def main() -> int:
     )
 
     rows = [row for proj in manifest if (row := _sweep_project(proj)) is not None]
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        per_project={
+            key: [r[key] for r in rows]
+            for t in THRESHOLDS
+            for key in (f"groups_{t}", f"dupfns_{t}")
+        },
+    )
     report = _report(rows)
     if args.stdout:
         sys.stdout.write(report)

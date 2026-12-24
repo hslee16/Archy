@@ -28,6 +28,7 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _supervise import Ledger
 from embedding_oracle_binding import (
     binding_of,
@@ -227,6 +228,8 @@ def _cutoff_record(
     _shipped, empty, dropped = universe("calibration")
     prs = [_scores_from(r) for r in rows.values()]
     _refuse_unshipped(prs)
+    # No canary here, and no per-project metric: the unit is a PR.
+    refuse_artifacts(units=len(prs), canary_fired=None, per_project={})
     per_pr = {ps.pr: [s.sim for s in ps.scored] for ps in prs}
     results = {d: calibrate(calibration_scores(per_pr, empty, d), target) for d in DENOMINATORS}
     chosen = results[denominator]
@@ -302,6 +305,8 @@ def cmd_emit(model: str, shard: str) -> int:
             "REFUSED: the ledger for this shard is incomplete; run `score` first", file=sys.stderr
         )
         return 5
+    # PRs, not pairs: a high cutoff can rightly leave a shard with no pair.
+    refuse_artifacts(units=len(rows), canary_fired=None, per_project={})
     pairs = b_pairs([_scores_from(r) for r in rows.values()], float(cut["cutoff"]))  # type: ignore[arg-type]
     dest = ROOT / f"pairs.{model}.{shard}.jsonl"
     body = "".join(json.dumps(p.model_dump(), sort_keys=True) + "\n" for p in pairs)

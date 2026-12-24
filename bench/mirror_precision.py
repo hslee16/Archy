@@ -24,6 +24,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
+from _artifacts import refuse_artifacts
+
 # Only archy's own package. Tests and bench are not surfaces a change mirrors
 # into, and including them would inflate the firing count with noise the
 # proposed `check` line would never print.
@@ -305,6 +307,9 @@ def _commit_firings(commits: list[str], i: int) -> list[dict]:
 def _report(firings: list[dict], json_path: Path | None) -> None:
     tp = sum(1 for f in firings if f["true_positive"])
     n = len(firings)
+    # No canary count: `main` already stops when `_canary` fails. No per-project
+    # metric: the only project is archy.
+    refuse_artifacts(units=n, canary_fired=None, per_project={})
     precision = tp / n if n else 0.0
     per_commit = defaultdict(int)
     for f in firings:

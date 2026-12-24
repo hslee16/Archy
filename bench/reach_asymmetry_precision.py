@@ -32,6 +32,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import networkx as nx
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, load_manifest
 from pydantic import BaseModel, ConfigDict
 
@@ -538,7 +539,14 @@ def main() -> int:
 
     _sweep(projects)
     rows = list(_done().values())
-    print(json.dumps(summarize(rows), indent=2))
+    summary = summarize(rows)
+    refuse_artifacts(
+        units=summary["scorable"],
+        canary_fired=None,  # `main` already stops when `_canary` fails
+        # Not per-project precision: a few firings can rightly give 0 or 1 in several.
+        per_project={"firings": [len(r["fired"]) for r in rows if r.get("status") == "ok"]},
+    )
+    print(json.dumps(summary, indent=2))
     return 0
 
 

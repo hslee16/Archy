@@ -529,3 +529,23 @@ def test_score_refuses_unshipped_ids_unless_explicitly_allowed(root: Path) -> No
     assert run.cmd_score(MODEL, "pilot", allow_unshipped=True) == 0  # explicit, for pilot plumbing
     assert run.main(["score", "--model", MODEL, "--shard", "pilot"]) == 5
     assert run.main(["score", "--model", MODEL, "--shard", "pilot", "--allow-unshipped"]) == 0
+
+
+@pytest.mark.parametrize("step", ["calibrate", "emit"])
+def test_nothing_is_written_from_zero_prs(
+    root: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    model = "jina-v2-base-code"
+    run.cmd_score(model, "calibration")
+    run.cmd_score(model, "pilot")
+    if step == "emit":
+        run.cmd_calibrate(model, 1.0, "t", "all-measured")
+        run.cmd_freeze(model, "addendum (test)")
+    before = sorted(root.rglob("*.json*"))
+    monkeypatch.setattr(run, "_complete_rows", lambda *args: {})
+    with pytest.raises(SystemExit, match="unit count is zero"):
+        if step == "emit":
+            run.cmd_emit(model, "pilot")
+        else:
+            run.cmd_calibrate(model, 1.0, "t", "all-measured")
+    assert sorted(root.rglob("*.json*")) == before
