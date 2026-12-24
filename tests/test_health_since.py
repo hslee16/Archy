@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy.affected_since import changed_since
 from archy.cli import main
 from archy.gitlog import changed_python_since
 from archy.health import compute_health
@@ -142,6 +143,30 @@ def test_paths_are_relative_to_a_project_inside_a_larger_repository(tmp_path: Pa
 
     assert changed.present == ("a.py",)  # top.py is outside the project
     assert changed.removed == ()
+
+
+def test_a_file_removed_only_from_the_index_is_present_and_not_removed(tmp_path: Path):
+    repo = tmp_path / "repo"
+    package = repo / "pkg"
+    package.mkdir(parents=True)
+    init_git_repo(repo)
+    (package / "acopy.py").write_text(SMELLY)
+    _commit(repo, "base")
+    git(repo, "rm", "--cached", "pkg/acopy.py")
+    assert (package / "acopy.py").is_file()
+
+    changed = changed_python_since(repo, "HEAD")
+    files, removed = changed_since(repo, "HEAD")
+    report = compute_health(repo, since="HEAD")
+
+    assert changed.present == ("pkg/acopy.py",)
+    assert changed.removed == ()
+    assert files == [repo / "pkg" / "acopy.py"]
+    assert removed == frozenset()
+    assert [finding.path for finding in report.files] == ["pkg/acopy.py"]
+    assert report.since_removed == ()
+    result = CliRunner().invoke(main, ["health", str(repo), "--since", "HEAD"])
+    assert "removed since" not in result.stdout
 
 
 def test_cli_text_lists_removed_files_and_the_scope(branch: Path):

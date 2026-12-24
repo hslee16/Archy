@@ -53,10 +53,10 @@ LAYERS = "layers:\n  core: {modules: [myapp.core.**]}\n  cli: {modules: [myapp.c
             id="module-for-modules",
         ),
         pytest.param(
-            LAYERS + "forbid:\n  - {from: core, to: cli, reason: core must not know the CLI}\n",
-            ["forbid entry 0", "`reason`", "Allowed keys: `from`, `to`"],
+            LAYERS + "forbid:\n  - {from: core, to: cli, severity: high}\n",
+            ["forbid entry 0", "`severity`", "Allowed keys: `from`, `to`, `reason`"],
             ["did you mean"],  # no close match: a misunderstanding, not a slip
-            id="reason-on-a-forbid-entry",
+            id="severity-on-a-forbid-entry",
         ),
         pytest.param(
             "layers: {}\nsdp: {enable: true}\n",

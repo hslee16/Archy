@@ -29,8 +29,8 @@ from pydantic import BaseModel
 
 from archy.complexity import FunctionFeatures, extract_function_features
 from archy.gitlog import git_visible_python
-from archy.health import file_findings, limits_for, python_files
-from archy.health_models import Finding, SkippedFile, Thresholds
+from archy.health import file_findings, limits_for, python_files, refuse_dead_sections
+from archy.health_models import MODULE_SCOPE, Finding, SkippedFile, Thresholds
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 from archy.smell_thresholds import HealthRules, as_rules
@@ -84,7 +84,9 @@ def collect_smells(
     **scan_kwargs,
 ) -> SmellInventory:
     """The smells under `root`. A file that cannot be measured is recorded in
-    `skipped` with the reason; it never raises, because `diff` fails nothing here.
+    `skipped` with the reason. Raises ValueError when a `health.paths` section
+    matches no file: measuring every file with the default limits would make a
+    dead section look like a working one.
 
     `thresholds` are the limits to measure with: one set for every file, or the whole
     `health:` block with its path sections. `scan_kwargs` are the `archy.yaml` scan
@@ -93,14 +95,16 @@ def collect_smells(
     rules = as_rules(thresholds)
     records: list[SmellRecord] = []
     skipped: list[SkippedFile] = []
-    for rel, file in sorted(python_files(root, scan_kwargs).items()):
+    known = python_files(root, scan_kwargs)
+    refuse_dead_sections(rules, known)
+    for rel, file in sorted(known.items()):
         if only is not None and rel not in only:
             continue
         try:
             source = _SourceKey(file.read_text(encoding="utf-8"))
             records.extend(_source_records(source, rel, limits_for(rules, rel)))
         # ValueError covers a directive naming no smell and undecodable bytes;
-        # RecursionError, an expression too deep for the nesting walk.
+        # RecursionError, an expression too deep for `ast` itself.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
     return SmellInventory(
@@ -139,10 +143,21 @@ def _source_records(key: _SourceKey, rel: str, limits: Thresholds) -> tuple[Smel
     features = extract_function_features(source.encode("utf-8"))
     signatures = _signatures(source)
     return tuple(
-        _record(finding, features.get(finding.line), signatures[finding.line], suppressed)
+        _record(finding, *_body(finding, features, signatures), suppressed)
         for group, suppressed in ((found.kept, False), (found.suppressed, True))
         for finding in group
     )
+
+
+def _body(
+    finding: Finding, features: dict[int, FunctionFeatures], signatures: dict[int, str]
+) -> tuple[FunctionFeatures | None, str]:
+    """The body and signature the finding is about. A per-file one is about every
+    function in the file, so a file moved unchanged is carried, not gained."""
+    if finding.function == MODULE_SCOPE:
+        hashes = sorted(f.concrete_hash for f in features.values())
+        return FunctionFeatures(concrete_hash=",".join(hashes)), ""
+    return features.get(finding.line), signatures[finding.line]
 
 
 def _record(

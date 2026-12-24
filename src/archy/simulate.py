@@ -17,12 +17,14 @@ depends on it): cycle identity is `frozenset(modules)`, violation identity is
 constant weight of 1.0. None of those read `lines`, so the simulated and real
 graphs agree on every field the report compares.
 
-archy:owns        AppliedDelta, EdgeRef, EdgeSpec, PropagationDelta, SimulateReport,
-                  find_simulate
+archy:owns        AppliedDelta, EdgeRef, EdgeSpec, PropagationDelta, SimulateOptions,
+                  SimulateReport, find_simulate, find_simulate_with_moves
 archy:mirrored-by EdgeSpec -> archy.mcp_runs_diff, archy.mcp_tools_check,
-                  SimulateReport -> archy.cli_render_history, archy.mcp_runs_diff,
-                  archy.mcp_tools_check, find_simulate -> archy.cli_history,
-                  archy.mcp_runs_diff, bench.simulate_oracle
+                  SimulateOptions -> archy.cli_history, archy.mcp_runs_diff,
+                  bench.simulate_moves, SimulateReport -> archy.cli_history,
+                  archy.cli_render_history, archy.mcp_runs_diff, archy.mcp_tools_check,
+                  find_simulate_with_moves -> archy.cli_history, archy.mcp_runs_diff,
+                  bench.simulate_moves
 """
 
 from __future__ import annotations
@@ -44,11 +46,14 @@ from archy.diff import (
     score_delta,
     take_snapshot,
 )
-from archy.diff_summary import DiffSummary, summarize_diff
+from archy.diff_models import DiffSummary
+from archy.diff_summary import summarize_diff
 from archy.dsm import build_dsm, diff_dsm
-from archy.graph import UnresolvedHint, hint_unresolved, resolve_modules
+from archy.graph import UnresolvedHint, hint_unresolved, internal_subgraph, resolve_modules
 from archy.reach import compute_propagation_cost
 from archy.score import Score
+from archy.simulate_move import AppliedMove, move_graph
+from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
 
 class EdgeSpec(BaseModel):
@@ -92,23 +97,32 @@ class AppliedDelta(BaseModel):
     # the edges that were therefore never applied.
     skipped: tuple[str, ...] = ()
     unresolved_hints: tuple[UnresolvedHint, ...] = ()
+    # Module moves, each with the places it could not rewrite faithfully (#1550).
+    moves: tuple[AppliedMove, ...] = ()
 
     # `computed_field`, not a bare property: FastMCP sends `model_dump()`, which
     # drops a plain property, so the verdict would reach the CLI and not the agent.
     @computed_field
     @property
     def coverage(self) -> Literal["complete", "partial", "none"]:
-        """Whether every requested edge was simulated.
+        """Whether every requested edge and move was simulated.
 
         `none` means the deltas in the report describe an unchanged graph, so a
         `+0.000` there is not a prediction that the edit is free. An edge that
         already exists, or one absent from a remove, still counts as simulated:
         those are answers, listed under `no_op_adds` / `no_op_removes`.
         """
-        if not self.skipped and not self.rejected:
+        unrewritten = any(move.unresolved for move in self.moves)
+        if not any((self.skipped, self.rejected, unrewritten)):
             return "complete"
-        answered = self.added_edges or self.removed_edges or self.no_op_adds or self.no_op_removes
-        return "partial" if answered else "none"
+        answered = (
+            self.added_edges,
+            self.removed_edges,
+            self.no_op_adds,
+            self.no_op_removes,
+            self.moves,
+        )
+        return "partial" if any(answered) else "none"
 
     def nothing_simulated_headline(self) -> str:
         """The headline for `coverage == "none"`, shared by every surface (#795)."""
@@ -153,7 +167,48 @@ class SimulateReport(BaseModel):
     required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
     new_back_edges: tuple[EdgeRef, ...]
     propagation_cost: PropagationDelta
+    # Empty when nothing was simulated: every delta is then 0 for that reason alone.
+    unmoved_axes: tuple[UnmovedAxis, ...] = ()
     summary: DiffSummary
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
+
+
+class _Start(BaseModel):
+    """The graphs the edge delta applies to, and the moves already made to them."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    graph: nx.DiGraph
+    reach: nx.DiGraph | None
+    moves: tuple[AppliedMove, ...] = ()
+
+
+def _after_moves(before: _Start, moves: list[tuple[str, str]], project_root: Path | None) -> _Start:
+    if project_root is None:
+        raise ValueError("a move needs the project root")
+    full, applied = move_graph(before.graph, moves, project_root)
+    reach = None if before.reach is None else full
+    return _Start(graph=internal_subgraph(full), reach=reach, moves=applied)
+
+
+class _Delta(BaseModel):
+    """The edge specs as the caller gave them."""
+
+    model_config = ConfigDict(frozen=True)
+
+    add: tuple[tuple[str, str], ...]
+    remove: tuple[tuple[str, str], ...]
+    project_root: Path | None
+
+
+class _Inputs(BaseModel):
+    """What both snapshots are taken with."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    config_path: Path | None
+    before_score: Score | None
 
 
 def find_simulate(
@@ -183,22 +238,54 @@ def find_simulate(
     ``complete`` with overall +0.000 would otherwise read as "this edit is
     free" when nothing was asked (#661).
     """
-    if not add and not remove:
-        raise ValueError("pass at least one add or remove edge")
-    applied = _resolve_delta(graph, add=add, remove=remove, project_root=project_root)
+    before = _Start(graph=graph, reach=reach_graph)
+    delta = _Delta(add=tuple(add), remove=tuple(remove), project_root=project_root)
+    inputs = _Inputs(config_path=config_path, before_score=before_score)
+    return _report(before, before, delta, inputs)
 
-    def _apply(target: nx.DiGraph) -> nx.DiGraph:
-        out = target.copy()
-        for edge in applied.added_edges:
-            if not out.has_edge(edge.source, edge.target):
-                out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
-        for edge in applied.removed_edges:
-            if out.has_edge(edge.source, edge.target):
-                out.remove_edge(edge.source, edge.target)
-        return out
 
-    hypo = _apply(graph)
-    hypo_reach = None if reach_graph is None else _apply(reach_graph)
+class SimulateOptions(BaseModel):
+    """`find_simulate`'s keyword arguments, for the call that moves modules first."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+
+    add: tuple[tuple[str, str], ...] = ()
+    remove: tuple[tuple[str, str], ...] = ()
+    config_path: Path | None = None
+    project_root: Path | None = None
+    reach_graph: nx.DiGraph | None = None
+    before_score: Score | None = None
+
+
+def find_simulate_with_moves(
+    graph: nx.DiGraph, moves: list[tuple[str, str]], options: SimulateOptions
+) -> SimulateReport:
+    """`find_simulate` after moving modules.
+
+    `moves` are `(source module or path, new module name)` pairs, applied first
+    and in order. They need `options.project_root`, whose files are parsed again;
+    nothing is written. `add` / `remove` then name modules as they are after the
+    moves. A move that matches nothing or cannot exist raises `MoveRefused`.
+    """
+    before = _Start(graph=graph, reach=options.reach_graph)
+    delta = _Delta(add=options.add, remove=options.remove, project_root=options.project_root)
+    start = _after_moves(before, moves, options.project_root) if moves else before
+    inputs = _Inputs(config_path=options.config_path, before_score=options.before_score)
+    return _report(before, start, delta, inputs)
+
+
+def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> SimulateReport:
+    """The diff from `base` to `start` with `delta` applied."""
+    graph, reach_graph = base.graph, base.reach
+    if not any((delta.add, delta.remove, start.moves)):
+        raise ValueError("pass at least one add or remove edge, or a move")
+    applied = _resolve_delta(
+        start.graph, add=list(delta.add), remove=list(delta.remove), project_root=delta.project_root
+    )
+    applied = applied.model_copy(update={"moves": start.moves})
+    config_path, before_score = inputs.config_path, inputs.before_score
+    hypo = _apply_delta(start.graph, applied)
+    hypo_reach = None if start.reach is None else _apply_delta(start.reach, applied)
 
     # Neither snapshot leaves this function and `score_delta` has no
     # call-weighted field, so that diagnostic is not computed (#813).
@@ -221,6 +308,7 @@ def find_simulate(
     prop_after = compute_propagation_cost(hypo)[0]
 
     return SimulateReport(
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         applied=applied,
         # Both sides are live captures, so both have a score; `report`'s own
         # delta is optional only because a findings-only baseline has none.
@@ -235,8 +323,31 @@ def find_simulate(
             after=prop_after,
             delta=prop_after - prop_before,
         ),
+        unmoved_axes=_unmoved_axes(graph, hypo, applied, (before.score, after.score)),
         summary=summary,
     )
+
+
+def _unmoved_axes(
+    before: nx.DiGraph, after: nx.DiGraph, applied: AppliedDelta, scores: tuple[Score, Score]
+) -> tuple[UnmovedAxis, ...]:
+    # The reasons are worked out from edges on one set of modules; a move changes the set.
+    if applied.coverage == "none" or applied.moves:
+        return ()
+    added = [(e.source, e.target) for e in applied.added_edges]
+    removed = [(e.source, e.target) for e in applied.removed_edges]
+    return explain_unmoved(Change(before, after, added, removed, *scores))
+
+
+def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
+    """A copy of `target` with the resolved edges added and removed."""
+    out = target.copy()
+    for edge in applied.added_edges:
+        if not out.has_edge(edge.source, edge.target):
+            out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
+    # An edge the graph lacks is ignored.
+    out.remove_edges_from((edge.source, edge.target) for edge in applied.removed_edges)
+    return out
 
 
 def _simulation_summary(report: DiffReport, hypo: nx.DiGraph, applied: AppliedDelta) -> DiffSummary:
@@ -272,31 +383,8 @@ def _resolve_delta(
     self-edge can genuinely exist; adding or removing one must be simulable.
     """
 
-    def _resolve_one(ref: str) -> str | None:
-        res, _ = resolve_modules(graph, [ref], project_root=project_root)
-        return res[0] if res else None
-
-    skipped: list[str] = []
-
-    def _resolve_pairs(
-        op: str, specs: list[tuple[str, str]]
-    ) -> tuple[list[tuple[str, str]], list[str]]:
-        pairs: list[tuple[str, str]] = []
-        unresolved: list[str] = []
-        for src_raw, dst_raw in specs:
-            src, dst = _resolve_one(src_raw), _resolve_one(dst_raw)
-            if src is None:
-                unresolved.append(src_raw)
-            if dst is None:
-                unresolved.append(dst_raw)
-            if src is None or dst is None:
-                skipped.append(f"{op} {src_raw} -> {dst_raw}")
-                continue
-            pairs.append((src, dst))
-        return list(dict.fromkeys(pairs)), unresolved
-
-    add_pairs, add_unres = _resolve_pairs("add", add)
-    remove_pairs, rem_unres = _resolve_pairs("remove", remove)
+    add_pairs, add_unres, add_skipped = _resolve_pairs(graph, "add", add, project_root)
+    remove_pairs, rem_unres, rem_skipped = _resolve_pairs(graph, "remove", remove, project_root)
     rejected: list[str] = []
     # De-duplicate unresolved names (order-preserving) the same way pairs are:
     # a name that fails to resolve across several specs is one failed endpoint,
@@ -312,24 +400,54 @@ def _resolve_delta(
     remove_pairs = [p for p in remove_pairs if p not in conflicts]
 
     existing = set(graph.edges())
-    added, no_op_adds, removed, no_op_removes = [], [], [], []
-    for src, dst in add_pairs:
-        ref = EdgeRef(source=src, target=dst)
-        (no_op_adds if (src, dst) in existing else added).append(ref)
-    for src, dst in remove_pairs:
-        ref = EdgeRef(source=src, target=dst)
-        (removed if (src, dst) in existing else no_op_removes).append(ref)
+    no_op_adds, added = _split_by_presence(add_pairs, existing)
+    removed, no_op_removes = _split_by_presence(remove_pairs, existing)
 
     return AppliedDelta(
-        added_edges=tuple(added),
-        removed_edges=tuple(removed),
+        added_edges=added,
+        removed_edges=removed,
         unresolved=tuple(unresolved),
-        no_op_adds=tuple(no_op_adds),
-        no_op_removes=tuple(no_op_removes),
+        no_op_adds=no_op_adds,
+        no_op_removes=no_op_removes,
         rejected=tuple(rejected),
-        skipped=tuple(dict.fromkeys(skipped)),
+        skipped=tuple(dict.fromkeys(add_skipped + rem_skipped)),
         unresolved_hints=hint_unresolved(graph, unresolved, base=project_root),
     )
+
+
+def _resolve_pairs(
+    graph: nx.DiGraph, op: str, specs: list[tuple[str, str]], project_root: Path | None
+) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+    """The de-duplicated resolved pairs, the unresolved names and the skipped specs."""
+    pairs: list[tuple[str, str]] = []
+    unresolved: list[str] = []
+    skipped: list[str] = []
+    for src_raw, dst_raw in specs:
+        src = _resolve_one(graph, src_raw, project_root)
+        dst = _resolve_one(graph, dst_raw, project_root)
+        if src is None or dst is None:
+            unresolved.extend(raw for raw, hit in ((src_raw, src), (dst_raw, dst)) if hit is None)
+            skipped.append(f"{op} {src_raw} -> {dst_raw}")
+        else:
+            pairs.append((src, dst))
+    return list(dict.fromkeys(pairs)), unresolved, skipped
+
+
+def _resolve_one(graph: nx.DiGraph, ref: str, project_root: Path | None) -> str | None:
+    res, _ = resolve_modules(graph, [ref], project_root=project_root)
+    return res[0] if res else None
+
+
+def _split_by_presence(
+    pairs: list[tuple[str, str]], existing: set[tuple[str, str]]
+) -> tuple[tuple[EdgeRef, ...], tuple[EdgeRef, ...]]:
+    """`pairs` as refs, split into those the graph already has and those it lacks."""
+    present: list[EdgeRef] = []
+    absent: list[EdgeRef] = []
+    for src, dst in pairs:
+        ref = EdgeRef(source=src, target=dst)
+        (present if (src, dst) in existing else absent).append(ref)
+    return tuple(present), tuple(absent)
 
 
 def _new_back_edges(before: nx.DiGraph, after: nx.DiGraph) -> tuple[EdgeRef, ...]:

@@ -29,7 +29,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np  # ty: ignore[unresolved-import]  (bench-only: `uv run --with numpy`)
@@ -38,6 +37,7 @@ from embedding_oracle_registered import (  # ty: ignore[unresolved-import]  (ben
     EVALUATION_SHARD,
     keys_sha256,
 )
+from pydantic import BaseModel, ConfigDict
 
 # Hugging Face commit pins, copied from addendum 1 (table and "Pins"). A manifest that
 # names any other revision is refused, whatever else it says.
@@ -83,9 +83,10 @@ class VectorError(ValueError):
     """The vectors, or what their manifest says about them, cannot be trusted."""
 
 
-@dataclass(frozen=True)
-class VectorSet:
+class VectorSet(BaseModel):
     """Normalised vectors for one (model, shard), addressable by text id."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     model: str
     shard: str
@@ -268,7 +269,14 @@ def _build(
     unit = (wide / norms).astype(np.float32)
     index = {t: i for i, t in enumerate(ids)}
     model, shard = which
-    return VectorSet(model, shard, index, unit, config_key(man), str(man.get("vectors_sha256")))
+    return VectorSet(
+        model=model,
+        shard=shard,
+        index=index,
+        vecs=unit,
+        config=config_key(man),
+        sha256=str(man.get("vectors_sha256")),
+    )
 
 
 def require_same_config(a: VectorSet, b: VectorSet) -> None:

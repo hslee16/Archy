@@ -150,7 +150,7 @@ SimulateReport:
     unresolved_hints: tuple[UnresolvedHint, ...]  # {ref, did_you_mean} per endpoint
     coverage: "complete" | "partial" | "none"     # computed_field, see below
   score_delta:   ScoreDelta                 # reuse diff.ScoreDelta
-  cycles:        CycleSetDiff               # added / resolved
+  cycles:        CycleSetDiff               # added / resolved / grown
   violations:    ViolationSetDiff           # layer rules added / resolved
   sdp_violations: SdpViolationSetDiff
   new_back_edges: tuple[EdgeRef, ...]       # from DSMDiff, mapped to qualnames
@@ -262,10 +262,10 @@ reported field. Two findings refined this spec:
 
 ## 8. Phase 2 (later, not this PR)
 
-- `add_module` / `move_module`: simulate a new node (with no CC data → its
-  `complexity` contribution is modelled as neutral or flagged unknown) or a
-  module moved between packages (re-attaches its edges, changes layer
-  membership). This is where `move app.a -> app.core.a` becomes simulable.
+- `add_module`: simulate a new node (with no CC data, its `complexity`
+  contribution is modelled as neutral or flagged unknown).
+- `move_module` shipped as `simulate --move SRC:NEW` (#1550); see
+  [`research/SIMULATE_MOVE_RESULT.md`](research/SIMULATE_MOVE_RESULT.md).
 - Multi-step deltas / sequencing.
 
 Gate Phase 2 on whether real agent loops actually call Phase 1 (per the

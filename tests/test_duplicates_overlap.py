@@ -11,8 +11,8 @@ from collections import Counter
 
 import pytest
 
-from archy.complexity import FunctionComplexity
 from archy.duplicates import _Candidate, _cluster_by_similarity, _jaccard
+from archy.parse_models import FunctionComplexity
 
 
 def test_jaccard_by_hand():

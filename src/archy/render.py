@@ -22,9 +22,10 @@ archy:owns        render_dsm_html, render_trend_html
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from html import escape
 
-from archy.dsm import DSM, summarize_dsm
+from archy.dsm import DSM, DSMCell, summarize_dsm
 from archy.history import HistoryRow, has_mixed_scopes
 
 # HTML rendering stays useful far past the point ASCII does (a browser scrolls,
@@ -165,25 +166,42 @@ def render_dsm_html(dsm: DSM, *, max_nodes: int = DEFAULT_MAX_NODES) -> str:
 
 def render_trend_html(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str:
     """Render score history as standalone HTML: one sparkline per axis, plus the table."""
-    if not rows and skipped:
+    if not rows:
+        return _empty_trend_page(skipped)
+
+    window = rows[-last_n:] if last_n > 0 else rows
+    skipped_note = f", {skipped} unreadable skipped" if skipped else ""
+    subtitle = f"last {len(window)} of {len(rows)} records{skipped_note}"
+
+    if has_mixed_scopes(window):
+        body = (
+            '<p class="note">mixed scopes: scores are not comparable; charts omitted.</p>\n'
+            + _trend_table(window)
+        )
+    else:
+        body = _trend_body(window)
+    return _page("archy trend", subtitle, body)
+
+
+def _empty_trend_page(skipped: int) -> str:
+    """The page for a history with no readable row: none yet, or none that could be read."""
+    if skipped:
         return _page(
             "archy trend",
             f"no readable history ({skipped} unreadable record(s) skipped)",
             '<p class="empty">No readable archy score history '
             f"({skipped} unreadable record(s) skipped).</p>",
         )
-    if not rows:
-        return _page(
-            "archy trend",
-            "no history yet",
-            '<p class="empty">No archy score history yet. '
-            "Run <code>archy score --record</code> first.</p>",
-        )
+    return _page(
+        "archy trend",
+        "no history yet",
+        '<p class="empty">No archy score history yet. '
+        "Run <code>archy score --record</code> first.</p>",
+    )
 
-    window = rows[-last_n:] if last_n > 0 else rows
-    skipped_note = f", {skipped} unreadable skipped" if skipped else ""
-    subtitle = f"last {len(window)} of {len(rows)} records{skipped_note}"
 
+def _trend_body(window: list[HistoryRow]) -> str:
+    """One sparkline per axis, the note on reading them, and the table."""
     series: list[tuple[str, list[float | None]]] = [
         ("overall", [r.overall for r in window]),
         ("modularity", [r.modularity for r in window]),
@@ -200,13 +218,7 @@ def render_trend_html(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) 
         "against another axis's."
     )
 
-    body = f'<div class="charts">{charts}</div>\n<p class="note">{note}</p>\n{_trend_table(window)}'
-    if has_mixed_scopes(window):
-        body = (
-            '<p class="note">mixed scopes: scores are not comparable; charts omitted.</p>\n'
-            + _trend_table(window)
-        )
-    return _page("archy trend", subtitle, body)
+    return f'<div class="charts">{charts}</div>\n<p class="note">{note}</p>\n{_trend_table(window)}'
 
 
 # --- page skeleton ------------------------------------------------------------
@@ -242,6 +254,71 @@ def _legend(entries: list[tuple[str, str]]) -> str:
 # --- dsm ----------------------------------------------------------------------
 
 
+def _column_indexes(n: int, gutter: float) -> list[str]:
+    """The ruler above the matrix: every few columns, numbered."""
+    parts: list[str] = []
+    for i in range(0, n, _INDEX_EVERY):
+        x = gutter + i * _CELL + _CELL / 2
+        parts.append(
+            f'<text x="{_num(x)}" y="{_RULER_H - 8}" font-size="9.5" '
+            f'text-anchor="middle" fill="var(--muted)" '
+            f'font-family="ui-monospace, Menlo, monospace">{i + 1}</text>'
+        )
+    return parts
+
+
+def _row_labels(ordering: Sequence[str], gutter: float) -> list[str]:
+    """Each row's module name, and its square on the diagonal."""
+    parts: list[str] = []
+    for r, name in enumerate(ordering):
+        y = _RULER_H + r * _CELL
+        label = _truncate(name)
+        parts.append(
+            f'<text x="{gutter - 6}" y="{_num(y + _CELL - 3.5)}" font-size="10" '
+            f'text-anchor="end" fill="var(--fg)" '
+            f'font-family="ui-monospace, Menlo, monospace">{escape(label)}</text>'
+        )
+        parts.append(
+            f'<rect x="{gutter + r * _CELL}" y="{y}" width="{_CELL}" height="{_CELL}" '
+            f'fill="var(--diag)"/>'
+        )
+    return parts
+
+
+def _flag_note(cell: DSMCell, group_of: dict[int, int], *, flags_back_edges: bool) -> str:
+    """Why `cell` is flagged, as a tooltip suffix; empty when it is not."""
+    if flags_back_edges:
+        return " (back-edge)" if cell.row > cell.col else ""
+    crosses = group_of.get(cell.row) != group_of.get(cell.col)
+    return " (crosses block)" if crosses else ""
+
+
+def _cell_rects(dsm: DSM, gutter: float) -> list[str]:
+    """One square per dependency, the flagged ones in their own colour."""
+    # What counts as the flagged cell depends on the ordering. Only a
+    # topological ordering makes "below the diagonal" mean anything (the edge
+    # runs against dependency order); under community or layer grouping the
+    # block order is arbitrary with respect to dependencies, so flagging
+    # row > col there would paint most of the matrix red for no reason. The
+    # signal that survives in those groupings is crossing a block boundary.
+    group_of = _group_of(dsm)
+    flags_back_edges = dsm.group_by == "topological"
+
+    parts: list[str] = []
+    for cell in dsm.cells:
+        x = gutter + cell.col * _CELL
+        y = _RULER_H + cell.row * _CELL
+        note = _flag_note(cell, group_of, flags_back_edges=flags_back_edges)
+        fill = "var(--flagged)" if note else "var(--edge)"
+        src = escape(dsm.ordering[cell.row])
+        tgt = escape(dsm.ordering[cell.col])
+        parts.append(
+            f'<rect x="{x}" y="{y}" width="{_CELL}" height="{_CELL}" fill="{fill}">'
+            f"<title>{src} -&gt; {tgt}{note}</title></rect>"
+        )
+    return parts
+
+
 def _dsm_svg(dsm: DSM) -> str:
     n = len(dsm.ordering)
     gutter = _gutter_width(dsm.ordering)
@@ -254,53 +331,9 @@ def _dsm_svg(dsm: DSM) -> str:
         f'viewBox="0 0 {width} {height}" role="img" aria-label="dependency structure matrix">'
     ]
 
-    for i in range(n):
-        if i % _INDEX_EVERY == 0:
-            x = gutter + i * _CELL + _CELL / 2
-            parts.append(
-                f'<text x="{_num(x)}" y="{_RULER_H - 8}" font-size="9.5" '
-                f'text-anchor="middle" fill="var(--muted)" '
-                f'font-family="ui-monospace, Menlo, monospace">{i + 1}</text>'
-            )
-
-    for r in range(n):
-        y = _RULER_H + r * _CELL
-        label = _truncate(dsm.ordering[r])
-        parts.append(
-            f'<text x="{gutter - 6}" y="{_num(y + _CELL - 3.5)}" font-size="10" '
-            f'text-anchor="end" fill="var(--fg)" '
-            f'font-family="ui-monospace, Menlo, monospace">{escape(label)}</text>'
-        )
-        parts.append(
-            f'<rect x="{gutter + r * _CELL}" y="{y}" width="{_CELL}" height="{_CELL}" '
-            f'fill="var(--diag)"/>'
-        )
-
-    # What counts as the flagged cell depends on the ordering. Only a
-    # topological ordering makes "below the diagonal" mean anything (the edge
-    # runs against dependency order); under community or layer grouping the
-    # block order is arbitrary with respect to dependencies, so flagging
-    # row > col there would paint most of the matrix red for no reason. The
-    # signal that survives in those groupings is crossing a block boundary.
-    group_of = _group_of(dsm)
-    flags_back_edges = dsm.group_by == "topological"
-
-    for cell in dsm.cells:
-        x = gutter + cell.col * _CELL
-        y = _RULER_H + cell.row * _CELL
-        if flags_back_edges:
-            flagged = cell.row > cell.col
-            kind = " (back-edge)" if flagged else ""
-        else:
-            flagged = group_of.get(cell.row) != group_of.get(cell.col)
-            kind = " (crosses block)" if flagged else ""
-        fill = "var(--flagged)" if flagged else "var(--edge)"
-        src = escape(dsm.ordering[cell.row])
-        tgt = escape(dsm.ordering[cell.col])
-        parts.append(
-            f'<rect x="{x}" y="{y}" width="{_CELL}" height="{_CELL}" fill="{fill}">'
-            f"<title>{src} -&gt; {tgt}{kind}</title></rect>"
-        )
+    parts.extend(_column_indexes(n, gutter))
+    parts.extend(_row_labels(dsm.ordering, gutter))
+    parts.extend(_cell_rects(dsm, gutter))
 
     # Block boundaries are drawn last so they sit above the cells: under
     # community or layer grouping they are the reading aid that turns a cloud

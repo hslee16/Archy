@@ -11,7 +11,7 @@ from archy.affected import find_affected
 from archy.cli import main
 from archy.graph import build_graph
 from archy.impact import MAX_OPAQUE_SITES, find_impact
-from archy.mcp_runs import run_affected, run_impact
+from archy.mcp_runs import run_affected, run_graph, run_impact
 from archy.parser import parse_source
 
 _LOADER = """import importlib
@@ -239,3 +239,16 @@ def test_quiet_affected_says_so_on_stderr_and_keeps_stdout_for_paths(tmp_path: P
     assert result.exit_code == 0, result.stderr
     assert result.stdout.splitlines() == [str((root / "tests" / "test_loader.py").resolve())]
     assert "runtime import(s) archy cannot read" in result.stderr
+
+
+def test_mcp_full_graph_keeps_opaque_import_sites(tmp_path: Path):
+    graph = run_graph(
+        _project(tmp_path), response_format="full", internal_only=True, max_nodes=500, top_n=20
+    )
+    nodes = {n["id"]: n for n in graph.model_dump(mode="json")["nodes"]}
+    assert nodes["pkg.loader"]["opaque_imports"] == [
+        {"line": 6, "function": "load"},
+        {"line": 11, "function": "Plugins.load"},
+    ]
+    assert nodes["pkg.elsewhere"]["opaque_imports"] == [{"line": 1, "function": None}]
+    assert nodes["pkg.target"]["opaque_imports"] == []

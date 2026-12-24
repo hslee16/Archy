@@ -58,6 +58,7 @@ refused.
 archy:owns        Canary, Capture, EmptyComparison, Outcome, Scenario, Target,
                   canary_run, compare, is_error, main, missed_kinds, normalise,
                   render_report, run_scenario
+archy:mirrored-by Outcome also in bench.simulate_moves
 """
 
 from __future__ import annotations

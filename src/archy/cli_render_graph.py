@@ -10,6 +10,7 @@ from archy.affected import DELETED_OR_RENAMED_REASON, Affected
 from archy.cli_render_common import _did_you_mean_suffix, _format_lines, _hint_map
 from archy.graph import UnresolvedHint
 from archy.impact import CausalHop, Impact, OpaqueSite
+from archy.parse_models import format_names
 
 
 def _affected_to_dict(result: Affected) -> dict:
@@ -270,5 +271,5 @@ def _graph_to_text(g: nx.DiGraph) -> str:
         lines.append(n)
         for t in sorted(g.successors(n)):
             marker = "ext" if g.nodes[t].get("external") else "int"
-            lines.append(f"  -> [{marker}] {t}")
+            lines.append(f"  -> [{marker}] {t}{format_names(g.edges[n, t].get('names'))}")
     return "\n".join(lines)

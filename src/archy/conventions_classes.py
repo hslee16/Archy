@@ -36,7 +36,7 @@ from typing import Protocol
 from archy.conventions_exports import Exports
 from archy.conventions_namespace import Namespace, _dotted, module_namespace
 from archy.conventions_shadows import Shadows, local_shadows
-from archy.graph import resolve_relative_import
+from archy.graph_resolve import resolve_relative_import
 
 ClassKey = tuple[str, str]
 # The deepest re-export chain followed: longer than any real one, and short of

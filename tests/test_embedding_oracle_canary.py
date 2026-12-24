@@ -144,11 +144,11 @@ VECS = {
 def test_b_finds_the_type4_pair_and_does_not_pair_the_unrelated_function() -> None:
     vs = vector_set(VECS)
     units = PrUnits(
-        "1",
-        "o/r",
-        (fn(COMPREHENSION, "keep_strong", 83),),
-        (fn(LOOP, "normalise_records", 101), fn(UNRELATED, "open_connection", 90)),
-        0,
+        pr="1",
+        repo="o/r",
+        new=(fn(COMPREHENSION, "keep_strong", 83),),
+        existing=(fn(LOOP, "normalise_records", 101), fn(UNRELATED, "open_connection", 90)),
+        lost_not_at_head=0,
     )
     scored = score_pr(units, vs).scored
     assert len(scored) == 1  # reached: B scored the new function
@@ -161,11 +161,11 @@ def test_b_finds_the_type4_pair_and_does_not_pair_the_unrelated_function() -> No
         "normalise_records"
     ]
     lone = PrUnits(
-        "1",
-        "o/r",
-        (fn(UNRELATED, "open_connection", 90),),
-        (fn(LOOP, "normalise_records", 101),),
-        0,
+        pr="1",
+        repo="o/r",
+        new=(fn(UNRELATED, "open_connection", 90),),
+        existing=(fn(LOOP, "normalise_records", 101),),
+        lost_not_at_head=0,
     )
     other = score_pr(lone, vs)
     assert other.scored and other.scored[0].sim == pytest.approx(

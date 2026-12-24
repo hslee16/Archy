@@ -156,7 +156,10 @@ def test_check_json_output(tmp_path: Path):
     payload = json.loads(result.output)
     assert isinstance(payload, dict)
     [violation] = payload["violations"]
-    assert violation["rule"] == {"from": "core", "to": "cli"}
+    named = {"from": "core", "to": "cli", "from_layer": "core", "to_layer": "cli"}
+    assert violation["rule"] == {**named, "reason": ""}
+    assert payload["passed"] is False
+    assert payload["config_path"] == str(project / "archy.yaml")
     assert violation["source"] == "myapp.core.api"
     assert violation["target"] == "myapp.cli.runner"
     assert payload["sdp_violations"] == []
@@ -484,6 +487,7 @@ def test_check_json_carries_hints_and_the_degenerate_flag(tmp_path: Path):
     result = CliRunner().invoke(main, ["check", str(project), "--format", "json"])
     assert result.exit_code == 0
     payload = json.loads(result.output)
+    assert payload["passed"] is True
     assert payload["coverage"]["governs_no_edges"] is True
     hints = {h["layer"]: h for h in payload["coverage"]["exact_pattern_hints"]}
     assert hints["store"]["suggestion"] == "app.store.**"

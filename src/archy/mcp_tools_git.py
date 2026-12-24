@@ -13,11 +13,7 @@ from archy.mcp_payloads import (
     DuplicatesPayload,
     WhatToRefactorPayload,
 )
-from archy.mcp_runs import (
-    run_duplicates,
-    run_function_hotspots,
-    run_what_to_refactor_next,
-)
+from archy.mcp_runs_git import run_duplicates, run_function_hotspots, run_what_to_refactor_next
 from archy.mcp_tool_descriptions import (
     ARCHY_DUPLICATES_DESCRIPTION,
     ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,

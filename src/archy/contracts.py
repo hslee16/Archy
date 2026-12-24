@@ -1,18 +1,18 @@
 """Wrap import-linter's contract checks behind a stable archy interface.
 
 archy.yaml ships direct-edge layer rules; import-linter ships transitive
-contracts (Layers, Forbidden, Independence, Protected, AcyclicSiblings).
+contracts (Layers, Forbidden, Independence, Protected, AcyclicSiblings, and
+from 2.17 PrivateModules).
 This module surfaces import-linter results as frozen pydantic models, ready
 for `archy contracts` (CLI) or `archy_check(contracts=True)` (MCP, which
 nests the result under `CheckPayload.contracts`) to consume.
 
 Config resolution order:
   1. Explicit `config_filename` argument (.importlinter or pyproject.toml).
-  2. `.importlinter` in the project root, else a `[importlinter]` section in
-     `setup.cfg` or `[tool.importlinter]` in `pyproject.toml` (#1227): the
+  2. A `[importlinter]` section in `setup.cfg`, else `.importlinter`, else
+     `[tool.importlinter]` in `pyproject.toml`, in the project root (#1227, #1584): the
      canonical contracts config.
-     Supports all five contract types (Layers, Forbidden, Independence,
-     Protected, AcyclicSiblings) and `ignore_imports` whitelists for
+     Supports every import-linter contract type and `ignore_imports` whitelists for
      legitimate transitive edges. Recommended for any project that needs
      more than a clean direct-edge rule.
   3. `archy.yaml`, translated to a list of Forbidden contracts (one per
@@ -24,13 +24,14 @@ Config resolution order:
 
 import-linter is an optional dependency. Without it installed, the public
 functions raise `ContractsNotAvailable` with an actionable message. The
-wrap depends on a non-public entry point (`_register_contract_types`)
-and on the `UserOptions` shape; both are pinned to a single import-linter
-minor in `pyproject.toml`, and `tests/test_contracts.py` exercises the
-surface end-to-end so a pin override breaks loudly.
+wrap depends on non-public entry points (`_register_contract_types`, or
+`_register_built_in_contract_types` from 2.17) and on the `UserOptions`
+shape; `pyproject.toml` caps the range at the newest tested minor, and
+`tests/test_contracts.py` exercises the surface end-to-end so a pin override
+breaks loudly.
 
-archy:owns        ContractCheck, ContractsConfigError, ContractsNotAvailable,
-                  ContractsResult, run_contracts
+archy:owns        ContractsConfigError, ContractsNotAvailable, ContractsResult,
+                  run_contracts
 archy:mirrored-by ContractsConfigError -> archy.cli_check, archy.mcp_runs_contracts,
                   ContractsNotAvailable -> archy.cli_check, archy.mcp_runs_contracts,
                   run_contracts -> archy.cli_check, archy.mcp_runs_contracts
@@ -40,20 +41,23 @@ from __future__ import annotations
 
 import configparser
 import contextlib
-import importlib.util
 import os
 import re
 import sys
 import warnings
-from collections.abc import Iterable, Iterator
-from importlib.machinery import ModuleSpec
+from collections.abc import Callable, Iterable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
-from archy.graph import DEFAULT_IGNORED_DIRS, build_graph
+from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_models import ContractCheck
+from archy.contracts_options import read_checked_options
+from archy.graph import build_graph
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
     LayerConfig,
     LayerConfigError,
@@ -65,31 +69,9 @@ from archy.layers import (
 if TYPE_CHECKING:
     import networkx as nx
     from grimp import ImportGraph
+    from importlinter.application.ports.reporting import Report
     from importlinter.application.user_options import UserOptions
     from importlinter.domain.imports import ModuleExpression
-
-
-class ContractCheck(BaseModel):
-    """One contract's result. `metadata` is the import-linter contract-type-
-    specific shape (e.g., `invalid_chains` for ForbiddenContract); kept opaque
-    here so the wrap doesn't need to know every contract type's schema."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    contract_type: str
-    kept: bool
-    metadata: dict[str, object]
-    warnings: tuple[str, ...]
-    # Module expressions the contract declares that match no module in the
-    # graph. Usually a typo or a pattern written in archy's dialect rather
-    # than import-linter's; either way the author believes something is
-    # governed that is not.
-    unmatched_expressions: tuple[str, ...] = ()
-    # True when a whole module-expression field resolved to nothing, so the
-    # contract could not have failed whatever the code does. Reporting that
-    # as `kept` is #435: "OK" and "not actually checked" are different facts.
-    matched_nothing: bool = False
 
 
 class ContractsResult(BaseModel):
@@ -180,8 +162,9 @@ def run_contracts(
     runtime `import` resolution.
 
     Config resolution: `config_filename` (if given) wins; otherwise prefers
-    import-linter's own config in `project_dir` (`.importlinter`, a `[importlinter]`
-    section of `setup.cfg`, or `[tool.importlinter]` in `pyproject.toml`, #1227);
+    import-linter's own config in `project_dir` (a `[importlinter]` section of
+    `setup.cfg`, then `.importlinter`, then `[tool.importlinter]` in
+    `pyproject.toml`, #1227, #1584);
     otherwise falls back to translating
     `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
     A caller that ran a layer check passes the config it used, so the
@@ -202,10 +185,10 @@ def run_contracts(
     )
     if not archy_yaml_path.exists():
         raise ContractsConfigError(
-            f"no contracts config found in {project_dir}: expected `.importlinter`, "
-            "`setup.cfg` (`[importlinter]`), "
+            f"no contracts config found in {project_dir}: expected `setup.cfg` "
+            "(`[importlinter]`), `.importlinter`, "
             "`pyproject.toml` (`[tool.importlinter]`) "
-            "(canonical, supports all five contract types and ignore_imports whitelists) "
+            "(canonical, supports every import-linter contract type and ignore_imports whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
             "transitive Forbidden contracts). See "
             "https://import-linter.readthedocs.io/en/stable/contract_types.html"
@@ -227,16 +210,16 @@ def run_contracts(
 def _discovered_config(project_dir: Path) -> Path | None:
     """The first file in `project_dir` that carries import-linter contracts.
 
-    `lint-imports` reads `.importlinter`, `setup.cfg` and `pyproject.toml`; a
+    `lint-imports` reads `setup.cfg`, `.importlinter` and `pyproject.toml` in order; a
     `setup.cfg` or `pyproject.toml` only counts when it holds the import-linter
     section, since most projects have those files for other tools (#1227).
     """
-    candidate = project_dir / ".importlinter"
-    if candidate.is_file():
-        return candidate
     setup_cfg = project_dir / "setup.cfg"
     if setup_cfg.is_file() and _cfg_has_section(setup_cfg):
         return setup_cfg
+    candidate = project_dir / ".importlinter"
+    if candidate.is_file():
+        return candidate
     pyproject = project_dir / "pyproject.toml"
     if pyproject.is_file() and _toml_has_section(pyproject):
         return pyproject
@@ -255,7 +238,7 @@ def _cfg_has_section(path: Path) -> bool:
 def _toml_has_section(path: Path) -> bool:
     try:
         data = tomli.loads(path.read_text(encoding="utf-8"))
-    except (tomli.TOMLDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         return False
     tool = data.get("tool")
     return isinstance(tool, dict) and "importlinter" in tool
@@ -285,7 +268,21 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
     with _ProjectOnSysPath(project_dir):
-        return _drive_import_linter(config_path=config_path)
+        return _drive_import_linter(
+            config_path=config_path, vet_roots=partial(_reject_other_copies, project_dir)
+        )
+
+
+def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
+    """The derived run's other-copy refusal, for a config read from a file (#1278).
+
+    A root `project_dir` does not hold is left alone: a config may name a package
+    that is not there at all.
+    """
+    for root in _root_packages(user_options):
+        location = foreign_location(root, project_dir)
+        if location is not None:
+            raise ContractsConfigError(other_copy_message(root, location, project_dir))
 
 
 def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
@@ -297,11 +294,34 @@ def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOption
         ) from exc
 
 
+@contextlib.contextmanager
+def _silenced_consoles() -> Iterator[None]:
+    """Mute import-linter's spinner and progress bar for the length of a run.
+
+    Both draw on rich consoles that write to stdout when `FORCE_COLOR` is set, which
+    corrupts `--format json` (#1695). The spinner uses import-linter's own console and
+    the progress bar rich's global one.
+    """
+    from importlinter.application import output
+    from rich import get_console
+
+    consoles = (output.console, get_console())
+    prior = [console.quiet for console in consoles]
+    for console in consoles:
+        console.quiet = True
+    try:
+        yield
+    finally:
+        for console, quiet in zip(consoles, prior, strict=True):
+            console.quiet = quiet
+
+
 def _drive_import_linter(
     *,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
+    vet_roots: Callable[[UserOptions], None] | None = None,
 ) -> ContractsResult:
     """The narrow surface we depend on inside import-linter.
 
@@ -312,12 +332,10 @@ def _drive_import_linter(
     """
     from grimp.exceptions import GrimpException
     from importlinter import configuration
-    from importlinter.application.use_cases import (
-        _register_contract_types,
-        create_report,
-        read_user_options,
-    )
+    from importlinter.application.use_cases import create_report
+    from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
+    from importlinter.domain.helpers import MissingImport
 
     configuration.configure()
     prior_cwd = Path.cwd()
@@ -328,21 +346,56 @@ def _drive_import_linter(
             # cwd; chdir into the config's directory for the duration of
             # read+report, then restore.
             os.chdir(config_path.parent)
-            user_options = read_user_options(config_filename=config_path.name)
+            user_options = read_checked_options(config_path)
         _register_contract_types(user_options)
-        report = create_report(user_options, cache_dir=None)
+        if vet_roots is not None:
+            vet_roots(user_options)
+        report = _silenced_consoles()(create_report)(user_options, cache_dir=None)
     except (
         configparser.Error,
         FileNotFoundError,
+        MissingImport,
         NoSuchContractType,
         GrimpException,
-        ValueError,  # includes TOMLDecodeError from either TOML parser
+        InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
+        ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
     ) as exc:
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc
     finally:
         os.chdir(prior_cwd)
 
+    source = str(config_path) if config_path is not None else derived_from
+    _reject_unreadable_contracts(report, source)
+    return ContractsResult(
+        source=str(config_path) if config_path is not None else derived_from,
+        derived_from_archy_yaml=config_path is None and derived_from is not None,
+        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
+        kept=int(report.kept_count),
+        broken=int(report.broken_count),
+        module_count=int(report.module_count),
+        import_count=int(report.import_count),
+        contracts=_contract_checks(report),
+    )
+
+
+def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
+    """Refuse a run in which import-linter could not read a contract.
+
+    It returns rather than raises, and stops there: that contract and every later
+    one are missing from the checks, so what is left is not a verdict (#1581).
+    """
+    if not report.could_not_run:
+        return
+    reasons = "; ".join(
+        f"contract {name!r} is not configured correctly: "
+        + ", ".join(f"{field}: {error}" for field, error in invalid.errors.items())
+        for name, invalid in report.invalid_contract_options.items()
+    )
+    raise ContractsConfigError(f"{source}: {reasons}")
+
+
+def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
     for contract, check in report.get_contracts_and_checks():
         unmatched, matched_nothing = _expression_coverage(contract, report.graph)
@@ -362,16 +415,23 @@ def _drive_import_linter(
                 matched_nothing=matched_nothing,
             )
         )
-    return ContractsResult(
-        source=str(config_path) if config_path is not None else derived_from,
-        derived_from_archy_yaml=config_path is None and derived_from is not None,
-        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-        kept=int(report.kept_count),
-        broken=int(report.broken_count),
-        module_count=int(report.module_count),
-        import_count=int(report.import_count),
-        contracts=tuple(contracts),
-    )
+    return tuple(contracts)
+
+
+def _register_contract_types(user_options: UserOptions) -> None:
+    """Fill import-linter's contract-type registry before `create_report`.
+
+    Both names are private. Up to 2.16 one function registers the built-in and the
+    config's custom types; 2.17 registers only the built-ins here and resolves the
+    custom ones itself while building the report.
+    """
+    from importlinter.application import use_cases
+
+    register = getattr(use_cases, "_register_contract_types", None)
+    if register is not None:
+        register(user_options)
+    else:
+        use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
 
 
 def _refusal_message(
@@ -390,14 +450,25 @@ def _refusal_message(
     reason = " ".join(str(exc).splitlines()) or type(exc).__name__
     if isinstance(exc, NotATopLevelModule) and user_options is not None:
         reason += _top_level_hint(user_options)
+    elif _is_single_module_root_error(exc, reason):
+        reason += "; root_package must name a package, but the configured root is a module"
     elif isinstance(exc, ValueError) and re.fullmatch(r"Module '.+' does not exist\.", reason):
         reason = _unknown_module_reason(reason, derived_name)
     return f"{source}: {reason}"
 
 
+def _is_single_module_root_error(exc: Exception, reason: str) -> bool:
+    """Whether import-linter rejected a single-file module as a package root."""
+    from importlinter.application.user_options import InvalidUserOptions
+
+    return isinstance(exc, InvalidUserOptions) and "is a module, not a package" in reason
+
+
 def _top_level_hint(user_options: UserOptions) -> str:
-    """What to write instead of a dotted `root_package`."""
+    """What to write instead of a root package that is not a package."""
     dotted = [root for root in _root_packages(user_options) if "." in root]
+    if not dotted:
+        return "; root_package must name a package, but the configured root is a module"
     got = ", ".join(repr(root) for root in dotted)
     tops = dict.fromkeys(root.split(".")[0] for root in dotted)
     use = ", ".join(repr(top) for top in tops)
@@ -445,20 +516,12 @@ def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
 
 def _regular_package_dir(root: str) -> Path | None:
     """The directory of `root`'s `__init__.py`; None for anything but a regular package."""
-    spec = _find_spec(root)
+    spec = find_spec(root)
     if spec is None or spec.origin is None:
         return None
     if not spec.submodule_search_locations:
         return None
     return Path(spec.origin).parent
-
-
-def _find_spec(root: str) -> ModuleSpec | None:
-    """`find_spec`, with a name it cannot resolve at all read as not found."""
-    try:
-        return importlib.util.find_spec(root)
-    except (ImportError, ValueError):
-        return None
 
 
 def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
@@ -655,7 +718,8 @@ def _forbidden_contracts(config: LayerConfig) -> list[dict[str, object]]:
     layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
     return [
         {
-            "id": f"{rule.from_layer}-must-not-reach-{rule.to_layer}",
+            # No "id": 2.17 rejects a repeated one, or one holding ":", which a
+            # repeated rule or a layer name can produce, and archy never reads it.
             "name": f"{rule.from_layer} layer must not reach {rule.to_layer} layer",
             "type": "forbidden",
             "source_modules": _to_import_linter_expressions(layer_modules.get(rule.from_layer, ())),
@@ -697,21 +761,9 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
     with _ProjectOnSysPath(project_dir):
         for root in roots:
             scanned = _scanned_dirs(graph, root)
-            for location in _import_locations(root):
+            for location in import_locations(root):
                 if not any(_same_file(location, directory) for directory in scanned):
-                    raise LayerConfigError(
-                        f"import-linter would analyse {root!r} from {location}, which is not "
-                        f"the copy scanned under {project_dir}, so its verdict would be about "
-                        "other code. Point PATH at the directory that contains the package, or "
-                        "remove the other copy (an install or another checkout) from the "
-                        "Python path."
-                    )
-
-
-def _import_locations(root: str) -> tuple[str, ...]:
-    """The directories importing `root` would load it from; empty if it cannot."""
-    spec = _find_spec(root)
-    return tuple(spec.submodule_search_locations or ()) if spec is not None else ()
+                    raise LayerConfigError(other_copy_message(root, location, project_dir))
 
 
 def _scanned_dirs(graph: nx.DiGraph, root: str) -> set[Path]:

@@ -192,42 +192,36 @@ def test_gates_read_match_cases_else_branches_and_skip_exit_zero(tmp_path: Path)
     assert report.gate_codes == (1, 2, 3)
 
 
+def _gate_controls(tmp_path: Path, cli_source: str) -> list[tuple[str, str]]:
+    """(function, control) of every gate in a project whose `cli.py` is `cli_source`."""
+    report = compute_conventions(_project(tmp_path, {"cli.py": cli_source}))
+    return [(g.function, g.control) for g in report.gates]
+
+
 def test_match_guard_names_the_lever(tmp_path: Path):
-    project = _project(
-        tmp_path,
-        {
-            "cli.py": (
-                "import sys\n"
-                "def gate(result, strict):\n"
-                "    match result:\n"
-                "        case [_, *_] if strict:\n"
-                "            sys.exit(1)\n"
-            )
-        },
+    source = (
+        "import sys\n"
+        "def gate(result, strict):\n"
+        "    match result:\n"
+        "        case [_, *_] if strict:\n"
+        "            sys.exit(1)\n"
     )
-    report = compute_conventions(project)
-    assert [(g.function, g.control) for g in report.gates] == [("gate", "param:strict")]
+    assert _gate_controls(tmp_path, source) == [("gate", "param:strict")]
 
 
 def test_match_subject_flag_is_named_under_a_guard(tmp_path: Path):
-    project = _project(
-        tmp_path,
-        {
-            "cli.py": (
-                "import sys\n"
-                "import click\n"
-                "@click.command()\n"
-                '@click.option("--mode")\n'
-                "def gate(mode):\n"
-                "    found = [1]\n"
-                "    match mode:\n"
-                '        case "strict" if found:\n'
-                "            sys.exit(1)\n"
-            )
-        },
+    source = (
+        "import sys\n"
+        "import click\n"
+        "@click.command()\n"
+        '@click.option("--mode")\n'
+        "def gate(mode):\n"
+        "    found = [1]\n"
+        "    match mode:\n"
+        '        case "strict" if found:\n'
+        "            sys.exit(1)\n"
     )
-    report = compute_conventions(project)
-    assert [(g.function, g.control) for g in report.gates] == [("gate", "flag:--mode")]
+    assert _gate_controls(tmp_path, source) == [("gate", "flag:--mode")]
 
 
 def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path):

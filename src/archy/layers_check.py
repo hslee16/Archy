@@ -13,10 +13,12 @@ archy:mirrored-by check_external_patterns -> archy.contracts, archy.layers,
 
 from __future__ import annotations
 
+from fractions import Fraction
+
 import networkx as nx
 
 from archy.graph_hints import suggest_modules
-from archy.instability import compute_instability
+from archy.instability import instability_ratios
 from archy.layers_match import _qualname_matches_any, is_floating_pattern, match_layer
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
@@ -67,23 +69,15 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
     matches count toward `layer_sizes` (so presence is true), and the edges into
     them are reported apart as `external_edges_governed` (#527).
     """
-    ruled_layers = {rule.from_layer for rule in config.forbid} | {
-        rule.to_layer for rule in config.forbid
-    }
     layer_of, external_layer_of, outside = _classify_nodes(graph, config)
     sizes = _layer_sizes(config, layer_of, external_layer_of)
 
+    ruled_layers = _ruled_layers(config)
     matched = [node for node, layer in layer_of.items() if layer is not None]
     in_ruled = [node for node, layer in layer_of.items() if layer in ruled_layers]
     unlayered = sorted(node for node, layer in layer_of.items() if layer is None)
 
-    internal_edges = [(src, dst) for src, dst in graph.edges if src in layer_of and dst in layer_of]
-    governed = [
-        (src, dst)
-        for src, dst in internal_edges
-        if layer_of[src] is not None and layer_of[dst] is not None
-    ]
-
+    edges_total, edges_governed = _internal_edge_counts(graph, layer_of)
     external_governed = sum(
         1 for src, dst in graph.edges if layer_of.get(src) is not None and dst in external_layer_of
     )
@@ -95,12 +89,26 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
         modules_total=len(layer_of),
         modules_matched=len(matched),
         modules_in_ruled_layer=len(in_ruled),
-        edges_total=len(internal_edges),
-        edges_governed=len(governed),
+        edges_total=edges_total,
+        edges_governed=edges_governed,
         unlayered_modules=tuple(unlayered),
         modules_outside_declared_roots=outside,
         layer_sizes=tuple((layer.name, sizes[layer.name]) for layer in config.layers),
     )
+
+
+def _ruled_layers(config: LayerConfig) -> set[str]:
+    """Every layer a `forbid` rule names, on either side."""
+    return {layer for rule in config.forbid for layer in (rule.from_layer, rule.to_layer)}
+
+
+def _internal_edge_counts(graph: nx.DiGraph, layer_of: dict[str, str | None]) -> tuple[int, int]:
+    """How many edges join two in-scope modules, and how many of those join two layered ones."""
+    internal = [(src, dst) for src, dst in graph.edges if src in layer_of and dst in layer_of]
+    governed = sum(
+        1 for src, dst in internal if layer_of[src] is not None and layer_of[dst] is not None
+    )
+    return len(internal), governed
 
 
 def _classify_nodes(
@@ -274,8 +282,31 @@ def _named_patterns(config: LayerConfig) -> list[tuple[str, str]]:
     return named
 
 
+def _all_external(graph: nx.DiGraph, nodes: list[str]) -> bool:
+    return all(graph.nodes[node].get("external") for node in nodes)
+
+
+def _check_external_forbid_sources(graph: nx.DiGraph, config: LayerConfig) -> None:
+    """Refuse a forbid source no project module can ever take.
+
+    The graph reads imports made by the scanned tree, so an external package has
+    incoming edges only. A root absent from the tree is not judged here: it may
+    be a typo, and coverage already names the empty layer.
+    """
+    patterns = {layer.name: layer.patterns for layer in config.layers}
+    for name in dict.fromkeys(rule.from_layer for rule in config.forbid):
+        matched = [node for node in graph if _qualname_matches_any(node, patterns[name])]
+        if matched and _all_external(graph, matched):
+            raise LayerConfigError(
+                f"layer {name!r} is the source of a forbid rule but names only "
+                f"external packages ({min(matched)!r}); the graph reads imports made "
+                "by the project's own modules, so an external package cannot be a source."
+            )
+
+
 def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
     check_external_patterns(graph, config)
+    _check_external_forbid_sources(graph, config)
     forbid_index = {(rule.from_layer, rule.to_layer): rule for rule in config.forbid}
     violations: list[Violation] = []
     for source, target, data in graph.edges(data=True):
@@ -293,6 +324,7 @@ def find_violations(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
                 target=target,
                 lines=tuple(data.get("lines", ())),
                 path=graph.graph.get("relative_paths", {}).get(source, ""),
+                names=data.get("names"),
             )
         )
     violations.sort(key=lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target))
@@ -426,23 +458,28 @@ def find_sdp_violations(graph: nx.DiGraph, *, tolerance: float = 0.0) -> list[Sd
     so an edge from `Is = 0.2` to `It = 0.8` (target depends on more
     things, more likely to change) is a violation. Only internal-to-
     internal edges are considered; external dependencies have no I.
+
+    The comparison is exact: `tolerance` is read as the decimal it prints as,
+    so a difference equal to it passes (in floats, 0.7 + 0.1 < 0.8).
     """
-    instability = compute_instability(graph)
+    instability = instability_ratios(graph)
+    slack = Fraction(str(tolerance))
     violations: list[SdpViolation] = []
     for source, target, data in graph.edges(data=True):
         if source not in instability or target not in instability:
             continue
         i_src = instability[source]
         i_tgt = instability[target]
-        if i_tgt > i_src + tolerance:
+        if i_tgt > i_src + slack:
             violations.append(
                 SdpViolation(
                     source=source,
                     target=target,
-                    source_instability=i_src,
-                    target_instability=i_tgt,
+                    source_instability=float(i_src),
+                    target_instability=float(i_tgt),
                     lines=tuple(data.get("lines", ())),
                     path=graph.graph.get("relative_paths", {}).get(source, ""),
+                    names=data.get("names"),
                 )
             )
     violations.sort(key=lambda v: (v.source, v.target))

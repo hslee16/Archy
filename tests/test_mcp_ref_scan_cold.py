@@ -24,7 +24,11 @@ def project(tmp_path: Path) -> Path:
 
 
 def _held() -> tuple[int, int]:
-    return len(_MANAGERS), threading.active_count()
+    # The current tree's own manager may have a debounce `Timer` alive for a moment
+    # after a file event; it is that manager's, bounded at one, and not what a leaked
+    # ref-scan manager looks like (an Observer thread), so it is not counted.
+    threads = [t for t in threading.enumerate() if not isinstance(t, threading.Timer)]
+    return len(_MANAGERS), len(threads)
 
 
 def test_the_manager_the_current_scan_needs_is_the_only_one_kept(project: Path):

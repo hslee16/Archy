@@ -94,6 +94,60 @@ def test_cc_attrs_appear_in_graph_to_dict(tmp_path: Path, pkg: Path):
     assert by_id["pkg.a"]["cc_max"] == 2
 
 
+# The literal for the test below; its arithmetic is in that test's docstring.
+_PINNED_SHAPE = {
+    "root": "/p",
+    "parse_errors": [],
+    "nodes": [
+        {
+            "id": "pkg.a",
+            "external": False,
+            "path": "/p/pkg.a.py",
+            "is_package": False,
+            "instability": 1.0,
+            "propagation_cost": pytest.approx(1 / 3),
+            "edit_risk": 0.0,
+        },
+        {
+            "id": "pkg.b",
+            "external": False,
+            "path": "/p/pkg.b.py",
+            "is_package": False,
+            "instability": 0.5,
+            "propagation_cost": pytest.approx(2 / 3),
+            "edit_risk": pytest.approx(0.550321, abs=5e-7),
+        },
+        {
+            "id": "pkg.c",
+            "external": False,
+            "path": "/p/pkg.c.py",
+            "is_package": False,
+            "instability": 0.0,
+            "propagation_cost": 1.0,
+            "edit_risk": 0.0,
+        },
+    ],
+    "edges": [
+        {
+            "source": "pkg.a",
+            "target": "pkg.b",
+            "is_relative": True,
+            "lines": (3,),
+            "kinds": ("import",),
+        },
+        {
+            "source": "pkg.b",
+            "target": "pkg.c",
+            # The second edge differs on every attribute the first sets, so a
+            # serializer that echoed one edge's values onto all of them fails.
+            "is_relative": False,
+            "lines": (4,),
+            "kinds": ("import",),
+        },
+    ],
+}
+
+
 def test_graph_to_dict_shape_is_pinned_by_hand():
     """The wire shape as a literal, because every other test of it is relative.
 
@@ -123,54 +177,4 @@ def test_graph_to_dict_shape_is_pinned_by_hand():
     g.add_edge("pkg.a", "pkg.b", is_relative=True, lines=(3,), kinds=("import",))
     g.add_edge("pkg.b", "pkg.c", is_relative=False, lines=(4,), kinds=("import",))
 
-    assert graph_to_dict(g) == {
-        "root": "/p",
-        "parse_errors": [],
-        "nodes": [
-            {
-                "id": "pkg.a",
-                "external": False,
-                "path": "/p/pkg.a.py",
-                "is_package": False,
-                "instability": 1.0,
-                "propagation_cost": pytest.approx(1 / 3),
-                "edit_risk": 0.0,
-            },
-            {
-                "id": "pkg.b",
-                "external": False,
-                "path": "/p/pkg.b.py",
-                "is_package": False,
-                "instability": 0.5,
-                "propagation_cost": pytest.approx(2 / 3),
-                "edit_risk": pytest.approx(0.550321, abs=5e-7),
-            },
-            {
-                "id": "pkg.c",
-                "external": False,
-                "path": "/p/pkg.c.py",
-                "is_package": False,
-                "instability": 0.0,
-                "propagation_cost": 1.0,
-                "edit_risk": 0.0,
-            },
-        ],
-        "edges": [
-            {
-                "source": "pkg.a",
-                "target": "pkg.b",
-                "is_relative": True,
-                "lines": (3,),
-                "kinds": ("import",),
-            },
-            {
-                "source": "pkg.b",
-                "target": "pkg.c",
-                # The second edge differs on every attribute the first sets, so a
-                # serializer that echoed one edge's values onto all of them fails.
-                "is_relative": False,
-                "lines": (4,),
-                "kinds": ("import",),
-            },
-        ],
-    }
+    assert graph_to_dict(g) == _PINNED_SHAPE

@@ -161,4 +161,10 @@ def vector_set(
         "tf32": False,
         "deterministic_algorithms": True,
     }
-    return VectorSet(model, shard, {k: i for i, k in enumerate(vecs)}, arr, config_key(man))
+    return VectorSet(
+        model=model,
+        shard=shard,
+        index={k: i for i, k in enumerate(vecs)},
+        vecs=arr,
+        config=config_key(man),
+    )
