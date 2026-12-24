@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from archy import hotspots
+from archy import hotspots, refactor_lens
 from archy.cli import main
 from archy.gitlog import git_failure, history_failure
 from archy.mcp_runs_check import run_score
@@ -173,3 +173,21 @@ def test_git_is_asked_in_english(repo: Path, monkeypatch: pytest.MonkeyPatch) ->
 def test_the_cli_json_carries_the_record_warning(repo: Path, dubious: None) -> None:
     result = CliRunner().invoke(main, ["score", str(repo), "--record", "--format", "json"])
     assert DUBIOUS in json.loads(result.stdout)["record_warning"]
+
+
+def test_an_empty_ranking_on_a_refused_repository_points_at_git(repo: Path, dubious: None) -> None:
+    note = run_what_to_refactor_next(repo, top_n=5, min_risk=1.0, since=None).model_dump()["note"]
+    assert "Fix what git reports" in note
+
+
+@pytest.mark.parametrize("lens", ["fused", "structural"])
+def test_a_ranking_that_worked_does_not_ask_git_why(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, lens: str
+) -> None:
+    def fail(root: Path) -> None:
+        raise AssertionError("nothing failed, so git has no reason to give")
+
+    monkeypatch.setattr(refactor_lens, "history_failure", fail)
+    run_what_to_refactor_next(repo, lens=lens, top_n=5, min_risk=0.15, since=None)
+    result = CliRunner().invoke(main, ["what-to-refactor-next", str(repo), "--lens", lens])
+    assert result.exit_code == 0, result.exception
