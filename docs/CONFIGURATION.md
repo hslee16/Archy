@@ -136,7 +136,7 @@ roots:
   - src/service   # `src/service/db.py` becomes `service.db`
 ```
 
-A root names the package directory itself, not the directory that contains it: `src/service` makes `service.db`, while `src` would name `src.service.db`. This is the opposite of how `PYTHONPATH` entries work.
+Roots are relative to the scanned directory (the PATH argument), also when `--config` points at a file elsewhere. A root names the package directory itself, not the directory that contains it: `src/service` makes `service.db`, while `src` would name `src.service.db`. This is the opposite of how `PYTHONPATH` entries work.
 
 In a uv workspace several distributions contribute to one namespace, so every directory that is named like the import needs a root, and the parent `src` directories are the wrong answer:
 

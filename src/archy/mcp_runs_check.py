@@ -102,7 +102,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
                 error=f"no archy.yaml found near {path}; pass config_path or create one."
             )
         config_path = discovered
-    config = load_config(config_path)
+    config = load_config(config_path, scan_root=path)
     scan = scan_kwargs(config)
     graph = _build_graph(path, **scan)
     violations = find_violations(graph, config)

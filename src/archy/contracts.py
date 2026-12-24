@@ -659,7 +659,7 @@ def _archy_yaml_to_user_options(
     """
     from importlinter.application.user_options import UserOptions
 
-    config: LayerConfig = load_config(archy_yaml_path)
+    config: LayerConfig = load_config(archy_yaml_path, scan_root=project_dir)
     _reject_floating_forbidden_layers(config)
     pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     internal_roots, external_graph = _scanned_roots(project_dir, config)

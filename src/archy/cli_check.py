@@ -186,7 +186,7 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
                 f"no archy.yaml found near {path}; pass --config or create one at the project root."
             )
         config_path = discovered
-    return config_path, load_config(config_path)
+    return config_path, load_config(config_path, scan_root=path)
 
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
