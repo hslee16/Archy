@@ -81,7 +81,7 @@ def test_a_ref_checkout_says_nothing(tmp_path: Path):
     assert "matches no directory" not in result.stderr
 
 
-@pytest.mark.parametrize("skipped", ["build", ".tox", "vendor"])
+@pytest.mark.parametrize("skipped", ["build", "venv", "vendor"])
 def test_a_directory_inside_a_skipped_one_counts_as_found(tmp_path: Path, skipped: str):
     root = _project(tmp_path, "vendor", "third")
     (root / skipped / "third").mkdir(parents=True)
@@ -109,6 +109,15 @@ def test_health_warns_too(tmp_path: Path):
     result = CliRunner().invoke(main, ["health", root])
 
     assert "'migraitons' matches no directory" in result.stderr
+
+
+def test_an_excluded_directory_is_not_suggested(tmp_path: Path):
+    root = _project(tmp_path, "cache", "repo_cache")
+    (root / "cache").mkdir()
+
+    (message,) = _messages(root)
+
+    assert "Did you mean" not in message
 
 
 def test_a_matching_entry_is_silent(tmp_path: Path):

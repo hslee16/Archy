@@ -246,7 +246,10 @@ def unmatched_excludes(
     ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
     extra_roots: Iterable[str] = (),
 ) -> tuple[str, ...]:
-    """One sentence per `exclude:` entry that names no directory under `root` (#1577)."""
+    """One sentence per `exclude:` entry no directory is named after (#1577).
+
+    Empty for a ref's checkout, and for a `root` without `archy.yaml`.
+    """
     ignored = frozenset(ignored_dirs)
     if not ignored - DEFAULT_IGNORED_DIRS:
         return ()
@@ -265,14 +268,17 @@ def _unmatched_messages(
     if not (root / "archy.yaml").is_file():
         return ()
     missing = _nowhere_under(root, set(missing))
-    return tuple(_unmatched_message(entry, names) for entry in missing)
+    # A name that is already excluded is no correction.
+    candidates = names - ignored
+    return tuple(_unmatched_message(entry, candidates) for entry in missing)
 
 
 def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
     """The `entries` no directory is called, skipped trees included.
 
     The scan's walk stops at what it skips, so a name inside `build/` or another
-    excluded directory is only seen here. None are claimed when a directory cannot
+    excluded directory is only seen here. Directories the scan always skips are
+    named but not entered. None are claimed when a directory cannot
     be listed: it may hold them.
     """
     refused: list[OSError] = []
@@ -280,6 +286,8 @@ def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
         entries.difference_update(subfolders)
         if not entries:
             break
+        # A virtualenv or `node_modules` is most of a tree and nothing to exclude from.
+        subfolders[:] = [name for name in subfolders if name not in HARD_IGNORED_DIRS]
     return [] if refused else sorted(entries)
 
 
