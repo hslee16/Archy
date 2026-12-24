@@ -334,7 +334,12 @@ def _simulate_partial_line(a) -> str:
         )
         if cond
     ]
-    return f"# PARTIAL: {'; '.join(reasons)}; the results below cover only the edges that resolved"
+    if reasons:
+        reasons[-1] += "; the results below cover only the edges that resolved"
+    by_hand = sum(len(move.unresolved) for move in a.moves)
+    if by_hand:
+        reasons.append(f"{by_hand} place(s) to rewrite by hand; the results assume you do")
+    return f"# PARTIAL: {'; '.join(reasons)}"
 
 
 def _simulate_to_text(result: SimulateReport) -> str:
@@ -364,6 +369,16 @@ def _simulate_to_text(result: SimulateReport) -> str:
     return "\n".join(lines)
 
 
+def _move_lines(move) -> list[str]:
+    count = len(move.modules)
+    lines = [f"  moved {move.source} -> {move.target} ({count} module{'' if count == 1 else 's'})"]
+    lines.extend(f"  + new package: {name}" for name in move.new_packages)
+    for site in move.unresolved:
+        where = f"{site.module}:{site.line}" if site.line else site.module
+        lines.append(f"  ! unresolved rewrite: {where}: {site.reason}")
+    return lines
+
+
 def _simulate_applied_lines(a) -> list[str]:
     lines = [
         f"# simulation (no files written): +{len(a.added_edges)} / -{len(a.removed_edges)} edge(s)"
@@ -379,6 +394,8 @@ def _simulate_applied_lines(a) -> list[str]:
     ):
         for e in edges:
             lines.append(f"  ~ {note}: {e.source} -> {e.target}")
+    for move in a.moves:
+        lines.extend(_move_lines(move))
     return lines
 
 

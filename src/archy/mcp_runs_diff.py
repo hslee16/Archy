@@ -79,7 +79,7 @@ from archy.score import (
 from archy.simulate import (
     EdgeSpec,
     SimulateReport,
-    find_simulate,
+    find_simulate_with_moves,
 )
 from archy.since_change import since_change
 from archy.smell_diff import (
@@ -304,10 +304,17 @@ def apply_strict_smells(
     return report.model_copy(update={"strict": verdict})
 
 
-def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
+def run_simulate(
+    path: Path,
+    *,
+    add: list[EdgeSpec],
+    remove: list[EdgeSpec],
+    move: list[EdgeSpec] | None = None,
+) -> SimulateReport:
     graph, full, known = _load_graph_pair_and_known_score(path)
-    return find_simulate(
+    return find_simulate_with_moves(
         graph,
+        [e.as_pair() for e in move or []],
         add=[e.as_pair() for e in add],
         remove=[e.as_pair() for e in remove],
         config_path=discover_config(path),

@@ -16,7 +16,7 @@ browsing a dashboard.
 
 archy:owns        build_dsm, summarize_dsm
 archy:mirrored-by build_dsm -> archy.cli_graph, archy.mcp_runs_graph, archy.simulate,
-                  bench.simulate_oracle, summarize_dsm -> archy.mcp_runs_graph,
+                  bench.simulate_match, summarize_dsm -> archy.mcp_runs_graph,
                   archy.render
 """
 

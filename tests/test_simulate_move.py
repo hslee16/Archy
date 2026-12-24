@@ -1,0 +1,253 @@
+"""`simulate --move` (#1550): every expected edge here is worked out by hand from
+the sources, so a rewrite that leaves an import behind turns the test red."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.graph import build_graph, internal_subgraph
+from archy.mcp_runs import run_simulate
+from archy.simulate import EdgeSpec, find_simulate_with_moves
+from archy.simulate_move import MoveRefused, move_graph
+
+
+def _project(root: Path, files: dict[str, str]) -> Path:
+    for name, body in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+    return root
+
+
+LAYOUT = {
+    "pkg/__init__.py": "",
+    "pkg/core/__init__.py": "",
+    "pkg/infra/__init__.py": "",
+    "pkg/core/utils.py": "from pkg.core import helpers\n\ndef f():\n    pass\n",
+    "pkg/core/helpers.py": "def g():\n    pass\n",
+    "pkg/app.py": "from pkg.core import utils, helpers\nutils.f()\n",
+    "pkg/tool.py": "import pkg.core.utils\n\npkg.core.utils.f()\n",
+    "pkg/named.py": "from pkg.core.utils import f\n",
+}
+
+
+def _moved(root: Path, *moves: tuple[str, str]):
+    graph = internal_subgraph(build_graph(root))
+    full, applied = move_graph(graph, list(moves), root)
+    return internal_subgraph(full), applied
+
+
+def _out(graph, module: str) -> set[str]:
+    return set(graph.successors(module))
+
+
+def test_move_rewrites_every_importer_and_the_moved_modules_own_edges(tmp_path: Path):
+    g, [move] = _moved(_project(tmp_path, LAYOUT), ("pkg.core.utils", "pkg.infra.tools"))
+
+    assert "pkg.core.utils" not in g
+    assert _out(g, "pkg.infra.tools") == {"pkg.core.helpers"}
+    # The sibling named in the same statement stays where it was.
+    assert _out(g, "pkg.app") == {"pkg.infra.tools", "pkg.core.helpers"}
+    assert _out(g, "pkg.tool") == {"pkg.infra.tools"}
+    assert _out(g, "pkg.named") == {"pkg.infra.tools"}
+    assert move.unresolved == ()
+    # The call through the dotted name follows the import.
+    assert g["pkg.tool"]["pkg.infra.tools"]["call_count"] == 1
+
+
+def test_move_into_a_new_package_adds_its_init_module(tmp_path: Path):
+    g, [move] = _moved(_project(tmp_path, LAYOUT), ("pkg.core.utils", "pkg.fresh.utils"))
+
+    assert move.new_packages == ("pkg.fresh",)
+    assert g.nodes["pkg.fresh"]["is_package"]
+    assert _out(g, "pkg.named") == {"pkg.fresh.utils"}
+
+
+def test_package_move_takes_its_modules_and_keeps_internal_relative_imports(tmp_path: Path):
+    root = _project(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/sub/__init__.py": "",
+            "pkg/sub/a.py": "from . import b\nfrom .b import x\n",
+            "pkg/sub/b.py": "x = 1\n",
+            "pkg/use.py": "from pkg.sub import a\n",
+        },
+    )
+
+    g, [move] = _moved(root, ("pkg/sub/__init__.py", "pkg.other"))
+
+    assert move.modules == ("pkg.sub", "pkg.sub.a", "pkg.sub.b")
+    assert _out(g, "pkg.other.a") == {"pkg.other.b"}
+    assert _out(g, "pkg.use") == {"pkg.other.a"}
+    assert move.unresolved == ()
+
+
+def _reasons(move) -> set[tuple[str, str]]:
+    return {(site.module, site.reason) for site in move.unresolved}
+
+
+def test_relative_importer_is_named_and_still_counted(tmp_path: Path):
+    root = _project(tmp_path, {**LAYOUT, "pkg/core/rel.py": "from .utils import f\n"})
+
+    g, [move] = _moved(root, ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert _reasons(move) == {("pkg.core.rel", "relative import")}
+    assert _out(g, "pkg.core.rel") == {"pkg.infra.utils"}
+
+
+def test_relative_import_in_the_moved_module_keeps_its_meaning_on_a_rename(tmp_path: Path):
+    files = {**LAYOUT, "pkg/core/utils.py": "from .helpers import g\n"}
+
+    g, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.core.renamed"))
+
+    assert move.unresolved == ()
+    assert _out(g, "pkg.core.renamed") == {"pkg.core.helpers"}
+
+
+def test_relative_import_in_the_moved_module_is_named_when_the_package_changes(tmp_path: Path):
+    files = {**LAYOUT, "pkg/core/utils.py": "from .helpers import g\n"}
+
+    g, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert _reasons(move) == {("pkg.core.utils", "relative import")}
+    assert _out(g, "pkg.infra.utils") == {"pkg.core.helpers"}
+
+
+def test_init_reexport_is_named_and_resolved_as_a_scan_would(tmp_path: Path):
+    files = {
+        **LAYOUT,
+        "pkg/core/__init__.py": "from pkg.core.utils import f\n",
+        "pkg/consumer.py": "from pkg.core import f\n",
+    }
+
+    renamed, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.core.tools"))
+    moved_out, _ = _moved(tmp_path, ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert ("pkg.core", "import in a package __init__ (re-export)") in _reasons(move)
+    assert _out(renamed, "pkg.consumer") == {"pkg.core.tools"}
+    # archy follows a re-export only inside its package, as on a real scan.
+    assert _out(moved_out, "pkg.consumer") == {"pkg.core"}
+
+
+def test_string_import_and_script_target_are_named(tmp_path: Path):
+    files = {
+        **LAYOUT,
+        "pkg/lazy.py": 'import importlib\nimportlib.import_module("pkg.core.utils")\n',
+        "pyproject.toml": '[project.scripts]\ntool = "pkg.core.utils:f"\n',
+    }
+
+    g, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert _reasons(move) == {
+        ("pkg.lazy", "string import"),
+        ("pkg.core.utils", "console script target in pyproject.toml"),
+    }
+    assert _out(g, "pkg.lazy") == {"pkg.infra.utils"}
+
+
+def test_attribute_path_without_an_import_of_the_module_is_named(tmp_path: Path):
+    files = {**LAYOUT, "pkg/deep.py": "import pkg.core\n\npkg.core.utils.f()\n"}
+
+    _, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert {m for m, _ in _reasons(move)} == {"pkg.deep"}
+
+
+def test_two_moves_apply_in_order(tmp_path: Path):
+    g, [_, second] = _moved(
+        _project(tmp_path, LAYOUT),
+        ("pkg.core.utils", "pkg.infra.utils"),
+        ("pkg.infra.utils", "pkg.infra.tools"),
+    )
+
+    assert second.source == "pkg.infra.utils"
+    assert _out(g, "pkg.named") == {"pkg.infra.tools"}
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "message"),
+    [
+        ("pkg.core.util", "pkg.infra.x", r"no module matches 'pkg.core.util'; did you mean"),
+        ("pkg.core.utils", "pkg.core.helpers", "pkg.core.helpers already exists"),
+        ("pkg.core.utils", "pkg.infra", "pkg.infra already exists"),
+        ("pkg.core", "pkg.core.inner", "itself or inside it"),
+        ("pkg.core.utils", "pkg.app.utils", "pkg.app is a module, not a package"),
+        ("pkg.core.utils", "pkg.in-fra", "not a dotted module name"),
+    ],
+)
+def test_move_refuses(tmp_path: Path, source: str, target: str, message: str):
+    root = _project(tmp_path, LAYOUT)
+    graph = internal_subgraph(build_graph(root))
+
+    with pytest.raises(MoveRefused, match=message):
+        find_simulate_with_moves(graph, [(source, target)], project_root=root)
+
+
+RULES = """layers:
+  core: {modules: ['pkg.core.**']}
+  infra: {modules: ['pkg.infra.**']}
+forbid:
+  - {from: infra, to: core}
+"""
+
+
+def test_report_shows_the_layer_rule_a_move_breaks(tmp_path: Path):
+    root = _project(tmp_path, {**LAYOUT, "archy.yaml": RULES})
+    move = [EdgeSpec.model_validate({"from": "pkg.core.utils", "to": "pkg.infra.utils"})]
+
+    payload = run_simulate(root, add=[], remove=[], move=move).model_dump()
+
+    assert [(v["source"], v["target"]) for v in payload["violations"]["added"]] == [
+        ("pkg.infra.utils", "pkg.core.helpers")
+    ]
+    assert payload["applied"]["coverage"] == "complete"
+    assert payload["applied"]["moves"][0]["modules"] == ("pkg.core.utils",)
+
+
+def test_edges_given_with_a_move_name_the_moved_module(tmp_path: Path):
+    root = _project(tmp_path, LAYOUT)
+    graph = internal_subgraph(build_graph(root))
+
+    report = find_simulate_with_moves(
+        graph,
+        [("pkg.core.utils", "pkg.infra.utils")],
+        add=[("pkg.core.helpers", "pkg.infra.utils")],
+        project_root=root,
+    )
+
+    assert report.applied.unresolved == ()
+    assert [c.modules for c in report.cycles.added] == [("pkg.core.helpers", "pkg.infra.utils")]
+
+
+def test_all_three_surfaces_carry_the_unresolved_site(tmp_path: Path):
+    root = _project(tmp_path, {**LAYOUT, "pkg/core/rel.py": "from .utils import f\n"})
+    args = ["simulate", str(root), "--move", "pkg.core.utils:pkg.infra.utils"]
+
+    text = CliRunner().invoke(main, args)
+    as_json = CliRunner().invoke(main, [*args, "--format", "json"])
+    spec = EdgeSpec.model_validate({"from": "pkg.core.utils", "to": "pkg.infra.utils"})
+    payload = run_simulate(root, add=[], remove=[], move=[spec]).model_dump(mode="json")
+
+    assert "moved pkg.core.utils -> pkg.infra.utils (1 module)" in text.output
+    assert "! unresolved rewrite: pkg.core.rel:1: relative import" in text.output
+    assert "PARTIAL: 1 place(s) to rewrite by hand" in text.output
+    assert json.loads(as_json.stdout)["applied"] == payload["applied"]
+    assert payload["applied"]["coverage"] == "partial"
+    assert payload["applied"]["moves"][0]["unresolved"] == [
+        {"module": "pkg.core.rel", "line": 1, "reason": "relative import"}
+    ]
+
+
+def test_cli_refuses_an_unknown_source_with_near_misses(tmp_path: Path):
+    root = _project(tmp_path, LAYOUT)
+
+    result = CliRunner().invoke(main, ["simulate", str(root), "--move", "pkg.core.util:pkg.x"])
+
+    assert result.exit_code != 0
+    assert "did you mean pkg.core.utils" in result.output

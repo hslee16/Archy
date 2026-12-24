@@ -34,6 +34,7 @@ Usage:
     uv run --with networkx --with pyyaml --with tree-sitter \
         --with tree-sitter-python --with pydantic python bench/simulate_oracle.py
     uv run ... python bench/simulate_oracle.py --samples 25 --stdout
+    uv run python bench/simulate_oracle.py --moves CORPUS_DIR   # `--move`, #1550
 
 archy:owns        main
 """
@@ -49,10 +50,10 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+from simulate_match import matches_diff
+
 from archy.diff import compute_diff, take_snapshot
-from archy.dsm import build_dsm, diff_dsm
 from archy.graph import build_graph
-from archy.reach import compute_propagation_cost
 from archy.simulate import find_simulate
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,69 +78,6 @@ def _import_edges_with_lines(g) -> list[tuple[str, str, tuple[int, ...]]]:
         if data.get("lines")
     ]
     return sorted(out)
-
-
-def _real_back_edges(before, after) -> set[tuple[str, str]]:
-    after_dsm = build_dsm(after, group_by="topological")
-    diff = diff_dsm(build_dsm(before, group_by="topological"), after_dsm)
-    ordering = after_dsm.ordering
-    return {(ordering[c.row], ordering[c.col]) for c in diff.new_back_edges}
-
-
-def _cycle_keys(cd):
-    # Compare both the module SET and the EDGE set of each cycle. Comparing only
-    # modules would miss a simulate/real disagreement about which edges close the
-    # loop. Edges are keyed by (source, target) and not `lines`: a synthetic
-    # simulate edge carries `lines=()`, so a line comparison would always diverge
-    # on a hypothetical edge even when the topology is identical.
-    def key(c):
-        return (frozenset(c.modules), frozenset((e.source, e.target) for e in c.edges))
-
-    return (
-        frozenset(key(c) for c in cd.added),
-        frozenset(key(c) for c in cd.resolved),
-    )
-
-
-def _violation_keys(vd):
-    def key(v):
-        return (v.rule.from_layer, v.rule.to_layer, v.source, v.target)
-
-    return (frozenset(key(v) for v in vd.added), frozenset(key(v) for v in vd.resolved))
-
-
-def _sdp_keys(sd):
-    # Compare the instability magnitudes, not just the endpoints: simulate
-    # predicting the right (source, target) pair but the wrong instability gap
-    # would otherwise pass. Rounded to guard float-repr noise; on a clean sample
-    # the topologies are identical, so the values match exactly.
-    def key(v):
-        return (v.source, v.target, round(v.source_instability, 6), round(v.target_instability, 6))
-
-    return (
-        frozenset(key(v) for v in sd.added),
-        frozenset(key(v) for v in sd.resolved),
-    )
-
-
-def _matches(sim, real, g0, g1) -> bool:
-    """Compare every comparable SimulateReport field against the real diff.
-
-    All eight fields except `applied` (an echo of the input with no real
-    counterpart) and `summary` (a deterministic function of the others). The
-    earlier version checked only cycles/violations/score/back-edges, leaving
-    sdp_violations and propagation_cost as unvalidated claims.
-    """
-    sim_back = {(e.source, e.target) for e in sim.new_back_edges}
-    return (
-        _cycle_keys(sim.cycles) == _cycle_keys(real.cycles)
-        and _violation_keys(sim.violations) == _violation_keys(real.violations)
-        and _sdp_keys(sim.sdp_violations) == _sdp_keys(real.sdp_violations)
-        and sim.score_delta == real.score_delta
-        and sim_back == _real_back_edges(g0, g1)
-        and abs(sim.propagation_cost.before - compute_propagation_cost(g0)[0]) < 1e-12
-        and abs(sim.propagation_cost.after - compute_propagation_cost(g1)[0]) < 1e-12
-    )
 
 
 def _stride(seq, n):
@@ -249,7 +187,7 @@ def _evaluate_sample(run: _RepoRun, kind: str, edge: tuple[str, str]):
     t0 = time.perf_counter()
     real = compute_diff(take_snapshot(run.g0), take_snapshot(g1))
     s["diff_time"] += time.perf_counter() - t0
-    ok = _matches(sim, real, run.g0, g1)
+    ok = matches_diff(sim, real, run.g0, g1)
     bucket = s[kind]
     bucket[0] += 1
     if clean:
@@ -515,7 +453,19 @@ def main() -> None:
     ap.add_argument("--samples", type=int, default=15, help="samples per kind per repo")
     ap.add_argument("--stdout", action="store_true")
     ap.add_argument("--no-scale", action="store_true", help="skip the synthetic scale test")
+    ap.add_argument(
+        "--moves",
+        type=Path,
+        metavar="CORPUS",
+        help="run the `--move` oracle over checkouts in CORPUS instead (#1550)",
+    )
+    ap.add_argument("--only", nargs="*", help="project names, with --moves")
     args = ap.parse_args()
+    if args.moves:
+        from simulate_moves import run_moves
+
+        print(run_moves(args.moves, args.only))
+        return
 
     manifest = yaml.safe_load((ROOT / "bench" / "projects.yaml").read_text())
     src_dirs = {p["name"]: p["src_dir"] for p in manifest["projects"]}

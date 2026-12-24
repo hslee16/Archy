@@ -3,14 +3,13 @@
 archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
                   assembly_inputs, graph_to_dict, internal_module_count,
                   internal_subgraph, unparsed_files, zero_modules_reason
-archy:mirrored-by assemble_from_inputs -> archy.graph, archy.watcher,
-                  assemble_graph -> archy.graph, archy.index, bench.pattern_detection,
-                  assembly_inputs -> archy.graph, archy.watcher,
-                  graph_to_dict -> archy.cli_graph, archy.graph, archy.mcp_runs_graph,
-                  bench.index_replay, internal_module_count -> archy.cli_history,
-                  archy.graph, archy.mcp_runs_check,
-                  internal_subgraph -> archy.cli_app, archy.graph, archy.mcp_runs_core,
-                  bench.index_replay, zero_modules_reason -> archy.cli_history,
+archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
+                  archy.watcher, assemble_graph -> archy.graph, archy.index,
+                  bench.pattern_detection, assembly_inputs -> archy.graph,
+                  archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
+                  archy.graph, archy.mcp_runs_graph, bench.index_replay,
+                  internal_module_count -> archy.cli_history, archy.graph,
+                  archy.mcp_runs_check, zero_modules_reason -> archy.cli_history,
                   archy.graph, archy.mcp_runs_check, archy.score_compare
 """
 

@@ -5,12 +5,10 @@ A leaf beside the parser, so resolving and assembling the graph need not load tr
 archy:owns        CallRef, FunctionComplexity, ImportRef, OpaqueImport, ParseResult,
                   format_names
 archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve, archy.parser,
-                  FunctionComplexity -> archy.complexity, archy.duplicates,
-                  archy.graph_assemble, ImportRef -> archy.graph_assemble,
-                  archy.graph_bindings, archy.graph_reexports, archy.graph_resolve,
-                  archy.parser, format_names -> archy.cli_render_check,
-                  archy.cli_render_depth, archy.cli_render_graph,
-                  archy.cli_render_history, archy.ratchet
+                  archy.simulate_rewrite, FunctionComplexity -> archy.complexity,
+                  archy.duplicates, archy.graph_assemble,
+                  format_names -> archy.cli_render_check, archy.cli_render_depth,
+                  archy.cli_render_graph, archy.cli_render_history, archy.ratchet
 """
 
 from __future__ import annotations

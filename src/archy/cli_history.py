@@ -72,7 +72,8 @@ from archy.scan_config import (
 )
 from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
-from archy.simulate import find_simulate
+from archy.simulate import SimulateReport, find_simulate_with_moves
+from archy.simulate_move import MoveRefused
 from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells
 from archy.stale_baseline import shrunk, with_stale_baseline
@@ -784,38 +785,54 @@ def _exit_for_cycles(found: list, no_modules: str | None, *, strict: bool) -> No
     multiple=True,
     help="Hypothetical import edge to remove. Repeatable.",
 )
+@click.option(
+    "--move",
+    "move_specs",
+    metavar="SRC:NEW",
+    multiple=True,
+    help="Hypothetical move or rename of a module or package (path or name) to a "
+    "new module name. Applied before --add/--remove. Repeatable.",
+)
 @format_option()
 @_layer_config_errors
-def simulate(
-    path: Path, add_specs: tuple[str, ...], remove_specs: tuple[str, ...], fmt: str
-) -> None:
-    """Predict the structural consequence of an import-edge delta, no files written.
+def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
+    """Predict the structural consequence of an import-edge delta or move, no files written.
 
     Apply a hypothetical `--add`/`--remove` of import edges to an in-memory copy
     of the graph and report the new/resolved cycles, cycle-closing edges, new layer
     rules broken, per-axis score delta, and blast-radius change, before you edit.
+    `--move` renames the module and rewrites every import of it first; what it
+    cannot rewrite faithfully is listed as unresolved.
     """
-    g, full = _load_graph_pair(path)
-    try:
-        result = find_simulate(
-            g,
-            add=[_parse_edge_spec(s) for s in add_specs],
-            remove=[_parse_edge_spec(s) for s in remove_specs],
-            config_path=discover_config(path),
-            project_root=path,
-            reach_graph=full,
-        )
-    except ValueError as err:
-        # Empty delta used to report coverage "complete" / +0.000 (#661).
-        raise click.UsageError("pass at least one --add or --remove") from err
+    result = _simulate(path, specs)
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
         click.echo(_simulate_to_text(result))
 
 
+def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
+    g, full = _load_graph_pair(path)
+    pairs = {name: [_parse_edge_spec(s) for s in values] for name, values in specs.items()}
+    try:
+        return find_simulate_with_moves(
+            g,
+            pairs["move_specs"],
+            add=pairs["add_specs"],
+            remove=pairs["remove_specs"],
+            config_path=discover_config(path),
+            project_root=path,
+            reach_graph=full,
+        )
+    except MoveRefused as err:
+        raise Refusal(str(err)) from err
+    except ValueError as err:
+        # Empty delta used to report coverage "complete" / +0.000 (#661).
+        raise click.UsageError("pass at least one --add, --remove or --move") from err
+
+
 def _parse_edge_spec(spec: str) -> tuple[str, str]:
-    """Split a `SRC:DST` CLI edge into `(SRC, DST)`.
+    """Split a `SRC:DST` CLI edge, or a `SRC:NEW` move, into its two names.
 
     Qualnames use dots, so `:` is an unambiguous separator between them.
     File paths containing `:` (e.g. a Windows drive) are not supported on the
