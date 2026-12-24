@@ -62,3 +62,13 @@ def test_a_rule_with_a_module_on_both_sides_is_named_in_the_refusal(tmp_path: Pa
 
     with pytest.raises(ContractsConfigError, match=r"from: domain, to: infra.*on both sides"):
         run_contracts(project)
+
+
+def test_a_withheld_spelling_is_not_called_wider(tmp_path: Path):
+    files = {"app/x/inner.py": "", "app/q/x/__init__.py": ""}
+
+    result = run_contracts(_project(tmp_path, files, "app.**.x", "app.x.inner"))
+
+    (contract,) = result.contracts
+    (warning,) = contract.warnings
+    assert "is not checked" in warning

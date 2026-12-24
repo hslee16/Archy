@@ -94,7 +94,7 @@ def forbidden_contracts(
         # repeated rule or a layer name can produce, and archy never reads it.
         name = f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
         said = sources.notes + targets.notes
-        said += _wider_notes(source, modules) + _wider_notes(forbidden, modules)
+        said += _wider_notes(source, sources, modules) + _wider_notes(forbidden, targets, modules)
         if said:
             notes[name] = said
         contracts.append(
@@ -123,13 +123,17 @@ def _reject_shared(
         )
 
 
-def _wider_notes(patterns: list[str], modules: Collection[str]) -> tuple[str, ...]:
+def _wider_notes(
+    patterns: list[str], written: Translation, modules: Collection[str]
+) -> tuple[str, ...]:
     """A note for each pattern whose contract takes in modules its layer does not."""
     spellings = (s for p in patterns for s in _spellings(p) + _spellings(trim_descendants(p)))
     named = {module for spelling in spellings for module in _matching(spelling, modules)}
     notes = []
     for pattern in patterns:
-        extra = _covered(_spellings(pattern), modules) - named
+        # A spelling withheld as overlapping is not in the contract, so it widens nothing.
+        checked = [e for e in _spellings(pattern) if e in written.expressions]
+        extra = _covered(checked, modules) - named
         if extra and not pattern.endswith(".**"):
             notes.append(
                 f"wider than `archy check`: `{pattern}` takes in no submodules in archy, but "
