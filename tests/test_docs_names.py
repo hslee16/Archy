@@ -69,10 +69,10 @@ ALLOWED = {
 # only where a shell would run it.
 AT_COMMAND = re.compile(
     r"(?:^|&&|\||;|`|\(|\b(?:run|entry):)\s*(?:[$-]\s+)?(?:(?:if|!|time|xargs)\s+)*"
-    r"""(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*"""
+    r"""(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"']*)\s+)*"""
     r"(?:(?:uvx|uv run|uv tool run|pipx run)\s+"
-    r"(?:(?:(?:--(?:from|with|python|directory|project|extra|group)|-p)\s+\S+"
-    r"|--?[\w-]+(?:=\S+)?)\s+)*"
+    r"(?:(?:(?:--(?:from|with|python|directory|project|extra|group)|-p)\s+[^\s-]\S*"
+    r"|--?\w[\w-]*(?:=\S+)?)\s+)*"
     r"|python3? -m )?(?:\S*/bin/)?$"
 )
 INLINE = re.compile(r"(`+)((?:(?!\n[ \t]*\n).)+?)\1", re.DOTALL)
