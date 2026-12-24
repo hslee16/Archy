@@ -320,6 +320,24 @@ def test_strict_diff_annotates_each_new_cycle_as_an_error_and_still_fails(
     assert "# strict: FAIL" in result.stdout
 
 
+def test_strict_diff_annotates_a_refused_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project = _make_layered_project(tmp_path, with_violation=True)
+    monkeypatch.chdir(project)
+    assert _snapshot_findings_only(project).exit_code == 0
+    (project / "archy.yaml").unlink()
+
+    result = _strict(project, "--format", "github")
+
+    assert result.exit_code == 1, result.output
+    errors = [ln for ln in result.stdout.splitlines() if ln.startswith("::error ")]
+    assert len(errors) == 1
+    assert errors[0].startswith(
+        "::error title=archy strict verdict refused::the baseline records 1 layer violation(s)"
+    )
+    assert "no archy.yaml was found" in errors[0]
+    assert "# strict: FAIL" in result.stdout
+
+
 def test_diff_without_strict_annotates_warnings_and_exits_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
