@@ -43,7 +43,10 @@ def _invalid_chain_lines(c) -> list[str]:
     elif "summaries" in metadata:
         lines = _sibling_cycle_lines(metadata["summaries"])
     else:
-        lines = _layer_dependency_lines(metadata.get("invalid_dependencies"))
+        lines = [
+            *_layer_dependency_lines(metadata.get("invalid_dependencies")),
+            *_undeclared_module_lines(metadata.get("undeclared_modules")),
+        ]
     if not lines:
         lines.append("    ! broken, but the contract's metadata names no offending import")
     return lines
@@ -123,6 +126,11 @@ def _line_suffix(link: object) -> str:
     """` (lines: 3, 7)`, or nothing when the graph does not know the lines."""
     known = tuple(n for n in _items(_field(link, "line_numbers")) if isinstance(n, int))
     return f" {_format_lines(known)}" if known else ""
+
+
+def _undeclared_module_lines(modules: object) -> list[str]:
+    """An exhaustive layers contract also breaks on a module no layer lists."""
+    return [f"    {module} is not listed as a layer" for module in _items(modules)]
 
 
 def _sibling_cycle_lines(summaries: object) -> list[str]:

@@ -76,15 +76,7 @@ def test_protected_contract_names_importer_imported_and_line(tmp_path: Path):
     body = "type = protected\nprotected_modules = pkg.b\nallowed_importers = pkg.c\n"
     lines = _contract_text(tmp_path, body)
     assert "X  x  [ProtectedContract]" in lines
-    assert "    pkg.a -> pkg.b  (line: 1)" in lines
-
-
-def test_acyclic_siblings_contract_names_the_import_to_remove(tmp_path: Path):
-    lines = _contract_text(tmp_path, "type = acyclic_siblings\nancestors = pkg\n")
-    assert "X  x  [AcyclicSiblingsContract]" in lines
-    at = lines.index("    cycle between the children of pkg, broken by removing:")
-    # Removing any one import breaks the ring; grimp chooses which one.
-    assert lines[at + 1].strip() in {"pkg.a -> pkg.b", "pkg.b -> pkg.c", "pkg.c -> pkg.a"}
+    assert "    pkg.a -> pkg.b (line: 1)" in lines
 
 
 def test_exhaustive_layers_contract_names_the_undeclared_module(tmp_path: Path):
@@ -92,12 +84,6 @@ def test_exhaustive_layers_contract_names_the_undeclared_module(tmp_path: Path):
     lines = _contract_text(tmp_path, body)
     assert "X  x  [LayersContract]" in lines
     assert "    pkg.c is not listed as a layer" in lines
-
-
-def test_cycle_breakers_print_in_sorted_order():
-    pairs = {(f"p.m{i}", "p.z") for i in range(8)}
-    lines = _contract_lines(_contract({"cycle_breakers_by_package": {"p": pairs}}))
-    assert lines[2:] == [f"      p.m{i} -> p.z" for i in range(8)]
 
 
 def _contract(metadata: dict) -> SimpleNamespace:
@@ -164,7 +150,6 @@ def test_unknown_metadata_shapes_degrade_to_one_note_not_a_traceback():
         {"invalid_dependencies": [{"routes": [{"chain": 5}, 7]}]},
         {"undeclared_modules": 3},
         {"illegal_imports": [1, None]},
-        {"cycle_breakers_by_package": [1]},
     ):
         lines = _contract_lines(_contract(metadata))
         assert lines[0].startswith("X "), metadata

@@ -42,6 +42,7 @@ import re
 import subprocess
 import time
 from collections import Counter
+from collections.abc import Iterator
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -490,24 +491,86 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     repo = require_commit(root, ref)
     diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
     untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
-    present: set[str] = set(untracked)
-    removed: set[str] = set()
-    fields = iter(diff)
-    for status in fields:
-        # `R100\0old\0new\0` carries two paths; the other statuses carry one.
-        if status[:1] == "R":
-            old, new = next(fields), next(fields)
-            present.add(new)
-            removed.add(old)
-            continue
-        path = next(fields)
-        (removed if status == "D" else present).add(path)
+    present, removed = _status_paths(iter(diff))
+    present.update(untracked)
+    for path, old in _gitlinks(repo, ref).items():
+        if path in present or path in removed:
+            expanded, gone = _submodule_changes(repo, path, old)
+            present.update(expanded)
+            removed.update(gone)
     # `git rm --cached` reports a deletion but leaves the file on disk.
     removed = {path for path in removed if not (repo / path).exists()}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
     )
+
+
+def _status_paths(fields: Iterator[str]) -> tuple[set[str], set[str]]:
+    """Parse `--name-status -z` into `(present, removed)` repo-relative paths."""
+    present: set[str] = set()
+    removed: set[str] = set()
+    for status in fields:
+        # `R100\0old\0new\0` carries two paths; the other statuses carry one.
+        if status[:1] in ("R", "C"):
+            old, new = next(fields), next(fields)
+            present.add(new)
+            if status[:1] == "R":
+                removed.add(old)
+            continue
+        path = next(fields)
+        (removed if status == "D" else present).add(path)
+    return present, removed
+
+
+def _gitlinks(repo: Path, ref: str) -> dict[str, str]:
+    """`path -> commit` for every gitlink in the tree at `ref`."""
+    links: dict[str, str] = {}
+    for entry in _git_z(repo, "ls-tree", "-r", "-z", ref):
+        meta, _, path = entry.partition("\t")
+        fields = meta.split()
+        if len(fields) == 3 and fields[0] == "160000":
+            links[path] = fields[2]
+    return links
+
+
+def _submodule_changes(repo: Path, path: str, old: str) -> tuple[set[str], set[str]]:
+    """Files changed inside the submodule at `path` since the `old` gitlink."""
+    sub = repo / path
+    head = _run_git(sub, "rev-parse", "HEAD", check=False)
+    if head.returncode != 0:
+        return set(), set()
+    present: set[str] = set()
+    removed: set[str] = set()
+    new = head.stdout.strip()
+    if new != old:
+        changed = _git_z_optional(sub, "diff", "--name-status", "-z", "-M", old, new)
+        moved, gone = _status_paths(iter(changed))
+        present.update(f"{path}/{name}" for name in moved)
+        removed.update(f"{path}/{name}" for name in gone)
+    for args in (
+        ("diff", "--name-status", "-z", "-M", "HEAD"),
+        ("diff", "--cached", "--name-status", "-z", "-M", "HEAD"),
+    ):
+        moved, gone = _status_paths(iter(_git_z_optional(sub, *args)))
+        present.update(f"{path}/{name}" for name in moved)
+        removed.update(f"{path}/{name}" for name in gone)
+    present.update(
+        f"{path}/{name}"
+        for name in _git_z_optional(sub, "ls-files", "--others", "--exclude-standard", "-z")
+    )
+    return present, removed
+
+
+def _git_z_optional(repo: Path, *args: str) -> list[str]:
+    """`git -C repo args` as NUL-delimited fields, or [] when git refuses."""
+    try:
+        proc = _run_git(repo, *args, check=False)
+    except FileNotFoundError:
+        return []
+    if proc.returncode != 0:
+        return []
+    return [part for part in proc.stdout.split("\0") if part]
 
 
 def git_visible_python(root: Path) -> frozenset[str]:
