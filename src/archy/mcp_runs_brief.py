@@ -62,7 +62,8 @@ def run_conventions(
         min_family=min_family,
         include_tests=include_tests,
     )
-    return ranked(report, top_n=top_n)
+    # Every literal name: only the summaries cap them (#614).
+    return ranked(report, top_n=top_n, names=None)
 
 
 def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleView:

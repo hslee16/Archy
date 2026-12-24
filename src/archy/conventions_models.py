@@ -458,15 +458,20 @@ class RankedConventions(ConventionsReport):
     totals: dict[str, int]
 
 
-def ranked(report: ConventionsReport, *, top_n: int) -> RankedConventions:
-    """The one truncation behind the CLI's JSON, `archy_conventions` and `archy_brief`."""
+def ranked(
+    report: ConventionsReport, *, top_n: int, names: int | None = REGISTRY_LITERAL_NAMES_SHOWN
+) -> RankedConventions:
+    """The one truncation behind the CLI's JSON, `archy_conventions` and `archy_brief`.
+
+    `names` caps each registry's `literal_names`; None keeps them all (#614).
+    """
     fields = {name: getattr(report, name) for name in ConventionsReport.model_fields}
     fields.update(
         naming=report.naming[:top_n],
         surfaces=report.surfaces[:top_n],
         bases=report.bases[:top_n],
         registries=tuple(
-            r.model_copy(update={"literal_names": r.literal_names[:REGISTRY_LITERAL_NAMES_SHOWN]})
+            r.model_copy(update={"literal_names": r.literal_names[:names]})
             for r in report.registries[:top_n]
         ),
     )

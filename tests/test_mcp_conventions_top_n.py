@@ -54,6 +54,20 @@ def test_the_tool_and_the_command_line_send_the_same_payload(project: Path):
     assert json.loads(result.stdout) == json.loads(json.dumps(wire))
 
 
+def test_the_tool_keeps_every_registry_name_and_the_command_line_caps_them(tmp_path: Path):
+    codes = "".join(f'CODE_{n} = Code("name-{n}", "d")\n' for n in range(9))
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "codes.py").write_text(
+        f"class Code:\n    def __init__(self, name, desc):\n        pass\n\n{codes}"
+    )
+
+    result = CliRunner().invoke(main, ["conventions", str(tmp_path), "--format", "json"])
+
+    assert len(_wire(tmp_path)["registries"][0]["literal_names"]) == 9
+    assert len(json.loads(result.stdout)["registries"][0]["literal_names"]) == 6
+
+
 def test_a_top_n_below_one_is_refused(project: Path):
     with pytest.raises(ToolError, match="top_n must be >= 1; got 0"):
         _wire(project, top_n=0)
