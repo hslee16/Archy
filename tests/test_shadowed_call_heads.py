@@ -98,6 +98,12 @@ def test_a_name_that_is_still_the_import_keeps_its_call(body: str) -> None:
     assert _heads(body) == ["app"]
 
 
+def test_a_parameter_hides_a_name_imported_only_for_type_checking() -> None:
+    source = b"if TYPE_CHECKING:\n    import app\ndef f(app):\n    app.run()\n"
+
+    assert [call.head for call in parse_source(source).calls] == []
+
+
 def test_the_reported_project_has_no_edge_from_a_shadowed_call(tmp_path: Path) -> None:
     files = {
         "app/__init__.py": "",

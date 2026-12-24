@@ -160,7 +160,9 @@ def parse_source(source: bytes) -> ParseResult:
     call_captures = call_cursor.captures(tree.root_node)
     bound = _import_bound_names(imports)
     found = ((node, _handle_call(node, source, bound)) for node in call_captures.get("call", []))
-    calls = list(Shadowing(bound).visible(found))
+    # Type-checking imports too: a call resolves through those, though they bind nothing.
+    named = frozenset(name for ref in imports for name in _names_bound_by(ref))
+    calls = list(Shadowing(named).visible(found))
     calls.sort(key=lambda ref: (ref.line, ref.head, ref.chain))
 
     functions = walk_functions(tree.root_node, source)
