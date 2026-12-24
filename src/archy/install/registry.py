@@ -6,8 +6,8 @@ directly.
 
 archy:owns        adapter_ids, all_adapters, get_adapter
 archy:mirrored-by all_adapters -> archy.cli_install, archy.install,
-                  archy.install.runner, get_adapter -> archy.cli_install,
-                  archy.install, archy.install.runner
+                  archy.install.runner, get_adapter -> archy.install,
+                  archy.install.runner
 """
 
 from __future__ import annotations

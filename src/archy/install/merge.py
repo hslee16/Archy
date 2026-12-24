@@ -9,11 +9,16 @@ survives and a second run is a byte-for-byte no-op (idempotency). TOML is the
 exception: reserializing drops every comment, so archy's table is edited as text
 and the result parsed to confirm it (#1251).
 
-archy:owns        denied_archy_permission_patterns, render_claude_permissions,
+archy:owns        denied_archy_permission_patterns, hold_continue_yaml, hold_json_mcp,
+                  hold_opencode_mcp, hold_toml_mcp, render_claude_permissions,
                   render_continue_yaml, render_copilot_mcp, render_json_mcp,
                   render_opencode_mcp, render_toml_mcp, strip_claude_permissions,
                   strip_json_mcp, strip_opencode_mcp, strip_toml_mcp
-archy:mirrored-by render_json_mcp -> archy.install.adapters.claude,
+archy:mirrored-by denied_archy_permission_patterns -> archy.install.permission_record,
+                  archy.install.runner, hold_json_mcp -> archy.install.adapters.claude,
+                  archy.install.adapters.copilot, archy.install.adapters.cursor,
+                  archy.install.adapters.gemini,
+                  render_json_mcp -> archy.install.adapters.claude,
                   archy.install.adapters.cursor, archy.install.adapters.gemini,
                   strip_json_mcp -> archy.install.adapters.claude,
                   archy.install.adapters.copilot, archy.install.adapters.cursor,
@@ -58,6 +63,77 @@ _TOML_ARCHY_HEADER = re.compile(rf"""\s*\[\s*mcp_servers\s*\.\s*(["']?){SERVER_K
 def _mcp_entry() -> JsonObj:
     """The `{command, args}` stanza, fresh dict each call so callers can mutate."""
     return {"command": MCP_COMMAND, "args": list(MCP_ARGS)}
+
+
+def _copilot_entry() -> JsonObj:
+    """Copilot CLI's stanza: the shared one plus ``type`` and ``tools``."""
+    return {"type": "local", **_mcp_entry(), "tools": ["*"]}
+
+
+def _opencode_entry() -> JsonObj:
+    """opencode's stanza, whose ``command`` is the whole argument list."""
+    return {"type": "local", "command": [MCP_COMMAND, *MCP_ARGS], "enabled": True}
+
+
+def _custom_entry_reason(obj: JsonObj, table_key: str, uninstalling: bool) -> str | None:
+    """Why the `archy` server under ``table_key`` is the user's to keep (#1558).
+
+    It is when it equals no stanza archy has ever written there. The command and
+    arguments have not changed since the first installer, so today's stanzas are
+    also every older one. A file reached by two clients can hold either of the
+    two `mcpServers` shapes.
+    """
+    table = obj.get(table_key)
+    if not isinstance(table, dict):
+        return None
+    entry = cast(JsonObj, table).get(SERVER_KEY)
+    own = [_opencode_entry()] if table_key == "mcp" else [_mcp_entry(), _copilot_entry()]
+    if entry is None or _without_noise(entry) in own:
+        return None
+    return f"{table_key}.{SERVER_KEY} differs from what archy writes, {_left(uninstalling)}"
+
+
+def _without_noise(entry: object) -> object:
+    """``entry`` less what `claude mcp add` writes that changes nothing."""
+    if not isinstance(entry, dict):
+        return entry
+    noise = (("type", "stdio"), ("env", {}))
+    return {k: v for k, v in entry.items() if (k, v) not in noise}
+
+
+def _left(uninstalling: bool) -> str:
+    """What archy did with something of the user's, and what they can do."""
+    advice = (
+        "left it in place; delete it by hand if you no longer want it"
+        if uninstalling
+        else "left it as it is; pass --force to replace it"
+    )
+    return f"so archy {advice}"
+
+
+def hold_continue_yaml(existing: str, uninstalling: bool) -> str | None:
+    """Why Continue's `archy.yaml`, edited since archy wrote it, is left alone.
+
+    archy has only ever written one text there, so any other is the user's.
+    """
+    if existing.strip() in ("", render_continue_yaml(None).strip()):
+        return None
+    return f"this file differs from what archy writes, {_left(uninstalling)}"
+
+
+def hold_json_mcp(existing: str, uninstalling: bool) -> str | None:
+    """:func:`_custom_entry_reason` for a `mcpServers` config."""
+    return _custom_entry_reason(_load_json_obj(existing), "mcpServers", uninstalling)
+
+
+def hold_opencode_mcp(existing: str, uninstalling: bool) -> str | None:
+    """:func:`_custom_entry_reason` for `opencode.json`."""
+    return _custom_entry_reason(_load_json_obj(existing), "mcp", uninstalling)
+
+
+def hold_toml_mcp(existing: str, uninstalling: bool) -> str | None:
+    """:func:`_custom_entry_reason` for Codex's `config.toml`."""
+    return _custom_entry_reason(_load_toml_obj(existing), "mcp_servers", uninstalling)
 
 
 def _dump_json(obj: JsonObj) -> str:
@@ -130,11 +206,7 @@ def render_copilot_mcp(existing: str | None) -> str:
     Its docs show every local server as ``{type: "local", command, args, tools: ["*"]}``.
     """
     obj = _load_json_obj(existing)
-    _ensure_dict(obj, "mcpServers")[SERVER_KEY] = {
-        "type": "local",
-        **_mcp_entry(),
-        "tools": ["*"],
-    }
+    _ensure_dict(obj, "mcpServers")[SERVER_KEY] = _copilot_entry()
     return _dump_json(obj)
 
 
@@ -145,11 +217,7 @@ def render_opencode_mcp(existing: str | None) -> str:
     ``mcp.<name> = {type: "local", command: [...], enabled: true}``.
     """
     obj = _load_json_obj(existing)
-    _ensure_dict(obj, "mcp")[SERVER_KEY] = {
-        "type": "local",
-        "command": [MCP_COMMAND, *MCP_ARGS],
-        "enabled": True,
-    }
+    _ensure_dict(obj, "mcp")[SERVER_KEY] = _opencode_entry()
     return _dump_json(obj)
 
 
@@ -402,17 +470,19 @@ def strip_toml_mcp(existing: str | None) -> str:
     return _edit_toml(existing or "", data, "")
 
 
-def strip_claude_permissions(existing: str | None) -> str:
-    """Inverse of :func:`render_claude_permissions`: drop only archy's patterns."""
+def strip_claude_permissions(existing: str | None, owned: frozenset[str] | None = None) -> str:
+    """Inverse of :func:`render_claude_permissions`: drop only archy's patterns.
+
+    ``owned`` limits which patterns are dropped; None drops every archy tool
+    pattern.
+    """
     obj = _load_json_obj(existing)
     permissions = obj.get("permissions")
     if isinstance(permissions, dict):
         allow = cast(JsonObj, permissions).get("allow")
         if isinstance(allow, list):
-            archy = set(permission_patterns())
-            kept = [
-                p for p in cast(list[object], allow) if not isinstance(p, str) or p not in archy
-            ]
+            drop = frozenset(permission_patterns()) if owned is None else owned
+            kept = [p for p in cast(list[object], allow) if not isinstance(p, str) or p not in drop]
             if len(kept) < len(cast(list[object], allow)):
                 cast(JsonObj, permissions)["allow"] = kept
                 return _dump_json(obj)

@@ -50,7 +50,7 @@ One command detects your installed clients (Claude Code, Cursor, Codex CLI, open
 
 ```bash
 uvx archy install        # detect, confirm, register the MCP server in each client
-uvx archy uninstall      # the exact inverse; --dry-run to preview
+uvx archy uninstall      # removes what install added; --dry-run to preview
 ```
 
 This registers the `uvx archy mcp` server, and (on Claude Code) seeds the `permissions.allow` allowlist. With `--location local` it also writes a short rules block into that project's own `CLAUDE.md` / `AGENTS.md` / rules file; a global install writes none, because a client-wide file would put it in every project, Python or not. It does not install a binary or the Claude plugin. The full guide, including the per-client path matrix, the manual stanza for unknown clients, plugin-vs-installer guidance, and troubleshooting, is in **[`docs/INSTALL.md`](INSTALL.md)**.
