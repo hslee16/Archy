@@ -346,6 +346,17 @@ def _row_labels(row: ProjectRow, labels: dict[tuple[str, str], dict]) -> tuple[i
     return len(r_mods), [labels[(row.project, m)] for m in r_mods if (row.project, m) in labels]
 
 
+def _refuse_artifacts(rows: list[ProjectRow], per_project: dict[str, tuple[int, int, int]]) -> None:
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this study has no canary
+        per_project={
+            "modules": [r.modules for r in rows],
+            "R findings": [per_project[r.project][0] for r in rows],
+        },
+    )
+
+
 def cmd_report() -> int:
     rows = [r for r in _projects() if r.status == "ok"]
     labels = {(r["project"], r["module"]): r for r in _read_rows(DATA / "labels.jsonl")}
@@ -361,14 +372,7 @@ def cmd_report() -> int:
             str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
         )
     # After the table, so a refusal still shows which projects caused it.
-    refuse_artifacts(
-        units=len(rows),
-        canary_fired=None,  # this study has no canary
-        per_project={
-            "modules": [r.modules for r in rows],
-            "R findings": [per_project[r.project][0] for r in rows],
-        },
-    )
+    _refuse_artifacts(rows, per_project)
     _print_footer(verdict(per_project, {r.project: r.modules for r in rows}), live_rules)
     return 0
 

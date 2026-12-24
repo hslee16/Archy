@@ -118,7 +118,7 @@ def _near_row(i: int, same: bool) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("module", "step", "make_row"),
+    "harness",
     [
         (coupling_sweep, "_sweep_project", _coupling_row),
         (duplicates_cochange_sweep, "_sweep_project", _cochange_row),
@@ -129,8 +129,9 @@ def _near_row(i: int, same: bool) -> dict:
 )
 @pytest.mark.parametrize("same", [True, False])
 def test_a_sweep_writes_only_a_result_that_varies(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, module, step, make_row, same: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, harness, same: bool
 ) -> None:
+    module, step, make_row = harness
     rows = [make_row(i, same) for i in range(4)]
     if step == "_sweep_rows":
         monkeypatch.setattr(module, step, lambda: rows)
