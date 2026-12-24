@@ -68,7 +68,7 @@ def test_every_transition_of_a_generated_history_matches_a_cold_build(tmp_path: 
     ]
     assert labels.count("scripted") == len(index_replay.scripted_units(root))
 
-    run = index_replay.Run(Ledger(tmp_path / "ledger.jsonl"), "test")
+    run = index_replay.Run(ledger=Ledger(tmp_path / "ledger.jsonl"), code="test")
     rows, finished = index_replay.replay("generated", root, units, run)
 
     assert finished and len(rows) == len(units)
