@@ -29,7 +29,8 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.coupling import CoChangeHint
-from archy.graph import UnresolvedHint, suggest_files
+from archy.graph_hints import suggest_files
+from archy.graph_models import UnresolvedHint
 from archy.reach import with_package_init_edges
 
 DEFAULT_MAX_CHAINS = 20

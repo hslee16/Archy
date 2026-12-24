@@ -56,7 +56,7 @@ def test_detect_via_windows_install_dir(simulate_os):
 def test_plan_without_plugin_writes_mcp_instructions_permissions(simulate_os):
     simulate_os("linux")  # empty home -> no plugin installed
     plan = ADAPTER.plan(Scope.GLOBAL, seed_permissions=True)
-    assert _kinds(plan) == ["mcp", "instructions", "permissions"]
+    assert _kinds(plan) == ["mcp", "instructions", "permissions", "permissions-record"]
 
 
 def test_plan_no_permissions_flag_drops_permission_action(simulate_os):
@@ -72,8 +72,8 @@ def test_plan_skips_mcp_when_plugin_installed(simulate_os):
     plan = ADAPTER.plan(Scope.GLOBAL, seed_permissions=True)
     # Plugin already registers MCP + ships the skill; permissions remain, plus
     # the clean-up of an old global block (#560), which writes nothing new.
-    assert _kinds(plan) == ["instructions", "permissions"]
-    assert [a.retire for a in plan] == [True, False]
+    assert _kinds(plan) == ["instructions", "permissions", "permissions-record"]
+    assert [a.retire for a in plan] == [True, False, False]
 
 
 def test_plan_for_uninstall_includes_mcp_even_when_plugin_installed(simulate_os):
@@ -88,8 +88,8 @@ def test_plan_for_uninstall_includes_mcp_even_when_plugin_installed(simulate_os)
     uninstall_plan = ADAPTER.plan(Scope.GLOBAL, seed_permissions=True, for_uninstall=True)
     # Install still skips MCP + instructions (avoids #104 double-registration),
     # but uninstall removes them so the round-trip leaves no footprint.
-    assert _kinds(install_plan) == ["instructions", "permissions"]
-    assert _kinds(uninstall_plan) == ["mcp", "instructions", "permissions"]
+    assert _kinds(install_plan) == ["instructions", "permissions", "permissions-record"]
+    assert _kinds(uninstall_plan) == ["mcp", "instructions", "permissions", "permissions-record"]
 
 
 def test_plugin_detection_ignores_foreign_manifests(simulate_os):

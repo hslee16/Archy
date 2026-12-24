@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import itertools
 import sys
 from collections import Counter
 from pathlib import Path
@@ -184,32 +185,37 @@ def _flip_operator(src: str) -> str | None:
 
 
 def collect_seeds(roots: list[Path]) -> list[str]:
-    seeds: list[str] = []
-    for root in roots:
-        for py in root.rglob("*.py"):
-            if len(seeds) >= SEED_TARGET:
-                return seeds
-            text = py.read_text(encoding="utf-8", errors="ignore")
-            try:
-                tree = ast.parse(text)
-            except SyntaxError:
-                continue
-            for node in tree.body:  # top-level defs only, for a clean extraction
-                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                src = ast.get_source_segment(text, node)
-                if not src:
-                    continue
-                try:
-                    src = ast.unparse(ast.parse(src))  # normalize so seed == t1 baseline
-                except Exception:
-                    continue
-                sh = top_shape(src)
-                if sh and sh[1] >= SEED_MIN_SIZE:
-                    seeds.append(src)
-                    if len(seeds) >= SEED_TARGET:
-                        return seeds
-    return seeds
+    files = (py for root in roots for py in root.rglob("*.py"))
+    seeds = (src for py in files for src in _file_seeds(py))
+    return list(itertools.islice(seeds, SEED_TARGET))
+
+
+def _file_seeds(py: Path):
+    """Normalized top-level functions of one file that are big enough to seed."""
+    text = py.read_text(encoding="utf-8", errors="ignore")
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return
+    for node in tree.body:  # top-level defs only, for a clean extraction
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        src = _normalized_source(text, node)
+        if src is None:
+            continue
+        sh = top_shape(src)
+        if sh and sh[1] >= SEED_MIN_SIZE:
+            yield src
+
+
+def _normalized_source(text: str, node: ast.AST) -> str | None:
+    src = ast.get_source_segment(text, node)
+    if not src:
+        return None
+    try:
+        return ast.unparse(ast.parse(src))  # normalize so seed == t1 baseline
+    except Exception:
+        return None
 
 
 def _seed_roots() -> list[Path]:
@@ -234,6 +240,17 @@ def main() -> int:
     seeds = collect_seeds(_seed_roots())
     print(f"# seeds: {len(seeds)} real functions (size >= {SEED_MIN_SIZE})", file=sys.stderr)
 
+    report = _report(len(seeds), *_recall(seeds))
+    if args.stdout:
+        sys.stdout.write(report)
+    else:
+        RESULTS.write_text(report)
+        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
+    return 0
+
+
+def _recall(seeds: list[str]) -> tuple[dict, dict, dict]:
+    """(shape-hash recovered, token-overlap recovered, applicable), per clone type."""
     # Two recovery predicates side by side: the exact shape-hash (the old
     # primitive) and the #246 token-overlap (multiset Jaccard >= the shipped
     # similarity floor), so the Type-3 rows show the exact 0% next to the lift.
@@ -245,25 +262,36 @@ def main() -> int:
         seed_bag = top_bag(src)
         if seed is None or seed_bag is None:
             continue
-        for name, clone_src in mutate(src).items():
-            if clone_src is None:
-                continue
-            cs = top_shape(clone_src)
-            cb = top_bag(clone_src)
-            if cs is None or cb is None or cs[1] < MIN_SIZE:
-                continue  # clone unparseable or fell under the floor: not applicable
+        for name, shape, bag in _applicable_clones(src):
             applicable[name] += 1
-            if cs[0] == seed[0]:
+            if shape == seed[0]:
                 recovered[name] += 1
-            if _jaccard(seed_bag, cb) >= DEFAULT_MIN_SIMILARITY:
+            if _jaccard(seed_bag, bag) >= DEFAULT_MIN_SIMILARITY:
                 recovered_tokens[name] += 1
+    return recovered, recovered_tokens, applicable
 
+
+def _applicable_clones(src: str):
+    """(clone type, shape hash, token bag) of each mutation of `src` that applies."""
+    for name, clone_src in mutate(src).items():
+        if clone_src is None:
+            continue
+        cs = top_shape(clone_src)
+        cb = top_bag(clone_src)
+        if cs is None or cb is None:
+            continue  # clone unparseable: not applicable
+        if cs[1] < MIN_SIZE:
+            continue  # fell under the floor: not applicable
+        yield name, cs[0], cb
+
+
+def _report(seed_count: int, recovered: dict, recovered_tokens: dict, applicable: dict) -> str:
     out: list[str] = []
     out.append("# Duplicate-detection recall by clone type (#246)")
     out.append("")
     out.append(
         f"Output of `uv run --with pyyaml python bench/duplicates_recall_experiment.py`. "
-        f"Captured {dt.date.today().isoformat()}. {len(seeds)} real seed functions from "
+        f"Captured {dt.date.today().isoformat()}. {seed_count} real seed functions from "
         f"{' + '.join(SEED_REPOS)} (size >= {SEED_MIN_SIZE}), each mutated into known clone "
         f"types. `shape-hash` recovery = clone shares the seed's `shape_hash`; `token-overlap` "
         f"recovery = multiset Jaccard >= {DEFAULT_MIN_SIMILARITY} (the shipped near-miss floor); "
@@ -286,13 +314,7 @@ def main() -> int:
         "RESEARCH_METRICS §12h). Overall recall on real code is bounded by the clone-type "
         "mix; Type-3 is the plurality (~52% on BigCloneBench). See RESEARCH_METRICS §12g/§12h."
     )
-    report = "\n".join(out) + "\n"
-    if args.stdout:
-        sys.stdout.write(report)
-    else:
-        RESULTS.write_text(report)
-        print(f"# wrote {RESULTS.relative_to(REPO_ROOT)}", file=sys.stderr)
-    return 0
+    return "\n".join(out) + "\n"
 
 
 if __name__ == "__main__":

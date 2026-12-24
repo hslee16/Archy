@@ -78,11 +78,19 @@ def _walk(repo: Path, relative_dir: str) -> list[str]:
 
 
 def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
+    source = repo / name
+    if source.is_dir() and not source.is_symlink():
+        # `git ls-files --others --ignored` reports a nested repository as one
+        # directory entry (`vlib/`), not the files inside it. Expand it so a
+        # clean tree does not compare its nested package as all-new (#1624).
+        for nested in _walk(repo, name.rstrip("/")):
+            _copy_from_disk(repo, nested, into)
+        return
     target = into / name
     if not _wanted(name) or target.exists():
         return
     with contextlib.suppress(OSError):
-        _write(target, (repo / name).read_bytes())
+        _write(target, source.read_bytes())
 
 
 def _write(target: Path, data: bytes) -> None:

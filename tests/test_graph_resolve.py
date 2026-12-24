@@ -366,22 +366,28 @@ def test_call_through_reexport_chain(tmp_path: Path, pkg: Path):
     assert edge["call_count"] == 1
 
 
-def test_submodule_beats_a_same_named_reexport_for_edges_and_calls(tmp_path: Path, pkg: Path):
+@pytest.mark.parametrize(
+    ("init", "winner"),
+    [
+        ("from .impl import sub\n", "pkg.impl"),
+        ("from .impl import sub\nfrom .sub import do\n", "pkg.sub"),
+    ],
+)
+def test_the_later_of_a_submodule_and_a_same_named_reexport_wins(
+    tmp_path: Path, pkg: Path, init: str, winner: str
+):
     """`from pkg import sub` where `sub` is BOTH a submodule and a re-exported name.
 
-    The import edge and the call edge route through one shared rule, so they
-    must agree. Hand-worked: `pkg.sub` exists, and `pkg/__init__.py` also
-    re-exports a name `sub` from `pkg.impl`; the submodule wins. If the rule
-    were reversed both edges would land on `pkg.impl`.
+    CPython takes whichever was bound last: loading `pkg.sub` rebinds the name
+    (#1745). The import edge and the call edge route through one shared rule.
     """
-    (pkg / "__init__.py").write_text("from .impl import sub\n")
+    (pkg / "__init__.py").write_text(init)
     (pkg / "impl.py").write_text("sub = 1\n")
     (pkg / "sub.py").write_text("def do():\n    pass\n")
     (pkg / "consumer.py").write_text("from pkg import sub\nsub.do()\n")
     g = build_graph(tmp_path)
-    assert g.has_edge("pkg.consumer", "pkg.sub")  # fixture reaches the both-apply branch
-    assert not g.has_edge("pkg.consumer", "pkg.impl")
-    assert g["pkg.consumer"]["pkg.sub"]["call_count"] == 1
+    assert list(g.successors("pkg.consumer")) == [winner]
+    assert g["pkg.consumer"][winner]["call_count"] == 1
 
 
 def test_add_kind_defaults_a_missing_kinds_to_import_for_either_kind():

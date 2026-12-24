@@ -1,4 +1,4 @@
-"""The README's MCP tool table lists exactly the tools the server registers (#675).
+"""The MCP tool table in docs/MCP.md lists exactly the tools the server registers (#675).
 
 It is hand-kept and has drifted before: 13 rows for 14 tools, `archy_brief`
 missing. The spelled-out count above it is pinned too. Named `test_mcp_*` so
@@ -13,8 +13,8 @@ from pathlib import Path
 from archy.mcp import create_server
 from tests.mcp_helpers import _list_tools
 
-README = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
-SECTION = README.split("\n## MCP server (`archy mcp`)\n")[1].split("\n## ")[0]
+DOC = (Path(__file__).resolve().parents[1] / "docs" / "MCP.md").read_text(encoding="utf-8")
+SECTION = DOC.split("\n## Tools\n")[1].split("\n## ")[0]
 _WORDS = [
     "ten",
     "eleven",

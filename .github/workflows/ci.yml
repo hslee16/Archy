@@ -83,10 +83,22 @@ jobs:
   # The lockfile holds import-linter at the bottom of its declared range, while a
   # fresh `pip install "archy[contracts]"` resolves the top. This runs the suite
   # on the top, so a range widened to a minor that moves the wrapped entry points
-  # fails here (#765).
+  # fails here (#765). The range is split at Python 3.11 (#1194), so each side
+  # has its own top.
   import-linter-top:
-    name: import-linter range top
+    # The 3.12 leg keeps the name `main` requires as a status check.
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: import-linter range top (Python 3.10)
+            python: "3.10"
+            marker: "<"
+          - name: import-linter range top
+            python: "3.12"
+            marker: ">="
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -96,15 +108,19 @@ jobs:
           enable-cache: true
 
       - name: Set up Python
-        run: uv python install 3.12
+        run: uv python install ${{ matrix.python }}
 
       - name: Install the locked environment, then the newest declared minor
+        env:
+          MARKER: ${{ matrix.marker }}
+          UV_PYTHON: ${{ matrix.python }}
         run: |
           uv sync --extra contracts
           top=$(python3 -c '
-          import re
+          import os, re
           text = open("pyproject.toml").read()
-          (major, minor), = set(re.findall(r"import-linter>=[\d.]+,<(\d+)\.(\d+)", text))
+          pattern = r"import-linter>=[\d.]+,<(\d+)\.(\d+) ; python_version " + os.environ["MARKER"] + " "
+          (major, minor), = set(re.findall(pattern, text))
           print(f"{major}.{int(minor) - 1}")
           ')
           uv pip install "import-linter==${top}.*"

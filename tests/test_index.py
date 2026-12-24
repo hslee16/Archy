@@ -477,6 +477,25 @@ def test_schema_bump_rebuilds(project: Path, tmp_path: Path):
     assert _equal(project, db)
 
 
+@pytest.mark.parametrize("version", [None, "abc"])
+def test_open_index_rebuilds_invalid_schema_version(tmp_path: Path, version):
+    db = tmp_path / "index.db"
+    conn = open_index(db)
+    try:
+        conn.execute("INSERT INTO files (path) VALUES (?)", ("stale.py",))
+        conn.execute("UPDATE schema_version SET version = ?", (version,))
+        conn.commit()
+    finally:
+        conn.close()
+
+    conn = open_index(db)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM files").fetchone()[0] == 0
+        assert conn.execute("SELECT version FROM schema_version").fetchone()[0] == SCHEMA_VERSION
+    finally:
+        conn.close()
+
+
 def test_schema_six_rebuilds_stat_columns(tmp_path: Path):
     db = tmp_path / "index.db"
     with sqlite3.connect(db) as conn:

@@ -591,19 +591,20 @@ def test_lookup_resolves_each_import_shape_to_a_distinct_module(tmp_path: Path):
 
 
 @pytest.mark.parametrize(
-    "x_init",
+    ("x_init", "expected"),
     [
-        pytest.param("", id="y-is-the-submodule"),
-        pytest.param("def y():\n    return 2\n", id="y-is-a-symbol-shadowing-the-submodule"),
+        pytest.param("", "app.x.y", id="y-is-the-submodule"),
+        pytest.param(
+            "def y():\n    return 2\n", "app.x", id="y-is-a-symbol-shadowing-the-submodule"
+        ),
     ],
 )
-def test_lookup_stops_at_the_reexporting_submodule_when_the_name_is_also_a_module(
-    tmp_path: Path, x_init: str
+def test_lookup_follows_the_reexport_into_the_submodule_unless_a_symbol_shadows_it(
+    tmp_path: Path, x_init: str, expected: str
 ):
     """#436: `from .x import y` where `x/y.py` exists. Python prefers the attribute,
-    so with a symbol `y` in `x` the file `y.py` is never imported; the syntax
-    cannot say which shape this is, so both resolve to `app.x`, the one edge
-    true in both. `app.x.y` would be an invented import in the second case."""
+    so with a symbol `y` in `x` the file `y.py` is never imported and the edge is
+    `app.x`; without one, `app.y` is the module `app.x.y` (#1744)."""
     pkg = tmp_path / "app"
     (pkg / "x").mkdir(parents=True)
     (pkg / "__init__.py").write_text("from .x import y\n")
@@ -613,9 +614,8 @@ def test_lookup_stops_at_the_reexporting_submodule_when_the_name_is_also_a_modul
 
     resolved = set(compute_module_view(tmp_path, "app.consumer").imports_internal)
 
-    assert resolved == {"app.x"}
-    g = build_graph(tmp_path)
-    assert set(g.successors("app.consumer")) == {"app.x"}
+    assert resolved == {expected}
+    assert set(build_graph(tmp_path).successors("app.consumer")) == {expected}
 
 
 def test_conventions_report_lists_unparsed_modules(tmp_path: Path):

@@ -9,7 +9,7 @@ Built on the official Python `mcp` SDK's ergonomic server class, imported via
 `archy_dsm`, `archy_simulate`, `archy_duplicates`, `archy_conventions`,
 `archy_module_view`, `archy_brief`) so an agent
 can treat archy as a structural sensor in its own feedback loop, the way
-the README pitches. Several tools carry a mode/lens/param switch that
+docs/AGENT_LOOP.md describes. Several tools carry a mode/lens/param switch that
 absorbs what used to be a separate tool: `archy_impact(mode='affected')`
 (was `archy_affected`), `archy_graph(focus=...)` (was `archy_graph_focus`)
 and `archy_graph(response_format='summary')` (was `archy_graph_summary`),
@@ -104,6 +104,7 @@ from functools import wraps
 from pydantic import ConfigDict, TypeAdapter, create_model
 
 from archy import __version__
+from archy.gitlog import argument_message
 from archy.graph import ScanTooLargeError
 from archy.layers import LayerConfigError
 from archy.mcp_compat import Server, ToolError, make_server
@@ -246,7 +247,8 @@ def _with_expected_refusal_as_tool_error(fn):
         try:
             return fn(*args, **kwargs)
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
-            raise ToolError(str(exc)) from exc
+            # A shared validator names a CLI flag; this caller passed an argument (#1565).
+            raise ToolError(argument_message(exc)) from exc
 
     return wrapped
 

@@ -36,3 +36,17 @@ def test_a_suppressed_function_moved_and_edited_under_a_new_name_is_still_listed
     )
     assert [(f.path, f.function) for f in diff.newly_suppressed] == [("b.py", "g")]
     assert outcome(diff) == ([], [])
+
+
+def test_removing_a_directive_lists_the_finding_as_no_longer_suppressed(tmp_path: Path):
+    """#1613: the pairing already knew, but only the adding direction was reported."""
+    hidden = f"# archy: disable={ARGS}\n"
+    diff = compare(
+        tmp_path,
+        {"a.py": wide("f", above=hidden)},
+        {"a.py": wide("f")},
+    )
+
+    assert [(f.path, f.function) for f in diff.newly_unsuppressed] == [("a.py", "f")]
+    assert diff.newly_suppressed == ()
+    assert outcome(diff) == ([], [])

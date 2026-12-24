@@ -14,163 +14,62 @@ scalar) per `docs/research/DSM_EMPIRICS.md`. The intended consumer is an LLM
 coding agent that reads the matrix as structured context, not a human
 browsing a dashboard.
 
-archy:owns        DSM, DSMCell, DSMDiff, DSMEdgeName, DSMGroup, DSMGroupSummary,
-                  DSMSummary, build_dsm, diff_dsm, dsm_from_dict, read_dsm,
-                  render_ascii, render_diff_text, render_json, summarize_dsm, write_dsm
-archy:mirrored-by DSM -> archy.mcp_runs_graph, archy.mcp_tools_graph, archy.render,
-                  DSMDiff -> archy.mcp_runs_graph, archy.mcp_tools_graph,
-                  DSMSummary -> archy.mcp_runs_graph, archy.mcp_tools_graph,
-                  build_dsm -> archy.cli_graph, archy.mcp_runs_graph, archy.simulate,
-                  bench.simulate_oracle, diff_dsm -> archy.cli_graph,
-                  archy.mcp_runs_graph, archy.simulate, bench.simulate_oracle,
-                  read_dsm -> archy.cli_graph, archy.mcp_runs_graph,
-                  summarize_dsm -> archy.mcp_runs_graph, archy.render
+archy:owns        build_dsm, summarize_dsm
+archy:mirrored-by build_dsm -> archy.cli_graph, archy.mcp_runs_graph, archy.simulate,
+                  bench.simulate_match, summarize_dsm -> archy.mcp_runs_graph,
+                  archy.render
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from pathlib import Path
-from typing import Literal, cast
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, ValidationError
 
-GroupBy = Literal["community", "layer", "topological"]
-Weight = Literal["imports", "calls"]
+from archy.dsm_diff import diff_dsm
+from archy.dsm_grouping import GROUPERS, group_by_topological
+from archy.dsm_io import dsm_from_dict, read_dsm, render_json, write_dsm
+from archy.dsm_models import (
+    DSM,
+    DSMCell,
+    DSMDiff,
+    DSMEdgeName,
+    DSMGroup,
+    DSMGroupSummary,
+    DSMSummary,
+    GroupBy,
+    Weight,
+)
+from archy.dsm_render import render_ascii, render_diff_text
+from archy.dsm_scope import DsmScope, narrow_to_scope
 
+# Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
+# max_nodes guard: above this, the full matrix is refused with a pointer to
+# the concise summary / focus / package escape hatches rather than dumping
+# thousands of cells into the agent's context.
+DEFAULT_MAX_DSM_CELLS = 2000
 
-class DSMCell(BaseModel):
-    """A non-empty entry in the matrix. (row, col) index into `DSM.ordering`."""
-
-    model_config = ConfigDict(frozen=True)
-
-    row: int
-    col: int
-    weight: float
-
-
-class DSMGroup(BaseModel):
-    """A contiguous block of `ordering` sharing a group label."""
-
-    model_config = ConfigDict(frozen=True)
-
-    label: str
-    members: tuple[str, ...]
-
-
-class DSM(BaseModel):
-    """Sparse DSM. `ordering` is the row/col order; `cells` lists non-empty entries.
-
-    `groups[i].members` is a contiguous slice of `ordering`. Cell positions
-    are int indices into `ordering`, so an agent can reconstruct the dense
-    matrix by walking cells and indexing by `(row, col)`.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    ordering: tuple[str, ...]
-    groups: tuple[DSMGroup, ...]
-    cells: tuple[DSMCell, ...]
-    group_by: GroupBy
-    weight: Weight
-
-
-class DSMEdgeName(BaseModel):
-    """An edge a `DSMDiff` reports, named, so it needs no ordering to read (#1214).
-
-    `previous_weight` is set only for a weight change: the weight in `before`.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    source: str
-    target: str
-    weight: float
-    previous_weight: float | None = None
-
-
-class DSMDiff(BaseModel):
-    """Structured diff between two DSMs over the union of their nodes.
-
-    Edges are matched by (source_name, target_name), so node additions and
-    removals are tracked explicitly in `nodes_added` / `nodes_removed`. Cell
-    indices are ordering-relative: `added` / `new_back_edges` index `after`,
-    while `removed` index `before`; never index one's cells into the other.
-
-    `new_back_edges` lists the added edges that close a cycle, whatever the
-    ordering: the two modules share a strongly connected component of `after`
-    and would not without the edges the edit added. An addition inside a
-    component that stands without the additions is left out, as is a self-loop.
-    An edge one snapshot's filter left out looks added or removed, as in `added`.
-
-    The cells carry indices and no names, so each list has a named twin in the
-    same order: `added_edges`, `removed_edges`, `weight_changed_edges` and
-    `cycle_closing_edges` (the twin of `new_back_edges`). Read those; the cells
-    stay for callers that already index them (#1214).
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    added: tuple[DSMCell, ...]
-    removed: tuple[DSMCell, ...]
-    weight_changed: tuple[tuple[DSMCell, DSMCell], ...]
-    nodes_added: tuple[str, ...]
-    nodes_removed: tuple[str, ...]
-    new_back_edges: tuple[DSMCell, ...]
-    added_edges: tuple[DSMEdgeName, ...] = ()
-    removed_edges: tuple[DSMEdgeName, ...] = ()
-    weight_changed_edges: tuple[DSMEdgeName, ...] = ()
-    cycle_closing_edges: tuple[DSMEdgeName, ...] = ()
-
-
-class DSMGroupSummary(BaseModel):
-    """A group's label and size, without its member name list.
-
-    The full `DSMGroup.members` tuples are the bulk of a large DSM's payload
-    (every module name, repeated in `ordering`); the summary keeps only the
-    block structure (how many blocks, how big) that orients an agent.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    label: str
-    size: int
-
-
-class DSMSummary(BaseModel):
-    """Compact, count-oriented view of a DSM for concise-by-default output.
-
-    Derived from an already-built `DSM` by `summarize_dsm`; carries the
-    block structure and the cycle-localizing back-edges without the full
-    `cells`/`ordering`/`members`, so its size is bounded by the number of
-    groups (plus a capped back-edge sample) rather than the module count.
-    An agent that needs the full matrix re-requests with
-    `response_format="full"`.
-
-    `back_edges` are the load-bearing signal: cells whose source sits later
-    than the target in the SCC-condensed topological ordering, i.e. an edge
-    that points against dependency order. Under `group_by="topological"` that
-    is `row > col`; under `community` and `layer` the same edges are counted,
-    though they need not sit below the diagonal there (#1213), so an acyclic
-    project reports 0 whatever the grouping. Unlike `DSMDiff.new_back_edges`,
-    this is a layout measure, not a comparison of strongly connected components.
-    `cross_group_edge_count` is the inter-block coupling
-    (edges whose endpoints fall in different groups).
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    group_by: GroupBy
-    weight: Weight
-    module_count: int
-    cell_count: int
-    group_count: int
-    groups: tuple[DSMGroupSummary, ...]
-    back_edge_count: int
-    back_edges: tuple[tuple[str, str], ...]
-    cross_group_edge_count: int
-
+__all__ = [
+    "DSM",
+    "SUMMARY_BACK_EDGE_SAMPLE",
+    "DSMCell",
+    "DSMDiff",
+    "DSMEdgeName",
+    "DSMGroup",
+    "DSMGroupSummary",
+    "DSMSummary",
+    "GroupBy",
+    "Weight",
+    "build_dsm",
+    "diff_dsm",
+    "dsm_from_dict",
+    "read_dsm",
+    "render_ascii",
+    "render_diff_text",
+    "render_json",
+    "summarize_dsm",
+    "write_dsm",
+]
 
 # Cap on the back-edge sample surfaced in a DSMSummary. Back-edge *count* is
 # always exact; this only bounds the (source, target) name pairs listed, since
@@ -215,6 +114,7 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
             for c in back_edges[:SUMMARY_BACK_EDGE_SAMPLE]
         ),
         cross_group_edge_count=cross_group,
+        unparsed_files=dsm.unparsed_files,
     )
 
 
@@ -232,7 +132,7 @@ def _dependency_rank(dsm: DSM) -> list[int]:
     graph.add_nodes_from(dsm.ordering)
     graph.add_edges_from((dsm.ordering[c.row], dsm.ordering[c.col]) for c in dsm.cells)
     topo_pos = {
-        name: i for i, name in enumerate(m for g in _group_by_topological(graph) for m in g.members)
+        name: i for i, name in enumerate(m for g in group_by_topological(graph) for m in g.members)
     }
     return [topo_pos[name] for name in dsm.ordering]
 
@@ -263,8 +163,9 @@ def build_dsm(
     `metrics -> graph`, which `archy check .` enforces) names the near misses in
     that refusal (#643).
     """
-    sub = _narrow_to_scope(_internal_subgraph(graph), package, focus, focus_depth, suggest)
-    groups = _GROUPERS.get(group_by, _group_by_topological)(sub)
+    scope = DsmScope(package=package, focus=focus, focus_depth=focus_depth)
+    sub = narrow_to_scope(graph, scope, suggest)
+    groups = GROUPERS.get(group_by, group_by_topological)(sub)
 
     ordering: list[str] = []
     for g in groups:
@@ -278,56 +179,8 @@ def build_dsm(
         cells=tuple(cells),
         group_by=group_by,
         weight=weight,
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
-
-
-def _did_you_mean(
-    suggest: Callable[[Iterable[str], str], list[str]] | None, known: Iterable[str], ref: str
-) -> str:
-    near = suggest(known, ref) if suggest is not None else []
-    return f"; did you mean {', '.join(near)}?" if near else ""
-
-
-def _narrow_to_scope(
-    sub: nx.DiGraph,
-    package: str | None,
-    focus: str | None,
-    focus_depth: int,
-    suggest: Callable[[Iterable[str], str], list[str]] | None,
-) -> nx.DiGraph:
-    """Apply `package` then `focus`, refusing a name that matches nothing."""
-    if package is not None:
-        sub = _narrow_to_package(sub, package, suggest)
-    if focus is not None:
-        within = f" within package {package!r}" if package is not None else ""
-        sub = _narrow_to_focus(sub, (focus, focus_depth), within, suggest)
-    return sub
-
-
-def _narrow_to_package(
-    sub: nx.DiGraph,
-    package: str,
-    suggest: Callable[[Iterable[str], str], list[str]] | None,
-) -> nx.DiGraph:
-    narrowed = _filter_by_package(sub, package)
-    if not narrowed:
-        # The filter matches on dot boundaries, so a trailing dot is not a near miss.
-        hint = _did_you_mean(suggest, sub, package.rstrip("."))
-        raise ValueError(f"package {package!r} matches no internal module{hint}")
-    return narrowed
-
-
-def _narrow_to_focus(
-    sub: nx.DiGraph,
-    focus_spec: tuple[str, int],
-    within: str,
-    suggest: Callable[[Iterable[str], str], list[str]] | None,
-) -> nx.DiGraph:
-    focus, depth = focus_spec
-    if focus not in sub:
-        hint = _did_you_mean(suggest, sub, focus)
-        raise ValueError(f"focus {focus!r} is not an internal module{within}{hint}")
-    return _filter_by_focus(sub, focus, depth)
 
 
 def _cell_weight(data: dict, weight: Weight) -> float:
@@ -345,460 +198,3 @@ def _cells_for(sub: nx.DiGraph, pos: dict[str, int], weight: Weight) -> list[DSM
         cells.append(DSMCell(row=pos[u], col=pos[v], weight=_cell_weight(data, weight)))
     cells.sort(key=lambda c: (c.row, c.col))
     return cells
-
-
-def _ordered_subgraph(graph: nx.DiGraph, keep: set[str]) -> nx.DiGraph:
-    # Graph.subgraph may iterate a small filter set in hash order. A predicate
-    # keeps the parent graph's order, which breaks ties in topological_sort.
-    return nx.subgraph_view(graph, filter_node=keep.__contains__).copy()
-
-
-def _internal_subgraph(graph: nx.DiGraph) -> nx.DiGraph:
-    internal = {n for n, d in graph.nodes(data=True) if not d.get("external")}
-    return _ordered_subgraph(graph, internal)
-
-
-def _filter_by_package(graph: nx.DiGraph, prefix: str) -> nx.DiGraph:
-    keep = {n for n in graph.nodes() if n == prefix or n.startswith(prefix + ".")}
-    return _ordered_subgraph(graph, keep)
-
-
-def _filter_by_focus(graph: nx.DiGraph, focus: str, depth: int) -> nx.DiGraph:
-    keep: set[str] = {focus}
-    frontier: set[str] = {focus}
-    for _ in range(max(depth, 0)):
-        next_frontier: set[str] = set()
-        for n in frontier:
-            next_frontier.update(graph.successors(n))
-            next_frontier.update(graph.predecessors(n))
-        next_frontier -= keep
-        keep.update(next_frontier)
-        frontier = next_frontier
-        if not frontier:
-            break
-    return _ordered_subgraph(graph, keep)
-
-
-def _scc_condensation(graph: nx.DiGraph) -> tuple[list[set[str]], nx.DiGraph]:
-    sccs = [set(comp) for comp in nx.strongly_connected_components(graph)]
-    cond = nx.condensation(graph, scc=sccs)
-    return sccs, cond
-
-
-def _group_by_topological(graph: nx.DiGraph) -> list[DSMGroup]:
-    """SCC-condensed topological ordering. One group per SCC (size > 1 only)."""
-    if graph.number_of_nodes() == 0:
-        return []
-    sccs, cond = _scc_condensation(graph)
-    topo = list(nx.topological_sort(cond))
-    groups: list[DSMGroup] = []
-    singleton_buffer: list[str] = []
-    scc_count = 0  # SCC label index; len(groups) would skip numbers and shift
-    # whenever an interleaved DAG group was appended just before an SCC.
-    for scc_idx in topo:
-        members = sorted(sccs[scc_idx])
-        if len(members) == 1:
-            singleton_buffer.extend(members)
-            continue
-        if singleton_buffer:
-            groups.append(DSMGroup(label="DAG", members=tuple(singleton_buffer)))
-            singleton_buffer = []
-        groups.append(DSMGroup(label=f"SCC-{scc_count}", members=tuple(members)))
-        scc_count += 1
-    if singleton_buffer:
-        groups.append(DSMGroup(label="DAG", members=tuple(singleton_buffer)))
-    return groups
-
-
-def _group_by_community(graph: nx.DiGraph) -> list[DSMGroup]:
-    if graph.number_of_edges() == 0 or graph.number_of_nodes() < 2:
-        return (
-            [DSMGroup(label="Community-0", members=tuple(sorted(graph.nodes())))]
-            if graph.number_of_nodes()
-            else []
-        )
-    communities = list(nx.community.greedy_modularity_communities(graph))
-    # Sort communities by size (largest first) for a stable visual layout.
-    communities.sort(key=lambda c: -len(c))
-    return [
-        DSMGroup(label=f"Community-{i}", members=tuple(sorted(comm)))
-        for i, comm in enumerate(communities)
-    ]
-
-
-def _group_by_layer(graph: nx.DiGraph) -> list[DSMGroup]:
-    """Bucket nodes by longest-path depth in the SCC condensation."""
-    if graph.number_of_nodes() == 0:
-        return []
-    sccs, cond = _scc_condensation(graph)
-    scc_of = {n: i for i, comp in enumerate(sccs) for n in comp}
-    depth = _longest_path_depths(cond)
-    by_layer: dict[int, list[str]] = {}
-    for node in graph.nodes():
-        by_layer.setdefault(depth[scc_of[node]], []).append(node)
-    return [
-        DSMGroup(label=f"Layer-{d}", members=tuple(sorted(by_layer[d]))) for d in sorted(by_layer)
-    ]
-
-
-_GROUPERS = {
-    "community": _group_by_community,
-    "layer": _group_by_layer,
-    "topological": _group_by_topological,
-}
-
-
-def _longest_path_depths(cond: nx.DiGraph) -> dict[int, int]:
-    depth: dict[int, int] = dict.fromkeys(cond.nodes(), 0)
-    for scc_idx in nx.topological_sort(cond):
-        for pred in cond.predecessors(scc_idx):
-            if depth[pred] + 1 > depth[scc_idx]:
-                depth[scc_idx] = depth[pred] + 1
-    return depth
-
-
-def _cell_glyph(weight: float, mode: Weight) -> str:
-    if mode == "imports":
-        return "X"
-    w = round(weight)
-    if w <= 0:
-        return "."
-    if w < 10:
-        return str(w)
-    return "+"
-
-
-def render_ascii(
-    dsm: DSM,
-    *,
-    label_width: int = 24,
-    max_nodes: int = 80,
-) -> str:
-    """Render a DSM as ASCII. Rejects matrices wider than `max_nodes`.
-
-    For larger graphs the caller should re-build with `focus` or
-    `package` filters, or switch to JSON. The reject is deliberate:
-    ASCII at 200+ columns is unreadable even with horizontal scroll.
-    """
-    n = len(dsm.ordering)
-    if n == 0:
-        return "DSM: empty graph (no internal modules after filtering).\n"
-    if n > max_nodes:
-        return (
-            f"DSM: {n} modules exceeds max_nodes={max_nodes} for ASCII rendering. "
-            "Re-run with --focus=<module>, --package=<prefix>, or --format=json.\n"
-        )
-
-    cell_lookup: dict[tuple[int, int], float] = {(c.row, c.col): c.weight for c in dsm.cells}
-    boundaries = _group_boundaries(dsm)
-
-    idx_pad = len(str(n))
-    out: list[str] = [f"DSM (n={n}, group={dsm.group_by}, weight={dsm.weight})\n"]
-    out.extend(_legend_lines(dsm, idx_pad))
-    out.extend(_group_lines(dsm))
-
-    cell_w = max(2, idx_pad + 1)
-    label_prefix = " " * (idx_pad + 2 + label_width + 1)
-
-    header_glyphs = [str(i + 1) for i in range(n)]
-    out.append(label_prefix + _join_row(header_glyphs, boundaries, cell_w))
-
-    sep_glyphs: list[str] = ["-" * (cell_w - 1) for _ in range(n)]
-    out.append(
-        label_prefix + _join_row(sep_glyphs, boundaries, cell_w).replace(" ", "-").replace("|", "+")
-    )
-
-    for r in range(n):
-        if r in boundaries and r != 0:
-            out.append("")
-        row_glyphs = _row_glyphs(r, n, cell_lookup, dsm.weight)
-        label = _short_label(dsm.ordering[r], label_width)
-        prefix = f"{str(r + 1).rjust(idx_pad)} {label.ljust(label_width)} "
-        out.append(prefix + _join_row(row_glyphs, boundaries, cell_w))
-
-    return "\n".join(out) + "\n"
-
-
-def _legend_lines(dsm: DSM, idx_pad: int) -> list[str]:
-    lines = ["Legend:"]
-    for i, name in enumerate(dsm.ordering, start=1):
-        lines.append(f"  {str(i).rjust(idx_pad)}: {name}")
-    lines.append("")
-    return lines
-
-
-def _join_row(cells: list[str], boundaries: set[int], cell_w: int) -> str:
-    rendered: list[str] = []
-    for i, glyph in enumerate(cells):
-        if i in boundaries and i != 0:
-            rendered.append("|")
-        rendered.append(glyph.rjust(cell_w - 1))
-    return " ".join(rendered)
-
-
-def _short_label(label: str, width: int) -> str:
-    if len(label) > width:
-        return "..." + label[-(width - 3) :]
-    return label
-
-
-def _group_lines(dsm: DSM) -> list[str]:
-    """The `Groups:` legend with 1-based index ranges, or nothing when there are no groups
-    or `group_by` is `topological`."""
-    if not dsm.groups or dsm.group_by == "topological":
-        return []
-    lines = ["Groups:"]
-    offset = 0
-    for g in dsm.groups:
-        lo = offset + 1
-        hi = offset + len(g.members)
-        lines.append(f"  [{lo}-{hi}] {g.label}")
-        offset = hi
-    lines.append("")
-    return lines
-
-
-def _row_glyphs(
-    r: int, n: int, cell_lookup: dict[tuple[int, int], float], weight: Weight
-) -> list[str]:
-    row_glyphs: list[str] = []
-    for c in range(n):
-        if r == c:
-            row_glyphs.append("\\")
-        elif (r, c) in cell_lookup:
-            row_glyphs.append(_cell_glyph(cell_lookup[(r, c)], weight))
-        else:
-            row_glyphs.append(".")
-    return row_glyphs
-
-
-def _group_boundaries(dsm: DSM) -> set[int]:
-    """Indices at which a new group starts (excluding 0)."""
-    boundaries: set[int] = set()
-    offset = 0
-    for g in dsm.groups:
-        if offset != 0:
-            boundaries.add(offset)
-        offset += len(g.members)
-    return boundaries
-
-
-def render_json(dsm: DSM) -> dict[str, object]:
-    """JSON-serializable dict. Stable key order for diff-friendly output."""
-    return {
-        "n": len(dsm.ordering),
-        "group_by": dsm.group_by,
-        "weight": dsm.weight,
-        "ordering": list(dsm.ordering),
-        "groups": [{"label": g.label, "members": list(g.members)} for g in dsm.groups],
-        "cells": [{"row": c.row, "col": c.col, "weight": c.weight} for c in dsm.cells],
-    }
-
-
-def dsm_from_dict(payload: dict[str, object]) -> DSM:
-    ordering = cast(list[str], payload["ordering"])
-    raw_groups = cast(list[dict[str, object]], payload["groups"])
-    raw_cells = cast(list[dict[str, object]], payload["cells"])
-    return DSM(
-        ordering=tuple(ordering),
-        groups=tuple(
-            DSMGroup(
-                label=cast(str, g["label"]),
-                members=tuple(cast(list[str], g["members"])),
-            )
-            for g in raw_groups
-        ),
-        cells=tuple(
-            DSMCell(
-                row=cast(int, c["row"]),
-                col=cast(int, c["col"]),
-                weight=cast(float, c["weight"]),
-            )
-            for c in raw_cells
-        ),
-        group_by=cast(GroupBy, payload["group_by"]),
-        weight=cast(Weight, payload["weight"]),
-    )
-
-
-def write_dsm(dsm: DSM, path: Path) -> None:
-    import json
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(render_json(dsm), indent=2, sort_keys=True))
-
-
-def read_dsm(path: Path) -> DSM | None:
-    """Load a DSM snapshot, or None when `path` does not exist.
-
-    A file that is not a DSM snapshot raises ValueError. The message names
-    the path and the reason, and tells the caller to write one with
-    `archy dsm --format json`.
-    """
-    import json
-
-    if not path.exists():
-        return None
-    if path.is_dir():
-        raise ValueError(
-            f"{path} is a directory, not a DSM snapshot (write one with `archy dsm --format json`)"
-        )
-    try:
-        return dsm_from_dict(json.loads(path.read_text()))
-    except (json.JSONDecodeError, KeyError, TypeError, ValidationError) as exc:
-        if isinstance(exc, KeyError):
-            missing = exc.args[0] if exc.args else exc
-            reason = f"missing {missing!r}"
-        else:
-            reason = str(exc)
-        raise ValueError(
-            f"{path} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
-        ) from exc
-
-
-def diff_dsm(before: DSM, after: DSM) -> DSMDiff:
-    """Diff two DSMs by (source_name, target_name).
-
-    Operates on names rather than positions so the diff is meaningful
-    when reordering changes (e.g. after community detection re-runs on
-    a slightly different graph). `new_back_edges` compares strongly
-    connected components, so it does not depend on either ordering; only its
-    cells index `after.ordering`.
-    """
-    before_edges = _name_indexed(before)
-    after_edges = _name_indexed(after)
-    added, weight_changed, new_back_edges = _changes_in_after(
-        before_edges,
-        after_edges,
-        _scc_index(after.ordering, before_edges.keys() & after_edges.keys()),
-        _scc_index(after.ordering, after_edges),
-    )
-    removed = [cell for key, cell in before_edges.items() if key not in after_edges]
-
-    before_nodes = set(before.ordering)
-    after_nodes = set(after.ordering)
-    nodes_added = tuple(sorted(after_nodes - before_nodes))
-    nodes_removed = tuple(sorted(before_nodes - after_nodes))
-
-    added.sort(key=lambda c: (c.row, c.col))
-    removed.sort(key=lambda c: (c.row, c.col))
-    new_back_edges.sort(key=lambda c: (c.row, c.col))
-
-    return DSMDiff(
-        added=tuple(added),
-        removed=tuple(removed),
-        weight_changed=tuple(weight_changed),
-        nodes_added=nodes_added,
-        nodes_removed=nodes_removed,
-        new_back_edges=tuple(new_back_edges),
-        added_edges=_named(added, after),
-        removed_edges=_named(removed, before),
-        weight_changed_edges=_named_changes(weight_changed, after),
-        cycle_closing_edges=_named(new_back_edges, after),
-    )
-
-
-def _named(cells: list[DSMCell], dsm: DSM) -> tuple[DSMEdgeName, ...]:
-    """`cells` as named edges, resolved against the ordering they index."""
-    return tuple(
-        DSMEdgeName(source=dsm.ordering[c.row], target=dsm.ordering[c.col], weight=c.weight)
-        for c in cells
-    )
-
-
-def _named_changes(pairs: list[tuple[DSMCell, DSMCell]], after: DSM) -> tuple[DSMEdgeName, ...]:
-    """Each (before cell, after cell) pair as one named edge carrying both weights."""
-    return tuple(
-        DSMEdgeName(
-            source=after.ordering[new.row],
-            target=after.ordering[new.col],
-            weight=new.weight,
-            previous_weight=old.weight,
-        )
-        for old, new in pairs
-    )
-
-
-def _changes_in_after(
-    before_edges: dict[tuple[str, str], DSMCell],
-    after_edges: dict[tuple[str, str], DSMCell],
-    kept_scc: dict[str, int],
-    after_scc: dict[str, int],
-) -> tuple[list[DSMCell], list[tuple[DSMCell, DSMCell]], list[DSMCell]]:
-    """Edges new in `after`, edges whose weight changed, and the new ones that close a cycle."""
-    added: list[DSMCell] = []
-    weight_changed: list[tuple[DSMCell, DSMCell]] = []
-    new_back_edges: list[DSMCell] = []
-    for key, after_cell in after_edges.items():
-        before_cell = before_edges.get(key)
-        if before_cell is None:
-            added.append(after_cell)
-            if _closes_cycle(key, kept_scc, after_scc):
-                new_back_edges.append(after_cell)
-        elif before_cell.weight != after_cell.weight:
-            weight_changed.append((before_cell, after_cell))
-    return added, weight_changed, new_back_edges
-
-
-def _closes_cycle(
-    key: tuple[str, str], kept_scc: dict[str, int], after_scc: dict[str, int]
-) -> bool:
-    """True when the edge joins two modules into one component only the additions made."""
-    source, target = key
-    if source == target:
-        return False
-    joined_after = after_scc[source] == after_scc[target]
-    return joined_after and kept_scc[source] != kept_scc[target]
-
-
-def _scc_index(nodes: Iterable[str], edges: Iterable[tuple[str, str]]) -> dict[str, int]:
-    graph: nx.DiGraph = nx.DiGraph()
-    graph.add_nodes_from(nodes)
-    graph.add_edges_from(edges)
-    return {
-        node: i
-        for i, component in enumerate(nx.strongly_connected_components(graph))
-        for node in component
-    }
-
-
-def _name_indexed(dsm: DSM) -> dict[tuple[str, str], DSMCell]:
-    return {(dsm.ordering[c.row], dsm.ordering[c.col]): c for c in dsm.cells}
-
-
-def _edge_section(
-    title: str, cells: tuple[DSMCell, ...], dsm: DSM, *, cap: int | None
-) -> list[str]:
-    """A blank line, `title (N):`, and up to `cap` edges named against `dsm`."""
-    shown = cells if cap is None else cells[:cap]
-    lines = ["", f"{title} ({len(cells)}):"]
-    lines.extend(f"  {dsm.ordering[c.row]} -> {dsm.ordering[c.col]}" for c in shown)
-    if cap is not None and len(cells) > cap:
-        lines.append(f"  ... and {len(cells) - cap} more")
-    return lines
-
-
-def render_diff_text(diff: DSMDiff, after: DSM, before: DSM) -> str:
-    """Render a DSMDiff as a short agent-friendly text summary.
-
-    Both DSMs are required because cell indices are ordering-relative: `added`
-    / `new_back_edges` cells index `after.ordering`, while `removed` cells index
-    `before.ordering`. Resolving each against its own DSM is what lets removed
-    edges print real names (e.g. `a -> b`) symmetrically with added edges,
-    rather than bare, easily-misread positional indices.
-    """
-    lines: list[str] = []
-    lines.append(
-        f"DSM diff: +{len(diff.added)} cells, -{len(diff.removed)} cells, "
-        f"~{len(diff.weight_changed)} weight changes, "
-        f"+{len(diff.nodes_added)} modules, -{len(diff.nodes_removed)} modules."
-    )
-
-    if diff.new_back_edges:
-        lines.extend(_edge_section("Cycle-closing edges", diff.new_back_edges, after, cap=None))
-    if diff.added and not diff.new_back_edges:
-        lines.extend(_edge_section("Added edges", diff.added, after, cap=10))
-    if diff.removed:
-        # removed cells index `before.ordering`, never `after`.
-        lines.extend(_edge_section("Removed edges", diff.removed, before, cap=10))
-    return "\n".join(lines) + "\n"

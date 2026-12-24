@@ -82,6 +82,23 @@ def _name_of(func_node: Node, source: bytes) -> str:
     return _text(name_node, source)
 
 
+def _count_param(param: Node, source: bytes) -> tuple[int, int]:
+    """(annotated, total) contributed by one parameter node."""
+    # self / cls are method-receiver conventions and not part of
+    # the typed surface; skip them entirely.
+    if param.type == "identifier" and _text(param, source) in ("self", "cls"):
+        return 0, 0
+    # typed_parameter / typed_default_parameter are the only param nodes
+    # that carry a type, so these are the positions that count as annotated.
+    # tree-sitter-python represents `*args: T` and `**kwargs: T`
+    # (typed_splat_pattern) differently across versions; handle defensively.
+    if param.type in ("typed_parameter", "typed_default_parameter", "typed_splat_pattern"):
+        return 1, 1
+    # Everything else is a position without a type: a bare name, `x=1`, a bare
+    # `*args` / `**kwargs`, and anything unrecognized.
+    return 0, 1
+
+
 def _count_function(func_node: Node, source: bytes) -> tuple[int, int] | None:
     """Return (annotated_positions, total_positions) for `func_node`, or None to skip.
 
@@ -98,41 +115,9 @@ def _count_function(func_node: Node, source: bytes) -> tuple[int, int] | None:
     params_node = func_node.child_by_field_name("parameters")
     if params_node is not None:
         for param in params_node.named_children:
-            # self / cls are method-receiver conventions and not part of
-            # the typed surface; skip them entirely.
-            if param.type == "identifier":
-                ident = _text(param, source)
-                if ident in ("self", "cls"):
-                    continue
-                total += 1
-                continue
-            if param.type == "default_parameter":
-                # `x=1` - position is annotated iff the param has a type;
-                # default_parameter has a `name` field but no type slot.
-                total += 1
-                continue
-            if param.type in ("typed_parameter", "typed_default_parameter"):
-                # typed_parameter / typed_default_parameter are the only param nodes
-                # that carry a type, so these are the positions that count as annotated.
-                annotated += 1
-                total += 1
-                continue
-            if param.type == "list_splat_pattern":
-                # bare `*args` carries no type, so it counts toward total but not annotated.
-                total += 1
-                continue
-            if param.type == "dictionary_splat_pattern":
-                # bare `**kwargs`, likewise: a position, but unannotated.
-                total += 1
-                continue
-            if param.type == "typed_splat_pattern":
-                # tree-sitter-python represents `*args: T` and `**kwargs: T`
-                # differently across versions; handle defensively.
-                annotated += 1
-                total += 1
-                continue
-            # Fallback: count as a position; treat unrecognized as unannotated.
-            total += 1
+            param_annotated, param_total = _count_param(param, source)
+            annotated += param_annotated
+            total += param_total
 
     # Return-type slot is always one position (even if the function
     # returns implicitly).
@@ -141,6 +126,19 @@ def _count_function(func_node: Node, source: bytes) -> tuple[int, int] | None:
         annotated += 1
 
     return annotated, total
+
+
+def _walk_body(
+    node: Node,
+    source: bytes,
+    out: list[tuple[int, int]],
+    inside_function: bool,
+) -> None:
+    """Walk the statements in the body of a function or class, when it has one."""
+    body = node.child_by_field_name("body")
+    if body is not None:
+        for child in body.named_children:
+            _walk(child, source, out, inside_function=inside_function)
 
 
 def _walk(
@@ -157,16 +155,10 @@ def _walk(
         result = _count_function(node, source)
         if result is not None:
             out.append(result)
-        body = node.child_by_field_name("body")
-        if body is not None:
-            for child in body.named_children:
-                _walk(child, source, out, inside_function=True)
+        _walk_body(node, source, out, inside_function=True)
         return
     if node.type == "class_definition":
-        body = node.child_by_field_name("body")
-        if body is not None:
-            for child in body.named_children:
-                _walk(child, source, out, inside_function=False)
+        _walk_body(node, source, out, inside_function=False)
         return
     for child in node.named_children:
         _walk(child, source, out, inside_function=inside_function)

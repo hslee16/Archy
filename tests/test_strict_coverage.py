@@ -94,7 +94,7 @@ def test_a_typo_pattern_pass_says_the_layer_half_was_not_checked(tmp_path: Path)
     assert result.exit_code == 0, result.output
     assert _verdict_text(result) == (
         f"# strict: PASS, no new cycles; {_NOT_CHECKED}archy.yaml governs 0 of 1 internal "
-        f"edges, so no forbid rule can fire; {_carried(root)}\n"
+        f"edges, so no forbid rule has an edge to judge; {_carried(root)}\n"
         "layer coverage: 0 of 1 internal edges governed; empty layer(s): a"
     )
     verdict = _verdict_json(root)

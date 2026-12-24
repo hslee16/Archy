@@ -15,6 +15,14 @@ def _health_to_dict(report: HealthReport) -> dict:
 
 
 def _health_to_text(report: HealthReport) -> str:
+    lines = _listed_lines(report)
+    out = [*lines, _summary_line(report)]
+    out.extend(f"# {note}" for note in report.notes)
+    return "\n".join(out)
+
+
+def _listed_lines(report: HealthReport) -> list[str]:
+    """One line per finding, suppression, skip and anything else the summary counts."""
     lines = [f"warn: {f.path}:{f.line}: {f.function}: {f.reason}" for f in report.findings]
     lines.extend(
         f"suppressed: {f.path}:{f.line}: {f.function}: {f.reason}" for f in report.suppressed
@@ -26,6 +34,10 @@ def _health_to_text(report: HealthReport) -> str:
         for path in report.unreadable_dirs
     )
     lines.extend(f"loosened: {rule}" for rule in report.loosened)
+    return lines
+
+
+def _summary_line(report: HealthReport) -> str:
     density = report.findings_per_kloc
     per_kloc = "n/a" if density is None else f"{density}"
     summary = (
@@ -43,6 +55,4 @@ def _health_to_text(report: HealthReport) -> str:
         summary += f"; {len(report.skipped)} file(s) skipped and left out of the totals"
     if report.unreadable_dirs:
         summary += f"; {len(report.unreadable_dirs)} directory(ies) not readable and left out"
-    out = [*lines, summary] if lines else [summary]
-    out.extend(f"# {note}" for note in report.notes)
-    return "\n".join(out)
+    return summary

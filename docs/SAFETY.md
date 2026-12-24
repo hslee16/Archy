@@ -56,11 +56,11 @@ Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
 (`test_only_git_modules_use_subprocess`)
 
 Running the command matrix records every subprocess call: each is
-`git -C <project> rev-parse ...`, `log ...`, `blame -w -p -- <file>`,
+`git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
 `ls-files -v -z` or `archive --format=tar <ref>`, with the arguments the test allows for each, and
 all eight subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
-`archy diff --since REF` can leave paths a sparse checkout never reads out of the baseline. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
+`archy diff --since REF` can leave paths a sparse checkout never reads out of the baseline. `log -z` only changes how the name-status records are delimited: NUL-delimited records keep quotes, tabs and newlines in paths raw, so their churn joins the graph node. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
 `archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
 that differ from a ref (`archy health --since REF`), and `ls-files --cached` the files
 a ref could hold (`archy diff --since REF`). `archive` is what
@@ -68,6 +68,14 @@ a ref could hold (`archy diff --since REF`). `archive` is what
 directory, which is removed afterwards, and never touches your working tree,
 index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
+
+A run that is killed can leave that directory behind. A later `--since` or
+`--compare-to` run using the same temp directory deletes your own abandoned
+`archy-at-ref-*` directories that carry archy's lock file (not on Windows or where
+`flock` fails; directories left by earlier versions have no lock file and stay).
+(pinned in `tests/test_gitcheckout_abandoned.py`:
+`test_the_next_checkout_removes_what_a_killed_run_left`,
+`test_only_this_users_locked_directories_are_swept`)
 
 `archy contracts` and `archy check --contracts` run import-linter inside the
 same Python process, not as a subprocess.
@@ -99,9 +107,9 @@ each exits 0 (a usage error would "write nothing" for free):
 | `archy score --record` | appends to `.archy/history.jsonl` | `test_score_record_writes_only_the_history_file` |
 | `archy index sync` | `.archy/index.db`, a parse cache; `archy index clear` deletes it | `test_index_sync_writes_only_the_cache` |
 | `archy render --out FILE` | `FILE` only | `test_render_out_writes_only_the_named_file` |
-| `archy install --target all` (global, the default) | the 8 files listed below, in your home directory | `test_global_install_writes_exactly_the_listed_files_in_home` |
-| `archy install --target all --location local` | the 14 files listed below, in the project | `test_local_install_writes_exactly_the_listed_files_in_the_project` |
-| `archy uninstall` | removes archy's entries from those files | `test_uninstall_removes_what_install_added` |
+| `archy install --target all` (global, the default) | the 9 files listed below, in your home directory | `test_global_install_writes_exactly_the_listed_files_in_home` |
+| `archy install --target all --location local` | the 15 files listed below, in the project | `test_local_install_writes_exactly_the_listed_files_in_the_project` |
+| `archy uninstall` | removes what install added to those files | `test_uninstall_removes_what_install_added` |
 | `archy mcp` | see next section | `test_mcp_tools_write_only_cache_and_baseline` |
 
 Install, global (paths relative to your home directory):
@@ -109,8 +117,9 @@ Install, global (paths relative to your home directory):
 ```
 .claude.json                       .codex/config.toml
 .claude/settings.json              .config/opencode/opencode.json
-.cursor/mcp.json                   .continue/mcpServers/archy.yaml
-.copilot/mcp-config.json           .gemini/settings.json
+.claude/archy-permissions.json     .continue/mcpServers/archy.yaml
+.cursor/mcp.json                   .gemini/settings.json
+.copilot/mcp-config.json
 ```
 
 A global install writes no instruction block into a client-wide file such as
@@ -125,6 +134,7 @@ Install, local (paths relative to the project):
 
 ```
 .mcp.json   CLAUDE.md   .claude/settings.json   AGENTS.md   opencode.json
+.claude/archy-permissions.json
 .codex/config.toml   .cursor/mcp.json   .cursor/rules/archy.mdc
 .continue/mcpServers/archy.yaml   .continue/rules/archy.md
 .github/mcp.json   .github/copilot-instructions.md   .gemini/settings.json   GEMINI.md
@@ -137,14 +147,30 @@ files, another server already in the file is kept through install and uninstall
 `archy install` only configures the agents it detects; `--target all` is what the test uses. The
 Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
+An `archy` server entry that differs from the one archy writes is yours: install
+leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
+in place; the same holds for an edited Continue `archy.yaml`.
+`.claude/archy-permissions.json` records the allow rules install added, so
+uninstall removes only those and then deletes the record. A record that is a
+link, or not a record, is never written or deleted.
+(`test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip`)
+
 ## The MCP server
 
-Every MCP tool except `archy_snapshot` is annotated read-only. While serving,
-they write at most one thing, `.archy/index.db`, the same derived cache as above:
-the server keeps it warm and refreshes it when your files change.
+Every MCP tool except `archy_snapshot` is annotated read-only. While serving, in
+your project and home directory they write at most one thing, `.archy/index.db`,
+the same derived cache as above: the server keeps it warm and refreshes it when
+your files change. A comparison with a git ref also writes a temporary checkout in
+the system temp directory and deletes abandoned ones, as described above.
+`archy_score` is annotated read-only although `record=true`, which is off unless a
+call asks for it, appends one row to `.archy/history.jsonl`. A client that
+auto-approves read-only tools will not ask before that append.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
-not annotated read-only. No tool writes anywhere else in the project or your home
-directory. Deleting `.archy/` is always safe.
+not annotated read-only. One more write happens in a git project: a comparison
+with a ref runs `git diff`, which may refresh the cached file times in
+`.git/index` without changing what is staged
+([#1803](https://github.com/hslee16/archy/issues/1803)). Apart from those, no tool writes anywhere in the
+project or your home directory. Deleting `.archy/` is always safe.
 
 ## What this page does not claim
 

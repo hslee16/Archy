@@ -10,8 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.gitlog import resolve_repo_root, since_window_empty
-from archy.hotspots import NoCommitsError, git_churn
+from archy.gitlog import NoCommitsError, git_churn, resolve_repo_root, since_window_empty
 from archy.mcp import create_server
 from tests.mcp_helpers import call_tool
 

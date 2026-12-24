@@ -15,7 +15,7 @@ from pathlib import Path
 import networkx as nx
 
 from archy.coupling import compute_coupling, git_cochange
-from archy.hotspots import git_churn
+from archy.gitlog import git_churn
 
 ASCII = "cafe.py"
 NON_ASCII = "café.py"
