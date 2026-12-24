@@ -16,13 +16,14 @@ what "the same file" is, so their outputs line up module-for-module.
 "now" (matching 0 commits). :func:`resolve_since_log_args` turns a real ref into
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
-archy:owns        ChangedPython, InvalidSinceError, NameStatusEntry, NoCommitsError,
-                  changed_files_since, changed_python_since, fold_rename, git_churn,
-                  git_visible_python, is_ancestor_of_head, is_shallow_history,
-                  normalize_py_path, parse_name_status_z, refuse_files_outside,
-                  require_commit, resolve_changed_paths, resolve_repo_root,
-                  resolve_since_log_args, since_window_empty
-archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
+archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
+                  NoCommitsError, changed_files_since, changed_python_since,
+                  fold_rename, git_churn, git_visible_python, is_ancestor_of_head,
+                  is_shallow_history, normalize_py_path, parse_name_status_z,
+                  refuse_files_outside, require_commit, resolve_changed_paths,
+                  resolve_repo_root, resolve_since_log_args, since_window_empty
+archy:mirrored-by ArgumentRefusal -> archy.health_churn, archy.mcp,
+                  NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, git_visible_python -> archy.diff_since,
@@ -75,7 +76,22 @@ _DATE_FORMATS = (
 _NOW_SKEW_SECONDS = 2
 
 
-class InvalidSinceError(ValueError):
+class ArgumentRefusal(ValueError):
+    """A refusal that names one of the caller's arguments.
+
+    Each surface spells that argument its own way: the message carries the CLI
+    flag, and `for_argument` gives the MCP argument of the same name (#1565).
+    """
+
+    def __init__(self, flag: str, before: str, after: str) -> None:
+        self.flag, self.before, self.after = flag, before, after
+        super().__init__(f"{before}{flag}{after}")
+
+    def for_argument(self) -> str:
+        return f"{self.before}{self.flag.removeprefix('--').replace('-', '_')}{self.after}"
+
+
+class InvalidSinceError(ArgumentRefusal):
     """``since`` is neither a git ref nor a date git understands.
 
     Carries the original value so CLI/MCP surfaces can name it in the refusal
@@ -85,7 +101,9 @@ class InvalidSinceError(ValueError):
     def __init__(self, value: str) -> None:
         self.value = value
         super().__init__(
-            f"invalid --since value {value!r}: not a git ref and not a date git understands"
+            "--since",
+            "invalid ",
+            f" value {value!r}: not a git ref and not a date git understands",
         )
 
 

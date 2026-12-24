@@ -88,7 +88,7 @@ def run_impact(
     _require_files(files)
     refuse_outside_unless_run_all(path, files, None)
     if max_chains == 0:
-        raise ValueError("--max-chains must be negative (for all) or positive (for a limit); got 0")
+        raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
     result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
     if not co_change or not result.changed:
