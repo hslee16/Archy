@@ -524,6 +524,7 @@ def _graph_payload_from(
             external=bool(n.get("external", False)),
             path=n.get("path"),
             is_package=n.get("is_package"),
+            opaque_imports=tuple(n.get("opaque_imports", ())),
             instability=n.get("instability"),
             propagation_cost=n.get("propagation_cost"),
             edit_risk=n.get("edit_risk"),
