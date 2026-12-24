@@ -106,6 +106,8 @@ def _findings(nodes: list[str], edges: set[tuple[str, str]]) -> dict[str, set]:
 
 
 def _keys(report_side: str, diff) -> dict[str, set]:
+    if report_side == "grown":
+        return {"cycles": {frozenset(c.modules) for c in diff.cycles.grown}}
     return {
         "cycles": {frozenset(c.modules) for c in getattr(diff.cycles, report_side)},
         "violations": {(v.source, v.target) for v in getattr(diff.violations, report_side)},
@@ -116,13 +118,22 @@ def _keys(report_side: str, diff) -> dict[str, set]:
     }
 
 
+def _assert_resolved(diff, old: dict[str, set], new: dict[str, set], kind: str, gone: set) -> None:
+    """`gone` left the set. A cycle now inside a larger new one grew instead (#1560)."""
+    grown = set()
+    if kind == "cycles":
+        grown = {c for c in gone if any(c < other for other in new[kind] - old[kind])}
+        assert _keys("grown", diff)[kind] == grown
+    assert _keys("resolved", diff)[kind] == gone - grown, kind
+
+
 def _assert_sets(diff, old: dict[str, set], new: dict[str, set], dead_now: set) -> None:
     for kind in old:
         resolved = old[kind] - new[kind]
         if kind == "required":
             resolved = {(must, m) for must, m in resolved if must not in dead_now}
         assert _keys("added", diff)[kind] == new[kind] - old[kind], kind
-        assert _keys("resolved", diff)[kind] == resolved, kind
+        _assert_resolved(diff, old, new, kind, resolved)
 
 
 def _assert_score_delta(diff, before, after) -> None:
@@ -181,6 +192,7 @@ def _diff(tc, seen: Counter[str]) -> None:
 
     seen.update(f"added_{k}" for k, v in _keys("added", diff).items() if v)
     seen.update(f"resolved_{k}" for k, v in _keys("resolved", diff).items() if v)
+    seen["grown"] += bool(diff.cycles.grown)
     seen["dead_rule"] += bool(dead_now)
 
 
@@ -188,7 +200,7 @@ def test_diff_is_the_set_difference_of_findings_and_survives_the_file() -> None:
     seen: Counter[str] = Counter()
     _diff(seen)
     wanted = {f"{side}_{k}" for side in ("added", "resolved") for k in _findings([], set())}
-    assert wanted | {"dead_rule"} <= set(+seen), seen
+    assert wanted | {"dead_rule", "grown"} <= set(+seen), seen
 
 
 def _draw_current(
@@ -524,7 +536,7 @@ def _simulate(tc, seen: Counter[str]) -> None:
     old, new = _findings(nodes, edges), _findings(nodes, result)
     for kind in ("cycles", "violations", "sdp"):
         assert _keys("added", report)[kind] == new[kind] - old[kind], kind
-        assert _keys("resolved", report)[kind] == old[kind] - new[kind], kind
+        _assert_resolved(report, old, new, kind, old[kind] - new[kind])
     _assert_deltas(report, nodes, edges, result)
 
     closing = _closing_edges(nodes, edges, result, added)
