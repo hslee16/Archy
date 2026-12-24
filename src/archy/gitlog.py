@@ -51,6 +51,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 
+from archy.disk_names import disk_spelling
+
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
 # `--since now` from being refused as a typo.
@@ -470,7 +472,7 @@ def normalize_py_path(repo_root: Path, path: str) -> str | None:
     """
     if not path.endswith(".py"):
         return None
-    return str((repo_root / path).resolve())
+    return str((repo_root / disk_spelling(repo_root, path)).resolve())
 
 
 class ChangedPython(NamedTuple):
@@ -599,7 +601,7 @@ def git_visible_python(root: Path) -> frozenset[str]:
     what a checkout of a ref can never hold.
     """
     listed = ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.py")
-    return frozenset(_git_z(root, *listed))
+    return frozenset(disk_spelling(root, name) for name in _git_z(root, *listed))
 
 
 def _git_z(repo: Path, *args: str) -> list[str]:
@@ -614,7 +616,7 @@ def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> t
         if not rel.endswith(suffix):
             continue
         try:
-            kept.add((repo / rel).resolve().relative_to(base).as_posix())
+            kept.add((repo / disk_spelling(repo, rel)).resolve().relative_to(base).as_posix())
         except ValueError:
             continue
     return tuple(sorted(kept))

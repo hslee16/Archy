@@ -30,6 +30,7 @@ layers:
       - "archy.dsm_models"
       - "archy.dsm_render"
       - "archy.dsm_scope"
+      - "archy.disk_names"
       - "archy.entrypoints"
       - "archy.gitlog"
       - "archy.instability"
