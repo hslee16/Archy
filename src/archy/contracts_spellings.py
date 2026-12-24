@@ -129,17 +129,23 @@ def _wider_notes(
     """A note for each pattern whose contract takes in modules its layer does not."""
     spellings = (s for p in patterns for s in _spellings(p) + _spellings(trim_descendants(p)))
     named = {module for spelling in spellings for module in _matching(spelling, modules)}
-    notes = []
-    for pattern in patterns:
-        # A spelling withheld as overlapping is not in the contract, so it widens nothing.
-        checked = [e for e in _spellings(pattern) if e in written.expressions]
-        extra = _covered(checked, modules) - named
-        if extra and not pattern.endswith(".**"):
-            notes.append(
-                f"wider than `archy check`: `{pattern}` takes in no submodules in archy, but "
-                f"this contract covers them too ({min(extra)}, {len(extra)} in all)."
-            )
-    return tuple(notes)
+    extras = ((pattern, _extra(pattern, written, modules) - named) for pattern in patterns)
+    return tuple(_wider_note(pattern, extra) for pattern, extra in extras if extra)
+
+
+def _extra(pattern: str, written: Translation, modules: Collection[str]) -> set[str]:
+    """What the contract takes in for `pattern`, which may be more than its layer."""
+    if pattern.endswith(".**"):
+        return set()
+    # A spelling withheld as overlapping is not in the contract, so it widens nothing.
+    return _covered([s for s in _spellings(pattern) if s in written.expressions], modules)
+
+
+def _wider_note(pattern: str, extra: set[str]) -> str:
+    return (
+        f"wider than `archy check`: `{pattern}` takes in no submodules in archy, but "
+        f"this contract covers them too ({min(extra)}, {len(extra)} in all)."
+    )
 
 
 def _overlap_note(spelling: str, pattern: str) -> str:
