@@ -25,6 +25,7 @@ from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
 from archy.graph import (
     internal_module_count,
+    unmatched_excludes,
     zero_modules_reason,
 )
 from archy.history import append as append_history
@@ -102,7 +103,8 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
             )
         config_path = discovered
     config = load_config(config_path)
-    graph = _build_graph(path, **scan_kwargs(config))
+    scan = scan_kwargs(config)
+    graph = _build_graph(path, **scan)
     violations = find_violations(graph, config)
     reach_violations = find_reach_violations(graph, config)
     sdp_violations = _sdp_violations(graph, config)
@@ -129,6 +131,9 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(
+            path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
+        ),
         transitive_checked=False,
         transitive_unverified_reason=_direct_check_reason(config, coverage, violations),
     )
@@ -207,6 +212,7 @@ def run_score(
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
 
@@ -234,6 +240,7 @@ def run_score_comparison(
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,
+        unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
 

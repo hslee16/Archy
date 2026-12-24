@@ -185,6 +185,7 @@ CASES: list[Case] = [
                 "required_violations[].rule.within",
                 "sdp_violations[].names",
                 "transitive_unverified_reason",
+                "unmatched_excludes",
                 "unreadable_dirs",
             }
         ),
@@ -211,6 +212,7 @@ CASES: list[Case] = [
                 "sdp_violations[].names",
                 "transitive_unverified_reason",
                 "unparsed_files",
+                "unmatched_excludes",
                 "unreadable_dirs",
             }
         ),
@@ -423,7 +425,7 @@ CASES: list[Case] = [
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
             "mcp:gate": "MCP sends null without `strict`; the CLI omits the key",
         },
-        hollow=frozenset({"note", "unreadable_dirs"}),
+        hollow=frozenset({"note", "unmatched_excludes", "unreadable_dirs"}),
     ),
     Case(
         name="score_strict",
@@ -435,7 +437,7 @@ CASES: list[Case] = [
             **_GAP_REASON,
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
         },
-        hollow=frozenset({"gate.previous_commit", "note", "unreadable_dirs"}),
+        hollow=frozenset({"gate.previous_commit", "note", "unmatched_excludes", "unreadable_dirs"}),
     ),
     Case(
         name="score_compare",
@@ -460,6 +462,7 @@ CASES: list[Case] = [
                 "comparison.violations.added[].names",
                 "depth_chain.hops[].link.names",
                 "note",
+                "unmatched_excludes",
                 "unreadable_dirs",
             }
         ),

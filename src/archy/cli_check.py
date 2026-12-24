@@ -44,6 +44,7 @@ from archy.contracts import (
 from archy.graph import (
     ScanTooLargeError,
     build_graph,
+    unmatched_excludes,
 )
 from archy.graph_namespace import NamespaceGap
 from archy.layers import (
@@ -174,6 +175,7 @@ class _CheckRun(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     unreadable_dirs: tuple[str, ...] = ()
     unparsed_files: tuple[str, ...] = ()
+    unmatched_excludes: tuple[str, ...] = ()
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
@@ -189,7 +191,8 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
     try:
-        g = build_graph(path, **scan_kwargs(config))
+        scan = scan_kwargs(config)
+        g = build_graph(path, **scan)
     except ScanTooLargeError as exc:
         raise Refusal(str(exc)) from exc
     violations = find_violations(g, config)
@@ -216,6 +219,9 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(g.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(
+            path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
+        ),
     )
 
 
@@ -250,6 +256,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "namespace_gaps": _namespace_gaps_to_json(run.namespace_gaps),
         "unreadable_dirs": list(run.unreadable_dirs),
         "unparsed_files": list(run.unparsed_files),
+        "unmatched_excludes": list(run.unmatched_excludes),
         # A clean verdict has to say what it looked at. The text output has
         # carried this since v0.46 and the JSON did not, so a machine reader
         # could not tell "checked transitively and clean" from "never

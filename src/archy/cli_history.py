@@ -58,6 +58,7 @@ from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
     internal_module_count,
+    unmatched_excludes,
     zero_modules_reason,
 )
 from archy.history import append as append_history
@@ -214,6 +215,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
+        payload["unmatched_excludes"] = list(unmatched_excludes(path, **graph_kwargs(path)))
         payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -271,6 +273,8 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
             unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
             unparsed_files=tuple(scan.get("unparsed_files", ())),
         )
+        root = Path(scan["root"])
+        payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
         payload["depth_chain"] = _depth_chain_json(depth_chain)
         if gate is not None:
             payload["gate"] = gate.as_dict()
