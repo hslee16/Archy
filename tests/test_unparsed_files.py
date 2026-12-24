@@ -264,6 +264,23 @@ def test_a_dsm_too_large_to_send_still_names_it(project: Path, monkeypatch: pyte
     assert list(capped.unparsed_files) == _NAMED
 
 
+def test_a_dsm_diff_names_what_the_saved_dsm_did_not_parse(project: Path):
+    saved = run_dsm_json(project)
+    (project / "before.json").write_text(saved)
+    (project / "src/app/bad.py").write_text("")
+
+    diffed = _dsm(project, "summary", baseline_path="before.json").model_dump(mode="json")
+
+    assert diffed["base_unparsed_files"] == _NAMED
+    assert diffed["unparsed_files"] == []
+
+
+def run_dsm_json(root: Path) -> str:
+    result = CliRunner().invoke(main, ["dsm", str(root), "--format", "json"])
+    assert result.exit_code == 0, result.output
+    return result.stdout
+
+
 def test_a_snapshot_file_does_not_record_it(project: Path):
     written = run_snapshot(project).baseline_path
 

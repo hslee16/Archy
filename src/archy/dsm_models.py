@@ -104,6 +104,8 @@ class DSMDiff(BaseModel):
     removed_edges: tuple[DSMEdgeName, ...] = ()
     weight_changed_edges: tuple[DSMEdgeName, ...] = ()
     cycle_closing_edges: tuple[DSMEdgeName, ...] = ()
+    # The same for the saved DSM: it may be missing edges from these.
+    base_unparsed_files: tuple[str, ...] = ()
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
 
