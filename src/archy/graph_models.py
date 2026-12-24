@@ -128,6 +128,10 @@ class Module(BaseModel):
     qualname: str
     path: Path
     is_package: bool
+    # A file symlink in the tree: `path` is its target, `qualname` its own place.
+    linked: bool = False
+    # Other dotted names of this file: symlinks to it that are not modules (#1576).
+    aliases: tuple[str, ...] = ()
 
 
 def effective_max_modules(configured: int | None) -> int | None:

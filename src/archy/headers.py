@@ -150,7 +150,7 @@ def _grouped(pairs: Iterable[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
     return {module: tuple(sorted(lines)) for module, lines in found.items()}
 
 
-def _censused_paths(modules: Iterable[Module], include_tests: bool) -> dict[str, Path]:
+def _censused_paths(modules: Iterable[Module], root: Path, include_tests: bool) -> dict[str, Path]:
     """Where each module the census looked at lives.
 
     Only where the census looked. Writing a derived block into a module the
@@ -159,7 +159,12 @@ def _censused_paths(modules: Iterable[Module], include_tests: bool) -> dict[str,
     """
     discovered = list(modules)
     censused = censused_modules((m.qualname for m in discovered), include_tests=include_tests)
-    return {m.qualname: m.path.resolve() for m in discovered if m.qualname in censused}
+    return {
+        m.qualname: m.path.resolve()
+        for m in discovered
+        # A link's target outside the project is read, never written to (#1575).
+        if m.qualname in censused and not (m.linked and not m.path.is_relative_to(root))
+    }
 
 
 def compute_headers(
@@ -183,7 +188,7 @@ def compute_headers(
     # user typed, commonly `.`, so the two have to be reconciled before either
     # is used as a key or printed as a relative path.
     root = root.resolve()
-    paths = _censused_paths(modules, include_tests)
+    paths = _censused_paths(modules, root, include_tests)
     mirrors = _grouped(pair for family in report.surfaces for pair in _mirror_lines(family))
     gates = _grouped((gate.module, _gate_label(gate)) for gate in report.gates)
 

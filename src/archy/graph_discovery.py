@@ -265,8 +265,9 @@ def _discover(
     modules.extend(_fallback_test_modules(outside, root))
 
     _raise_on_qualname_collision(modules, root)
+    modules = _fold_file_links(modules)
 
-    seen = {m.qualname for m in modules}
+    seen = {name for m in modules for name in (m.qualname, *m.aliases)}
     scan = _ScanSpec(root=root, ignored=ignored, extra_roots=extra_roots)
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
@@ -290,6 +291,7 @@ def _package_modules(
                 qualname=qualname,
                 path=py_file.resolve(),
                 is_package=py_file.name == "__init__.py",
+                linked=py_file.is_symlink(),
             )
         )
     return modules, outside
@@ -298,7 +300,12 @@ def _package_modules(
 def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     named = ((py_file, _scan_root_qualname(py_file, root)) for py_file in outside)
     return [
-        Module(qualname=qualname, path=py_file.resolve(), is_package=False)
+        Module(
+            qualname=qualname,
+            path=py_file.resolve(),
+            is_package=False,
+            linked=py_file.is_symlink(),
+        )
         for py_file, qualname in named
         if qualname is not None
     ]
@@ -326,6 +333,26 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
         leaves.append(Module(qualname=qualname, path=leaf_path.resolve(), is_package=False))
         seen.add(qualname)
     return leaves
+
+
+def _fold_file_links(modules: list[Module]) -> list[Module]:
+    """One module per file: a symlink to a file already scanned is an alias of it (#1576).
+
+    The file's own name wins over a link's; between two links to a file outside the
+    scan, the first name does.
+    """
+    by_file: dict[Path, list[Module]] = {}
+    for module in sorted(modules, key=lambda m: (m.linked, m.qualname)):
+        by_file.setdefault(module.path, []).append(module)
+    return [
+        first.model_copy(update={"aliases": tuple(m.qualname for m in rest)}) if rest else first
+        for first, *rest in by_file.values()
+    ]
+
+
+def _in_tree(path: Path) -> Path:
+    """`path` with its directory resolved and its own name kept, even for a symlink."""
+    return path.parent.resolve() / path.name
 
 
 def _raise_on_qualname_collision(modules: list[Module], root: Path) -> None:
@@ -436,7 +463,7 @@ def _qualname_under_roots(
     (#516). Files under no root (init-less tests/, top-level scripts) still
     fall back to the first root whose parent holds them.
     """
-    abs_path = path.resolve()
+    abs_path = _in_tree(path)
     pkg_root = _naming_root(abs_path, package_roots)
     if pkg_root is None:
         return None
@@ -470,7 +497,7 @@ def _scan_root_qualname(py_file: Path, root: Path) -> str | None:
     because such a name could never be imported and would only add noise.
     """
     try:
-        rel = py_file.resolve().relative_to(root.resolve())
+        rel = _in_tree(py_file).relative_to(root.resolve())
     except ValueError:
         return None
     parts = rel.with_suffix("").parts
@@ -605,6 +632,10 @@ def _is_directory(path: Path) -> bool:
         return False
 
 
+def _rel_in_scan(path: Path, resolved_root: Path) -> Path | None:
+    return path.relative_to(resolved_root) if path.is_relative_to(resolved_root) else None
+
+
 def is_ignored_path(
     path: Path, ignored: frozenset[str], root: Path, *, extra_roots: tuple[str, ...] = ()
 ) -> bool:
@@ -628,16 +659,16 @@ def is_ignored_path(
     """
     resolved_path = path.resolve()
     resolved_root = root.resolve()
-    try:
-        rel = resolved_path.relative_to(resolved_root)
-    except ValueError:
+    rel = _rel_in_scan(resolved_path, resolved_root)
+    if rel is None:
+        # A symlink to a file outside the root is judged by where it sits (#1575).
+        rel = _rel_in_scan(_in_tree(path), resolved_root)
+    current: Path | None = None if rel is None else resolved_root
+    if rel is None:
         # Path is outside the scan root (watcher unit tests pass synthetic
         # absolutes). Fall back to the full path so in-path ignored names like
         # ``.venv`` still filter; no directory can be probed from it.
         rel = path
-        current: Path | None = None
-    else:
-        current = resolved_root
     walk = _IgnoreWalk(
         user_ignored=ignored - DEFAULT_IGNORED_DIRS,
         path=resolved_path,
