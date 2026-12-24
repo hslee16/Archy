@@ -5,7 +5,6 @@ archy:mirrored-by _added_block -> archy.cli_render_conventions,
                   _did_you_mean_suffix -> archy.cli_render_graph,
                   archy.cli_render_history, _distribution -> archy.cli_render_check,
                   archy.cli_render_conventions,
-                  _dumped -> archy.cli_render_conventions, archy.cli_render_git,
                   _format_lines -> archy.cli_render_check, archy.cli_render_contracts,
                   archy.cli_render_graph, archy.cli_render_history,
                   _gate_row -> archy.cli_render_check, archy.cli_render_conventions,
@@ -60,8 +59,9 @@ def _rule_of(violation: Violation) -> str:
 
 
 def _edge_under_rule(violation: Violation) -> str:
-    """The offending edge, then the rule it breaks in brackets."""
-    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)})"
+    """The offending edge, then the rule it breaks, and why, in brackets."""
+    why = f"; reason: {violation.rule.reason}" if violation.rule.reason else ""
+    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)}{why})"
 
 
 def _location(path: str, lines: tuple[int, ...]) -> str:

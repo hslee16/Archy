@@ -1,8 +1,8 @@
 """The work behind the graph, dsm, impact and affected tools.
 
-archy:owns        require_since_alone, run_affected, run_affected_since, run_dsm,
-                  run_graph, run_graph_dump, run_graph_focus, run_graph_summary,
-                  run_impact
+archy:owns        require_mode_arguments, require_since_alone, run_affected,
+                  run_affected_since, run_dsm, run_graph, run_graph_dump,
+                  run_graph_focus, run_graph_summary, run_impact
 archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
@@ -14,6 +14,7 @@ archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -88,7 +89,7 @@ def run_impact(
     _require_files(files)
     refuse_outside_unless_run_all(path, files, None)
     if max_chains == 0:
-        raise ValueError("--max-chains must be negative (for all) or positive (for a limit); got 0")
+        raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
     result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
     if not co_change or not result.changed:
@@ -197,6 +198,23 @@ def require_since_alone(mode: str, files: list[str] | None) -> None:
         raise ValueError(f"since needs mode='affected'; got mode={mode!r}")
     if files:
         raise ValueError("since reads the changed files from git; do not pass files with it")
+
+
+# The mode each single-mode argument of `archy_impact` belongs to.
+_ARGUMENT_MODE = {
+    "max_chains": "blast",
+    "co_change": "blast",
+    "depth": "affected",
+    "test_filter": "affected",
+}
+
+
+def require_mode_arguments(mode: str, changed: Mapping[str, bool]) -> None:
+    """Refuse an argument set away from its default that `mode` would ignore (#1564)."""
+    for name, is_set in changed.items():
+        needs = _ARGUMENT_MODE[name]
+        if is_set and mode != needs:
+            raise ValueError(f"{name} needs mode={needs!r}; got mode={mode!r}")
 
 
 def _require_files(files: list[Path]) -> None:
@@ -473,6 +491,7 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
             ),
             cell_count=len(current.cells),
             max_cells=DEFAULT_MAX_DSM_CELLS,
+            unparsed_files=current.unparsed_files,
         )
     return current
 
@@ -505,6 +524,7 @@ def _graph_payload_from(
             external=bool(n.get("external", False)),
             path=n.get("path"),
             is_package=n.get("is_package"),
+            opaque_imports=tuple(n.get("opaque_imports", ())),
             instability=n.get("instability"),
             propagation_cost=n.get("propagation_cost"),
             edit_risk=n.get("edit_risk"),

@@ -42,6 +42,7 @@ from archy.diff_since import (
 from archy.diff_summary import (
     summarize_diff,
 )
+from archy.gitlog import argument_message
 from archy.history import read_with_skipped
 from archy.layers import (
     discover_config,
@@ -78,8 +79,9 @@ from archy.score import (
 )
 from archy.simulate import (
     EdgeSpec,
+    SimulateOptions,
     SimulateReport,
-    find_simulate,
+    find_simulate_with_moves,
 )
 from archy.since_change import since_change
 from archy.smell_diff import (
@@ -111,7 +113,7 @@ def _build_invariant_brief(
             BriefLayer(name=layer.name, patterns=layer.patterns) for layer in config.layers
         )
         forbidden = tuple(
-            ForbiddenEdge(from_layer=rule.from_layer, to_layer=rule.to_layer)
+            ForbiddenEdge(from_layer=rule.from_layer, to_layer=rule.to_layer, reason=rule.reason)
             for rule in config.forbid
         )
         required = tuple(
@@ -155,6 +157,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
         sdp_violations=snap.sdp_violations,
         required_violations=snap.required_violations,
         baseline_path=str(target),
+        unparsed_files=snap.unparsed_files,
         invariant_brief=_build_invariant_brief(graph, config_path, snap.score, snap.cycles),
     )
 
@@ -227,7 +230,7 @@ def _diff_at_ref(
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
-        return DiffErrorPayload(error=str(exc))
+        return DiffErrorPayload(error=argument_message(exc))
     compared = _compare(path, snapshot, at_ref=True)
     report = compared.report.model_copy(update={"since_change": since_change(path, since)})
     compared = compared._replace(report=report)
@@ -303,17 +306,23 @@ def apply_strict_smells(
     return report.model_copy(update={"strict": verdict})
 
 
-def run_simulate(path: Path, *, add: list[EdgeSpec], remove: list[EdgeSpec]) -> SimulateReport:
+def run_simulate(
+    path: Path,
+    *,
+    add: list[EdgeSpec],
+    remove: list[EdgeSpec],
+    move: list[EdgeSpec] | None = None,
+) -> SimulateReport:
     graph, full, known = _load_graph_pair_and_known_score(path)
-    return find_simulate(
-        graph,
-        add=[e.as_pair() for e in add],
-        remove=[e.as_pair() for e in remove],
+    options = SimulateOptions(
+        add=tuple(e.as_pair() for e in add),
+        remove=tuple(e.as_pair() for e in remove),
         config_path=discover_config(path),
         project_root=path,
         reach_graph=full,
         before_score=known,
     )
+    return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
 
 def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:

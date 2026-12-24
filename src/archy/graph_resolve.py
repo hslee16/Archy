@@ -2,7 +2,12 @@
 
 archy:owns        Reexports, resolve_from_import, resolve_relative_import
 archy:mirrored-by Reexports -> archy.graph_assemble, archy.graph_reexports,
+                  archy.simulate_rewrite,
+                  _resolve_relative_base -> archy.graph_reexports,
+                  archy.simulate_rewrite, _seen_by -> archy.conventions_collect,
+                  archy.simulate_rewrite,
                   _src_layout_base -> archy.conventions_collect, archy.graph_reexports,
+                  archy.simulate_rewrite,
                   resolve_from_import -> archy.conventions_collect, archy.graph,
                   resolve_relative_import -> archy.conventions_classes,
                   archy.conventions_collect, archy.graph
@@ -492,7 +497,8 @@ def _absolute_import(
 
     A `src.` rewrite never targets `source` itself. Only that target is dropped, and
     the import is read as written only when nothing else is left: a wrapper
-    `src/redis.py` doing `import redis` means the installed package (#1202).
+    `src/redis.py` doing `import redis` means the installed package (#1202). A
+    subpackage reaching itself through its parent cannot be that wrapper (#1277).
     """
     base = _src_layout_base(ref.module, internal_qualnames)
     site = _FromImport(base, ref.imported_names, source)
@@ -500,10 +506,27 @@ def _absolute_import(
     if base == ref.module:
         return base, targets
     others = [target for target in targets if target != source]
-    if others:
+    if others or _is_nested_self_import(site, targets, internal_qualnames):
         return base, others
     as_written = _FromImport(ref.module, ref.imported_names, source)
     return ref.module, _expand_with_imported_names(as_written, internal_qualnames, reexport_maps)
+
+
+def _is_nested_self_import(
+    site: _FromImport, targets: list[str], internal_qualnames: set[str]
+) -> bool:
+    """Whether a package below `src.<name>` reached itself by names the project holds.
+
+    A top-level `src/<name>` importing `<name>` may wrap the installed package, and a
+    name the project lacks may come from an installed portion of the same package
+    (`pkgutil.extend_path`), so neither is counted.
+    """
+    source = site.importer
+    if source not in targets or source.count(".") < 2:
+        return False
+    if any(f"{site.base}.{name}" not in internal_qualnames for name in site.imported_names):
+        return False
+    return any(name.startswith(f"{source}.") for name in internal_qualnames)
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:

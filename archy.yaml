@@ -38,6 +38,7 @@ layers:
   parser:
     modules:
       - "archy.parse_models"
+      - "archy.parse_shadowing"
       - "archy.parser"
       - "archy.complexity"
   graph:
@@ -114,6 +115,8 @@ layers:
       - "archy.render"
       - "archy.scan_config"
       - "archy.simulate"
+      - "archy.simulate_move"
+      - "archy.simulate_rewrite"
       - "archy.simulate_why"
       - "archy.smell_compare"
       - "archy.smell_diff"

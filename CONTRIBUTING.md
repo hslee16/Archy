@@ -2,16 +2,17 @@
 
 ## Community Compact
 
-**Read this first: archy is active, and pointed at the loop rather than the
-surface area.** It spent 2026-07-27 to 2026-09-02 in maintenance, deliberately,
+**Read this first: work on archy is pointed at the loop rather than the
+surface area.** The project's current status is at the top of
+[`docs/ROADMAP.md`](docs/ROADMAP.md). It spent 2026-07-27 to 2026-09-02 in maintenance, deliberately,
 after its premise was measured four times and came back rare each time. It
 reopened on 2026-09-02 to test one more population, coding agents running a
 small model on local hardware ([#408](https://github.com/hslee16/archy/issues/408)).
 That question is now **closed, as six interventions, none positive**, two of
 them measured as costing more than their control (Study 8 in
 [`docs/WHAT_DIDNT_WORK.md`](docs/WHAT_DIDNT_WORK.md#study-8-pushing-the-fact-at-the-model-costs-more-twice)).
-The project stayed active; the status note in [`docs/BACKGROUND.md`](docs/BACKGROUND.md#status)
-says where it went instead.
+The direction note in [`docs/BACKGROUND.md`](docs/BACKGROUND.md#status) says where
+the work went instead.
 
 This changes what you should expect, so it is said here rather than discovered
 after you have spent a weekend: **work goes deeper into the loop archy already

@@ -2,7 +2,7 @@
 
 archy:owns        diff_dsm
 archy:mirrored-by diff_dsm -> archy.cli_graph, archy.dsm, archy.mcp_runs_graph,
-                  archy.simulate, bench.simulate_oracle
+                  archy.simulate, bench.simulate_match
 """
 
 from __future__ import annotations
@@ -53,6 +53,8 @@ def diff_dsm(before: DSM, after: DSM) -> DSMDiff:
         removed_edges=_named(removed, before),
         weight_changed_edges=_named_changes(weight_changed, after),
         cycle_closing_edges=_named(new_back_edges, after),
+        unparsed_files=after.unparsed_files,
+        base_unparsed_files=before.unparsed_files,
     )
 
 

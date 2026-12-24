@@ -25,7 +25,7 @@ from archy.install.base import (
     local_root,
     windows_dirs,
 )
-from archy.install.merge import render_toml_mcp, strip_toml_mcp
+from archy.install.merge import hold_toml_mcp, render_toml_mcp, strip_toml_mcp
 
 
 class CodexAdapter(AgentAdapter):
@@ -65,6 +65,7 @@ class CodexAdapter(AgentAdapter):
             FileAction(
                 path=self.config_paths(scope, project_root)[0],
                 kind="mcp",
+                hold=hold_toml_mcp,
                 render=render_toml_mcp,
                 unrender=strip_toml_mcp,
             ),

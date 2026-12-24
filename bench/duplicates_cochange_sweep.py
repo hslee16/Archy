@@ -25,6 +25,7 @@ import statistics
 import sys
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.coupling import git_cochange
@@ -75,6 +76,12 @@ def main() -> int:
     args = parser.parse_args()
 
     rows = [row for proj in load_manifest() if (row := _sweep_project(proj)) is not None]
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        # Not `demoted_source`: it can rightly be 0 everywhere.
+        per_project={k: [r[k] for r in rows] for k in ("primary_before", "demoted")},
+    )
     report = _report(rows)
     if args.stdout:
         sys.stdout.write(report)

@@ -528,10 +528,11 @@ def test_importlinter_user_options_surface() -> None:
 def test_importlinter_use_case_entry_points_present() -> None:
     """The wrap calls `read_user_options`, `create_report` and one of two
     registration functions from import-linter's use_cases module. The
-    registration ones are private; this test fails loudly if both are gone."""
+    registration ones and the contract type parser are private; this test fails
+    loudly if they are gone."""
     from importlinter.application import use_cases
 
-    for name in ("read_user_options", "create_report"):
+    for name in ("read_user_options", "create_report", "_parse_contract_type_string"):
         assert hasattr(use_cases, name), f"import-linter missing expected entry point: {name}"
     registration = ("_register_contract_types", "_register_built_in_contract_types")
     assert any(hasattr(use_cases, name) for name in registration)

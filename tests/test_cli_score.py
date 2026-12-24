@@ -181,6 +181,19 @@ def test_trend_after_recording(tmp_path: Path):
     assert "score" in result.output
 
 
+def test_trend_json_rows_carry_the_inputs_the_score_was_computed_from(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    runner = CliRunner()
+    scored = runner.invoke(main, ["score", str(project), "--record", "--format", "json"])
+
+    [row] = json.loads(runner.invoke(main, ["trend", str(project), "--format", "json"]).stdout)
+
+    inputs = json.loads(scored.stdout)["inputs"]
+    assert inputs["module_count"] > 0
+    assert row["inputs"] == {name: inputs[name] for name in row["inputs"]}
+    assert len(row["inputs"]) == 6
+
+
 def test_trend_last_rejects_invalid_values(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     result = CliRunner().invoke(main, ["trend", str(project), "--last", "0"])

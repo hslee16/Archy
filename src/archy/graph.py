@@ -28,6 +28,7 @@ from archy.graph_assemble import (
 )
 from archy.graph_discovery import (
     ScanWarning,
+    UnmatchedExcludeWarning,
     UnparsedFileWarning,
     UnreadableDirectoryWarning,
     _discover,
@@ -39,6 +40,7 @@ from archy.graph_discovery import (
     discover_modules,
     discover_with_unreadable,
     is_ignored_path,
+    unmatched_excludes,
     unreadable_directories,
     warn_unparsed,
 )
@@ -170,6 +172,7 @@ __all__ = [
     "QualnameCollisionError",
     "ScanTooLargeError",
     "ScanWarning",
+    "UnmatchedExcludeWarning",
     "UnparsedFileWarning",
     "UnreadableDirectoryWarning",
     "UnresolvedHint",
@@ -201,6 +204,7 @@ __all__ = [
     "scanning_ref",
     "suggest_files",
     "suggest_modules",
+    "unmatched_excludes",
     "unreadable_directories",
     "unreadable_parse",
     "zero_modules_reason",

@@ -51,8 +51,12 @@ def _stub_agent(monkeypatch, home: Path, *, red_gate: bool = False) -> list[list
 def test_run_variant_builds_the_row_and_appends_it_to_the_ledger(monkeypatch, tmp_path: Path):
     calls = _stub_agent(monkeypatch, tmp_path / "home", red_gate=True)
     (tmp_path / "repo").mkdir()
-    study = af.Study("task", 1, "m", tmp_path / "art", test_cmd=["gate"])
-    cell = af.Cell("C", 3, tmp_path / "repo", prompt_prefix="BRIEF", brief_tokens=9)
+    study = af.Study(
+        task_prompt="task", n=1, model="m", artifact_dir=tmp_path / "art", test_cmd=["gate"]
+    )
+    cell = af.Cell(
+        variant="C", run_index=3, repo_dir=tmp_path / "repo", prompt_prefix="BRIEF", brief_tokens=9
+    )
 
     record = af.run_variant(cell, study)
 
@@ -119,9 +123,18 @@ def test_main_arm_c_rerun_rolls_the_old_ledger_aside(monkeypatch, tmp_path: Path
 def test_run_variant_records_a_red_baseline_and_disables_the_gate(monkeypatch, tmp_path: Path):
     calls = _stub_agent(monkeypatch, tmp_path / "home", red_gate=True)
     (tmp_path / "repo").mkdir()
-    study = af.Study("task", 1, "m", tmp_path / "art", test_cmd=["gate"], reset_repo=False)
+    study = af.Study(
+        task_prompt="task",
+        n=1,
+        model="m",
+        artifact_dir=tmp_path / "art",
+        test_cmd=["gate"],
+        reset_repo=False,
+    )
 
-    record = af.run_variant(af.Cell("A", 0, tmp_path / "repo", baseline_failed=True), study)
+    record = af.run_variant(
+        af.Cell(variant="A", run_index=0, repo_dir=tmp_path / "repo", baseline_failed=True), study
+    )
 
     assert record.baseline_failed and not record.test_regression
     assert [c[0] for c in calls] == ["claude"]

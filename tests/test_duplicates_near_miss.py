@@ -162,14 +162,33 @@ def test_near_miss_excludes_unrelated(tmp_path: Path):
 
 
 def test_near_miss_excludes_exact_clustered(tmp_path: Path):
-    # Two byte-identical bodies share a shape_hash (an exact cluster), so they
-    # are NOT singletons -> the near-miss pass leaves them to the exact tier.
+    # Two byte-identical bodies share a shape_hash (an exact cluster): one shape,
+    # so there is nothing for the near-miss pass to pair it with.
     pkg = make_pkg(tmp_path)
     (pkg / "a.py").write_text(_NEAR_BODY.format(n="alpha"))
     (pkg / "b.py").write_text(_NEAR_BODY.format(n="beta"))
     modules, results = parse_project(tmp_path)
     assert len(compute_duplicates(modules, results, min_size=10)) == 1  # exact cluster
     assert compute_near_duplicates(modules, results, min_size=10, min_similarity=0.8).groups == ()
+
+
+def test_a_second_exact_copy_does_not_hide_the_gapped_clone(tmp_path: Path):
+    pkg = make_pkg(tmp_path)
+    (pkg / "a.py").write_text(_NEAR_BODY.format(n="alpha"))
+    (pkg / "b.py").write_text(_NEAR_BODY.format(n="beta"))
+    (pkg / "c.py").write_text(_near_variant("gamma"))
+    modules, results = parse_project(tmp_path)
+
+    (exact,) = compute_duplicates(modules, results, min_size=10)
+    (near,) = compute_near_duplicates(modules, results, min_size=10, min_similarity=0.8).groups
+
+    assert [m.qualified_name for m in exact.members] == ["alpha", "beta"]
+    assert [m.qualified_name for m in near.members] == ["alpha", "beta", "gamma"]
+    assert near.member_count == 3
+    assert near.similarity == pytest.approx(52 / 61)
+    # The middle of the three sizes, one of the two copies', not the gapped one's.
+    assert near.size == exact.size
+    assert near.redundancy == exact.size * 2
 
 
 def test_cli_duplicates_near_miss_json(tmp_path: Path):

@@ -44,6 +44,7 @@ from archy.contracts import (
 from archy.graph import (
     ScanTooLargeError,
     build_graph,
+    unmatched_excludes,
 )
 from archy.graph_namespace import NamespaceGap
 from archy.layers import (
@@ -78,7 +79,8 @@ from archy.scan_config import (
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
         "error per finding that fails the check, which GitHub shows as an annotation "
-        "on the pull request's diff."
+        "on the pull request's diff, plus a warning for each file that did not "
+        "parse cleanly."
     ),
 )
 @click.option(
@@ -146,6 +148,7 @@ def check(
                     root=path,
                     sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
                     presence_failure=presence_failure,
+                    unparsed_files=run.unparsed_files,
                 )
             ):
                 click.echo(line)
@@ -172,6 +175,7 @@ class _CheckRun(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     unreadable_dirs: tuple[str, ...] = ()
     unparsed_files: tuple[str, ...] = ()
+    unmatched_excludes: tuple[str, ...] = ()
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
@@ -187,7 +191,8 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
     try:
-        g = build_graph(path, **scan_kwargs(config))
+        scan = scan_kwargs(config)
+        g = build_graph(path, **scan)
     except ScanTooLargeError as exc:
         raise Refusal(str(exc)) from exc
     violations = find_violations(g, config)
@@ -214,6 +219,9 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(g.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(
+            path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
+        ),
     )
 
 
@@ -236,6 +244,8 @@ def _check_payload(run: _CheckRun) -> dict:
             reason = f"`--contracts` produced no transitive verdict ({error})."
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     payload = {
+        "passed": not _check_fails(run),
+        "config_path": str(run.config_path),
         "violations": _violations_to_json(list(run.violations)),
         "required_violations": _reach_violations_to_json(list(run.reach_violations)),
         "sdp_violations": _sdp_violations_to_json(list(run.sdp_violations)),
@@ -246,6 +256,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "namespace_gaps": _namespace_gaps_to_json(run.namespace_gaps),
         "unreadable_dirs": list(run.unreadable_dirs),
         "unparsed_files": list(run.unparsed_files),
+        "unmatched_excludes": list(run.unmatched_excludes),
         # A clean verdict has to say what it looked at. The text output has
         # carried this since v0.46 and the JSON did not, so a machine reader
         # could not tell "checked transitively and clean" from "never

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,6 +19,8 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.contracts import ContractsConfigError, run_contracts
 from tests.test_contracts import _purge_top, _write_fixture
+
+_VERSION = tuple(int(p) for p in version("import-linter").split(".")[:2])
 
 
 class _Case(NamedTuple):
@@ -65,6 +68,12 @@ _CASES = {
         "NotATopLevelModule",
         ("use 'configcase'",),
     ),
+    "single-module": _Case(
+        ".importlinter",
+        "[importlinter]\nroot_package = single\n",
+        "NotATopLevelModule",
+        ("root_package must name a package",),
+    ),
     "overlap": _Case(
         ".importlinter",
         "[importlinter]\nroot_package = configcase\n\n"
@@ -83,11 +92,14 @@ class _Project(NamedTuple):
     config: Path
 
 
-def _error_class(error_type: str) -> type[BaseException]:
+def _error_class(
+    error_type: str,
+) -> type[BaseException] | tuple[type[BaseException], ...]:
     import configparser
 
     from grimp.exceptions import NotATopLevelModule
     from importlinter.adapters.user_options import tomllib
+    from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
 
     return {
@@ -95,7 +107,7 @@ def _error_class(error_type: str) -> type[BaseException]:
         "NoSuchContractType": NoSuchContractType,
         "FileNotFoundError": FileNotFoundError,
         "TOMLDecodeError": tomllib.TOMLDecodeError,
-        "NotATopLevelModule": NotATopLevelModule,
+        "NotATopLevelModule": (NotATopLevelModule, InvalidUserOptions),
         "ValueError": ValueError,
     }[error_type]
 
@@ -116,6 +128,8 @@ def project(
     (sub.parent / "b.py").write_text("")
     (tmp_path / "archy.yaml").write_text("layers:\n  app:\n    modules: [configcase.**]\n")
     case = _CASES[request.param]
+    if request.param == "single-module":
+        (tmp_path / "single.py").write_text("\n")
     config = tmp_path / case.filename
     config.write_text(case.contents)
     return _Project(tmp_path, request.param, case, config)
@@ -140,6 +154,9 @@ def test_import_linter_itself_refuses_the_fixture(
             create_report(options, cache_dir=None)
     if project.name == "dotted":
         assert str(dependency_error.value) == ""
+    elif project.name == "single-module":
+        message = str(dependency_error.value)
+        assert message == "" or "is a module, not a package" in message
     else:
         assert any(reason in str(dependency_error.value) for reason in project.case.reasons)
 
@@ -243,6 +260,131 @@ def test_contracts_unexpected_failures_restore_process_state(
     assert caught.value is error
     assert Path.cwd() == prior_cwd
     assert sys.path == prior_path
+
+
+_INI_ROOT = "[importlinter]\nroot_package = top\n"
+_INI_CONTRACT = (
+    "[importlinter:contract:x]\nname = x\ntype = forbidden\n"
+    "source_modules = top.b\nforbidden_modules = top.a\n"
+)
+_TOML_ROOT = '[tool.importlinter]\nroot_package = "top"\n'
+_TOML_CONTRACT = (
+    '[[tool.importlinter.contracts]]\nname = "x"\ntype = "forbidden"\n'
+    'source_modules = ["top.b"]\nforbidden_modules = ["top.a"]\n'
+)
+_BAD_SHAPES = {
+    "no-name": (_INI_ROOT + _INI_CONTRACT.replace("name = x\n", ""), "contract 'x' has no `name`"),
+    "no-type": (_INI_ROOT + "[importlinter:contract:x]\nname = x\n", "contract 'x' needs a `type`"),
+    "multiline-type": (
+        _INI_ROOT + _INI_CONTRACT.replace("type = ", "type =\n  "),
+        "contract 'x' needs a `type`",
+    ),
+    "ini-no-root": ("[importlinter]\nverbose = 1\n" + _INI_CONTRACT, "set `root_package`"),
+    "toml-no-root": ("[tool.importlinter]\n" + _TOML_CONTRACT, "set `root_package`"),
+    "toml-no-roots": (
+        "[tool.importlinter]\nroot_packages = []\n" + _TOML_CONTRACT,
+        "`root_packages` a list of names",
+    ),
+    "toml-contracts-table": (
+        _TOML_ROOT + _TOML_CONTRACT.replace("[[", "[").replace("]]", "]"),
+        "an array of tables",
+    ),
+    "toml-int-id": (_TOML_ROOT + _TOML_CONTRACT + "id = 1\n", "the `id` of contract 'x'"),
+    "types-one-line": (
+        _INI_ROOT + "contract_types = mine: importlinter.contracts.Mine\n" + _INI_CONTRACT,
+        "`contract_types` must be a list",
+    ),
+    "types-no-colon": (_INI_ROOT + "contract_types =\n  mine\n" + _INI_CONTRACT, "entry 'mine'"),
+    "types-no-module": (
+        _INI_ROOT + "contract_types =\n  mine: no_such_module.Mine\n" + _INI_CONTRACT,
+        "No module named 'no_such_module'",
+    ),
+    "types-no-class": (
+        _INI_ROOT + "contract_types =\n  mine: importlinter.contracts.Mine\n" + _INI_CONTRACT,
+        "has no attribute 'Mine'",
+    ),
+    "types-no-dot": (
+        _INI_ROOT + "contract_types =\n  mine: Mine\n" + _INI_CONTRACT,
+        "entry 'mine: Mine'",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_BAD_SHAPES))
+def test_a_config_of_the_wrong_shape_is_refused_on_every_surface(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """#1759: import-linter raises `KeyError`, `TypeError` and the like for these."""
+    from archy.mcp_runs import run_contracts as mcp_contracts
+
+    if case == "toml-int-id" and _VERSION < (2, 17):
+        pytest.skip("ids are only validated from 2.17")
+
+    _purge_top(monkeypatch)
+    _write_fixture(tmp_path, with_violation=False)
+    (tmp_path / ".importlinter").unlink()
+    contents, reason = _BAD_SHAPES[case]
+    config = tmp_path / ("pyproject.toml" if "[tool." in contents else ".importlinter")
+    config.write_text(contents)
+
+    for extra in ([], ["--format", "json"]):
+        result = CliRunner().invoke(main, ["contracts", str(tmp_path), *extra])
+        assert result.exit_code == 2, result.exception
+        assert f"{config}: " in result.output
+        assert reason in result.output
+        assert len(result.output.strip().splitlines()) == 1
+    payload = mcp_contracts(tmp_path, config_filename=None).model_dump()
+    assert payload["available"] is True
+    assert payload["error"].startswith(f"{config}: ")
+    assert reason in payload["error"]
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        _INI_ROOT + "contract_types =\n" + _INI_CONTRACT,
+        _INI_ROOT + _INI_CONTRACT.replace("name = x", "name ="),
+        _TOML_ROOT + _TOML_CONTRACT.replace('name = "x"', "name = 5"),
+        pytest.param(
+            _TOML_ROOT + _TOML_CONTRACT + "id = 1\n",
+            marks=pytest.mark.skipif(_VERSION >= (2, 17), reason="2.17 cannot read it"),
+        ),
+    ],
+    ids=["blank-contract-types", "blank-name", "int-name", "int-id"],
+)
+def test_an_odd_config_import_linter_accepts_is_still_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contents: str
+) -> None:
+    _purge_top(monkeypatch)
+    _write_fixture(tmp_path, with_violation=False)
+    (tmp_path / ".importlinter").unlink()
+    name = "pyproject.toml" if "[tool." in contents else ".importlinter"
+    (tmp_path / name).write_text(contents)
+    result = run_contracts(tmp_path)
+    assert (result.kept, result.broken) == (1, 0)
+
+
+@pytest.mark.parametrize("stage", ["_register_contract_types", "create_report"])
+@pytest.mark.parametrize("error", [AssertionError("bug"), KeyError("bug"), TypeError("bug")])
+def test_the_same_exceptions_after_reading_the_config_still_escape(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str, error: Exception
+) -> None:
+    """Outside the config reader these mean a bug, not a bad config (#1759)."""
+    from importlinter.application import use_cases
+
+    import archy.contracts
+
+    _purge_top(monkeypatch)
+    _write_fixture(tmp_path, with_violation=False)
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error
+
+    owner = archy.contracts if stage == "_register_contract_types" else use_cases
+    monkeypatch.setattr(owner, stage, fail)
+    with pytest.raises(type(error)) as caught:
+        run_contracts(tmp_path)
+    assert caught.value is error
 
 
 def test_derived_contracts_empty_grimp_error_names_its_type(

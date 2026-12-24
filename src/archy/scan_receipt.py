@@ -24,7 +24,11 @@ from pydantic import BaseModel, ConfigDict
 # 1: the resolver as of v0.66.0 (init-less directories, src layouts and implicit
 # package-init edges resolve).
 # 2: a name a package re-exports lands where CPython takes it from (#1744, #1745).
-GRAPH_SEMANTICS = 2
+# 3: under the `src.` rewrite, a subpackage importing itself through its parent stays
+# internal (#1277).
+# 4: a `.py` file symlink is one module named for its place in the tree (#1575, #1576).
+# 5: a call on a parameter or local that shares an imported name is no edge (#1578).
+GRAPH_SEMANTICS = 5
 
 
 class ScanReceipt(BaseModel):

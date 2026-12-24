@@ -602,7 +602,11 @@ def test_run_arm_c_counterbalances_and_keeps_the_brief_on_arm_c(monkeypatch, tmp
     monkeypatch.setattr(af, "run_variant", fake_run_variant)
     monkeypatch.setattr(af, "_baseline_failed", lambda *a, **k: False)
 
-    af.run_arm_c(tmp_path / "repo", af.Brief("BRIEF", 7), af.Study("task", 4, "m", tmp_path))
+    af.run_arm_c(
+        tmp_path / "repo",
+        af.Brief(text="BRIEF", tokens=7),
+        af.Study(task_prompt="task", n=4, model="m", artifact_dir=tmp_path),
+    )
 
     assert [v for v, _, _ in seen] == ["A", "C", "C", "A", "A", "C", "C", "A"]
     for variant, prefix, brief_tokens in seen:
@@ -628,7 +632,10 @@ def test_run_pair_records_the_provenance_verdict(monkeypatch, tmp_path: Path):
         env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
     )
 
-    af.run_pair(af.VariantPair(a, b), af.Study("task", 1, "m", tmp_path / "art"))
+    af.run_pair(
+        af.VariantPair(a_dir=a, b_dir=b),
+        af.Study(task_prompt="task", n=1, model="m", artifact_dir=tmp_path / "art"),
+    )
 
     written = json.loads((tmp_path / "art" / "provenance.json").read_text())
     assert any("commits deep" in leak for leak in written["leaks"])
@@ -850,8 +857,8 @@ def test_run_pair_applies_the_file_map_to_variant_b_only(monkeypatch, tmp_path: 
 
     file_map = {"pkg/new.py": "pkg/old.py"}
     af.run_pair(
-        af.VariantPair(tmp_path / "a", tmp_path / "b", file_map),
-        af.Study("task", 2, "m", tmp_path),
+        af.VariantPair(a_dir=tmp_path / "a", b_dir=tmp_path / "b", b_file_map=file_map),
+        af.Study(task_prompt="task", n=2, model="m", artifact_dir=tmp_path),
     )
 
     assert {v: m for v, m in seen} == {"A": None, "B": file_map}

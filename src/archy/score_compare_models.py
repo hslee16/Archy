@@ -6,7 +6,8 @@
 archy:owns        AxisScores, ScoreComparison, fell, is_regression, rose, within_noise
 archy:mirrored-by ScoreComparison -> archy.cli_render_compare, archy.mcp_payloads,
                   archy.score_compare, fell -> archy.diff_summary, archy.score_compare,
-                  rose -> archy.diff_summary, archy.score_compare
+                  rose -> archy.diff_summary, archy.score_compare,
+                  within_noise -> archy.cli_render_compare, archy.diff_summary
 """
 
 from __future__ import annotations

@@ -47,7 +47,7 @@ only the rules that could have fired.
 
 archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
                   apply_rules_fingerprint, evaluate_strict, module_paths_for,
-                  weakened_rules
+                  refuse_empty_ref, weakened_rules
 archy:mirrored-by StrictFinding -> archy.diff, archy.strict_smells,
                   StrictVerdict -> archy.cli_render_github, archy.diff,
                   archy.strict_smells
@@ -62,7 +62,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
-from archy.layers_models import ENTRYPOINTS_SOURCE, LayerCoverage, Violation
+from archy.layers_models import ENTRYPOINTS_SOURCE, LayerConfig, LayerCoverage, Violation
 from archy.parse_models import format_names
 from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
@@ -162,6 +162,17 @@ class StrictVerdict(BaseModel):
         if self.layers_not_checked:
             lines.append(self.layers_not_checked)
         return lines
+
+
+def refuse_empty_ref(ref: str, regenerate: str) -> StrictVerdict:
+    """The refusal for a `--since` ref whose project folder had no module (#1240)."""
+    return StrictVerdict(
+        baseline=ref,
+        refused=(
+            f"no Python module in the project folder at {ref!r}, so there is nothing "
+            f"to ratchet against. Compare with `{regenerate}`."
+        ),
+    )
 
 
 def evaluate_strict(
@@ -347,10 +358,15 @@ def _new_violations(
                 detail=(
                     f"new layer violation ({v.rule.from_layer} -> {v.rule.to_layer}): "
                     f"{_edge_text(edge)}"
+                    f"{_reason_text(v.rule.reason)}"
                 ),
             )
         )
     return findings, carried_violations
+
+
+def _reason_text(reason: str) -> str:
+    return f"; reason: {reason}" if reason else ""
 
 
 def _cycle_detail(
@@ -418,6 +434,17 @@ class RulesFingerprint(BaseModel):
     required: tuple[tuple[str, str, str | None], ...] = ()
     exclude: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, config: LayerConfig) -> RulesFingerprint:
+        """The canonical rules of a loaded archy.yaml."""
+        return cls.canonical(
+            forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
+            layers=((layer.name, layer.patterns) for layer in config.layers),
+            required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
+            exclude=config.exclude,
+            roots=config.roots,
+        )
 
     @classmethod
     def canonical(

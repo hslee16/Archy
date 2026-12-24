@@ -6,10 +6,12 @@ from collections import Counter
 
 import pytest
 
+from archy import duplicates
 from archy.duplicates import (
     _Candidate,
     _cluster_by_similarity,
     _near_miss_group,
+    compute_near_duplicates,
 )
 from tests.duplicates_helpers import make_fn
 
@@ -66,3 +68,26 @@ def test_a_two_member_near_miss_group_ranks_by_its_larger_member():
 
     assert group.size == 14
     assert group.redundancy == 14
+
+
+def test_exact_copies_do_not_lift_a_near_miss_group_in_the_ranking(monkeypatch):
+    """Both pairs are Jaccard 0.9. The small one has 14 copies of one side: counted as
+    members that is 10 * 15 = 150 against the big pair's 100, as shapes 10 against 100."""
+    small = _cand("small", 10, {"x": 10})
+    copies = tuple(
+        (f"copy{i}", f"copy{i}.py", make_fn(f"copy{i}", shape="s-small", size=10, line=1))
+        for i in range(15)
+    )
+    items = [
+        small._replace(copies=copies),
+        _cand("small_gapped", 10, {"x": 9}),
+        _cand("big", 100, {"y": 100}),
+        _cand("big_gapped", 100, {"y": 90}),
+    ]
+    monkeypatch.setattr(duplicates, "_near_miss_candidates", lambda sized: items)
+
+    big, little = compute_near_duplicates([], {}, min_similarity=0.8).groups
+
+    assert big.similarity == little.similarity == 0.9
+    assert (big.size, little.size) == (100, 10)
+    assert little.redundancy > big.redundancy

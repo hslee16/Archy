@@ -34,11 +34,22 @@ forbid:
   - {from: application, to: infra}
 ```
 
-**Unknown keys are errors.** A key `archy.yaml` does not read, at any level, is refused rather than ignored: `forbidden:` for `forbid:` used to print "No layer violations" and exit 0, because a rule that cannot fire looks exactly like a clean codebase. The error names the key, the closest allowed spelling when there is one, and the allowed keys. Top level: `layers`, `forbid`, `required`, `exclude`, `roots`, `sdp`, `max_modules`, `min_layers_present`, `exclude_type_checking_imports`, `affected` (see [Affected tests](CLI.md#affected-tests-ci-gating)); `affected` takes `run_all_when_changed`; a layer takes `modules`; a forbid entry `from` and `to`; a required entry `source`, `must_reach`, `reason` and `within`; `sdp` takes `enabled`, `tolerance` and `mode`. `exclude:` matches whole directory names (`generated`), never paths or globs, so an entry containing `/`, `\`, `*`, `?` or `[` is refused too.
+A forbid rule may say why it exists, and `check`, `diff` and `simulate` show the text with the violation:
+
+```yaml
+forbid:
+  - from: domain
+    to: infra
+    reason: domain code must run without a database
+```
+
+`archy contracts` does not show it. Editing a `reason` does not weaken the rule, so `diff --strict` does not report it.
+
+**Unknown keys are errors.** A key `archy.yaml` does not read, at any level, is refused rather than ignored: `forbidden:` for `forbid:` used to print "No layer violations" and exit 0, because a rule that cannot fire looks exactly like a clean codebase. The error names the key, the closest allowed spelling when there is one, and the allowed keys. Top level: `layers`, `forbid`, `required`, `exclude`, `roots`, `sdp`, `max_modules`, `min_layers_present`, `exclude_type_checking_imports`, `affected` (see [Affected tests](CLI.md#affected-tests-ci-gating)); `affected` takes `run_all_when_changed`; a layer takes `modules`; a forbid entry `from`, `to` and `reason`; a required entry `source`, `must_reach`, `reason` and `within`; `sdp` takes `enabled`, `tolerance` and `mode`. `exclude:` matches whole directory names (`generated`), never paths or globs, so an entry containing `/`, `\`, `*`, `?` or `[` is refused too.
 
 **Pattern syntax.** Dotted-name globs: `*` matches one segment, `**` matches zero or more. `myapp.domain.**` covers the package itself and every descendant, whereas a bare `myapp.domain` matches that one module exactly and silently leaves its submodules unlayered (import-linter contracts, by contrast, match a named package together with its descendants). `archy check` flags the bare form when it leaves descendants out; see Coverage below. A layer pattern may start with `**.` to mean "this package wherever it sits" (`**.services.**` matches `services`, `conduit.services.user`, not `myservices.x`); `archy contracts` cannot derive import-linter contracts from such a layer, so it refuses with a message when a `forbid` rule uses one. Modules must belong to at most one layer.
 
-**Layers that name a third-party package.** `orm: {modules: ["sqlalchemy.**"]}` is a real layer: `forbid: [{from: domain, to: orm}]` fires on a direct import, the layer counts toward `layers present` and `min_layers_present`, and `archy contracts` evaluates it. Edges into such a layer are reported as a separate "internal-to-external" count (`external_edges_governed` in the JSON and MCP coverage), apart from the internal edge ratio. Only the top-level name exists in the graph, because every external import collapses to its package, so write `sqlalchemy.**` or `sqlalchemy`; a deeper pattern such as `sqlalchemy.orm.**` (in a layer or a `required:` rule) can never match and is refused with that suggestion. An external layer can be the target of a forbid rule but not its source in `archy contracts`.
+**Layers that name a third-party package.** `orm: {modules: ["sqlalchemy.**"]}` is a real layer: `forbid: [{from: domain, to: orm}]` fires on a direct import, the layer counts toward `layers present` and `min_layers_present`, and `archy contracts` evaluates it. Edges into such a layer are reported as a separate "internal-to-external" count (`external_edges_governed` in the JSON and MCP coverage), apart from the internal edge ratio. Only the top-level name exists in the graph, because every external import collapses to its package, so write `sqlalchemy.**` or `sqlalchemy`; a deeper pattern such as `sqlalchemy.orm.**` (in a layer or a `required:` rule) can never match and is refused with that suggestion. An external layer can be the target of a forbid rule but not its source: `archy check` refuses a source layer that matches only external packages, and `archy contracts` refuses one that names an external package.
 
 **Required reach (`required:`).** The inverse of `forbid:`. A forbid rule catches an edge that should not exist; a required rule catches one that should exist and does not, which forbidding cannot express:
 
@@ -81,9 +92,9 @@ Other directories whose names start with a dot (`.claude/worktrees/`, `.nox`, `.
 
 A directory the scan would read but cannot list is named, not skipped in silence: every command warns on stderr, and `check`, `cycles`, `score`, `diff`, `impact`, `health` and the `conventions --module` view carry it as `unreadable_dirs` in JSON and over MCP. Gates still run on what was read, so a pass beside that list does not cover those directories.
 
-A file that does not parse cleanly (a half-written edit, say) is named the same way: every command that parses the project warns on stderr, and `check`, `cycles`, `score`, `diff`, `impact` and `affected` carry it as `unparsed_files` in JSON and over MCP. The parser recovers what it can, so edges from that file may be missing; no verdict or exit code changes. Python 3.15 `lazy import` is still reported this way ([#526](https://github.com/hslee16/archy/issues/526)).
+A file that does not parse cleanly (a half-written edit, say) is named the same way: every command that parses the project warns on stderr (`health` and `conventions` name it in their own report instead), `check` and `diff` with `--format github` annotate it as a warning, and `check`, `cycles`, `score`, `diff`, `impact`, `affected`, `simulate` and `dsm` carry it as `unparsed_files` in JSON and over MCP, as does the `archy_snapshot` payload. `diff --since` also lists the files that did not parse cleanly at the ref, in `base_unparsed_files`, and `dsm --diff` does the same for the saved DSM. The parser recovers what it can, so edges from that file may be missing; no verdict or exit code changes. Python 3.15 `lazy import` is still reported this way ([#526](https://github.com/hslee16/archy/issues/526)).
 
-Add an optional `exclude:` list of directory basenames for anything else (codegen output, vendored code) to skip. Each name is matched anywhere in the project tree:
+Add an optional `exclude:` list of directory basenames for anything else (codegen output, vendored code) to skip. Each name is matched anywhere in the project tree. An entry that names no directory (a dotted name, a typo, the wrong case) is warned about when you scan the directory holding `archy.yaml`, and listed as `unmatched_excludes` by `check` and `score` (JSON and MCP):
 
 ```yaml
 exclude:
@@ -180,7 +191,7 @@ When the reach is degenerate, the verdict says so instead of leaving it to the n
 
 ```console
 $ archy check .
-# No layer violations, but this config governs 0 of 1 internal edges (0%), so no forbid rule can fire (config: /path/to/project/archy.yaml).
+# No layer violations, but this config governs 0 of 1 internal edges (0%), so no forbid rule has an edge to judge (config: /path/to/project/archy.yaml).
 #   layer coverage: 2 of 5 modules (40%), 0 of 1 internal edges (0%); 3 module(s) match no layer (`archy check --show-unlayered`)
 #   layer 'domain' matches myapp.domain exactly; 1 descendant module is unlayered (myapp.domain.models). Did you mean "myapp.domain.**"?
 #   layer 'web' matches myapp.web exactly; 1 descendant module is unlayered (myapp.web.views). Did you mean "myapp.web.**"?
@@ -236,7 +247,9 @@ A contract whose options import-linter rejects (a missing `source_modules`, a ma
 
 1. The `--config` argument if passed.
 2. In the project root, a `[importlinter]` section in `setup.cfg`, else `.importlinter`, else `[tool.importlinter]` in `pyproject.toml` (the same order as `lint-imports`): the **canonical** contracts config.
-3. `archy.yaml`: best-effort fallback. It refuses when import-linter would load a root package from somewhere other than the scanned tree (an install, another checkout), since that verdict would be about other code. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
+3. `archy.yaml`: best-effort fallback. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
+
+Whichever config is used, the run is refused when import-linter would load a root package from somewhere other than the copy under PATH (an install, another checkout), since that verdict would be about other code. With a config file (1 and 2), a copy loaded from under PATH (not from a virtualenv there) is accepted. One loaded from elsewhere is refused when PATH is inside that package, or holds a top-level package of that name (a folder with `__init__.py`, so a namespace package is not compared this way) outside virtualenvs, hidden folders and `tests`, `fixtures`, `vendor` or `examples` folders; a root PATH does not hold is left to import-linter.
 
 Two configs, one concern each:
 

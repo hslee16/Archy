@@ -16,7 +16,7 @@ browsing a dashboard.
 
 archy:owns        build_dsm, summarize_dsm
 archy:mirrored-by build_dsm -> archy.cli_graph, archy.mcp_runs_graph, archy.simulate,
-                  bench.simulate_oracle, summarize_dsm -> archy.mcp_runs_graph,
+                  bench.simulate_match, summarize_dsm -> archy.mcp_runs_graph,
                   archy.render
 """
 
@@ -114,6 +114,7 @@ def summarize_dsm(dsm: DSM) -> DSMSummary:
             for c in back_edges[:SUMMARY_BACK_EDGE_SAMPLE]
         ),
         cross_group_edge_count=cross_group,
+        unparsed_files=dsm.unparsed_files,
     )
 
 
@@ -178,6 +179,7 @@ def build_dsm(
         cells=tuple(cells),
         group_by=group_by,
         weight=weight,
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
     )
 
 

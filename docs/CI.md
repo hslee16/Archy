@@ -1,6 +1,6 @@
 # CI integration
 
-Running archy as a gate: the GitHub Action, the pre-commit hooks and the ratchet for codebases that already have findings. To keep a score trend across merges, see [`docs/CI_HISTORY.md`](CI_HISTORY.md).
+Running archy as a gate: the GitHub Action, the pre-commit hooks and the ratchet for codebases that already have findings. To keep a score trend across merges, see [`docs/SCORE_TREND_CI.md`](SCORE_TREND_CI.md).
 
 ## Exit codes
 
@@ -8,7 +8,7 @@ Every gate command uses the same three: `0` nothing to report, `1` a finding (a 
 
 ## Annotations on the pull request diff
 
-`--format github` (also on `archy diff`) prints one GitHub workflow command per finding before the usual text report, so a PR shows each new violation, cycle and required-reach failure (on `archy check`, also each SDP violation when `sdp.mode` is `error`, and a `min_layers_present` shortfall as an error with no file; on `archy diff`, each new SDP violation as a warning) at its import line from a read-only job. Paths are anchored to the git top-level (or `GITHUB_WORKSPACE` when there is no git repo, else the working directory) so annotations match the repository files even when running from a subdirectory. GitHub shows 10 annotations per level per step; past that the last annotation says how many were not shown and the rest are printed as plain lines. On `archy diff` the annotations are errors under `--strict` and warnings otherwise. Under `--strict` three kinds stay warnings, because they do not fail the run: a cycle the ratchet carries (it sits inside one baseline cycle), a new SDP violation, and a smell without `--strict-smells`. The Action's `check` and `diff` commands use it.
+`--format github` (also on `archy diff`) prints one GitHub workflow command per finding before the usual text report, so a PR shows each new violation, cycle and required-reach failure (on `archy check`, also each SDP violation when `sdp.mode` is `error`, and a `min_layers_present` shortfall as an error with no file; on `archy diff`, each new SDP violation as a warning) at its import line from a read-only job. A file that did not parse cleanly gets a warning annotation on both, which fails nothing. Paths are anchored to the git top-level (or `GITHUB_WORKSPACE` when there is no git repo, else the working directory) so annotations match the repository files even when running from a subdirectory. GitHub shows 10 annotations per level per step; past that the last annotation says how many were not shown and the rest are printed as plain lines. On `archy diff` the annotations are errors under `--strict` and warnings otherwise; a refused strict verdict is annotated as an error too, so a red check never has no annotation. Under `--strict` four kinds stay warnings, because they do not fail the run: a cycle the ratchet carries (it sits inside one baseline cycle), a new SDP violation, a smell without `--strict-smells`, and a file that did not parse cleanly. The Action's `check` and `diff` commands use it.
 
 ## GitHub Action
 
@@ -26,7 +26,7 @@ Inputs (all optional unless noted):
 
 | Input | Default | Notes |
 |---|---|---|
-| `command` | `score` | `score`, `check`, `cycles`, `diff`, or `history` (see [`docs/CI_HISTORY.md`](CI_HISTORY.md)) |
+| `command` | `score` | `score`, `check`, `cycles`, `diff`, or `history` (see [`docs/SCORE_TREND_CI.md`](SCORE_TREND_CI.md)) |
 | `path` | `.` | Project root to analyze |
 | `strict` | `true` | `score`/`cycles`/`diff`: fail on regression / any cycle / a new finding |
 | `baseline` | `archy-baseline.json` | `diff`: the committed baseline to ratchet against; not needed when `since` applies |

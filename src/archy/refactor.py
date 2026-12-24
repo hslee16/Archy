@@ -195,7 +195,9 @@ def _gather_signals(
     risky = {m for m, r in edit_risk.items() if r >= min_risk - _RISK_SLACK}
     candidates = set(hotspot_by_module) | risky
 
-    # Per-lens project maxima for the normalized ordering blend. Guarded so a
+    # Per-lens project maxima for the normalized ordering blend. The structural
+    # maximum comes only from rows at the floor: with none, the lens contributes
+    # nothing rather than normalizing a sub-floor risk up to 1. Guarded so a
     # single-candidate or single-lens project never divides by zero.
     return _Signals(
         hotspots=hotspot_by_module,
@@ -207,7 +209,7 @@ def _gather_signals(
         risky=risky,
         candidates=candidates,
         max_hotspot=max((h.score for h in hotspots), default=0),
-        max_risk=max((edit_risk.get(m, 0.0) for m in candidates), default=0.0),
+        max_risk=max((edit_risk.get(m, 0.0) for m in risky), default=0.0),
     )
 
 

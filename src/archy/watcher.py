@@ -77,7 +77,7 @@ def _parsed_digest(modules: list[Module], results: dict[str, ParseResult]) -> by
     digest = hashlib.sha256()
     for m in modules:
         result = results.get(m.qualname)
-        digest.update(repr((m.qualname, str(m.path), m.is_package)).encode())
+        digest.update(repr((m.qualname, str(m.path), m.is_package, m.aliases)).encode())
         if result is not None:
             digest.update(result.model_dump_json().encode())
         digest.update(b"\0")

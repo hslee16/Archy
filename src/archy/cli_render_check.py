@@ -28,6 +28,7 @@ from archy.contracts import (
 )
 from archy.conventions_models import ConventionsReport
 from archy.layers import (
+    ForbidRule,
     LayerConfig,
     LayerCoverage,
     ReachViolation,
@@ -39,10 +40,21 @@ from archy.layers import (
 from archy.parse_models import format_names
 
 
+def _forbid_rule_to_json(rule: ForbidRule) -> dict:
+    """The rule under the CLI's `from`/`to` and under `archy_check`'s names for them (#1559)."""
+    return {
+        "from": rule.from_layer,
+        "to": rule.to_layer,
+        "from_layer": rule.from_layer,
+        "to_layer": rule.to_layer,
+        "reason": rule.reason,
+    }
+
+
 def _violations_to_json(violations: list[Violation]) -> list[dict]:
     return [
         {
-            "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer},
+            "rule": _forbid_rule_to_json(v.rule),
             "source": v.source,
             "target": v.target,
             "lines": list(v.lines),
@@ -106,7 +118,7 @@ def _clean_verdict(config_path: Path, coverage: LayerCoverage, config: LayerConf
         return (
             f"# No layer violations, but this config governs "
             f"{coverage.edges_governed} of {coverage.edges_total} internal edges "
-            f"(0%), so no forbid rule can fire (config: {config_path})."
+            f"(0%), so no forbid rule has an edge to judge (config: {config_path})."
         )
     return f"# No layer violations (config: {config_path})."
 
@@ -134,6 +146,8 @@ def _violations_to_text(
         rule_pair = (v.rule.from_layer, v.rule.to_layer)
         if rule_pair != current_rule:
             lines.append(f"\n{_rule_of(v)} (forbidden):")
+            if v.rule.reason:
+                lines.append(f"  reason: {v.rule.reason}")
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"

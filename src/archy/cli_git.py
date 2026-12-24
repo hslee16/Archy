@@ -397,7 +397,7 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     "near_miss",
     is_flag=True,
     default=False,
-    help="Also find Type-3 (gapped) near-miss clones via token overlap (slower, lower confidence).",
+    help="Also find Type-3 (gapped) clones by token overlap, with their exact copies (slower).",
 )
 @format_option()
 @_bundled(_DuplicatesOptions)
@@ -432,8 +432,8 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         rows = _demote_without_cochange(rows, path, modules)
     near_truncated = False
     if opts.near_miss:
-        # Type-3 recall layer (#246): opt-in token-overlap pass over the
-        # singletons the exact hash missed, appended as `near_miss` groups the
+        # Type-3 recall layer (#246): opt-in token-overlap pass between shapes
+        # the exact hash keeps apart, appended as `near_miss` groups the
         # renderers show in their own lower-confidence section.
         found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
         rows = rows + list(found.groups)
@@ -464,7 +464,7 @@ def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
 
     Best-effort: a non-git tree simply leaves the tiers as-is.
     """
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
     if cochange is None:
         return rows
     return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)

@@ -61,7 +61,8 @@ def _cycle_row(cycle: Cycle, code: _Code) -> str:
 def _violation_row(v: Violation, code: _Code, *, current: bool) -> str:
     at = _at(v.path, v.lines, code) if current else ""
     rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)})"
+    reason = f": {code(v.rule.reason)}" if v.rule.reason else ""
+    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)}{reason})"
 
 
 def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
@@ -108,6 +109,7 @@ def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str
     groups = [
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
+        ("Now part of a larger cycle", [_cycle_row(x, code) for x in c.cycles.grown]),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
         ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
     ]

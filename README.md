@@ -37,6 +37,19 @@ archy is not a linter, a type checker or a code search tool, and it does not fix
 
 ## How it helps your codebase over time
 
+The point of archy is the architecture as a whole: that the codebase you have in a year still has the shape you chose. A file tree shows where code lives. It does not show which way imports point, what reaches what through other modules, or where the cycles are, so those can change one reasonable-looking pull request at a time.
+
+Once the shape is declared in `archy.yaml` and checked in CI:
+
+| Property of the architecture | What a pull request can no longer do unnoticed |
+|---|---|
+| **Direction** between layers | Make `domain` import `infra`, directly, or with `archy contracts` through a chain of other modules |
+| **Independence** of modules | Create an import cycle, or pull an existing module into one |
+| **Required wiring** (`required:` rules) | Cut an entry point off from a module it must reach, such as your logging setup |
+| **The rules themselves** | Remove or narrow a rule, or exclude the offending folder, to get a pass under `diff --strict` |
+
+You do not have to clean up first. `archy diff --strict` carries the cycles and violations you already have and fails on new ones, so an old codebase can start today and work its list down when it suits you.
+
 **Stop new damage.** These can fail a build:
 
 | Keeps out | Command |
@@ -105,7 +118,7 @@ forbid:
 archy check .    # exits 1 on a violation
 ```
 
-Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md).
+A `forbid` or `required` entry may carry a `reason`, shown with each violation. Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md).
 
 ### 4. Enforce it in CI
 
@@ -146,6 +159,7 @@ This registers the archy MCP server with the agents it detects, after asking. De
 | Set up CI and pre-commit | [CI integration](https://github.com/hslee16/archy/blob/main/docs/CI.md) |
 | Use archy from an agent | [MCP server](https://github.com/hslee16/archy/blob/main/docs/MCP.md), [agent feedback loop](https://github.com/hslee16/archy/blob/main/docs/AGENT_LOOP.md) |
 | Understand the score | [Scoring](https://github.com/hslee16/archy/blob/main/docs/SCORING.md), [case studies](https://github.com/hslee16/archy/blob/main/docs/CASE_STUDIES.md) |
+| Choose between archy, import-linter and tach | [Choosing](https://github.com/hslee16/archy/blob/main/docs/CHOOSING.md) |
 | See why archy exists and what was measured | [Background](https://github.com/hslee16/archy/blob/main/docs/BACKGROUND.md) |
 | Know what archy reads and writes on your machine | [Safety](https://github.com/hslee16/archy/blob/main/docs/SAFETY.md) |
 
@@ -157,4 +171,4 @@ Every merge records a row on the [`archy-history` branch](https://github.com/hsl
 
 ## Contributing, security, license
 
-Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear what it found, even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).
+Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear [what it found](https://github.com/hslee16/archy/issues/new?template=first_run.yml), even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).

@@ -26,9 +26,9 @@ import argparse
 import json
 import sys
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _supervise import Ledger
 from embedding_oracle_binding import (
     binding_of,
@@ -95,24 +95,26 @@ def _payload(ps: PrScores, binding: dict[str, object]) -> dict[str, object]:
         "unshipped": ps.unshipped,
         "ambiguous": ps.ambiguous,
         "scored": [
-            {"new": asdict(s.new), "existing": asdict(s.existing), "sim": s.sim} for s in ps.scored
+            {"new": s.new.model_dump(), "existing": s.existing.model_dump(), "sim": s.sim}
+            for s in ps.scored
         ],
     }
 
 
 def _scores_from(row: dict[str, object]) -> PrScores:
     scored = tuple(
-        Scored(UnitFn(**s["new"]), UnitFn(**s["existing"]), s["sim"]) for s in row["scored"]
+        Scored(new=UnitFn(**s["new"]), existing=UnitFn(**s["existing"]), sim=s["sim"])
+        for s in row["scored"]
     )
     return PrScores(
-        row["pr"],
-        row["repo"],
-        row["n_new"],
-        scored,
-        row["no_neighbour"],
-        row["lost_not_at_head"],
-        row["unshipped"],
-        row["ambiguous"],
+        pr=row["pr"],
+        repo=row["repo"],
+        n_new=row["n_new"],
+        scored=scored,
+        no_neighbour=row["no_neighbour"],
+        lost_not_at_head=row["lost_not_at_head"],
+        unshipped=row["unshipped"],
+        ambiguous=row["ambiguous"],
     )
 
 
@@ -226,6 +228,8 @@ def _cutoff_record(
     _shipped, empty, dropped = universe("calibration")
     prs = [_scores_from(r) for r in rows.values()]
     _refuse_unshipped(prs)
+    # No canary here, and no per-project metric: the unit is a PR.
+    refuse_artifacts(units=len(prs), canary_fired=None, per_project={})
     per_pr = {ps.pr: [s.sim for s in ps.scored] for ps in prs}
     results = {d: calibrate(calibration_scores(per_pr, empty, d), target) for d in DENOMINATORS}
     chosen = results[denominator]
@@ -301,6 +305,8 @@ def cmd_emit(model: str, shard: str) -> int:
             "REFUSED: the ledger for this shard is incomplete; run `score` first", file=sys.stderr
         )
         return 5
+    # PRs, not pairs: a high cutoff can rightly leave a shard with no pair.
+    refuse_artifacts(units=len(rows), canary_fired=None, per_project={})
     pairs = b_pairs([_scores_from(r) for r in rows.values()], float(cut["cutoff"]))  # type: ignore[arg-type]
     dest = ROOT / f"pairs.{model}.{shard}.jsonl"
     body = "".join(json.dumps(p.model_dump(), sort_keys=True) + "\n" for p in pairs)

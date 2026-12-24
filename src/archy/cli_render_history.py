@@ -49,7 +49,7 @@ def _call_weighted_modularity_prose(s: Score) -> str:
 
 def _namespace_gaps_to_json(gaps: tuple[NamespaceGap, ...]) -> list[dict]:
     """Each gap with its reason, so a JSON consumer is told why and not only that (#586)."""
-    return [{**g.model_dump(mode="json"), "reason": namespace_gap_reason(g)} for g in gaps]
+    return [g.model_dump(mode="json") for g in gaps]
 
 
 def _namespace_gap_lines(gaps: tuple[NamespaceGap, ...]) -> list[str]:
@@ -213,7 +213,9 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
     if result.summary is not None:
         lines.extend(_summary_to_text(result.summary))
         lines.append("")
-    if result.score_delta is None:
+    if result.baseline_empty:
+        lines.append("# score deltas: not available (the baseline has no Python module)")
+    elif result.score_delta is None:
         lines.append("# score deltas: not available (the baseline records findings only)")
     else:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))
@@ -229,6 +231,8 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  + cycle: {', '.join(c.modules)}")
     for c in cycles.resolved:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}")
+    for c in cycles.grown:
+        lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
     return lines
 
 
@@ -332,7 +336,12 @@ def _simulate_partial_line(a) -> str:
         )
         if cond
     ]
-    return f"# PARTIAL: {'; '.join(reasons)}; the results below cover only the edges that resolved"
+    if reasons:
+        reasons[-1] += "; the results below cover only the edges that resolved"
+    by_hand = sum(len(move.unresolved) for move in a.moves)
+    if by_hand:
+        reasons.append(f"{by_hand} place(s) to rewrite by hand; the results assume you do")
+    return f"# PARTIAL: {'; '.join(reasons)}"
 
 
 def _simulate_to_text(result: SimulateReport) -> str:
@@ -362,6 +371,16 @@ def _simulate_to_text(result: SimulateReport) -> str:
     return "\n".join(lines)
 
 
+def _move_lines(move) -> list[str]:
+    count = len(move.modules)
+    lines = [f"  moved {move.source} -> {move.target} ({count} module{'' if count == 1 else 's'})"]
+    lines.extend(f"  + new package: {name}" for name in move.new_packages)
+    for site in move.unresolved:
+        where = f"{site.module}:{site.line}" if site.line else site.module
+        lines.append(f"  ! unresolved rewrite: {where}: {site.reason}")
+    return lines
+
+
 def _simulate_applied_lines(a) -> list[str]:
     lines = [
         f"# simulation (no files written): +{len(a.added_edges)} / -{len(a.removed_edges)} edge(s)"
@@ -377,6 +396,8 @@ def _simulate_applied_lines(a) -> list[str]:
     ):
         for e in edges:
             lines.append(f"  ~ {note}: {e.source} -> {e.target}")
+    for move in a.moves:
+        lines.extend(_move_lines(move))
     return lines
 
 
@@ -395,6 +416,10 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     return [
         *_added_block(
             f"# new cycles (+{len(cycles)}):", [f"  + {', '.join(c.modules)}" for c in cycles]
+        ),
+        *_added_block(
+            "# now part of a larger cycle:",
+            [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",

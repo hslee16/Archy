@@ -7,6 +7,11 @@ from pathlib import Path
 from urllib.parse import unquote
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+README = REPO_ROOT / "README.md"
+SKILL_DOCS = (
+    REPO_ROOT / "skills" / "archy" / "SKILL.md",
+    REPO_ROOT / "plugins" / "claude" / "skills" / "archy" / "SKILL.md",
+)
 FENCE = re.compile(r"(?ms)^\s*(```|~~~).*?^\s*\1\s*$")
 INLINE_CODE = re.compile(r"`+[^`\n]*`+")
 COMMENT = re.compile(r"(?s)<!--.*?-->")
@@ -15,12 +20,7 @@ SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 def _user_facing_docs() -> list[Path]:
-    return [
-        REPO_ROOT / "README.md",
-        *sorted((REPO_ROOT / "docs").rglob("*.md")),
-        REPO_ROOT / "skills" / "archy" / "SKILL.md",
-        REPO_ROOT / "plugins" / "claude" / "skills" / "archy" / "SKILL.md",
-    ]
+    return [README, *sorted((REPO_ROOT / "docs").rglob("*.md")), *SKILL_DOCS]
 
 
 def _is_relative(target: str) -> bool:

@@ -4,9 +4,9 @@ archy:owns        EmptyLayerHint, ExactPatternHint, ForbidRule, LayerConfig,
                   LayerCoverage, ReachViolation, RequiredRule, SdpConfig, SdpViolation,
                   Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
-                  ForbidRule -> archy.diff, archy.layers, archy.layers_config,
-                  RequiredRule -> archy.cli_render_check, archy.diff, archy.layers,
-                  archy.layers_check, archy.layers_config
+                  ForbidRule -> archy.cli_render_check, archy.diff, archy.layers,
+                  archy.layers_config, RequiredRule -> archy.cli_render_check,
+                  archy.diff, archy.layers, archy.layers_check, archy.layers_config
 """
 
 from __future__ import annotations
@@ -23,6 +23,21 @@ class ForbidRule(BaseModel):
 
     from_layer: str
     to_layer: str
+    # Shown with a violation; no part of what the rule forbids.
+    reason: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        """The `rule` object of a snapshot; no `reason` key when there is none."""
+        reason = {"reason": self.reason} if self.reason else {}
+        return {"from": self.from_layer, "to": self.to_layer, **reason}
+
+    @classmethod
+    def from_dict(cls, rule: dict[str, object]) -> ForbidRule:
+        return cls(
+            from_layer=str(rule["from"]),
+            to_layer=str(rule["to"]),
+            reason=str(rule.get("reason", "")),
+        )
 
 
 # The `required:` source that binds DERIVED entrypoints instead of a written

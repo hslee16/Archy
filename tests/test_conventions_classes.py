@@ -907,3 +907,54 @@ def test_a_chain_that_ends_in_nothing_is_not_walked_twice(tmp_path: Path):
     cls = index.nodes["pkg.m", "C"]
     assert index.base_of("pkg.m", cls, cls.bases[0]) is None
     assert 10 <= len(walked) < 60
+
+
+def _base_keys(root: Path, module: str) -> dict[str, tuple[str, str] | None]:
+    """What the first base of each class in `pkg/<module>.py` links to."""
+    index = _index(root)
+    tree = ast.parse((root / "pkg" / f"{module}.py").read_text(encoding="utf-8"))
+    return {
+        node.name: index.base_of(f"pkg.{module}", node, node.bases[0])
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.bases
+    }
+
+
+def test_a_later_star_that_rebinds_to_something_unfollowed_links_nothing(tmp_path: Path):
+    """#1322: the star's unknown rebinding must not fall back to the import before it."""
+    _report(
+        tmp_path,
+        {
+            "base.py": "class Error(Exception): pass\n",
+            "other.py": "Error = 1\n",
+            "mid.py": "from .base import Error\nfrom .other import *\n",
+            "use.py": "from .mid import Error\nclass C(Error): pass\n",
+        },
+    )
+
+    assert _base_keys(tmp_path, "use") == {"C": None}
+
+
+def test_classes_under_except_and_case_in_a_class_body_keep_their_view(tmp_path: Path):
+    """#1322: they run with the class statement, so the later `del` does not reach them."""
+    _report(
+        tmp_path,
+        {
+            "base.py": "class Error(Exception): pass\n",
+            "use.py": (
+                "from .base import Error\n"
+                "class Outer:\n"
+                "    try:\n"
+                "        pass\n"
+                "    except ImportError:\n"
+                "        class InExcept(Error): pass\n"
+                "    match 1:\n"
+                "        case 1:\n"
+                "            class InCase(Error): pass\n"
+                "del Error\n"
+            ),
+        },
+    )
+
+    wanted = ("pkg.base", "Error")
+    assert _base_keys(tmp_path, "use") == {"InExcept": wanted, "InCase": wanted}

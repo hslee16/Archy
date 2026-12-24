@@ -12,12 +12,16 @@ contract tests (layer 4) parse back; the filesystem only enters when
 :func:`apply_plan` feeds those renders through a :class:`WriteSystem`.
 
 archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
-                  delete_file, instructions_action, instructions_block, local_root,
+                  delete_file, instruction_blocks, instructions_action,
+                  instructions_block, is_current_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  scoped_dot_dir, upsert_instructions, windows_dirs, write_rendered
-archy:mirrored-by local_root -> archy.install.adapters.claude,
-                  archy.install.adapters.codex, archy.install.adapters.copilot,
-                  archy.install.adapters.gemini, archy.install.adapters.opencode,
+                  scoped_dot_dir, stamped_version, upsert_instructions, windows_dirs,
+                  write_rendered
+archy:mirrored-by Scope also in archy.simulate_rewrite,
+                  delete_file -> archy.install.adapters.continue_,
+                  archy.install.permission_record,
+                  permission_patterns -> archy.install.merge,
+                  archy.install.permission_record,
                   scoped_dot_dir -> archy.install.adapters.continue_,
                   archy.install.adapters.cursor, archy.install.adapters.gemini,
                   windows_dirs -> archy.install.adapters.claude,
@@ -37,6 +41,7 @@ from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
+from archy import __version__
 from archy.install import paths
 from archy.install.writer import InstallError, PendingWrites, WriteSystem, check_writable
 
@@ -111,7 +116,39 @@ def permission_patterns() -> list[str]:
 
 def instructions_block() -> str:
     """The full marker-fenced instruction block written into a rules file."""
-    return f"{INSTRUCTIONS_BEGIN}\n{INSTRUCTIONS_BODY}{INSTRUCTIONS_END}\n"
+    stamp = f"<!-- archy:version {__version__} -->"
+    return f"{INSTRUCTIONS_BEGIN}\n{stamp}\n{INSTRUCTIONS_BODY}{INSTRUCTIONS_END}\n"
+
+
+_STAMP = re.compile(r"<!-- archy:version (\S+) -->[ \t]*\n")
+
+
+def is_current_block(body: str) -> bool:
+    """Whether a block's text is this archy's, whichever version stamped it."""
+    lines = (line.rstrip() for line in _STAMP.sub("", body).split("\n"))
+    return "\n".join(lines).strip() == INSTRUCTIONS_BODY.strip()
+
+
+def stamped_version(body: str) -> str | None:
+    """The archy version a block says wrote it, or None for an unstamped block."""
+    match = _STAMP.search(body)
+    return match[1] if match else None
+
+
+def instruction_blocks(text: str) -> list[str]:
+    """The text between each pair of markers, with `\\n` line endings.
+
+    Raises:
+        InstallError: as :func:`_marker_block_range`.
+    """
+    text = text.replace("\r\n", "\n")
+    bodies: list[str] = []
+    while (span := _marker_block_range(text)) is not None:
+        start, end = span
+        inner = text[start + len(INSTRUCTIONS_BEGIN) : end - len(INSTRUCTIONS_END)]
+        bodies.append(inner.removeprefix("\n"))
+        text = text[end:]
+    return bodies
 
 
 def _drop_leading_newline(text: str) -> str:
@@ -219,6 +256,10 @@ def upsert_instructions(existing: str | None) -> str:
         sep = "" if existing.endswith("\n") else "\n"
         return f"{existing}{sep}\n{block}"
     start, end = span
+    # Same text: left alone, so a release does not rewrite a committed rules file
+    # just to move the stamp.
+    if is_current_block(instruction_blocks(existing)[0]):
+        return existing
     return f"{existing[:start]}{block}{_drop_leading_newline(existing[end:])}"
 
 
@@ -322,6 +363,13 @@ class FileAction(BaseModel):
     user's own text stays byte-identical (a rewrite would normalise CRLF). A file
     that held a block is rewritten: its text is kept, but one that had no trailing
     newline before the block was added ends with one.
+
+    ``hold`` says why a file is to be left exactly as it is, given its text and
+    whether this is an uninstall, or returns None to go ahead (#1558). Install's
+    ``--force`` drops it. ``added`` gives the text to diff ``render``'s result
+    against in a preview, for a file where ``unrender`` cannot tell what install
+    adds from what was already there. ``warning`` is a note to report whenever
+    the plan is run, about a file this action could not work with.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -331,6 +379,15 @@ class FileAction(BaseModel):
     render: Callable[[str | None], str]
     unrender: Callable[[str | None], str | None]
     retire: bool = False
+    hold: Callable[[str, bool], str | None] | None = None
+    added: Callable[[str | None, str], str] | None = None
+    warning: str | None = None
+
+    def held(self, existing: str | None, *, uninstalling: bool) -> str | None:
+        """Why this file, now reading ``existing``, is left alone; None when it is not."""
+        if self.hold is None or existing is None:
+            return None
+        return self.hold(existing, uninstalling)
 
 
 class AgentAdapter(ABC):
@@ -435,18 +492,22 @@ def render_plan(plan: list[FileAction], write_system: WriteSystem) -> list[tuple
 def _render_action(action: FileAction, existing: str | None) -> list[tuple[Path, str | None]]:
     """The pair `action` contributes over `existing`, or none when it changes nothing."""
     try:
-        if not action.retire:
-            content = action.render(existing)
-        elif existing is None:
-            return []
-        else:
-            content = action.unrender(existing)
+        content = _installed_content(action, existing)
         return [] if content == existing else [(action.path, content)]
     except InstallError as exc:
         msg = str(exc)
         if str(action.path) not in msg:
             raise InstallError(f"{action.path}: {msg}") from exc
         raise
+
+
+def _installed_content(action: FileAction, existing: str | None) -> str | None:
+    """What install leaves in `action`'s file."""
+    if action.held(existing, uninstalling=False) is not None:
+        return existing
+    if not action.retire:
+        return action.render(existing)
+    return None if existing is None else action.unrender(existing)
 
 
 def write_rendered(pairs: list[tuple[Path, str | None]], write_system: WriteSystem) -> list[Path]:
@@ -472,6 +533,8 @@ def apply_plan(plan: list[FileAction], write_system: WriteSystem) -> list[Path]:
 def _unrender_naming_path(action: FileAction, existing: str) -> str | None:
     """``action.unrender``, with the file named in any refusal."""
     try:
+        if action.held(existing, uninstalling=True) is not None:
+            return existing
         return action.unrender(existing)
     except InstallError as exc:
         msg = str(exc)

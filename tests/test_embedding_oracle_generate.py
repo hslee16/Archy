@@ -178,7 +178,9 @@ def test_calibration_counts_a_pr_at_most_k() -> None:
 
 def scored(nodes: int, sim: float, name: str) -> Scored:
     return Scored(
-        fn(f"n{name}", qual=f"n{name}", nodes=nodes), fn(f"e{name}", qual=f"e{name}"), sim
+        new=fn(f"n{name}", qual=f"n{name}", nodes=nodes),
+        existing=fn(f"e{name}", qual=f"e{name}"),
+        sim=sim,
     )
 
 
@@ -187,7 +189,9 @@ def test_the_cutoff_is_inclusive_and_the_cap_comes_after_it() -> None:
         scored(100 + i, 0.5, f"big{i}") for i in range(10)
     ]  # the ten largest, all BELOW the cutoff
     small = [scored(31, 0.9, "s1"), scored(30, 0.8, "s2"), scored(32, 0.7999, "s3")]
-    ps = PrScores("1", "o/r", 13, tuple(big + small), 0, 0)
+    ps = PrScores(
+        pr="1", repo="o/r", n_new=13, scored=tuple(big + small), no_neighbour=0, lost_not_at_head=0
+    )
     got = {p.new_qualname for p in b_pairs([ps], 0.8)}
     assert got == {
         "ns1",
@@ -198,16 +202,29 @@ def test_the_cutoff_is_inclusive_and_the_cap_comes_after_it() -> None:
 
 def test_the_cap_keeps_the_largest_ten_per_pr() -> None:
     rows = [scored(40 + i, 0.9, f"x{i:02d}") for i in range(12)]
-    got = b_pairs([PrScores("1", "o/r", 12, tuple(rows), 0, 0)], 0.5)
+    got = b_pairs(
+        [
+            PrScores(
+                pr="1", repo="o/r", n_new=12, scored=tuple(rows), no_neighbour=0, lost_not_at_head=0
+            )
+        ],
+        0.5,
+    )
     assert len(got) == 10
     assert min(p.new_nodes for p in got) == 42  # nodes 40 and 41 were cut
     assert {p.generators for p in got} == {("B",)}  # B pairs are tagged B, never A
 
 
 def test_volume_report_counts_identical_text_and_unit_similarity() -> None:
-    same = Scored(fn("x", qual="n"), fn("x", qual="e"), 1.0)
-    near = Scored(fn("a", qual="n2"), fn("b", qual="e2"), 0.5)
-    rep = volume_report([PrScores("1", "o/r", 3, (same, near), 1, 2)])
+    same = Scored(new=fn("x", qual="n"), existing=fn("x", qual="e"), sim=1.0)
+    near = Scored(new=fn("a", qual="n2"), existing=fn("b", qual="e2"), sim=0.5)
+    rep = volume_report(
+        [
+            PrScores(
+                pr="1", repo="o/r", n_new=3, scored=(same, near), no_neighbour=1, lost_not_at_head=2
+            )
+        ]
+    )
     assert rep == {
         "scored": 2,
         "identical_text": 1,
@@ -512,3 +529,23 @@ def test_score_refuses_unshipped_ids_unless_explicitly_allowed(root: Path) -> No
     assert run.cmd_score(MODEL, "pilot", allow_unshipped=True) == 0  # explicit, for pilot plumbing
     assert run.main(["score", "--model", MODEL, "--shard", "pilot"]) == 5
     assert run.main(["score", "--model", MODEL, "--shard", "pilot", "--allow-unshipped"]) == 0
+
+
+@pytest.mark.parametrize("step", ["calibrate", "emit"])
+def test_nothing_is_written_from_zero_prs(
+    root: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    model = "jina-v2-base-code"
+    run.cmd_score(model, "calibration")
+    run.cmd_score(model, "pilot")
+    if step == "emit":
+        run.cmd_calibrate(model, 1.0, "t", "all-measured")
+        run.cmd_freeze(model, "addendum (test)")
+    before = sorted(root.rglob("*.json*"))
+    monkeypatch.setattr(run, "_complete_rows", lambda *args: {})
+    with pytest.raises(SystemExit, match="unit count is zero"):
+        if step == "emit":
+            run.cmd_emit(model, "pilot")
+        else:
+            run.cmd_calibrate(model, 1.0, "t", "all-measured")
+    assert sorted(root.rglob("*.json*")) == before

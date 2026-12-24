@@ -133,7 +133,7 @@ def run_duplicates(
 
 def _demote_never_cochanged(rows: list, path: Path, modules: list) -> list:
     """Demote clusters whose copies never co-change; unchanged without git (#242)."""
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
     if cochange is None:
         return rows
     return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
