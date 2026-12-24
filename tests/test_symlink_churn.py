@@ -81,3 +81,65 @@ def test_a_link_that_alone_holds_its_module_keeps_its_history(tmp_path: Path, ta
     counts = git_churn(repo)
     assert counts is not None
     assert sum(counts.values()) == 1
+
+
+def _git(repo: Path, *args: str) -> None:
+    run = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*run, *args], check=True, capture_output=True)
+
+
+def _move_behind_link(repo: Path) -> None:
+    (repo / "pkg" / "real.py").rename(repo / "pkg" / "new.py")
+    (repo / "pkg" / "real.py").symlink_to("new.py")
+
+
+def test_a_staged_move_behind_a_link_loses_no_history(repo: Path) -> None:
+    _move_behind_link(repo)
+    _git(repo, "add", "-A")
+    assert _churn(repo)["pkg/new.py"] == 2
+
+
+def test_edits_on_a_parallel_branch_still_count(repo: Path) -> None:
+    _git(repo, "checkout", "-qb", "side")
+    _move_behind_link(repo)
+    _commit(repo, "move")
+    _git(repo, "checkout", "-q", "-")
+    for n in (4, 5):
+        (repo / "pkg" / "real.py").write_text(f"def f(x):\n    return {n}\n")
+        _git(repo, "commit", "-qam", str(n), "--date", f"2040-01-0{n}T00:00:00")
+    # Keep the side branch's tree, the link; git cannot merge a file with a link itself.
+    _git(repo, "checkout", "-q", "side")
+    _git(repo, "merge", "-q", "--no-edit", "-s", "ours", "-")
+    # one, two, the move, 4 and 5
+    assert _churn(repo)["pkg/new.py"] == 5
+
+
+def test_a_link_removed_and_added_again_adds_nothing(repo: Path) -> None:
+    alias = repo / "pkg" / "alias.py"
+    alias.unlink()
+    _commit(repo, "remove")
+    alias.symlink_to("real.py")
+    _commit(repo, "again")
+    assert _churn(repo)["pkg/real.py"] == 2
+
+
+def test_a_decomposed_target_name_is_still_recognised(tmp_path: Path) -> None:
+    name = "cafe\u0301.py"
+    (tmp_path / name).write_text("x = 1\n")
+    (tmp_path / "alias.py").symlink_to(name)
+    subprocess.run(["git", "-C", str(tmp_path), "init", "-q"], check=True)
+    _commit(tmp_path, "one")
+    assert sum(_churn(tmp_path).values()) == 1
+
+
+def test_an_untracked_link_is_still_refused(repo: Path) -> None:
+    (repo / "pkg" / "loose.py").symlink_to("real.py")
+    with pytest.raises(ValueError, match="not tracked by git"):
+        compute_function_hotspots(repo, "pkg/loose.py")
+
+
+@pytest.mark.parametrize("spelling", ["./pkg/alias.py", "pkg/../pkg/alias.py", "absolute"])
+def test_a_link_is_blamed_on_its_target_however_it_is_spelled(repo: Path, spelling: str) -> None:
+    file = str(repo / "pkg" / "alias.py") if spelling == "absolute" else spelling
+    [row] = compute_function_hotspots(repo, file)
+    assert row.commits == 2

@@ -186,6 +186,17 @@ def _blame_refusal(stderr: str) -> str:
     return f"git said: {line}"
 
 
+def _blame_path(root: Path, file: str) -> str:
+    """What to blame for `file`: itself, or the target when it is a tracked link.
+
+    git blames a link as the one line naming its target. The argument is spelled
+    any way the shell allows, so its folder is resolved and its own name kept.
+    """
+    full = root / file
+    name = (full.parent.resolve() / full.name).relative_to(root.resolve()).as_posix()
+    return tracked_links(root, [name]).get(name, file)
+
+
 def _tracked_python_files(root: Path) -> list[str]:
     out = subprocess.run(
         ["git", "-C", str(root), "ls-files", "--", "*.py"],
@@ -257,7 +268,7 @@ def compute_function_hotspots(root: Path, file: str) -> list[FunctionHotspot]:
     """
     source, spans = _read_spans(root, file)
     # git blames a link as the one line naming its target, so blame the target.
-    by_line = _blame_commits(root, tracked_links(root, [file]).get(file, file))
+    by_line = _blame_commits(root, _blame_path(root, file))
     if spans and not by_line:
         # Every row would say 0 commits and 0 score, which reads as a measurement
         # rather than as the failure it is.

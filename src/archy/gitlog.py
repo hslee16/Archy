@@ -47,6 +47,7 @@ import os
 import re
 import subprocess
 import time
+import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import datetime
@@ -739,7 +740,7 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         "-M",
         "-z",
         "--name-status",
-        "--format=",
+        "--format=%H",  # The commit of each entry, for `_link_commits`.
     ]
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
@@ -762,6 +763,10 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         return None
 
 
+def _nfc(name: str) -> str:
+    return unicodedata.normalize("NFC", name)
+
+
 def _link_target(base: Path, real_base: Path, path: str) -> str | None:
     """The `.py` under `base` that the symlink `path` points at, relative to it; else None."""
     if not path.endswith(".py") or not os.path.islink(base / path):
@@ -770,6 +775,9 @@ def _link_target(base: Path, real_base: Path, path: str) -> str | None:
     if target.suffix != ".py" or not target.is_relative_to(real_base):
         return None
     return target.relative_to(real_base).as_posix()
+
+
+_LINK_MODE = "120000"
 
 
 def tracked_links(base: Path, paths: Iterable[str]) -> dict[str, str]:
@@ -783,29 +791,45 @@ def tracked_links(base: Path, paths: Iterable[str]) -> dict[str, str]:
     if not found:
         return {}
     named = ("--", *found, *found.values())
-    tracked = set(_git_z(base, "--literal-pathspecs", "ls-files", "-z", *named))
-    return {link: to for link, to in found.items() if link in tracked and to in tracked}
+    # git composes a name the disk may hold decomposed, so compare composed.
+    listed = _git_z(base, "--literal-pathspecs", "ls-files", "-z", *named)
+    tracked = {_nfc(name) for name in listed}
+    return {p: to for p, to in found.items() if _nfc(p) in tracked and _nfc(to) in tracked}
 
 
-def _without_link_commits(
-    entries: list[NameStatusEntry], links: Iterable[str]
-) -> Iterator[NameStatusEntry]:
-    """`entries` (newest first) less those made to a path while it was a symlink (#1631).
+def _link_commits(repo_root: Path, links: Iterable[str]) -> set[tuple[str | None, str]]:
+    """The (commit, path) pairs where a commit left `path` a symlink, or removed one (#1631).
 
-    A commit to a link is not a commit to the file it points at. The link begins at
-    its `A` (added) or `T` (turned from a file); what is older than that is the
-    file's own history, which follows the file to where it moved.
+    Read from each commit's file modes, so it holds across branches and whatever
+    the working tree looks like now.
     """
-    linked = set(links)
-    for entry in entries:
-        path = entry.paths[-1]
-        if path not in linked:
-            yield entry
-        elif entry.status[:1] in ("A", "T"):
-            linked.discard(path)
-        elif entry.status[:1] == "R":
-            linked.discard(path)
-            linked.add(entry.paths[0])
+    log = ("log", "--root", "--full-history", "--no-renames", "--raw", "-z", "--format=%H")
+    fields = iter(_git_z(repo_root, "--literal-pathspecs", *log, "--", *links))
+    found: set[tuple[str | None, str]] = set()
+    commit = None
+    for field in fields:
+        field = field.lstrip("\n")
+        if not field.startswith(":"):
+            commit = field
+            continue
+        old, new = field[1:].split(" ")[:2]
+        path = next(fields)
+        removed = new == "000000"
+        if (old if removed else new) == _LINK_MODE:
+            found.add((commit, path))
+    return found
+
+
+def _without_link_commits(repo_root: Path, entries: list[NameStatusEntry]) -> list[NameStatusEntry]:
+    """`entries` less those made to a path while it was a symlink to a tracked `.py`.
+
+    A commit to such a link is not a commit to the file it points at.
+    """
+    links = tracked_links(repo_root, {entry.paths[-1] for entry in entries})
+    if not links:
+        return entries
+    dropped = _link_commits(repo_root, links)
+    return [entry for entry in entries if (entry.commit, entry.paths[-1]) not in dropped]
 
 
 def _raw_counts(entries: Iterable[NameStatusEntry]) -> tuple[Counter[str], dict[str, str]]:
@@ -830,9 +854,8 @@ def _raw_counts(entries: Iterable[NameStatusEntry]) -> tuple[Counter[str], dict[
 
 def _count_churn(log_stdout: str, repo_root: Path, names: DiskNames) -> dict[str, int]:
     """Commit counts per live `.py` path, with rename history folded onto the current path."""
-    entries = parse_name_status_z(log_stdout)
-    links = tracked_links(repo_root, {entry.paths[-1] for entry in entries})
-    raw_counts, renames = _raw_counts(_without_link_commits(entries, links))
+    entries = _without_link_commits(repo_root, parse_name_status_z(log_stdout))
+    raw_counts, renames = _raw_counts(entries)
     counts: Counter[str] = Counter()
     for path, n in raw_counts.items():
         normalized = normalize_py_path(repo_root, fold_rename(renames, path), names)
