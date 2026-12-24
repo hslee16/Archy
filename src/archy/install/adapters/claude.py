@@ -30,11 +30,11 @@ from archy.install.base import (
     windows_dirs,
 )
 from archy.install.merge import (
-    render_claude_permissions,
+    hold_json_mcp,
     render_json_mcp,
-    strip_claude_permissions,
     strip_json_mcp,
 )
+from archy.install.permission_record import permission_actions
 
 
 class ClaudeAdapter(AgentAdapter):
@@ -123,6 +123,7 @@ class ClaudeAdapter(AgentAdapter):
                 FileAction(
                     path=self.config_paths(scope, project_root)[0],
                     kind="mcp",
+                    hold=hold_json_mcp,
                     render=render_json_mcp,
                     unrender=strip_json_mcp,
                 )
@@ -133,12 +134,5 @@ class ClaudeAdapter(AgentAdapter):
             # pre-#560 global install left behind.
             actions.append(self._instructions_action(scope, project_root, for_uninstall))
         if seed_permissions:
-            actions.append(
-                FileAction(
-                    path=self._permissions_path(scope, project_root),
-                    kind="permissions",
-                    render=render_claude_permissions,
-                    unrender=strip_claude_permissions,
-                )
-            )
+            actions.extend(permission_actions(self._permissions_path(scope, project_root)))
         return actions

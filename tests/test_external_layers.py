@@ -175,6 +175,36 @@ def test_an_external_layer_cannot_be_the_source_of_a_contract(tmp_path: Path):
         run_contracts(root)
 
 
+def _external_source_project(root: Path) -> Path:
+    """A project whose `orm` layer exists only as an external node, used as a forbid source."""
+    root = _project(root, domain_imports_orm=True)
+    (root / "archy.yaml").write_text(
+        "layers:\n"
+        "  domain: {modules: ['myapp.domain.**']}\n"
+        f"  orm: {{modules: ['{EXTERNAL}.**']}}\n"
+        "forbid:\n  - {from: orm, to: domain}\n"
+    )
+    return root
+
+
+def test_check_refuses_an_external_layer_as_forbid_source(tmp_path: Path):
+    root = _external_source_project(tmp_path)
+
+    result = CliRunner().invoke(main, ["check", str(root)])
+
+    assert result.exit_code == 2, result.output
+    assert "source of a forbid rule" in result.output
+    assert "cannot be a source" in result.output
+    assert "No layer violations" not in result.output
+
+
+def test_mcp_check_refuses_an_external_layer_as_forbid_source(tmp_path: Path):
+    root = _external_source_project(tmp_path)
+
+    with pytest.raises(LayerConfigError, match="cannot be a source"):
+        run_check(root, config_path=None)
+
+
 DEEP = f"{EXTERNAL}.orm.**"
 
 

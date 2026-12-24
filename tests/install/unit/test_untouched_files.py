@@ -229,7 +229,8 @@ def test_an_entry_that_cannot_be_edited_in_place_is_reserialized_without_comment
 def test_a_refused_codex_config_stops_the_whole_uninstall(simulate_os):
     home = simulate_os("linux").home
     _run("install", "--target", "cursor", "--yes")
-    _write(home, {".codex/config.toml": (_UNEDITABLE[0] + "# mine\n").encode()})
+    own = 'mcp_servers = { archy = { command = "uvx", args = ["archy", "mcp"] } } # mine\n'
+    _write(home, {".codex/config.toml": own.encode()})
     before = _stamps(home)
 
     result = CliRunner().invoke(main, ["uninstall", "--target", "cursor,codex", "--yes"])

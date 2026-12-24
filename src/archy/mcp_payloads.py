@@ -60,6 +60,7 @@ from archy.layers import (
     SdpViolation,
     Violation,
 )
+from archy.parse_models import OpaqueImport
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
 from archy.score_compare_models import ScoreComparison
 
@@ -367,6 +368,7 @@ class GraphNode(BaseModel):
     external: bool
     path: str | None = None
     is_package: bool | None = None
+    opaque_imports: tuple[OpaqueImport, ...] = ()
     instability: float | None = None
     propagation_cost: float | None = None
     edit_risk: float | None = None

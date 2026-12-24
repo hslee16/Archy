@@ -55,9 +55,6 @@ _RULE_NAMES = {
 _LAYER_SIZES = {
     "cli:coverage.layer_sizes.*": "a dict keyed by layer on the CLI, pairs on MCP (SKILL.md)",
 }
-_GAP_REASON = {
-    "cli:namespace_gaps[].reason": "#1810: the CLI adds the reason; MCP `NamespaceGap` lacks it",
-}
 _CONTRACT_TYPE = {
     "cli:contracts.contracts[].type": _TYPE_NAME,
     "mcp:contracts.contracts[].contract_type": _TYPE_NAME,
@@ -177,7 +174,6 @@ CASES: list[Case] = [
         only={
             **_RULE_NAMES,
             **_LAYER_SIZES,
-            **_GAP_REASON,
             "mcp:contracts": "MCP sends null when not asked; the CLI omits the key (SKILL.md)",
         },
         hollow=frozenset(
@@ -199,7 +195,6 @@ CASES: list[Case] = [
         only={
             **_RULE_NAMES,
             **_LAYER_SIZES,
-            **_GAP_REASON,
             **_CONTRACT_TYPE,
         },
         hollow=frozenset(
@@ -342,7 +337,6 @@ CASES: list[Case] = [
             "cli:nodes[].cc_mean": _NO_COMPLEXITY,
             "cli:nodes[].cc_sum": _NO_COMPLEXITY,
             "cli:nodes[].function_count": _NO_COMPLEXITY,
-            "cli:nodes[].opaque_imports": "#1812: not on MCP `GraphNode`",
             "mcp:unresolved": _FOCUS_ONLY,
             "mcp:unresolved_hints": _FOCUS_ONLY,
         },
@@ -374,7 +368,6 @@ CASES: list[Case] = [
         name="cycles",
         cli="cycles {root} --format json",
         tool="archy_cycles",
-        only={**_GAP_REASON},
         hollow=frozenset({"unreadable_dirs"}),
     ),
     Case(
@@ -421,7 +414,6 @@ CASES: list[Case] = [
         cli="score {root} --format json",
         tool="archy_score",
         only={
-            **_GAP_REASON,
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
             "mcp:gate": "MCP sends null without `strict`; the CLI omits the key",
         },
@@ -434,7 +426,6 @@ CASES: list[Case] = [
         args={"strict": True},
         prepare=_record_history,
         only={
-            **_GAP_REASON,
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
         },
         hollow=frozenset({"gate.previous_commit", "note", "unmatched_excludes", "unreadable_dirs"}),
@@ -445,7 +436,7 @@ CASES: list[Case] = [
         tool="archy_score",
         args={"compare_to": "HEAD~3"},
         project="history",
-        only={**_GAP_REASON, "mcp:gate": "MCP sends null without `strict`; the CLI omits the key"},
+        only={"mcp:gate": "MCP sends null without `strict`; the CLI omits the key"},
         hollow=frozenset(
             {
                 "comparison.base_unreadable_dirs",

@@ -15,7 +15,8 @@ dry-run system on a single Linux runner.
 
 archy:owns        DryRunWriteSystem, InstallError, PendingWrites, RealWriteSystem,
                   WriteRecord, WriteSystem, check_writable, write_target
-archy:mirrored-by DryRunWriteSystem -> archy.cli_install, archy.install.runner,
+archy:mirrored-by DryRunWriteSystem -> archy.cli_install,
+                  archy.install.permission_record, archy.install.runner,
                   PendingWrites -> archy.install.base, archy.install.runner,
                   WriteSystem -> archy.install.base, archy.install.runner
 """

@@ -55,6 +55,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
 from archy.contracts_models import ContractCheck
+from archy.contracts_options import read_checked_options
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
@@ -331,7 +332,7 @@ def _drive_import_linter(
     """
     from grimp.exceptions import GrimpException
     from importlinter import configuration
-    from importlinter.application.use_cases import create_report, read_user_options
+    from importlinter.application.use_cases import create_report
     from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
     from importlinter.domain.helpers import MissingImport
@@ -345,7 +346,7 @@ def _drive_import_linter(
             # cwd; chdir into the config's directory for the duration of
             # read+report, then restore.
             os.chdir(config_path.parent)
-            user_options = read_user_options(config_filename=config_path.name)
+            user_options = read_checked_options(config_path)
         _register_contract_types(user_options)
         if vet_roots is not None:
             vet_roots(user_options)
@@ -357,7 +358,7 @@ def _drive_import_linter(
         NoSuchContractType,
         GrimpException,
         InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
-        ValueError,  # includes TOMLDecodeError from either TOML parser
+        ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
     ) as exc:
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc
