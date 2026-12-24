@@ -126,6 +126,18 @@ def discover(limit: int) -> list[dict]:
     them alphabetically and got 40 repos of which most had single-digit commit
     counts, which cannot yield a per-commit rate at all.
     """
+    repos: list[dict] = []
+    for name in sorted(_search_repo_names(limit)):
+        entry = _repo_entry(name)
+        if entry is None:
+            continue
+        repos.append(entry)
+        if len(repos) >= limit:
+            break
+    return sorted(repos, key=lambda r: (-r["stars"], r["repo"]))
+
+
+def _search_repo_names(limit: int) -> set[str]:
     names: set[str] = set()
     for query in SEARCH_QUERIES:
         for page in range(1, 11):
@@ -136,23 +148,23 @@ def discover(limit: int) -> list[dict]:
             names.update(item["repository"]["full_name"] for item in items)
             if len(names) >= limit * 3:
                 break
-    repos: list[dict] = []
-    for name in sorted(names):
-        meta = gh_json(f"repos/{name}")
-        if not meta or meta.get("fork") or meta.get("archived"):
-            continue
-        repos.append(
-            {
-                "repo": name,
-                "stars": meta.get("stargazers_count", 0),
-                "size_kb": meta.get("size", 0),
-                "pushed_at": meta.get("pushed_at"),
-                "default_branch": meta.get("default_branch", "main"),
-            }
-        )
-        if len(repos) >= limit:
-            break
-    return sorted(repos, key=lambda r: (-r["stars"], r["repo"]))
+    return names
+
+
+def _repo_entry(name: str) -> dict | None:
+    """The manifest row for `name`, or None for a repo left out (missing, fork, archived)."""
+    meta = gh_json(f"repos/{name}")
+    if not meta:
+        return None
+    if meta.get("fork") or meta.get("archived"):
+        return None
+    return {
+        "repo": name,
+        "stars": meta.get("stargazers_count", 0),
+        "size_kb": meta.get("size", 0),
+        "pushed_at": meta.get("pushed_at"),
+        "default_branch": meta.get("default_branch", "main"),
+    }
 
 
 def clone(repo: str) -> Path | None:
@@ -365,20 +377,29 @@ def summarize(rows: list[dict]) -> str:
     fixed = sum(1 for r in evaluable if r.get("fixed"))
     lines.append(f"commits that FIXED a standing violation: {fixed}")
 
+    lines += _reach_lines(evaluable)
+    lines += _per_repo_lines(evaluable)
+    return "\n".join(lines)
+
+
+def _reach_lines(evaluable: list[dict]) -> list[str]:
     # Sensitivity, not decoration: a rate of zero from contracts that govern
     # three modules is not evidence the event does not happen.
     reach = [r["files_analyzed"] for r in evaluable if r.get("files_analyzed")]
     contracts = [r["contracts_total"] for r in evaluable if r.get("contracts_total")]
-    if reach:
-        lines.append(
-            f"reach: median {sorted(reach)[len(reach) // 2]} files analyzed, "
-            f"median {sorted(contracts)[len(contracts) // 2] if contracts else 0} contracts"
-        )
+    if not reach:
+        return []
+    return [
+        f"reach: median {sorted(reach)[len(reach) // 2]} files analyzed, "
+        f"median {sorted(contracts)[len(contracts) // 2] if contracts else 0} contracts"
+    ]
 
+
+def _per_repo_lines(evaluable: list[dict]) -> list[str]:
     per_repo: dict[str, list[dict]] = defaultdict(list)
     for row in evaluable:
         per_repo[row["repo"]].append(row)
-    lines.append("\nper repo:")
+    lines = ["\nper repo:"]
     for repo in sorted(per_repo, key=lambda r: -len(per_repo[r])):
         group = per_repo[repo]
         hit = sum(1 for r in group if r["introduced_violation"])
@@ -387,10 +408,10 @@ def summarize(rows: list[dict]) -> str:
             f"  {repo:<44} {hit}/{len(group)} introduced   "
             f"{standing}/{len(group)} commits sit on a broken contract"
         )
-    return "\n".join(lines)
+    return lines
 
 
-def main() -> int:
+def _parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--discover", action="store_true", help="build the corpus manifest")
     ap.add_argument("--measure", action="store_true", help="sample and evaluate commit pairs")
@@ -406,27 +427,37 @@ def main() -> int:
         default=50,
         help="skip repos with fewer Python-touching commits; a rate needs a denominator",
     )
-    args = ap.parse_args()
+    return ap, ap.parse_args()
 
-    if args.discover:
-        repos = discover(args.limit)
-        CORPUS.write_text(json.dumps({"repos": repos}, indent=2, sort_keys=True) + "\n")
-        print(f"# {len(repos)} repos declaring an import-linter architecture -> {CORPUS}")
-        for r in repos[:15]:
-            print(f"  {r['stars']:>6} stars  {r['repo']}")
-        return 0
 
-    ledger = Ledger(LEDGER_PATH)
-    if args.report:
-        rows = [json.loads(line) for line in LEDGER_PATH.read_text().splitlines() if line.strip()]
-        print(summarize([r for r in rows if r.get("status") == "ok"]))
-        return 0
+def _write_corpus(limit: int) -> None:
+    repos = discover(limit)
+    CORPUS.write_text(json.dumps({"repos": repos}, indent=2, sort_keys=True) + "\n")
+    print(f"# {len(repos)} repos declaring an import-linter architecture -> {CORPUS}")
+    for r in repos[:15]:
+        print(f"  {r['stars']:>6} stars  {r['repo']}")
 
-    if not args.measure:
-        ap.print_help()
-        return 0
 
-    corpus = json.loads(CORPUS.read_text())["repos"][: args.repos]
+def _scored_pairs() -> list[dict]:
+    rows = [json.loads(line) for line in LEDGER_PATH.read_text().splitlines() if line.strip()]
+    return [r for r in rows if r.get("status") == "ok"]
+
+
+def _record_pair(ledger: Ledger, key: str, sha: str, row: dict) -> None:
+    if "error" in row:
+        ledger.record(key, row, status="error")
+        return
+    ledger.record(key, row)
+    mark = "VIOLATION" if row.get("introduced_violation") else "ok"
+    print(
+        f"      {sha[:10]} {mark:<10} broken {row.get('broken_before')} -> "
+        f"{row.get('broken_after')}",
+        flush=True,
+    )
+
+
+def _measure_corpus(args: argparse.Namespace, corpus: list[dict], ledger: Ledger) -> int:
+    """Measure every repo in `corpus`; returns how many had no config to measure."""
     rng = random.Random(args.seed)
     skipped_no_config = 0
     for index, entry in enumerate(corpus, 1):
@@ -457,19 +488,30 @@ def main() -> int:
                 continue
             row = measure_pair(tree, sha, args.timeout)
             row["repo"] = repo
-            if "error" in row:
-                ledger.record(key, row, status="error")
-                continue
-            ledger.record(key, row)
-            mark = "VIOLATION" if row.get("introduced_violation") else "ok"
-            print(
-                f"      {sha[:10]} {mark:<10} broken {row.get('broken_before')} -> "
-                f"{row.get('broken_after')}",
-                flush=True,
-            )
+            _record_pair(ledger, key, sha, row)
+    return skipped_no_config
 
-    rows = [json.loads(line) for line in LEDGER_PATH.read_text().splitlines() if line.strip()]
-    print("\n" + summarize([r for r in rows if r.get("status") == "ok"]))
+
+def main() -> int:
+    ap, args = _parse_args()
+
+    if args.discover:
+        _write_corpus(args.limit)
+        return 0
+
+    ledger = Ledger(LEDGER_PATH)
+    if args.report:
+        print(summarize(_scored_pairs()))
+        return 0
+
+    if not args.measure:
+        ap.print_help()
+        return 0
+
+    corpus = json.loads(CORPUS.read_text())["repos"][: args.repos]
+    skipped_no_config = _measure_corpus(args, corpus, ledger)
+
+    print("\n" + summarize(_scored_pairs()))
     if skipped_no_config:
         print(
             f"\ncorpus attrition: {skipped_no_config} of {len(corpus)} repos matched the code "

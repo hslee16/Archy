@@ -27,6 +27,7 @@ import sys
 import time
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.duplicates import compute_near_duplicates
@@ -49,11 +50,7 @@ def run_project(root: Path) -> dict | None:
     return row
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--stdout", action="store_true")
-    args = parser.parse_args()
-
+def _sweep_rows() -> list[dict]:
     rows: list[dict] = []
     for proj in load_manifest():
         name = proj["name"]
@@ -72,7 +69,10 @@ def main() -> int:
         rows.append({"name": name, **result})
         cell = result[0.8]
         print(f"  @0.8 clusters={cell['count']:4d} ({cell['secs']}s)", file=sys.stderr)
+    return rows
 
+
+def _format_report(rows: list[dict]) -> str:
     out: list[str] = []
     out.append("# Type-3 near-miss threshold sweep (#246)")
     out.append("")
@@ -111,7 +111,25 @@ def main() -> int:
         "alike), record the rate + the dominant FP pattern. See RESEARCH_METRICS §12h."
     )
 
-    report = "\n".join(out) + "\n"
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--stdout", action="store_true")
+    args = parser.parse_args()
+
+    rows = _sweep_rows()
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        # Not `secs`: fast projects rightly all round to 0.0.
+        per_project={
+            "modules": [r["modules"] for r in rows],
+            **{f"clusters@{t}": [r[t]["count"] for r in rows] for t in THRESHOLDS},
+        },
+    )
+    report = _format_report(rows)
     if args.stdout:
         sys.stdout.write(report)
     else:

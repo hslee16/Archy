@@ -429,8 +429,14 @@ def test_cc_aggregates_with_no_functions_are_zero():
 @pytest.mark.parametrize("compute", [compute_modularity, compute_modularity_weighted])
 @pytest.mark.parametrize(
     ("nodes", "edges", "communities"),
-    [([], [], 1), (["a"], [], 1), (["a", "b", "c"], [], 3), (["a"], [("a", "a")], 1)],
-    ids=["empty", "one-node", "no-edges", "one-node-self-loop"],
+    [
+        ([], [], 1),
+        (["a"], [], 1),
+        (["a", "b", "c"], [], 3),
+        (["a"], [("a", "a")], 1),
+        (["a", "b"], [("a", "a")], 2),
+    ],
+    ids=["empty", "one-node", "no-edges", "one-node-self-loop", "only-self-imports"],
 )
 def test_a_graph_with_nothing_to_partition_is_vacuously_modular(
     compute, nodes: list[str], edges: list[tuple[str, str]], communities: int
@@ -454,6 +460,21 @@ def test_two_connected_nodes_are_partitioned_not_waved_through(compute):
 
     assert (communities, raw_q) == (1, pytest.approx(0.0))
     assert score == pytest.approx(1 / 3)
+
+
+@pytest.mark.parametrize("compute", [compute_modularity, compute_modularity_weighted])
+def test_modularity_ignores_self_imports(compute):
+    # Each source imports both targets. Every directed edge has its expected
+    # weight (2 * 2 / 4 = 1), so no partition has positive Q (#1596).
+    g = _g(("c", "a"), ("c", "b"), ("d", "a"), ("d", "b"))
+    g.add_edge("a", "a", call_count=9)
+
+    score, communities, raw_q = compute(g)
+
+    assert raw_q == pytest.approx(0.0)
+    assert score == pytest.approx(1 / 3)
+    assert communities == 1
+    assert g.has_edge("a", "a")
 
 
 def test_equality_ignores_self_import_out_degree():

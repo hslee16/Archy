@@ -109,6 +109,10 @@ raw, un-normalized value is preserved on `Score.inputs` for diagnostics.
 > communities of modules that depend on each other more than on
 > outsiders.
 
+Both modularity calculations exclude self-imports before partitioning
+and computing Q. A self-import connects no distinct modules. It still
+counts as a cycle for acyclicity.
+
 archy partitions the graph using NetworkX's
 [`greedy_modularity_communities`][nx-greedy], which implements the
 [Clauset–Newman–Moore][cnm-paper] greedy agglomeration: start with each
@@ -157,8 +161,8 @@ This maps the canonical `[-0.5, 1.0]` range onto `[0, 1]`.
   edgeless graph (or one with fewer than two modules) scores `1.0`
   vacuously; on very small non-empty graphs (a single edge, a 3-chain,
   or a star), greedy agglomeration places every node in one community
-  with `Q = 0`, which normalizes to `0.333`. So the first import in a
-  project drops modularity from `1.0` to `0.333`, and the metric stops
+  with `Q = 0`, which normalizes to `0.333`. So the first import between distinct
+  modules drops modularity from `1.0` to `0.333`, and the metric stops
   being informative until the graph is large enough to form separate
   communities.
 

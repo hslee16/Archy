@@ -31,6 +31,7 @@ from archy.diff import (
     ViolationSetDiff,
 )
 from archy.layers_models import ForbidRule, ReachViolation, RequiredRule, SdpViolation, Violation
+from archy.ratchet import StrictEdge, StrictFinding, StrictVerdict
 from tests.cli_helpers import (
     _make_absent_layers_project,
     _make_layered_project,
@@ -39,6 +40,7 @@ from tests.cli_helpers import (
     _snapshot_findings_only,
     _strict,
 )
+from tests.git_helpers import git
 from tests.git_helpers import init_git_repo as _init_git_repo
 
 RULE = ForbidRule(from_layer="core", to_layer="cli")
@@ -139,7 +141,7 @@ def test_a_diff_reports_each_added_finding_and_none_that_were_resolved():
         "::error title=archy required-reach violation::pkg.a does not reach pkg.reg"
         "; the baseline did not have it",
         "::error file=pkg/a.py,line=2,title=archy new cycle::new import cycle of 2 module(s): "
-        "pkg.a -> pkg.b -> pkg.a",
+        "pkg.a, pkg.b",
     ]
 
 
@@ -315,6 +317,24 @@ def test_strict_diff_annotates_each_new_cycle_as_an_error_and_still_fails(
     errors = [ln for ln in result.stdout.splitlines() if ln.startswith("::error ")]
     assert len(errors) == 2  # a<->b and c<->d are the two new cycles
     assert all("title=archy new cycle" in ln and "file=pkg/" in ln for ln in errors)
+    assert "# strict: FAIL" in result.stdout
+
+
+def test_strict_diff_annotates_a_refused_verdict(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    project = _make_layered_project(tmp_path, with_violation=True)
+    monkeypatch.chdir(project)
+    assert _snapshot_findings_only(project).exit_code == 0
+    (project / "archy.yaml").unlink()
+
+    result = _strict(project, "--format", "github")
+
+    assert result.exit_code == 1, result.output
+    errors = [ln for ln in result.stdout.splitlines() if ln.startswith("::error ")]
+    assert len(errors) == 1
+    assert errors[0].startswith(
+        "::error title=archy strict verdict refused::the baseline records 1 layer violation(s)"
+    )
+    assert "no archy.yaml was found" in errors[0]
     assert "# strict: FAIL" in result.stdout
 
 
@@ -521,3 +541,65 @@ def test_github_diff_annotations_anchor_violation_and_cycle_from_subdirectory(
         or line.startswith("::warning file=app/myapp/b.py,line=1,")
         for line in lines
     ), result.stdout
+
+
+def test_strict_annotations_follow_the_verdict_on_each_cycle(tmp_path: Path):
+    """HEAD has a <-> b. Growing it through c is carried by the ratchet, so it is
+    a warning; a new d <-> e cycle fails, at an edge no baseline cycle had."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text("import pkg.b\n")
+    (pkg / "b.py").write_text("import pkg.a\n")
+    (pkg / "d.py").write_text("import pkg.e\n")
+    (pkg / "e.py").write_text("")
+    _init_git_repo(tmp_path)
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "base")
+    (pkg / "a.py").write_text("import pkg.b\nimport pkg.c\n")
+    (pkg / "c.py").write_text("import pkg.a\n")
+    (pkg / "e.py").write_text("import pkg.d\n")
+
+    result = CliRunner().invoke(
+        main, ["diff", str(tmp_path), "--since", "HEAD", "--strict", "--format", "github"]
+    )
+
+    cycles = [ln for ln in result.output.splitlines() if "import cycle of" in ln]
+    errors = [ln for ln in cycles if ln.startswith("::error ")]
+    warnings = [ln for ln in cycles if ln.startswith("::warning ")]
+    assert result.exit_code == 1, result.output
+    assert errors == [
+        "::error file=pkg/d.py,line=1,title=archy new cycle::new import cycle of 2 module(s): "
+        "pkg.d, pkg.e"
+    ]
+    assert len(warnings) == 1, result.output
+    assert (
+        "carried by the ratchet::import cycle of 3 module(s): pkg.a, pkg.b, pkg.c" in (warnings[0])
+    )
+
+
+def test_a_strict_cycle_error_is_anchored_on_a_closing_edge():
+    """a -> b was already in a cycle, so only c -> a closed this one."""
+    cycle = Cycle(
+        modules=("pkg.a", "pkg.b", "pkg.c"),
+        edges=(
+            CycleEdge(source="pkg.a", target="pkg.b", lines=(1,), path="pkg/a.py"),
+            CycleEdge(source="pkg.c", target="pkg.a", lines=(2,), path="pkg/c.py"),
+        ),
+    )
+    finding = StrictFinding(
+        kind="cycle",
+        modules=cycle.modules,
+        edges=(StrictEdge(source="pkg.c", target="pkg.a"),),
+        detail="",
+    )
+    result = DiffReport(
+        score_delta=None,
+        cycles=CycleSetDiff(added=(cycle,), resolved=()),
+        violations=ViolationSetDiff(added=(), resolved=()),
+        strict=StrictVerdict(baseline="HEAD", findings=(finding,)),
+    )
+
+    (note,) = diff_annotations(result, strict=True, root=Path.cwd())
+
+    assert (note.level, note.path, note.line) == ("error", "pkg/c.py", 2)

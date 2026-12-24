@@ -2,21 +2,23 @@
 
 from __future__ import annotations
 
+from archy.dsm import DEFAULT_MAX_DSM_CELLS
 from archy.duplicates import DEFAULT_MIN_SIZE
-from archy.mcp_runs_graph import DEFAULT_MAX_DSM_CELLS
 from archy.refactor import DEFAULT_MIN_RISK
 
 ARCHY_SCORE_DESCRIPTION = (
-    "Compute the composite quality score (modularity, acyclicity, depth, "
-    "equality, complexity - geometric mean of five axes) for a Python "
-    "project. `view='current'` (the DEFAULT) returns the five-axis score "
+    "Score the code quality and architecture health of a Python project: a composite "
+    "of five axes (modularity, acyclicity, depth, equality, complexity; geometric "
+    "mean). `view='current'` (the DEFAULT) returns the five-axis score "
     "payload; optionally append the result to .archy/history.jsonl "
     "(record=True) and/or compare against the most recent same-scope run as "
     "a regression gate (strict=True). Without a match, the newest legacy row "
     "is used with a scope-unknown reason; history with only opposite-scope rows "
     "fails unless record=True. "
     "Empty history passes without a comparison. `strict_tolerance` must be in "
-    "[0, 1] (default 0.02). `compare_to=REF` (a git ref) adds `comparison`: "
+    "[0, 1] (default 0.02). `depth_chain` is what sets `depth`: one longest "
+    "import chain, how many tie and how many of those start in a test; null at "
+    "depth 0. `compare_to=REF` (a git ref) adds `comparison`: "
     "findings added and resolved since REF (cycles, rule violations, function "
     "smells), then the score change. It reports and never gates, so it takes "
     "no strict, no non-default strict_tolerance, no record and no "
@@ -34,8 +36,9 @@ ARCHY_SCORE_DESCRIPTION = (
 )
 
 ARCHY_CYCLES_DESCRIPTION = (
-    "Find import cycles (Tarjan SCCs of size >= min_size, plus self-loops) "
-    "in a Python project. Returns import-time cycles first, then largest-first. A cycle with "
+    "Find circular imports (import cycles) in a Python project, as Tarjan SCCs of "
+    "size >= min_size plus self-loops. Returns import-time cycles first, then "
+    "largest-first. A cycle with "
     "`import_time=false` is deferred: every path round it crosses an import "
     "inside a function or a PEP 810 `lazy import`, so it cannot fail while "
     "modules load. It still counts as a cycle. Each cycle's "
@@ -48,8 +51,9 @@ ARCHY_CYCLES_DESCRIPTION = (
 )
 
 ARCHY_CHECK_DESCRIPTION = (
-    "**Call after any Python edit that adds, removes, or changes an "
-    "import statement.** Returns forbidden direct edges between layers "
+    "**Call after any Python edit that adds, removes, or changes an import "
+    "statement**: does an import break a layer rule? Returns forbidden direct edges "
+    "between layers "
     "declared in archy.yaml under `violations`, plus Stable Dependencies "
     "Principle violations (when `sdp.enabled: true` in archy.yaml) under "
     "`sdp_violations`. Empty lists on both mean no direct boundary "
@@ -84,7 +88,8 @@ ARCHY_CHECK_DESCRIPTION = (
 )
 
 ARCHY_SNAPSHOT_DESCRIPTION = (
-    "Capture score, cycles, and layer violations to .archy/baseline.json "
+    "Save a baseline before editing: score, cycles, and layer violations, written to "
+    ".archy/baseline.json "
     "as a baseline that archy_diff will compare against. Call at the "
     "start of an editing session. Also returns `invariant_brief`: the "
     "constraints to know before your first edit (declared layers, "
@@ -96,11 +101,13 @@ ARCHY_SNAPSHOT_DESCRIPTION = (
 )
 
 ARCHY_DIFF_DESCRIPTION = (
-    "Compare the current project state to the last snapshot. Returns "
+    "Did my edit add a new import cycle or layer violation? Compares the project "
+    "before and after, against the last snapshot. Returns "
     "a risk-weighted `summary` (headline + top regressions / "
     "improvements), per-component score deltas, and the cycles and "
     "layer violations that have been added or resolved since the "
-    "baseline. `smells` lists the function smells (as `archy_health`) "
+    "baseline (`cycles.grown` lists old cycles now inside a larger added "
+    "one, which are not resolved). `smells` lists the function smells (as `archy_health`) "
     "`gained` and `cleared`, a report that changes `strict` only with "
     "`strict_smells=True` (needs `strict=True`; a baseline whose smells cannot be "
     "compared says so in `strict.smells_unchecked`); a moved "
@@ -127,22 +134,35 @@ ARCHY_DIFF_DESCRIPTION = (
     "differ from the ref: 0 means nothing was compared, not that the change is clean. "
     "`scan_mismatch` lists how the baseline was built differently "
     "from this scan (the graph-semantics number): an added cycle may then "
-    "come from the resolver, not the code. A note only."
+    "come from the resolver, not the code. A note only. `depth_chain` (as in "
+    "`archy_score`) is set only when the depth axis moved."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
-    "Counterfactual pre-edit check: given a proposed import-edge delta "
+    "Before writing an import: would adding it create a cycle or violate the "
+    "layering? Counterfactual pre-edit check: given a proposed edge delta "
     "(`add` / `remove` lists of {from, to} module-or-path pairs), return "
-    "the structural consequence BEFORE any file is written -- new/resolved "
+    "the structural consequence BEFORE any file is written -- new, grown and resolved "
     "cycles, cycle-closing edges, new layer/SDP violations, per-axis score "
     "delta, and the propagation_cost change -- with a risk-ranked "
-    "`summary` phrased conditionally ('would form a cycle'). Use it to "
+    "`summary` phrased conditionally ('would form a cycle'). `unmoved_axes` "
+    "says why an axis delta reads 0.000, where the graph establishes why; an "
+    "axis missing from it has no established reason. Use it to "
     "test a refactoring hypothesis and reshape the plan before editing. "
+    "To predict a module or package move or rename, pass `move` (a list of "
+    "{from, to}: a module name or path, and the new module name): every import "
+    "of it is rewritten first, so do not list its edges in `add` / `remove`. "
+    "`applied.moves[].unresolved` names the places you must rewrite by hand "
+    "(relative imports, package `__init__` re-exports, string imports, script "
+    "and entry point targets, a new directory with no `__init__.py`) and makes "
+    "`applied.coverage` `partial`. A `from` that matches no "
+    "module is refused with near misses. As in `archy_diff`, a cycle or violation "
+    "that only changed its module names shows as one resolved plus one added. "
     "Endpoints matching no internal module are returned in "
     "`applied.unresolved` with a `did you mean` in "
     "`applied.unresolved_hints`; a spec that could not be applied is "
     "listed in `applied.skipped`, and `applied.coverage` is `none` when "
-    "no requested edge was simulated (the zero deltas then describe an "
+    "no requested edge or move was simulated (the zero deltas then describe an "
     "unchanged graph, not a free edit) or `partial` when some were. "
     "Caveat: it models the graph delta you "
     "describe, not arbitrary code edits (it cannot move the complexity "
@@ -153,7 +173,8 @@ ARCHY_SIMULATE_DESCRIPTION = (
 )
 
 ARCHY_BRIEF_DESCRIPTION = (
-    "**Call once, before starting on an unfamiliar repository.** "
+    "**Call once, before starting on an unfamiliar repository**, for an overview of "
+    "its architecture and conventions. "
     "Composes `archy_conventions` (naming, mirrored surfaces, gates, "
     "export and doc gaps), the layer `coverage` of `archy.yaml` and, "
     "with `contracts=True`, the transitive import-linter verdict, into "
@@ -209,13 +230,16 @@ ARCHY_CONVENTIONS_DESCRIPTION = (
     "for reporting a family (default 2, raise it on a large project "
     "to cut noise). `include_tests` censuses test modules too "
     "(default false: test fixtures dilute a real family). This "
-    "report is RANKED and truncated, so absence from it proves "
+    "report is RANKED and truncated: `naming`, `surfaces`, `bases` "
+    "and `registries` hold at most `top_n` rows (default 12) and "
+    "`totals` counts each section before the cut, so absence from it proves "
     "nothing; for a negative (`does risk import hotspots`) call "
     "`archy_module_view` instead."
 )
 
 ARCHY_MODULE_VIEW_DESCRIPTION = (
-    "**Call when the question is a NEGATIVE.** `archy_conventions` "
+    "**Is this module unused, or imported by nothing?** Call when the question is a "
+    "NEGATIVE. `archy_conventions` "
     "ranks and truncates, so a module's absence from it means "
     "nothing; every list here is COMPLETE for the one `module` "
     "named, so absence IS the answer, about STATIC edges only: an "
@@ -243,7 +267,8 @@ ARCHY_MODULE_VIEW_DESCRIPTION = (
 )
 
 ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
-    "Ranked refactor-priority list (replaces the removed archy_hotspots "
+    "What should I refactor next? Ranked hotspots and high-risk modules (replaces the "
+    "removed archy_hotspots "
     "and archy_high_risk_modules via `lens`). `lens='fused'` (the "
     "DEFAULT) merges the behavioral lens (cyclomatic complexity x git "
     "churn) and the structural lens (the edit-risk composite: central "
@@ -275,7 +300,7 @@ ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION = (
 )
 
 ARCHY_DUPLICATES_DESCRIPTION = (
-    "Cluster functions with an identical normalized body shape "
+    "Find duplicate code: clusters functions with an identical normalized body shape "
     "(identifiers/literals folded to placeholders). Returns two tiers: "
     "`duplicates` (the primary 'likely duplicate' list to investigate) "
     "and `variants` (demoted clusters that are likely intentional: "
@@ -295,7 +320,8 @@ ARCHY_DUPLICATES_DESCRIPTION = (
     "`near_miss=true` (opt-in, slower) adds a `near_miss` tier: Type-3 "
     "(gapped) clones - a copy with statements inserted/removed that the "
     "exact shape-hash cannot see - found by token-multiset overlap, each "
-    "with a `similarity`. LOWER confidence than the shape tiers; use it "
+    "with a `similarity`, and listing any exact copies too. LOWER confidence "
+    "than the shape tiers; use it "
     "for recall (the exact hash finds ~0% of Type-3). "
     "`near_truncated=true` means that pass hit its comparison budget: "
     "near-miss clusters may be missing, partial or split, so don't read "
@@ -307,7 +333,8 @@ ARCHY_DUPLICATES_DESCRIPTION = (
 )
 
 ARCHY_IMPACT_DESCRIPTION = (
-    "Given a list of changed file paths, return what they affect. "
+    "Which tests does this change affect, and what depends on these files "
+    "(`mode='affected'` for tests)? Takes a list of changed file paths. "
     "Relative `files` are tried under `path` first; missing paths are "
     "retried at its git work-tree root and used if they exist there, inside `path`. "
     "`mode='blast'` (the DEFAULT) returns the internal modules that "
@@ -370,6 +397,7 @@ ARCHY_IMPACT_DESCRIPTION = (
     "commit is refused. In a uv workspace, `workspace_members` names the "
     "members (by project name) that own a changed or impacted module or test. "
     "Internal modules only. "
+    "An argument of the other mode, set away from its default, is refused. "
     "`co_change=true` (blast mode only, opt-in) adds a `co_changed` list: "
     "modules that historically co-change with the edited set in git but "
     "have NO import/call edge to it, so the structural blast radius above "
@@ -380,13 +408,15 @@ ARCHY_IMPACT_DESCRIPTION = (
 )
 
 ARCHY_GRAPH_DESCRIPTION = (
-    "Inspect the dependency graph. With no `focus`, "
+    "Inspect the dependency graph: what a module imports and what depends on it. With "
+    "no `focus`, "
     "`response_format='summary'` (the DEFAULT, replaces the removed "
     "archy_graph_summary) returns a compact top-N overview (modules by "
     "fan-in, fan-out, PageRank, and edit-risk, plus top external deps; "
     "`top_n` controls N) so a routine call doesn't dump the whole graph "
     "into context; `response_format='full'` returns "
-    "the complete node/edge dump matching `archy graph --format json`, "
+    "the complete node/edge dump matching `archy graph --format json` "
+    "less each edge's `names`, "
     "with each edge naming what made it (`kinds`: import and/or call, "
     "`call_lines`, `type_checking_only`), but refuses graphs larger than "
     "`max_nodes` (default 500, must be >= 1) with a GraphTooLargePayload "
@@ -395,13 +425,18 @@ ARCHY_GRAPH_DESCRIPTION = (
     "removed archy_graph_focus) for a bounded subgraph centered on those "
     "modules: `depth` caps hop distance and `direction` is 'in' (who "
     "depends on me), 'out' (my dependencies), or 'both'; each edge "
-    "carries the source line numbers of the import statements. With "
+    "carries the source line numbers of the import statements. "
+    "`include_names=true` adds each edge's `names`, what the link takes from "
+    "the target (null when unknown, as for `import x`); it is off by default "
+    "for size, applies only with `focus`, and the full dump never carries "
+    "them. With "
     "`focus` set, `response_format`/`max_nodes`/`top_n` do not apply (the "
     "neighborhood is already bounded)."
 )
 
 ARCHY_DSM_DESCRIPTION = (
-    "Design Structure Matrix view of the import graph. "
+    "Design Structure Matrix (DSM) view of the import graph, showing back-edges "
+    "against the dependency order. "
     "`response_format='summary'` (the DEFAULT) returns a compact "
     "overview -- block structure (group labels + sizes), counts, the "
     "back-edges (source later than target in dependency order = the cycle "
@@ -425,8 +460,9 @@ ARCHY_DSM_DESCRIPTION = (
 )
 
 ARCHY_HEALTH_DESCRIPTION = (
-    "List the functions that are over CodeScene-style smell thresholds, each "
-    "with the reason: excess parameters (5 or more), large methods (70 or more "
+    "Code smells: long, complex, deeply nested functions, and files with high overall "
+    "complexity, over CodeScene-style thresholds, "
+    "each with the reason: excess parameters (5 or more), large methods (70 or more "
     "code lines), deep nesting (4 or more levels), complex conditionals (2 or "
     "more boolean operators in one condition). Every finding carries the "
     "smell, the measured `value` and the `threshold` it is flagged from. "
@@ -454,7 +490,9 @@ ARCHY_HEALTH_DESCRIPTION = (
     "A file that cannot be parsed is listed in `skipped` and left out of the "
     "totals, never counted as clean. Complex Method is reported as "
     "`Complex Method (CodeScene count)`, CodeScene's own count at 9 or more, which "
-    "is not the cyclomatic axis of `archy_score` (see `notes`). This is a "
+    "is not the cyclomatic axis of `archy_score` (see `notes`). `Bumpy Road Ahead` "
+    "counts separate chunks of nested logic, and `Overall Code Complexity` is per "
+    "file (`function` is `<module>`), which no comment suppresses. This is a "
     "diagnostic that says which functions are over which thresholds; it does not "
     "say the code is healthier or less buggy, and it is never part of the score."
 )

@@ -160,7 +160,7 @@ honest one, and it is small.
 
 ## Related
 
-- [`docs/PYPI_STATS.md`](PYPI_STATS.md): local-only maintainer notes
+- `docs/PYPI_STATS.md`: local-only maintainer notes
   (gitignored): hand-run curl commands, BigQuery pointers, and interpretation
   notes on mirror share and release-day inflation. Useful when the script
   leaves a question open.

@@ -181,6 +181,19 @@ def test_trend_after_recording(tmp_path: Path):
     assert "score" in result.output
 
 
+def test_trend_json_rows_carry_the_inputs_the_score_was_computed_from(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    runner = CliRunner()
+    scored = runner.invoke(main, ["score", str(project), "--record", "--format", "json"])
+
+    [row] = json.loads(runner.invoke(main, ["trend", str(project), "--format", "json"]).stdout)
+
+    inputs = json.loads(scored.stdout)["inputs"]
+    assert inputs["module_count"] > 0
+    assert row["inputs"] == {name: inputs[name] for name in row["inputs"]}
+    assert len(row["inputs"]) == 6
+
+
 def test_trend_last_rejects_invalid_values(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     result = CliRunner().invoke(main, ["trend", str(project), "--last", "0"])
@@ -304,6 +317,35 @@ def test_score_strict_json_gate_names_the_baseline_row(tmp_path: Path):
     assert gate["previous"] == 0.5
     assert gate["previous_commit"] == "deadbee"
     assert gate["previous_timestamp"] == "2026-05-09T13:45:07Z"
+
+
+@pytest.mark.parametrize(
+    ("command", "directory"),
+    [
+        (["snapshot"], None),
+        (["score", "--record"], None),
+        (["snapshot"], "baseline.json"),
+        (["score", "--record"], "history.jsonl"),
+        (["trend"], "history.jsonl"),
+    ],
+)
+def test_wrong_state_path_type_names_the_path(
+    tmp_path: Path, command: list[str], directory: str | None
+):
+    project = _make_acyclic_project(tmp_path)
+    target = project / ".archy"
+    if directory is None:
+        target.write_text("occupied")
+    else:
+        target /= directory
+        target.mkdir(parents=True)
+
+    result = CliRunner().invoke(main, [*command, str(project)])
+
+    assert result.exit_code == 2, result.exception
+    assert len(result.stderr.splitlines()) == 1
+    assert result.stderr.startswith("Error: ")
+    assert str(target) in result.stderr
 
 
 def test_trend_json_output(tmp_path: Path):

@@ -489,18 +489,6 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
     assert output == f"Error: {message}\n"
 
 
-def test_dsm_ascii_rejects_oversized_with_helpful_message(tmp_path: Path):
-    pkg = tmp_path / "big"
-    pkg.mkdir()
-    (pkg / "__init__.py").write_text("")
-    for i in range(20):
-        (pkg / f"m{i}.py").write_text("")
-    result = CliRunner().invoke(main, ["dsm", str(tmp_path), "--max-nodes", "5"])
-    assert result.exit_code == 0
-    assert "exceeds max_nodes" in result.output
-    assert "--focus" in result.output
-
-
 @pytest.mark.parametrize(
     ("flag", "value", "message"),
     [

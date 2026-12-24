@@ -75,6 +75,19 @@ def graph_for(tree: Path, cfg: dict) -> nx.DiGraph:
     return build_graph(tree, ignored_dirs=DEFAULT_IGNORED_DIRS | set(cfg.get("exclude", [])))
 
 
+def _layer_index(cfg: dict, graph: nx.DiGraph) -> tuple[dict[str, str], dict[str, int]]:
+    """Module -> layer, and how many module matches each layer got."""
+    index: dict[str, str] = {}
+    sizes: dict[str, int] = defaultdict(int)
+    for layer, body in cfg["layers"].items():
+        patterns = body["modules"]
+        for qualname in graph.nodes:
+            if any(_compile_pattern(p).fullmatch(qualname) for p in patterns):
+                index[qualname] = layer
+                sizes[layer] += 1
+    return index, dict(sizes)
+
+
 def evaluate(
     tree: Path, cfg: dict, graph: nx.DiGraph | None = None
 ) -> tuple[dict[str, int], Counter, dict[str, str]]:
@@ -85,21 +98,14 @@ def evaluate(
     """
     if graph is None:
         graph = graph_for(tree, cfg)
-    index: dict[str, str] = {}
-    sizes: dict[str, int] = defaultdict(int)
-    for layer, body in cfg["layers"].items():
-        patterns = body["modules"]
-        for qualname in graph.nodes:
-            if any(_compile_pattern(p).fullmatch(qualname) for p in patterns):
-                index[qualname] = layer
-                sizes[layer] += 1
+    index, sizes = _layer_index(cfg, graph)
     rules = {(r["from"], r["to"]) for r in cfg["forbid"]}
     fires: Counter = Counter()
     for src, dst in graph.edges:
         pair = (index.get(src), index.get(dst))
         if pair in rules:
             fires[pair] += 1
-    return dict(sizes), fires, index
+    return sizes, fires, index
 
 
 def module_path(graph: nx.DiGraph, qualname: str) -> Path | None:
@@ -167,6 +173,47 @@ def check_base_commits(limit: int) -> bool:
     return ok
 
 
+def _canary_edit(graph: nx.DiGraph, members: dict[str, list[str]], rule: dict):
+    """(victim, imported, victim's file) that would break `rule`, or None."""
+    sources = sorted(members.get(rule["from"], []))
+    targets = sorted(members.get(rule["to"], []))
+    if not sources or not targets:
+        return None
+    victim, imported = sources[0], targets[0]
+    path = module_path(graph, victim)
+    if path is None:
+        return None
+    return victim, imported, path
+
+
+def _canary_repo(name: str, tree: Path) -> bool:
+    """Break the first breakable rule of one repo and check that it is reported."""
+    cfg = load_config(name)
+    graph = graph_for(tree, cfg)
+    _, _, index = evaluate(tree, cfg, graph)
+    members: dict[str, list[str]] = defaultdict(list)
+    for qualname, layer in index.items():
+        members[layer].append(qualname)
+    for rule in cfg["forbid"]:
+        edit = _canary_edit(graph, members, rule)
+        if edit is None:
+            continue
+        victim, imported, path = edit
+        original = path.read_text()
+        # try/finally, because a crash between the two writes would leave a
+        # cached clone dirty and silently poison every later check.
+        try:
+            path.write_text(f"{original}\nimport {imported}  # q1b canary\n")
+            _, fires, _ = evaluate(tree, cfg)
+        finally:
+            path.write_text(original)
+        fired = fires.get((rule["from"], rule["to"]), 0)
+        status = "ok   " if fired else "DEAD "
+        print(f"  {status} {name:<20} {victim} -> {imported}: {fired} violation(s)")
+        return bool(fired)
+    return True
+
+
 def check_canary() -> bool:
     """Append one violating import per repo and assert the ruleset notices.
 
@@ -177,36 +224,8 @@ def check_canary() -> bool:
     ok = True
     for name in sorted(REPO_DIR.values()):
         tree = CACHE / name
-        if not tree.exists():
-            continue
-        cfg = load_config(name)
-        graph = graph_for(tree, cfg)
-        _, _, index = evaluate(tree, cfg, graph)
-        members: dict[str, list[str]] = defaultdict(list)
-        for qualname, layer in index.items():
-            members[layer].append(qualname)
-        for rule in cfg["forbid"]:
-            sources = sorted(members.get(rule["from"], []))
-            targets = sorted(members.get(rule["to"], []))
-            if not sources or not targets:
-                continue
-            victim, imported = sources[0], targets[0]
-            path = module_path(graph, victim)
-            if path is None:
-                continue
-            original = path.read_text()
-            # try/finally, because a crash between the two writes would leave a
-            # cached clone dirty and silently poison every later check.
-            try:
-                path.write_text(f"{original}\nimport {imported}  # q1b canary\n")
-                _, fires, _ = evaluate(tree, cfg)
-            finally:
-                path.write_text(original)
-            fired = fires.get((rule["from"], rule["to"]), 0)
-            status = "ok   " if fired else "DEAD "
-            print(f"  {status} {name:<20} {victim} -> {imported}: {fired} violation(s)")
-            ok &= bool(fired)
-            break
+        if tree.exists():
+            ok &= _canary_repo(name, tree)
     return ok
 
 

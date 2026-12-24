@@ -73,3 +73,33 @@ def test_the_missing_config_error_names_every_place_looked(tmp_path: Path):
     message = str(raised.value)
     for place in (".importlinter", "setup.cfg", "pyproject.toml"):
         assert place in message
+
+
+def test_setup_cfg_contract_wins_over_dot_importlinter(tmp_path: Path):
+    project = _project(tmp_path)
+    (project / "setup.cfg").write_text(_SETUP_CFG, encoding="utf-8")
+    (project / ".importlinter").write_text(
+        "[importlinter]\nroot_package = pkg\n"
+        "[importlinter:contract:x]\nname = no b from a\ntype = forbidden\n"
+        "source_modules =\n    pkg.b\nforbidden_modules =\n    pkg.a\n",
+        encoding="utf-8",
+    )
+    result = run_contracts(project)
+    assert [c.name for c in result.contracts] == ["no a from b"]
+    assert result.broken == 1
+
+    explicit = run_contracts(project, config_filename=project / ".importlinter")
+    assert [c.name for c in explicit.contracts] == ["no b from a"]
+    assert explicit.verified
+
+
+def test_setup_cfg_without_contracts_falls_through_to_dot_importlinter(tmp_path: Path):
+    project = _project(tmp_path)
+    (project / "setup.cfg").write_text("[metadata]\nname = pkg\n", encoding="utf-8")
+    (project / ".importlinter").write_text(_SETUP_CFG, encoding="utf-8")
+    (project / "pyproject.toml").write_text(
+        _PYPROJECT.replace("no a from b", "pyproject contract"), encoding="utf-8"
+    )
+    result = run_contracts(project)
+    assert [c.name for c in result.contracts] == ["no a from b"]
+    assert result.broken == 1

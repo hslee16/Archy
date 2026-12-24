@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 import click
@@ -43,6 +44,7 @@ from archy.contracts import (
 from archy.graph import (
     ScanTooLargeError,
     build_graph,
+    unmatched_excludes,
 )
 from archy.graph_namespace import NamespaceGap
 from archy.layers import (
@@ -77,7 +79,8 @@ from archy.scan_config import (
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
         "error per finding that fails the check, which GitHub shows as an annotation "
-        "on the pull request's diff."
+        "on the pull request's diff, plus a warning for each file that did not "
+        "parse cleanly."
     ),
 )
 @click.option(
@@ -145,6 +148,7 @@ def check(
                     root=path,
                     sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
                     presence_failure=presence_failure,
+                    unparsed_files=run.unparsed_files,
                 )
             ):
                 click.echo(line)
@@ -171,6 +175,7 @@ class _CheckRun(BaseModel):
     namespace_gaps: tuple[NamespaceGap, ...] = ()
     unreadable_dirs: tuple[str, ...] = ()
     unparsed_files: tuple[str, ...] = ()
+    unmatched_excludes: tuple[str, ...] = ()
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
@@ -186,7 +191,8 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
     try:
-        g = build_graph(path, **scan_kwargs(config))
+        scan = scan_kwargs(config)
+        g = build_graph(path, **scan)
     except ScanTooLargeError as exc:
         raise Refusal(str(exc)) from exc
     violations = find_violations(g, config)
@@ -213,6 +219,9 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(g.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(
+            path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
+        ),
     )
 
 
@@ -235,6 +244,8 @@ def _check_payload(run: _CheckRun) -> dict:
             reason = f"`--contracts` produced no transitive verdict ({error})."
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     payload = {
+        "passed": not _check_fails(run),
+        "config_path": str(run.config_path),
         "violations": _violations_to_json(list(run.violations)),
         "required_violations": _reach_violations_to_json(list(run.reach_violations)),
         "sdp_violations": _sdp_violations_to_json(list(run.sdp_violations)),
@@ -245,6 +256,7 @@ def _check_payload(run: _CheckRun) -> dict:
         "namespace_gaps": _namespace_gaps_to_json(run.namespace_gaps),
         "unreadable_dirs": list(run.unreadable_dirs),
         "unparsed_files": list(run.unparsed_files),
+        "unmatched_excludes": list(run.unmatched_excludes),
         # A clean verdict has to say what it looked at. The text output has
         # carried this since v0.46 and the JSON did not, so a machine reader
         # could not tell "checked transitively and clean" from "never
@@ -263,29 +275,37 @@ def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     if config.required:
         click.echo(_reach_violations_to_text(list(run.reach_violations), config.required))
     click.echo(_coverage_to_text(coverage))
-    for line in _namespace_gap_lines(run.namespace_gaps):
-        click.echo(line)
-    hints = _pattern_hints_to_text(coverage)
-    if hints:
-        click.echo(hints)
+    _echo_lines(_namespace_gap_lines(run.namespace_gaps))
+    _echo_if(_pattern_hints_to_text(coverage))
     if run.contracts is None:
-        handoff = _contracts_handoff_to_text(config, coverage, list(run.violations))
-        if handoff:
-            click.echo(handoff)
-    presence = _presence_to_text(coverage, config.min_layers_present)
-    if presence:
-        click.echo(presence)
-    if show_unlayered and coverage.unlayered_modules:
-        for module in coverage.unlayered_modules:
-            click.echo(f"#     {module}")
+        _echo_if(_contracts_handoff_to_text(config, coverage, list(run.violations)))
+    _echo_if(_presence_to_text(coverage, config.min_layers_present))
+    if show_unlayered:
+        _echo_lines(f"#     {module}" for module in coverage.unlayered_modules)
     if config.sdp.enabled:
-        click.echo("")
-        click.echo(_sdp_violations_to_text(list(run.sdp_violations), config.sdp.tolerance))
-        if run.sdp_violations and config.sdp.mode == "warn":
-            click.echo("# (sdp.mode=warn; not failing the gate)")
+        _echo_sdp_section(run)
     if run.contracts is not None:
         click.echo("")
         click.echo(_contracts_outcome_to_text(run.contracts))
+
+
+def _echo_lines(lines: Iterable[str]) -> None:
+    for line in lines:
+        click.echo(line)
+
+
+def _echo_if(text: str | None) -> None:
+    """Echo `text` unless it is empty or None, as a renderer that has nothing to say."""
+    if text:
+        click.echo(text)
+
+
+def _echo_sdp_section(run: _CheckRun) -> None:
+    sdp = run.config.sdp
+    click.echo("")
+    click.echo(_sdp_violations_to_text(list(run.sdp_violations), sdp.tolerance))
+    if run.sdp_violations and sdp.mode == "warn":
+        click.echo("# (sdp.mode=warn; not failing the gate)")
 
 
 def _check_fails(run: _CheckRun) -> bool:
@@ -309,8 +329,8 @@ def _check_fails(run: _CheckRun) -> bool:
     type=click.Path(path_type=Path),
     default=None,
     help=(
-        "Path to .importlinter, setup.cfg or pyproject.toml. Defaults to the first of "
-        "PATH/.importlinter, PATH/setup.cfg, PATH/pyproject.toml holding import-linter "
+        "Path to setup.cfg, .importlinter or pyproject.toml. Defaults to the first of "
+        "PATH/setup.cfg, PATH/.importlinter, PATH/pyproject.toml holding import-linter "
         "contracts."
     ),
 )
@@ -321,11 +341,11 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     Wraps import-linter so contract findings flow through the same channel
     as `archy check` / `archy score`. Requires `pip install archy[contracts]`.
 
-    Config resolution: `--config` wins; otherwise prefers `.importlinter`
-    in PATH, then `setup.cfg` or `pyproject.toml` when they hold import-linter
-    contracts (canonical, supports all five contract types and
-    ignore_imports whitelists); falls back to translating `archy.yaml`'s
-    `forbid:` rules to Forbidden contracts (best-effort, no whitelists).
+    Config resolution: `--config` wins; otherwise checks `setup.cfg`,
+    `.importlinter`, then `pyproject.toml` in PATH for import-linter contracts
+    (canonical, supports every import-linter contract type and ignore_imports whitelists);
+    falls back to translating `archy.yaml`'s `forbid:` rules to Forbidden
+    contracts (best-effort, no whitelists).
     """
     try:
         result = run_contracts(path, config_filename=config_filename)

@@ -932,6 +932,11 @@ avoids O(n^2), since the tiny normalized vocabulary offers no rare token to inde
 on. A global comparison budget bounds giant repos (warns, never silently
 truncates).
 
+*Update 2026-12-23 (#1244): the singleton rule and the disjoint tiers described
+above no longer hold. It dropped a gapped clone once its original had an exact
+copy. One function per shape is now compared, and a matching group lists every
+copy.*
+
 **Recall - the deliverable.** Re-running the §12g injection with a token-overlap
 recovery predicate at the shipped floor (0.85) lifts Type-3 from ~0% to: insert
 one statement **100%**, delete one statement **60%**, reorder **100%**, flip an

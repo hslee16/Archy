@@ -73,14 +73,9 @@ def cyclic_nodes(g: nx.DiGraph) -> set[str]:
     the identical definition. A shared import would make a change to one
     silently redefine the other's published baseline.
     """
-    out: set[str] = set()
-    for scc in nx.strongly_connected_components(g):
-        if len(scc) > 1:
-            out |= scc
-    for node in g.nodes:
-        if g.has_edge(node, node):
-            out.add(node)
-    return out
+    tangled = (scc for scc in nx.strongly_connected_components(g) if len(scc) > 1)
+    out: set[str] = set().union(*tangled)
+    return out | {node for node in g.nodes if g.has_edge(node, node)}
 
 
 class StructuralMeasure(BaseModel):

@@ -104,59 +104,59 @@ def _normalize_q(q: float) -> float:
     return max(0.0, min(1.0, (q + 0.5) / 1.5))
 
 
-def main() -> int:
-    rows: list[dict] = []
-    for proj in load_manifest():
-        name = proj["name"]
-        print(f"# {name}", file=sys.stderr)
-        try:
-            src_root = _project_src_root(clone_or_update(proj), name)
-            graph = build_graph(src_root)
-        except Exception as exc:
-            print(f"#   SKIPPED ({type(exc).__name__}: {exc})", file=sys.stderr)
+def _project_row(proj: dict) -> dict | None:
+    """One project's weighted and unweighted Q beside its axes, or None if it cannot load."""
+    name = proj["name"]
+    print(f"# {name}", file=sys.stderr)
+    try:
+        src_root = _project_src_root(clone_or_update(proj), name)
+        graph = build_graph(src_root)
+    except Exception as exc:
+        print(f"#   SKIPPED ({type(exc).__name__}: {exc})", file=sys.stderr)
+        return None
+
+    # Recompute the four production axes inline so the weighted-Q signal can be
+    # correlated against them below (orthogonality is the bar for a new axis).
+    mod_norm, _, raw_q_unweighted = compute_modularity(graph)
+    acy_norm, _, _ = compute_acyclicity(graph)
+    dep_norm, _ = compute_depth(graph)
+    eq_norm, _ = compute_equality(graph)
+    cpx_norm = _complexity_axis(graph)
+
+    # Same [0,1] normalization as the modularity axis, so delta and Pearson r are comparable.
+    raw_q_weighted, _ = _qw(graph)
+    q_weighted_norm = _normalize_q(raw_q_weighted)
+
+    return {
+        "name": name,
+        "modules": graph.number_of_nodes(),
+        "edges": graph.number_of_edges(),
+        "q_unweighted": raw_q_unweighted,
+        "q_weighted": raw_q_weighted,
+        "mod_norm": mod_norm,
+        "q_weighted_norm": q_weighted_norm,
+        "acy": acy_norm,
+        "dep": dep_norm,
+        "eq": eq_norm,
+        "cpx": cpx_norm,
+    }
+
+
+def _complexity_axis(graph: nx.DiGraph) -> float:
+    """The complexity axis has no graph-level shortcut, so aggregate per-node CC by hand."""
+    n_funcs = 0
+    cc_total = 0
+    for _, data in graph.nodes(data=True):
+        cnt = data.get("function_count", 0)
+        if cnt == 0:
             continue
+        n_funcs += cnt
+        cc_total += data.get("cc_sum", 0)
+    cc_mean = (cc_total / n_funcs) if n_funcs else 0.0
+    return compute_complexity(cc_mean, n_funcs)
 
-        # Recompute the four production axes inline so the weighted-Q signal can be
-        # correlated against them below (orthogonality is the bar for a new axis).
-        mod_norm, _, raw_q_unweighted = compute_modularity(graph)
-        acy_norm, _, _ = compute_acyclicity(graph)
-        dep_norm, _ = compute_depth(graph)
-        eq_norm, _ = compute_equality(graph)
 
-        # The complexity axis has no graph-level shortcut, so aggregate per-node CC by hand.
-        n_funcs = 0
-        cc_total = 0
-        for _, data in graph.nodes(data=True):
-            cnt = data.get("function_count", 0)
-            if cnt == 0:
-                continue
-            n_funcs += cnt
-            cc_total += data.get("cc_sum", 0)
-        cc_mean = (cc_total / n_funcs) if n_funcs else 0.0
-        cpx_norm = compute_complexity(cc_mean, n_funcs)
-
-        # Same [0,1] normalization as the modularity axis, so delta and Pearson r are comparable.
-        raw_q_weighted, _ = _qw(graph)
-        q_weighted_norm = _normalize_q(raw_q_weighted)
-
-        rows.append(
-            {
-                "name": name,
-                "modules": graph.number_of_nodes(),
-                "edges": graph.number_of_edges(),
-                "q_unweighted": raw_q_unweighted,
-                "q_weighted": raw_q_weighted,
-                "mod_norm": mod_norm,
-                "q_weighted_norm": q_weighted_norm,
-                "acy": acy_norm,
-                "dep": dep_norm,
-                "eq": eq_norm,
-                "cpx": cpx_norm,
-            }
-        )
-
-    rows.sort(key=lambda r: -r["q_weighted"])
-
+def _print_comparison(rows: list[dict]) -> None:
     print("# Call-weighted Newman Q vs unweighted (the current `modularity` axis)\n")
     print("Bench: 27 projects pinned in `bench/projects.yaml`. Captured locally.\n")
     print("## Per-project Q comparison\n")
@@ -180,6 +180,8 @@ def main() -> int:
         f"min = {min(deltas):+.3f}; max = {max(deltas):+.3f}.\n"
     )
 
+
+def _print_rank_shifts(rows: list[dict]) -> None:
     # Rank shift gauges axis stability: large reorderings would mean call-weighting
     # changes what the axis measures, not just its magnitude.
     by_un = {r["name"]: i for i, r in enumerate(sorted(rows, key=lambda r: -r["q_unweighted"]))}
@@ -194,6 +196,8 @@ def main() -> int:
     for name, shift in shifts:
         print(f"| {name} | {by_un[name] + 1} | {by_w[name] + 1} | {shift:+d} |")
 
+
+def _print_correlations(rows: list[dict]) -> None:
     # A new axis must be orthogonal to the existing ones; this is the discriminating test.
     print("\n## Pearson r of Q_weighted_normalized against the other axes\n")
     print(
@@ -213,6 +217,13 @@ def main() -> int:
         r_val = pearson(qw, vals)
         print(f"- {label:25s} r = {r_val:+.3f}")
 
+
+def main() -> int:
+    rows = [row for proj in load_manifest() if (row := _project_row(proj)) is not None]
+    rows.sort(key=lambda r: -r["q_weighted"])
+    _print_comparison(rows)
+    _print_rank_shifts(rows)
+    _print_correlations(rows)
     return 0
 
 

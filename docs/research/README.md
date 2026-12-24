@@ -1,6 +1,6 @@
 # Research
 
-Curated, published research behind archy's design decisions: the literature survey and the empirical studies that gate which metrics ship, get deferred, or get rejected. These are the version-controlled, citable counterparts to raw working notes; they are referenced from the [README](../../README.md), [`ROADMAP.md`](../ROADMAP.md), and [`FUTURE.md`](../FUTURE.md).
+Curated, published research behind archy's design decisions: the literature survey and the empirical studies that gate which metrics ship, get deferred, or get rejected. These are the version-controlled, citable counterparts to raw working notes; they are referenced from the [`BACKGROUND.md`](../BACKGROUND.md), [`ROADMAP.md`](../ROADMAP.md), and [`FUTURE.md`](../FUTURE.md).
 
 | Doc | What it is |
 | --- | --- |

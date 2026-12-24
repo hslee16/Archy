@@ -200,8 +200,15 @@ def main() -> int:
         return 0
 
     tasks = select(rows, min_files=args.min_files, min_dirs=args.min_dirs)
+    _print_selection(tasks, len(rows), args)
+    if args.out:
+        _write_manifest(tasks, len(rows), args)
+    return 0
+
+
+def _print_selection(tasks: list[dict], total: int, args: argparse.Namespace) -> None:
     by_repo = Counter(t["repo"] for t in tasks)
-    print(f"# {args.dataset}: {len(tasks)} of {len(rows)} tasks clear the structural-risk filter")
+    print(f"# {args.dataset}: {len(tasks)} of {total} tasks clear the structural-risk filter")
     print(f"# filter: >={args.min_files} .py files across >={args.min_dirs} directories\n")
     for repo, n in by_repo.most_common():
         print(f"  {repo:34} {n:>4}")
@@ -209,18 +216,18 @@ def main() -> int:
     print(f"\n  selected file counts: median {statistics.median(sizes)}, max {max(sizes)}")
     print("  (Q1a's risky regime is median 7; see the module docstring caveat)")
 
-    if args.out:
-        payload = {
-            "dataset": args.dataset,
-            "filter": {"min_files": args.min_files, "min_dirs": args.min_dirs},
-            "selected": len(tasks),
-            "of": len(rows),
-            "tasks": tasks,
-        }
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"\nwrote {args.out}")
-    return 0
+
+def _write_manifest(tasks: list[dict], total: int, args: argparse.Namespace) -> None:
+    payload = {
+        "dataset": args.dataset,
+        "filter": {"min_files": args.min_files, "min_dirs": args.min_dirs},
+        "selected": len(tasks),
+        "of": total,
+        "tasks": tasks,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"\nwrote {args.out}")
 
 
 if __name__ == "__main__":

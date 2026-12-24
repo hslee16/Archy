@@ -249,7 +249,7 @@ The only tools sharing **all** of {Python-native, import-graph, layer rules, tre
 | Python-deep (transitive contracts) | ✅ | ❌ | partial | ✅ | partial | ❌ |
 | Multi-language | ❌ | ✅ (52) | ❌ | ❌ | ❌ | ✅ |
 | Single trended score | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ |
-| MCP server for agents | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ |
+| MCP server for agents | ✅ | ✅ | ❌ | ❌ | ❌ | ✅ (licensed, see update) |
 | Tree-sitter (in-flight edits) | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ |
 | YAML rules (no code) | ✅ | partial | ✅ | ✅ (INI/TOML) | ❌ | n/a |
 | OSS | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ |
@@ -261,6 +261,31 @@ The realistic threats on archy's wedge come from inside its own bucket:
 - **sentrux** adding deeper Python semantics, which would erode the depth wedge for users with Python-only repos.
 
 The defense in both cases is to keep moving on Python-canonical metrics (Martin's SDP, MacCormack's propagation cost, the import-linter contract algebra, LocAgent's invoke-edges finding) that are differentiated by their Python-specific resolution, not by their existence.
+
+### December 2026 update (checked 2026-12-23)
+
+The survey above is kept as written in May, except for the CodeScene MCP cell in the table. Neither threat it named has happened.
+
+- **[sentrux](https://github.com/sentrux/sentrux):** no commit since 2026-03-19 (v0.5.7).
+- **[tach](https://github.com/tach-org/tach/releases):** maintenance releases since v0.35.0 (2026-05-12), with no features.
+- **Quiet:** [pytest-archon](https://github.com/jwbargsten/pytest-archon) has had no commit since September 2025, and the recent [deptry](https://github.com/fpgmaas/deptry) commits sampled were CI and dependency work. [wily](https://github.com/tonybaloney/wily) has low activity (2.0 alphas in April). [`architect`](https://github.com/camilooscargbaptista/architect/releases) was quiet from April until v10.0.0 (2026-12-09), which added Claude plugin packaging. [pydeps](https://github.com/thebjorn/pydeps/commits) is maintained, with fixes in September and October.
+
+What the May survey does not have:
+
+- **[Zügel](https://github.com/hello2morrow/zugel)** (hello2morrow, commercial): rules, cycles, a ratchet and cut suggestions for Python, Java and C#, served to agents over MCP. These are vendor claims. It is a separate product from Sonargraph that uses [part of Sonargraph's rule language](https://blog.hello2morrow.com/2026/07/sonargraph-mcp-2/). It is sold [on its own](https://www.hello2morrow.com/products/zugel/pricing) or [bundled with Sonargraph](https://blog.hello2morrow.com/2026/12/sonargraph-ai-team-license/). In our judgement it is the closest thing to archy by feature set.
+- **[Sonar's MCP server](https://github.com/SonarSource/sonarqube-mcp-server/releases)** gained an opt-in architecture toolset in 1.31.0 to 1.34.0 (November to December 2026). It added instructions telling agents to read the architecture before editing in 1.33.0 and [removed them in 1.34.0](https://github.com/SonarSource/sonarqube-mcp-server/compare/1.33.0.5260...1.34.0.5518).
+- **[CodeScene's MCP server](https://github.com/codescene-oss/codehealth-mcp)** dates from October 2025, so the May table was already wrong about it. It works against a CodeScene licence or token.
+- **[Enola](https://github.com/enola-labs/enola):** snapshots with a build receipt, and a PR action that resolves the base commit with no stored baseline (project claims).
+- **[fallow](https://github.com/fallow-rs/fallow):** an `audit` command that needs no baseline file, with exit codes 0, 1 and 2. TypeScript and JavaScript only.
+- **[import-linter](https://github.com/import-linter/import-linter)** moved to its own organisation and has [six contract types](https://github.com/import-linter/import-linter/tree/main/docs/contract_types), adding `private_modules`.
+- **[uncycle](https://github.com/haampie/uncycle)** (new in September 2026): lists the imports to delete to break cycles, with a baseline mode.
+
+**Test selection,** a bucket the May survey did not have, sits next to `archy affected`:
+
+- **[pytest-impacted](https://github.com/promptromp/pytest-impacted):** a pytest plugin selecting tests from a static import graph, including `conftest.py`, dependency-file and mock-patch-string changes. In our judgement it is the closest thing to `archy affected`.
+- **[snob](https://github.com/alexpasmantier/snob):** a Rust test selector for Python with a run-all-on-change list, labelled alpha by its author.
+
+**The threats as they stand now:** a commercial tool that already combines rules, a ratchet and MCP for Python (Zügel), a large vendor adding architecture tools to an MCP server agents may already run (Sonar), and focused single-purpose tools covering one archy command each (pytest-impacted, uncycle).
 
 ## Judge vs librarian: still a boundary, now also a synergy seam (May 2026)
 

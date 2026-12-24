@@ -66,26 +66,27 @@ def _output_schema(tool) -> dict | None:
     return tool.model_dump(by_alias=True).get("outputSchema")
 
 
+def _inner_types(tp: object, found: set[type[BaseModel]]) -> list[object]:
+    """The types to walk next; a model seen for the first time is added to `found`."""
+    origin = get_origin(tp)
+    if origin is not None:
+        # `Annotated` carries the type first and its metadata after it.
+        args = get_args(tp)
+        return list(args[:1] if origin is Annotated else args)
+    if not (isinstance(tp, type) and issubclass(tp, BaseModel)):
+        return []
+    if tp in found:
+        return []
+    found.add(tp)
+    return [field.annotation for field in tp.model_fields.values()]
+
+
 def _return_models(fn) -> set[type[BaseModel]]:
     found: set[type[BaseModel]] = set()
 
     def walk(tp: object) -> None:
-        if tp is None or tp is type(None):
-            return
-        origin = get_origin(tp)
-        if origin is Annotated:
-            walk(get_args(tp)[0])
-            return
-        if origin is not None:
-            for arg in get_args(tp):
-                walk(arg)
-            return
-        if isinstance(tp, type) and issubclass(tp, BaseModel):
-            if tp in found:
-                return
-            found.add(tp)
-            for field in tp.model_fields.values():
-                walk(field.annotation)
+        for inner in _inner_types(tp, found):
+            walk(inner)
 
     walk(get_type_hints(fn).get("return"))
     return found
@@ -95,6 +96,14 @@ def _as_object_dict(node: object) -> dict[str, object] | None:
     if isinstance(node, dict):
         return cast("dict[str, object]", node)
     return None
+
+
+def _defs_properties(mapping: dict[str, object], model_name: str) -> dict[str, object]:
+    """The properties of `model_name` under this object's `$defs`, if it has any."""
+    defs = _as_object_dict(mapping.get("$defs"))
+    sub = None if defs is None else _as_object_dict(defs.get(model_name))
+    props = None if sub is None else _as_object_dict(sub.get("properties"))
+    return props or {}
 
 
 def _schema_properties_named(schema: dict[str, object], model_name: str) -> set[str]:
@@ -108,12 +117,7 @@ def _schema_properties_named(schema: dict[str, object], model_name: str) -> set[
                 for value in node:
                     walk(value)
             return
-        defs = _as_object_dict(mapping.get("$defs"))
-        if defs is not None:
-            sub = _as_object_dict(defs.get(model_name))
-            props = _as_object_dict(None if sub is None else sub.get("properties"))
-            if props is not None:
-                found.update(props)
+        found.update(_defs_properties(mapping, model_name))
         titled = _as_object_dict(mapping.get("properties"))
         if mapping.get("title") == model_name and titled is not None:
             found.update(titled)
