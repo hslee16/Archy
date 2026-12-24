@@ -48,8 +48,10 @@ from pydantic import BaseModel, ConfigDict, computed_field
 from archy.gitlog import changed_python_since
 from archy.graph_discovery import (
     UNREADABLE_MESSAGE,
+    UnmatchedExcludeWarning,
     UnreadableDirectoryWarning,
     is_ignored_path,
+    unmatched_excludes,
     unreadable_directories,
 )
 from archy.graph_hints import suggest_modules
@@ -487,6 +489,8 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
             if _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
         ]
         found.extend(Path(folder, name) for name in files if name.endswith(".py"))
+    for message in unmatched_excludes(root, ignored_dirs=ignored, extra_roots=extra_roots):
+        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
 
 

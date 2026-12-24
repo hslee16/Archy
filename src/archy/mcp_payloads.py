@@ -102,6 +102,8 @@ class ScorePayload(BaseModel):
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # `exclude:` entries that name no directory, so they left nothing out (#1577).
+    unmatched_excludes: tuple[str, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187); edges from them may be missing.
@@ -170,6 +172,8 @@ class CheckPayload(BaseModel):
     # Namespace directories imports point at that no root names (#586); passed=true
     # next to one is a verdict over a graph that was never joined.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # `exclude:` entries that name no directory, so they left nothing out (#1577).
+    unmatched_excludes: tuple[str, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187); edges from them may be missing.

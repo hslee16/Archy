@@ -1,19 +1,24 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
-                  discover_modules, discover_with_unreadable, is_ignored_path,
+archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
+                  UnreadableDirectoryWarning, discover_modules,
+                  discover_with_unreadable, is_ignored_path, unmatched_excludes,
                   unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
+                  UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
                   archy.health, archy.simulate_move, archy.watcher,
+                  unmatched_excludes -> archy.cli_check, archy.cli_history,
+                  archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
 """
 
 from __future__ import annotations
 
+import difflib
 import errno
 import os
 import stat
@@ -163,6 +168,10 @@ class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
 
 
+class UnmatchedExcludeWarning(ScanWarning):
+    """An `exclude:` entry that left nothing out (#1577)."""
+
+
 class UnparsedFileWarning(ScanWarning):
     """Files that did not parse cleanly, so edges from them may be missing (#1187)."""
 
@@ -195,8 +204,16 @@ def unreadable_directories(
     verdict would otherwise cover a smaller project than the one asked about.
     Directories the scan ignores are not entered, let alone reported.
     """
+    return _walk_directories(root, ignored, extra_roots)[0]
+
+
+def _walk_directories(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
+) -> tuple[tuple[str, ...], frozenset[str]]:
+    """`unreadable_directories`, and the name of every directory listed on the way."""
     root = root.resolve()
     unreadable: set[str] = set()
+    names: set[str] = set()
 
     def refused(folder: str) -> None:
         unreadable.add(Path(folder).relative_to(root).as_posix())
@@ -212,6 +229,7 @@ def unreadable_directories(
             refused(folder)
             subfolders.clear()
             continue
+        names.update(subfolders)
         subfolders[:] = [
             name
             for name in subfolders
@@ -219,7 +237,68 @@ def unreadable_directories(
                 Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
             )
         ]
-    return tuple(sorted(unreadable))
+    return tuple(sorted(unreadable)), frozenset(names)
+
+
+def unmatched_excludes(
+    root: Path,
+    *,
+    ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
+    extra_roots: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """One sentence per `exclude:` entry no directory is named after (#1577).
+
+    Empty for a ref's checkout, and for a `root` without `archy.yaml`.
+    """
+    ignored = frozenset(ignored_dirs)
+    if not ignored - DEFAULT_IGNORED_DIRS:
+        return ()
+    names = _walk_directories(root, ignored, tuple(extra_roots))[1]
+    return _unmatched_messages(root, ignored, names)
+
+
+def _unmatched_messages(
+    root: Path, ignored: frozenset[str], names: frozenset[str]
+) -> tuple[str, ...]:
+    missing = sorted(ignored - DEFAULT_IGNORED_DIRS - names)
+    # Entries are written for the config's directory: a scan of a part of it, or of
+    # a ref's checkout, need not hold them all.
+    if not missing or current_ref() is not None:
+        return ()
+    if not (root / "archy.yaml").is_file():
+        return ()
+    missing = _nowhere_under(root, set(missing))
+    # A name that is already excluded is no correction.
+    candidates = names - ignored
+    return tuple(_unmatched_message(entry, candidates) for entry in missing)
+
+
+def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
+    """The `entries` no directory is called, skipped trees included.
+
+    The scan's walk stops at what it skips, so a name inside `build/` or another
+    excluded directory is only seen here. Directories the scan always skips are
+    named but not entered. None are claimed when a directory cannot
+    be listed: it may hold them.
+    """
+    refused: list[OSError] = []
+    for _folder, subfolders, _files in os.walk(root, onerror=refused.append):
+        entries.difference_update(subfolders)
+        if not entries:
+            break
+        # A virtualenv or `node_modules` is most of a tree and nothing to exclude from.
+        subfolders[:] = [name for name in subfolders if name not in HARD_IGNORED_DIRS]
+    return [] if refused else sorted(entries)
+
+
+def _unmatched_message(entry: str, names: frozenset[str]) -> str:
+    by_lower = {name.lower(): name for name in sorted(names) if not name.startswith(".")}
+    near = difflib.get_close_matches(entry.rsplit(".", 1)[-1].lower(), by_lower, n=1)
+    hint = f" Did you mean {by_lower[near[0]]!r}?" if near else ""
+    return (
+        f"`exclude:` entry {entry!r} matches no directory, so it leaves nothing out; "
+        f"entries are directory names.{hint}"
+    )
 
 
 def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool:
@@ -245,7 +324,9 @@ def _discover(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    unreadable = unreadable_directories(root, ignored, extra_roots)
+    unreadable, names = _walk_directories(root, ignored, extra_roots)
+    for message in _unmatched_messages(root, ignored, names):
+        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     for name in unreadable:
         warnings.warn(
             UNREADABLE_MESSAGE.format(name=name),

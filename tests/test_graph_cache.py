@@ -17,9 +17,7 @@ import networkx as nx
 import pytest
 
 from archy import diff as diff_module
-from archy import graph as graph_module
 from archy import graph_discovery, mcp_runs_core, watcher
-from archy import index as index_module
 from archy.diff import DiffReport
 from archy.graph import (
     assemble_from_inputs,
@@ -538,24 +536,22 @@ def test_a_leaf_row_from_another_build_is_rewritten(project, tmp_path):
     assert load_cached_parse(parse_json) is not None
 
 
-def _count_unreadable_walks(monkeypatch: pytest.MonkeyPatch, *modules: object) -> list[Path]:
-    """Record every call a build makes to `unreadable_directories` through `modules`.
+def _count_unreadable_walks(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Record every walk for unreadable directories, whoever asks for it.
 
-    Each module imported the name, so every binding a build could reach is patched;
-    one that does not (or no longer) have the name is skipped.
+    `_walk_directories` is the walk itself: discovery and `unreadable_directories`
+    both reach it through the module, so one patch sees them all.
     """
-    real = graph_discovery.unreadable_directories
+    real = graph_discovery._walk_directories
     walks: list[Path] = []
 
     def counting(
-        root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
-    ) -> tuple[str, ...]:
+        root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
+    ) -> tuple[tuple[str, ...], frozenset[str]]:
         walks.append(root)
         return real(root, ignored, extra_roots)
 
-    for module in modules:
-        if hasattr(module, "unreadable_directories"):
-            monkeypatch.setattr(module, "unreadable_directories", counting)
+    monkeypatch.setattr(graph_discovery, "_walk_directories", counting)
     return walks
 
 
@@ -574,7 +570,7 @@ def test_one_build_walks_the_tree_for_unreadable_directories_once(
 ):
     # Discovery already walks the tree to find unreadable directories, so a build
     # that asks again pays for a second full walk (#814). Count the walks.
-    walks = _count_unreadable_walks(monkeypatch, graph_discovery, graph_module, index_module)
+    walks = _count_unreadable_walks(monkeypatch)
     graph = build(project)
     assert graph.number_of_nodes() > 0, "the fixture must have modules, or nothing was walked"
     assert len(walks) == 1
@@ -679,9 +675,7 @@ def test_simulate_never_scores_the_whole_graph_just_to_keep_a_score(project, wor
 def test_a_server_call_walks_the_tree_for_unreadable_directories_once(project, monkeypatch):
     # The MCP path goes through IndexManager, not build_graph: discovery already
     # walked the tree for them, and asking again was a second full walk per call (#814).
-    walks = _count_unreadable_walks(
-        monkeypatch, graph_discovery, graph_module, index_module, watcher
-    )
+    walks = _count_unreadable_walks(monkeypatch)
     _score(project)
     # The first call creates the manager, whose scan-size guard discovers once more.
     assert len(walks) == 2, "first call: one for the size guard, one for the build"
