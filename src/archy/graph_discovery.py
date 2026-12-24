@@ -291,7 +291,7 @@ def _package_modules(
                 qualname=qualname,
                 path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
-                linked=py_file.is_symlink(),
+                linked=_is_link(py_file),
             )
         )
     return modules, outside
@@ -304,7 +304,7 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
             qualname=qualname,
             path=_in_tree(py_file),
             is_package=False,
-            linked=py_file.is_symlink(),
+            linked=_is_link(py_file),
         )
         for py_file, qualname in named
         if qualname is not None
@@ -334,7 +334,7 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
             qualname=qualname,
             path=_in_tree(leaf_path),
             is_package=False,
-            linked=leaf_path.is_symlink(),
+            linked=_is_link(leaf_path),
         )
         leaves.append(leaf)
         seen.add(qualname)
@@ -365,6 +365,11 @@ def _fold_group(group: list[Module]) -> list[Module]:
     if not aliases:
         return kept
     return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _is_link(path: Path) -> bool:
+    """`Path.is_symlink`, but False where it raises: in a directory that cannot be entered."""
+    return os.path.islink(path)
 
 
 def _in_tree(path: Path) -> Path:
