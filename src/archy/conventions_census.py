@@ -60,8 +60,11 @@ def _dataclass_decorator(cls: ast.ClassDef) -> ast.expr | None:
 
 
 def _dataclass_frozen(decorator: ast.expr) -> bool:
+    """`frozen=True`, given to the decorator or to a pydantic dataclass's `config`."""
     keywords = decorator.keywords if isinstance(decorator, ast.Call) else []
-    return any(kw.arg == "frozen" and _is_true(kw.value) for kw in keywords)
+    said = [(kw.arg, kw.value) for kw in keywords]
+    said += [s for kw in keywords if kw.arg == "config" for s in _settings(kw.value)]
+    return any(name == "frozen" and _is_true(value) for name, value in said)
 
 
 def _own_frozen(cls: ast.ClassDef) -> bool | None:
@@ -69,9 +72,10 @@ def _own_frozen(cls: ast.ClassDef) -> bool | None:
     decorator = _dataclass_decorator(cls)
     if decorator is not None:
         return _dataclass_frozen(decorator)
+    # A class keyword overrides `model_config`, as in pydantic.
     said = [kw.value for kw in cls.keywords if kw.arg == "frozen"]
-    said += [value for name, value in _config_settings(cls) if name == "frozen"]
-    return any(map(_is_true, said)) if said else None
+    said = said or [value for name, value in _config_settings(cls) if name == "frozen"]
+    return _is_true(said[-1]) if said else None
 
 
 def _annotation_heads(cls: ast.ClassDef) -> list[str]:
@@ -99,8 +103,15 @@ def _declared_bases(cls: ast.ClassDef) -> list[str]:
     return [name for b in cls.bases if (name := _dotted(b).rsplit(".", 1)[-1])]
 
 
+def _unsubscripted(base: ast.expr) -> ast.expr:
+    """`Base` for `Base[int]`: the class is what is derived from."""
+    return base.value if isinstance(base, ast.Subscript) else base
+
+
 class _Lineage:
-    """Each class with the project classes it derives from, nearest first."""
+    """Each class with the project classes it derives from, depth first and the last
+    base first, which is the order pydantic lets settings win in.
+    """
 
     def __init__(self, facts: Iterable[_ModuleFacts]) -> None:
         facts = tuple(facts)
@@ -108,25 +119,25 @@ class _Lineage:
         self.classes = [(f.qualname, cls) for f in facts for cls in f.all_classes]
 
     def of(self, module: str, cls: ast.ClassDef) -> list[ast.ClassDef]:
-        found: list[ast.ClassDef] = [cls]
-        seen: set[ClassKey] = {(module, cls.name)}
-        stack = [(module, cls)]
+        found: list[ast.ClassDef] = []
+        seen: set[ClassKey] = set()
+        stack = [((module, cls.name), cls)]
         while stack:
-            where, current = stack.pop()
-            for base in current.bases:
-                key = self._index.base_of(where, current, base)
-                if key is None or key in seen:
-                    continue
-                seen.add(key)
-                found.append(self._index.nodes[key])
-                stack.append((key[0], self._index.nodes[key]))
+            key, current = stack.pop()
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append(current)
+            bases = (self._index.base_of(key[0], current, _unsubscripted(b)) for b in current.bases)
+            stack.extend((base, self._index.nodes[base]) for base in bases if base is not None)
         return found
 
 
 def _is_value_class(lineage: list[ast.ClassDef]) -> bool:
-    if _dataclass_decorator(lineage[0]) is not None:
-        return True
-    return any(name in _VALUE_BASES for cls in lineage for name in _declared_bases(cls))
+    return any(
+        _dataclass_decorator(cls) is not None or _VALUE_BASES.intersection(_declared_bases(cls))
+        for cls in lineage
+    )
 
 
 def _is_frozen(lineage: list[ast.ClassDef]) -> bool:

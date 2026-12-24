@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from archy.conventions import compute_conventions
 
 BASE = (
@@ -67,3 +69,40 @@ def test_a_plain_dataclass_and_a_named_tuple(tmp_path: Path):
     census = _census(tmp_path, m=text)
 
     assert (census.value_classes, census.frozen_classes) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    ("source", "value", "frozen"),
+    [
+        (
+            "class F(BaseModel, Generic[T], frozen=True): pass\n"
+            "class G(F[int]): pass\nclass H(F[T]): pass\n",
+            3,
+            3,
+        ),
+        (
+            "class A(BaseModel):\n    model_config = ConfigDict(frozen=False)\n"
+            "class B(BaseModel):\n    model_config = ConfigDict(frozen=True)\n"
+            "class C(A, B): pass\nclass D(B, A): pass\n",
+            4,
+            2,
+        ),
+        (
+            "class A(BaseModel, frozen=False):\n    model_config = ConfigDict(frozen=True)\n",
+            1,
+            0,
+        ),
+        (
+            "@pydantic.dataclasses.dataclass(config=ConfigDict(frozen=True))\nclass A: pass\n",
+            1,
+            1,
+        ),
+        ("@dataclass(frozen=True)\nclass A: pass\nclass B(A): pass\n", 2, 2),
+        ("class A(B): pass\nclass B(A): pass\n", 0, 0),
+    ],
+    ids=["generic", "later-base-wins", "keyword-wins", "pydantic-dataclass", "subclass", "cycle"],
+)
+def test_frozen_follows_python_and_pydantic(tmp_path: Path, source: str, value: int, frozen: int):
+    census = _census(tmp_path, m=source)
+
+    assert (census.value_classes, census.frozen_classes) == (value, frozen)

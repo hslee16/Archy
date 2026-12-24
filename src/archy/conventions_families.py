@@ -1,4 +1,4 @@
-"""Families a project repeats: naming, base classes, registries, mirrored surfaces, models."""
+"""Families a project repeats: naming, base classes, registries, mirrored surfaces."""
 
 from __future__ import annotations
 
