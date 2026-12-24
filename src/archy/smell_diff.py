@@ -110,7 +110,7 @@ def collect_smells_at_ref(
     root: Path, *, only: frozenset[str], thresholds: HealthRules, **scan_kwargs
 ) -> SmellInventory:
     """`collect_smells` for the tree of a git ref, where a `health.paths` section may
-    have had no file yet: the sections are checked against today's tree instead.
+    have had no file yet, so no section is refused here.
     """
     return _inventory(root, _only(python_files(root, scan_kwargs), only), thresholds)
 
