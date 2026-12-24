@@ -25,8 +25,8 @@ Config resolution order:
 import-linter is an optional dependency. Without it installed, the public
 functions raise `ContractsNotAvailable` with an actionable message. The
 wrap depends on non-public entry points (`_register_contract_types`, or
-`_register_built_in_contract_types` from 2.17) and on the `UserOptions`
-shape; `pyproject.toml` caps the range at the newest tested minor, and
+`_register_built_in_contract_types` from 2.17, and `_parse_contract_type_string`)
+and on the `UserOptions` shape; `pyproject.toml` caps the range at the newest tested minor, and
 `tests/test_contracts.py` exercises the surface end-to-end so a pin override
 breaks loudly.
 
@@ -331,7 +331,7 @@ def _drive_import_linter(
     """
     from grimp.exceptions import GrimpException
     from importlinter import configuration
-    from importlinter.application.use_cases import create_report, read_user_options
+    from importlinter.application.use_cases import create_report
     from importlinter.application.user_options import InvalidUserOptions
     from importlinter.domain.contract import NoSuchContractType
     from importlinter.domain.helpers import MissingImport
@@ -345,7 +345,7 @@ def _drive_import_linter(
             # cwd; chdir into the config's directory for the duration of
             # read+report, then restore.
             os.chdir(config_path.parent)
-            user_options = read_user_options(config_filename=config_path.name)
+            user_options = _read_user_options(config_path)
         _register_contract_types(user_options)
         if vet_roots is not None:
             vet_roots(user_options)
@@ -357,7 +357,7 @@ def _drive_import_linter(
         NoSuchContractType,
         GrimpException,
         InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
-        ValueError,  # includes TOMLDecodeError from either TOML parser
+        ValueError,  # `_read_user_options`, and TOMLDecodeError from either TOML parser
     ) as exc:
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc
@@ -376,6 +376,74 @@ def _drive_import_linter(
         import_count=int(report.import_count),
         contracts=_contract_checks(report),
     )
+
+
+def _read_user_options(config_path: Path) -> UserOptions:
+    """Read the config, with a `ValueError` for a shape import-linter would crash on.
+
+    import-linter does not check these and raises a bare `KeyError`, `TypeError` or
+    similar (#1759). They are checked here, before the report is built, because the
+    same exceptions out of `create_report` can be a bug and must not read as a config
+    error.
+    """
+    from importlinter.application.use_cases import read_user_options
+
+    try:
+        user_options = read_user_options(config_filename=config_path.name)
+    except KeyError as exc:
+        raise ValueError("set `root_package` or `root_packages`") from exc
+    except (AttributeError, TypeError) as exc:
+        raise ValueError(
+            "`tool.importlinter` must be a table and its contracts an array of tables "
+            "(`[[tool.importlinter.contracts]]`)"
+        ) from exc
+    roots = user_options.session_options["root_packages"]
+    # A string passes: import-linter reads its letters as names and refuses the first one itself.
+    if (
+        not isinstance(roots, (list, str))
+        or not roots
+        or any(not isinstance(r, str) for r in roots)
+    ):
+        raise ValueError("`root_package` must be one name, `root_packages` a list of names")
+    for number, contract in enumerate(user_options.contracts_options, start=1):
+        _check_contract_shape(contract, number)
+    _check_contract_types(user_options)
+    return user_options
+
+
+def _check_contract_shape(contract: dict[str, object], number: int) -> None:
+    from importlinter.application import use_cases
+
+    label = contract.get("name") or contract.get("id") or number
+    if "name" not in contract:
+        raise ValueError(f"contract {label!r} has no `name`")
+    if not isinstance(contract.get("type"), str):
+        raise ValueError(f"contract {label!r} needs a `type`, written as one string")
+    # From 2.17 a non-string `id` is a `TypeError`; before that it runs, so it is left alone.
+    from_2_17 = not hasattr(use_cases, "_register_contract_types")
+    if from_2_17 and not isinstance(contract.get("id", ""), str):
+        raise ValueError(f"the `id` of contract {label!r} must be a string")
+
+
+def _check_contract_types(user_options: UserOptions) -> None:
+    """Load each custom contract type once, so a bad entry is refused by name."""
+    from importlinter.application import use_cases
+
+    parse = use_cases._parse_contract_type_string
+    entries = user_options.session_options.get("contract_types") or []
+    if not isinstance(entries, list):
+        raise ValueError(
+            "`contract_types` must be a list of `name: module.Class` entries "
+            "(in an INI file, each on its own line below the key)"
+        )
+    for entry in entries:
+        try:
+            parse(entry)
+        except (AssertionError, AttributeError, ImportError, TypeError, ValueError) as exc:
+            reason = f": {exc}" if str(exc) else ""
+            raise ValueError(
+                f"`contract_types` entry {entry!r} is not a loadable `name: module.Class`{reason}"
+            ) from exc
 
 
 def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
