@@ -92,17 +92,27 @@ def test_a_config_above_the_project_folder_is_named_from_the_repository(tmp_path
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
-def test_a_symlink_loop_at_the_ref_is_refused_without_the_path(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("link", "target", "said"),
+    [
+        ("c.py", "c.py", "the project at 'HEAD~1' could not be scanned"),
+        ("out.py", "../../outside.py", "could not extract 'HEAD~1' from git"),
+    ],
+    ids=["loop", "out of the repository"],
+)
+def test_a_bad_link_at_the_ref_is_refused_without_the_path(
+    tmp_path: Path, link: str, target: str, said: str
+):
     init_git_repo(tmp_path)
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
-    (tmp_path / "pkg" / "c.py").symlink_to("c.py")
-    _commit(tmp_path, "loop")
-    (tmp_path / "pkg" / "c.py").unlink()
+    (tmp_path / "pkg" / link).symlink_to(target)
+    _commit(tmp_path, "linked")
+    (tmp_path / "pkg" / link).unlink()
     _commit(tmp_path, "gone")
 
     result = CliRunner().invoke(main, ["diff", str(tmp_path), "--since", "HEAD~1"])
 
     assert isinstance(result.exception, SystemExit)
-    assert "the project at 'HEAD~1' could not be scanned" in result.output
+    assert said in result.output
     assert "archy-at-ref" not in result.output

@@ -65,7 +65,9 @@ def without_checkout(message: str, folder: Path) -> str:
         (p for p in (folder, *folder.parents) if p.parent.parent.name.startswith(_PREFIX)),
         folder,
     )
-    for place, name in ((folder, "the project"), (top, "the repository")):
+    # `top.parent` too: a link in the ref may resolve beside the copy, not inside it.
+    places = ((folder, "the project"), (top, "the repository"), (top.parent, "the checkout"))
+    for place, name in places:
         for spelling in (str(place.resolve()), str(place)):
             message = message.replace(f"{spelling}{os.sep}", "").replace(spelling, name)
     return message
@@ -197,10 +199,9 @@ def _cause(exc: Exception, into: Path) -> str:
     if isinstance(exc, OSError) and exc.filename:
         name = str(exc.filename)
         # The `data` filter resolves paths first, so the copy has two spellings (macOS /var).
-        for copy in (os.path.realpath(into), str(into)):
-            name = name.removeprefix(copy + os.sep)
+        name = without_checkout(name, into)
         return f"{exc.strerror}: {Path(name).as_posix()!r}"
-    return str(exc)
+    return without_checkout(str(exc), into)
 
 
 def _unpack(tarball: IO[bytes], into: Path) -> None:
