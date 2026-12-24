@@ -197,9 +197,7 @@ def test_a_long_list_is_cut_on_stderr_and_whole_in_json(tmp_path: Path, count: i
     assert f"{count} file(s) did not parse" in result.stderr
 
 
-def test_a_module_resolving_outside_the_root_is_named_by_its_full_path(tmp_path: Path):
-    """A scan root that is itself a package names a link to a sibling of the root,
-    which then has no path under it."""
+def test_a_link_to_a_file_outside_the_root_is_named_where_it_sits(tmp_path: Path):
     outside = tmp_path / "elsewhere.py"
     outside.write_text("def broken(:\n")
     root = tmp_path / "project"
@@ -213,8 +211,7 @@ def test_a_module_resolving_outside_the_root_is_named_by_its_full_path(tmp_path:
         graph = build_graph(root)
 
     assert graph.graph["parse_errors"], "the link must be a module"
-    assert not set(graph.graph["parse_errors"]) & set(graph.graph["relative_paths"])
-    assert graph.graph["unparsed_files"] == (outside.resolve().as_posix(),)
+    assert graph.graph["unparsed_files"] == ("linked.py",)
 
 
 def test_the_cached_build_carries_them_too(project: Path, tmp_path_factory):

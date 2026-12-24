@@ -265,8 +265,9 @@ def _discover(
     modules.extend(_fallback_test_modules(outside, root))
 
     _raise_on_qualname_collision(modules, root)
+    modules = _fold_file_links(modules)
 
-    seen = {m.qualname for m in modules}
+    seen = {name for m in modules for name in (m.qualname, *m.aliases)}
     scan = _ScanSpec(root=root, ignored=ignored, extra_roots=extra_roots)
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
@@ -288,8 +289,9 @@ def _package_modules(
         modules.append(
             Module(
                 qualname=qualname,
-                path=py_file.resolve(),
+                path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
+                linked=_is_link(py_file),
             )
         )
     return modules, outside
@@ -298,7 +300,12 @@ def _package_modules(
 def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     named = ((py_file, _scan_root_qualname(py_file, root)) for py_file in outside)
     return [
-        Module(qualname=qualname, path=py_file.resolve(), is_package=False)
+        Module(
+            qualname=qualname,
+            path=_in_tree(py_file),
+            is_package=False,
+            linked=_is_link(py_file),
+        )
         for py_file, qualname in named
         if qualname is not None
     ]
@@ -323,9 +330,51 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
         qualname = _qualname_for_stem(leaf_path, stem, package_roots)
         if qualname is None or qualname in seen:
             continue
-        leaves.append(Module(qualname=qualname, path=leaf_path.resolve(), is_package=False))
+        leaf = Module(
+            qualname=qualname,
+            path=_in_tree(leaf_path),
+            is_package=False,
+            linked=_is_link(leaf_path),
+        )
+        leaves.append(leaf)
         seen.add(qualname)
     return leaves
+
+
+def _fold_file_links(modules: list[Module]) -> list[Module]:
+    """One module per file: a symlink to a file already scanned is an alias of it (#1576)."""
+    by_file: dict[Path, list[Module]] = {}
+    for module in sorted(modules, key=_name_preference):
+        by_file.setdefault(module.path.resolve(), []).append(module)
+    return [module for group in by_file.values() for module in _fold_group(group)]
+
+
+def _name_preference(module: Module) -> tuple[bool, bool, str]:
+    """A name Python can import, then the file's own over a link's, then the first."""
+    unimportable = not module.linked and not module.path.stem.isidentifier()
+    return (unimportable, module.linked, module.qualname)
+
+
+def _fold_group(group: list[Module]) -> list[Module]:
+    """The modules one file makes, the others' names held as aliases of the first.
+
+    A package is never an alias: it has submodules and relative imports of its own.
+    """
+    kept = [m for m in group if m.is_package] or group[:1]
+    aliases = tuple(m.qualname for m in group if m not in kept)
+    if not aliases:
+        return kept
+    return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _is_link(path: Path) -> bool:
+    """`Path.is_symlink`, but False where it raises: in a directory that cannot be entered."""
+    return os.path.islink(path)
+
+
+def _in_tree(path: Path) -> Path:
+    """`path` with its directory resolved and its own name kept, even for a symlink."""
+    return path.parent.resolve() / path.name
 
 
 def _raise_on_qualname_collision(modules: list[Module], root: Path) -> None:
@@ -436,7 +485,7 @@ def _qualname_under_roots(
     (#516). Files under no root (init-less tests/, top-level scripts) still
     fall back to the first root whose parent holds them.
     """
-    abs_path = path.resolve()
+    abs_path = _in_tree(path)
     pkg_root = _naming_root(abs_path, package_roots)
     if pkg_root is None:
         return None
@@ -470,7 +519,7 @@ def _scan_root_qualname(py_file: Path, root: Path) -> str | None:
     because such a name could never be imported and would only add noise.
     """
     try:
-        rel = py_file.resolve().relative_to(root.resolve())
+        rel = _in_tree(py_file).relative_to(root.resolve())
     except ValueError:
         return None
     parts = rel.with_suffix("").parts
@@ -605,6 +654,10 @@ def _is_directory(path: Path) -> bool:
         return False
 
 
+def _rel_in_scan(path: Path, resolved_root: Path) -> Path | None:
+    return path.relative_to(resolved_root) if path.is_relative_to(resolved_root) else None
+
+
 def is_ignored_path(
     path: Path, ignored: frozenset[str], root: Path, *, extra_roots: tuple[str, ...] = ()
 ) -> bool:
@@ -628,16 +681,16 @@ def is_ignored_path(
     """
     resolved_path = path.resolve()
     resolved_root = root.resolve()
-    try:
-        rel = resolved_path.relative_to(resolved_root)
-    except ValueError:
+    rel = _rel_in_scan(resolved_path, resolved_root)
+    if rel is None:
+        # A symlink to a file outside the root is judged by where it sits (#1575).
+        rel = _rel_in_scan(_in_tree(path), resolved_root)
+    current: Path | None = None if rel is None else resolved_root
+    if rel is None:
         # Path is outside the scan root (watcher unit tests pass synthetic
         # absolutes). Fall back to the full path so in-path ignored names like
         # ``.venv`` still filter; no directory can be probed from it.
         rel = path
-        current: Path | None = None
-    else:
-        current = resolved_root
     walk = _IgnoreWalk(
         user_ignored=ignored - DEFAULT_IGNORED_DIRS,
         path=resolved_path,

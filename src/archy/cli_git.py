@@ -464,7 +464,7 @@ def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
 
     Best-effort: a non-git tree simply leaves the tiers as-is.
     """
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path) for m in modules))
+    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
     if cochange is None:
         return rows
     return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)

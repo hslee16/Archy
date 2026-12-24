@@ -200,6 +200,8 @@ def compute_module_view(
         # can answer it with file hints instead of a bare no.
         module = _resolve_module_path(root, modules, module) or module
 
+    module = _aliases(modules).get(module, module)
+
     collected, skipped = _collect_all(modules, root)
     census = _Census(
         root=root,
@@ -229,9 +231,13 @@ def _collected_module_view(module: str, census: _Census, *, include_tests: bool)
     facts = census.facts
     f = facts[module]
     shadows = _shadow_roots(m.qualname for m in census.modules)
-    known = frozenset(facts)
+    aliases = _aliases(census.modules)
+    known = frozenset(facts) | aliases.keys()
     reexports = _reexport_maps(census.modules, known)
-    resolved = {q: _resolved_imports(g, known, reexports) for q, g in facts.items()}
+    resolved = {
+        q: {aliases.get(name, name) for name in _resolved_imports(g, known, reexports)} - {q}
+        for q, g in facts.items()
+    }
     # Complete on both sides. A "does X import Y" question is answered by the
     # presence or ABSENCE of Y here, so a partial list is worse than none.
     # When any module was unparsed, that completeness claim is false (#666).
@@ -297,6 +303,11 @@ def _unparsed_module_view(module: str, miss: UnparsedModule) -> ModuleView:
         census_complete=False,
         unparsed_modules=(miss,),
     )
+
+
+def _aliases(modules: list[Module]) -> dict[str, str]:
+    """`{another name of a file: the module it is}`, from file symlinks."""
+    return {alias: m.qualname for m in modules for alias in m.aliases}
 
 
 def _refusal_suggestions(module: str, census: _Census) -> list[str]:

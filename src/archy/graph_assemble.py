@@ -104,13 +104,15 @@ def assemble_from_inputs(
 
     `modules` are the ones with a parse, and `inputs` was read for them.
     """
-    qualname_set = {m.qualname for m in modules}
+    aliases = {alias: m.qualname for m in modules for alias in m.aliases}
+    qualname_set = {m.qualname for m in modules} | aliases.keys()
 
     graph: nx.DiGraph = nx.DiGraph()
     _add_module_nodes(graph, modules, parse_results)
     resolver = _Resolver(
         qualname_set=qualname_set,
         reexports=_build_reexports(modules, parse_results, qualname_set),
+        aliases=aliases,
     )
     parse_errors = _add_import_edges(graph, modules, parse_results, resolver)
     _add_call_edges(graph, modules, parse_results, resolver)
@@ -127,14 +129,9 @@ def assemble_from_inputs(
     graph.graph["unparsed_files"] = _file_names(
         parse_errors, graph.graph["relative_paths"], modules
     )
+    entrypoints, entrypoint_errors = _entrypoints(modules, parse_results, inputs)
     # Graph-level, not per-node: a node attribute would reach every node of
     # `archy graph --format json` for the benefit of one `required:` source.
-    entrypoints, entrypoint_errors = derive_entrypoints(
-        inputs.root,
-        guarded=(m.qualname for m in modules if parse_results[m.qualname].has_main_guard),
-        modules={m.qualname: m.path for m in modules},
-        pyprojects=inputs.pyprojects,
-    )
     graph.graph["entrypoints"] = entrypoints
     graph.graph["entrypoint_errors"] = entrypoint_errors
     graph.graph["namespace_gaps"] = find_namespace_gaps(
@@ -142,6 +139,21 @@ def assemble_from_inputs(
     )
     graph.graph["unreadable_dirs"] = inputs.unreadable_dirs
     return graph
+
+
+def _entrypoints(
+    modules: list[Module], parse_results: dict[str, ParseResult], inputs: AssemblyInputs
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """`derive_entrypoints` over every name of every module, answered by module."""
+    names = {name: m for m in modules for name in (m.qualname, *m.aliases)}
+    found, errors = derive_entrypoints(
+        inputs.root,
+        guarded=(m.qualname for m in modules if parse_results[m.qualname].has_main_guard),
+        modules={name: m.path for name, m in names.items()},
+        pyprojects=inputs.pyprojects,
+    )
+    # A script may name a file by a link to it.
+    return {names[name].qualname: why for name, why in found.items()}, errors
 
 
 def unparsed_files(
@@ -191,6 +203,12 @@ class _Resolver(BaseModel):
 
     qualname_set: set[str]
     reexports: Reexports
+    aliases: dict[str, str]
+
+    def module_of(self, name: str, importer: str) -> str | None:
+        """The module `name` stands for; None when an alias leads `importer` to itself."""
+        target = self.aliases.get(name, name)
+        return None if target == importer != name else target
 
 
 def _add_import_edges(
@@ -214,7 +232,10 @@ def _add_module_import_edges(
 ) -> None:
     for ref in result.imports:
         named = _resolve_target_names(ref, m, resolver.qualname_set, resolver.reexports)
-        for target, names in named.items():
+        for name, names in named.items():
+            target = resolver.module_of(name, m.qualname)
+            if target is None:
+                continue
             if target not in graph:
                 graph.add_node(target, external=True)
             _add_or_extend_edge(graph, (m.qualname, target), ref, names)
@@ -235,8 +256,11 @@ def _add_literal_import_edges(
     for target, ref in named:
         # A `src.` rewrite must not turn a module's import of its own name into a loop.
         rewritten_onto_itself = target == m.qualname != ref.module
-        if target in resolver.qualname_set and not rewritten_onto_itself:
-            _add_or_extend_edge(graph, (m.qualname, target), ref, None)
+        if target not in resolver.qualname_set or rewritten_onto_itself:
+            continue
+        module = resolver.module_of(target, m.qualname)
+        if module is not None:
+            _add_or_extend_edge(graph, (m.qualname, module), ref, None)
 
 
 def _add_call_edges(
@@ -267,6 +291,8 @@ def _add_module_call_edges(
     )
     for call in result.calls:
         target = _resolve_call_target(call, alias_table, resolver.qualname_set)
+        if target is not None:
+            target = resolver.module_of(target, m.qualname)
         if target is None or target == m.qualname:
             continue
         if target not in graph:

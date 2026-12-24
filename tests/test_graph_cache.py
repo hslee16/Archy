@@ -428,17 +428,14 @@ def test_assembly_given_its_inputs_reads_nothing_from_disk(project):
 
 
 def test_a_module_that_moves_with_the_same_content_is_assembled_again(project, work):
-    # One qualified name, one parse, two files: only the resolved path differs.
-    _write(project, "data/one.txt", "from pkg import a\n")
-    _write(project, "data/two.txt", "from pkg import a\n")
-    link = project / "data/linked.py"
-    link.symlink_to(project / "data/one.txt")
-    assert _warm(project).nodes["data.linked"]["path"].endswith("one.txt")
+    # One qualified name, one empty parse, two files: only the path differs.
+    _write(project, "pkg/leaf.pyi", "")
+    assert _warm(project).nodes["pkg.leaf"]["path"].endswith("leaf.pyi")
 
-    link.unlink()
-    link.symlink_to(project / "data/two.txt")
+    (project / "pkg/leaf.pyi").unlink()
+    _write(project, "pkg/leaf.so", "")
 
-    assert _warm(project).nodes["data.linked"]["path"].endswith("two.txt")
+    assert _warm(project).nodes["pkg.leaf"]["path"].endswith("leaf.so")
     assert work.assembled == 2
     assert _view(_warm(project)) == _view(_cold(project))
 

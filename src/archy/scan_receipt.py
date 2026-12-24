@@ -26,7 +26,8 @@ from pydantic import BaseModel, ConfigDict
 # 2: a name a package re-exports lands where CPython takes it from (#1744, #1745).
 # 3: under the `src.` rewrite, a subpackage importing itself through its parent stays
 # internal (#1277).
-GRAPH_SEMANTICS = 3
+# 4: a `.py` file symlink is one module named for its place in the tree (#1575, #1576).
+GRAPH_SEMANTICS = 4
 
 
 class ScanReceipt(BaseModel):
