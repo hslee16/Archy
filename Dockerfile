@@ -16,7 +16,7 @@
 
 FROM python:3.11-slim
 
-ARG ARCHY_VERSION=0.69.0
+ARG ARCHY_VERSION=0.70.0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
