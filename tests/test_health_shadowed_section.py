@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -44,3 +45,20 @@ def test_a_section_left_with_a_file_of_its_own_is_accepted(tmp_path: Path, globs
     code, output = _health(tmp_path, *globs)
 
     assert code == 0, output
+
+
+def test_diff_since_a_ref_where_a_section_won_nothing_still_runs(tmp_path: Path):
+    def git(*args: str) -> None:
+        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    _health(tmp_path, "app/**", "**")
+    (tmp_path / "top.py").unlink(missing_ok=True)
+    git("add", ".")
+    git("commit", "-qm", "a")
+    (tmp_path / "top.py").write_text("")
+
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--since", "HEAD"])
+
+    assert result.exit_code == 0, result.output

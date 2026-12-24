@@ -39,6 +39,7 @@ import ast
 import io
 import math
 import os
+import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -472,10 +473,13 @@ def _config_project(root: Path, known: dict[str, Path], scan_kwargs: dict) -> di
 
 def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     """The limits for the config-relative file `rel`: first matching section, else default."""
-    for section in rules.sections:
-        if compile_glob(section.glob).fullmatch(rel):
-            return section.thresholds
-    return rules.default
+    winner = _winning_section([compile_glob(s.glob) for s in rules.sections], rel)
+    return rules.default if winner is None else rules.sections[winner].thresholds
+
+
+def _winning_section(patterns: list[re.Pattern[str]], rel: str) -> int | None:
+    """The index of the first pattern matching `rel`, whose section sets its limits."""
+    return next((i for i, p in enumerate(patterns) if p.fullmatch(rel)), None)
 
 
 def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
@@ -486,7 +490,7 @@ def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
     (AGENTS.md: a rule set that cannot fire).
     """
     patterns = [compile_glob(section.glob) for section in rules.sections]
-    winners = {next((i for i, p in enumerate(patterns) if p.fullmatch(rel)), None) for rel in known}
+    winners = {_winning_section(patterns, rel) for rel in known}
     for index, section in enumerate(rules.sections):
         if index in winners:
             continue
