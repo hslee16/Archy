@@ -238,6 +238,8 @@ def _check_payload(run: _CheckRun) -> dict:
             reason = f"`--contracts` produced no transitive verdict ({error})."
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     payload = {
+        "passed": not _check_fails(run),
+        "config_path": str(run.config_path),
         "violations": _violations_to_json(list(run.violations)),
         "required_violations": _reach_violations_to_json(list(run.reach_violations)),
         "sdp_violations": _sdp_violations_to_json(list(run.sdp_violations)),

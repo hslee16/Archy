@@ -327,6 +327,14 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
                             # complexity is None on rows written before v0.20.
                             "complexity": r.complexity,
                         },
+                        "inputs": {
+                            "module_count": r.module_count,
+                            "edge_count": r.edge_count,
+                            "cycle_count": r.cycle_count,
+                            "tangle_ratio": r.tangle_ratio,
+                            "max_depth": r.max_depth,
+                            "community_count": r.community_count,
+                        },
                     }
                     for r in window
                 ],

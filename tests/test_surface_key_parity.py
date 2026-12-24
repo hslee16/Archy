@@ -42,8 +42,7 @@ _DATA_KEYED = frozenset({"coverage.layer_sizes"})
 
 
 # Reasons more than one entry gives.
-_KNOWN = "#1559"
-_LAYER_NAMES = "#1559: the CLI names the layers `from` and `to`"
+_LAYER_NAMES = "kept beside `from_layer`/`to_layer` for readers of the old names (SKILL.md)"
 _TYPE_NAME = "the CLI names `contract_type` `type`"
 _NO_COMPLEXITY = "complexity is not on MCP `GraphNode`"
 _FOCUS_ONLY = "for MCP `focus`; `archy graph` takes no focus"
@@ -52,11 +51,9 @@ _FOCUS_ONLY = "for MCP `focus`; `archy graph` takes no focus"
 _RULE_NAMES = {
     "cli:violations[].rule.from": _LAYER_NAMES,
     "cli:violations[].rule.to": _LAYER_NAMES,
-    "mcp:violations[].rule.from_layer": _LAYER_NAMES,
-    "mcp:violations[].rule.to_layer": _LAYER_NAMES,
 }
 _LAYER_SIZES = {
-    "cli:coverage.layer_sizes.*": "#1559: a dict keyed by layer on the CLI, pairs on MCP",
+    "cli:coverage.layer_sizes.*": "a dict keyed by layer on the CLI, pairs on MCP (SKILL.md)",
 }
 _GAP_REASON = {
     "cli:namespace_gaps[].reason": "#1810: the CLI adds the reason; MCP `NamespaceGap` lacks it",
@@ -181,9 +178,7 @@ CASES: list[Case] = [
             **_RULE_NAMES,
             **_LAYER_SIZES,
             **_GAP_REASON,
-            "mcp:config_path": _KNOWN,
-            "mcp:contracts": "#1559: MCP sends null when not asked; the CLI omits the key",
-            "mcp:passed": _KNOWN,
+            "mcp:contracts": "MCP sends null when not asked; the CLI omits the key (SKILL.md)",
         },
         hollow=frozenset(
             {
@@ -205,8 +200,6 @@ CASES: list[Case] = [
             **_LAYER_SIZES,
             **_GAP_REASON,
             **_CONTRACT_TYPE,
-            "mcp:config_path": _KNOWN,
-            "mcp:passed": _KNOWN,
         },
         hollow=frozenset(
             {
@@ -476,7 +469,6 @@ CASES: list[Case] = [
         args={"view": "history"},
         project="history",
         prepare=_record_history,
-        only={"mcp:[].inputs": _KNOWN},
     ),
     Case(
         name="diff",

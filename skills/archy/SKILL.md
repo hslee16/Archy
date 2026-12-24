@@ -29,7 +29,7 @@ Prefer the `archy_*` MCP tools below. The user wires the server up once in their
 }
 ```
 
-If the `archy_*` tools are not visible (a directory install such as `npx skills add hslee16/archy` installs this skill without wiring the server), run the CLI instead of stopping: `archy <command>` if it is on PATH, otherwise `uvx archy <command>` (uv is not required; do not install it just for this). If neither runs, ask the user to `pip install archy`. Every command in the table below takes the project path as its first argument and `--format json` (or `--json`) where the table says so; read the JSON the same way you would read the MCP payload.
+If the `archy_*` tools are not visible (a directory install such as `npx skills add hslee16/archy` installs this skill without wiring the server), run the CLI instead of stopping: `archy <command>` if it is on PATH, otherwise `uvx archy <command>` (uv is not required; do not install it just for this). If neither runs, ask the user to `pip install archy`. Every command in the table below takes the project path as its first argument and `--format json` (or `--json`) where the table says so; read the JSON the same way you would read the MCP payload. Where they differ: `check` JSON names a layer pair `from`/`to` as well as `from_layer`/`to_layer`, keys `coverage.layer_sizes` by layer name (MCP sends pairs in config order), rounds the ratios to four places, and has `contracts` only with `--contracts` (MCP sends null). `archy graph` includes external edges, while `archy_graph` defaults to `internal_only=true`.
 
 ### CLI equivalents
 
