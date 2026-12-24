@@ -417,7 +417,7 @@ CASES: list[Case] = [
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
             "mcp:gate": "MCP sends null without `strict`; the CLI omits the key",
         },
-        hollow=frozenset({"note", "unmatched_excludes", "unreadable_dirs"}),
+        hollow=frozenset({"record_warning", "note", "unmatched_excludes", "unreadable_dirs"}),
     ),
     Case(
         name="score_strict",
@@ -428,7 +428,15 @@ CASES: list[Case] = [
         only={
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
         },
-        hollow=frozenset({"gate.previous_commit", "note", "unmatched_excludes", "unreadable_dirs"}),
+        hollow=frozenset(
+            {
+                "record_warning",
+                "gate.previous_commit",
+                "note",
+                "unmatched_excludes",
+                "unreadable_dirs",
+            }
+        ),
     ),
     Case(
         name="score_compare",
@@ -439,6 +447,7 @@ CASES: list[Case] = [
         only={"mcp:gate": "MCP sends null without `strict`; the CLI omits the key"},
         hollow=frozenset(
             {
+                "record_warning",
                 "comparison.base_unreadable_dirs",
                 "comparison.cycles.grown",
                 "comparison.cycles.added[].edges[].call_lines",

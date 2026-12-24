@@ -168,3 +168,8 @@ def test_git_is_asked_in_english(repo: Path, monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(subprocess, "run", spy)
     git_failure(repo, "status")
     assert seen["LC_ALL"] == "C"
+
+
+def test_the_cli_json_carries_the_record_warning(repo: Path, dubious: None) -> None:
+    result = CliRunner().invoke(main, ["score", str(repo), "--record", "--format", "json"])
+    assert DUBIOUS in json.loads(result.stdout)["record_warning"]

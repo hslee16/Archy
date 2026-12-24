@@ -4,10 +4,10 @@ The CLI and the MCP server are sibling surfaces and neither imports the other, s
 what they share lives below both.
 
 archy:owns        RefactorNoteInputs, git_reason_for, missing_git_phrase,
-                  refactor_churn, refactor_note, rows_for_lens, validate_since
+                  refactor_churn, refactor_note, rows_for_lens, skipped_git_phrase,
+                  validate_since
 archy:mirrored-by RefactorNoteInputs -> archy.cli_render_git, archy.mcp_runs_git,
                   git_reason_for -> archy.cli_git, archy.mcp_runs_git,
-                  missing_git_phrase -> archy.cli_git, archy.mcp_runs_git,
                   refactor_churn -> archy.cli_git, archy.mcp_runs_git,
                   refactor_note -> archy.cli_render_git, archy.mcp_runs_git,
                   rows_for_lens -> archy.cli_git, archy.mcp_runs_git,
@@ -51,6 +51,11 @@ class RefactorNoteInputs(BaseModel):
 def git_reason_for(path: Path, git_available: bool | None) -> str | None:
     """Git's own reason when the churn lens ran and could not read the history."""
     return history_failure(path) if git_available is False else None
+
+
+def skipped_git_phrase(path: Path, git_available: bool | None, no_commits: bool) -> str:
+    """`missing_git_phrase` when the churn lens had nothing to read; asking costs a process."""
+    return missing_git_phrase(path, no_commits) if git_available is False else ""
 
 
 def missing_git_phrase(path: Path, no_commits: bool) -> str:

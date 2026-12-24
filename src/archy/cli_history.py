@@ -176,9 +176,10 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
+    context = _git_for_record(path, g.graph, record)
     _echo_score(s, gate_view, fmt=fmt, graph=g)
     if record:
-        _record_score(path, s, history_path, internal_only=internal_only)
+        _record_score(s, history_path, context, internal_only=internal_only)
     if _gate_failed(gate):
         sys.exit(1)
 
@@ -225,6 +226,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         payload["unmatched_excludes"] = list(unmatched_excludes(path, **graph_kwargs(path)))
         payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
+        payload["record_warning"] = None  # --compare-to never records
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     elif fmt == "markdown":
         click.echo(_compare_to_markdown(comparison))
@@ -283,6 +285,7 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
         root = Path(scan["root"])
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
         payload["depth_chain"] = _depth_chain_json(depth_chain)
+        payload["record_warning"] = scan.get("record_warning")
         if gate is not None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
@@ -293,10 +296,21 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
         click.echo(gate.as_text())
 
 
-def _record_score(path: Path, s, history_path: Path, *, internal_only: bool) -> None:
+def _git_for_record(path: Path, scan: dict, record: bool) -> tuple[str | None, str | None]:
+    """The commit and branch a recorded row carries, warning when git refused to say."""
+    if not record:
+        return None, None
     commit, branch = git_metadata(path)
-    if (warning := record_warning(path, commit)) is not None:
-        click.echo(f"[archy] warning: {warning}", err=True)
+    if (why := record_warning(path, commit)) is not None:
+        scan["record_warning"] = why
+        click.echo(f"[archy] warning: {why}", err=True)
+    return commit, branch
+
+
+def _record_score(
+    s, history_path: Path, context: tuple[str | None, str | None], *, internal_only: bool
+) -> None:
+    commit, branch = context
     append_history(
         history_path, row_from_score(s, commit=commit, branch=branch, internal_only=internal_only)
     )

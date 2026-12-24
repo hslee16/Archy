@@ -44,10 +44,10 @@ from archy.refactor import compute_refactor_priorities
 from archy.refactor_lens import (
     RefactorNoteInputs,
     git_reason_for,
-    missing_git_phrase,
     refactor_churn,
     refactor_note,
     rows_for_lens,
+    skipped_git_phrase,
     validate_since,
 )
 from archy.refactor_notes import (
@@ -258,9 +258,7 @@ def run_what_to_refactor_next(
                 has_rows=bool(rows),
                 git_available=git_available,
                 min_risk=min_risk,
-                missing_git=(
-                    missing_git_phrase(path, no_commits) if git_available is False else ""
-                ),
+                missing_git=skipped_git_phrase(path, git_available, no_commits),
                 git_reason=git_reason_for(path, git_available),
                 no_commits=no_commits,
                 empty_window_since=since if empty_window else None,
