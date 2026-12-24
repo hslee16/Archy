@@ -1,0 +1,98 @@
+"""A call on a function's own name is not a call into the module of that name (#1578)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from archy.graph import build_graph
+from archy.parser import parse_source
+
+
+def _heads(body: str) -> list[str]:
+    result = parse_source(f"import app\n{body}".encode())
+    return [call.head for call in result.calls if call.head == "app"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def f(app):\n    app.config.update()\n",
+        "def f(app=None):\n    app.config.update()\n",
+        "def f(app: App):\n    app.config.update()\n",
+        "def f(app: App = None):\n    app.config.update()\n",
+        "def f(*app):\n    app.count()\n",
+        "def f(**app):\n    app.get()\n",
+        "g = lambda app: app.run()\n",
+        "def f():\n    app = make()\n    app.config.update()\n",
+        "def f():\n    app.run()\n    app = make()\n",
+        "def f():\n    app: App\n    app.run()\n",
+        "def f():\n    app += more\n    app.run()\n",
+        "def f():\n    a, (app, b) = make()\n    app.run()\n",
+        "def f():\n    for app in apps:\n        app.run()\n",
+        "def f():\n    with open(p) as app:\n        app.read()\n",
+        "def f():\n    try:\n        pass\n    except E as app:\n        app.add_note('x')\n",
+        "def f():\n    if (app := make()):\n        app.run()\n",
+        "def f():\n    [x for x in y if (app := x)]\n    app.run()\n",
+        "def f():\n    def app():\n        pass\n    app()\n",
+        "def f(app):\n    def g():\n        app.run()\n",
+        "def f(app):\n    def g():\n        nonlocal app\n        app.run()\n",
+        "[app.run() for app in apps]\n",
+        "{app.run(): 1 for app in apps}\n",
+        "(x for app in apps for x in app.items())\n",
+        "[x for app in apps if app.ready()]\n",
+    ],
+)
+def test_a_name_the_scope_binds_is_not_the_import(body: str) -> None:
+    assert _heads(body) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "def f():\n    app.run()\n",
+        "def f(x=app.default()):\n    app = 1\n",
+        "def f(x: app.Type() = 1):\n    app = 1\n",
+        "@app.route()\ndef f(app):\n    pass\n",
+        "def f(other):\n    other.app = 1\n    app.run()\n",
+        "def f():\n    app[0] = 1\n    app.run()\n",
+        "def f():\n    global app\n    app = make()\n    app.run()\n",
+        "def f():\n    import app\n    app.run()\n",
+        "def f():\n    try:\n        from x import app\n"
+        "    except ImportError:\n        app = None\n    app.run()\n",
+        "def f():\n    import app.sub\n    app.run()\n",
+        "def f():\n    from x import y as app\n    app.run()\n",
+        "def f():\n    try:\n        import app.sub\n"
+        "    except ImportError:\n        app = None\n    app.run()\n",
+        "def f():\n    def g(app):\n        pass\n    app.run()\n",
+        "def f():\n    class C:\n        app = 1\n    app.run()\n",
+        "def f():\n    [app for app in apps]\n    app.run()\n",
+        "[x for app in app.all() for x in app]\n",
+        "app = make()\napp.run()\n",
+    ],
+)
+def test_a_name_that_is_still_the_import_keeps_its_call(body: str) -> None:
+    assert _heads(body) == ["app"]
+
+
+def test_the_reported_project_has_no_edge_from_a_shadowed_call(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "other/__init__.py": "",
+        "app/config.py": "from other import setup\n",
+        "other/user.py": "from app import config\n",
+        "other/setup.py": (
+            "import app\n\n"
+            "def init(app):\n    app.config.update(x=1)\n\n"
+            "def init2():\n    app = make()\n    app.config.update(x=1)\n"
+        ),
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text)
+
+    graph = build_graph(tmp_path)
+
+    assert graph.has_edge("other.setup", "app")
+    assert not graph.has_edge("other.setup", "app.config")

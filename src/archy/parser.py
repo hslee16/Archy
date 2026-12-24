@@ -29,6 +29,7 @@ from archy.parse_models import (
     OpaqueImport,
     ParseResult,
 )
+from archy.parse_shadowing import Shadowing
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -157,12 +158,9 @@ def parse_source(source: bytes) -> ParseResult:
 
     call_cursor = QueryCursor(_CALL_QUERY)
     call_captures = call_cursor.captures(tree.root_node)
-    calls: list[CallRef] = []
     bound = _import_bound_names(imports)
-    for node in call_captures.get("call", []):
-        ref = _handle_call(node, source, bound)
-        if ref is not None:
-            calls.append(ref)
+    found = ((node, _handle_call(node, source, bound)) for node in call_captures.get("call", []))
+    calls = list(Shadowing(bound).visible(found))
     calls.sort(key=lambda ref: (ref.line, ref.head, ref.chain))
 
     functions = walk_functions(tree.root_node, source)
