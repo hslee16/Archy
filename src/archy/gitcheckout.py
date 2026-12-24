@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import IO
 
 from archy.gitcheckout_overlay import overlay_unarchived
-from archy.gitlog import require_commit
+from archy.gitlog import git_env, require_commit
 
 if sys.platform != "win32":
     import fcntl
@@ -176,6 +176,7 @@ def _extract(repo: Path, ref: str, into: Path) -> None:
             stdout=tarball,
             stderr=subprocess.PIPE,
             errors="surrogateescape",
+            env=git_env(),
         )
         if proc.returncode != 0:
             raise ValueError(f"could not read {ref!r} from git: {proc.stderr.strip()}")

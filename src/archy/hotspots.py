@@ -54,6 +54,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
 from archy.gitlog import (
+    git_env,
     resolve_repo_root,
 )
 from archy.graph_hints import suggest_modules
@@ -156,6 +157,7 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
             text=True,
             errors="surrogateescape",
             check=True,
+            env=git_env(),
         ).stdout
     except subprocess.CalledProcessError as exc:
         raise ValueError(
@@ -179,6 +181,7 @@ def _tracked_python_files(root: Path) -> list[str]:
         capture_output=True,
         text=True,
         check=False,
+        env=git_env(),
     )
     return out.stdout.split("\n") if out.returncode == 0 else []
 

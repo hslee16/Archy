@@ -60,6 +60,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
+    git_env,
     normalize_py_path,
     parse_name_status_z,
     resolve_repo_root,
@@ -176,6 +177,7 @@ def git_cochange(
             text=True,
             errors="surrogateescape",
             check=True,
+            env=git_env(),
         )
     except subprocess.CalledProcessError:
         return None

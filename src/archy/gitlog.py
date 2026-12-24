@@ -18,26 +18,29 @@ a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
                   NoCommitsError, argument_message, changed_files_since,
-                  changed_python_since, fold_rename, git_churn, git_visible_python,
-                  is_ancestor_of_head, is_shallow_history, normalize_py_path,
-                  parse_name_status_z, refuse_files_outside, require_commit,
-                  resolve_changed_paths, resolve_repo_root, resolve_since_log_args,
-                  since_window_empty
+                  changed_python_since, fold_rename, git_churn, git_env,
+                  git_visible_python, is_ancestor_of_head, is_shallow_history,
+                  normalize_py_path, parse_name_status_z, refuse_files_outside,
+                  require_commit, resolve_changed_paths, resolve_repo_root,
+                  resolve_since_log_args, since_window_empty
 archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, argument_message -> archy.mcp,
                   archy.mcp_runs_diff, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
-                  archy.refactor_lens, git_visible_python -> archy.diff_since,
-                  archy.smell_diff, is_shallow_history -> archy.cli_git,
-                  archy.mcp_runs_git, require_commit -> archy.gitcheckout,
-                  archy.score_compare, resolve_changed_paths -> archy.cli_graph,
-                  archy.mcp_runs_graph, archy.run_all,
-                  resolve_since_log_args -> archy.coupling, archy.refactor_lens,
-                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
+                  archy.refactor_lens, git_env -> archy.coupling, archy.gitcheckout,
+                  archy.gitcheckout_overlay, archy.history, archy.hotspots,
+                  git_visible_python -> archy.diff_since, archy.smell_diff,
+                  is_shallow_history -> archy.cli_git, archy.mcp_runs_git,
+                  require_commit -> archy.gitcheckout, archy.score_compare,
+                  resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
+                  archy.run_all, resolve_since_log_args -> archy.coupling,
+                  archy.refactor_lens, since_window_empty -> archy.cli_git,
+                  archy.mcp_runs_git
 """
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import time
@@ -129,7 +132,23 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
         text=True,
         errors="surrogateescape",
         check=check,
+        env=git_env(),
     )
+
+
+def git_env() -> dict[str, str]:
+    """The environment for `git -C <project>` commands.
+
+    A git hook exports `GIT_DIR` (and sometimes `GIT_WORK_TREE`); with either
+    set, `-C` no longer makes git discover the worktree from the directory it
+    was given. A pre-commit hook running archy on a subdirectory then resolves
+    the wrong top-level and scans the wrong files (#1622). Strip just those two
+    discovery overrides and let `-C` do what the caller asked.
+    """
+    env = os.environ.copy()
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    return env
 
 
 def is_shallow_history(root: Path) -> bool:
@@ -658,7 +677,12 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, errors="surrogateescape", check=True
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="surrogateescape",
+            check=True,
+            env=git_env(),
         ).stdout
     except subprocess.CalledProcessError as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git
