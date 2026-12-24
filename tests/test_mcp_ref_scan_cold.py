@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from watchdog.observers.api import BaseObserver
 
 from archy.mcp_runs import _MANAGERS, run_diff, run_score_comparison
 from tests.git_helpers import git, init_git_repo
@@ -24,11 +25,11 @@ def project(tmp_path: Path) -> Path:
 
 
 def _held() -> tuple[int, int]:
-    # The current tree's own manager may have a debounce `Timer` alive for a moment
-    # after a file event; it is that manager's, bounded at one, and not what a leaked
-    # ref-scan manager looks like (an Observer thread), so it is not counted.
-    threads = [t for t in threading.enumerate() if not isinstance(t, threading.Timer)]
-    return len(_MANAGERS), len(threads)
+    # A leaked ref-scan manager looks like one more `Observer`, which `start_watching`
+    # has started by the time it returns. Other threads are not counted: watchdog's
+    # emitters and a debounce `Timer` can appear later on their own (#1580).
+    observers = [t for t in threading.enumerate() if isinstance(t, BaseObserver)]
+    return len(_MANAGERS), len(observers)
 
 
 def test_the_manager_the_current_scan_needs_is_the_only_one_kept(project: Path):
@@ -47,9 +48,10 @@ def test_repeated_ref_calls_hold_nothing_more(project: Path, call: str):
 
     once()  # the current tree's own manager is created here, once
     before = _held()
+    assert before[1] >= 1, "the current tree's manager is watched, so observers are countable"
     for _ in range(4):
         once()
-    managers, threads = _held()
+    managers, observers = _held()
     assert managers == before[0]
-    # Unrelated threads from earlier tests may exit meanwhile; a leak only adds.
-    assert threads <= before[1]
+    # Observers from earlier tests may exit meanwhile; a leak only adds.
+    assert observers <= before[1]
