@@ -5,7 +5,9 @@ Why archy exists, what was measured about that reason, what it is not, and where
 ## Status
 
 > [!IMPORTANT]
-> **Status, 2026-09-10: active, and pointed at the loop rather than the surface area.**
+> **Direction, set 2026-09-10: pointed at the loop rather than the surface area.** Whether the
+> project is active and whether the roadmap is open is stated in one place, the dated note at the
+> top of [`ROADMAP.md`](ROADMAP.md).
 >
 > **What archy does.** One graph, two front ends. It parses a Python project's
 > imports and calls once, keeps the parse cached, and answers the questions a
