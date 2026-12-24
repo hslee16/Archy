@@ -45,6 +45,7 @@ archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
 from __future__ import annotations
 
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -255,7 +256,9 @@ def compute_function_hotspots(root: Path, file: str) -> list[FunctionHotspot]:
     with no functions returns `[]`, a real answer.
     """
     source, spans = _read_spans(root, file)
-    by_line = _blame_commits(root, file)
+    # git blames a link as the one line naming its target, so blame the target.
+    blamed = str((root / file).resolve()) if os.path.islink(root / file) else file
+    by_line = _blame_commits(root, blamed)
     if spans and not by_line:
         # Every row would say 0 commits and 0 score, which reads as a measurement
         # rather than as the failure it is.

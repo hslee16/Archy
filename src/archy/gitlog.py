@@ -530,13 +530,17 @@ def _is_commit_hash(token: str) -> bool:
 def normalize_py_path(repo_root: Path, path: str, names: DiskNames) -> str | None:
     """Repo-relative git path -> absolute resolved ``str``, or ``None`` if not ``.py``.
 
-    ``resolve()`` normalizes against symlinks and ``..`` segments so the key
-    matches the graph node ``path`` (also produced by ``parse_file``), letting a
-    churn/co-change entry be joined to its module without path-shape mismatches.
+    ``resolve()`` normalizes against symlinked directories and ``..`` segments so
+    the key matches the graph node ``path`` (also produced by ``parse_file``),
+    letting a churn/co-change entry be joined to its module without path-shape
+    mismatches. A path that is itself a symlink keeps its own name: a commit to
+    the link is not a commit to the file it points at (#1631).
     """
     if not path.endswith(".py"):
         return None
-    return str(names.locate((repo_root / path).resolve()))
+    full = repo_root / path
+    full = full.parent.resolve() / full.name if os.path.islink(full) else full.resolve()
+    return str(names.locate(full))
 
 
 class ChangedPython(NamedTuple):
