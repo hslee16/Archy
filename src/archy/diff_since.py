@@ -12,7 +12,6 @@ archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
 
 from __future__ import annotations
 
-import os
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -22,7 +21,7 @@ from typing import TypeVar
 
 from archy.diff import Snapshot, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
-from archy.gitcheckout import RefScanError, checkout_at
+from archy.gitcheckout import RefScanError, checkout_at, without_checkout
 from archy.gitlog import git_visible_python
 from archy.graph import scanning_ref
 from archy.graph_models import ScanTooLargeError
@@ -48,11 +47,8 @@ def _ref_errors(ref: str, folder: Path) -> Iterator[None]:
     """Report a failure to scan the checkout in `folder` as one about `ref`."""
     try:
         yield
-    except (ValueError, LayerConfigError, ScanTooLargeError) as exc:
-        reason = str(exc)
-        for spelling in (str(folder.resolve()), str(folder)):
-            reason = reason.replace(f"{spelling}{os.sep}", "").replace(spelling, "the project")
-        raise RefScanError(ref, reason) from exc
+    except (OSError, ValueError, LayerConfigError, ScanTooLargeError) as exc:
+        raise RefScanError(ref, without_checkout(str(exc), folder)) from exc
 
 
 def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions) -> Snapshot:
@@ -66,22 +62,23 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
     weakened-rule check need. The rules fingerprint is the ref's.
     Today's rules that cannot be applied to that tree are skipped, with a warning.
     """
-    # Read before the checkout: a fault in today's settings is not one of the ref's.
-    never = _never_in_a_ref(path, scan)
-    with checkout_at(path, ref) as base, scanning_ref(ref), _ref_errors(ref, base):
-        graph, full = load_pair(base)
-        then = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
-        today = partial(
-            take_snapshot,
-            graph,
-            config_path=discover_config(path),
-            reach_graph=full,
-            score=then.score,
-        )
-        findings = _with_todays_findings(then, today, ref)
-        only = frozenset(python_files(base, scan(base))) - never
-        smells = collect_smells(base, only=only, thresholds=health_rules(base), **scan(base))
-        return findings.model_copy(update={"smells": smells})
+    with checkout_at(path, ref) as base, scanning_ref(ref):
+        # Outside `_ref_errors`: a fault in today's settings is not one of the ref's.
+        never = _never_in_a_ref(path, scan)
+        with _ref_errors(ref, base):
+            graph, full = load_pair(base)
+            then = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
+            today = partial(
+                take_snapshot,
+                graph,
+                config_path=discover_config(path),
+                reach_graph=full,
+                score=then.score,
+            )
+            findings = _with_todays_findings(then, today, ref)
+            only = frozenset(python_files(base, scan(base))) - never
+            smells = collect_smells(base, only=only, thresholds=health_rules(base), **scan(base))
+            return findings.model_copy(update={"smells": smells})
 
 
 def _with_todays_findings(then: Snapshot, today: Callable[[], Snapshot], ref: str) -> Snapshot:

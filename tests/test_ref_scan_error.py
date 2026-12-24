@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,3 +67,42 @@ def test_score_comparison_states_the_reason_once(repo: Path):
     assert text.count("could not be scanned") == 1
     assert "archy-at-ref" not in text
     assert "compare with another ref" not in text
+
+
+def test_outside_a_repository_is_still_refused_plainly(tmp_path: Path):
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--since", "HEAD"])
+
+    assert isinstance(result.exception, SystemExit)
+    assert "is not inside a git repository" in result.output
+
+
+def test_a_config_above_the_project_folder_is_named_from_the_repository(tmp_path: Path):
+    init_git_repo(tmp_path)
+    (tmp_path / "sub" / "pkg").mkdir(parents=True)
+    (tmp_path / "sub" / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "archy.yaml").write_text("layers: [\n")
+    _commit(tmp_path, "bad")
+    (tmp_path / "archy.yaml").write_text(LAYERS)
+    _commit(tmp_path, "good")
+
+    result = CliRunner().invoke(main, ["diff", str(tmp_path / "sub"), "--since", "HEAD~1"])
+
+    assert "could not parse YAML at archy.yaml" in result.output
+    assert "archy-at-ref" not in result.output
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks")
+def test_a_symlink_loop_at_the_ref_is_refused_without_the_path(tmp_path: Path):
+    init_git_repo(tmp_path)
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "c.py").symlink_to("c.py")
+    _commit(tmp_path, "loop")
+    (tmp_path / "pkg" / "c.py").unlink()
+    _commit(tmp_path, "gone")
+
+    result = CliRunner().invoke(main, ["diff", str(tmp_path), "--since", "HEAD~1"])
+
+    assert isinstance(result.exception, SystemExit)
+    assert "the project at 'HEAD~1' could not be scanned" in result.output
+    assert "archy-at-ref" not in result.output
