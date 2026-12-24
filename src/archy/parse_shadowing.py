@@ -2,8 +2,9 @@
 
 A parameter or local called `app` hides an imported `app`, so `app.config.update()`
 there calls into no module (#1578). The scopes read are functions, lambdas and
-comprehensions. Module and class bodies are not: there the answer depends on the
-order the statements run in.
+comprehensions. Module bodies are not, and a class body only keeps a call: there
+the answer depends on the order the statements run in. PEP 695 type parameters and
+`if TYPE_CHECKING:` inside a function are not read.
 
 archy:owns        Shadowing
 """
@@ -30,7 +31,15 @@ _TARGET_FIELDS = {
     "augmented_assignment": "left",
     "for_statement": "left",
     "named_expression": "name",
+    # `with` and `except`; a `case ... as` has no such field and is a capture below.
     "as_pattern": "alias",
+}
+# The child of each `case` pattern node that is a capture.
+_CAPTURES = {
+    "case_pattern": "dotted_name",
+    "keyword_pattern": "dotted_name",
+    "splat_pattern": "identifier",
+    "as_pattern": "identifier",
 }
 _WRAPPERS = (
     "pattern_list",
@@ -42,6 +51,7 @@ _WRAPPERS = (
     "list",
     "parenthesized_expression",
     "as_pattern_target",
+    "expression_list",
     "typed_parameter",
 )
 
@@ -65,11 +75,15 @@ class Shadowing:
         # Only an imported name can become an edge, so no other needs the walk.
         if head not in self._imported:
             return False
-        child, scope = call, call.parent
+        child, scope, in_function = call, call.parent, False
         while scope is not None:
+            # A class body's names are seen by its own statements, not by its methods.
+            if not in_function and _class_binds(scope, child, head):
+                return False
             verdict = self._verdict(scope, child, head)
             if verdict is not None:
                 return verdict
+            in_function = in_function or scope.type in _FUNCTIONS
             child, scope = scope, scope.parent
         return False
 
@@ -85,7 +99,16 @@ class Shadowing:
         return self._bindings[scope.id].verdict(head)
 
 
+def _class_binds(scope: Node, child: Node, head: str) -> bool:
+    if scope.type != "class_definition" or child != scope.child_by_field_name("body"):
+        return False
+    body = _Bindings(scope)
+    return head in body.imported | body.declared_global | body.local
+
+
 class _Bindings:
+    """What one function or class body binds."""
+
     def __init__(self, function: Node) -> None:
         self.imported: set[str] = set()
         self.declared_global: set[str] = set()
@@ -96,15 +119,29 @@ class _Bindings:
 
     def _read(self, node: Node) -> None:
         if node.type in ("function_definition", "class_definition"):
-            self.local.update(_names_in(node.child_by_field_name("name")))
+            self._read_definition(node)
         elif node.type in ("import_statement", "import_from_statement"):
             self.imported.update(_imported_names(node))
-        elif node.type == "global_statement":
-            self.declared_global.update(_text(child) for child in node.named_children)
-        elif node.type == "nonlocal_statement":
-            self.declared_nonlocal.update(_text(child) for child in node.named_children)
-        elif node.type in _TARGET_FIELDS:
-            self.local.update(_names_in(node.child_by_field_name(_TARGET_FIELDS[node.type])))
+        elif node.type in ("global_statement", "nonlocal_statement"):
+            self._read_declaration(node)
+        else:
+            self.local.update(_bound_by(node))
+
+    def _read_definition(self, node: Node) -> None:
+        self.local.update(_names_in(node.child_by_field_name("name")))
+        if node.type == "function_definition":
+            self._read_nested(node)
+
+    def _read_declaration(self, node: Node) -> None:
+        declared = (
+            self.declared_global if node.type == "global_statement" else self.declared_nonlocal
+        )
+        declared.update(_text(child) for child in node.named_children)
+
+    def _read_nested(self, function: Node) -> None:
+        """`nonlocal x` then `import x` in a nested function imports into this one."""
+        nested = _Bindings(function)
+        self.imported |= nested.imported & nested.declared_nonlocal
 
     def verdict(self, head: str) -> bool | None:
         if head in self.declared_global or head in self.imported:
@@ -120,8 +157,24 @@ def _own_nodes(body: Node | None) -> Iterator[Node]:
     while pending:
         node = pending.pop()
         yield node
-        if node.type not in _OWN_SCOPE:
-            pending += node.named_children
+        # A nested scope's defaults and base classes are evaluated out here.
+        body_only = node.child_by_field_name("body") if node.type in _OWN_SCOPE else None
+        pending += [child for child in node.named_children if child != body_only]
+
+
+def _bound_by(node: Node) -> Iterator[str]:
+    """The names a statement or expression binds, imports and definitions apart."""
+    field = _TARGET_FIELDS.get(node.type)
+    target = None if field is None else node.child_by_field_name(field)
+    if target is not None:
+        yield from _names_in(target)
+    elif node.type == "delete_statement":
+        for child in node.named_children:
+            yield from _names_in(child)
+    elif node.type in _CAPTURES:
+        # A `case` pattern. A dotted `a.b` is yielded whole and matches no head.
+        wanted = _CAPTURES[node.type]
+        yield from (_text(child) for child in node.named_children if child.type == wanted)
 
 
 def _parameter_names(function: Node) -> Iterator[str]:
