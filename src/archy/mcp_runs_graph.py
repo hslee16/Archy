@@ -1,8 +1,8 @@
 """The work behind the graph, dsm, impact and affected tools.
 
-archy:owns        require_since_alone, run_affected, run_affected_since, run_dsm,
-                  run_graph, run_graph_dump, run_graph_focus, run_graph_summary,
-                  run_impact
+archy:owns        require_mode_arguments, require_since_alone, run_affected,
+                  run_affected_since, run_dsm, run_graph, run_graph_dump,
+                  run_graph_focus, run_graph_summary, run_impact
 archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
@@ -14,6 +14,7 @@ archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -197,6 +198,23 @@ def require_since_alone(mode: str, files: list[str] | None) -> None:
         raise ValueError(f"since needs mode='affected'; got mode={mode!r}")
     if files:
         raise ValueError("since reads the changed files from git; do not pass files with it")
+
+
+# The mode each single-mode argument of `archy_impact` belongs to.
+_ARGUMENT_MODE = {
+    "max_chains": "blast",
+    "co_change": "blast",
+    "depth": "affected",
+    "test_filter": "affected",
+}
+
+
+def require_mode_arguments(mode: str, changed: Mapping[str, bool]) -> None:
+    """Refuse an argument set away from its default that `mode` would ignore (#1564)."""
+    for name, is_set in changed.items():
+        needs = _ARGUMENT_MODE[name]
+        if is_set and mode != needs:
+            raise ValueError(f"{name} needs mode={needs!r}; got mode={mode!r}")
 
 
 def _require_files(files: list[Path]) -> None:

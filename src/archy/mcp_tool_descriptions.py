@@ -394,6 +394,7 @@ ARCHY_IMPACT_DESCRIPTION = (
     "commit is refused. In a uv workspace, `workspace_members` names the "
     "members (by project name) that own a changed or impacted module or test. "
     "Internal modules only. "
+    "An argument of the other mode, set away from its default, is refused. "
     "`co_change=true` (blast mode only, opt-in) adds a `co_changed` list: "
     "modules that historically co-change with the edited set in git but "
     "have NO import/call edge to it, so the structural blast radius above "
