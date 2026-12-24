@@ -17,7 +17,8 @@ Three signals, each a fact Python itself acts on rather than a naming guess:
 Each derived module carries the reason it was derived, so a violation can say
 why the rule applied to a module the author never named.
 
-archy:owns        Pyproject, derive_entrypoints, read_pyprojects, repo_root
+archy:owns        Pyproject, declared_targets, derive_entrypoints, read_pyprojects,
+                  repo_root
 """
 
 from __future__ import annotations
@@ -94,6 +95,35 @@ def _add_script_targets(
             if module is not None:
                 found.setdefault(module, f"console script `{name}` in {path.name}")
     return tuple(error for _, _, error in declared if error)
+
+
+def declared_targets(
+    modules: Mapping[str, Path], pyprojects: Iterable[Pyproject]
+) -> frozenset[str]:
+    """The internal modules any `pyproject.toml` names by string: scripts and entry points.
+
+    Wider than `derive_entrypoints`, which leaves plugin entry points out and reports
+    one reason per module. A move has to edit every one of these.
+    """
+    top_level = {qualname.split(".", 1)[0] for qualname in modules}
+    targets = (target for pyproject in pyprojects for target in _all_targets(pyproject))
+    resolved = (_resolve_target(target, modules, top_level) for target in targets)
+    return frozenset(module for module in resolved if module is not None)
+
+
+def _all_targets(pyproject: Pyproject) -> list[str]:
+    scripts, error = _script_targets(pyproject)
+    if error or pyproject.text is None:
+        return []
+    data = tomli.loads(pyproject.text)
+    groups = [
+        _table(_table(data.get("project")).get("entry-points")),
+        _table(_table(_table(data.get("tool")).get("poetry")).get("plugins")),
+    ]
+    plugins = [
+        t for group in groups for table in group.values() for t in _table_targets(_table(table))
+    ]
+    return [target for _, target in (*scripts, *plugins)]
 
 
 def read_pyprojects(root: Path, paths: Iterable[Path]) -> tuple[Pyproject, ...]:

@@ -23,13 +23,13 @@ from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict
-from simulate_match import matches_diff
+from simulate_match import importable, matches_diff, stride
 from simulate_mover import Move, Tree, import_names, perform
 from split_module import SplitError, _read_source, plan_split, write_plan
 
 from archy.diff import compute_diff, take_snapshot
 from archy.graph import build_graph, internal_subgraph
-from archy.simulate import find_simulate_with_moves
+from archy.simulate import SimulateOptions, find_simulate_with_moves
 from archy.simulate_move import MoveRefused, move_graph
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,17 +84,6 @@ def _tree(root: Path) -> Tree:
     )
 
 
-def _stride(seq: list, n: int) -> list:
-    if len(seq) <= n:
-        return seq
-    step = len(seq) / n
-    return [seq[int(i * step)] for i in range(n)]
-
-
-def _identifier(name: str) -> bool:
-    return all(part.isidentifier() for part in name.split("."))
-
-
 def _open_to(q: str, module: str, g) -> bool:
     """Whether `module` could move into package `q`: another one, not inside it, leaf free."""
     parent, _, leaf = module.rpartition(".")
@@ -124,12 +113,12 @@ def _candidates(g) -> list[str]:
     return sorted(
         n
         for n, d in g.nodes(data=True)
-        if not d["is_package"] and g.degree(n) and _identifier(n) and "." in n
+        if not d["is_package"] and g.degree(n) and importable(n) and "." in n
     )
 
 
 def _module_samples(packages: list[str], g) -> tuple[list[Sample], Counter]:
-    chosen = _stride(_candidates(g), 8)
+    chosen = stride(_candidates(g), 8)
     renames = [_one("rename", m, f"{m}_moved") for m in chosen]
     fresh = [_one("newpkg", m, ".moved_pkg.".join(m.rsplit(".", 1))) for m in chosen]
     cross = [s for m in chosen for s in _into("cross", packages, g, m)]
@@ -143,7 +132,7 @@ def _module_samples(packages: list[str], g) -> tuple[list[Sample], Counter]:
 
 
 def _package_samples(packages: list[str], g) -> tuple[list[Sample], Counter]:
-    chosen = _stride([p for p in packages if "." in p and _identifier(p)], 4)
+    chosen = stride([p for p in packages if "." in p and importable(p)], 4)
     renames = [_one("package", p, f"{p}_moved") for p in chosen]
     into = [s for p in chosen for s in _into("package", packages, g, p)]
     missing = Counter({"package": int(not chosen), "package_into": len(chosen) - len(into)})
@@ -213,7 +202,7 @@ def _compare(project: str, work: Path, sample: Sample) -> Outcome:
     g0 = _scan(work)
     cfg = _config(work, g0, sample)
     pairs = [(m.old, m.new) for m in sample.moves]
-    sim = find_simulate_with_moves(g0, pairs, project_root=work, config_path=cfg)
+    sim = find_simulate_with_moves(g0, pairs, SimulateOptions(project_root=work, config_path=cfg))
     predicted = internal_subgraph(move_graph(g0, pairs, work)[0])
     importers = sum(g0.in_degree(m.old) for m in sample.moves)
     dirty = _perform(work, sample)
@@ -312,7 +301,7 @@ def _cause_lines(outcomes: list[Outcome], missing: Counter, errors: list[str]) -
     dirty = Counter(r for o in outcomes for r in o.dirty)
     named = Counter(r for o in outcomes for r in o.reasons)
     lines = ["", f"Unclean by reason: {dict(dirty)}", f"Named by simulate: {dict(named)}"]
-    lines += [f"Not sampled: {dict(missing)}", f"Harness errors: {len(errors)}"]
+    lines += [f"Not sampled: {dict(missing)}", f"Errored samples, counted by no bar: {len(errors)}"]
     return lines + [f"- {e}" for e in errors[:20]]
 
 

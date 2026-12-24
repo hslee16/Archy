@@ -78,6 +78,7 @@ from archy.score import (
 )
 from archy.simulate import (
     EdgeSpec,
+    SimulateOptions,
     SimulateReport,
     find_simulate_with_moves,
 )
@@ -312,16 +313,15 @@ def run_simulate(
     move: list[EdgeSpec] | None = None,
 ) -> SimulateReport:
     graph, full, known = _load_graph_pair_and_known_score(path)
-    return find_simulate_with_moves(
-        graph,
-        [e.as_pair() for e in move or []],
-        add=[e.as_pair() for e in add],
-        remove=[e.as_pair() for e in remove],
+    options = SimulateOptions(
+        add=tuple(e.as_pair() for e in add),
+        remove=tuple(e.as_pair() for e in remove),
         config_path=discover_config(path),
         project_root=path,
         reach_graph=full,
         before_score=known,
     )
+    return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
 
 def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:

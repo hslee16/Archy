@@ -17,11 +17,12 @@ depends on it): cycle identity is `frozenset(modules)`, violation identity is
 constant weight of 1.0. None of those read `lines`, so the simulated and real
 graphs agree on every field the report compares.
 
-archy:owns        AppliedDelta, EdgeRef, EdgeSpec, PropagationDelta, SimulateReport,
-                  find_simulate, find_simulate_with_moves
+archy:owns        AppliedDelta, EdgeRef, EdgeSpec, PropagationDelta, SimulateOptions,
+                  SimulateReport, find_simulate, find_simulate_with_moves
 archy:mirrored-by EdgeSpec -> archy.mcp_runs_diff, archy.mcp_tools_check,
-                  SimulateReport -> archy.cli_history, archy.cli_render_history,
-                  archy.mcp_runs_diff, archy.mcp_tools_check,
+                  SimulateOptions -> archy.cli_history, archy.mcp_runs_diff,
+                  bench.simulate_moves, SimulateReport -> archy.cli_history,
+                  archy.cli_render_history, archy.mcp_runs_diff, archy.mcp_tools_check,
                   find_simulate_with_moves -> archy.cli_history, archy.mcp_runs_diff,
                   bench.simulate_moves
 """
@@ -196,8 +197,8 @@ class _Delta(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    add: list[tuple[str, str]]
-    remove: list[tuple[str, str]]
+    add: tuple[tuple[str, str], ...]
+    remove: tuple[tuple[str, str], ...]
     project_root: Path | None
 
 
@@ -238,32 +239,38 @@ def find_simulate(
     free" when nothing was asked (#661).
     """
     before = _Start(graph=graph, reach=reach_graph)
-    delta = _Delta(add=add, remove=remove, project_root=project_root)
+    delta = _Delta(add=tuple(add), remove=tuple(remove), project_root=project_root)
     inputs = _Inputs(config_path=config_path, before_score=before_score)
     return _report(before, before, delta, inputs)
 
 
+class SimulateOptions(BaseModel):
+    """`find_simulate`'s keyword arguments, for the call that moves modules first."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", arbitrary_types_allowed=True)
+
+    add: tuple[tuple[str, str], ...] = ()
+    remove: tuple[tuple[str, str], ...] = ()
+    config_path: Path | None = None
+    project_root: Path | None = None
+    reach_graph: nx.DiGraph | None = None
+    before_score: Score | None = None
+
+
 def find_simulate_with_moves(
-    graph: nx.DiGraph, moves: list[tuple[str, str]], **options
+    graph: nx.DiGraph, moves: list[tuple[str, str]], options: SimulateOptions
 ) -> SimulateReport:
-    """`find_simulate` after moving modules; `options` are its keyword arguments.
+    """`find_simulate` after moving modules.
 
     `moves` are `(source module or path, new module name)` pairs, applied first
-    and in order. They need `project_root`, whose files are parsed again; nothing
-    is written. `add` / `remove` then name modules as they are after the moves.
-    A move that matches nothing or cannot exist raises `MoveRefused`.
+    and in order. They need `options.project_root`, whose files are parsed again;
+    nothing is written. `add` / `remove` then name modules as they are after the
+    moves. A move that matches nothing or cannot exist raises `MoveRefused`.
     """
-    if not moves:
-        return find_simulate(graph, **options)
-    delta = _Delta.model_validate(
-        {key: options.get(key) or () for key in ("add", "remove")}
-        | {"project_root": options.get("project_root")}
-    )
-    before = _Start(graph=graph, reach=options.get("reach_graph"))
-    start = _after_moves(before, moves, delta.project_root)
-    inputs = _Inputs(
-        config_path=options.get("config_path"), before_score=options.get("before_score")
-    )
+    before = _Start(graph=graph, reach=options.reach_graph)
+    delta = _Delta(add=options.add, remove=options.remove, project_root=options.project_root)
+    start = _after_moves(before, moves, options.project_root) if moves else before
+    inputs = _Inputs(config_path=options.config_path, before_score=options.before_score)
     return _report(before, start, delta, inputs)
 
 
@@ -273,7 +280,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     if not any((delta.add, delta.remove, start.moves)):
         raise ValueError("pass at least one add or remove edge, or a move")
     applied = _resolve_delta(
-        start.graph, add=delta.add, remove=delta.remove, project_root=delta.project_root
+        start.graph, add=list(delta.add), remove=list(delta.remove), project_root=delta.project_root
     )
     applied = applied.model_copy(update={"moves": start.moves})
     config_path, before_score = inputs.config_path, inputs.before_score

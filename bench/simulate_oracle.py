@@ -50,7 +50,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from simulate_match import matches_diff
+from simulate_match import importable, matches_diff, stride
 
 from archy.diff import compute_diff, take_snapshot
 from archy.graph import build_graph
@@ -78,18 +78,6 @@ def _import_edges_with_lines(g) -> list[tuple[str, str, tuple[int, ...]]]:
         if data.get("lines")
     ]
     return sorted(out)
-
-
-def _stride(seq, n):
-    seq = list(seq)
-    if len(seq) <= n:
-        return seq
-    step = len(seq) / n
-    return [seq[int(i * step)] for i in range(n)]
-
-
-def _importable(qualname: str) -> bool:
-    return all(seg.isidentifier() for seg in qualname.split("."))
 
 
 def _import_stmt(qualname: str) -> str:
@@ -207,16 +195,16 @@ def _non_edge_pairs(run: _RepoRun, paths: dict, n: int) -> list[tuple[str, str]]
     """Candidate additions: importable non-edges from a module that has a file."""
     # Skew toward cycle-creating pairs: random non-edges rarely close a cycle, but
     # the cycle path is the highest-value thing to stress, so bias the selection.
-    # `_importable` skips qualnames that aren't valid dotted identifiers (e.g. a
+    # `importable` skips qualnames that aren't valid dotted identifiers (e.g. a
     # `unicode8-0-0.py` data module): `import` of those is a syntax error, so a
     # dirty verdict would be a mutation artifact, not a real ancestor-edge effect.
     nodes = sorted(run.g0.nodes)
     pairs = []
-    for i, a in enumerate(_stride(nodes, n * 3)):
+    for i, a in enumerate(stride(nodes, n * 3)):
         b = nodes[(i * 7 + 3) % len(nodes)]
         if a == b or (a, b) in run.base:
             continue
-        if paths.get(a) and _importable(b):
+        if paths.get(a) and importable(b):
             pairs.append((a, b))
     return pairs
 
@@ -227,7 +215,7 @@ def _run_repo(name: str, root: Path, n: int) -> dict:
 
     # Removals first: blanking an import's known source lines is the only exactly
     # reversible mutation available on the real corpus, so it is the gold case.
-    for u, v, lines in _stride(_import_edges_with_lines(run.g0), n):
+    for u, v, lines in stride(_import_edges_with_lines(run.g0), n):
         if not paths.get(u):
             continue
         _try_mutation(
@@ -236,7 +224,7 @@ def _run_repo(name: str, root: Path, n: int) -> dict:
             lambda _u=u, _v=v: _evaluate_sample(run, "rm", (_u, _v)),
         )
 
-    for a, b in _stride(_non_edge_pairs(run, paths, n), n):
+    for a, b in stride(_non_edge_pairs(run, paths, n), n):
         _try_mutation(
             Path(paths[a]),
             lambda o, _b=b: _import_stmt(_b) + o,

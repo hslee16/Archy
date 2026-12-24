@@ -64,7 +64,9 @@ class _File(BaseModel):
 
 
 def _span(node: ast.AST) -> tuple[tuple[int, int], tuple[int, int]]:
-    return (node.lineno, node.col_offset), (node.end_lineno, node.end_col_offset)  # ty: ignore[unresolved-attribute]
+    start = node.lineno, node.col_offset  # ty: ignore[unresolved-attribute]
+    end = node.end_lineno, node.end_col_offset  # ty: ignore[unresolved-attribute]
+    return start, end
 
 
 def _edit(node: ast.AST, text: str, reason: str | None) -> _Edit:

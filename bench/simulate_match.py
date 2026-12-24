@@ -1,14 +1,29 @@
 """Whether a `SimulateReport` equals the real diff: the comparison both halves of
-`bench/simulate_oracle.py` use.
+`bench/simulate_oracle.py` use, with the sampling they share.
 
-archy:owns        matches_diff, real_back_edges
-archy:mirrored-by matches_diff -> bench.simulate_moves, bench.simulate_oracle
+archy:owns        importable, matches_diff, real_back_edges, stride
+archy:mirrored-by importable -> bench.simulate_moves, bench.simulate_oracle,
+                  matches_diff -> bench.simulate_moves, bench.simulate_oracle,
+                  stride -> bench.simulate_moves, bench.simulate_oracle
 """
 
 from __future__ import annotations
 
 from archy.dsm import build_dsm, diff_dsm
 from archy.reach import compute_propagation_cost
+
+
+def stride(seq, n: int) -> list:
+    """Up to `n` of `seq`, evenly spaced."""
+    seq = list(seq)
+    if len(seq) <= n:
+        return seq
+    step = len(seq) / n
+    return [seq[int(i * step)] for i in range(n)]
+
+
+def importable(qualname: str) -> bool:
+    return all(seg.isidentifier() for seg in qualname.split("."))
 
 
 def real_back_edges(before, after) -> set[tuple[str, str]]:
@@ -55,12 +70,12 @@ def _sdp_keys(sd):
 
 
 def matches_diff(sim, real, g0, g1) -> bool:
-    """Compare every comparable SimulateReport field against the real diff.
+    """Compare the report's findings and deltas against the real diff.
 
-    All eight fields except `applied` (an echo of the input with no real
-    counterpart) and `summary` (a deterministic function of the others). The
-    earlier version checked only cycles/violations/score/back-edges, leaving
-    sdp_violations and propagation_cost as unvalidated claims.
+    Skipped, of `SimulateReport`'s fields: `applied` (an echo of the input),
+    `summary` (a function of the others), `required_violations`, `unmoved_axes`
+    and `unparsed_files`. `new_back_edges` and `propagation_cost` have no
+    `DiffReport` counterpart, so they are recomputed from the two real graphs.
     """
     sim_back = {(e.source, e.target) for e in sim.new_back_edges}
     return (

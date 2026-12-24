@@ -12,7 +12,7 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.graph import build_graph, internal_subgraph
 from archy.mcp_runs import run_simulate
-from archy.simulate import EdgeSpec, find_simulate_with_moves
+from archy.simulate import EdgeSpec, SimulateOptions, find_simulate_with_moves
 from archy.simulate_move import MoveRefused, move_graph
 
 
@@ -146,7 +146,7 @@ def test_string_import_and_script_target_are_named(tmp_path: Path):
 
     assert _reasons(move) == {
         ("pkg.lazy", "string import"),
-        ("pkg.core.utils", "console script target in pyproject.toml"),
+        ("pkg.core.utils", "script or entry point target in pyproject.toml"),
     }
     assert _out(g, "pkg.lazy") == {"pkg.infra.utils"}
 
@@ -186,7 +186,7 @@ def test_move_refuses(tmp_path: Path, source: str, target: str, message: str):
     graph = internal_subgraph(build_graph(root))
 
     with pytest.raises(MoveRefused, match=message):
-        find_simulate_with_moves(graph, [(source, target)], project_root=root)
+        find_simulate_with_moves(graph, [(source, target)], SimulateOptions(project_root=root))
 
 
 RULES = """layers:
@@ -217,8 +217,7 @@ def test_edges_given_with_a_move_name_the_moved_module(tmp_path: Path):
     report = find_simulate_with_moves(
         graph,
         [("pkg.core.utils", "pkg.infra.utils")],
-        add=[("pkg.core.helpers", "pkg.infra.utils")],
-        project_root=root,
+        SimulateOptions(add=(("pkg.core.helpers", "pkg.infra.utils"),), project_root=root),
     )
 
     assert report.applied.unresolved == ()
@@ -251,3 +250,147 @@ def test_cli_refuses_an_unknown_source_with_near_misses(tmp_path: Path):
 
     assert result.exit_code != 0
     assert "did you mean pkg.core.utils" in result.output
+
+
+SCRIPT = '[project]\nname = "x"\nversion = "1"\n'
+
+
+@pytest.mark.parametrize(
+    ("table", "body"),
+    [
+        ('[project.scripts]\nt = "pkg.core.utils:f"\n', 'if __name__ == "__main__":\n    pass\n'),
+        ('[project.entry-points."x.plugins"]\nt = "pkg.core.utils:f"\n', ""),
+        ('[tool.poetry.plugins."x.plugins"]\nt = "pkg.core.utils:f"\n', ""),
+    ],
+)
+def test_every_pyproject_string_naming_the_module_is_reported(
+    tmp_path: Path, table: str, body: str
+):
+    files = {**LAYOUT, "pyproject.toml": SCRIPT + table}
+    files["pkg/core/utils.py"] += body
+
+    _, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert ("pkg.core.utils", "script or entry point target in pyproject.toml") in _reasons(move)
+
+
+@pytest.mark.parametrize(
+    ("extra", "target", "message"),
+    [
+        ({"scripts/tool.py": "PRECIOUS = 1\n"}, "scripts.tool", "already exists"),
+        ({"pkg/data/x.txt": "", "pkg/data.py": ""}, "pkg.data", "already exists"),
+        (
+            {"archy.yaml": "exclude: [gen]\nlayers: {}\n", "pkg/gen/a.py": ""},
+            "pkg.gen.a",
+            "excludes",
+        ),
+        ({"archy.yaml": "exclude: [gen]\nlayers: {}\n"}, "pkg.gen.new", "excludes"),
+        ({}, "pkg.core.Helpers", "already exists"),
+        ({}, "pkg.class", "not a dotted module name"),
+        ({}, "pkg.infra.__init__", "not a dotted module name"),
+    ],
+)
+def test_move_refuses_a_destination_that_is_unusable(
+    tmp_path: Path, extra: dict[str, str], target: str, message: str
+):
+    root = _project(tmp_path, {**LAYOUT, **extra})
+
+    with pytest.raises(MoveRefused, match=message):
+        _moved(root, ("pkg.core.utils", target))
+
+
+def test_move_refuses_a_destination_above_the_scanned_package(tmp_path: Path):
+    root = _project(tmp_path, {"pkg/__init__.py": "", "pkg/a.py": ""}) / "pkg"
+
+    with pytest.raises(MoveRefused, match="outside the scanned directory"):
+        _moved(root, ("pkg.a", "other.a"))
+
+
+def test_a_file_an_earlier_move_left_is_free_and_case_only_renames_work(tmp_path: Path):
+    g, _ = _moved(
+        _project(tmp_path, LAYOUT),
+        ("pkg.core.utils", "pkg.infra.utils"),
+        ("pkg.core.helpers", "pkg.core.utils"),
+        ("pkg.core.utils", "pkg.core.Utils"),
+    )
+
+    assert _out(g, "pkg.infra.utils") == {"pkg.core.Utils"}
+
+
+def test_edge_through_a_parent_the_import_bound_is_reported(tmp_path: Path):
+    files = {
+        "pkg/__init__.py": "def g():\n    pass\n",
+        "pkg/m.py": "",
+        "u.py": "import pkg.m\npkg.g()\n",
+    }
+
+    _, [move] = _moved(_project(tmp_path, files), ("pkg.m", "other.m"))
+
+    assert ("u", "an import edge the rewrite could not carry over (an attribute path, say)") in (
+        _reasons(move)
+    )
+
+
+def test_all_listing_the_moved_module_is_reported(tmp_path: Path):
+    files = {**LAYOUT, "pkg/core/__init__.py": '__all__ = ["utils"]\n'}
+
+    _, [move] = _moved(_project(tmp_path, files), ("pkg.core.utils", "pkg.infra.utils"))
+
+    assert ("pkg.core", "`__all__` names the moved module") in _reasons(move)
+
+
+@pytest.mark.parametrize("source", ["pkg.ns", "pkg/ns"])
+def test_namespace_package_source_is_refused_as_unsupported(tmp_path: Path, source: str):
+    root = _project(tmp_path, {**LAYOUT, "pkg/ns/a.py": ""})
+
+    with pytest.raises(MoveRefused, match=r"namespace package .*not supported"):
+        _moved(root, (source, "pkg.other"))
+
+
+def test_package_directory_path_names_the_package(tmp_path: Path):
+    _, [move] = _moved(_project(tmp_path, LAYOUT), ("pkg/core", "pkg.domain"))
+
+    assert move.source == "pkg.core"
+
+
+def test_misspelled_option_is_an_error():
+    with pytest.raises(ValueError, match="project_rot"):
+        SimulateOptions.model_validate({"project_rot": "."})
+
+
+def test_an_error_on_the_move_path_is_not_called_an_empty_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def _broken(*_args):
+        raise ValueError("something else broke")
+
+    monkeypatch.setattr("archy.cli_history.find_simulate_with_moves", _broken)
+    root = _project(tmp_path, LAYOUT)
+
+    result = CliRunner().invoke(main, ["simulate", str(root), "--move", "pkg.app:pkg.x"])
+
+    assert "pass at least one" not in result.output
+    assert str(result.exception) == "something else broke"
+
+
+def test_package_move_onto_a_directory_of_data_is_refused(tmp_path: Path):
+    root = _project(tmp_path, {**LAYOUT, "pkg/data/x.txt": ""})
+
+    with pytest.raises(MoveRefused, match="already exists on disk"):
+        _moved(root, ("pkg.core", "pkg.data"))
+
+
+def test_a_new_package_named_like_build_output_is_scanned(tmp_path: Path):
+    g, [move] = _moved(_project(tmp_path, LAYOUT), ("pkg.core.utils", "pkg.build.utils"))
+
+    assert move.new_packages == ("pkg.build",)
+    assert _out(g, "pkg.named") == {"pkg.build.utils"}
+
+
+def test_a_name_an_earlier_move_created_is_taken_whatever_its_case(tmp_path: Path):
+    with pytest.raises(MoveRefused, match="already exists"):
+        _moved(
+            _project(tmp_path, LAYOUT),
+            ("pkg.core.utils", "pkg.infra.thing"),
+            ("pkg.core.helpers", "pkg.infra.Thing"),
+        )

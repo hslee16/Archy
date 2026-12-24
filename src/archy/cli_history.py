@@ -72,7 +72,7 @@ from archy.scan_config import (
 )
 from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
-from archy.simulate import SimulateReport, find_simulate_with_moves
+from archy.simulate import SimulateOptions, SimulateReport, find_simulate_with_moves
 from archy.simulate_move import MoveRefused
 from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells
@@ -812,23 +812,23 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
 
 
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
+    # Loaded first, so a broken archy.yaml is what an empty request reports.
     g, full = _load_graph_pair(path)
+    if not any(specs.values()):
+        # An empty delta used to report coverage "complete" / +0.000 (#661).
+        raise click.UsageError("pass at least one --add or --remove (or --move)")
     pairs = {name: [_parse_edge_spec(s) for s in values] for name, values in specs.items()}
+    options = SimulateOptions(
+        add=tuple(pairs["add_specs"]),
+        remove=tuple(pairs["remove_specs"]),
+        config_path=discover_config(path),
+        project_root=path,
+        reach_graph=full,
+    )
     try:
-        return find_simulate_with_moves(
-            g,
-            pairs["move_specs"],
-            add=pairs["add_specs"],
-            remove=pairs["remove_specs"],
-            config_path=discover_config(path),
-            project_root=path,
-            reach_graph=full,
-        )
+        return find_simulate_with_moves(g, pairs["move_specs"], options)
     except MoveRefused as err:
         raise Refusal(str(err)) from err
-    except ValueError as err:
-        # Empty delta used to report coverage "complete" / +0.000 (#661).
-        raise click.UsageError("pass at least one --add, --remove or --move") from err
 
 
 def _parse_edge_spec(spec: str) -> tuple[str, str]:

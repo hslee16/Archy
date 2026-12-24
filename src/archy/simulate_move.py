@@ -11,13 +11,23 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 
 from __future__ import annotations
 
+import keyword
 from pathlib import Path
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.graph import Module, parse_project, resolve_modules, suggest_modules
+from archy.entrypoints import declared_targets
+from archy.graph import (
+    DEFAULT_IGNORED_DIRS,
+    Module,
+    is_ignored_path,
+    parse_project,
+    resolve_modules,
+    suggest_modules,
+)
 from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_models import SOFT_IGNORED_DIRS
 from archy.parse_models import ParseResult
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
@@ -27,9 +37,10 @@ from archy.simulate_rewrite import (
     rewrite_module,
 )
 
-SCRIPT_TARGET = "console script target in pyproject.toml"
+SCRIPT_TARGET = "script or entry point target in pyproject.toml"
 NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
-_SCRIPT_REASON = "console script"
+ALL_NAMES = "`__all__` names the moved module"
+_PYTHON_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
 
 
 class MoveRefused(ValueError):
@@ -51,11 +62,23 @@ class AppliedMove(BaseModel):
 class _Project(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    modules: list[Module]
+    modules: tuple[Module, ...]
     parses: dict[str, ParseResult]
+    # Files and directories the moves so far have taken away, free to move onto.
+    freed: frozenset[Path] = frozenset()
 
     def names(self) -> set[str]:
         return {m.qualname for m in self.modules}
+
+
+class _Scan(BaseModel):
+    """Where the project is and what a scan of it skips."""
+
+    model_config = ConfigDict(frozen=True)
+
+    root: Path
+    ignored: frozenset[str]
+    extra_roots: tuple[str, ...]
 
 
 def move_graph(
@@ -66,42 +89,70 @@ def move_graph(
     `graph` is the unmoved project graph. Sources are module names or file paths;
     targets are module names. Raises `MoveRefused`.
     """
-    modules, parses = parse_project(root, **graph_kwargs(root))
-    modules = [m for m in modules if m.qualname in parses]
+    kwargs = graph_kwargs(root)
+    scan = _Scan(
+        root=root,
+        ignored=frozenset(kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
+        extra_roots=tuple(kwargs.get("extra_roots", ())),
+    )
+    parsed, parses = parse_project(root, **kwargs)
+    modules = tuple(m for m in parsed if m.qualname in parses)
     inputs = assembly_inputs(
-        root, modules, unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
+        root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
     )
     project = _Project(modules=modules, parses=parses)
     applied: list[AppliedMove] = []
     for source, target in moves:
-        project, move = _apply(project, _rename(project, source, target, root))
+        project, move = _apply(project, _rename(project, (source, target), scan))
         applied.append(move)
-    moved = assemble_from_inputs(project.modules, project.parses, inputs)
-    return moved, _check(graph, moved, tuple(applied))
+    moved = assemble_from_inputs(list(project.modules), project.parses, inputs)
+    scripts = declared_targets({m.qualname: m.path for m in modules}, inputs.pyprojects)
+    return moved, _check(graph, moved, _Found(moves=tuple(applied), scripts=scripts))
 
 
 def _lookup(project: _Project, source: str, root: Path) -> str:
-    """The module `source` names, by name or path, or a refusal with near misses."""
+    """The module `source` names, by name or path, or a refusal saying why not."""
     index = nx.DiGraph()
     index.graph["root"] = str(root)
     index.add_nodes_from((m.qualname, {"path": str(m.path)}) for m in project.modules)
-    found, _ = resolve_modules(index, [source], project_root=root)
-    if found:
-        return found[0]
+    package_file = str(Path(source) / "__init__.py")
+    for ref in (source, package_file):
+        found, _ = resolve_modules(index, [ref], project_root=root)
+        if found:
+            return found[0]
+    if _is_namespace(project, source, root):
+        raise MoveRefused(
+            f"{source!r} is a namespace package (a directory with no __init__.py); "
+            "moving one is not supported, so move its modules one by one"
+        )
     near = suggest_modules(project.names(), source)
     hint = f"; did you mean {', '.join(near)}?" if near else ""
     raise MoveRefused(f"no module matches {source!r}{hint}")
 
 
-def _rename(project: _Project, source: str, target: str, root: Path) -> Rename:
-    rename = Rename(source=_lookup(project, source, root), target=target)
+def _is_namespace(project: _Project, source: str, root: Path) -> bool:
+    """Whether `source` names, or is the path of, a directory holding modules."""
+    if any(n.startswith(f"{source}.") for n in project.names()):
+        return True
+    folder = (root / source).resolve()
+    return folder.is_dir() and any(m.path.resolve().is_relative_to(folder) for m in project.modules)
+
+
+def _rename(project: _Project, move: tuple[str, str], scan: _Scan) -> Rename:
+    source, target = move
+    rename = Rename(source=_lookup(project, source, scan.root), target=target)
     _refuse_bad_target(rename)
     _refuse_collision(project, rename)
+    _refuse_destination(project, rename, scan)
     return rename
 
 
+def _is_module_part(part: str) -> bool:
+    return part.isidentifier() and not keyword.iskeyword(part) and part != "__init__"
+
+
 def _refuse_bad_target(rename: Rename) -> None:
-    if not all(part.isidentifier() for part in rename.target.split(".")):
+    if not all(_is_module_part(part) for part in rename.target.split(".")):
         raise MoveRefused(f"{rename.target!r} is not a dotted module name")
     if rename.covers(rename.target):
         raise MoveRefused(f"cannot move {rename.source} to {rename.target}, itself or inside it")
@@ -113,13 +164,90 @@ def _taken(names: set[str], name: str) -> bool:
 
 
 def _refuse_collision(project: _Project, rename: Rename) -> None:
+    """Names are compared without case: on macOS and Windows `B.py` is `b.py`."""
     staying = {n for n in project.names() if not rename.covers(n)}
-    if _taken(staying, rename.target):
+    if _taken({n.casefold() for n in staying}, rename.target.casefold()):
         raise MoveRefused(f"{rename.target} already exists")
-    packages = {m.qualname for m in project.modules if m.is_package}
+    modules = staying - _packages(project)
     for parent in _ancestors(rename.target):
-        if parent in staying - packages:
+        if parent in modules:
             raise MoveRefused(f"{parent} is a module, not a package")
+
+
+def _packages(project: _Project) -> set[str]:
+    return {m.qualname for m in project.modules if m.is_package}
+
+
+def _files_of(project: _Project, rename: Rename) -> frozenset[Path]:
+    """The files, and package directories, the moved modules leave."""
+    moved = [m for m in project.modules if rename.covers(m.qualname)]
+    files = {m.path.resolve() for m in moved}
+    return frozenset(files | {m.path.parent.resolve() for m in moved if m.is_package})
+
+
+def _in_package(project: _Project, source: Module) -> bool:
+    """Whether a mover would give `source`'s new directories an `__init__.py`."""
+    return source.is_package or source.qualname.rpartition(".")[0] in _packages(project)
+
+
+def _excluded(file: Path, scan: _Scan, *, regular: bool) -> bool:
+    """Whether a scan would skip `file`, once the move has made its directories."""
+    if not regular:
+        return is_ignored_path(file, scan.ignored, scan.root, extra_roots=scan.extra_roots)
+    # A `build` or `dist` directory that is a package is scanned (#518).
+    folders = file.resolve().relative_to(scan.root.resolve()).parts[:-1]
+    return bool(set(folders) & (scan.ignored - SOFT_IGNORED_DIRS))
+
+
+def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
+    """Refuse a destination a scan would not read, or one the disk already holds."""
+    source = _source_module(project, rename)
+    top = _top_dir(source)
+    home = top.joinpath(*rename.target.split("."))
+    file = home / "__init__.py" if source.is_package else home.with_suffix(".py")
+    if not file.resolve().is_relative_to(scan.root.resolve()):
+        raise MoveRefused(f"{rename.target} would land outside the scanned directory {scan.root}")
+    if _excluded(file, scan, regular=_in_package(project, source)):
+        raise MoveRefused(f"{rename.target} would land in a directory the scan excludes")
+    freed = project.freed | _files_of(project, rename)
+    depth = len(rename.target.split("."))
+    in_way = _occupant([*reversed(home.parents[: depth - 1]), home], freed, source.is_package)
+    if in_way is not None:
+        raise MoveRefused(f"{rename.target} already exists on disk: {in_way}")
+
+
+def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path | None:
+    """What on disk is in the way of creating `chain`, outermost directory first."""
+    for path in chain:
+        leaf = path == chain[-1]
+        for entry in _entries(path.parent, path.name):
+            if entry.resolve() in freed:
+                continue
+            if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
+                return entry
+    return None
+
+
+def _entries(folder: Path, part: str) -> list[Path]:
+    """The entries of `folder` that a module called `part` could collide with."""
+    if not folder.is_dir():
+        return []
+    wanted = part.casefold()
+    return [e for e in sorted(folder.iterdir()) if e.name.split(".")[0].casefold() == wanted]
+
+
+def _blocks_parent(entry: Path, part: str) -> bool:
+    """A directory spelled the same is fine; another spelling, or a module, is not."""
+    if entry.is_dir():
+        return entry.name != part and entry.name.casefold() == part.casefold()
+    return entry.name.endswith(_PYTHON_SUFFIXES)
+
+
+def _blocks_leaf(entry: Path, package: bool) -> bool:
+    """A package move takes a free name; a module may sit beside a data directory."""
+    if entry.is_dir():
+        return package or any(entry.rglob("*.py"))
+    return entry.name.endswith(_PYTHON_SUFFIXES)
 
 
 def _ancestors(name: str) -> list[str]:
@@ -129,7 +257,9 @@ def _ancestors(name: str) -> list[str]:
 
 def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
     names = project.names()
-    scope = build_scope(project.modules, project.parses, rename, {rename.apply(n) for n in names})
+    scope = build_scope(
+        list(project.modules), project.parses, rename, {rename.apply(n) for n in names}
+    )
     paths = _new_paths(project, rename)
     modules: list[Module] = []
     parses: dict[str, ParseResult] = {}
@@ -144,6 +274,7 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         )
         parses[renamed] = done.result
         sites.extend(done.sites)
+    sites.extend(_all_names(project, rename))
     packages = _new_packages(project, rename, paths)
     for package in packages:
         parses[package.qualname] = ParseResult(imports=(), has_errors=False)
@@ -154,7 +285,21 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         new_packages=tuple(p.qualname for p in packages),
         unresolved=tuple(sites),
     )
-    return _Project(modules=[*modules, *packages], parses=parses), move
+    after = _Project(
+        modules=(*modules, *packages),
+        parses=parses,
+        freed=project.freed | _files_of(project, rename),
+    )
+    return after, move
+
+
+def _all_names(project: _Project, rename: Rename) -> list[UnrewritableSite]:
+    """`__all__` in the parent package lists the module by name, for `import *`."""
+    parent, _, leaf = rename.source.rpartition(".")
+    listed = project.parses[parent].star_names if parent in _packages(project) else None
+    if leaf not in (listed or ()):
+        return []
+    return [UnrewritableSite(module=parent, line=0, reason=ALL_NAMES)]
 
 
 def _source_module(project: _Project, rename: Rename) -> Module:
@@ -198,52 +343,61 @@ def _new_packages(project: _Project, rename: Rename, paths: dict[str, Path]) -> 
     ]
 
 
+class _Found(BaseModel):
+    """The moves made, and the modules `pyproject.toml` names by string."""
+
+    model_config = ConfigDict(frozen=True)
+
+    moves: tuple[AppliedMove, ...]
+    scripts: frozenset[str]
+
+
 def _final_name(moves: tuple[AppliedMove, ...], name: str) -> str:
     for move in moves:
         name = Rename(source=move.source, target=move.target).apply(name)
     return name
 
 
-def _check(
-    before: nx.DiGraph, after: nx.DiGraph, moves: tuple[AppliedMove, ...]
-) -> tuple[AppliedMove, ...]:
+def _check(before: nx.DiGraph, after: nx.DiGraph, found: _Found) -> tuple[AppliedMove, ...]:
     """Add what only the assembled graph can show to the moves' unresolved sites."""
+    lost: list[list[UnrewritableSite]] = [[] for _ in found.moves]
+    for source, target in _lost_edges(before, after, found.moves):
+        lines = before[source][target].get("lines") or (0,)
+        site = UnrewritableSite(module=source, line=lines[0], reason=NOT_CARRIED)
+        lost[_owner(before, found.moves, (source, target))].append(site)
     return tuple(
-        move.model_copy(
-            update={
-                "unresolved": (
-                    *move.unresolved,
-                    *_scripts(before, move),
-                    *_lost(before, after, (move, moves)),
-                )
-            }
-        )
-        for move in moves
+        move.model_copy(update={"unresolved": (*move.unresolved, *_scripts(found, i), *lost[i])})
+        for i, move in enumerate(found.moves)
     )
 
 
-def _scripts(before: nx.DiGraph, move: AppliedMove) -> list[UnrewritableSite]:
-    entrypoints = before.graph.get("entrypoints", {})
+def _scripts(found: _Found, index: int) -> list[UnrewritableSite]:
+    move = found.moves[index]
     return [
         UnrewritableSite(module=name, line=0, reason=SCRIPT_TARGET)
         for name in move.modules
-        if str(entrypoints.get(name, "")).startswith(_SCRIPT_REASON)
+        if name in {_final_name(found.moves[:index], s) for s in found.scripts}
     ]
 
 
-def _lost(
-    before: nx.DiGraph, after: nx.DiGraph, context: tuple[AppliedMove, tuple[AppliedMove, ...]]
-) -> list[UnrewritableSite]:
-    """Edges of the moved modules that the moved graph does not have."""
-    move, moves = context
-    moved = set(move.modules)
-    out: list[UnrewritableSite] = []
-    for source, target in sorted(before.edges()):
-        if source not in moved and target not in moved:
-            continue
-        if before.nodes[target].get("external"):
-            continue
-        if not after.has_edge(_final_name(moves, source), _final_name(moves, target)):
-            lines = before[source][target].get("lines") or (0,)
-            out.append(UnrewritableSite(module=source, line=lines[0], reason=NOT_CARRIED))
-    return out
+def _lost_edges(
+    before: nx.DiGraph, after: nx.DiGraph, moves: tuple[AppliedMove, ...]
+) -> list[tuple[str, str]]:
+    """Every internal edge the moved graph lacks, between moved modules or not."""
+    return [
+        (source, target)
+        for source, target in sorted(before.edges())
+        if not before.nodes[target].get("external")
+        and not after.has_edge(_final_name(moves, source), _final_name(moves, target))
+    ]
+
+
+def _owner(before: nx.DiGraph, moves: tuple[AppliedMove, ...], edge: tuple[str, str]) -> int:
+    """The move a lost edge is reported under: the first whose modules it concerns."""
+    source, target = edge
+    for i, move in enumerate(moves):
+        ends = {_final_name(moves[:i], source), _final_name(moves[:i], target)}
+        imported = {_final_name(moves[:i], n) for n in before.successors(source)}
+        if set(move.modules) & (ends | imported):
+            return i
+    return len(moves) - 1
