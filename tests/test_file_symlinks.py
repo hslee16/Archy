@@ -287,9 +287,9 @@ def test_copies_behind_a_link_are_demoted_like_real_files(tmp_path: Path):
 
     assert "independent" in out
     mcp = run_duplicates(
-        root, min_nodes=5, response_format="full", top_n=10, members=10
+        root, min_nodes=5, response_format="full", top_n=10, members=2
     ).model_dump()
-    assert [row["category"] for row in mcp["variants"]] == ["independent"]
+    assert [row["variant_reason"] for row in mcp["variants"]] == ["independent"]
 
 
 def test_headers_are_never_derived_for_a_file_outside_the_project(project: Path):
