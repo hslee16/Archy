@@ -446,12 +446,14 @@ def _file_reach(args: argparse.Namespace) -> dict[Path, set[int]] | None:
     if args.since is not None:
         changed = changed_lines(args.since)
         return {p: ls for p, ls in changed.items() if p in named} if named else changed
-    reach: dict[Path, set[int]] = {}
-    for path in named:
-        if not path.is_file() or not path.is_relative_to(SRC):
-            raise ValueError(f"{path} is not a file under {SRC}")
-        reach[path] = set(range(len(path.read_text(encoding="utf-8").splitlines())))
-    return reach
+    return {path: _every_line(path) for path in named}
+
+
+def _every_line(path: Path) -> set[int]:
+    """All line indexes of a file named with `--files`, which must be under `SRC`."""
+    if not path.is_file() or not path.is_relative_to(SRC):
+        raise ValueError(f"{path} is not a file under {SRC}")
+    return set(range(len(path.read_text(encoding="utf-8").splitlines())))
 
 
 def _measure(picks: list[Mutant]) -> Counter[str]:

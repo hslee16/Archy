@@ -295,6 +295,12 @@ def test_extra_roots_missing_directory_is_rejected(tmp_path: Path, pkg: Path):
         build_graph(tmp_path, extra_roots=("nonexistent",))
 
 
+def test_the_scan_root_cannot_also_be_an_extra_root(tmp_path: Path):
+    for entry in (".", str(tmp_path)):
+        with pytest.raises(LayerConfigError, match=r"is the scan root itself"):
+            build_graph(tmp_path, extra_roots=(entry,))
+
+
 def test_effective_max_modules_resolution():
     assert effective_max_modules(None) == DEFAULT_MAX_MODULES
     assert effective_max_modules(0) is None
@@ -435,8 +441,9 @@ def test_extra_root_errors_name_the_entry_and_the_config_file(tmp_path: Path):
     missing = refusal("gone", config_path=Path("archy.yaml"))
     assert missing == (
         f"`roots` entry 'gone' {cfg} does not exist (resolved to "
-        f"{(resolved / 'gone')!r}); create the directory or remove this entry."
+        f"{resolved / 'gone'}); create the directory or remove this entry."
     )
+    assert "PosixPath(" not in missing
     assert refusal("afile", config_path=Path("archy.yaml")) == (
         f"`roots` entry 'afile' {cfg} is not a directory: {resolved / 'afile'}"
     )
@@ -523,7 +530,7 @@ def test_iter_python_files_warns_for_an_unresolvable_symlink(
         return real_resolve(self, strict=strict)
 
     monkeypatch.setattr(Path, "resolve", resolve)
-    monkeypatch.setattr(Path, "is_symlink", lambda self: self.name == "loop.py")
+    monkeypatch.setattr("archy.graph_discovery._is_link", lambda path: path.name == "loop.py")
 
     with pytest.warns(UnreadableSymlinkWarning, match="loop.py"):
         files = list(_iter_python_files(tmp_path, frozenset()))

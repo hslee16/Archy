@@ -28,7 +28,7 @@ from archy.install.base import (
     scoped_dot_dir,
     windows_dirs,
 )
-from archy.install.merge import render_continue_yaml
+from archy.install.merge import hold_continue_yaml, render_continue_yaml
 
 
 class ContinueAdapter(AgentAdapter):
@@ -63,6 +63,7 @@ class ContinueAdapter(AgentAdapter):
             FileAction(
                 path=root / "mcpServers" / "archy.yaml",
                 kind="mcp",
+                hold=hold_continue_yaml,
                 render=render_continue_yaml,
                 unrender=delete_file,
             ),

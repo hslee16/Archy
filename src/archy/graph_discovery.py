@@ -1,19 +1,25 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        ScanWarning, UnparsedFileWarning, UnreadableDirectoryWarning,
+archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
+                  UnreadableDirectoryWarning, UnreadableSymlinkWarning,
                   discover_modules, discover_with_unreadable, is_ignored_path,
-                  unreadable_directories, validate_extra_roots, warn_unparsed
+                  unmatched_excludes, unreadable_directories, validate_extra_roots,
+                  warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
+                  UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.watcher, unreadable_directories -> archy.graph,
-                  archy.health
+                  archy.health, archy.simulate_move, archy.watcher,
+                  unmatched_excludes -> archy.cli_check, archy.cli_history,
+                  archy.graph, archy.health, archy.mcp_runs_check,
+                  unreadable_directories -> archy.graph, archy.health
 """
 
 from __future__ import annotations
 
+import difflib
 import errno
 import os
 import stat
@@ -52,6 +58,11 @@ def validate_extra_roots(
         resolved = _resolve_extra_root(entry, project, label)
         if not resolved.is_dir():
             raise LayerConfigError(f"{label} is not a directory: {resolved}")
+        if resolved == project:
+            raise LayerConfigError(
+                f"{label} is the scan root itself; remove it from `roots` "
+                "(the scan root is already included)."
+            )
         if not resolved.is_relative_to(project):
             raise LayerConfigError(
                 f"{label} resolves outside the project directory {project}: {resolved}"
@@ -68,7 +79,7 @@ def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
     except (FileNotFoundError, NotADirectoryError):
         raise LayerConfigError(
             f"{label} does not exist "
-            f"(resolved to {candidate.absolute()!r}); "
+            f"(resolved to {candidate.absolute()}); "
             "create the directory or remove this entry."
         ) from None
     except OSError as exc:
@@ -164,6 +175,10 @@ class UnreadableSymlinkWarning(ScanWarning):
     """A symlink the scan could not follow, so the file behind it is missing."""
 
 
+class UnmatchedExcludeWarning(ScanWarning):
+    """An `exclude:` entry that left nothing out (#1577)."""
+
+
 class UnparsedFileWarning(ScanWarning):
     """Files that did not parse cleanly, so edges from them may be missing (#1187)."""
 
@@ -196,8 +211,16 @@ def unreadable_directories(
     verdict would otherwise cover a smaller project than the one asked about.
     Directories the scan ignores are not entered, let alone reported.
     """
+    return _walk_directories(root, ignored, extra_roots)[0]
+
+
+def _walk_directories(
+    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
+) -> tuple[tuple[str, ...], frozenset[str]]:
+    """`unreadable_directories`, and the name of every directory listed on the way."""
     root = root.resolve()
     unreadable: set[str] = set()
+    names: set[str] = set()
 
     def refused(folder: str) -> None:
         unreadable.add(Path(folder).relative_to(root).as_posix())
@@ -213,6 +236,7 @@ def unreadable_directories(
             refused(folder)
             subfolders.clear()
             continue
+        names.update(subfolders)
         subfolders[:] = [
             name
             for name in subfolders
@@ -220,7 +244,68 @@ def unreadable_directories(
                 Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
             )
         ]
-    return tuple(sorted(unreadable))
+    return tuple(sorted(unreadable)), frozenset(names)
+
+
+def unmatched_excludes(
+    root: Path,
+    *,
+    ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
+    extra_roots: Iterable[str] = (),
+) -> tuple[str, ...]:
+    """One sentence per `exclude:` entry no directory is named after (#1577).
+
+    Empty for a ref's checkout, and for a `root` without `archy.yaml`.
+    """
+    ignored = frozenset(ignored_dirs)
+    if not ignored - DEFAULT_IGNORED_DIRS:
+        return ()
+    names = _walk_directories(root, ignored, tuple(extra_roots))[1]
+    return _unmatched_messages(root, ignored, names)
+
+
+def _unmatched_messages(
+    root: Path, ignored: frozenset[str], names: frozenset[str]
+) -> tuple[str, ...]:
+    missing = sorted(ignored - DEFAULT_IGNORED_DIRS - names)
+    # Entries are written for the config's directory: a scan of a part of it, or of
+    # a ref's checkout, need not hold them all.
+    if not missing or current_ref() is not None:
+        return ()
+    if not (root / "archy.yaml").is_file():
+        return ()
+    missing = _nowhere_under(root, set(missing))
+    # A name that is already excluded is no correction.
+    candidates = names - ignored
+    return tuple(_unmatched_message(entry, candidates) for entry in missing)
+
+
+def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
+    """The `entries` no directory is called, skipped trees included.
+
+    The scan's walk stops at what it skips, so a name inside `build/` or another
+    excluded directory is only seen here. Directories the scan always skips are
+    named but not entered. None are claimed when a directory cannot
+    be listed: it may hold them.
+    """
+    refused: list[OSError] = []
+    for _folder, subfolders, _files in os.walk(root, onerror=refused.append):
+        entries.difference_update(subfolders)
+        if not entries:
+            break
+        # A virtualenv or `node_modules` is most of a tree and nothing to exclude from.
+        subfolders[:] = [name for name in subfolders if name not in HARD_IGNORED_DIRS]
+    return [] if refused else sorted(entries)
+
+
+def _unmatched_message(entry: str, names: frozenset[str]) -> str:
+    by_lower = {name.lower(): name for name in sorted(names) if not name.startswith(".")}
+    near = difflib.get_close_matches(entry.rsplit(".", 1)[-1].lower(), by_lower, n=1)
+    hint = f" Did you mean {by_lower[near[0]]!r}?" if near else ""
+    return (
+        f"`exclude:` entry {entry!r} matches no directory, so it leaves nothing out; "
+        f"entries are directory names.{hint}"
+    )
 
 
 def _hides_entries(folder: str, subfolders: list[str], files: list[str]) -> bool:
@@ -246,7 +331,9 @@ def _discover(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    unreadable = unreadable_directories(root, ignored, extra_roots)
+    unreadable, names = _walk_directories(root, ignored, extra_roots)
+    for message in _unmatched_messages(root, ignored, names):
+        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     for name in unreadable:
         warnings.warn(
             UNREADABLE_MESSAGE.format(name=name),
@@ -266,8 +353,9 @@ def _discover(
     modules.extend(_fallback_test_modules(outside, root))
 
     _raise_on_qualname_collision(modules, root)
+    modules = _fold_file_links(modules)
 
-    seen = {m.qualname for m in modules}
+    seen = {name for m in modules for name in (m.qualname, *m.aliases)}
     scan = _ScanSpec(root=root, ignored=ignored, extra_roots=extra_roots)
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
@@ -289,8 +377,9 @@ def _package_modules(
         modules.append(
             Module(
                 qualname=qualname,
-                path=py_file.resolve(),
+                path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
+                linked=_is_link(py_file),
             )
         )
     return modules, outside
@@ -299,7 +388,12 @@ def _package_modules(
 def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     named = ((py_file, _scan_root_qualname(py_file, root)) for py_file in outside)
     return [
-        Module(qualname=qualname, path=py_file.resolve(), is_package=False)
+        Module(
+            qualname=qualname,
+            path=_in_tree(py_file),
+            is_package=False,
+            linked=_is_link(py_file),
+        )
         for py_file, qualname in named
         if qualname is not None
     ]
@@ -324,9 +418,51 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
         qualname = _qualname_for_stem(leaf_path, stem, package_roots)
         if qualname is None or qualname in seen:
             continue
-        leaves.append(Module(qualname=qualname, path=leaf_path.resolve(), is_package=False))
+        leaf = Module(
+            qualname=qualname,
+            path=_in_tree(leaf_path),
+            is_package=False,
+            linked=_is_link(leaf_path),
+        )
+        leaves.append(leaf)
         seen.add(qualname)
     return leaves
+
+
+def _fold_file_links(modules: list[Module]) -> list[Module]:
+    """One module per file: a symlink to a file already scanned is an alias of it (#1576)."""
+    by_file: dict[Path, list[Module]] = {}
+    for module in sorted(modules, key=_name_preference):
+        by_file.setdefault(module.path.resolve(), []).append(module)
+    return [module for group in by_file.values() for module in _fold_group(group)]
+
+
+def _name_preference(module: Module) -> tuple[bool, bool, str]:
+    """A name Python can import, then the file's own over a link's, then the first."""
+    unimportable = not module.linked and not module.path.stem.isidentifier()
+    return (unimportable, module.linked, module.qualname)
+
+
+def _fold_group(group: list[Module]) -> list[Module]:
+    """The modules one file makes, the others' names held as aliases of the first.
+
+    A package is never an alias: it has submodules and relative imports of its own.
+    """
+    kept = [m for m in group if m.is_package] or group[:1]
+    aliases = tuple(m.qualname for m in group if m not in kept)
+    if not aliases:
+        return kept
+    return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _is_link(path: Path) -> bool:
+    """`Path.is_symlink`, but False where it raises: in a directory that cannot be entered."""
+    return os.path.islink(path)
+
+
+def _in_tree(path: Path) -> Path:
+    """`path` with its directory resolved and its own name kept, even for a symlink."""
+    return path.parent.resolve() / path.name
 
 
 def _raise_on_qualname_collision(modules: list[Module], root: Path) -> None:
@@ -437,7 +573,7 @@ def _qualname_under_roots(
     (#516). Files under no root (init-less tests/, top-level scripts) still
     fall back to the first root whose parent holds them.
     """
-    abs_path = path.resolve()
+    abs_path = _in_tree(path)
     pkg_root = _naming_root(abs_path, package_roots)
     if pkg_root is None:
         return None
@@ -471,7 +607,7 @@ def _scan_root_qualname(py_file: Path, root: Path) -> str | None:
     because such a name could never be imported and would only add noise.
     """
     try:
-        rel = py_file.resolve().relative_to(root.resolve())
+        rel = _in_tree(py_file).relative_to(root.resolve())
     except ValueError:
         return None
     parts = rel.with_suffix("").parts
@@ -604,7 +740,8 @@ def _iter_python_files(
 
 def _is_unreadable_symlink(path: Path, root: Path) -> bool:
     """Warn and return True when `path` is a symlink whose target cannot be resolved."""
-    if not path.is_symlink():
+    # `Path.is_symlink` raises inside a directory that cannot be searched.
+    if not _is_link(path):
         return False
     try:
         path.resolve(strict=True)
@@ -628,6 +765,10 @@ def _is_directory(path: Path) -> bool:
         return stat.S_ISDIR(os.stat(path).st_mode)
     except OSError:
         return False
+
+
+def _rel_in_scan(path: Path, resolved_root: Path) -> Path | None:
+    return path.relative_to(resolved_root) if path.is_relative_to(resolved_root) else None
 
 
 def is_ignored_path(
@@ -658,16 +799,16 @@ def is_ignored_path(
         # The walk warns about an unreadable symlink before asking; any other
         # caller gets the safe answer.
         return True
-    try:
-        rel = resolved_path.relative_to(resolved_root)
-    except ValueError:
+    rel = _rel_in_scan(resolved_path, resolved_root)
+    if rel is None:
+        # A symlink to a file outside the root is judged by where it sits (#1575).
+        rel = _rel_in_scan(_in_tree(path), resolved_root)
+    current: Path | None = None if rel is None else resolved_root
+    if rel is None:
         # Path is outside the scan root (watcher unit tests pass synthetic
         # absolutes). Fall back to the full path so in-path ignored names like
         # ``.venv`` still filter; no directory can be probed from it.
         rel = path
-        current: Path | None = None
-    else:
-        current = resolved_root
     walk = _IgnoreWalk(
         user_ignored=ignored - DEFAULT_IGNORED_DIRS,
         path=resolved_path,

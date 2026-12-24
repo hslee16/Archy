@@ -2,42 +2,25 @@
 
 from __future__ import annotations
 
-from archy.cli_render_common import _distribution, _gate_row, _name_is_the_rule, _shown
-from archy.conventions_models import REGISTRY_LITERAL_NAMES_SHOWN, ConventionsReport, ModuleView
+from archy.cli_render_common import (
+    _added_block,
+    _distribution,
+    _gate_row,
+    _name_is_the_rule,
+    _shown,
+)
+from archy.conventions_models import (
+    REGISTRY_LITERAL_NAMES_SHOWN,
+    ConventionsReport,
+    ModuleView,
+    ranked,
+)
 
 
 def _conventions_to_dict(report: ConventionsReport, *, top_n: int) -> dict:
-    """Hand-rolled payload, per this module's convention: the CLI decides what
-    to truncate, so the JSON says how much it dropped rather than silently
-    handing back a short list that looks complete. Gates and errors are never
-    truncated -- the whole point of the section is the complete inventory."""
-    payload = report.model_dump()
-    payload["top_n"] = top_n
-    payload["naming"] = [h.model_dump() for h in report.naming[:top_n]]
-    payload["surfaces"] = [s.model_dump() for s in report.surfaces[:top_n]]
-    payload["gates"] = [g.model_dump() for g in report.gates]
-    payload["errors"] = [g.model_dump() for g in report.errors]
-    payload["bases"] = [b.model_dump() for b in report.bases[:top_n]]
-    payload["registries"] = [
-        {**r.model_dump(), "literal_names": list(r.literal_names[:REGISTRY_LITERAL_NAMES_SHOWN])}
-        for r in report.registries[:top_n]
-    ]
-    # Export gaps are never truncated: the section exists to be complete, for
-    # the same reason gates are. A truncated list of "things you forgot to
-    # wire up" is worse than none, because it reads as a finished checklist.
-    payload["export_gaps"] = [g.model_dump() for g in report.export_gaps]
-    payload["doc_gaps"] = [g.model_dump() for g in report.doc_gaps]
-    payload["totals"] = {
-        "naming": len(report.naming),
-        "surfaces": len(report.surfaces),
-        "gates": len(report.gates),
-        "errors": len(report.errors),
-        "bases": len(report.bases),
-        "registries": len(report.registries),
-        "export_gaps": len(report.export_gaps),
-        "doc_gaps": len(report.doc_gaps),
-    }
-    return payload
+    """The CLI decides what to truncate, so the JSON says how much it dropped
+    rather than silently handing back a short list that looks complete."""
+    return ranked(report, top_n=top_n).model_dump()
 
 
 def _listed(items: tuple[str, ...], *, partial: bool) -> str:
@@ -131,18 +114,22 @@ def _conventions_headline(report: ConventionsReport) -> str:
 
 def _set_aside_lines(report: ConventionsReport) -> list[str]:
     part = report.partition
-    if not part or not (part.tests or part.shadowed or part.nonsource):
+    if not part:
         return []
-    parts = (
-        f"{part.tests} test" if part.tests else "",
-        f"{part.nonsource} non-source" if part.nonsource else "",
-        f"{part.shadowed} in {', '.join(part.shadow_roots)} (duplicates its parent)"
-        if part.shadowed
-        else "",
+    counted = (
+        (part.tests, f"{part.tests} test"),
+        (part.nonsource, f"{part.nonsource} non-source"),
+        (
+            part.shadowed,
+            f"{part.shadowed} in {', '.join(part.shadow_roots)} (duplicates its parent)",
+        ),
     )
+    parts = [text for count, text in counted if count]
+    if not parts:
+        return []
     return [
         "# set aside: "
-        + ", ".join(p for p in parts if p)
+        + ", ".join(parts)
         # 🔴 Say how to get them back. Setting tests aside is right when a
         # vendored copy or a fixture pile would otherwise win every count,
         # and wrong when the question IS about tests -- "where do helpers
@@ -215,29 +202,30 @@ def _registry_lines(report: ConventionsReport, top_n: int) -> list[str]:
 
 
 def _gap_lines(report: ConventionsReport) -> list[str]:
-    lines: list[str] = []
-    if report.export_gaps:
-        lines += [
-            "",
-            f"## export gaps ({len(report.export_gaps)}) - defined but not re-exported "
-            "beside their siblings",
-        ]
-        for g in report.export_gaps:
-            lines.append(
-                f"  {g.export_module:<28} {g.family}: {g.exported}/{g.defined}"
-                f"  missing {', '.join(g.missing)}"
-            )
-    if report.doc_gaps:
-        lines += [
-            "",
-            f"## doc gaps ({len(report.doc_gaps)}) - public members their own docs do not name",
-        ]
-        for g in report.doc_gaps:
-            lines.append(
-                f"  {g.doc_root + '/':<28} {g.family}: {g.documented}/{g.defined}"
-                f"  missing {', '.join(g.missing)}"
-            )
-    return lines
+    return [*_export_gap_lines(report), *_doc_gap_lines(report)]
+
+
+def _export_gap_lines(report: ConventionsReport) -> list[str]:
+    header = (
+        f"## export gaps ({len(report.export_gaps)}) - defined but not re-exported "
+        "beside their siblings"
+    )
+    rows = [
+        f"  {g.export_module:<28} {g.family}: {g.exported}/{g.defined}"
+        f"  missing {', '.join(g.missing)}"
+        for g in report.export_gaps
+    ]
+    return _added_block(header, rows)
+
+
+def _doc_gap_lines(report: ConventionsReport) -> list[str]:
+    header = f"## doc gaps ({len(report.doc_gaps)}) - public members their own docs do not name"
+    rows = [
+        f"  {g.doc_root + '/':<28} {g.family}: {g.documented}/{g.defined}"
+        f"  missing {', '.join(g.missing)}"
+        for g in report.doc_gaps
+    ]
+    return _added_block(header, rows)
 
 
 def _surface_lines(report: ConventionsReport, top_n: int) -> list[str]:

@@ -25,29 +25,31 @@ archy:owns        CutoffResult, PrScores, Scored, b_pairs, calibrate,
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
 
 import numpy as np  # ty: ignore[unresolved-import]  (bench-only: `uv run --with numpy`)
 from embedding_oracle_pairs import K, Pair, calibrate_cutoff, cap_pairs
 from embedding_oracle_units import PrUnits, UnitFn
 from embedding_oracle_vectors import VectorSet
+from pydantic import BaseModel, ConfigDict
 
 DENOMINATORS = ("all-measured", "scored-only")
 IDENTICAL = 1.0 - 1e-6  # similarity reported as "1.0": float32 cannot say exactly 1.0
 
 
-@dataclass(frozen=True)
-class Scored:
+class Scored(BaseModel):
     """A new function and its top-1 neighbour with the cosine between them."""
+
+    model_config = ConfigDict(frozen=True)
 
     new: UnitFn
     existing: UnitFn
     sim: float
 
 
-@dataclass(frozen=True)
-class PrScores:
+class PrScores(BaseModel):
     """Everything B measured for one PR, before any cutoff."""
+
+    model_config = ConfigDict(frozen=True)
 
     pr: str
     repo: str
@@ -59,8 +61,8 @@ class PrScores:
     ambiguous: int = 0
 
 
-@dataclass(frozen=True)
-class CutoffResult:
+class CutoffResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
     cutoff: float
     reached_target: bool
     mean_at_cutoff: float
@@ -90,7 +92,7 @@ def _score_one(
         return None
     tied = np.flatnonzero(sims == sims.max())
     j = int(min(tied, key=lambda i: names[i].sort_key))  # type: ignore[union-attr]
-    return Scored(new, names[j], float(sims[j]))  # type: ignore[arg-type]
+    return Scored(new=new, existing=names[j], sim=float(sims[j]))  # type: ignore[arg-type]
 
 
 def score_pr(units: PrUnits, vs: VectorSet) -> PrScores:
@@ -109,14 +111,14 @@ def score_pr(units: PrUnits, vs: VectorSet) -> PrScores:
     scored = [] if mat is None else [_score_one(n, groups, mat, vs) for n in new_fns]
     got = tuple(s for s in scored if s is not None)
     return PrScores(
-        units.pr,
-        units.repo,
-        len(units.new),
-        got,
-        len(new_fns) - len(got),
-        units.lost_not_at_head,
-        unshipped,
-        units.ambiguous,
+        pr=units.pr,
+        repo=units.repo,
+        n_new=len(units.new),
+        scored=got,
+        no_neighbour=len(new_fns) - len(got),
+        lost_not_at_head=units.lost_not_at_head,
+        unshipped=unshipped,
+        ambiguous=units.ambiguous,
     )
 
 
@@ -145,7 +147,7 @@ def mean_capped(scores: Mapping[str, Sequence[float]], t: float, k: int = K) -> 
 def calibrate(scores: Mapping[str, Sequence[float]], target: float) -> CutoffResult:
     cutoff = calibrate_cutoff(scores, target)
     mean = mean_capped(scores, cutoff)
-    return CutoffResult(cutoff, mean >= target, mean)
+    return CutoffResult(cutoff=cutoff, reached_target=mean >= target, mean_at_cutoff=mean)
 
 
 def to_pair(s: Scored) -> Pair:

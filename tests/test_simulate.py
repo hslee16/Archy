@@ -143,6 +143,20 @@ def test_self_loop_add_is_simulable(tmp_path: Path):
     assert result.applied.rejected == ()
 
 
+def test_self_import_lowers_overall_without_rewarding_modularity(tmp_path: Path):
+    imports = "import app.a\nimport app.b\n"
+    project = _make_pkg(tmp_path, {"a.py": "", "b.py": "", "c.py": imports, "d.py": imports})
+    g = _internal(project)
+
+    result = find_simulate(g, add=[("app.a", "app.a")], remove=[], project_root=project)
+
+    [cycle] = result.cycles.added
+    assert tuple(cycle.modules) == ("app.a",)
+    assert result.score_delta.modularity == 0.0
+    assert result.score_delta.acyclicity == pytest.approx(-1 / 5)
+    assert result.score_delta.overall < 0
+
+
 def test_duplicate_remove_does_not_crash(tmp_path: Path):
     # Regression: a repeated remove used to call remove_edge twice and raise.
     project = _make_pkg(tmp_path, {"a.py": "from app.b import x\n", "b.py": ""})
@@ -380,6 +394,8 @@ def test_an_unresolved_remove_is_skipped_too(tmp_path: Path):
     result = find_simulate(g, add=[], remove=[("app.a", "app.bb")], project_root=project)
     assert result.applied.skipped == ("remove app.a -> app.bb",)
     assert result.applied.coverage == "none"
+    # Named even when no add spec failed beside it.
+    assert result.applied.unresolved == ("app.bb",)
 
 
 def test_a_file_path_endpoint_is_answered_with_a_file_path_in_the_form_typed(tmp_path: Path):

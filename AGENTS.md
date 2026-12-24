@@ -15,8 +15,11 @@ These are not situational. Follow them every time, whatever the task.
 4. **Never hand-edit a derived header block.** Regenerate it with
    `uv run archy conventions . --emit-headers --write`.
 5. **When CI fails, open the failing step's log, never the tally.**
+6. **The CLI does not import MCP, and MCP does not import the CLI.** Put what
+   both need in a module below them. The one allowed link is `src/archy/cli.py`
+   launching the server for `archy mcp`. `archy check .` enforces this.
 
-All five are equally binding, and their order carries no priority. The first
+All six are equally binding, and their order carries no priority. The first
 two come first because they go wrong quietly: a push to `main` skips review
 without any error, and a GraphQL call can exit 0 having changed nothing. The
 reasons for each are in the sections below.
@@ -24,6 +27,13 @@ reasons for each are in the sections below.
 Only the rules outside this list are judgment calls. They were learned by
 getting it wrong, and each names the failure it came from, so you can judge
 whether it applies to what you are doing rather than following it blindly.
+
+## Keep the roadmap current
+
+[`docs/ROADMAP.md`](docs/ROADMAP.md) is the plan. Check it before choosing work.
+When you file an epic, or ship, drop or reprioritise something it lists, update
+the file in a PR, and after the merge refresh its copy in
+[#1705](https://github.com/hslee16/archy/issues/1705).
 
 ## Before you push: run what CI runs
 
@@ -75,11 +85,12 @@ Fetch the job's failing *step*, then its log.
 
 - **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`
   The command wiring stays in the `src/archy/cli_*.py` command modules, which
-  `src/archy/cli.py` imports to register on `main`.
+  `src/archy/cli.py` imports to register on `main` (`mcp` alone is defined in
+  `cli.py`).
 - **CLI JSON:** the `_<cmd>_to_dict` payload, in the same `cli_render_*.py` files.
 - **MCP payload:** the tool's return model in `src/archy/mcp_payloads.py`. The
   tool wiring stays in `src/archy/mcp.py` and the work behind each tool in
-  `src/archy/mcp_runs.py`.
+  the `src/archy/mcp_runs_*.py` modules.
 
 Confirm that is still current by picking an existing gate and grepping for
 every site that renders it. A fourth surface would show up as a site that none

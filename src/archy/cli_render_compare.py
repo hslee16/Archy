@@ -13,11 +13,15 @@ from collections.abc import Callable
 from archy.cycles import Cycle
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
-from archy.score_compare import NOISE, REGRESSION, ScoreComparison
+from archy.score_compare import REGRESSION, ScoreComparison
+from archy.score_compare_models import within_noise
 
 _Code = Callable[[str], str]
 
 _AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
+# Markdown is the PR comment. Acyclicity is left out of its tables, where it was
+# nearly always 1.0; a new cycle is still listed by name.
+_MARKDOWN_AXES = tuple(a for a in _AXES if a != "acyclicity")
 # Markdown only: rows per list and names per cycle. What is left out is counted.
 _MAX_LISTED = 20
 _MAX_MEMBERS = 10
@@ -57,7 +61,8 @@ def _cycle_row(cycle: Cycle, code: _Code) -> str:
 def _violation_row(v: Violation, code: _Code, *, current: bool) -> str:
     at = _at(v.path, v.lines, code) if current else ""
     rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
-    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)})"
+    reason = f": {code(v.rule.reason)}" if v.rule.reason else ""
+    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)}{reason})"
 
 
 def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
@@ -100,10 +105,13 @@ def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
 
 def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str]]]:
     hidden = () if c.smells is None else c.smells.newly_suppressed
+    exposed = () if c.smells is None else c.smells.newly_unsuppressed
     groups = [
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
+        ("Now part of a larger cycle", [_cycle_row(x, code) for x in c.cycles.grown]),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
+        ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
     ]
     return [(title, rows) for title, rows in groups if rows]
 
@@ -113,7 +121,7 @@ def _delta(value: float) -> str:
 
 
 def _direction(value: float) -> str:
-    if abs(value) <= NOISE:
+    if within_noise(value):
         return "unchanged"
     return "up" if value > 0 else "down"
 
@@ -208,7 +216,7 @@ def _markdown_not_compared(c: ScoreComparison) -> list[str]:
         "",
         "| Axis | current |",
         "|------|--------:|",
-        *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _AXES),
+        *(f"| {a} | {getattr(c.current, a):.4f} |" for a in _MARKDOWN_AXES),
     ]
 
 
@@ -256,7 +264,7 @@ def _markdown_score(c: ScoreComparison) -> list[str]:
         "| Axis | base | current | change |",
         "|------|-----:|--------:|-------:|",
     ]
-    for axis in _AXES:
+    for axis in _MARKDOWN_AXES:
         change = getattr(c.delta, axis)
         lines.append(
             f"| {axis} | {getattr(c.base, axis):.4f} | {getattr(c.current, axis):.4f} "

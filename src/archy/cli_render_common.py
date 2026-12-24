@@ -1,13 +1,16 @@
 """Text and JSON helpers several command renderers share: locations, gates, deltas, summaries.
 
-archy:mirrored-by _did_you_mean_suffix -> archy.cli_render_graph,
+archy:mirrored-by _added_block -> archy.cli_render_conventions,
+                  archy.cli_render_history,
+                  _did_you_mean_suffix -> archy.cli_render_graph,
                   archy.cli_render_history, _distribution -> archy.cli_render_check,
                   archy.cli_render_conventions,
-                  _format_lines -> archy.cli_render_check, archy.cli_render_graph,
-                  archy.cli_render_history, _gate_row -> archy.cli_render_check,
-                  archy.cli_render_conventions, _hint_map -> archy.cli_render_graph,
-                  archy.cli_render_history, _location -> archy.cli_render_check,
-                  archy.cli_render_history,
+                  _format_lines -> archy.cli_render_check, archy.cli_render_contracts,
+                  archy.cli_render_graph, archy.cli_render_history,
+                  _gate_row -> archy.cli_render_check, archy.cli_render_conventions,
+                  _hint_map -> archy.cli_render_graph, archy.cli_render_history,
+                  _json_names -> archy.cli_render_check, archy.cli_render_history,
+                  _location -> archy.cli_render_check, archy.cli_render_history,
                   _name_is_the_rule -> archy.cli_render_check,
                   archy.cli_render_conventions, _rule_of -> archy.cli_render_check,
                   archy.cli_render_history
@@ -15,12 +18,16 @@ archy:mirrored-by _did_you_mean_suffix -> archy.cli_render_graph,
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+
+from pydantic import BaseModel
 
 from archy.conventions_models import BaseFamily, Gate, SharedConstant
 from archy.diff import (
-    DiffSummary,
     ScoreDelta,
+)
+from archy.diff_models import (
+    DiffSummary,
 )
 from archy.graph import UnresolvedHint
 from archy.layers_models import Violation
@@ -30,6 +37,11 @@ def _format_lines(lines: tuple[int, ...]) -> str:
     label = "lines" if len(lines) > 1 else "line"
     text = ", ".join(str(n) for n in lines) or "?"
     return f"({label}: {text})"
+
+
+def _json_names(names: tuple[str, ...] | None) -> list[str] | None:
+    """An edge's names for CLI JSON; null stays null, which means unknown."""
+    return None if names is None else list(names)
 
 
 def _name_is_the_rule(family: BaseFamily) -> bool:
@@ -47,8 +59,9 @@ def _rule_of(violation: Violation) -> str:
 
 
 def _edge_under_rule(violation: Violation) -> str:
-    """The offending edge, then the rule it breaks in brackets."""
-    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)})"
+    """The offending edge, then the rule it breaks, and why, in brackets."""
+    why = f"; reason: {violation.rule.reason}" if violation.rule.reason else ""
+    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)}{why})"
 
 
 def _location(path: str, lines: tuple[int, ...]) -> str:
@@ -118,20 +131,25 @@ def _score_delta_lines(delta: ScoreDelta, header: str) -> list[str]:
     ]
 
 
+def _dumped(models: Iterable[BaseModel]) -> list[dict]:
+    """Each model as its JSON-ready dict, in order."""
+    return [model.model_dump() for model in models]
+
+
 def _summary_to_text(summary: DiffSummary) -> list[str]:
-    lines = [f"# summary: {summary.headline}"]
-    if summary.top_regressions:
-        lines.append("")
-        lines.append("## top regressions (risk-weighted):")
-        for item in summary.top_regressions:
-            lines.append(f"  risk={item.risk:.2f}  {item.description}")
-            lines.append(f"      ? {item.prompt}")
-    if summary.top_improvements:
-        lines.append("")
-        lines.append("## top improvements (risk-weighted):")
-        for item in summary.top_improvements:
-            lines.append(f"  risk={item.risk:.2f}  {item.description}")
-    return lines
+    regressions = [
+        line
+        for item in summary.top_regressions
+        for line in (f"  risk={item.risk:.2f}  {item.description}", f"      ? {item.prompt}")
+    ]
+    improvements = [
+        f"  risk={item.risk:.2f}  {item.description}" for item in summary.top_improvements
+    ]
+    return [
+        f"# summary: {summary.headline}",
+        *_added_block("## top regressions (risk-weighted):", regressions),
+        *_added_block("## top improvements (risk-weighted):", improvements),
+    ]
 
 
 def _added_block(header: str, rows: list[str]) -> list[str]:

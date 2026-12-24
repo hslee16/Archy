@@ -10,8 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.gitlog import is_shallow_history
-from archy.hotspots import git_churn
+from archy.gitlog import git_churn, is_shallow_history
 from archy.mcp_runs_git import run_what_to_refactor_next
 from archy.refactor_notes import SHALLOW_HISTORY_NOTE
 

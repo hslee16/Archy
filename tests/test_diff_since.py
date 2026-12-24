@@ -197,7 +197,7 @@ def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(
     with checkout_at(repo, "HEAD") as base:
         assert (base / "pkg" / "b.py").read_text() == CLEAN_B  # the ref, not the edit
         # One scratch directory, holding the project under the repository's own name (#1232).
-        assert list(checkouts.iterdir()) == [base.parent]
+        assert list(checkouts.iterdir()) == [base.parent.parent]
         assert base.name == repo.name
     assert not any(checkouts.iterdir())
 
@@ -206,7 +206,7 @@ def test_the_temporary_checkout_is_gone_after_success_failure_and_an_interrupt(
     assert not any(checkouts.iterdir())
 
     def interrupted(path: Path):
-        assert list(checkouts.iterdir()) == [path.parent]
+        assert list(checkouts.iterdir()) == [path.parent.parent]
         raise KeyboardInterrupt
 
     with pytest.raises(KeyboardInterrupt):

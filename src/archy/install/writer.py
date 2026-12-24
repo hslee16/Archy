@@ -15,9 +15,8 @@ dry-run system on a single Linux runner.
 
 archy:owns        DryRunWriteSystem, InstallError, PendingWrites, RealWriteSystem,
                   WriteRecord, WriteSystem, check_writable, write_target
-archy:mirrored-by DryRunWriteSystem -> archy.cli_install, archy.install.runner,
-                  InstallError -> archy.cli_install, archy.install, archy.install.base,
-                  archy.install.merge, archy.install.runner,
+archy:mirrored-by DryRunWriteSystem -> archy.cli_install,
+                  archy.install.permission_record, archy.install.runner,
                   PendingWrites -> archy.install.base, archy.install.runner,
                   WriteSystem -> archy.install.base, archy.install.runner
 """
@@ -118,22 +117,50 @@ def _read_text(path: Path) -> str | None:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
-    except IsADirectoryError as error:
-        raise InstallError(f"{path}: is a directory; archy will not edit it") from error
     except UnicodeDecodeError as error:
         raise InstallError(
             f"{path}: not valid UTF-8 ({error.reason} at byte {error.start}); "
             "archy will not edit it"
         ) from error
-    except PermissionError as error:
-        # Not `path.is_dir()`: before Python 3.12 that raises the same error
-        # again when the folder above cannot be entered (#1084).
-        if os.path.isdir(path):
-            raise InstallError(f"{path}: is a directory; archy will not edit it") from error
-        raise InstallError(f"{path}: cannot read ({error})") from error
+    except (IsADirectoryError, PermissionError) as error:
+        raise _unreadable(path, error) from error
     if text.startswith("\ufeff"):
         raise InstallError(f"{path}: starts with a UTF-8 BOM; archy will not edit it")
     return text
+
+
+def _unreadable(path: Path, error: OSError) -> InstallError:
+    """Why ``path`` could not be opened, telling a directory from a permission."""
+    # Not `path.is_dir()`: before Python 3.12 that raises the same error
+    # again when the folder above cannot be entered (#1084).
+    if isinstance(error, IsADirectoryError) or os.path.isdir(path):
+        return InstallError(f"{path}: is a directory; archy will not edit it")
+    return InstallError(f"{path}: cannot read ({error})")
+
+
+def _open_staging(path: Path, target: Path) -> tuple[int | None, tempfile.TemporaryDirectory[str]]:
+    """``target``'s current mode, and a private directory next to it to stage in."""
+    try:
+        mode = None
+        if sys.platform != "win32":
+            with suppress(FileNotFoundError):
+                mode = stat.S_IMODE(target.stat().st_mode)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        staging = tempfile.TemporaryDirectory(dir=target.parent, prefix=f".{target.name}.")
+    except OSError as error:
+        raise InstallError(f"{path}: cannot stage write to target {target} ({error})") from error
+    return mode, staging
+
+
+def _stage_file(tmp: Path, content: str, mode: int | None) -> None:
+    """Write ``content`` to ``tmp``, carrying the mode of the file it will replace."""
+    # An umask can remove owner access from the staging directory too.
+    if sys.platform != "win32":
+        # Keep setgid, so a new file takes a shared folder's group.
+        tmp.parent.chmod(stat.S_IMODE(tmp.parent.stat().st_mode) | 0o700)
+    tmp.write_text(content, encoding="utf-8")
+    if mode is not None:
+        tmp.chmod(mode)
 
 
 @dataclass
@@ -161,27 +188,11 @@ class RealWriteSystem:
         # A private directory keeps the temp on the target's filesystem and lets
         # new files inherit the umask without changing process-wide state.
         # Text mode uses the platform's default newline translation, per spec.
-        try:
-            mode = None
-            if sys.platform != "win32":
-                with suppress(FileNotFoundError):
-                    mode = stat.S_IMODE(target.stat().st_mode)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            staging = tempfile.TemporaryDirectory(dir=target.parent, prefix=f".{target.name}.")
-        except OSError as error:
-            raise InstallError(
-                f"{path}: cannot stage write to target {target} ({error})"
-            ) from error
+        mode, staging = _open_staging(path, target)
         with staging as tmp_dir:
+            tmp = Path(tmp_dir) / target.name
             try:
-                # An umask can remove owner access from the staging directory too.
-                if sys.platform != "win32":
-                    # Keep setgid, so a new file takes a shared folder's group.
-                    Path(tmp_dir).chmod(stat.S_IMODE(Path(tmp_dir).stat().st_mode) | 0o700)
-                tmp = Path(tmp_dir) / target.name
-                tmp.write_text(content, encoding="utf-8")
-                if mode is not None:
-                    tmp.chmod(mode)
+                _stage_file(tmp, content, mode)
             except OSError as error:
                 raise InstallError(
                     f"{path}: cannot stage write to target {target} ({error})"

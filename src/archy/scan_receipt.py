@@ -5,8 +5,9 @@ written before such a change and compared after it shows a cycle nobody added.
 `GRAPH_SEMANTICS` is bumped when, and only when, a change alters which edges or
 cycles an unchanged tree produces. It is not the package version, so an ordinary
 release does not ask anyone to re-baseline. Forgetting to bump it is the cost of
-that choice; a change to `graph_resolve*.py` or `graph_hints.py` that moves a
-bench or fixture result is the cue.
+that choice; a change to `graph_resolve.py`, `graph_reexports.py`,
+`graph_bindings.py` or `graph_hints.py` that moves a bench or fixture result is
+the cue.
 
 A baseline written before this existed has no receipt. That is unknown, not a
 mismatch: a note on every old baseline would be noise nobody can act on until
@@ -22,7 +23,12 @@ from pydantic import BaseModel, ConfigDict
 
 # 1: the resolver as of v0.66.0 (init-less directories, src layouts and implicit
 # package-init edges resolve).
-GRAPH_SEMANTICS = 1
+# 2: a name a package re-exports lands where CPython takes it from (#1744, #1745).
+# 3: under the `src.` rewrite, a subpackage importing itself through its parent stays
+# internal (#1277).
+# 4: a `.py` file symlink is one module named for its place in the tree (#1575, #1576).
+# 5: a call on a parameter or local that shares an imported name is no edge (#1578).
+GRAPH_SEMANTICS = 5
 
 
 class ScanReceipt(BaseModel):

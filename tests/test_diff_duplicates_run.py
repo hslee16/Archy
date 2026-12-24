@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -112,15 +113,18 @@ def test_summary_excludes_drops_from_the_denominator(tmp_path: Path) -> None:
     assert s["mean_seconds_per_pr"] == pytest.approx(3.0)
 
 
+def _repo_group_sizes(shards: list) -> set[int]:
+    """Every distinct count of one repo's PRs within one shard."""
+    return {n for shard in shards for n in Counter(p.repo for p in shard).values()}
+
+
 def test_shards_partition_the_sample_and_never_split_a_repo() -> None:
     pool = _pool({f"o/r{i}": 4 for i in range(30)})
     shards = [pr_mod.take_shard(pool, k, 4) for k in range(4)]
     assert sum(len(s) for s in shards) == len(pool)  # nothing lost, nothing doubled
     assert len({p.id for s in shards for p in s}) == len(pool)
     assert sum(bool(s) for s in shards) > 1  # the fixture really spreads over shards
-    for s in shards:
-        for repo in {p.repo for p in s}:
-            assert sum(p.repo == repo for p in s) == 4  # all 4 PRs of a repo in one shard
+    assert _repo_group_sizes(shards) == {4}  # all 4 PRs of a repo in one shard
 
 
 def test_skip_keys_are_not_rerun_and_summary_merges_ledgers(tmp_path: Path) -> None:

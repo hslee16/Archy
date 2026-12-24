@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import subprocess
 import sys
 import threading
 from collections.abc import Callable
@@ -67,6 +68,65 @@ class FakeGitHub:
     def text(self, path: str) -> str:
         return self.files[path][0]
 
+    def _get(self, path: str) -> tuple[int, object]:
+        if path == "contents/history":
+            return self._get_listing()
+        if path.startswith("contents/"):
+            return self._get_content(path.removeprefix("contents/"))
+        if path.startswith("git/ref/heads/"):
+            return 200 if self.branch_exists else 404, {}
+        return 404, {}
+
+    def _get_listing(self) -> tuple[int, object]:
+        names = sorted(p.split("/")[-1] for p in self.files)
+        if not self.branch_exists or not names:
+            return 404, {"message": "Not Found"}
+        return 200, [{"name": n, "type": "file"} for n in names]
+
+    def _get_content(self, path: str) -> tuple[int, object]:
+        entry = self.files.get(path)
+        if entry is None:
+            return 404, {"message": "Not Found"}
+        text, sha = entry
+        return 200, {"content": base64.b64encode(text.encode()).decode(), "sha": sha}
+
+    def _put(self, path: str, body: dict[str, object]) -> tuple[int, object]:
+        if not self.branch_exists:
+            return 404, {"message": "Branch not found"}
+        text = base64.b64decode(str(body["content"])).decode()
+        current = self.files.get(path)
+        if current is not None and "sha" not in body:
+            return 422, {"message": "sha wasn't supplied"}
+        if current is not None and body["sha"] != current[1]:
+            return 409, {"message": f"{path} does not match"}
+        self.set_file(path, text)
+        return 200 if current else 201, {}
+
+    def _post(self, tail: str, body: dict[str, object]) -> tuple[int, object]:
+        if tail == "trees":
+            entries = body["tree"]
+            assert isinstance(entries, list)
+            entry = cast(dict[str, str], entries[0])
+            self._pending_tree = (entry["path"], entry["content"])
+            return 201, {"sha": "tree1"}
+        if tail == "commits":
+            self.created_commits.append(body)
+            return 201, {"sha": "commit1"}
+        if tail == "refs":
+            return self._create_ref()
+        return 404, {}
+
+    def _create_ref(self) -> tuple[int, object]:
+        if self.before_ref is not None:
+            hook, self.before_ref = self.before_ref, None
+            hook(self)
+        if self.branch_exists:
+            return 422, {"message": "Reference already exists"}
+        self.branch_exists = True
+        tree = self._pending_tree
+        self.set_file(tree[0], tree[1])
+        return 201, {}
+
     def _handler(self) -> type[BaseHTTPRequestHandler]:
         outer = self
 
@@ -90,22 +150,7 @@ class FakeGitHub:
                 outer.calls.append(("GET", self.path))
                 outer.auth_headers.append(self.headers.get("Authorization"))
                 path = self.path.split("?")[0].removeprefix("/repos/o/r/")
-                if path == "contents/history":
-                    names = sorted(p.split("/")[-1] for p in outer.files)
-                    if not outer.branch_exists or not names:
-                        return self._send(404, {"message": "Not Found"})
-                    return self._send(200, [{"name": n, "type": "file"} for n in names])
-                if path.startswith("contents/"):
-                    entry = outer.files.get(path.removeprefix("contents/"))
-                    if entry is None:
-                        return self._send(404, {"message": "Not Found"})
-                    text, sha = entry
-                    return self._send(
-                        200, {"content": base64.b64encode(text.encode()).decode(), "sha": sha}
-                    )
-                if path.startswith("git/ref/heads/"):
-                    return self._send(200 if outer.branch_exists else 404, {})
-                return self._send(404, {})
+                self._send(*outer._get(path))
 
             def do_PUT(self) -> None:
                 outer.calls.append(("PUT", self.path))
@@ -115,41 +160,12 @@ class FakeGitHub:
                     hook, outer.before_put = outer.before_put, None
                     hook(outer)
                 path = self.path.split("?")[0].removeprefix("/repos/o/r/contents/")
-                if not outer.branch_exists:
-                    return self._send(404, {"message": "Branch not found"})
-                text = base64.b64decode(str(body["content"])).decode()
-                current = outer.files.get(path)
-                if current is not None and "sha" not in body:
-                    return self._send(422, {"message": "sha wasn't supplied"})
-                if current is not None and body["sha"] != current[1]:
-                    return self._send(409, {"message": f"{path} does not match"})
-                outer.set_file(path, text)
-                return self._send(200 if current else 201, {})
+                self._send(*outer._put(path, body))
 
             def do_POST(self) -> None:
                 outer.calls.append(("POST", self.path))
                 body = self._body()
-                tail = self.path.split("/")[-1]
-                if tail == "trees":
-                    entries = body["tree"]
-                    assert isinstance(entries, list)
-                    entry = cast(dict[str, str], entries[0])
-                    outer._pending_tree = (entry["path"], entry["content"])
-                    return self._send(201, {"sha": "tree1"})
-                if tail == "commits":
-                    outer.created_commits.append(body)
-                    return self._send(201, {"sha": "commit1"})
-                if tail == "refs":
-                    if outer.before_ref is not None:
-                        hook, outer.before_ref = outer.before_ref, None
-                        hook(outer)
-                    if outer.branch_exists:
-                        return self._send(422, {"message": "Reference already exists"})
-                    outer.branch_exists = True
-                    tree = outer._pending_tree
-                    outer.set_file(tree[0], tree[1])
-                    return self._send(201, {})
-                return self._send(404, {})
+                self._send(*outer._post(self.path.split("/")[-1], body))
 
         return Handler
 
@@ -386,6 +402,25 @@ def test_main_without_a_token_reads_but_does_not_write(
     assert "no ARCHY_HISTORY_TOKEN" in capsys.readouterr().out
 
 
+def test_a_missing_history_branch_preserves_existing_local_history(
+    cli_env: Path,
+    gh: FakeGitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+):
+    local = cli_env / ".archy" / "history.jsonl"
+    local.parent.mkdir()
+    local.write_text(row(COMMIT_A) + "\n", encoding="utf-8")
+    before = local.read_text(encoding="utf-8")
+    assert not gh.branch_exists  # the fixture reaches the 404 branch
+    monkeypatch.setattr(ah, "render", lambda *_: None)  # the fake CLI script is POSIX-only
+
+    assert ah.main(main_args(cli_env)) == 0
+
+    assert local.read_text(encoding="utf-8") == before
+    assert "keeping the existing local history" in capsys.readouterr().out
+
+
 def test_an_unreachable_api_is_a_warning_not_a_failed_build(
     cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
 ):
@@ -394,3 +429,63 @@ def test_an_unreachable_api_is_a_warning_not_a_failed_build(
     out = capsys.readouterr().out
     assert "::warning::archy history: could not reach" in out
     assert (cli_env / "trend.html").exists()  # an unreachable API must not stop the local render
+
+
+FAKE_ARCHY_RECORDS_HEAD = """#!/bin/bash
+# Like the real CLI: the row it appends carries the project's git HEAD, not GITHUB_SHA.
+cmd="$1"; shift
+case "$cmd" in
+  score)
+    path="$1"; mkdir -p "$path/.archy"
+    sha=$(git -C "$path" rev-parse HEAD)
+    row='{"commit": "'"$sha"'", "timestamp": "2026-10-28T12:00:00Z"}'
+    printf '%s\\n' "$row" >> "$path/.archy/history.jsonl"
+    ;;
+  trend)
+    n=$(wc -l < "$1/.archy/history.jsonl" | tr -d ' ')
+    echo "TREND-TABLE rows=$n"
+    ;;
+  render)
+    out=""
+    while [ $# -gt 0 ]; do
+      [ "$1" = "--out" ] && out="$2"
+      shift
+    done
+    echo "<html>trend</html>" > "$out"
+    ;;
+esac
+"""
+
+
+def test_main_dedupes_on_the_commit_the_row_carries_not_github_sha(
+    cli_env: Path, gh: FakeGitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A checkout at another ref records once, under the commit it scored (#1627)."""
+    project = cli_env
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(project), *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (project / "a.py").write_text("x = 1\n")
+    git("add", "-A")
+    git("commit", "-qm", "one")
+    scored = git("rev-parse", "HEAD")
+    (project / "a.py").write_text("x = 2\n")
+    git("commit", "-qam", "two")
+    tip = git("rev-parse", "HEAD")
+    git("checkout", "-q", "--detach", scored)
+    # What `actions/checkout` with `ref:` leaves behind: a SHA for a commit that is
+    # not the tree this run scores.
+    monkeypatch.setenv("GITHUB_SHA", tip)
+    (tmp_path / "bin" / "archy").write_text(FAKE_ARCHY_RECORDS_HEAD)
+    (tmp_path / "bin" / "archy").chmod(0o755)
+
+    assert ah.main(main_args(project, "--record")) == 0
+    assert ah.main(main_args(project, "--record")) == 0
+    assert commits_of(gh) == [scored]
+    assert len(gh.text(OCT).splitlines()) == 1

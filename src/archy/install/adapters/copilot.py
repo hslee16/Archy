@@ -30,7 +30,7 @@ from archy.install.base import (
     instructions_action,
     local_root,
 )
-from archy.install.merge import render_copilot_mcp, strip_json_mcp
+from archy.install.merge import hold_json_mcp, render_copilot_mcp, strip_json_mcp
 
 
 class CopilotAdapter(AgentAdapter):
@@ -66,6 +66,7 @@ class CopilotAdapter(AgentAdapter):
             FileAction(
                 path=self._mcp_path(scope, project_root),
                 kind="mcp",
+                hold=hold_json_mcp,
                 render=render_copilot_mcp,
                 unrender=strip_json_mcp,
             ),

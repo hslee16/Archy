@@ -52,7 +52,7 @@ from archy.graph import (
 )
 from archy.graph_models import ScanTooLargeError
 from archy.index import SyncStats, default_db_path, open_index, sync
-from archy.parser import ParseResult
+from archy.parse_models import ParseResult
 
 DEBOUNCE_SECONDS = 2.0
 
@@ -77,7 +77,7 @@ def _parsed_digest(modules: list[Module], results: dict[str, ParseResult]) -> by
     digest = hashlib.sha256()
     for m in modules:
         result = results.get(m.qualname)
-        digest.update(repr((m.qualname, str(m.path), m.is_package)).encode())
+        digest.update(repr((m.qualname, str(m.path), m.is_package, m.aliases)).encode())
         if result is not None:
             digest.update(result.model_dump_json().encode())
         digest.update(b"\0")
@@ -136,7 +136,9 @@ class IndexManager:
         past `max_modules` while the server is up has to refuse on the next tool
         call, and this is the one discovery walk a warm call already makes.
         """
-        if max_modules and max_modules > 0 and len(modules) > max_modules:
+        if max_modules is None or max_modules <= 0:
+            return
+        if len(modules) > max_modules:
             raise ScanTooLargeError(len(modules), self.root, max_modules)
 
     def build_graph(self, max_modules: int | None = None) -> nx.DiGraph:

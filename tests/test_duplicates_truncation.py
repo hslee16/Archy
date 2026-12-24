@@ -11,7 +11,6 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.cli_render_git import _duplicates_to_text, _text_with_truncation
-from archy.complexity import FunctionComplexity
 from archy.duplicates import (
     NEAR_TRUNCATED_NOTE,
     DuplicateGroup,
@@ -23,6 +22,7 @@ from archy.duplicates import (
 )
 from archy.graph import parse_project
 from archy.mcp_runs import run_duplicates
+from archy.parse_models import FunctionComplexity
 
 
 def _cand(name: str, size: int, bag: dict[str, int]) -> _Candidate:
