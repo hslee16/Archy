@@ -679,6 +679,27 @@ def _call_every_mcp_tool(proj: Path) -> int:
     return len(tools)
 
 
+def test_recording_a_score_appends_to_history_and_writes_nothing_else(sandbox):
+    """The one write under a read-only annotation that the page names."""
+    from archy.mcp import create_server
+
+    proj, home = sandbox
+    server = create_server()
+    asyncio.run(server.call_tool("archy_score", {"path": str(proj)}))  # builds the cache
+    time.sleep(0.3)
+    history = proj / ".archy" / "history.jsonl"
+    rows = history.read_text().splitlines() if history.exists() else []
+    before_p, before_h = _snapshot(proj), _snapshot(home)
+
+    asyncio.run(server.call_tool("archy_score", {"path": str(proj), "record": True}))
+    time.sleep(0.3)
+
+    assert len(history.read_text().splitlines()) == len(rows) + 1
+    changed = set(_changed(before_p, _snapshot(proj)))
+    assert changed - {".archy/index.db"} == {".archy/history.jsonl"}
+    assert _changed(before_h, _snapshot(home)) == []
+
+
 def test_mcp_tools_write_only_cache_and_baseline(sandbox):
     """Read-only tools may populate the derived cache; only archy_snapshot writes the baseline."""
     from archy.mcp import create_server

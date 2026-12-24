@@ -151,9 +151,12 @@ your project and home directory they write at most one thing, `.archy/index.db`,
 the same derived cache as above: the server keeps it warm and refreshes it when
 your files change. A comparison with a git ref also writes a temporary checkout in
 the system temp directory and deletes abandoned ones, as described above.
+`archy_score` is annotated read-only although `record=true`, which is off unless a
+call asks for it, appends one row to `.archy/history.jsonl`. A client that
+auto-approves read-only tools will not ask before that append.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
-not annotated read-only. No tool writes anywhere else in the project or your home
-directory. Deleting `.archy/` is always safe.
+not annotated read-only. Apart from those writes, no tool writes anywhere in the
+project or your home directory. Deleting `.archy/` is always safe.
 
 ## What this page does not claim
 
