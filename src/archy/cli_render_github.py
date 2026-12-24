@@ -241,6 +241,20 @@ def _unparsed(files: Iterable[str], anchor: _Anchor) -> list[Annotation]:
     ]
 
 
+def _strict_refusal(result: DiffReport, *, strict: bool) -> list[Annotation]:
+    """The refused `--strict` verdict, without which a red GitHub check has no annotation."""
+    verdict = result.strict if strict else None
+    if verdict is None or verdict.refused is None:
+        return []
+    return [
+        Annotation(
+            level="error",
+            title="archy strict verdict refused",
+            message=verdict.refused,
+        )
+    ]
+
+
 def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[Annotation]:
     """One annotation per finding the diff reports as added, then the unparsed files.
 
@@ -258,6 +272,7 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
     anchor = _Anchor(root=root, bases=_anchor_candidates(root))
     smell_level = "error" if _smells_fail(result) else "warning"
     return [
+        *_strict_refusal(result, strict=strict),
         *(_violation(v, level, tail, anchor) for v in result.violations.added),
         *(
             _reach(v, level, "; the baseline did not have it")
