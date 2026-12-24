@@ -170,4 +170,4 @@ Every merge records a row on the [`archy-history` branch](https://github.com/hsl
 
 ## Contributing, security, license
 
-Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear what it found, even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).
+Contributions are welcome: see [`CONTRIBUTING.md`](https://github.com/hslee16/archy/blob/main/CONTRIBUTING.md). Report vulnerabilities privately as described in [`SECURITY.md`](https://github.com/hslee16/archy/blob/main/SECURITY.md). If you run archy on a real codebase, I would like to hear [what it found](https://github.com/hslee16/archy/issues/new?template=first_run.yml), even if that was nothing. MIT, see [LICENSE](https://github.com/hslee16/archy/blob/main/LICENSE).

@@ -193,7 +193,7 @@ That relationship load is exactly what archy reads. Coupling, the DSM, import cy
 
 [`ADOPTERS.md`](../ADOPTERS.md) is empty and no issue has yet been filed by anyone but me. Outside **pull requests** are a different story and recent: three landed on 2026-07-25, two merged. Good-first tickets are labelled and deliberately left for others.
 
-If you are running archy on a real codebase I would like to hear what it found, especially if the answer is "nothing useful" - that answer is now supported by measurement rather than merely possible.
+If you are running archy on a real codebase I would like to hear what it found, especially if the answer is "nothing useful" - that answer is now supported by measurement rather than merely possible. There is a short [first run report](https://github.com/hslee16/archy/issues/new?template=first_run.yml) form for it.
 
 ## Roadmap
 
