@@ -66,7 +66,22 @@ def _submodule(root: Path) -> str:
     return "vendor"
 
 
-_CASES = {"gitignored": _ignored, "export-ignore": _export_ignored, "submodule": _submodule}
+def _nested_repo(root: Path) -> str:
+    nested = root / "vlib"
+    _package(nested, "nested")
+    init_git_repo(nested)
+    _commit(nested)
+    (root / ".gitignore").write_text("vlib/\n")
+    _commit(root)
+    return "nested"
+
+
+_CASES = {
+    "gitignored": _ignored,
+    "export-ignore": _export_ignored,
+    "submodule": _submodule,
+    "nested-repo": _nested_repo,
+}
 
 
 @pytest.mark.parametrize("make", list(_CASES.values()), ids=list(_CASES))

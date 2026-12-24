@@ -36,6 +36,7 @@ from functools import partial
 from pathlib import Path
 
 import networkx as nx
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, clone_or_update, load_manifest
 from pydantic import BaseModel, ConfigDict
 
@@ -264,6 +265,8 @@ def cmd_sample() -> int:
         by_module = {f.module: f for f in row.findings if f.rule_r}
         for module in sample_findings(list(by_module)):
             rows.append(by_module[module].model_dump())
+    # No canary; per-project metrics are checked by `report`.
+    refuse_artifacts(units=len(rows), canary_fired=None, per_project={})
     (DATA / "sample.json").write_text(json.dumps(rows, indent=1))
     print(f"{len(rows)} findings to label in {DATA / 'sample.json'}")
     return 0
@@ -343,6 +346,17 @@ def _row_labels(row: ProjectRow, labels: dict[tuple[str, str], dict]) -> tuple[i
     return len(r_mods), [labels[(row.project, m)] for m in r_mods if (row.project, m) in labels]
 
 
+def _refuse_artifacts(rows: list[ProjectRow], per_project: dict[str, tuple[int, int, int]]) -> None:
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this study has no canary
+        per_project={
+            "modules": [r.modules for r in rows],
+            "R findings": [per_project[r.project][0] for r in rows],
+        },
+    )
+
+
 def cmd_report() -> int:
     rows = [r for r in _projects() if r.status == "ok"]
     labels = {(r["project"], r["module"]): r for r in _read_rows(DATA / "labels.jsonl")}
@@ -357,6 +371,8 @@ def cmd_report() -> int:
         live_rules.update(
             str(lab.get("oracle_rule", "?")) for lab in mine if lab["label"] == "live"
         )
+    # After the table, so a refusal still shows which projects caused it.
+    _refuse_artifacts(rows, per_project)
     _print_footer(verdict(per_project, {r.project: r.modules for r in rows}), live_rules)
     return 0
 

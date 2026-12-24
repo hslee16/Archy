@@ -104,21 +104,17 @@ def package_init_edges(graph: nx.DiGraph) -> list[tuple[str, str]]:
     External nodes are skipped: `_external_target` already collapses them to a
     single top-level node, so they have no parents in the graph to speak of.
     """
-    edges: list[tuple[str, str]] = []
-    for node, data in graph.nodes(data=True):
-        if data.get("external"):
-            continue
-        parts = node.split(".")
-        for i in range(1, len(parts)):
-            parent = ".".join(parts[:i])
-            if parent == node:
-                continue
-            parent_data = graph.nodes.get(parent)
-            if parent_data is None or parent_data.get("external"):
-                continue
-            edges.append((node, parent))
-    edges.sort()
-    return edges
+    internal = [node for node, data in graph.nodes(data=True) if not data.get("external")]
+    known = set(internal)
+    return sorted(
+        (node, parent) for node in internal for parent in _parent_names(node) if parent in known
+    )
+
+
+def _parent_names(qualname: str) -> list[str]:
+    """`a` and `a.b` for `a.b.c`: every package importing it runs."""
+    parts = qualname.split(".")
+    return [".".join(parts[:i]) for i in range(1, len(parts))]
 
 
 def with_package_init_edges(graph: nx.DiGraph) -> nx.DiGraph:

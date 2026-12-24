@@ -67,6 +67,19 @@ USER_AGENT = "archy-distribution-readout (+https://github.com/hslee16/archy)"
 TOP_N = 10
 
 
+def _backoff(exc: Exception, attempt: int, attempts: int) -> float | None:
+    """Seconds to wait before retrying after `exc`, or None to give up."""
+    if attempt == attempts - 1:
+        return None
+    if not isinstance(exc, urllib.error.HTTPError):
+        return 2.0**attempt
+    if exc.code not in (429, 500, 502, 503, 504):
+        return None
+    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    delay = float(retry_after) if retry_after and retry_after.isdigit() else 2.0**attempt
+    return min(delay, 60.0)
+
+
 def _http_json(url: str, headers: dict[str, str] | None = None, attempts: int = 4) -> object:
     """GET and parse JSON, retrying 429/5xx with exponential backoff.
 
@@ -82,18 +95,13 @@ def _http_json(url: str, headers: dict[str, str] | None = None, attempts: int = 
             req = urllib.request.Request(url, headers=hdrs)
             with urllib.request.urlopen(req, timeout=30) as resp:
                 return json.loads(resp.read())
-        except urllib.error.HTTPError as exc:
-            last = exc
-            if exc.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
-                raise
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
-            delay = float(retry_after) if retry_after and retry_after.isdigit() else 2.0**attempt
-            time.sleep(min(delay, 60.0))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            # HTTPError is a URLError, so it lands here too.
             last = exc
-            if attempt == attempts - 1:
+            delay = _backoff(exc, attempt, attempts)
+            if delay is None:
                 raise
-            time.sleep(2.0**attempt)
+            time.sleep(delay)
     raise last if last else RuntimeError("unreachable")
 
 
@@ -263,6 +271,47 @@ def _maintainer_logins() -> set[str]:
     return {m.lower() for m in re.findall(r"\[@([A-Za-z0-9][A-Za-z0-9-]*)\]", path.read_text())}
 
 
+def _all_issues(repo: str, headers: dict[str, str]) -> list[dict[str, object]]:
+    items: list[dict[str, object]] = []
+    # /issues returns issues *and* PRs; PRs carry a `pull_request` key.
+    # Unauthenticated this caps at 60 req/hr, which is enough for one
+    # monthly run but not for a tight retry loop.
+    for page in range(1, 21):
+        url = (
+            f"https://api.github.com/repos/{repo}/issues"
+            f"?state=all&per_page=100&page={page}&filter=all"
+        )
+        batch = _http_json(url, headers)
+        if not isinstance(batch, list) or not batch:
+            break
+        items.extend(batch)
+        if len(batch) < 100:
+            break
+    return items
+
+
+def _count_contributions(
+    out: dict[str, object], items: list[dict[str, object]], maintainers: set[str]
+) -> None:
+    """Fill `out` key by key, so a malformed row leaves the earlier counts in place."""
+    issues = [i for i in items if "pull_request" not in i]
+    prs = [i for i in items if "pull_request" in i]
+
+    def outside(rows: list[dict[str, object]]) -> list[dict[str, object]]:
+        return [
+            r
+            for r in rows
+            if r["user"]["type"] != "Bot" and r["user"]["login"].lower() not in maintainers
+        ]
+
+    out["issues_total"] = len(issues)
+    out["prs_total"] = len(prs)
+    out["issues_outside"] = len(outside(issues))
+    out["prs_outside"] = len(outside(prs))
+    out["prs_bot"] = len([p for p in prs if p["user"]["type"] == "Bot"])
+    out["outside_authors"] = sorted({r["user"]["login"] for r in outside(issues + prs)})
+
+
 def pull_community(repo: str, token: str | None) -> dict[str, object]:
     """Issues and PRs authored by someone other than a maintainer or a bot.
 
@@ -288,37 +337,7 @@ def pull_community(repo: str, token: str | None) -> dict[str, object]:
     maintainers = _maintainer_logins()
     out["maintainers"] = sorted(maintainers)
     try:
-        items: list[dict[str, object]] = []
-        # /issues returns issues *and* PRs; PRs carry a `pull_request` key.
-        # Unauthenticated this caps at 60 req/hr, which is enough for one
-        # monthly run but not for a tight retry loop.
-        for page in range(1, 21):
-            url = (
-                f"https://api.github.com/repos/{repo}/issues"
-                f"?state=all&per_page=100&page={page}&filter=all"
-            )
-            batch = _http_json(url, headers)
-            if not isinstance(batch, list) or not batch:
-                break
-            items.extend(batch)
-            if len(batch) < 100:
-                break
-        issues = [i for i in items if "pull_request" not in i]
-        prs = [i for i in items if "pull_request" in i]
-
-        def outside(rows: list[dict[str, object]]) -> list[dict[str, object]]:
-            return [
-                r
-                for r in rows
-                if r["user"]["type"] != "Bot" and r["user"]["login"].lower() not in maintainers
-            ]
-
-        out["issues_total"] = len(issues)
-        out["prs_total"] = len(prs)
-        out["issues_outside"] = len(outside(issues))
-        out["prs_outside"] = len(outside(prs))
-        out["prs_bot"] = len([p for p in prs if p["user"]["type"] == "Bot"])
-        out["outside_authors"] = sorted({r["user"]["login"] for r in outside(issues + prs)})
+        _count_contributions(out, _all_issues(repo, headers), maintainers)
     except Exception as exc:
         out["error"] = _err(exc)
     return out
@@ -460,48 +479,56 @@ def summarize(row: dict[str, object]) -> str:
     """Human-readable digest. The JSONL row is the artifact; this is so the
     run tells you something without needing to open the file."""
     lines = [f"archy distribution readout  {row['timestamp']}"]
-    pypi = row["pypi"]
+    lines.append(_pypi_line(row["pypi"]))
+    lines.append(_traffic_line(row["traffic"]))
+    lines.append(_github_line(row["github"]))
+    lines.append(_community_line(row["community"]))
+    lines.append(_adopters_line(row["adopters"]))
+    lines.append(_code_search_line(row["code_search"]))
+    return "\n".join(lines)
+
+
+def _pypi_line(pypi: dict) -> str:
     wo = pypi["without_mirrors"]
     wi = pypi["with_mirrors"]
     if wo and wi:
-        lines.append(
+        return (
             f"  pypi        {wo['last_month']:>6,} / mo without mirrors"
             f"   ({wi['last_month']:,} with)   through {pypi['data_through']}"
         )
-    else:
-        lines.append(f"  pypi        null -- {pypi['error']}")
-    tr = row["traffic"]
-    if tr["views_uniques"] is not None:
-        top = tr["referrers"][0]["referrer"] if tr["referrers"] else "none"
-        lines.append(
-            f"  traffic     {tr['views_uniques']:>6,} unique visitors, "
-            f"{tr['clones_uniques']:,} unique cloners (14d)   top referrer: {top}"
-        )
-    else:
-        lines.append(f"  traffic     null -- {tr['error']}")
-    gh = row["github"]
-    if gh["stars"] is not None:
-        lines.append(
-            f"  github      {gh['stars']:>6,} stars, {gh['forks']:,} forks, "
-            f"{gh['watchers']:,} watchers"
-        )
-    else:
-        lines.append(f"  github      null -- {gh['error']}")
-    co = row["community"]
-    if co["issues_total"] is not None:
-        lines.append(
-            f"  outside     {co['issues_outside']:>6,} of {co['issues_total']:,} issues, "
-            f"{co['prs_outside']} of {co['prs_total']:,} PRs "
-            f"({co['prs_bot']} bot)"
-        )
-    else:
-        lines.append(f"  outside     null -- {co['error']}")
-    ad = row["adopters"]
-    lines.append(
-        f"  adopters    {ad['count']:>6,}" if ad["count"] is not None else "  adopters    null"
+    return f"  pypi        null -- {pypi['error']}"
+
+
+def _traffic_line(tr: dict) -> str:
+    if tr["views_uniques"] is None:
+        return f"  traffic     null -- {tr['error']}"
+    top = tr["referrers"][0]["referrer"] if tr["referrers"] else "none"
+    return (
+        f"  traffic     {tr['views_uniques']:>6,} unique visitors, "
+        f"{tr['clones_uniques']:,} unique cloners (14d)   top referrer: {top}"
     )
-    lines.append(_code_search_line(row["code_search"]))
-    return "\n".join(lines)
+
+
+def _github_line(gh: dict) -> str:
+    if gh["stars"] is None:
+        return f"  github      null -- {gh['error']}"
+    return (
+        f"  github      {gh['stars']:>6,} stars, {gh['forks']:,} forks, {gh['watchers']:,} watchers"
+    )
+
+
+def _community_line(co: dict) -> str:
+    if co["issues_total"] is None:
+        return f"  outside     null -- {co['error']}"
+    return (
+        f"  outside     {co['issues_outside']:>6,} of {co['issues_total']:,} issues, "
+        f"{co['prs_outside']} of {co['prs_total']:,} PRs "
+        f"({co['prs_bot']} bot)"
+    )
+
+
+def _adopters_line(ad: dict) -> str:
+    return f"  adopters    {ad['count']:>6,}" if ad["count"] is not None else "  adopters    null"
 
 
 def _code_search_line(found: dict) -> str:

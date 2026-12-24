@@ -12,18 +12,22 @@ from archy.cli_render_common import (
     _edge_under_rule,
     _format_lines,
     _hint_map,
+    _json_names,
     _location,
     _rule_of,
     _score_delta_lines,
     _summary_to_text,
 )
+from archy.cli_render_depth import _depth_chain_lines
 from archy.cycles import Cycle, CycleEdge, CycleScan
+from archy.depth_chain import DepthChain
 from archy.diff import (
     CapturedSnapshot,
     DiffReport,
 )
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
+from archy.parse_models import format_names
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate import SimulateReport
 
@@ -45,7 +49,7 @@ def _call_weighted_modularity_prose(s: Score) -> str:
 
 def _namespace_gaps_to_json(gaps: tuple[NamespaceGap, ...]) -> list[dict]:
     """Each gap with its reason, so a JSON consumer is told why and not only that (#586)."""
-    return [{**g.model_dump(mode="json"), "reason": namespace_gap_reason(g)} for g in gaps]
+    return [g.model_dump(mode="json") for g in gaps]
 
 
 def _namespace_gap_lines(gaps: tuple[NamespaceGap, ...]) -> list[str]:
@@ -103,7 +107,11 @@ def _score_to_dict(
     }
 
 
-def _score_to_text(s: Score, namespace_gaps: tuple[NamespaceGap, ...] = ()) -> str:
+def _score_to_text(
+    s: Score,
+    namespace_gaps: tuple[NamespaceGap, ...] = (),
+    depth_chain: DepthChain | None = None,
+) -> str:
     vacuous = f" (vacuous: {VACUOUS_SCORE_NOTE})" if s.inputs.module_count == 0 else ""
     lines = [
         f"# archy score: {s.overall:.3f}{vacuous}",
@@ -123,6 +131,7 @@ def _score_to_text(s: Score, namespace_gaps: tuple[NamespaceGap, ...] = ()) -> s
         f"(diagnostic, not in score; MacCormack reverse-reach fraction)",
         f"# calls: {s.inputs.total_calls} resolved across {s.inputs.call_edge_count} edge(s), "
         f"{s.inputs.calls_per_edge:.2f}/edge  (diagnostic, not in score)",
+        *([] if depth_chain is None else _depth_chain_lines(depth_chain)),
         *_namespace_gap_lines(namespace_gaps),
     ]
     return "\n".join(lines)
@@ -141,6 +150,7 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
                     "deferred": e.deferred,
                     "kinds": list(e.kinds),
                     "call_lines": list(e.call_lines),
+                    "names": _json_names(e.names),
                 }
                 for e in c.edges
             ],
@@ -184,6 +194,8 @@ def _diff_to_text(result: DiffReport) -> str:
         *_diff_sdp_lines(result),
         *_diff_smell_lines(result),
     ]
+    if result.depth_chain is not None:
+        lines.extend(["", *_depth_chain_lines(result.depth_chain)])
     lines.extend(f"# baseline scan: {note}" for note in result.scan_mismatch)
     if result.stale_baseline is not None:
         lines.extend(["", f"# stale baseline: {result.stale_baseline.note}"])
@@ -201,7 +213,9 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
     if result.summary is not None:
         lines.extend(_summary_to_text(result.summary))
         lines.append("")
-    if result.score_delta is None:
+    if result.baseline_empty:
+        lines.append("# score deltas: not available (the baseline has no Python module)")
+    elif result.score_delta is None:
         lines.append("# score deltas: not available (the baseline records findings only)")
     else:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))
@@ -217,6 +231,8 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  + cycle: {', '.join(c.modules)}")
     for c in cycles.resolved:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}")
+    for c in cycles.grown:
+        lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
     return lines
 
 
@@ -227,7 +243,9 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
         f"# violations: +{len(violations.added)} added, -{len(violations.resolved)} resolved",
     ]
     for v in violations.added:
-        lines.append(f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}")
+        lines.append(
+            f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
+        )
     for v in violations.resolved:
         lines.append(f"  - {v.source} -> {v.target}  resolved ({_rule_of(v)})")
     return lines
@@ -261,7 +279,7 @@ def _sdp_added_line(v: SdpViolation) -> str:
     gap = v.target_instability - v.source_instability
     return (
         f"  + {_location(v.path, v.lines)}{v.source} (I={v.source_instability:.2f}) -> "
-        f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f})"
+        f"{v.target} (I={v.target_instability:.2f}, gap={gap:+.2f}){format_names(v.names)}"
     )
 
 
@@ -283,10 +301,13 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
     if not smells.compared:
         return ["", f"# smells: not compared, {smells.not_compared}"]
     hidden = len(smells.newly_suppressed)
-    suppressed = f", {hidden} newly suppressed" if hidden else ""
+    exposed = len(smells.newly_unsuppressed)
+    changed = (f", {hidden} newly suppressed" if hidden else "") + (
+        f", {exposed} no longer suppressed" if exposed else ""
+    )
     lines = [
         "",
-        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{suppressed} "
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed} "
         "(report only, never fails the diff)",
     ]
     moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
@@ -295,6 +316,7 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
         ("+", "", smells.gained, moved_in),
         ("-", "  cleared", smells.cleared, moved_out),
         ("~", "  now hidden by `# archy: disable`", smells.newly_suppressed, set()),
+        ("^", "  no longer suppressed", smells.newly_unsuppressed, set()),
     ):
         lines.extend(
             f"  {mark} {f.path}:{f.line} {f.function}: {f.reason}{note}"
@@ -314,7 +336,12 @@ def _simulate_partial_line(a) -> str:
         )
         if cond
     ]
-    return f"# PARTIAL: {'; '.join(reasons)}; the results below cover only the edges that resolved"
+    if reasons:
+        reasons[-1] += "; the results below cover only the edges that resolved"
+    by_hand = sum(len(move.unresolved) for move in a.moves)
+    if by_hand:
+        reasons.append(f"{by_hand} place(s) to rewrite by hand; the results assume you do")
+    return f"# PARTIAL: {'; '.join(reasons)}"
 
 
 def _simulate_to_text(result: SimulateReport) -> str:
@@ -334,8 +361,24 @@ def _simulate_to_text(result: SimulateReport) -> str:
     lines.extend(_score_delta_lines(result.score_delta, "# would-be score deltas:"))
     p = result.propagation_cost
     lines.append(f"  {'blast radius':11s} {p.before:.3f} -> {p.after:.3f} ({p.delta:+.3f})")
+    lines.extend(
+        _added_block(
+            "# why an axis did not move:",
+            [f"  {u.axis:11s} {u.reason}" for u in result.unmoved_axes],
+        )
+    )
     lines.extend(_simulate_added_lines(result))
     return "\n".join(lines)
+
+
+def _move_lines(move) -> list[str]:
+    count = len(move.modules)
+    lines = [f"  moved {move.source} -> {move.target} ({count} module{'' if count == 1 else 's'})"]
+    lines.extend(f"  + new package: {name}" for name in move.new_packages)
+    for site in move.unresolved:
+        where = f"{site.module}:{site.line}" if site.line else site.module
+        lines.append(f"  ! unresolved rewrite: {where}: {site.reason}")
+    return lines
 
 
 def _simulate_applied_lines(a) -> list[str]:
@@ -353,6 +396,8 @@ def _simulate_applied_lines(a) -> list[str]:
     ):
         for e in edges:
             lines.append(f"  ~ {note}: {e.source} -> {e.target}")
+    for move in a.moves:
+        lines.extend(_move_lines(move))
     return lines
 
 
@@ -371,6 +416,10 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
     return [
         *_added_block(
             f"# new cycles (+{len(cycles)}):", [f"  + {', '.join(c.modules)}" for c in cycles]
+        ),
+        *_added_block(
+            "# now part of a larger cycle:",
+            [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",
@@ -408,7 +457,7 @@ def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
         mark = "  [deferred]" if e.deferred else ""
         lines.append(
             f"  {_location(e.path, e.lines or e.call_lines)}{e.source} -> {e.target}  "
-            f"{_edge_lines(e)}{mark}"
+            f"{_edge_lines(e)}{mark}{format_names(e.names)}"
         )
     if excluded is None and c.type_checking_edges:
         lines.append(

@@ -3,28 +3,33 @@
 Robust to syntax errors: tree-sitter produces a partial tree with ERROR nodes,
 and we still recover whatever imports parsed cleanly.
 
-archy:owns        CallRef, ImportRef, OpaqueImport, ParseResult, parse_file,
-                  parse_file_bytes, parse_source
-archy:mirrored-by CallRef -> archy.graph_assemble, archy.graph_resolve,
-                  ImportRef -> archy.graph_assemble, archy.graph_resolve
+archy:owns        parse_file, parse_file_bytes, parse_source
+archy:mirrored-by parse_file -> archy.conventions_collect, archy.graph
 """
 
 from __future__ import annotations
 
 import io
 import tokenize
+from collections.abc import Iterator
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
 from tree_sitter import Node, Query, QueryCursor
 
 from archy.complexity import (
     PY_LANGUAGE,
-    FunctionComplexity,
     _node_text,
     _parse,
     walk_functions,
 )
+from archy.parse_models import (
+    STAR_BINDING,
+    CallRef,
+    ImportRef,
+    OpaqueImport,
+    ParseResult,
+)
+from archy.parse_shadowing import Shadowing
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -106,96 +111,6 @@ _SKIP_CALL_HEADS = frozenset(
 )
 
 
-class ImportRef(BaseModel):
-    """A single import statement extracted from a source file.
-
-    `module` is the dotted path written after `import` or `from`. For
-    relative imports the leading dots are preserved (e.g. '.', '..pkg').
-    `imported_names` is the tuple of source names from a
-    `from X import a, b, c` form - these may be submodules of `X`, so the
-    graph resolver checks both `X` and `X.a` against the internal module
-    set. For plain `import X` forms it is empty. `imported_aliases` runs
-    parallel to `imported_names`: each entry is the local rebinding name
-    from `as`, or None if the name was imported under its source spelling.
-
-    `type_checking` is True when the statement sits in the body of an
-    `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) block: it never runs,
-    so it is not a runtime dependency, which is what lets `archy cycles` offer
-    to leave such edges out. An `else:` or `elif` branch, a function-local
-    import, and any other spelling of the guard are plain imports (#520).
-
-    `deferred` is True when the statement does not run while its module is
-    imported: it sits inside a function or lambda body (it runs on call), or it
-    is a PEP 810 `lazy import`. It is a label only; the edge still counts as a
-    dependency (#1191).
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    module: str
-    imported_names: tuple[str, ...]
-    is_relative: bool
-    line: int  # 1-indexed
-    imported_aliases: tuple[str | None, ...] = ()
-    type_checking: bool = False
-    deferred: bool = False
-
-
-class CallRef(BaseModel):
-    """A single call site `f(...)` or `a.b.c(...)` extracted from a source file.
-
-    `head` is the leftmost identifier of the callee expression (the binding
-    we look up in the file's import alias table). `chain` is the remaining
-    attribute path after the head: `mod.sub.foo()` → head=`mod`, chain=
-    `('sub','foo')`. Calls whose function expression doesn't start with a
-    bare identifier (subscript, lambda, nested call result, etc.) are
-    dropped at parse time and never appear here. The line is 1-indexed.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    head: str
-    chain: tuple[str, ...]
-    line: int
-
-
-class OpaqueImport(BaseModel):
-    """A runtime import call whose target is not written out, so no edge exists.
-
-    `function` is the dotted name of the enclosing classes and functions, or
-    None at module level.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    line: int  # 1-indexed
-    function: str | None = None
-
-
-class ParseResult(BaseModel):
-    """Everything archy reads from one file in a single parse.
-
-    `has_main_guard` is True when the module body has a top-level
-    `if __name__ == "__main__":` (either operand order), i.e. the file is
-    written to be run directly. It is one of the facts `required:` rules use to
-    derive the `@entrypoints` set, so a script added outside every declared
-    glob is still governed.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    imports: tuple[ImportRef, ...]
-    has_errors: bool
-    # `import_module("a.b")` / `__import__("a.b")` with a literal name (#831).
-    # Apart from `imports` because they bind no name in the module, so alias and
-    # re-export resolution must not read them.
-    dynamic_imports: tuple[ImportRef, ...] = ()
-    opaque_imports: tuple[OpaqueImport, ...] = ()
-    calls: tuple[CallRef, ...] = ()
-    functions: tuple[FunctionComplexity, ...] = ()
-    has_main_guard: bool = False
-
-
 def parse_file(path: Path) -> ParseResult:
     return parse_file_bytes(path.read_bytes())
 
@@ -225,6 +140,10 @@ def parse_file_bytes(source: bytes) -> ParseResult:
 
 
 def parse_source(source: bytes) -> ParseResult:
+    # Python treats CR, CRLF and LF as line breaks. Tree-sitter counts only LF.
+    # Use the same bytes for parsing and for slicing at the tree's byte offsets.
+    if b"\r" in source:
+        source = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
     tree = _parse(source)
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)
@@ -239,12 +158,11 @@ def parse_source(source: bytes) -> ParseResult:
 
     call_cursor = QueryCursor(_CALL_QUERY)
     call_captures = call_cursor.captures(tree.root_node)
-    calls: list[CallRef] = []
     bound = _import_bound_names(imports)
-    for node in call_captures.get("call", []):
-        ref = _handle_call(node, source, bound)
-        if ref is not None:
-            calls.append(ref)
+    found = ((node, _handle_call(node, source, bound)) for node in call_captures.get("call", []))
+    # Type-checking imports too: a call resolves through those, though they bind nothing.
+    named = frozenset(name for ref in imports for name in _names_bound_by(ref))
+    calls = list(Shadowing(named).visible(tree.root_node, found))
     calls.sort(key=lambda ref: (ref.line, ref.head, ref.chain))
 
     functions = walk_functions(tree.root_node, source)
@@ -259,7 +177,97 @@ def parse_source(source: bytes) -> ParseResult:
         calls=tuple(calls),
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
+        bindings=tuple(_module_bindings(tree.root_node, source)),
+        star_names=_star_names(tree.root_node, source),
     )
+
+
+# What a module body holds that runs in the module's own namespace.
+_NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
+
+
+def _module_bindings(root: Node, source: bytes) -> Iterator[tuple[str, int]]:
+    """`ParseResult.bindings`: what the module body binds, `except` handlers apart."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        for name in _bound_here(node, source):
+            yield name, node.start_point[0] + 1
+        if node.type not in _NOT_THIS_NAMESPACE:
+            pending += reversed(
+                [
+                    child
+                    for child in node.named_children
+                    if not _is_type_checking_body(node, child, source)
+                ]
+            )
+
+
+def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
+    """`ParseResult.star_names`: the strings written into `__all__` at module level.
+
+    Read from `__all__ = [...]`, `__all__ += [...]` and `__all__.extend([...])`,
+    at the top level or inside an `if` or `try`.
+    """
+    writes: list[Node] = []
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if _writes_all(node, source):
+            writes.append(node)
+        elif node.type not in _NOT_THIS_NAMESPACE:
+            pending += reversed(node.named_children)
+    if not writes:
+        return None
+    return tuple(name for node in writes for name in _strings_under(node, source))
+
+
+def _writes_all(node: Node, source: bytes) -> bool:
+    if node.type in ("assignment", "augmented_assignment"):
+        target = node.child_by_field_name("left")
+    elif node.type == "call":
+        function = node.child_by_field_name("function")
+        is_attribute = function is not None and function.type == "attribute"
+        target = function.child_by_field_name("object") if is_attribute else None
+    else:
+        return False
+    return target is not None and _node_text(target, source) == "__all__"
+
+
+def _strings_under(node: Node, source: bytes) -> list[str]:
+    if node.type == "string":
+        value = _str_value(node, source)
+        return [] if value is None else [value]
+    return [s for child in node.named_children for s in _strings_under(child, source)]
+
+
+def _bound_here(node: Node, source: bytes) -> list[str]:
+    """The names `node` itself binds, for the statement kinds `ImportRef` does not cover."""
+    if node.type in ("function_definition", "class_definition"):
+        name = node.child_by_field_name("name")
+        return [] if name is None else [_node_text(name, source)]
+    if node.type == "assignment" and node.child_by_field_name("right") is not None:
+        return _target_names(node.child_by_field_name("left"), source)
+    if node.type == "import_statement":
+        return [
+            _extract_module_name(child, source).partition(".")[0]
+            for child in node.children_by_field_name("name")
+            if child.type != "aliased_import"
+        ]
+    if node.type == "import_from_statement":
+        return [STAR_BINDING for child in node.named_children if child.type == "wildcard_import"]
+    return []
+
+
+def _target_names(node: Node | None, source: bytes) -> list[str]:
+    """The plain names an assignment target binds; `a.b = x` and `a[0] = x` bind none."""
+    if node is None:
+        return []
+    if node.type == "identifier":
+        return [_node_text(node, source)]
+    if node.type in ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern"):
+        return [name for child in node.named_children for name in _target_names(child, source)]
+    return []
 
 
 # Newer syntax the pinned tree-sitter-python (0.25.0) cannot parse yet. It leaves an ERROR
@@ -267,7 +275,6 @@ def parse_source(source: bytes) -> ParseResult:
 # file would be flagged as a parse failure. Delete the matching branch once a grammar bump
 # parses it (tree-sitter-python #335, #336).
 _LAZY_IMPORTS = ("import_statement", "import_from_statement")
-_DEFAULT_NAMES = ("identifier", "list_splat", "dictionary_splat")
 
 
 def _is_pep810_lazy(node) -> bool:
@@ -283,13 +290,128 @@ def _is_pep810_lazy(node) -> bool:
 
 
 def _is_pep696_default(node) -> bool:
-    """A type parameter default, `class C[T = int]`: an ERROR holding the name and the `=`."""
-    if node.parent is None or node.parent.type != "type_parameter":
+    """A type parameter default, `class C[T = int]`: a gap the pinned grammar still reports."""
+    param = node.parent
+    while param is not None and param.type != "type_parameter":
+        param = param.parent
+    if param is None or param.text is None:
         return False
-    kids = node.children
-    if not 2 <= len(kids) <= 3:  # name, `=`, and a `*` of an unpacked default
+    return _has_only_complete_type_parameter_defaults(param.text.decode("utf-8", "replace"))
+
+
+def _has_only_complete_type_parameter_defaults(text: str) -> bool:
+    """Check the whole `[...]` list, not just the ERROR node the grammar left behind."""
+    inner = text.strip()
+    if not (inner.startswith("[") and inner.endswith("]")):
         return False
-    return kids[0].type in _DEFAULT_NAMES and kids[1].type == "="
+    parts = _split_top_level(inner[1:-1], ",")
+    return all(map(_is_complete_type_parameter, parts)) and any(
+        _split_top_level_default(part) is not None for part in parts
+    )
+
+
+def _is_complete_type_parameter(part: str) -> bool:
+    """A bare name, or a name with a complete default."""
+    split = _split_top_level_default(part)
+    if split is None:
+        return _is_type_parameter_name(part)
+    name, default = split
+    return _is_type_parameter_name(name) and _is_complete_expression(default)
+
+
+def _split_top_level(text: str, separator: str) -> list[str]:
+    """Split on `separator` outside brackets and string literals."""
+    parts: list[str] = []
+    start = 0
+    for index, char, depth in _unquoted_chars(text):
+        if char == separator and depth == 0:
+            parts.append(text[start:index])
+            start = index + 1
+    parts.append(text[start:])
+    return parts
+
+
+def _split_top_level_default(text: str) -> tuple[str, str] | None:
+    """Split `name = default` on the top-level `=`, ignoring comparisons."""
+    equals = (i for i, char, depth in _unquoted_chars(text) if char == "=" and depth == 0)
+    index = next((i for i in equals if _is_default_equals(text, i)), None)
+    return None if index is None else (text[:index], text[index + 1 :])
+
+
+def _unquoted_chars(text: str) -> Iterator[tuple[int, str, int]]:
+    """`(index, character, bracket depth after it)` for each character outside a string."""
+    depth = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if char in "\"'":
+            index = _skip_quoted(text, index)
+            continue
+        depth += _depth_delta(char)
+        yield index, char, depth
+        index += 1
+
+
+def _skip_quoted(text: str, index: int) -> int:
+    """Return the index just after the string literal opening at `index`."""
+    quote = text[index]
+    index += 1
+    while index < len(text):
+        if text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == quote:
+            return index + 1
+        index += 1
+    return index
+
+
+def _depth_delta(char: str) -> int:
+    """One for an opening bracket, minus one for a closing one, else zero."""
+    if char in "([{":
+        return 1
+    if char in ")]}":
+        return -1
+    return 0
+
+
+def _is_default_equals(text: str, index: int) -> bool:
+    """True for `=` but not for `==`, `!=`, `<=`, `>=` or `:=`."""
+    before = text[index - 1] if index else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    return before not in "=!<>:" and after != "="
+
+
+def _is_type_parameter_name(text: str) -> bool:
+    """`T`, `*Ts`, `**P`, with an optional non-empty bound after `:`."""
+    body = text.strip()
+    if body.startswith("**"):
+        body = body[2:]
+    elif body.startswith("*"):
+        body = body[1:]
+    name, colon, bound = body.partition(":")
+    if not name.strip().isidentifier():
+        return False
+    return not colon or bool(bound.strip())
+
+
+def _is_complete_expression(text: str) -> bool:
+    """Non-empty, balanced, and not ending on a binary operator."""
+    body = text.strip()
+    if not body:
+        return False
+    depth = 0
+    index = 0
+    while index < len(body):
+        char = body[index]
+        if char in "\"'":
+            index = _skip_quoted(body, index)
+            continue
+        depth += _depth_delta(char)
+        if depth < 0:
+            return False
+        index += 1
+    return depth == 0 and body[-1] not in "+-*/%&|^<>=,.@:"
 
 
 def _is_known_gap(node) -> bool:

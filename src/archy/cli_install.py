@@ -1,6 +1,6 @@
-"""Commands that manage archy itself: `install`, `uninstall`, `mcp` and `index`.
+"""Commands that manage archy itself: `install`, `uninstall` and `index`.
 
-archy:owns        index, index_clear, index_status, index_sync, install, mcp, uninstall
+archy:owns        index, index_clear, index_status, index_sync, install, uninstall
 """
 
 from __future__ import annotations
@@ -25,14 +25,6 @@ if TYPE_CHECKING:
     # Type-only: archy.install is imported lazily inside `install` to keep startup cheap.
     from archy.install import ConfigPreview, Scope
     from archy.install.writer import DryRunWriteSystem
-
-
-@main.command()
-def mcp() -> None:
-    """Run archy as an MCP server on stdio for AI agent integration."""
-    from archy.mcp import create_server
-
-    create_server().run()
 
 
 @main.group()
@@ -112,7 +104,9 @@ def index_status(path: Path) -> None:
     `watching` is an MCP-server-only concept and does not apply to a one-shot CLI call.
     """
     from archy.index import default_db_path
+    from archy.install import all_adapters
 
+    _echo_stale_blocks(all_adapters(), path)
     db = default_db_path(path)
     if not db.exists():
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
@@ -278,6 +272,18 @@ def _scope_of(location: str) -> Scope:
     return Scope.LOCAL if location == "local" else Scope.GLOBAL
 
 
+def _require_project_root(args: _TargetArgs) -> None:
+    """Refuse a missing local project root before an install or uninstall writes."""
+    root = args.project_root
+    if args.location != "local" or root is None:
+        return
+    if not root.exists():
+        raise click.BadParameter(
+            f"Directory '{root}' does not exist.",
+            param_hint="--project-root",
+        )
+
+
 @main.command()
 @_agent_target_options(
     target_help="Which agents to configure: auto-detected, all, or a comma list of ids.",
@@ -297,7 +303,12 @@ def _scope_of(location: str) -> Scope:
     is_flag=True,
     help="With --print-config, print each whole file instead of the diff.",
 )
-def install(print_id: str | None, full: bool, **shared: _SharedOption) -> None:
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Replace an `archy` MCP server entry you have customised.",
+)
+def install(print_id: str | None, full: bool, force: bool, **shared: _SharedOption) -> None:
     """Wire archy's MCP server into your AI coding agents.
 
     Detects installed clients (Claude Code, Cursor, Codex CLI, opencode,
@@ -312,9 +323,9 @@ def install(print_id: str | None, full: bool, **shared: _SharedOption) -> None:
 
     try:
         if print_id is not None:
-            _echo_print_config(print_id, args, full=full)
+            _echo_print_config(_PrintRequest(agent=print_id, full=full, force=force), args)
             return
-        result = _run_install_confirmed(args)
+        result = _run_install_confirmed(args, force=force)
     except InstallError as exc:
         raise click.ClickException(str(exc)) from exc
 
@@ -333,30 +344,58 @@ def _echo_install_result(result) -> None:
     click.echo("Restart your agent client(s) to pick up the archy MCP server.")
 
 
-def _echo_print_config(print_id: str, args: _TargetArgs, *, full: bool) -> None:
-    """`install --print-config`: show what would be written for one agent."""
-    from archy.install import preview_config
+def _echo_stale_blocks(adapters, project_root: Path) -> None:
+    """Say which installed instruction blocks are out of date (#1259), on stderr."""
+    from archy.install.stale import stale_block_notes
 
-    previews = preview_config(
-        print_id,
+    for note in stale_block_notes(adapters, project_root):
+        click.echo(note, err=True)
+
+
+class _PrintRequest(BaseModel):
+    """What `install --print-config` was asked to show."""
+
+    model_config = ConfigDict(frozen=True)
+
+    agent: str
+    full: bool
+    force: bool
+
+
+def _echo_print_config(request: _PrintRequest, args: _TargetArgs) -> None:
+    """`install --print-config`: show what would be written for one agent."""
+    from archy.install.base import local_root
+    from archy.install.runner import forced, known_adapter, preview_adapter
+
+    adapter = known_adapter(request.agent)
+    if request.force:
+        [adapter] = forced([adapter])
+
+    previews = preview_adapter(
+        adapter,
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
     )
     for preview in previews:
         click.echo(f"# {preview.path}")
-        click.echo(preview.rendered if full else _config_change(preview))
+        click.echo(preview.rendered if request.full else _config_change(preview))
+        if preview.note is not None:
+            click.echo(preview.note, err=True)
+    _echo_stale_blocks([adapter], local_root(args.project_root))
 
 
-def _run_install_confirmed(args: _TargetArgs):
+def _run_install_confirmed(args: _TargetArgs, *, force: bool):
     """Run the install, or return None when the user declines the prompt."""
     from archy.install import resolve_targets, run_install
+    from archy.install.runner import forced
 
+    _require_project_root(args)
     adapters = resolve_targets(args.target)
     if not args.yes and not _confirm_targets(adapters, args.location, "configure"):
         return None
     return run_install(
-        adapters,
+        forced(adapters) if force else adapters,
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
@@ -396,6 +435,8 @@ def uninstall(dry_run: bool, **shared: _SharedOption) -> None:
     click.echo(f"Cleaned up {len(touched)} file(s):")
     for path in touched:
         click.echo(f"  {path}")
+    for note in result.all_notes():
+        click.echo(note)
 
 
 def _uninstall_dry_run(args: _TargetArgs) -> None:
@@ -405,20 +446,21 @@ def _uninstall_dry_run(args: _TargetArgs) -> None:
 
     adapters = resolve_targets(args.target)
     ws = DryRunWriteSystem()
-    run_uninstall(
+    result = run_uninstall(
         adapters,
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
         write_system=ws,
     )
-    _echo_uninstall_preview(ws)
+    _echo_uninstall_preview(ws, result.all_notes())
 
 
 def _run_uninstall_confirmed(args: _TargetArgs):
     """Run the uninstall, or return None when the user declines the prompt."""
     from archy.install import resolve_targets, run_uninstall
 
+    _require_project_root(args)
     adapters = resolve_targets(args.target)
     if not args.yes and not _confirm_targets(adapters, args.location, "be removed from"):
         return None
@@ -430,13 +472,15 @@ def _run_uninstall_confirmed(args: _TargetArgs):
     )
 
 
-def _echo_uninstall_preview(ws: DryRunWriteSystem) -> None:
+def _echo_uninstall_preview(ws: DryRunWriteSystem, notes: list[str]) -> None:
     """What `uninstall` would delete and strip, once per file (#1041)."""
     for path in dict.fromkeys(ws.removed):
         click.echo(f"delete {path}")
     for path in dict.fromkeys(record.path for record in ws.records):
         click.echo(f"strip  {path}")
-    if not ws.removed and not ws.records:
+    for note in notes:
+        click.echo(note)
+    if not any((ws.removed, ws.records, notes)):
         click.echo("Nothing to remove; archy is not installed for these targets.")
 
 

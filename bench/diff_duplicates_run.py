@@ -30,6 +30,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 
+from _artifacts import refuse_artifacts  # ty: ignore[unresolved-import]
 from _supervise import (  # ty: ignore[unresolved-import]  (bench/ is sys.path[0])
     Ledger,
     StallTimeout,
@@ -168,6 +169,17 @@ def summarize(*ledger_paths: Path) -> dict:
     }
 
 
+def _print_summary(*ledger_paths: Path) -> None:
+    summary = summarize(*ledger_paths)
+    # No canary count: `--pilot` and `--run` stop in `main` when `canary` fails, and
+    # `--summary` only re-reads ledgers. No per-project metric: a repository with no
+    # firing is the normal case here.
+    if not summary["measured"]:
+        print(f"dropped: {summary['dropped']}", file=sys.stderr)
+    refuse_artifacts(units=summary["measured"], canary_fired=None, per_project={})
+    print(json.dumps(summary, indent=2))
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -195,7 +207,7 @@ def _shard(spec: str | None) -> tuple[int, int] | None:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     if args.summary:
-        print(json.dumps(summarize(*args.summary), indent=2))
+        _print_summary(*args.summary)
         return 0
     failures = canary()
     if failures:
@@ -210,7 +222,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ledger_path = ledger_path.with_suffix(f".shard{shard[0]}of{shard[1]}.jsonl")
     skip = frozenset(k for p in args.skip_ledger for k in _ok_rows(p))
     code = run_loop(prs, Ledger(ledger_path), skip_keys=skip)
-    print(json.dumps(summarize(ledger_path), indent=2))
+    if code:  # interrupted: progress so far, not a result, and the exit code must stand
+        print(json.dumps(summarize(ledger_path), indent=2))
+    else:
+        _print_summary(ledger_path)
     return code
 
 

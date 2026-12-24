@@ -1,18 +1,20 @@
 """The work behind the graph, dsm, impact and affected tools.
 
-archy:owns        require_since_alone, run_affected, run_affected_since, run_dsm,
-                  run_graph, run_graph_dump, run_graph_focus, run_graph_summary,
-                  run_impact
+archy:owns        require_mode_arguments, require_since_alone, run_affected,
+                  run_affected_since, run_dsm, run_graph, run_graph_dump,
+                  run_graph_focus, run_graph_summary, run_impact
 archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_dsm -> archy.mcp_runs, archy.mcp_tools_graph,
                   run_graph -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_impact -> archy.mcp_runs, archy.mcp_tools_graph
+                  bench.edge_names_budget, run_impact -> archy.mcp_runs,
+                  archy.mcp_tools_graph
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -29,6 +31,7 @@ from archy.coupling import (
     internal_module_paths,
 )
 from archy.dsm import (
+    DEFAULT_MAX_DSM_CELLS,
     DSM,
     DSMDiff,
     DSMSummary,
@@ -75,12 +78,6 @@ from archy.risk import compute_edit_risk
 from archy.run_all import refuse_outside_unless_run_all
 from archy.scan_config import resolve_run_all
 
-# Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
-# max_nodes guard: above this, the full matrix is refused with a pointer to
-# the concise summary / focus / package escape hatches rather than dumping
-# thousands of cells into the agent's context.
-DEFAULT_MAX_DSM_CELLS = 2000
-
 
 def run_impact(
     path: Path,
@@ -92,7 +89,7 @@ def run_impact(
     _require_files(files)
     refuse_outside_unless_run_all(path, files, None)
     if max_chains == 0:
-        raise ValueError("--max-chains must be negative (for all) or positive (for a limit); got 0")
+        raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
     result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
     if not co_change or not result.changed:
@@ -171,6 +168,7 @@ def run_graph_focus(
     depth: int,
     direction: str,
     internal_only: bool,
+    include_names: bool = False,
 ) -> GraphPayload:
     _validate_direction_depth(direction, depth)
 
@@ -190,6 +188,7 @@ def run_graph_focus(
         sub,
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
+        with_names=include_names,
     )
 
 
@@ -199,6 +198,23 @@ def require_since_alone(mode: str, files: list[str] | None) -> None:
         raise ValueError(f"since needs mode='affected'; got mode={mode!r}")
     if files:
         raise ValueError("since reads the changed files from git; do not pass files with it")
+
+
+# The mode each single-mode argument of `archy_impact` belongs to.
+_ARGUMENT_MODE = {
+    "max_chains": "blast",
+    "co_change": "blast",
+    "depth": "affected",
+    "test_filter": "affected",
+}
+
+
+def require_mode_arguments(mode: str, changed: Mapping[str, bool]) -> None:
+    """Refuse an argument set away from its default that `mode` would ignore (#1564)."""
+    for name, is_set in changed.items():
+        needs = _ARGUMENT_MODE[name]
+        if is_set and mode != needs:
+            raise ValueError(f"{name} needs mode={needs!r}; got mode={mode!r}")
 
 
 def _require_files(files: list[Path]) -> None:
@@ -382,17 +398,18 @@ def run_graph(
     internal_only: bool,
     max_nodes: int,
     top_n: int,
+    include_names: bool = False,
 ) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
     """Route archy_graph between a focused subgraph, the summary, and the dump.
 
     `focus` (absorbing the old archy_graph_focus) takes precedence: a focused
-    neighborhood is already bounded, so response_format/max_nodes/top_n do not
-    apply to it. Otherwise summary is the default (top-N overview, identical to
-    the old archy_graph_summary) and full is the opt-in dump, guarded by
-    max_nodes. response_format is validated on every path so an invalid value
-    raises even when focus is set, and so do direction, depth, max_nodes and top_n:
-    each is checked here whichever path is taken, so a bad value never rides along
-    unused (#779). The messages match the ones the inner paths raise.
+    neighborhood is already bounded, so response_format/max_nodes/top_n do not apply to
+    it, and include_names applies only to it. Otherwise summary is the default (top-N
+    overview, identical to the old archy_graph_summary) and full is the opt-in dump,
+    guarded by max_nodes. response_format is validated on every path so an invalid value
+    raises even when focus is set, and so do direction, depth, max_nodes and top_n: each
+    is checked here whichever path is taken, so a bad value never rides along unused
+    (#779). The messages match the ones the inner paths raise.
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
@@ -405,6 +422,7 @@ def run_graph(
             depth=depth,
             direction=direction,
             internal_only=internal_only,
+            include_names=include_names,
         )
     if response_format == "summary":
         return run_graph_summary(path, top_n=top_n)
@@ -473,6 +491,7 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
             ),
             cell_count=len(current.cells),
             max_cells=DEFAULT_MAX_DSM_CELLS,
+            unparsed_files=current.unparsed_files,
         )
     return current
 
@@ -496,6 +515,7 @@ def _graph_payload_from(
     *,
     unresolved: tuple[str, ...] = (),
     unresolved_hints: tuple[UnresolvedHint, ...] = (),
+    with_names: bool = False,
 ) -> GraphPayload:
     data = graph_to_dict(graph)
     nodes = tuple(
@@ -504,6 +524,7 @@ def _graph_payload_from(
             external=bool(n.get("external", False)),
             path=n.get("path"),
             is_package=n.get("is_package"),
+            opaque_imports=tuple(n.get("opaque_imports", ())),
             instability=n.get("instability"),
             propagation_cost=n.get("propagation_cost"),
             edit_risk=n.get("edit_risk"),
@@ -519,6 +540,7 @@ def _graph_payload_from(
             kinds=tuple(e.get("kinds", ())),
             call_lines=tuple(e.get("call_lines", ())),
             type_checking_only=bool(e.get("type_checking_only", False)),
+            **({"names": e.get("names")} if with_names else {}),
         )
         for e in data["edges"]
     )

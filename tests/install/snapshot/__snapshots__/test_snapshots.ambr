@@ -15,6 +15,28 @@
       }
   
     ''',
+    '<HOME>/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
+      }
+  
+    ''',
     '<HOME>/.claude/settings.json': '''
       {
         "permissions": {
@@ -54,6 +76,28 @@
             ]
           }
         }
+      }
+  
+    ''',
+    '<HOME>/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
       }
   
     ''',
@@ -99,6 +143,28 @@
       }
   
     ''',
+    '<HOME>/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
+      }
+  
+    ''',
     '<HOME>/.claude/settings.json': '''
       {
         "permissions": {
@@ -127,6 +193,28 @@
 # ---
 # name: test_emitted_config_snapshot[claude-local-darwin]
   dict({
+    '<HOME>/myproject/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
+      }
+  
+    ''',
     '<HOME>/myproject/.claude/settings.json': '''
       {
         "permissions": {
@@ -167,6 +255,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -197,6 +286,28 @@
 # ---
 # name: test_emitted_config_snapshot[claude-local-linux]
   dict({
+    '<HOME>/myproject/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
+      }
+  
+    ''',
     '<HOME>/myproject/.claude/settings.json': '''
       {
         "permissions": {
@@ -237,6 +348,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -267,6 +379,28 @@
 # ---
 # name: test_emitted_config_snapshot[claude-local-win32]
   dict({
+    '<HOME>/myproject/.claude/archy-permissions.json': '''
+      {
+        "added": [
+          "mcp__archy__archy_score",
+          "mcp__archy__archy_cycles",
+          "mcp__archy__archy_check",
+          "mcp__archy__archy_impact",
+          "mcp__archy__archy_snapshot",
+          "mcp__archy__archy_diff",
+          "mcp__archy__archy_graph",
+          "mcp__archy__archy_what_to_refactor_next",
+          "mcp__archy__archy_dsm",
+          "mcp__archy__archy_simulate",
+          "mcp__archy__archy_duplicates",
+          "mcp__archy__archy_conventions",
+          "mcp__archy__archy_module_view",
+          "mcp__archy__archy_brief",
+          "mcp__archy__archy_health"
+        ]
+      }
+  
+    ''',
     '<HOME>/myproject/.claude/settings.json': '''
       {
         "permissions": {
@@ -307,6 +441,7 @@
     ''',
     '<HOME>/myproject/CLAUDE.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -387,6 +522,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -428,6 +564,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -469,6 +606,7 @@
     ''',
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -565,6 +703,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -610,6 +749,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -655,6 +795,7 @@
     ''',
     '<HOME>/myproject/.continue/rules/archy.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -753,6 +894,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -803,6 +945,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -853,6 +996,7 @@
   dict({
     '<HOME>/myproject/.github/copilot-instructions.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -971,6 +1115,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1017,6 +1162,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1063,6 +1209,7 @@
     ''',
     '<HOME>/myproject/.cursor/rules/archy.mdc': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1163,6 +1310,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1209,6 +1357,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1255,6 +1404,7 @@
     ''',
     '<HOME>/myproject/GEMINI.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1347,6 +1497,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1395,6 +1546,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after
@@ -1443,6 +1595,7 @@
   dict({
     '<HOME>/myproject/AGENTS.md': '''
       <!-- archy:begin -->
+      <!-- archy:version <VERSION> -->
       ## archy (architectural sensor)
       
       archy is wired in as an MCP server. Ask it before you decide, not only after

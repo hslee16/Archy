@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Mapping
 from pathlib import Path
 
 import click
@@ -27,6 +26,7 @@ from archy.cli_app import (
 )
 from archy.cli_render_common import _gate_to_dict, _gate_to_text
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
+from archy.cli_render_depth import _depth_chain_json
 from archy.cli_render_github import diff_annotations, github_lines
 from archy.cli_render_history import (
     _cycle_scan_to_dict,
@@ -39,6 +39,7 @@ from archy.cli_render_history import (
     _snapshot_to_text,
 )
 from archy.cycles import scan_cycles
+from archy.depth_chain import find_depth_chain
 from archy.diff import (
     CapturedSnapshot,
     Snapshot,
@@ -52,14 +53,16 @@ from archy.diff import (
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
 from archy.graph import (
     internal_module_count,
+    unmatched_excludes,
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, read_with_skipped, row_from_score, score_gate
+from archy.history import git_metadata, read_with_skipped, row_from_score, row_to_dict, score_gate
 from archy.layers import (
     discover_config,
 )
@@ -70,7 +73,8 @@ from archy.scan_config import (
 )
 from archy.score import compute_score
 from archy.score_compare import TOLERANCE, Surface, compare_to_ref
-from archy.simulate import find_simulate
+from archy.simulate import SimulateOptions, SimulateReport, find_simulate_with_moves
+from archy.simulate_move import MoveRefused
 from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells
 from archy.stale_baseline import shrunk, with_stale_baseline
@@ -165,7 +169,7 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
-    _echo_score(s, gate_view, fmt=fmt, scan=g.graph)
+    _echo_score(s, gate_view, fmt=fmt, graph=g)
     if record:
         _record_score(path, s, history_path, internal_only=internal_only)
     if _gate_failed(gate):
@@ -199,7 +203,7 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
-        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to")
+        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to", baseline_at_ref)
         compared = compare_to_ref(path, ref, surface)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
@@ -211,6 +215,8 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
+        payload["unmatched_excludes"] = list(unmatched_excludes(path, **graph_kwargs(path)))
+        payload["depth_chain"] = _depth_chain_json(find_depth_chain(graph))
         payload["comparison"] = comparison.model_dump(mode="json")
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
     elif fmt == "markdown":
@@ -255,8 +261,10 @@ class _GateView(BaseModel):
         return _gate_to_text(self.gate, self.strict_tolerance)
 
 
-def _echo_score(s, gate: _GateView | None, *, fmt: str, scan: Mapping) -> None:
-    """`scan` is the graph's attributes, for what the scan itself has to report."""
+def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
+    """`graph` is the scanned one `s` was computed from."""
+    scan = graph.graph
+    depth_chain = find_depth_chain(graph)
     namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
         payload = _score_to_dict(
@@ -265,11 +273,14 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, scan: Mapping) -> None:
             unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
             unparsed_files=tuple(scan.get("unparsed_files", ())),
         )
+        root = Path(scan["root"])
+        payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
+        payload["depth_chain"] = _depth_chain_json(depth_chain)
         if gate is not None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    click.echo(_score_to_text(s, namespace_gaps))
+    click.echo(_score_to_text(s, namespace_gaps, depth_chain))
     if gate is not None:
         click.echo("")
         click.echo(gate.as_text())
@@ -304,24 +315,7 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
         window = rows[-last_n:]
         click.echo(
             json.dumps(
-                [
-                    {
-                        "timestamp": r.timestamp,
-                        "commit": r.commit,
-                        "branch": r.branch,
-                        "internal_only": r.internal_only,
-                        "score": {
-                            "overall": r.overall,
-                            "modularity": r.modularity,
-                            "acyclicity": r.acyclicity,
-                            "depth": r.depth,
-                            "equality": r.equality,
-                            # complexity is None on rows written before v0.20.
-                            "complexity": r.complexity,
-                        },
-                    }
-                    for r in window
-                ],
+                [row_to_dict(r) for r in window],
                 allow_nan=False,
                 indent=2,
                 sort_keys=True,
@@ -392,7 +386,7 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
         _shrink_baseline(path, out_path or default_baseline_path(path), with_smells)
         return
     snap = _capture_current(path)
-    snap = _smells_to_store(snap, path, findings_only=findings_only and not with_smells)
+    snap = _stored_snapshot_or_exit(snap, path, findings_only=findings_only and not with_smells)
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
@@ -407,10 +401,31 @@ def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
         raise Refusal(str(exc)) from exc
 
 
+def _stored_snapshot_or_exit(snap: CapturedSnapshot, path: Path, *, findings_only: bool):
+    """`_smells_to_store` with a bad `health.paths` section as the CLI refusal."""
+    try:
+        return _smells_to_store(snap, path, findings_only=findings_only)
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
+
+
 def _capture_current(path: Path) -> CapturedSnapshot:
     """The tree at `path` as a snapshot, under the rules `archy.yaml` there declares."""
     g, full = _load_graph_pair(path)
     return take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+
+
+def _measured_or_exit(baseline, current, path: Path, *, since: str | None):
+    """`measured_for` with a bad `health.paths` section reported as the CLI refusal."""
+    try:
+        return measured_for(
+            baseline.smells,
+            current,
+            lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
+            health_rules(path),
+        )
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
 
 
 def _baseline_to_shrink(path: Path, target: Path, with_smells: bool) -> Snapshot:
@@ -458,7 +473,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+        return baseline_at_ref(path, ref, _ref_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -570,7 +585,8 @@ class _DiffRequest(BaseModel):
     is_flag=True,
     default=False,
     help=(
-        "With --strict, also exit 1 on a function smell the baseline does not carry. "
+        "With --strict, also exit 1 on a function smell the baseline does not carry, "
+        "or on one a removed `# archy: disable` directive exposes. "
         "Off by default: a gained smell is only reported (a warning under --format "
         "github). With a baseline that cannot compare smells the verdict says so "
         "and the other gates decide."
@@ -612,12 +628,7 @@ def diff(
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
     current = take_snapshot(g, config_path=config_path, reach_graph=full)
-    current = measured_for(
-        baseline.smells,
-        current,
-        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
-        health_rules(path),
-    )
+    current = _measured_or_exit(baseline, current, path, since=since)
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
@@ -625,6 +636,7 @@ def diff(
         "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
     }
     update["since_change"] = since_change(path, since)
+    update["depth_chain"] = find_depth_chain(g) if depth_moved(result.score_delta) else None
     if strict:
         ratchet_file, label = _ratchet_baseline(since, req.target)
         update["strict"] = strict_verdict(
@@ -759,38 +771,54 @@ def _exit_for_cycles(found: list, no_modules: str | None, *, strict: bool) -> No
     multiple=True,
     help="Hypothetical import edge to remove. Repeatable.",
 )
+@click.option(
+    "--move",
+    "move_specs",
+    metavar="SRC:NEW",
+    multiple=True,
+    help="Hypothetical move or rename of a module or package (path or name) to a "
+    "new module name. Applied before --add/--remove. Repeatable.",
+)
 @format_option()
 @_layer_config_errors
-def simulate(
-    path: Path, add_specs: tuple[str, ...], remove_specs: tuple[str, ...], fmt: str
-) -> None:
-    """Predict the structural consequence of an import-edge delta, no files written.
+def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
+    """Predict the structural consequence of an import-edge delta or move, no files written.
 
     Apply a hypothetical `--add`/`--remove` of import edges to an in-memory copy
     of the graph and report the new/resolved cycles, cycle-closing edges, new layer
     rules broken, per-axis score delta, and blast-radius change, before you edit.
+    `--move` renames the module and rewrites every import of it first; what it
+    cannot rewrite faithfully is listed as unresolved.
     """
-    g, full = _load_graph_pair(path)
-    try:
-        result = find_simulate(
-            g,
-            add=[_parse_edge_spec(s) for s in add_specs],
-            remove=[_parse_edge_spec(s) for s in remove_specs],
-            config_path=discover_config(path),
-            project_root=path,
-            reach_graph=full,
-        )
-    except ValueError as err:
-        # Empty delta used to report coverage "complete" / +0.000 (#661).
-        raise click.UsageError("pass at least one --add or --remove") from err
+    result = _simulate(path, specs)
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
         click.echo(_simulate_to_text(result))
 
 
+def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
+    # Loaded first, so a broken archy.yaml is what an empty request reports.
+    g, full = _load_graph_pair(path)
+    if not any(specs.values()):
+        # An empty delta used to report coverage "complete" / +0.000 (#661).
+        raise click.UsageError("pass at least one --add or --remove (or --move)")
+    pairs = {name: [_parse_edge_spec(s) for s in values] for name, values in specs.items()}
+    options = SimulateOptions(
+        add=tuple(pairs["add_specs"]),
+        remove=tuple(pairs["remove_specs"]),
+        config_path=discover_config(path),
+        project_root=path,
+        reach_graph=full,
+    )
+    try:
+        return find_simulate_with_moves(g, pairs["move_specs"], options)
+    except MoveRefused as err:
+        raise Refusal(str(err)) from err
+
+
 def _parse_edge_spec(spec: str) -> tuple[str, str]:
-    """Split a `SRC:DST` CLI edge into `(SRC, DST)`.
+    """Split a `SRC:DST` CLI edge, or a `SRC:NEW` move, into its two names.
 
     Qualnames use dots, so `:` is an unambiguous separator between them.
     File paths containing `:` (e.g. a Windows drive) are not supported on the

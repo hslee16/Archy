@@ -1,9 +1,10 @@
 """Integration test for the import-linter wrap.
 
 Drives `run_contracts` against a minimal fixture project written to a tmp dir.
-The wrap depends on a non-public entry point in import-linter
-(`_register_contract_types`), so this test is the canary that catches breakage
-on import-linter version upgrades.
+The wrap depends on non-public entry points in import-linter
+(`_register_contract_types`, `_register_built_in_contract_types` from 2.17),
+so this test is the canary that catches breakage on import-linter version
+upgrades.
 """
 
 from __future__ import annotations
@@ -15,7 +16,9 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from click.testing import CliRunner
 
+from archy.cli import main
 from archy.contracts import (
     ContractsConfigError,
     ContractsNotAvailable,
@@ -94,6 +97,24 @@ def test_run_contracts_violation_surfaces_chain(
     # The shape import-linter exposes; surface it through the wrap unchanged.
     assert chain["downstream_module"] == "top.b"
     assert chain["upstream_module"] == "top.a"
+
+
+def test_an_unmatched_ignore_import_is_a_typed_config_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1583: import-linter's MissingImport is not a bare traceback."""
+    _purge_top(monkeypatch)
+    _write_fixture(tmp_path, with_violation=False)
+    config = tmp_path / ".importlinter"
+    config.write_text(config.read_text() + "ignore_imports =\n    top.zzz -> top.yyy\n")
+
+    with pytest.raises(ContractsConfigError, match="No matches for ignored import"):
+        run_contracts(tmp_path)
+
+    result = CliRunner().invoke(main, ["contracts", str(tmp_path)])
+    assert result.exit_code == 2, result.output
+    assert "No matches for ignored import" in result.output
+    assert "Traceback" not in result.output
 
 
 def test_run_contracts_missing_config_raises(
@@ -505,20 +526,28 @@ def test_importlinter_user_options_surface() -> None:
 
 
 def test_importlinter_use_case_entry_points_present() -> None:
-    """The wrap calls `_register_contract_types`, `read_user_options`, and
-    `create_report` from import-linter's use_cases module. None are part
-    of the public API; this test fails loudly if any get renamed."""
+    """The wrap calls `read_user_options`, `create_report` and one of two
+    registration functions from import-linter's use_cases module. The
+    registration ones and the contract type parser are private; this test fails
+    loudly if they are gone."""
     from importlinter.application import use_cases
 
-    for name in ("_register_contract_types", "read_user_options", "create_report"):
+    for name in ("read_user_options", "create_report", "_parse_contract_type_string"):
         assert hasattr(use_cases, name), f"import-linter missing expected entry point: {name}"
+    registration = ("_register_contract_types", "_register_built_in_contract_types")
+    assert any(hasattr(use_cases, name) for name in registration)
 
 
-def _declared_importlinter_ranges() -> list[tuple[tuple[int, int], tuple[int, int]]]:
-    """Every `import-linter>=a.b,<c.d` in pyproject.toml, as ((a, b), (c, d))."""
+def _declared_importlinter_ranges() -> dict[str, list[tuple[tuple[int, int], tuple[int, int]]]]:
+    """Every `import-linter>=a.b,<c.d ; python_version OP '3.11'` in pyproject.toml,
+    as {OP: [((a, b), (c, d)), ...]}."""
     text = (Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8")
-    found = re.findall(r'"import-linter>=(\d+)\.(\d+),<(\d+)\.(\d+)"', text)
-    return [((int(a), int(b)), (int(c), int(d))) for a, b, c, d in found]
+    # `.` stands for each single quote around 3.11.
+    pattern = r'"import-linter>=(\d+)\.(\d+),<(\d+)\.(\d+) ; python_version (<|>=) .3\.11."'
+    ranges: dict[str, list[tuple[tuple[int, int], tuple[int, int]]]] = {}
+    for a, b, c, d, op in re.findall(pattern, text):
+        ranges.setdefault(op, []).append(((int(a), int(b)), (int(c), int(d))))
+    return ranges
 
 
 def test_the_installed_importlinter_is_inside_the_declared_range() -> None:
@@ -527,9 +556,10 @@ def test_the_installed_importlinter_is_inside_the_declared_range() -> None:
     from importlib.metadata import version
 
     declared = _declared_importlinter_ranges()
-    # The `contracts` extra and the dev group, saying the same thing.
-    assert len(declared) == 2 and declared[0] == declared[1], declared
-    low, high = declared[0]
+    # On each side of the split, the `contracts` extra and the dev group agree.
+    assert set(declared) == {"<", ">="}, declared
+    assert all(len(found) == 2 and found[0] == found[1] for found in declared.values()), declared
+    low, high = declared[">=" if sys.version_info >= (3, 11) else "<"][0]
 
     installed = version("import-linter")
     major, minor = (int(part) for part in installed.split(".")[:2])

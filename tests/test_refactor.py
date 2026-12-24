@@ -9,9 +9,10 @@ from click.testing import CliRunner
 
 from archy import mcp_runs, mcp_runs_git
 from archy.cli import main
-from archy.cli_render_git import _refactor_to_dict, _refactor_to_text
+from archy.cli_render_git import _refactor_to_dict, _refactor_to_text, _RefactorView
 from archy.hotspots import compute_hotspots
 from archy.refactor import DEFAULT_MIN_RISK, HOTSPOT_LABEL_FLOOR, compute_refactor_priorities
+from archy.risk import compute_edit_risk
 
 
 def _g(
@@ -256,6 +257,28 @@ def test_hotspot_floor_removes_tail_labels_without_changing_rank():
         assert "High edit-risk" not in row.rationale
 
 
+def test_subfloor_risk_does_not_supply_the_structural_maximum():
+    """`mid` is below both floors, so only its 4/100 hotspot share counts (#1593).
+
+    The 30 filler modules make the one importer a small fraction of the graph:
+    `mid`'s edit-risk is positive but below the 0.15 floor. With no module at
+    the floor, there is no structural maximum to normalize against.
+    """
+    edges = [("x", "mid"), ("mid", "dep")]
+    g = _g(*edges, paths={"mid": "/mid.py"}, cc={"mid": 2})
+    g.add_node("big", external=False, path="/big.py", cc_sum=20)
+    for i in range(30):
+        g.add_node(f"filler{i}", external=False, path=None, cc_sum=0)
+
+    rows = compute_refactor_priorities(g, churn={"/big.py": 5, "/mid.py": 2})
+
+    by_module = {r.module: r for r in rows}
+    assert 0.0 < by_module["mid"].edit_risk < DEFAULT_MIN_RISK
+    assert by_module["mid"].lenses == ()
+    assert rows[0].module == "big"
+    assert by_module["mid"].priority == pytest.approx(0.04)
+
+
 @pytest.mark.parametrize("score,qualifies", [(49, False), (50, True), (51, True)])
 def test_hotspot_floor_is_inclusive(score: int, qualifies: bool):
     g, churn = _hotspot_tail_graph()
@@ -279,19 +302,18 @@ def test_hotspot_floor_keeps_structural_lens():
 def test_hotspot_floor_on_text_json_and_mcp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     g, churn = _hotspot_tail_graph()
     rows = compute_refactor_priorities(g, churn=churn)
-    text = _refactor_to_text(rows, top_n=10, min_risk=DEFAULT_MIN_RISK, git_available=True)
+    view = _RefactorView(top_n=10, min_risk=DEFAULT_MIN_RISK, git_available=True)
+    text = _refactor_to_text(rows, view)
     assert "hot  [hotspot]" in text
     assert "risk  []" in text
     assert text.count("A complexity x churn hotspot") == 1
-    payload = _refactor_to_dict(
-        rows, top_n=10, since=None, min_risk=DEFAULT_MIN_RISK, git_available=True
-    )
+    payload = _refactor_to_dict(rows, view)
     json_rows = json.loads(json.dumps(payload))["priorities"]
     assert [r["lenses"] for r in json_rows] == [["hotspot"], [], [], []]
     assert all("hotspot" not in r["rationale"] for r in json_rows[1:])
 
     monkeypatch.setattr(mcp_runs_git, "_load_graph", lambda *a, **kw: g)
-    monkeypatch.setattr(mcp_runs_git, "_refactor_churn", lambda *a, **kw: (churn, False))
+    monkeypatch.setattr(mcp_runs_git, "refactor_churn", lambda *a, **kw: (churn, False))
     fused = mcp_runs.run_what_to_refactor_next(
         tmp_path, top_n=10, since=None, min_risk=DEFAULT_MIN_RISK
     ).model_dump()
@@ -372,3 +394,23 @@ def test_self_import_does_not_inflate_fan_in():
     row = next(r for r in rows if r.module == "pkg.box")
     assert row.fan_in == 1
     assert row.instability == pytest.approx(0.5)
+
+
+def test_a_risk_exactly_on_min_risk_is_listed():
+    """24/25 reach * 2/24 fan-in * 8/10 instability = 0.064 = 0.4 ** 3 (#1750)."""
+    leaves = [f"x{i}" for i in range(8)]
+    g = _g(
+        ("p", "t"),
+        ("q", "t"),
+        *(("t", x) for x in leaves),
+        *((x, "p") for x in leaves),
+        ("p", "q"),
+        ("q", "p"),
+        *((f"y{i}", "p") for i in range(13)),
+    )
+    g.add_node("alone", external=False, path=None, cc_sum=0)
+    assert compute_edit_risk(g)["t"] == 0.39999999999999997  # just under, in binary
+
+    rows = compute_refactor_priorities(g, churn=None, min_risk=0.4)
+
+    assert "t" in [r.module for r in rows]

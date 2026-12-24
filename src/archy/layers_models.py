@@ -1,12 +1,11 @@
 """The value objects layer governance reads and returns: rules, config, violations, coverage.
 
 archy:owns        EmptyLayerHint, ExactPatternHint, ForbidRule, LayerConfig,
-                  LayerCoverage, LayerSpec, ReachViolation, RequiredRule, SdpConfig,
-                  SdpViolation, Violation
+                  LayerCoverage, ReachViolation, RequiredRule, SdpConfig, SdpViolation,
+                  Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
-                  ForbidRule -> archy.diff, archy.layers, archy.layers_config,
-                  LayerSpec -> archy.layers, archy.layers_config, archy.layers_match,
-                  bench.greenfield_eval, RequiredRule -> archy.cli_render_check,
+                  ForbidRule -> archy.cli_render_check, archy.diff, archy.layers,
+                  archy.layers_config, RequiredRule -> archy.cli_render_check,
                   archy.diff, archy.layers, archy.layers_check, archy.layers_config
 """
 
@@ -15,14 +14,8 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.graph_models import LayerConfigError as LayerConfigError
+from archy.layer_spec import LayerSpec
 from archy.smell_thresholds import HealthRules
-
-
-class LayerSpec(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    patterns: tuple[str, ...]
 
 
 class ForbidRule(BaseModel):
@@ -30,6 +23,21 @@ class ForbidRule(BaseModel):
 
     from_layer: str
     to_layer: str
+    # Shown with a violation; no part of what the rule forbids.
+    reason: str = ""
+
+    def to_dict(self) -> dict[str, str]:
+        """The `rule` object of a snapshot; no `reason` key when there is none."""
+        reason = {"reason": self.reason} if self.reason else {}
+        return {"from": self.from_layer, "to": self.to_layer, **reason}
+
+    @classmethod
+    def from_dict(cls, rule: dict[str, object]) -> ForbidRule:
+        return cls(
+            from_layer=str(rule["from"]),
+            to_layer=str(rule["to"]),
+            reason=str(rule.get("reason", "")),
+        )
 
 
 # The `required:` source that binds DERIVED entrypoints instead of a written
@@ -206,6 +214,8 @@ class Violation(BaseModel):
     lines: tuple[int, ...]
     # Repo-relative path of `source`'s file, where `lines` are (#522).
     path: str = ""
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class SdpViolation(BaseModel):
@@ -224,6 +234,8 @@ class SdpViolation(BaseModel):
     lines: tuple[int, ...]
     # Repo-relative path of `source`'s file, where `lines` are (#522).
     path: str = ""
+    # The names the link takes from `target`, None when unknown (#1720).
+    names: tuple[str, ...] | None = None
 
 
 class ExactPatternHint(BaseModel):

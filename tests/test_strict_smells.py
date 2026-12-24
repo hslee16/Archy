@@ -13,9 +13,11 @@ from archy.mcp import create_server
 from archy.mcp_runs import apply_strict_smells, run_diff
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
+from tests.smell_diff_helpers import ARGS
 
 WIDE = "def {name}(a, b, c, d, e):\n    return a\n"
 REASON = "Excess Number of Function Arguments (5 parameters, flagged at 5 or more)"
+DISABLE = f"# archy: disable={ARGS}\n"
 
 
 @pytest.fixture
@@ -80,6 +82,32 @@ def test_a_moved_and_edited_function_still_counts_as_gained(project: Path):
     smells = json.loads(_diff(project, "--strict", "--strict-smells", fmt="json", code=1))
     assert smells["smells"]["possibly_moved"] != []
     assert smells["strict"]["passed"] is False
+
+
+def test_strict_smells_fails_when_a_removed_directive_exposes_a_smell(project: Path):
+    """#1613: the finding was known, but the change made it actionable again."""
+    (project / "pkg" / "m.py").write_text(DISABLE + WIDE.format(name="f"))
+    git(project, "add", "-A")
+    git(project, "commit", "-qm", "suppressed")
+    (project / "pkg" / "m.py").write_text(WIDE.format(name="f"))
+
+    out = _diff(project, "--strict", fmt="github")
+    assert (
+        f"::warning file=pkg/m.py,line=1,title=archy smell no longer suppressed::f: {REASON}" in out
+    )
+    assert "::error" not in out
+
+    verdict = json.loads(_diff(project, "--strict", "--strict-smells", fmt="json", code=1))[
+        "strict"
+    ]
+    assert verdict["passed"] is False
+    assert [(f["kind"], f["detail"]) for f in verdict["findings"]] == [
+        ("smell", f"pkg/m.py:1 f: {REASON}")
+    ]
+    assert (
+        f"::error file=pkg/m.py,line=1,title=archy smell no longer suppressed::f: {REASON}"
+        in _diff(project, "--strict", "--strict-smells", fmt="github", code=1)
+    )
 
 
 def test_the_flag_without_strict_is_refused(project: Path):

@@ -35,15 +35,12 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from archy import __version__
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    Module,
-    assemble_graph,
-    discover_with_unreadable,
-    leaf_parse,
-    unreadable_parse,
-)
-from archy.parser import ParseResult, parse_file_bytes
+from archy.graph_assemble import assemble_graph
+from archy.graph_discovery import discover_with_unreadable
+from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
+from archy.graph_parse import leaf_parse, unreadable_parse
+from archy.parse_models import ParseResult
+from archy.parser import parse_file_bytes
 
 # Bump whenever the persisted `ParseResult` shape changes so stale rows are
 # dropped rather than silently deserialized with defaults. v2 added
@@ -60,8 +57,10 @@ from archy.parser import ParseResult, parse_file_bytes
 # replaces the float mtime key with integer mtime/ctime, a text inode and a parse
 # time in ns. v8 drops rows holding a real parse of a `.pyi` or extension leaf,
 # which the cold build never reads. v9 added `ImportRef.deferred`: a v8 row would
-# validate with False and label every function-level import import-time.
-SCHEMA_VERSION = 9
+# validate with False and label every function-level import import-time. v10
+# added `ParseResult.bindings` and `star_names`: a v9 row would validate with none and route a
+# name `__init__` defines to the same-named submodule.
+SCHEMA_VERSION = 10
 
 # The file clock and time.time_ns() are different clocks: Linux stamps mtime
 # from a coarse clock that can lag a tick, and FAT rounds it down to 2 s. An
@@ -148,7 +147,15 @@ def _read_version(conn: sqlite3.Connection) -> int | None:
         row = conn.execute("SELECT version FROM schema_version LIMIT 1").fetchone()
     except sqlite3.OperationalError:
         return None
-    return int(row["version"]) if row else None
+
+    if row is None:
+        return None
+
+    try:
+        return int(row["version"])
+    except (TypeError, ValueError):
+        # A malformed version must trigger the schema mismatch rebuild.
+        return -1
 
 
 def _sha256(source: bytes) -> str:

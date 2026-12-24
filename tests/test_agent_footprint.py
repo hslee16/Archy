@@ -595,21 +595,17 @@ def test_run_arm_c_counterbalances_and_keeps_the_brief_on_arm_c(monkeypatch, tmp
     """
     seen: list[tuple[str, str, int]] = []
 
-    def fake_run_variant(repo_dir, task_prompt, *, variant, run_index, **kwargs):
-        seen.append((variant, kwargs["prompt_prefix"], kwargs["brief_tokens"]))
-        return _record(variant, run_index)
+    def fake_run_variant(cell, study):
+        seen.append((cell.variant, cell.prompt_prefix, cell.brief_tokens))
+        return _record(cell.variant, cell.run_index)
 
     monkeypatch.setattr(af, "run_variant", fake_run_variant)
     monkeypatch.setattr(af, "_baseline_failed", lambda *a, **k: False)
 
     af.run_arm_c(
         tmp_path / "repo",
-        "task",
-        "BRIEF",
-        n=4,
-        model="m",
-        artifact_dir=tmp_path,
-        brief_tokens=7,
+        af.Brief(text="BRIEF", tokens=7),
+        af.Study(task_prompt="task", n=4, model="m", artifact_dir=tmp_path),
     )
 
     assert [v for v, _, _ in seen] == ["A", "C", "C", "A", "A", "C", "C", "A"]
@@ -620,7 +616,9 @@ def test_run_arm_c_counterbalances_and_keeps_the_brief_on_arm_c(monkeypatch, tmp
 
 def test_run_pair_records_the_provenance_verdict(monkeypatch, tmp_path: Path):
     """The verdict must reach an artifact, not just stderr in a multi-hour log."""
-    monkeypatch.setattr(af, "run_variant", lambda *a, **k: _record(k["variant"], k["run_index"]))
+    monkeypatch.setattr(
+        af, "run_variant", lambda cell, study: _record(cell.variant, cell.run_index)
+    )
     monkeypatch.setattr(af, "_baseline_failed", lambda *a, **k: False)
     when = "2024-01-01T10:00:00+00:00"
     a, b = _git_repo(tmp_path / "a", when=when), _git_repo(tmp_path / "b", when=when)
@@ -634,7 +632,10 @@ def test_run_pair_records_the_provenance_verdict(monkeypatch, tmp_path: Path):
         env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when},
     )
 
-    af.run_pair(a, b, "task", n=1, model="m", artifact_dir=tmp_path / "art")
+    af.run_pair(
+        af.VariantPair(a_dir=a, b_dir=b),
+        af.Study(task_prompt="task", n=1, model="m", artifact_dir=tmp_path / "art"),
+    )
 
     written = json.loads((tmp_path / "art" / "provenance.json").read_text())
     assert any("commits deep" in leak for leak in written["leaks"])
@@ -846,9 +847,9 @@ def test_run_pair_applies_the_file_map_to_variant_b_only(monkeypatch, tmp_path: 
     """
     seen: list[tuple[str, dict | None]] = []
 
-    def fake_run_variant(repo_dir, task_prompt, *, variant, run_index, **kwargs):
-        seen.append((variant, kwargs.get("file_map")))
-        return _record(variant, run_index)
+    def fake_run_variant(cell, study):
+        seen.append((cell.variant, cell.file_map))
+        return _record(cell.variant, cell.run_index)
 
     monkeypatch.setattr(af, "run_variant", fake_run_variant)
     monkeypatch.setattr(af, "_baseline_failed", lambda *a, **k: False)
@@ -856,13 +857,8 @@ def test_run_pair_applies_the_file_map_to_variant_b_only(monkeypatch, tmp_path: 
 
     file_map = {"pkg/new.py": "pkg/old.py"}
     af.run_pair(
-        tmp_path / "a",
-        tmp_path / "b",
-        "task",
-        n=2,
-        model="m",
-        artifact_dir=tmp_path,
-        variant_b_file_map=file_map,
+        af.VariantPair(a_dir=tmp_path / "a", b_dir=tmp_path / "b", b_file_map=file_map),
+        af.Study(task_prompt="task", n=2, model="m", artifact_dir=tmp_path),
     )
 
     assert {v: m for v, m in seen} == {"A": None, "B": file_map}
@@ -892,3 +888,20 @@ def test_canonical_revisitations_survive_a_split_surface(tmp_path: Path):
     parsed = af.parse_transcript(t, file_map)
     assert parsed.file_revisitations == 0  # raw: two different paths
     assert parsed.canonical_file_revisitations == 1  # same pre-refactor file
+
+
+def test_a_file_path_on_a_non_file_tool_is_not_a_touch(tmp_path: Path):
+    transcript = tmp_path / "s.jsonl"
+    _write_transcript(transcript, [_assistant({}, [("Grep", "/r/a.py")], "m1")])
+
+    parsed = af.parse_transcript(transcript)
+
+    assert (parsed.distinct_files_touched, parsed.pre_edit_reads) == (0, 1)
+
+
+def test_results_table_reports_position_drift_only_where_one_exists():
+    drifting = [_record(v, i, pre_edit_reads=i) for i in range(4) for v in ("A", "B")]
+    assert "vs run index: A=+1.000, B=+1.000." in af.results_table(af.summarize(drifting))
+
+    flat = [_record(v, i, pre_edit_reads=5) for i in range(4) for v in ("A", "B")]
+    assert "Position drift" not in af.results_table(af.summarize(flat))

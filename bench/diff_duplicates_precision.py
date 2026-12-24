@@ -72,21 +72,27 @@ def _decode_git_escape(
     return int(octal.group(), 8), index + len(octal.group())
 
 
+_GIT_ESCAPES = {
+    "a": 7,
+    "b": 8,
+    "t": 9,
+    "n": 10,
+    "v": 11,
+    "f": 12,
+    "r": 13,
+    "\\": 92,
+    '"': 34,
+}
+
+
+def _is_c_quoted(value: str) -> bool:
+    return len(value) >= 2 and value.startswith('"') and value.endswith('"')
+
+
 def _decode_git_quoted_path(value: str) -> str | None:
     """Decode Git C-quoted paths, including octal UTF-8 bytes."""
-    if len(value) < 2 or value[0] != '"' or value[-1] != '"':
+    if not _is_c_quoted(value):
         return None
-    escapes = {
-        "a": 7,
-        "b": 8,
-        "t": 9,
-        "n": 10,
-        "v": 11,
-        "f": 12,
-        "r": 13,
-        "\\": 92,
-        '"': 34,
-    }
     raw = bytearray()
     index = 1
     end = len(value) - 1
@@ -98,7 +104,7 @@ def _decode_git_quoted_path(value: str) -> str | None:
         index += 1
         if index >= end:
             return None
-        decoded = _decode_git_escape(value, index, end, escapes)
+        decoded = _decode_git_escape(value, index, end, _GIT_ESCAPES)
         if decoded is None:
             return None
         byte, index = decoded
@@ -201,6 +207,28 @@ def detect_clusters(root: Path) -> list[DuplicateGroup]:
     return _source_only(exact + near, root)
 
 
+def _git_failure(exc: subprocess.CalledProcessError) -> str | int:
+    return exc.stderr.strip()[:80] if exc.stderr else exc.returncode
+
+
+def _firing_payload(group: DuplicateGroup, added: AddedRanges, root: Path) -> dict:
+    return {
+        "category": group.category,
+        "exact": group.exact,
+        "similarity": group.similarity,
+        "size": group.size,
+        "members": [
+            {
+                "path": _rel(m.path, root),
+                "qualified_name": m.qualified_name,
+                "line": m.line,
+                "new": _in_added(_rel(m.path, root), m.line, added),
+            }
+            for m in group.members
+        ],
+    }
+
+
 def analyze_checkout(root: Path, base: str, head: str) -> dict:
     """Check out `head` in `root` and return the PR's ledger payload.
 
@@ -223,7 +251,7 @@ def analyze_checkout(root: Path, base: str, head: str) -> dict:
             "*.py",
         )
     except subprocess.CalledProcessError as exc:
-        return {"dropped": f"git: {exc.stderr.strip()[:80] if exc.stderr else exc.returncode}"}
+        return {"dropped": f"git: {_git_failure(exc)}"}
     if is_test_path(str(root.resolve() / "probe.py")):
         # Path-based test detection reads ABSOLUTE member paths, so a checkout that
         # lives under a `tests/` directory would mark every cluster as test code.
@@ -239,25 +267,7 @@ def analyze_checkout(root: Path, base: str, head: str) -> dict:
         return {"dropped": "scan too large"}
     except Exception as exc:  # a parse crash is a drop, not a clean PR
         return {"dropped": f"{type(exc).__name__}: {str(exc)[:80]}"}
-    firings = [
-        {
-            "category": g.category,
-            "exact": g.exact,
-            "similarity": g.similarity,
-            "size": g.size,
-            "members": [
-                {
-                    "path": _rel(m.path, root),
-                    "qualified_name": m.qualified_name,
-                    "line": m.line,
-                    "new": _in_added(_rel(m.path, root), m.line, added),
-                }
-                for m in g.members
-            ],
-        }
-        for g in clusters
-        if is_firing(g, added, root)
-    ]
+    firings = [_firing_payload(g, added, root) for g in clusters if is_firing(g, added, root)]
     return {
         "firings": firings,
         "added_files": sorted(added),
