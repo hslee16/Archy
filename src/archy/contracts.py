@@ -45,7 +45,7 @@ import os
 import re
 import sys
 import warnings
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -56,6 +56,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
+from archy.contracts_spellings import forbidden_contracts, has_middle_wildcard
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
@@ -193,7 +194,8 @@ def run_contracts(
             "transitive Forbidden contracts). See "
             "https://import-linter.readthedocs.io/en/stable/contract_types.html"
         )
-    user_options = _derive_user_options(archy_yaml_path, project_dir)
+    notes: dict[str, tuple[str, ...]] = {}
+    user_options = _derive_user_options(archy_yaml_path, project_dir, notes)
     warnings.warn(
         "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
         "fallback and cannot express ignore_imports / whitelisted edges. For any "
@@ -204,7 +206,17 @@ def run_contracts(
         stacklevel=2,
     )
     with _ProjectOnSysPath(project_dir):
-        return _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+        result = _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+    return _with_notes(result, notes)
+
+
+def _with_notes(result: ContractsResult, notes: dict[str, tuple[str, ...]]) -> ContractsResult:
+    """Put each derived contract's own warnings on it, so every surface shows them."""
+    contracts = tuple(
+        check.model_copy(update={"warnings": check.warnings + notes.get(check.name, ())})
+        for check in result.contracts
+    )
+    return result.model_copy(update={"contracts": contracts})
 
 
 def _discovered_config(project_dir: Path) -> Path | None:
@@ -285,9 +297,11 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
 
 
-def _derive_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
+def _derive_user_options(
+    archy_yaml_path: Path, project_dir: Path, notes: dict[str, tuple[str, ...]]
+) -> UserOptions:
     try:
-        return _archy_yaml_to_user_options(archy_yaml_path, project_dir)
+        return _archy_yaml_to_user_options(archy_yaml_path, project_dir, notes)
     except LayerConfigError as exc:
         raise ContractsConfigError(
             f"could not derive contracts from {archy_yaml_path}: {exc}"
@@ -624,7 +638,11 @@ def _as_iterable(value: object) -> tuple[object, ...]:
     return (value,) if value is not None else ()
 
 
-def _archy_yaml_to_user_options(archy_yaml_path: Path, project_dir: Path) -> UserOptions:
+def _archy_yaml_to_user_options(
+    archy_yaml_path: Path,
+    project_dir: Path,
+    notes: dict[str, tuple[str, ...]] | None = None,
+) -> UserOptions:
     """Translate archy.yaml's `forbid` rules into import-linter UserOptions.
 
     Each `{from: A, to: B}` rule becomes one Forbidden contract whose
@@ -672,7 +690,11 @@ def _archy_yaml_to_user_options(archy_yaml_path: Path, project_dir: Path) -> Use
 
     return UserOptions(
         session_options=session_options,
-        contracts_options=_forbidden_contracts(config, set(external_graph.nodes)),
+        contracts_options=forbidden_contracts(
+            config,
+            _engine_modules(config, roots, project_dir),
+            {} if notes is None else notes,
+        ),
     )
 
 
@@ -713,25 +735,6 @@ def _forbids_external_package(config: LayerConfig, external_roots: set[str]) -> 
         if layer.name == rule.to_layer
         for root in _pattern_roots(layer.patterns)
     )
-
-
-def _forbidden_contracts(config: LayerConfig, modules: set[str]) -> list[dict[str, object]]:
-    layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
-    return [
-        {
-            # No "id": 2.17 rejects a repeated one, or one holding ":", which a
-            # repeated rule or a layer name can produce, and archy never reads it.
-            "name": f"{rule.from_layer} layer must not reach {rule.to_layer} layer",
-            "type": "forbidden",
-            "source_modules": _to_import_linter_expressions(
-                layer_modules.get(rule.from_layer, ()), modules
-            ),
-            "forbidden_modules": _to_import_linter_expressions(
-                layer_modules.get(rule.to_layer, ()), modules
-            ),
-        }
-        for rule in config.forbid
-    ]
 
 
 def _scanned_roots(project_dir: Path, config: LayerConfig) -> tuple[set[str], nx.DiGraph]:
@@ -792,57 +795,22 @@ def _same_file(location: str, scanned: Path) -> bool:
         return False
 
 
-def _to_import_linter_expressions(patterns: Iterable[str], modules: set[str]) -> list[str]:
-    """Translate archy layer patterns into import-linter module expressions.
+def _engine_modules(config: LayerConfig, roots: list[str], project_dir: Path) -> Collection[str]:
+    """The modules import-linter will check, read only when a pattern needs them.
 
-    The two dialects disagree on one thing, and it is the one archy tells
-    people to write. archy's `pkg.**` means "pkg AND every descendant"
-    (`layers._translate_pattern` collapses the dot so the bare parent
-    matches); import-linter's `pkg.**` means the descendants ONLY. So
-    `shipping.store.**` on a leaf module resolved to the empty set, the
-    Forbidden contract had no source modules, and a project with a real
-    forbidden transitive path reported a clean pass at exit 0 (#435).
-
-    Dropping the trailing `.**` restores archy's meaning exactly, because
-    import-linter's `as_packages` (on by default) already reads a named
-    package as itself plus its descendants. Emitting the wildcard as well
-    would add nothing and would report `pkg.**` as matching no module every
-    time `pkg` is a leaf, which is noise archy itself generated.
-
-    A `**` further in differs the same way, and is written out both with and
-    without it (#1582). Nothing else is rewritten. A bare `pkg` keeps whatever
-    `as_packages` gives it, which is how every existing config already behaves.
+    A tree it cannot read gives none here, and the run itself reports why.
     """
-    expressions: list[str] = []
-    for pattern in patterns:
-        expression = pattern[: -len(".**")] if pattern.endswith(".**") else pattern
-        expressions.extend(_zero_segment_spellings(expression, modules))
-    return list(dict.fromkeys(expressions))
+    patterns = (pattern for layer in config.layers for pattern in layer.patterns)
+    if not any(map(has_middle_wildcard, patterns)):
+        return ()
+    import grimp
+    from grimp.exceptions import GrimpException
 
-
-def _zero_segment_spellings(expression: str, modules: set[str]) -> list[str]:
-    """`a.**.b` as import-linter needs it to mean what archy means: also `a.b`.
-
-    Only spellings that name a module are kept, because import-linter refuses a
-    literal one it cannot find. With none, the expression is left to be reported
-    as matching nothing.
-    """
-    first, *rest = expression.split(".")
-    if "**" not in rest:
-        return [expression]
-    spellings = [[first]]
-    for segment in rest:
-        kept = [[*spelling, segment] for spelling in spellings]
-        spellings = kept + spellings if segment == "**" else kept
-    names = [".".join(spelling) for spelling in spellings]
-    return [name for name in names if _names_a_module(name, modules)] or [expression]
-
-
-def _names_a_module(expression: str, modules: set[str]) -> bool:
-    """Whether import-linter's reading of `expression` (`**` is one or more) finds one."""
-    segments = {"**": r"[^.]+(?:\.[^.]+)*", "*": r"[^.]+"}
-    pattern = re.compile(r"\.".join(segments.get(s, re.escape(s)) for s in expression.split(".")))
-    return any(pattern.fullmatch(module) for module in modules)
+    try:
+        with _ProjectOnSysPath(project_dir):
+            return grimp.build_graph(*roots, cache_dir=None).modules
+    except (GrimpException, OSError, SyntaxError, ValueError):
+        return ()
 
 
 class _ProjectOnSysPath:
