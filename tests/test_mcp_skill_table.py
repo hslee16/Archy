@@ -14,7 +14,7 @@ SKILL_PATHS = [
     ROOT / "skills" / "archy" / "SKILL.md",
     ROOT / "plugins" / "claude" / "skills" / "archy" / "SKILL.md",
 ]
-ROW = re.compile(r"^\| `(archy_\w+)(\([^`]*\))` \|", re.MULTILINE)
+ROW = re.compile(r"^\| `(archy_\w+)` \| `(\([^`]+)` \|", re.MULTILINE)
 MISSING = object()
 
 
