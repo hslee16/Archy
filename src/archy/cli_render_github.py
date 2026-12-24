@@ -226,6 +226,19 @@ def _smell(
     )
 
 
+def _unparsed(files: Iterable[str], anchor: _Anchor) -> list[Annotation]:
+    """A warning on each file that did not parse cleanly; it fails nothing."""
+    return [
+        Annotation(
+            level="warning",
+            title="archy file did not parse",
+            message="did not parse cleanly, so edges may be missing",
+            path=anchor.path_of(f),
+        )
+        for f in files
+    ]
+
+
 def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[Annotation]:
     """One annotation per finding the diff reports as added.
 
@@ -260,6 +273,7 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             )
             for f in _unsuppressed_smells(result)
         ),
+        *_unparsed(result.unparsed_files, anchor),
     ]
 
 
@@ -284,6 +298,7 @@ def check_annotations(
     root: Path,
     sdp_violations: Iterable[SdpViolation] = (),
     presence_failure: str | None = None,
+    unparsed_files: Iterable[str] = (),
 ) -> list[Annotation]:
     """One error per failing finding; callers pass only SDP violations in error mode."""
     anchor = _Anchor(root=root, bases=_anchor_candidates(root))
@@ -296,4 +311,5 @@ def check_annotations(
         annotations.append(
             Annotation(level="error", title="archy layer presence", message=presence_failure)
         )
+    annotations.extend(_unparsed(unparsed_files, anchor))
     return annotations

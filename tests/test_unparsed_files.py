@@ -330,3 +330,14 @@ def _dsm(root: Path, response_format: str, **scope) -> BaseModel:
         focus_depth=1,
         **arguments,
     )
+
+
+@pytest.mark.parametrize("command", ["check", "diff"])
+def test_github_format_annotates_the_file_as_a_warning(project: Path, command: str):
+    result = CliRunner().invoke(main, [*_args(project, command), "--format", "github"])
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "::warning file=src/app/bad.py,title=archy file did not parse::"
+        "did not parse cleanly, so edges may be missing"
+    ) in result.stdout.splitlines()

@@ -146,6 +146,7 @@ def check(
                     root=path,
                     sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
                     presence_failure=presence_failure,
+                    unparsed_files=run.unparsed_files,
                 )
             ):
                 click.echo(line)
