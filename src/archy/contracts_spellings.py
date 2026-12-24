@@ -5,8 +5,10 @@ spellings are written, chosen against the graph import-linter itself checks: it
 refuses a literal module it cannot find, and it refuses two sides of a rule that
 share modules, which a literal does by taking in everything below it.
 
-archy:owns        Translation, forbidden_contracts, has_middle_wildcard, translate,
-                  trim_descendants
+That also makes a contract wider than a rule whose pattern takes in no
+submodules, which the contract says in a warning (#1586).
+
+archy:owns        Translation, forbidden_contracts, translate, trim_descendants
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from collections.abc import Collection, Iterable
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.layers import LayerConfig
+from archy.layers import ForbidRule, LayerConfig, LayerConfigError
 
 
 class Translation(BaseModel):
@@ -31,10 +33,6 @@ class Translation(BaseModel):
 def trim_descendants(pattern: str) -> str:
     """`pkg.**` as `pkg`: import-linter reads a named package with its descendants."""
     return pattern[: -len(".**")] if pattern.endswith(".**") else pattern
-
-
-def has_middle_wildcard(pattern: str) -> bool:
-    return "**" in trim_descendants(pattern).split(".")[1:]
 
 
 def translate(
@@ -91,11 +89,14 @@ def forbidden_contracts(
         forbidden = layer_modules.get(rule.to_layer, [])
         sources = translate(source, forbidden, modules)
         targets = translate(forbidden, source, modules)
+        _reject_shared(rule, sources, targets, modules)
         # No "id": 2.17 rejects a repeated one, or one holding ":", which a
         # repeated rule or a layer name can produce, and archy never reads it.
         name = f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
-        if sources.notes or targets.notes:
-            notes[name] = sources.notes + targets.notes
+        said = sources.notes + targets.notes
+        said += _wider_notes(source, sources, modules) + _wider_notes(forbidden, targets, modules)
+        if said:
+            notes[name] = said
         contracts.append(
             {
                 "name": name,
@@ -105,6 +106,46 @@ def forbidden_contracts(
             }
         )
     return contracts
+
+
+def _reject_shared(
+    rule: ForbidRule, sources: Translation, targets: Translation, modules: Collection[str]
+) -> None:
+    """import-linter refuses a contract whose sides share a module, and says neither
+    which module nor which rule (#1586).
+    """
+    shared = _covered(sources.expressions, modules) & _covered(targets.expressions, modules)
+    if shared:
+        raise LayerConfigError(
+            f"forbid {{from: {rule.from_layer}, to: {rule.to_layer}}} cannot be checked "
+            f"transitively: {min(shared)} is on both sides, counting submodules. "
+            "`archy check` covers its direct imports."
+        )
+
+
+def _wider_notes(
+    patterns: list[str], written: Translation, modules: Collection[str]
+) -> tuple[str, ...]:
+    """A note for each pattern whose contract takes in modules its layer does not."""
+    spellings = (s for p in patterns for s in _spellings(p) + _spellings(trim_descendants(p)))
+    named = {module for spelling in spellings for module in _matching(spelling, modules)}
+    extras = ((pattern, _extra(pattern, written, modules) - named) for pattern in patterns)
+    return tuple(_wider_note(pattern, extra) for pattern, extra in extras if extra)
+
+
+def _extra(pattern: str, written: Translation, modules: Collection[str]) -> set[str]:
+    """What the contract takes in for `pattern`, which may be more than its layer."""
+    if pattern.endswith(".**"):
+        return set()
+    # A spelling withheld as overlapping is not in the contract, so it widens nothing.
+    return _covered([s for s in _spellings(pattern) if s in written.expressions], modules)
+
+
+def _wider_note(pattern: str, extra: set[str]) -> str:
+    return (
+        f"wider than `archy check`: `{pattern}` takes in no submodules in archy, but "
+        f"this contract covers them too ({min(extra)}, {len(extra)} in all)."
+    )
 
 
 def _overlap_note(spelling: str, pattern: str) -> str:
