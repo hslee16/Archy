@@ -60,7 +60,12 @@ def read_source(path: Path) -> SourceFile:
 
 
 def header_is_current(source: SourceFile, block: str) -> bool:
-    return existing_block(source.text) == block
+    """Whether writing `block` would leave the file as it is, byte for byte (#1610).
+
+    Raises ValueError, as `rewritten` does, when the block is wrong in a way no
+    safe rewrite can put right.
+    """
+    return rewritten(source, block) is None
 
 
 def rewritten(source: SourceFile, block: str) -> bytes | None:
@@ -70,6 +75,7 @@ def rewritten(source: SourceFile, block: str) -> bytes | None:
     """
     updated = apply_header(source.text, block)
     if updated == source.text:
+        _require_block(updated, block)
         return None
     _require_round_trip(source)
     newline = source.newline()
@@ -81,7 +87,19 @@ def rewritten(source: SourceFile, block: str) -> bytes | None:
     # holds, nothing but the docstring may differ.
     if _code(data) != _code(source.raw):
         raise ValueError("rewriting the header would change the module's code")
+    _require_block(updated, block)
     return data
+
+
+def _require_block(updated: str, block: str) -> None:
+    """An old block spelled with `\\n` escapes is not on lines of its own in the
+    source, so it survives beside the new one and every run would add another.
+    """
+    if (existing_block(updated) or "") != block:
+        raise ValueError(
+            "the docstring spells its lines with escapes; rewrite it as a "
+            "triple-quoted string over real lines"
+        )
 
 
 def _require_replaceable(target: Path, expected: bytes) -> None:
