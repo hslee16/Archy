@@ -304,6 +304,8 @@ def test_the_first_matching_section_wins(tmp_path: Path):
         f'    "tests/**":\n      smells:\n        {SMELL_ARGUMENTS}: {{threshold: 5}}\n'
     )
     root = _two_trees(tmp_path, health)
+    # A file of its own for the second section, which would otherwise be refused (#1588).
+    (root / "tests" / "test_other.py").write_text("")
     report = compute_health(root, include_tests=True)
     assert SMELL_ARGUMENTS not in {f.smell for f in report.findings if f.path.startswith("tests")}
 
