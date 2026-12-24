@@ -216,7 +216,7 @@ def register_archy_diff(server: Server) -> None:
 def register_archy_simulate(server: Server) -> None:
     @server.tool(
         name="archy_simulate",
-        title="Simulate import-edge change",
+        title="Simulate import-edge change or module move",
         annotations=_READ_ONLY_ANNOTATIONS,
         description=ARCHY_SIMULATE_DESCRIPTION,
     )
@@ -224,8 +224,9 @@ def register_archy_simulate(server: Server) -> None:
         path: str,
         add: list[EdgeSpec] | None = None,
         remove: list[EdgeSpec] | None = None,
+        move: list[EdgeSpec] | None = None,
     ) -> SimulateReport:
-        return run_simulate(_project_dir(path), add=add or [], remove=remove or [])
+        return run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)
 
 
 def register_archy_brief(server: Server) -> None:

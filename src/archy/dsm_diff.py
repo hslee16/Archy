@@ -2,7 +2,7 @@
 
 archy:owns        diff_dsm
 archy:mirrored-by diff_dsm -> archy.cli_graph, archy.dsm, archy.mcp_runs_graph,
-                  archy.simulate, bench.simulate_oracle
+                  archy.simulate, bench.simulate_match
 """
 
 from __future__ import annotations

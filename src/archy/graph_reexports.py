@@ -1,6 +1,7 @@
 """Which names each package re-exports, and the module each one lands in.
 
-archy:mirrored-by _build_reexports -> archy.conventions_collect, archy.graph_assemble
+archy:mirrored-by _build_reexports -> archy.conventions_collect, archy.graph_assemble,
+                  archy.simulate_rewrite
 """
 
 from __future__ import annotations

@@ -8,8 +8,8 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   _relative_paths -> archy.graph, archy.graph_assemble,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.watcher, unreadable_directories -> archy.graph,
-                  archy.health
+                  archy.health, archy.simulate_move, archy.watcher,
+                  unreadable_directories -> archy.graph, archy.health
 """
 
 from __future__ import annotations

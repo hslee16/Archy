@@ -2,7 +2,12 @@
 
 archy:owns        Reexports, resolve_from_import, resolve_relative_import
 archy:mirrored-by Reexports -> archy.graph_assemble, archy.graph_reexports,
+                  archy.simulate_rewrite,
+                  _resolve_relative_base -> archy.graph_reexports,
+                  archy.simulate_rewrite, _seen_by -> archy.conventions_collect,
+                  archy.simulate_rewrite,
                   _src_layout_base -> archy.conventions_collect, archy.graph_reexports,
+                  archy.simulate_rewrite,
                   resolve_from_import -> archy.conventions_collect, archy.graph,
                   resolve_relative_import -> archy.conventions_classes,
                   archy.conventions_collect, archy.graph

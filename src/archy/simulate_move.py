@@ -1,0 +1,448 @@
+"""The graph a project would have after moving or renaming modules (#1550).
+
+The project is parsed again, each move is applied to the parsed modules in the
+order given (`archy.simulate_rewrite` renames the imports), and the result is
+assembled by the same code as any scan. Nothing is written to disk.
+
+archy:owns        AppliedMove, MoveRefused, move_graph
+archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
+                  move_graph -> archy.simulate, bench.simulate_moves
+"""
+
+from __future__ import annotations
+
+import keyword
+from pathlib import Path
+
+import networkx as nx
+from pydantic import BaseModel, ConfigDict
+
+from archy.entrypoints import declared_targets
+from archy.graph import (
+    DEFAULT_IGNORED_DIRS,
+    Module,
+    is_ignored_path,
+    parse_project,
+    resolve_modules,
+    suggest_modules,
+)
+from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_discovery import _extension_module_stem
+from archy.graph_models import SOFT_IGNORED_DIRS
+from archy.parse_models import ParseResult
+from archy.scan_config import graph_kwargs
+from archy.simulate_rewrite import (
+    Rename,
+    UnrewritableSite,
+    build_scope,
+    rewrite_module,
+)
+
+SCRIPT_TARGET = "script or entry point target in pyproject.toml"
+NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
+ALL_NAMES = "`__all__` names the moved module"
+NO_INIT = "new directory given no __init__.py; adding one changes the graph"
+
+
+class MoveRefused(ValueError):
+    """A move that names nothing, or would not leave a loadable project."""
+
+
+class AppliedMove(BaseModel):
+    """One move as simulated: what it renamed and what is left to rewrite by hand."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    modules: tuple[str, ...]
+    new_packages: tuple[str, ...] = ()
+    unresolved: tuple[UnrewritableSite, ...] = ()
+
+
+class _Project(BaseModel):
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    modules: tuple[Module, ...]
+    parses: dict[str, ParseResult]
+    # Files and directories the moves so far have taken away, free to move onto.
+    freed: frozenset[Path] = frozenset()
+
+    def names(self) -> set[str]:
+        return {m.qualname for m in self.modules}
+
+
+class _Scan(BaseModel):
+    """Where the project is and what a scan of it skips."""
+
+    model_config = ConfigDict(frozen=True)
+
+    root: Path
+    ignored: frozenset[str]
+    extra_roots: tuple[str, ...]
+
+
+def move_graph(
+    graph: nx.DiGraph, moves: list[tuple[str, str]], root: Path
+) -> tuple[nx.DiGraph, tuple[AppliedMove, ...]]:
+    """The full graph (externals included) after `moves`, and what each one did.
+
+    `graph` is the unmoved project graph. Sources are module names or file paths;
+    targets are module names. Raises `MoveRefused`.
+    """
+    kwargs = graph_kwargs(root)
+    scan = _Scan(
+        root=root,
+        ignored=frozenset(kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
+        extra_roots=tuple(kwargs.get("extra_roots", ())),
+    )
+    parsed, parses = parse_project(root, **kwargs)
+    modules = tuple(m for m in parsed if m.qualname in parses)
+    inputs = assembly_inputs(
+        root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
+    )
+    project = _Project(modules=modules, parses=parses)
+    applied: list[AppliedMove] = []
+    for source, target in moves:
+        project, move = _apply(project, _rename(project, (source, target), scan))
+        applied.append(move)
+    moved = assemble_from_inputs(list(project.modules), project.parses, inputs)
+    scripts = declared_targets({m.qualname: m.path for m in modules}, inputs.pyprojects)
+    return moved, _check(graph, moved, _Found(moves=tuple(applied), scripts=scripts))
+
+
+def _lookup(project: _Project, source: str, root: Path) -> str:
+    """The module `source` names, by name or path, or a refusal saying why not."""
+    index = nx.DiGraph()
+    index.graph["root"] = str(root)
+    index.add_nodes_from((m.qualname, {"path": str(m.path)}) for m in project.modules)
+    package_file = str(Path(source) / "__init__.py")
+    for ref in (source, package_file):
+        found, _ = resolve_modules(index, [ref], project_root=root)
+        if found:
+            return found[0]
+    if _is_namespace(project, source, root):
+        raise MoveRefused(
+            f"{source!r} is a namespace package (a directory with no __init__.py); "
+            "moving one is not supported, so move its modules one by one"
+        )
+    near = suggest_modules(project.names(), source)
+    hint = f"; did you mean {', '.join(near)}?" if near else ""
+    raise MoveRefused(f"no module matches {source!r}{hint}")
+
+
+def _is_namespace(project: _Project, source: str, root: Path) -> bool:
+    """Whether `source` names, or is the path of, a directory holding modules."""
+    if any(n.startswith(f"{source}.") for n in project.names()):
+        return True
+    folder = (root / source).resolve()
+    return folder.is_dir() and any(m.path.resolve().is_relative_to(folder) for m in project.modules)
+
+
+def _rename(project: _Project, move: tuple[str, str], scan: _Scan) -> Rename:
+    source, target = move
+    rename = Rename(source=_lookup(project, source, scan.root), target=target)
+    _refuse_bad_target(rename)
+    _refuse_collision(project, rename)
+    _refuse_destination(project, rename, scan)
+    return rename
+
+
+def _is_module_part(part: str) -> bool:
+    return part.isidentifier() and not keyword.iskeyword(part) and part != "__init__"
+
+
+def _refuse_bad_target(rename: Rename) -> None:
+    if not all(_is_module_part(part) for part in rename.target.split(".")):
+        raise MoveRefused(f"{rename.target!r} is not a dotted module name")
+    if rename.covers(rename.target):
+        raise MoveRefused(f"cannot move {rename.source} to {rename.target}, itself or inside it")
+
+
+def _taken(names: set[str], name: str) -> bool:
+    """Whether `name` is a module or a directory holding one."""
+    return name in names or any(n.startswith(f"{name}.") for n in names)
+
+
+def _names_taken(project: _Project, rename: Rename) -> set[str]:
+    """The names that stay. `conf.example.py` cannot be imported, so it takes none."""
+    return {
+        m.qualname
+        for m in project.modules
+        if not rename.covers(m.qualname) and "." not in (_module_name(m.path) or "")
+    }
+
+
+def _refuse_collision(project: _Project, rename: Rename) -> None:
+    """Names are compared without case: on macOS and Windows `B.py` is `b.py`."""
+    staying = _names_taken(project, rename)
+    if _taken({n.casefold() for n in staying}, rename.target.casefold()):
+        raise MoveRefused(f"{rename.target} already exists")
+    modules = staying - _packages(project)
+    for parent in _ancestors(rename.target):
+        if parent in modules:
+            raise MoveRefused(f"{parent} is a module, not a package")
+
+
+def _packages(project: _Project) -> set[str]:
+    return {m.qualname for m in project.modules if m.is_package}
+
+
+def _files_of(project: _Project, rename: Rename) -> frozenset[Path]:
+    """The files, and package directories, the moved modules leave."""
+    moved = [m for m in project.modules if rename.covers(m.qualname)]
+    files = {m.path.resolve() for m in moved}
+    return frozenset(files | {m.path.parent.resolve() for m in moved if m.is_package})
+
+
+def _in_package(project: _Project, source: Module) -> bool:
+    """Whether a mover would give `source`'s new directories an `__init__.py`."""
+    return source.is_package or source.qualname.rpartition(".")[0] in _packages(project)
+
+
+def _excluded(file: Path, scan: _Scan, *, regular: bool) -> bool:
+    """Whether a scan would skip `file`, once the move has made its directories."""
+    if not regular:
+        return is_ignored_path(file, scan.ignored, scan.root, extra_roots=scan.extra_roots)
+    # A `build` or `dist` directory that is a package is scanned (#518).
+    folders = file.resolve().relative_to(scan.root.resolve()).parts[:-1]
+    return bool(set(folders) & (scan.ignored - SOFT_IGNORED_DIRS))
+
+
+def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
+    """Refuse a destination a scan would not read, or one the disk already holds."""
+    source = _source_module(project, rename)
+    top = _top_dir(source)
+    home = top.joinpath(*rename.target.split("."))
+    file = home / "__init__.py" if source.is_package else home.with_suffix(".py")
+    if not file.resolve().is_relative_to(scan.root.resolve()):
+        raise MoveRefused(f"{rename.target} would land outside the scanned directory {scan.root}")
+    if _excluded(file, scan, regular=_in_package(project, source)):
+        raise MoveRefused(f"{rename.target} would land in a directory the scan excludes")
+    freed = project.freed | _files_of(project, rename)
+    depth = len(rename.target.split("."))
+    in_way = _occupant([*reversed(home.parents[: depth - 1]), home], freed, source.is_package)
+    if in_way is not None:
+        raise MoveRefused(f"{rename.target} already exists on disk: {in_way}")
+
+
+def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path | None:
+    """What on disk is in the way of creating `chain`, outermost directory first."""
+    for path in chain:
+        leaf = path == chain[-1]
+        for entry in _entries(path.parent, path.name):
+            if entry.resolve() in freed:
+                continue
+            if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
+                return entry
+    return None
+
+
+def _entries(folder: Path, part: str) -> list[Path]:
+    """The entries of `folder` that are a module or directory called `part`, in any case."""
+    if not folder.is_dir():
+        return []
+    wanted = part.casefold()
+    return [e for e in sorted(folder.iterdir()) if (_module_name(e) or "").casefold() == wanted]
+
+
+def _module_name(entry: Path) -> str | None:
+    """What `entry` is imported as; None for `conf.example.py` and other non-modules."""
+    if entry.is_dir():
+        return entry.name
+    if entry.suffix in (".py", ".pyi"):
+        return entry.stem
+    return _extension_module_stem(entry.name)
+
+
+def _blocks_parent(entry: Path, part: str) -> bool:
+    """A directory spelled the same is fine; another spelling, or a module, is not."""
+    if entry.is_dir():
+        return entry.name != part and entry.name.casefold() == part.casefold()
+    return True
+
+
+def _blocks_leaf(entry: Path, package: bool) -> bool:
+    """A package move takes a free name; a module may sit beside a data directory."""
+    if not entry.is_dir():
+        return True
+    if package:
+        return not _only_bytecode(entry)
+    return any(entry.rglob("*.py"))
+
+
+def _only_bytecode(folder: Path) -> bool:
+    """Whether `folder` is what a deleted package leaves: `__pycache__` and no other file."""
+    files = (f for f in folder.rglob("*") if not f.is_dir())
+    return all("__pycache__" in f.relative_to(folder).parts for f in files)
+
+
+def _ancestors(name: str) -> list[str]:
+    parts = name.split(".")
+    return [".".join(parts[:end]) for end in range(1, len(parts))]
+
+
+def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
+    names = project.names()
+    scope = build_scope(
+        list(project.modules), project.parses, rename, {rename.apply(n) for n in names}
+    )
+    paths = _new_paths(project, rename)
+    modules: list[Module] = []
+    parses: dict[str, ParseResult] = {}
+    sites: list[UnrewritableSite] = []
+    for module in project.modules:
+        done = rewrite_module(scope, module, project.parses[module.qualname])
+        renamed = rename.apply(module.qualname)
+        modules.append(
+            module.model_copy(
+                update={"qualname": renamed, "path": paths.get(module.qualname, module.path)}
+            )
+        )
+        parses[renamed] = done.result
+        sites.extend(done.sites)
+    sites.extend(_all_names(project, rename))
+    sites.extend(_bare_dirs(project, rename))
+    packages = _new_packages(project, rename, paths)
+    for package in packages:
+        parses[package.qualname] = ParseResult(imports=(), has_errors=False)
+    move = AppliedMove(
+        source=rename.source,
+        target=rename.target,
+        modules=tuple(sorted(n for n in names if rename.covers(n))),
+        new_packages=tuple(p.qualname for p in packages),
+        unresolved=tuple(sites),
+    )
+    after = _Project(
+        modules=(*modules, *packages),
+        parses=parses,
+        freed=project.freed | _files_of(project, rename),
+    )
+    return after, move
+
+
+def _all_names(project: _Project, rename: Rename) -> list[UnrewritableSite]:
+    """`__all__` in the parent package lists the module by name, for `import *`."""
+    parent, _, leaf = rename.source.rpartition(".")
+    listed = project.parses[parent].star_names if parent in _packages(project) else None
+    if leaf not in (listed or ()):
+        return []
+    return [UnrewritableSite(module=parent, line=0, reason=ALL_NAMES)]
+
+
+def _source_module(project: _Project, rename: Rename) -> Module:
+    return next(m for m in project.modules if m.qualname == rename.source)
+
+
+def _top_dir(module: Module) -> Path:
+    """The directory the first part of `module`'s name sits in."""
+    depth = len(module.qualname.split(".")) - 1 + module.is_package
+    return module.path.parents[depth]
+
+
+def _new_paths(project: _Project, rename: Rename) -> dict[str, Path]:
+    """Where each moved module's file would be."""
+    source = _source_module(project, rename)
+    home = _top_dir(source).joinpath(*rename.target.split("."))
+    if not source.is_package:
+        return {rename.source: home.with_suffix(source.path.suffix)}
+    old = source.path.parent
+    return {
+        m.qualname: home / m.path.relative_to(old)
+        for m in project.modules
+        if rename.covers(m.qualname) and m.path.is_relative_to(old)
+    }
+
+
+def _new_packages(project: _Project, rename: Rename, paths: dict[str, Path]) -> list[Module]:
+    """The `__init__` modules a mover would add for a destination that has none.
+
+    Only where the source sat in a regular package; a namespace layout stays one.
+    """
+    if not _in_regular_package(project, rename):
+        return []
+    top = _top_dir(_source_module(project, rename))
+    return [
+        Module(qualname=a, path=top.joinpath(*a.split("."), "__init__.py"), is_package=True)
+        for a in _missing_dirs(project, rename)
+    ]
+
+
+def _in_regular_package(project: _Project, rename: Rename) -> bool:
+    return rename.source.rpartition(".")[0] in _packages(project)
+
+
+def _missing_dirs(project: _Project, rename: Rename) -> list[str]:
+    """The destination's parent directories that hold no module yet."""
+    names = project.names()
+    return [a for a in _ancestors(rename.target) if not _taken(names, a)]
+
+
+def _bare_dirs(project: _Project, rename: Rename) -> list[UnrewritableSite]:
+    """New directories left without an `__init__`, which a mover may well add."""
+    if _in_regular_package(project, rename):
+        return []
+    return [
+        UnrewritableSite(module=name, line=0, reason=NO_INIT)
+        for name in _missing_dirs(project, rename)
+    ]
+
+
+class _Found(BaseModel):
+    """The moves made, and the modules `pyproject.toml` names by string."""
+
+    model_config = ConfigDict(frozen=True)
+
+    moves: tuple[AppliedMove, ...]
+    scripts: frozenset[str]
+
+
+def _final_name(moves: tuple[AppliedMove, ...], name: str) -> str:
+    for move in moves:
+        name = Rename(source=move.source, target=move.target).apply(name)
+    return name
+
+
+def _check(before: nx.DiGraph, after: nx.DiGraph, found: _Found) -> tuple[AppliedMove, ...]:
+    """Add what only the assembled graph can show to the moves' unresolved sites."""
+    lost: list[list[UnrewritableSite]] = [[] for _ in found.moves]
+    for source, target in _lost_edges(before, after, found.moves):
+        lines = before[source][target].get("lines") or (0,)
+        site = UnrewritableSite(module=source, line=lines[0], reason=NOT_CARRIED)
+        lost[_owner(before, found.moves, (source, target))].append(site)
+    return tuple(
+        move.model_copy(update={"unresolved": (*move.unresolved, *_scripts(found, i), *lost[i])})
+        for i, move in enumerate(found.moves)
+    )
+
+
+def _scripts(found: _Found, index: int) -> list[UnrewritableSite]:
+    move = found.moves[index]
+    return [
+        UnrewritableSite(module=name, line=0, reason=SCRIPT_TARGET)
+        for name in move.modules
+        if name in {_final_name(found.moves[:index], s) for s in found.scripts}
+    ]
+
+
+def _lost_edges(
+    before: nx.DiGraph, after: nx.DiGraph, moves: tuple[AppliedMove, ...]
+) -> list[tuple[str, str]]:
+    """Every internal edge the moved graph lacks, between moved modules or not."""
+    return [
+        (source, target)
+        for source, target in sorted(before.edges())
+        if not before.nodes[target].get("external")
+        and not after.has_edge(_final_name(moves, source), _final_name(moves, target))
+    ]
+
+
+def _owner(before: nx.DiGraph, moves: tuple[AppliedMove, ...], edge: tuple[str, str]) -> int:
+    """The move a lost edge is reported under: the first whose modules it concerns."""
+    source, target = edge
+    for i, move in enumerate(moves):
+        ends = {_final_name(moves[:i], source), _final_name(moves[:i], target)}
+        imported = {_final_name(moves[:i], n) for n in before.successors(source)}
+        if set(move.modules) & (ends | imported):
+            return i
+    return len(moves) - 1
