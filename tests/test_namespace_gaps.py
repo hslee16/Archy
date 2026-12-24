@@ -108,6 +108,7 @@ def test_mcp_cycles_returns_the_object_shape_with_the_gap(workspace: Path):
     result = run_cycles(workspace, min_size=2, internal_only=True)
     assert isinstance(result, CycleScan)
     assert result.model_dump()["namespace_gaps"][0]["name"] == "acme"
+    assert "roots:" in result.model_dump()["namespace_gaps"][0]["reason"]
     wire = call_tool(create_server(), "archy_cycles", {"path": str(workspace)})
     assert "acme" in json.dumps(wire, default=str)
 
@@ -118,6 +119,7 @@ def test_score_payload_model_dump_carries_the_gap(workspace: Path):
         workspace, internal_only=True, record=False, strict=False, strict_tolerance=0.02
     ).model_dump()
     assert payload["namespace_gaps"][0]["name"] == "acme"
+    assert "roots:" in payload["namespace_gaps"][0]["reason"]
     assert payload["namespace_gaps"][0]["directories"] == tuple(NAMESPACE_DIRS)
 
 
@@ -208,6 +210,7 @@ def test_check_payload_model_dump_carries_the_gap(workspace: Path):
     payload = run_check(workspace, config_path=None).model_dump()
     assert payload["passed"] is True
     assert payload["namespace_gaps"][0]["name"] == "acme"
+    assert "roots:" in payload["namespace_gaps"][0]["reason"]
 
 
 def test_check_over_a_joined_graph_has_no_gap(tmp_path: Path):

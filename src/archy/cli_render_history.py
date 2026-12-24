@@ -49,7 +49,7 @@ def _call_weighted_modularity_prose(s: Score) -> str:
 
 def _namespace_gaps_to_json(gaps: tuple[NamespaceGap, ...]) -> list[dict]:
     """Each gap with its reason, so a JSON consumer is told why and not only that (#586)."""
-    return [{**g.model_dump(mode="json"), "reason": namespace_gap_reason(g)} for g in gaps]
+    return [g.model_dump(mode="json") for g in gaps]
 
 
 def _namespace_gap_lines(gaps: tuple[NamespaceGap, ...]) -> list[str]:
