@@ -38,6 +38,7 @@ layers:
   parser:
     modules:
       - "archy.parse_models"
+      - "archy.parse_shadowing"
       - "archy.parser"
       - "archy.complexity"
   graph:
