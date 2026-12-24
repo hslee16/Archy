@@ -62,6 +62,7 @@ class Shadowing:
     def __init__(self, imported: frozenset[str]) -> None:
         self._imported = imported
         self._bindings: dict[int, _Bindings] = {}
+        self._imported_outward: set[str] | None = None
 
     def visible(self, calls: Iterable[tuple[Node, CallRef | None]]) -> Iterator[CallRef]:
         """The calls that can still reach the module their head was imported as."""
@@ -73,19 +74,49 @@ class Shadowing:
 
     def hides(self, call: Node, head: str) -> bool:
         # Only an imported name can become an edge, so no other needs the walk.
-        if head not in self._imported:
+        if head not in self._imported or not self._bound_around(call, head):
             return False
-        child, scope, in_function = call, call.parent, False
+        return head not in self._nonlocal_imports(call)
+
+    def _bound_around(self, call: Node, head: str) -> bool:
+        child, scope, nested = call, call.parent, False
         while scope is not None:
-            # A class body's names are seen by its own statements, not by its methods.
-            if not in_function and _class_binds(scope, child, head):
+            # A class body's names are seen by its own statements, not by the
+            # functions and comprehensions inside it.
+            if not nested and self._class_binds(scope, child, head):
                 return False
             verdict = self._verdict(scope, child, head)
             if verdict is not None:
                 return verdict
-            in_function = in_function or scope.type in _FUNCTIONS
+            nested = nested or _opens_scope(scope, child)
             child, scope = scope, scope.parent
         return False
+
+    def _nonlocal_imports(self, node: Node) -> set[str]:
+        """Names some scope imports into an enclosing one (`nonlocal x`, `import x`).
+
+        Read for the whole file, so such a name keeps every call: which function
+        receives it depends on the nesting, and a kept edge is the safer answer.
+        """
+        if self._imported_outward is None:
+            while node.parent is not None:
+                node = node.parent
+            self._imported_outward = set()
+            for scope in _named_scopes(node):
+                bound = self._bindings_of(scope)
+                self._imported_outward |= bound.imported & bound.declared_nonlocal
+        return self._imported_outward
+
+    def _bindings_of(self, scope: Node) -> _Bindings:
+        if scope.id not in self._bindings:
+            self._bindings[scope.id] = _Bindings(scope)
+        return self._bindings[scope.id]
+
+    def _class_binds(self, scope: Node, child: Node, head: str) -> bool:
+        if scope.type != "class_definition" or child != scope.child_by_field_name("body"):
+            return False
+        body = self._bindings_of(scope)
+        return head in body.imported or head in body.declared_global or head in body.local
 
     def _verdict(self, scope: Node, child: Node, head: str) -> bool | None:
         """True: hidden. False: the name is the import. None: ask the scope outside."""
@@ -94,16 +125,30 @@ class Shadowing:
         # Defaults, annotations and decorators are evaluated outside the function.
         if scope.type not in _FUNCTIONS or child != scope.child_by_field_name("body"):
             return None
-        if scope.id not in self._bindings:
-            self._bindings[scope.id] = _Bindings(scope)
-        return self._bindings[scope.id].verdict(head)
+        return self._bindings_of(scope).verdict(head)
 
 
-def _class_binds(scope: Node, child: Node, head: str) -> bool:
-    if scope.type != "class_definition" or child != scope.child_by_field_name("body"):
-        return False
-    body = _Bindings(scope)
-    return head in body.imported | body.declared_global | body.local
+def _named_scopes(root: Node) -> Iterator[Node]:
+    """Every function and class under `root`, without recursing."""
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        pending += node.named_children
+        if node.type in ("function_definition", "class_definition"):
+            yield node
+
+
+def _opens_scope(scope: Node, child: Node) -> bool:
+    """Whether code at `child` is in a scope of its own that skips a class body."""
+    if scope.type in _FUNCTIONS:
+        return True
+    return scope.type in _COMPREHENSIONS and child != _first_clause(scope)
+
+
+def _first_clause(comprehension: Node) -> Node | None:
+    """The clause whose iterable is evaluated outside the comprehension."""
+    clauses = (c for c in comprehension.named_children if c.type == "for_in_clause")
+    return next(clauses, None)
 
 
 class _Bindings:
@@ -119,7 +164,7 @@ class _Bindings:
 
     def _read(self, node: Node) -> None:
         if node.type in ("function_definition", "class_definition"):
-            self._read_definition(node)
+            self.local.update(_names_in(node.child_by_field_name("name")))
         elif node.type in ("import_statement", "import_from_statement"):
             self.imported.update(_imported_names(node))
         elif node.type in ("global_statement", "nonlocal_statement"):
@@ -127,21 +172,11 @@ class _Bindings:
         else:
             self.local.update(_bound_by(node))
 
-    def _read_definition(self, node: Node) -> None:
-        self.local.update(_names_in(node.child_by_field_name("name")))
-        if node.type == "function_definition":
-            self._read_nested(node)
-
     def _read_declaration(self, node: Node) -> None:
         declared = (
             self.declared_global if node.type == "global_statement" else self.declared_nonlocal
         )
         declared.update(_text(child) for child in node.named_children)
-
-    def _read_nested(self, function: Node) -> None:
-        """`nonlocal x` then `import x` in a nested function imports into this one."""
-        nested = _Bindings(function)
-        self.imported |= nested.imported & nested.declared_nonlocal
 
     def verdict(self, head: str) -> bool | None:
         if head in self.declared_global or head in self.imported:
@@ -187,7 +222,7 @@ def _parameter_names(function: Node) -> Iterator[str]:
 def _comprehension_names(comprehension: Node, child: Node) -> set[str]:
     """The loop targets `child` can see: its first iterable runs outside the comprehension."""
     clauses = [c for c in comprehension.named_children if c.type == "for_in_clause"]
-    if clauses and child == clauses[0]:
+    if child == _first_clause(comprehension):
         return set()
     return {name for c in clauses for name in _names_in(c.child_by_field_name("left"))}
 

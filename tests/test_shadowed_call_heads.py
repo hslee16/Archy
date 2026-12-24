@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tree_sitter import Node
 
+from archy import parse_shadowing
 from archy.graph import build_graph
 from archy.parser import parse_source
 
@@ -51,6 +53,8 @@ def _heads(body: str) -> list[str]:
         "def f(app):\n    class C:\n        import app\n        def g(self):\n"
         "            app.run()\n",
         "def f():\n    app = None\n    def g():\n        import app\n    app.run()\n",
+        "def f(app):\n    class C:\n        import app\n        [app.a() for y in z]\n",
+        "def f(app):\n    class C:\n        app = 1\n        [app.a() for y in z]\n",
         "def f(app):\n    def g():\n        nonlocal app\n        app.run()\n",
         "[app.run() for app in apps]\n",
         "{app.run(): 1 for app in apps}\n",
@@ -92,6 +96,13 @@ def test_a_name_the_scope_binds_is_not_the_import(body: str) -> None:
         "def f(v):\n    match v:\n        case app.X:\n            app.run()\n",
         "def f(v):\n    match v:\n        case app():\n            app.run()\n",
         "def f(v):\n    with x as y:\n        app.run()\n",
+        "def f():\n    app = None\n    def g():\n        def h():\n"
+        "            nonlocal app\n            import app\n    app.run()\n",
+        "def f():\n    app = None\n    class C:\n        def g(self):\n"
+        "            nonlocal app\n            import app\n    app.run()\n",
+        "def f():\n    app = None\n    class C:\n        nonlocal app\n"
+        "        import app\n    app.run()\n",
+        "def f(app):\n    class C:\n        import app\n        [x for x in app.all()]\n",
     ],
 )
 def test_a_name_that_is_still_the_import_keeps_its_call(body: str) -> None:
@@ -102,6 +113,29 @@ def test_a_parameter_hides_a_name_imported_only_for_type_checking() -> None:
     source = b"if TYPE_CHECKING:\n    import app\ndef f(app):\n    app.run()\n"
 
     assert [call.head for call in parse_source(source).calls] == []
+
+
+def test_a_long_class_body_reads_its_bindings_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reading the body once per call took 36 s for 2000 calls."""
+    built: list[str] = []
+    original = parse_shadowing._Bindings.__init__
+
+    def counting(self: parse_shadowing._Bindings, scope: Node) -> None:
+        built.append(scope.type)
+        original(self, scope)
+
+    monkeypatch.setattr(parse_shadowing._Bindings, "__init__", counting)
+
+    calls = parse_source(b"import app\nclass C:\n" + b"    f = app.F()\n" * 50).calls
+
+    assert (len(calls), built) == (50, ["class_definition"])
+
+
+def test_deeply_nested_functions_do_not_recurse() -> None:
+    lines = [f"{'    ' * i}def f{i}():" for i in range(400)]
+    source = "\n".join(["import app", *lines, f"{'    ' * 400}app.run()"])
+
+    assert [call.head for call in parse_source(source.encode()).calls] == ["app"]
 
 
 def test_the_reported_project_has_no_edge_from_a_shadowed_call(tmp_path: Path) -> None:
