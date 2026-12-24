@@ -11,8 +11,9 @@ What cannot be proven is bound to None, never guessed (#1027): a `del`, a
 `version_info` test or `match` cases that disagree.
 
 archy:owns        Namespace, module_namespace
-archy:mirrored-by _dotted -> archy.conventions_classes, archy.conventions_families,
-                  archy.conventions_gates, archy.conventions_shadows
+archy:mirrored-by _dotted -> archy.conventions_census, archy.conventions_classes,
+                  archy.conventions_families, archy.conventions_gates,
+                  archy.conventions_shadows
 """
 
 from __future__ import annotations

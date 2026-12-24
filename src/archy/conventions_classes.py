@@ -22,8 +22,8 @@ source's fully read `__all__` omits, or an underscore name without one; a partly
 read `__all__` hides nothing.
 
 archy:owns        ClassIndex
-archy:mirrored-by ClassIndex -> archy.conventions, archy.conventions_docs,
-                  archy.conventions_families
+archy:mirrored-by ClassIndex -> archy.conventions, archy.conventions_census,
+                  archy.conventions_docs, archy.conventions_families
 """
 
 from __future__ import annotations

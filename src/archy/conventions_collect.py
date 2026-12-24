@@ -1,8 +1,10 @@
 """Reading a project's modules into the facts every census works from.
 
 archy:owns        censused_modules
-archy:mirrored-by _ModuleFacts -> archy.conventions, archy.conventions_docs,
-                  archy.conventions_families, archy.conventions_gates
+archy:mirrored-by _ModuleFacts -> archy.conventions, archy.conventions_census,
+                  archy.conventions_docs, archy.conventions_families,
+                  archy.conventions_gates, _assign_targets -> archy.conventions_census,
+                  archy.conventions_families
 """
 
 from __future__ import annotations

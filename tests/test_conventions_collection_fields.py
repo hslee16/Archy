@@ -6,7 +6,7 @@ import ast
 
 import pytest
 
-from archy.conventions_families import _collection_fields
+from archy.conventions_census import _collection_fields
 
 
 @pytest.mark.parametrize(

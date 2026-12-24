@@ -1,4 +1,4 @@
-"""`_frozen_config`: only the literal `frozen=True` freezes a model (#889)."""
+"""`_own_frozen`: only the literal `frozen=True` freezes a model (#889)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import ast
 
 import pytest
 
-from archy.conventions_families import _frozen_config
+from archy.conventions_census import _own_frozen
 
 
 def _model(config: str) -> ast.ClassDef:
@@ -29,4 +29,4 @@ def _model(config: str) -> ast.ClassDef:
     ],
 )
 def test_frozen_is_the_literal_true_only(config: str, frozen: bool):
-    assert _frozen_config(_model(config)) == (frozen, ["frozen"])
+    assert _own_frozen(_model(config)) is frozen

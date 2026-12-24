@@ -10,7 +10,6 @@ from archy.conventions_classes import ClassIndex, ClassKey
 from archy.conventions_collect import _assign_targets, _assigned_names, _ModuleFacts
 from archy.conventions_models import (
     BaseFamily,
-    ModelCensus,
     NamingFamily,
     NamingHome,
     RegistryEntry,
@@ -19,14 +18,6 @@ from archy.conventions_models import (
     camel_suffix,
 )
 from archy.conventions_namespace import _dotted
-
-# Base names that mark a class as a declared value type rather than a plain
-# object. Matched on the last dotted segment, so `pydantic.BaseModel` and a
-# re-exported `BaseModel` are the same family.
-_VALUE_BASES = frozenset(
-    {"BaseModel", "TypedDict", "NamedTuple", "Enum", "IntEnum", "StrEnum", "Protocol"}
-)
-
 
 _TYPING_PLUMBING = frozenset(
     {"TypeVar", "ParamSpec", "TypeVarTuple", "NewType", "TypeAlias", "NamedTuple", "Generic"}
@@ -463,84 +454,3 @@ def _mirrored_families(facts: list[_ModuleFacts], min_count: int) -> list[Surfac
         for name, modules in homes.items()
         if len(modules) >= min_count
     ]
-
-
-def _model_config_call(stmt: ast.stmt) -> ast.Call | None:
-    """The `ConfigDict(...)` call of a `model_config = ...` statement, else None."""
-    if not isinstance(stmt, ast.Assign | ast.AnnAssign):
-        return None
-    targets = _assign_targets(stmt)
-    if not any(isinstance(t, ast.Name) and t.id == "model_config" for t in targets):
-        return None
-    return stmt.value if isinstance(stmt.value, ast.Call) else None
-
-
-def _is_frozen_true(kw: ast.keyword) -> bool:
-    return kw.arg == "frozen" and isinstance(kw.value, ast.Constant) and kw.value.value is True
-
-
-def _frozen_config(cls: ast.ClassDef) -> tuple[bool, list[str]]:
-    """Read a pydantic `model_config = ConfigDict(...)` assignment off a class."""
-    calls = (_model_config_call(stmt) for stmt in cls.body)
-    keywords = [kw for call in calls if call is not None for kw in call.keywords]
-    # A `**spread` has no name to report.
-    flags = [kw.arg for kw in keywords if kw.arg is not None]
-    return any(map(_is_frozen_true, keywords)), flags
-
-
-def _collection_fields(cls: ast.ClassDef) -> tuple[int, int]:
-    """How many annotated fields of `cls` are tuples and how many are lists."""
-    tuples = lists = 0
-    for stmt in cls.body:
-        if not isinstance(stmt, ast.AnnAssign) or stmt.annotation is None:
-            continue
-        head = ast.unparse(stmt.annotation).split("[", 1)[0].strip()
-        if head.endswith(("tuple", "Tuple")):
-            tuples += 1
-        elif head.endswith(("list", "List")):
-            lists += 1
-    return tuples, lists
-
-
-def _declared_bases(cls: ast.ClassDef) -> list[str]:
-    """The last dotted segment of each base class expression, non-empty only.
-
-    A list, so a base named twice is counted twice by the census. Which class a
-    base means is a different question: see `conventions_classes`.
-    """
-    return [name for b in cls.bases if (name := _dotted(b).rsplit(".", 1)[-1])]
-
-
-def _model_census(facts: Iterable[_ModuleFacts]) -> ModelCensus:
-    total = 0
-    value = 0
-    frozen = 0
-    bases: Counter[str] = Counter()
-    config_flags: Counter[str] = Counter()
-    tuples = 0
-    lists = 0
-
-    for f in facts:
-        for cls in f.all_classes:
-            total += 1
-            declared = _declared_bases(cls)
-            bases.update(declared)
-            if not any(n in _VALUE_BASES for n in declared):
-                continue
-            value += 1
-            was_frozen, flags = _frozen_config(cls)
-            frozen += int(was_frozen)
-            config_flags.update(flags)
-            more_tuples, more_lists = _collection_fields(cls)
-            tuples += more_tuples
-            lists += more_lists
-
-    return ModelCensus(
-        total_classes=total,
-        value_classes=value,
-        frozen_classes=frozen,
-        base_counts=tuple(sorted(bases.items(), key=lambda kv: (-kv[1], kv[0]))),
-        config_flags=tuple(sorted(config_flags.items(), key=lambda kv: (-kv[1], kv[0]))),
-        tuple_fields=tuples,
-        list_fields=lists,
-    )
