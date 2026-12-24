@@ -171,8 +171,11 @@ def summarize(*ledger_paths: Path) -> dict:
 
 def _print_summary(*ledger_paths: Path) -> None:
     summary = summarize(*ledger_paths)
-    # No canary count: `main` already refuses when `canary` fails. No per-project
-    # metric: a repository with no firing is the normal case here.
+    # No canary count: `--pilot` and `--run` stop in `main` when `canary` fails, and
+    # `--summary` only re-reads ledgers. No per-project metric: a repository with no
+    # firing is the normal case here.
+    if not summary["measured"]:
+        print(f"dropped: {summary['dropped']}", file=sys.stderr)
     refuse_artifacts(units=summary["measured"], canary_fired=None, per_project={})
     print(json.dumps(summary, indent=2))
 

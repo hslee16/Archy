@@ -541,7 +541,8 @@ def main() -> int:
     rows = list(_done().values())
     summary = summarize(rows)
     refuse_artifacts(
-        units=summary["scorable"],
+        # All firings, so a run with only unscorable ones still reports why.
+        units=sum(len(r.get("fired", [])) for r in rows),
         canary_fired=None,  # `main` already stops when `_canary` fails
         # Not per-project precision: a few firings can rightly give 0 or 1 in several.
         per_project={"firings": [len(r["fired"]) for r in rows if r.get("status") == "ok"]},

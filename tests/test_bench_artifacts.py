@@ -157,23 +157,27 @@ def test_the_mirror_report_refuses_zero_firings(tmp_path: Path) -> None:
     assert not result.exists()
 
 
-@pytest.mark.parametrize("fired", [0, 1])
-def test_the_reach_summary_needs_a_scorable_firing(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fired: int
-) -> None:
-    row = {"project": "p", "status": "ok", "fired": [{"verdict": "tp"}] * fired}
+def _stub_reach(monkeypatch: pytest.MonkeyPatch, rows: dict[str, dict]) -> None:
     monkeypatch.setattr(reach_asymmetry_precision, "_canary", lambda: True)
     monkeypatch.setattr(reach_asymmetry_precision, "_sweep", lambda projects: None)
-    monkeypatch.setattr(reach_asymmetry_precision, "_done", lambda: {"p": row})
+    monkeypatch.setattr(reach_asymmetry_precision, "_done", lambda: rows)
     monkeypatch.setattr(sys, "argv", ["reach"])
 
-    if fired:
+
+@pytest.mark.parametrize("verdicts", [[], ["tp"], ["unscorable"]])
+def test_the_reach_summary_needs_a_firing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], verdicts: list[str]
+) -> None:
+    row = {"project": "p", "status": "ok", "fired": [{"verdict": v} for v in verdicts]}
+    _stub_reach(monkeypatch, {"p": row})
+
+    if verdicts:
         assert reach_asymmetry_precision.main() == 0
-        assert '"precision": 1.0' in capsys.readouterr().out
+        assert '"firings": ' in capsys.readouterr().out
     else:
         with pytest.raises(SystemExit, match="unit count is zero"):
             reach_asymmetry_precision.main()
-        assert "precision" not in capsys.readouterr().out
+        assert capsys.readouterr().out == ""
 
 
 def test_the_reach_summary_refuses_the_same_firing_count_everywhere(
@@ -183,10 +187,7 @@ def test_the_reach_summary_refuses_the_same_firing_count_everywhere(
         f"p{i}": {"project": f"p{i}", "status": "ok", "fired": [{"verdict": "tp"}]}
         for i in range(4)
     }
-    monkeypatch.setattr(reach_asymmetry_precision, "_canary", lambda: True)
-    monkeypatch.setattr(reach_asymmetry_precision, "_sweep", lambda projects: None)
-    monkeypatch.setattr(reach_asymmetry_precision, "_done", lambda: rows)
-    monkeypatch.setattr(sys, "argv", ["reach"])
+    _stub_reach(monkeypatch, rows)
     with pytest.raises(SystemExit, match="firings is 1 in all 4 projects"):
         reach_asymmetry_precision.main()
 
@@ -228,4 +229,6 @@ def test_the_diff_duplicates_summary_needs_a_measured_pr(
     ledger.write_text(json.dumps({"key": "1", "status": "ok", "dropped": "gone: x"}) + "\n")
     with pytest.raises(SystemExit, match="unit count is zero"):
         diff_duplicates_run.main(["--summary", str(ledger)])
-    assert capsys.readouterr().out == ""
+    printed = capsys.readouterr()
+    assert printed.out == ""
+    assert "gone" in printed.err, "the refusal must not hide why everything was dropped"
