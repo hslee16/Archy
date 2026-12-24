@@ -239,7 +239,8 @@ def _prepare_uninstall(
     errors: list[str],
 ) -> tuple[list[tuple[Path, str | None]], tuple[str, ...]]:
     notes: list[str] = []
-    return _render_uninstall(plan, write_system, errors, notes), tuple(notes)
+    pairs = _render_uninstall(plan, write_system, errors, notes)
+    return pairs, (*notes, *_warnings(plan))
 
 
 def _prepare_install(
@@ -251,10 +252,14 @@ def _prepare_install(
     try:
         notes = _denied_notes(plan, write_system)
         pairs = render_plan(plan, write_system)
-        return pairs, (*notes, *_held_notes(plan, write_system))
+        return pairs, (*notes, *_held_notes(plan, write_system), *_warnings(plan))
     except InstallError as exc:
         errors.append(f"{adapter.id}: {exc}")
         return [], ()
+
+
+def _warnings(plan: list[FileAction]) -> tuple[str, ...]:
+    return tuple(action.warning for action in plan if action.warning is not None)
 
 
 def _held_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
@@ -499,7 +504,7 @@ def _preview_action(
     action: FileAction, existing_text: str | None, pending: PendingWrites
 ) -> ConfigPreview:
     """What install would leave in one file, written to ``pending`` for the next."""
-    note = None
+    note = action.warning
     try:
         reason = action.held(existing_text, uninstalling=False)
         if reason is None:

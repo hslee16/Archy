@@ -57,8 +57,9 @@ unrelated config in shared files is preserved.
 
 An `archy` server entry that is not one archy writes (another command, extra
 arguments, an `env`) is left as it is, with a warning; the rest of the install
-still happens. `archy install --force` replaces it. Continue's `archy.yaml` is
-archy's own file and is always rewritten.
+still happens. `archy install --force` replaces it. An empty `env` or
+`"type": "stdio"`, as `claude mcp add` writes, does not count as a difference.
+Continue's `archy.yaml` is treated the same way once you have edited it.
 
 A shared rules file (`CLAUDE.md`,
 `AGENTS.md`) with an `<!-- archy:begin -->` line that has no `<!-- archy:end -->`
@@ -208,13 +209,17 @@ can change in layout). The `archy.mdc` and
 which archy owns, and any instruction file that contained nothing but archy's block.
 Uninstall is idempotent: running it on a clean machine does nothing.
 
-It leaves a customised `archy` server entry in place and says so. In Claude's
-`settings.json` it removes the rules listed in `archy-permissions.json`, then
-deletes that record. An install made by an archy without the record has none, and
-then every `mcp__archy__*` tool rule is removed, as before; so is a rule you wrote
-yourself if you run uninstall when there is no record. Installing again over such
-an older install adopts its rules into the record when the rules every version
-seeded are all present. A record archy cannot read is left, with every rule.
+It leaves a customised `archy` server entry, or an edited Continue `archy.yaml`,
+in place and says so. In Claude's `settings.json` it removes the rules listed in
+`archy-permissions.json`, then deletes that record. An install made by an archy
+without the record has none; then every `mcp__archy__*` tool rule is removed only
+if the eight tools every version seeded (`score`, `cycles`, `check`, `impact`,
+`snapshot`, `diff`, `graph`, `dsm`, less any you deny) are all allowed, and
+otherwise none is. So if you removed one of those eight by hand from such an
+install, uninstall leaves the others for you to delete; installing again first
+records only the rules that run adds back. A record that is a link, a directory,
+unreadable or not a record is left as it is, install records nothing, and
+uninstall removes no rule.
 
 A file that would not change is neither written nor listed, by install or
 uninstall, so it stays byte-for-byte. A file that does change can differ in

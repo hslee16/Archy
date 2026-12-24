@@ -368,7 +368,8 @@ class FileAction(BaseModel):
     whether this is an uninstall, or returns None to go ahead (#1558). Install's
     ``--force`` drops it. ``added`` gives the text to diff ``render``'s result
     against in a preview, for a file where ``unrender`` cannot tell what install
-    adds from what was already there.
+    adds from what was already there. ``warning`` is a note to report whenever
+    the plan is run, about a file this action could not work with.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -380,6 +381,7 @@ class FileAction(BaseModel):
     retire: bool = False
     hold: Callable[[str, bool], str | None] | None = None
     added: Callable[[str | None, str], str] | None = None
+    warning: str | None = None
 
     def held(self, existing: str | None, *, uninstalling: bool) -> str | None:
         """Why this file, now reading ``existing``, is left alone; None when it is not."""

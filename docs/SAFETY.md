@@ -148,10 +148,11 @@ Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
-in place. `.claude/archy-permissions.json` records the allow rules install added,
-so uninstall removes only those and then deletes the record.
-(`test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip`) This
-does not cover Continue's `archy.yaml`, a file archy owns and overwrites.
+in place; the same holds for an edited Continue `archy.yaml`.
+`.claude/archy-permissions.json` records the allow rules install added, so
+uninstall removes only those and then deletes the record. A record that is a
+link, or not a record, is never written or deleted.
+(`test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip`)
 
 ## The MCP server
 

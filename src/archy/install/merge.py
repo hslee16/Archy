@@ -9,11 +9,11 @@ survives and a second run is a byte-for-byte no-op (idempotency). TOML is the
 exception: reserializing drops every comment, so archy's table is edited as text
 and the result parsed to confirm it (#1251).
 
-archy:owns        denied_archy_permission_patterns, hold_json_mcp, hold_opencode_mcp,
-                  hold_toml_mcp, render_claude_permissions, render_continue_yaml,
-                  render_copilot_mcp, render_json_mcp, render_opencode_mcp,
-                  render_toml_mcp, strip_claude_permissions, strip_json_mcp,
-                  strip_opencode_mcp, strip_toml_mcp
+archy:owns        denied_archy_permission_patterns, hold_continue_yaml, hold_json_mcp,
+                  hold_opencode_mcp, hold_toml_mcp, render_claude_permissions,
+                  render_continue_yaml, render_copilot_mcp, render_json_mcp,
+                  render_opencode_mcp, render_toml_mcp, strip_claude_permissions,
+                  strip_json_mcp, strip_opencode_mcp, strip_toml_mcp
 archy:mirrored-by denied_archy_permission_patterns -> archy.install.permission_record,
                   archy.install.runner, hold_json_mcp -> archy.install.adapters.claude,
                   archy.install.adapters.copilot, archy.install.adapters.cursor,
@@ -88,14 +88,37 @@ def _custom_entry_reason(obj: JsonObj, table_key: str, uninstalling: bool) -> st
         return None
     entry = cast(JsonObj, table).get(SERVER_KEY)
     own = [_opencode_entry()] if table_key == "mcp" else [_mcp_entry(), _copilot_entry()]
-    if entry is None or entry in own:
+    if entry is None or _without_noise(entry) in own:
         return None
+    return f"{table_key}.{SERVER_KEY} differs from what archy writes, {_left(uninstalling)}"
+
+
+def _without_noise(entry: object) -> object:
+    """``entry`` less what `claude mcp add` writes that changes nothing."""
+    if not isinstance(entry, dict):
+        return entry
+    noise = (("type", "stdio"), ("env", {}))
+    return {k: v for k, v in entry.items() if (k, v) not in noise}
+
+
+def _left(uninstalling: bool) -> str:
+    """What archy did with something of the user's, and what they can do."""
     advice = (
         "left it in place; delete it by hand if you no longer want it"
         if uninstalling
         else "left it as it is; pass --force to replace it"
     )
-    return f"{table_key}.{SERVER_KEY} differs from what archy writes, so archy {advice}"
+    return f"so archy {advice}"
+
+
+def hold_continue_yaml(existing: str, uninstalling: bool) -> str | None:
+    """Why Continue's `archy.yaml`, edited since archy wrote it, is left alone.
+
+    archy has only ever written one text there, so any other is the user's.
+    """
+    if existing.strip() in ("", render_continue_yaml(None).strip()):
+        return None
+    return f"this file differs from what archy writes, {_left(uninstalling)}"
 
 
 def hold_json_mcp(existing: str, uninstalling: bool) -> str | None:

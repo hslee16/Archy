@@ -68,13 +68,14 @@ def test_a_customised_entry_and_an_earlier_allow_rule_survive_a_round_trip(home)
 SHARED = {
     "claude": (".claude.json", {"mcpServers": {"archy": CUSTOM}}),
     "cursor": (".cursor/mcp.json", {"mcpServers": {"archy": CUSTOM}}),
-    "gemini": (".gemini/settings.json", {"mcpServers": {"archy": {**STANZA, "env": {}}}}),
+    "gemini": (".gemini/settings.json", {"mcpServers": {"archy": {**STANZA, "env": {"X": "1"}}}}),
     "copilot": (".copilot/mcp-config.json", {"mcpServers": {"archy": {**STANZA, "tools": []}}}),
     "opencode": (
         ".config/opencode/opencode.json",
         {"mcp": {"archy": {"type": "local", "command": ["archy", "mcp"], "enabled": False}}},
     ),
     "codex": (".codex/config.toml", '[mcp_servers.archy]\ncommand = "mine"\n'),
+    "continue": (".continue/mcpServers/archy.yaml", "name: archy\n# mine\n"),
 }
 
 
@@ -99,8 +100,8 @@ def test_force_replaces_a_customised_entry(home, client):
     assert "--force" not in _run("install", "--target", client, "--yes", "--force")
     assert (home / relative).read_bytes() != before
     _run("uninstall", "--target", client, "--yes")
-    text = (home / relative).read_text(encoding="utf-8")
-    assert "archy" not in text
+    path = home / relative
+    assert not path.exists() or "archy" not in path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -148,35 +149,112 @@ def test_installing_over_an_older_install_adopts_its_rules(home):
     assert _allow(home) == []
 
 
-def test_without_a_record_uninstall_removes_every_archy_rule(home):
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [("install",), ("uninstall",), ("uninstall",)],
+        [("install", "--no-permissions"), ("uninstall",)],
+        [("uninstall",)],
+    ],
+    ids=["second-uninstall", "no-permissions-install", "never-installed"],
+)
+def test_without_a_record_a_hand_written_rule_stays(home, steps):
     settings = home / ".claude" / "settings.json"
     _put(settings, {"permissions": {"allow": [MINE, "Bash(ls)"]}})
+
+    for command, *flags in steps:
+        _run(command, "--target", "claude", "--yes", *flags)
+
+    assert _allow(home) == [MINE, "Bash(ls)"]
+
+
+@pytest.mark.parametrize("denied", [[], ["mcp__archy__archy_dsm"]], ids=["all", "one-denied"])
+def test_without_a_record_an_older_installs_rules_are_removed(home, denied):
+    allow = [p for p in permission_patterns() if p not in denied]
+    settings = home / ".claude" / "settings.json"
+    _put(settings, {"permissions": {"allow": [*allow, "Bash(ls)"], "deny": denied}})
 
     _run("uninstall", "--target", "claude", "--yes")
 
     assert _allow(home) == ["Bash(ls)"]
 
 
-@pytest.mark.parametrize("corrupt", ["{", "[]", '{"added": 1}', ""])
-def test_a_corrupt_record_removes_nothing_and_stays(home, corrupt):
+# What can sit at the record's path that is not a record.
+def _directory(path: Path) -> None:
+    path.mkdir()
+
+
+def _latin(path: Path) -> None:
+    path.write_bytes(b"\xff\xfe")
+
+
+def _text(content: str):
+    return lambda path: path.write_text(content, encoding="utf-8")
+
+
+def _link_to(content: str | None):
+    def make(path: Path) -> None:
+        victim = path.parent.parent / "victim"
+        if content is not None:
+            victim.write_text(content, encoding="utf-8")
+        path.symlink_to(victim)
+
+    return make
+
+
+BAD_RECORDS = {
+    "syntax": _text("{"),
+    "list": _text("[]"),
+    "wrong-type": _text('{"added": 1}'),
+    "other-keys": _text('{"added": [], "precious": 1}'),
+    "empty": _text(""),
+    "not-utf8": _latin,
+    "directory": _directory,
+    "link-to-text": _link_to("PRECIOUS\n"),
+    "link-to-record": _link_to('{"added": []}\n'),
+    "dangling-link": _link_to(None),
+}
+
+
+def _state(home: Path) -> object:
+    path = _record(home)
+    victim = home / "victim"
+    return (
+        path.is_symlink(),
+        path.is_dir(),
+        path.read_bytes() if path.is_file() else None,
+        victim.read_bytes() if victim.exists() else None,
+    )
+
+
+@pytest.mark.parametrize("make", BAD_RECORDS.values(), ids=BAD_RECORDS)
+def test_a_bad_record_is_never_touched_and_the_rest_goes_ahead(home, make):
     _run("install", "--target", "claude", "--yes")
-    _put(_record(home), corrupt)
-    before = _allow(home)
+    _record(home).unlink()
+    make(_record(home))
+    (home / ".claude.json").unlink()
+    before = _state(home)
+    allowed = _allow(home)
 
-    output = _run("uninstall", "--target", "claude", "--yes")
+    for command in ("install", "uninstall"):
+        output = _run(command, "--target", "claude", "--yes")
 
-    assert "not a permission record archy can read" in output
-    assert _allow(home) == before
-    assert _record(home).read_text(encoding="utf-8") == corrupt
+        assert output.count(f"{_record(home)}: not a permission record") == 1
+        assert _state(home) == before
+        assert _allow(home) == allowed
+        servers = _get(home / ".claude.json")["mcpServers"]
+        assert ("archy" in servers) == (command == "install")
+    assert "not a permission record" in _run("install", "--print-config", "claude", "--force")
+    assert _state(home) == before
 
 
-def test_reinstall_rewrites_a_corrupt_record_without_claiming_older_rules(home):
-    _put(home / ".claude" / "settings.json", {"permissions": {"allow": permission_patterns()}})
-    _put(_record(home), "{")
+@pytest.mark.parametrize("extra", [{"type": "stdio"}, {"env": {}}, {"type": "stdio", "env": {}}])
+def test_the_entry_claude_mcp_add_writes_is_archys(home, extra):
+    _put(home / ".claude.json", {"mcpServers": {"archy": {**STANZA, **extra}}})
 
-    _run("install", "--target", "claude", "--yes")
-
-    assert _get(_record(home)) == {"added": []}
+    assert "--force" not in _run("install", "--target", "claude", "--yes")
+    _run("uninstall", "--target", "claude", "--yes")
+    assert _get(home / ".claude.json") == {"mcpServers": {}}
 
 
 def test_a_record_cannot_name_another_servers_rule(home):

@@ -11,6 +11,7 @@ archy:owns        permission_actions
 from __future__ import annotations
 
 import json
+import os
 from functools import partial
 from pathlib import Path
 
@@ -33,24 +34,59 @@ _ALWAYS_SEEDED = frozenset(
 
 
 def permission_actions(settings: Path) -> list[FileAction]:
-    """The allowlist edit and its record. The edit comes first, for uninstall."""
+    """The allowlist edit and its record. The edit comes first, for uninstall.
+
+    A record archy cannot use gets no action, so it is never read through,
+    written or deleted, and uninstall then removes no allow rule.
+    """
     record = settings.with_name(RECORD_NAME)
+    usable = _usable(record)
+    edit = FileAction(
+        path=settings,
+        kind="permissions",
+        render=render_claude_permissions,
+        unrender=partial(_strip_added, record) if usable else _keep,
+        added=_without_added,
+        warning=None if usable else _unusable_warning(record),
+    )
+    if not usable:
+        return [edit]
     return [
-        FileAction(
-            path=settings,
-            kind="permissions",
-            render=render_claude_permissions,
-            unrender=partial(_strip_recorded, record),
-            added=_without_added,
-        ),
+        edit,
         FileAction(
             path=record,
             kind="permissions-record",
             render=partial(_render_record, settings),
             unrender=delete_file,
-            hold=_hold_unreadable,
         ),
     ]
+
+
+def _usable(record: Path) -> bool:
+    """Whether ``record`` is absent, or a plain file holding a record.
+
+    A link is refused whatever it points at: writing or deleting through one
+    would change a file elsewhere.
+    """
+    # `os.path` answers False where `Path` raises before Python 3.12.
+    if os.path.islink(record):
+        return False
+    if not os.path.lexists(record):
+        return True
+    if not os.path.isfile(record):
+        return False
+    try:
+        return _recorded(record.read_text(encoding="utf-8")) is not None
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _unusable_warning(record: Path) -> str:
+    return (
+        f"{record}: not a permission record archy can use, so it was left as it is; "
+        "rules added now are not recorded and uninstall removes none. Delete the file, "
+        f"and any mcp__{SERVER_KEY}__ rules you do not want, by hand"
+    )
 
 
 def _recorded(text: str) -> list[str] | None:
@@ -60,9 +96,12 @@ def _recorded(text: str) -> list[str] | None:
     uninstall remove another rule.
     """
     try:
-        added = json.loads(text)["added"]
-    except (ValueError, RecursionError, KeyError, TypeError):
+        loaded = json.loads(text)
+    except (ValueError, RecursionError):
         return None
+    if not isinstance(loaded, dict) or set(loaded) != {"added"}:
+        return None
+    added = loaded["added"]
     if not isinstance(added, list):
         return None
     return [p for p in added if isinstance(p, str) and p.startswith(f"mcp__{SERVER_KEY}__")]
@@ -77,9 +116,10 @@ def _allowed(settings_text: str | None) -> list[str]:
     return [p for p in allow if isinstance(p, str)] if isinstance(allow, list) else []
 
 
-def _from_before_records(allow: list[str], denied: set[str]) -> list[str]:
+def _from_before_records(settings_text: str | None) -> list[str]:
     """What an install with no record added: all archy's rules, if it ran at all."""
-    seeded = _ALWAYS_SEEDED - denied
+    allow = _allowed(settings_text)
+    seeded = _ALWAYS_SEEDED - set(denied_archy_permission_patterns(settings_text))
     if not seeded or not seeded <= set(allow):
         return []
     return [p for p in permission_patterns() if p in allow]
@@ -91,27 +131,22 @@ def _render_record(settings: Path, existing: str | None) -> str:
     allow = _allowed(text)
     denied = set(denied_archy_permission_patterns(text))
     if existing is None:
-        earlier = _from_before_records(allow, denied)
+        earlier = _from_before_records(text)
     else:
         earlier = [p for p in _recorded(existing) or [] if p in allow]
     new = [p for p in permission_patterns() if p not in allow and p not in denied]
     return json.dumps({"added": list(dict.fromkeys([*earlier, *new]))}, indent=2) + "\n"
 
 
-def _strip_recorded(record: Path, existing: str | None) -> str:
-    """Remove the recorded rules; all of archy's if there is no record, none if it is bad."""
+def _strip_added(record: Path, existing: str | None) -> str:
+    """Remove the rules install added: those recorded, or an older install's."""
     text = DryRunWriteSystem().read_text(record)
-    owned = None if text is None else frozenset(_recorded(text) or [])
-    return strip_claude_permissions(existing, owned)
+    added = _from_before_records(existing) if text is None else _recorded(text) or []
+    return strip_claude_permissions(existing, frozenset(added))
 
 
-def _hold_unreadable(existing: str, uninstalling: bool) -> str | None:
-    if not uninstalling or _recorded(existing) is not None:
-        return None
-    return (
-        "not a permission record archy can read, so no allow rule was removed; delete "
-        f"the mcp__{SERVER_KEY}__ rules you do not want and this file by hand"
-    )
+def _keep(existing: str | None) -> str:
+    return existing or ""
 
 
 def _without_added(existing: str | None, rendered: str) -> str:
