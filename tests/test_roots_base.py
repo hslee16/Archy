@@ -60,3 +60,16 @@ def test_a_root_the_scanned_directory_lacks_is_still_refused(tmp_path: Path):
 
     assert result.exit_code == 2
     assert "does not exist" in result.output
+
+
+@pytest.mark.parametrize("command", ["check", "cycles"])
+def test_a_discovered_parent_config_is_read_the_same_by_every_command(tmp_path: Path, command: str):
+    """Only `--config` changes the base; a discovered config keeps one for all."""
+    (tmp_path / "sub" / "tools").mkdir(parents=True)
+    (tmp_path / "sub" / "tools" / "__init__.py").write_text("")
+    (tmp_path / "archy.yaml").write_text("layers:\n  t: {modules: [tools.**]}\nroots: [tools]\n")
+
+    result = CliRunner().invoke(main, [command, str(tmp_path / "sub")])
+
+    assert result.exit_code == 2
+    assert "does not exist" in result.output

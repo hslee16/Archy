@@ -92,6 +92,7 @@ def run_cycles(
 
 
 def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckErrorPayload:
+    scan_root = None if config_path is None else path
     if config_path is None:
         discovered = discover_config(path)
         if discovered is None:
@@ -102,7 +103,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
                 error=f"no archy.yaml found near {path}; pass config_path or create one."
             )
         config_path = discovered
-    config = load_config(config_path, scan_root=path)
+    config = load_config(config_path, scan_root=scan_root)
     scan = scan_kwargs(config)
     graph = _build_graph(path, **scan)
     violations = find_violations(graph, config)

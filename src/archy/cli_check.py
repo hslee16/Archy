@@ -179,6 +179,8 @@ class _CheckRun(BaseModel):
 
 
 def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
+    # A discovered config keeps the base every other command reads it with.
+    scan_root = None if config_path is None else path
     if config_path is None:
         discovered = discover_config(path)
         if discovered is None:
@@ -186,7 +188,7 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
                 f"no archy.yaml found near {path}; pass --config or create one at the project root."
             )
         config_path = discovered
-    return config_path, load_config(config_path, scan_root=path)
+    return config_path, load_config(config_path, scan_root=scan_root)
 
 
 def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
