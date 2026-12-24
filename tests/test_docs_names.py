@@ -51,7 +51,8 @@ REMOVED_TOOLS = frozenset(
 # or in a list: "replaces the old `archy_a` and `archy_b`".
 SAYS_GONE = re.compile(
     # `>` because the sentence may wrap inside a block quote.
-    r"\b(?:replaces|replacing|used to be|folded)(?:[\s>]+(?:the|old|removed))*[\s>]+"
+    r"\b(?:replaces|replaced|replacing|used to be|folded)"
+    r"(?:[\s>]+(?:the|old|former|removed))*[\s>]+"
     r"(?:`archy_\w+`(?:,[\s>]*(?:and[\s>]+)?|[\s>]+and[\s>]+))*$"
 )
 GONE_WINDOW = 200
@@ -67,9 +68,11 @@ ALLOWED = {
 # A code block also holds comments, imports and prose, so there `archy` counts
 # only where a shell would run it.
 AT_COMMAND = re.compile(
-    r"(?:^|&&|\||;|`|\$\(|\brun:)\s*(?:[$-]\s+)?(?:[A-Z_][A-Z0-9_]*=\S*\s+)*"
-    r"(?:(?:uvx|uv run|pipx run)\s+"
-    r"(?:(?:--(?:from|with|python|directory|project)\s+\S+|--?[\w-]+(?:=\S+)?)\s+)*"
+    r"(?:^|&&|\||;|`|\(|\b(?:run|entry):)\s*(?:[$-]\s+)?(?:(?:if|!|time|xargs)\s+)*"
+    r"""(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*"""
+    r"(?:(?:uvx|uv run|uv tool run|pipx run)\s+"
+    r"(?:(?:(?:--(?:from|with|python|directory|project|extra|group)|-p)\s+\S+"
+    r"|--?[\w-]+(?:=\S+)?)\s+)*"
     r"|python3? -m )?(?:\S*/bin/)?$"
 )
 INLINE = re.compile(r"(`+)((?:(?!\n[ \t]*\n).)+?)\1", re.DOTALL)
@@ -85,6 +88,10 @@ FLAG = re.compile(r"(?<![\w-])--[a-z][\w-]*")
 # `--format text|json`: these pipes separate values, not commands.
 CHOICES = re.compile(r"(--[\w-]+[ =][<{\[]?)[\w.-]+(?:\\?\|[\w.-]+)+")
 SUBSTITUTION = re.compile(r"\$\([^()]*\)")
+# A `|`, `)` or `;` in a placeholder or a quoted value does not end the command.
+QUOTED = re.compile(r"<[^<>]*>|'[^']*'|\"[^\"]*\"")
+# `[--a|--b]`: a synopsis offering both.
+OPTIONAL = re.compile(r"\[[^\[\]]*\]")
 # Where the flags of one invocation stop.
 NEXT_COMMAND = re.compile(r"\||&&|;|`|\$\(|\)|\s#")
 
@@ -173,6 +180,8 @@ def _command_path(found: re.Match[str], surface: Surface) -> str:
 
 def _own_arguments(rest: str) -> str:
     """`rest` up to where another command starts."""
+    rest = QUOTED.sub(" VALUE ", rest)
+    rest = OPTIONAL.sub(lambda group: group[0].replace("|--", " --"), rest)
     rest = SUBSTITUTION.sub(" ", CHOICES.sub(r"\1VALUE", rest))
     return NEXT_COMMAND.split(rest)[0]
 
@@ -313,6 +322,20 @@ def _fence(line: str) -> str:
         _fence("uv run --no-sync archy check --nope"),
         _fence(".venv/bin/archy check --nope"),
         _fence("FOO=1 archy check --nope"),
+        _fence('FOO="a b" archy check --nope'),
+        _fence("uv run --extra mcp archy check --nope"),
+        _fence("uv run --group dev archy check --nope"),
+        _fence("uv tool run archy check --nope"),
+        _fence("uvx -p 3.12 archy check --nope"),
+        _fence("entry: archy check --nope"),
+        _fence("if archy check --nope; then"),
+        _fence("! archy check --nope"),
+        _fence("time archy check --nope"),
+        _fence("git ls-files | xargs archy check --nope"),
+        _fence("(archy check --nope)"),
+        "`archy check <dir|file> --nope`",
+        "`archy check [--config X|--nope]`",
+        _fence("archy check --config 'a|b)' --nope"),
     ],
 )
 def test_a_wrong_flag_is_reported_however_the_command_is_written(doc):
@@ -344,6 +367,13 @@ def test_a_name_that_only_starts_like_a_real_one_is_reported(doc, name):
 )
 def test_one_replaces_does_not_excuse_the_next_removed_tool(doc):
     assert _unknown(doc) == {"archy_trend"}
+
+
+@pytest.mark.parametrize(
+    "words", ["It replaced", "It replaces the former", "It is replacing the removed"]
+)
+def test_a_tool_said_to_be_gone_is_excused(words):
+    assert _unknown(f"{words} `archy_trend`.") == set()
 
 
 def test_a_list_of_replaced_tools_is_excused():
