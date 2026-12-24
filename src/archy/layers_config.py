@@ -569,7 +569,7 @@ def _parse_str_list(raw: object, field: str, path: Path) -> list[str]:
     # codegen and vendored trees. `roots` declares PEP 420 namespace-package
     # roots so descendants get rooted qualnames without forcing __init__.py
     # markers into the source tree.
-    # Only a key with nothing after it is empty: `false`, `0` and `{}` are mistakes (#1591).
+    # Only null counts as absent: `false`, `0` and `{}` are mistakes (#1591).
     if raw is None:
         return []
     if not _is_non_empty_str_list(raw):
