@@ -128,21 +128,27 @@ def parse_contracts(tree: Path) -> tuple[str, tuple[str, ...], int] | None:
 
 def _extract_modules(path: Path, raw: str) -> tuple[set[str], int]:
     """Module names and contract count, from either config dialect."""
+    if path.name == "pyproject.toml":
+        return _toml_modules(raw)
+    return _ini_modules(raw)
+
+
+def _toml_modules(raw: str) -> tuple[set[str], int]:
+    modules: set[str] = set()
+    try:
+        data = tomllib.loads(raw)
+    except tomllib.TOMLDecodeError:
+        return modules, 0
+    contracts = data.get("tool", {}).get("importlinter", {}).get("contracts", [])
+    for contract in contracts:
+        for key in MODULE_KEYS:
+            modules.update(_as_names(contract.get(key)))
+    return modules, len(contracts)
+
+
+def _ini_modules(raw: str) -> tuple[set[str], int]:
     modules: set[str] = set()
     count = 0
-    if path.name == "pyproject.toml":
-        try:
-            data = tomllib.loads(raw)
-        except tomllib.TOMLDecodeError:
-            return modules, 0
-        section = data.get("tool", {}).get("importlinter", {})
-        contracts = section.get("contracts", [])
-        count = len(contracts)
-        for contract in contracts:
-            for key in MODULE_KEYS:
-                modules.update(_as_names(contract.get(key)))
-        return modules, count
-
     parser = configparser.ConfigParser()
     try:
         parser.read_string(raw)
@@ -153,10 +159,13 @@ def _extract_modules(path: Path, raw: str) -> tuple[set[str], int]:
             continue
         if ":contract:" in section_name:
             count += 1
-        for key in MODULE_KEYS:
-            if parser.has_option(section_name, key):
-                modules.update(_as_names(parser.get(section_name, key)))
+        modules.update(_section_names(parser, section_name))
     return modules, count
+
+
+def _section_names(parser: configparser.ConfigParser, section: str) -> set[str]:
+    values = (parser.get(section, key) for key in MODULE_KEYS if parser.has_option(section, key))
+    return {name for value in values for name in _as_names(value)}
 
 
 def _as_names(value: object) -> set[str]:
@@ -168,20 +177,21 @@ def _as_names(value: object) -> set[str]:
     `installer : parser : report_generator : ...`, which then counted as a module
     that does not exist and inflated the dead-rule signal.
     """
-    if value is None:
-        return set()
-    if isinstance(value, str):
-        raw = [value]
-    elif isinstance(value, (list, tuple)):
-        raw = [str(item) for item in value]
-    else:
-        return set()
+    raw = _as_strings(value)
     # Split AFTER flattening, not instead of: a TOML `layers = ["a : b : c"]`
     # is a list whose single element still carries the sibling syntax, and the
     # first draft split only the scalar branch.
     parts = [piece for item in raw for piece in re.split(r"[\n,:]", item)]
     # `(` and `)` wrap Layers contracts' independent-sibling groups.
     return {part.strip().strip("()").strip() for part in parts if part.strip()}
+
+
+def _as_strings(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    return []
 
 
 def _merged_graph(tree: Path):
@@ -223,13 +233,21 @@ def _named_by(module: str, names: tuple[str, ...], roots: frozenset[str] = froze
       `cloudai.installer` and so on. Matching those absolutely said seven of
       cloudai's eight names were missing, when every one of them exists.
     """
-    for name in names:
-        stem = name[:-2] if name.endswith(".*") else name
-        candidates = [stem, *(f"{root}.{stem}" for root in roots)]
-        for candidate in candidates:
-            if module == candidate or module.startswith(candidate + "."):
-                return True
-    return False
+    stems = (name[:-2] if name.endswith(".*") else name for name in names)
+    candidates = (c for stem in stems for c in (stem, *(f"{root}.{stem}" for root in roots)))
+    return any(module == c or module.startswith(c + ".") for c in candidates)
+
+
+def _internal_modules(graph) -> list[str]:
+    return [n for n, data in graph.nodes(data=True) if not data.get("external")]
+
+
+def _edges_within(graph, members: set[str]) -> list[tuple[str, str]]:
+    return [(a, b) for a, b in graph.edges if a in members and b in members]
+
+
+def _absent_count(named: tuple[str, ...], modules: list[str], roots: frozenset[str]) -> int:
+    return sum(1 for m in named if not any(_named_by(n, (m,), roots) for n in modules))
 
 
 def coverage_of(tree: Path, named: tuple[str, ...]) -> dict:
@@ -243,7 +261,7 @@ def coverage_of(tree: Path, named: tuple[str, ...]) -> dict:
     graph = _merged_graph(tree)
     if graph is None:
         return {}
-    internal = [n for n, data in graph.nodes(data=True) if not data.get("external")]
+    internal = _internal_modules(graph)
     if not internal:
         return {}
     # Roots taken from the GRAPH, not from the contract names. Contracts
@@ -257,9 +275,8 @@ def coverage_of(tree: Path, named: tuple[str, ...]) -> dict:
     in_scope = [n for n in internal if n.split(".")[0] in roots]
     internal_named = tuple(m for m in named if m.split(".")[0] in internal_roots)
     governed = [n for n in in_scope if _named_by(n, named, roots)]
-    edges = [(a, b) for a, b in graph.edges if a in set(in_scope) and b in set(in_scope)]
-    governed_set = set(governed)
-    governed_edges = [(a, b) for a, b in edges if a in governed_set and b in governed_set]
+    edges = _edges_within(graph, set(in_scope))
+    governed_edges = _edges_within(graph, set(governed))
     return {
         "modules_in_scope": len(in_scope),
         "modules_governed": len(governed),
@@ -272,9 +289,7 @@ def coverage_of(tree: Path, named: tuple[str, ...]) -> dict:
         "named_modules": len(named),
         "named_modules_internal": len(internal_named),
         "named_modules_external": len(named) - len(internal_named),
-        "named_modules_absent": sum(
-            1 for m in internal_named if not any(_named_by(n, (m,), roots) for n in internal)
-        ),
+        "named_modules_absent": _absent_count(internal_named, internal, roots),
     }
 
 
@@ -331,34 +346,43 @@ def measure_repo(repo: str, tree: Path, shas: list[str], ledger: Ledger, timeout
         )
 
 
-def summarize(rows: list[dict]) -> str:
+def _series_by_repo(rows: list[dict]) -> dict[str, list[dict]]:
     by_repo: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         by_repo[row["repo"]].append(row)
     for series in by_repo.values():
         series.sort(key=lambda r: r["order"])
+    return by_repo
 
-    lines = [f"repos: {len(by_repo)}   samples: {len(rows)}"]
-    evaluable = [r for r in rows if r.get("evaluable")]
-    lines.append(f"evaluable samples: {len(evaluable)} (dropped: {len(rows) - len(evaluable)})")
 
-    standing, relaxed, resolved = [], [], []
+def _evaluable_pairs(by_repo: dict[str, list[dict]]):
+    """(repo, previous, current) over each repo's consecutive evaluable samples."""
     for repo, series in by_repo.items():
         usable = [r for r in series if r.get("evaluable")]
         for prev, curr in itertools.pairwise(usable):
-            gone = set(prev["broken_names"]) - set(curr["broken_names"])
-            held = set(prev["broken_names"]) & set(curr["broken_names"])
-            if held:
-                standing.append((repo, len(held)))
-            for name in gone:
-                resolved.append((repo, name))
-                # The rule set changed in the same step the violation vanished:
-                # consistent with the rule being edited rather than obeyed.
-                if prev["config_hash"] != curr["config_hash"]:
-                    relaxed.append((repo, name))
+            yield repo, prev, curr
 
-    lines.append("")
-    lines.append("SIGNAL 1  standing violations (already visible in CI)")
+
+def _transitions(by_repo: dict[str, list[dict]]) -> tuple[list, list, list]:
+    """(standing, relaxed, resolved) over consecutive evaluable samples of each repo."""
+    standing, relaxed, resolved = [], [], []
+    for repo, prev, curr in _evaluable_pairs(by_repo):
+        gone = set(prev["broken_names"]) - set(curr["broken_names"])
+        held = set(prev["broken_names"]) & set(curr["broken_names"])
+        if held:
+            standing.append((repo, len(held)))
+        vanished = [(repo, name) for name in gone]
+        resolved += vanished
+        # The rule set changed in the same step the violation vanished:
+        # consistent with the rule being edited rather than obeyed.
+        if prev["config_hash"] != curr["config_hash"]:
+            relaxed += vanished
+    return standing, relaxed, resolved
+
+
+def _violation_signals(by_repo: dict[str, list[dict]]) -> list[str]:
+    standing, relaxed, resolved = _transitions(by_repo)
+    lines = ["", "SIGNAL 1  standing violations (already visible in CI)"]
     repos_with_standing = {repo for repo, _ in standing}
     lines.append(
         f"  {len(standing)} consecutive-sample pairs held a violation, "
@@ -375,9 +399,11 @@ def summarize(rows: list[dict]) -> str:
         )
     else:
         lines.append("  no violations resolved in the sample: signal 2 is untestable here")
+    return lines
 
-    lines.append("")
-    lines.append("SIGNAL 3  dead rules (invisible today)")
+
+def _dead_rule_signal(by_repo: dict[str, list[dict]], evaluable: list[dict]) -> list[str]:
+    lines = ["", "SIGNAL 3  dead rules (invisible today)"]
     absent = [r for r in evaluable if r.get("named_modules_absent")]
     lines.append(
         f"  {len(absent)} of {len(evaluable)} samples name at least one module that does not "
@@ -389,9 +415,11 @@ def summarize(rows: list[dict]) -> str:
         ]
         dead_now = sum(1 for r in latest if r.get("named_modules_absent"))
         lines.append(f"  at the latest sample: {dead_now} of {len(latest)} repos")
+    return lines
 
-    lines.append("")
-    lines.append("SIGNAL 2b  rules deleted outright (invisible today)")
+
+def _deleted_rule_signal(by_repo: dict[str, list[dict]]) -> list[str]:
+    lines = ["", "SIGNAL 2b  rules deleted outright (invisible today)"]
     # Weaker than 2 but far easier to observe: a project that keeps REMOVING
     # contracts is decaying whether or not a violation ever fired. Found in the
     # smoke run, where one repo went from 6 contracts to 1.
@@ -402,9 +430,11 @@ def summarize(rows: list[dict]) -> str:
             shrank += 1
             lines.append(f"  {repo:<44} contracts {counts[0]} -> {counts[-1]}")
     lines.append(f"  {shrank} of {len(by_repo)} repos ended with FEWER contracts than they started")
+    return lines
 
-    lines.append("")
-    lines.append("SIGNAL 4  coverage erosion (invisible today)")
+
+def _erosion_signal(by_repo: dict[str, list[dict]]) -> list[str]:
+    lines = ["", "SIGNAL 4  coverage erosion (invisible today)"]
     eroding = 0
     measured = 0
     for repo, series in by_repo.items():
@@ -423,6 +453,18 @@ def summarize(rows: list[dict]) -> str:
     lines.append(
         f"  {eroding} of {measured} repos with 3+ points show falling coverage: NULL if that is 0"
     )
+    return lines
+
+
+def summarize(rows: list[dict]) -> str:
+    by_repo = _series_by_repo(rows)
+    lines = [f"repos: {len(by_repo)}   samples: {len(rows)}"]
+    evaluable = [r for r in rows if r.get("evaluable")]
+    lines.append(f"evaluable samples: {len(evaluable)} (dropped: {len(rows) - len(evaluable)})")
+    lines += _violation_signals(by_repo)
+    lines += _dead_rule_signal(by_repo, evaluable)
+    lines += _deleted_rule_signal(by_repo)
+    lines += _erosion_signal(by_repo)
     return "\n".join(lines)
 
 
@@ -441,6 +483,22 @@ def _load_ok_rows() -> list[dict]:
     and configs that would not parse, which are dropped rather than scored."""
     rows = [json.loads(line) for line in LEDGER_PATH.read_text().splitlines() if line.strip()]
     return [r for r in rows if r.get("status") == "ok"]
+
+
+def _measure_entry(repo: str, args: argparse.Namespace, ledger: Ledger) -> None:
+    """Clone, sample and measure one corpus repo, reporting why if it cannot be."""
+    tree = clone(repo)
+    if tree is None:
+        print("      clone failed", flush=True)
+        return
+    shas = sample_commits(tree, args.samples)
+    if len(shas) < 3:
+        print(f"      skipped: {len(shas)} commits since adoption, need 3+", flush=True)
+        return
+    try:
+        measure_repo(repo, tree, shas, ledger, args.timeout)
+    except Exception as exc:
+        print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
 
 
 def main() -> int:
@@ -462,20 +520,8 @@ def main() -> int:
 
     corpus = json.loads(CORPUS.read_text())["repos"][: args.repos]
     for index, entry in enumerate(corpus, 1):
-        repo = entry["repo"]
-        print(f"[{index}/{len(corpus)}] {repo}", flush=True)
-        tree = clone(repo)
-        if tree is None:
-            print("      clone failed", flush=True)
-            continue
-        shas = sample_commits(tree, args.samples)
-        if len(shas) < 3:
-            print(f"      skipped: {len(shas)} commits since adoption, need 3+", flush=True)
-            continue
-        try:
-            measure_repo(repo, tree, shas, ledger, args.timeout)
-        except Exception as exc:
-            print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
+        print(f"[{index}/{len(corpus)}] {entry['repo']}", flush=True)
+        _measure_entry(entry["repo"], args, ledger)
 
     print("\n" + summarize(_load_ok_rows()))
     return 0

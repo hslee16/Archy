@@ -116,11 +116,15 @@ def synthetic_dag(n: int) -> nx.DiGraph:
     return g
 
 
+def _cyclic_modules(g: nx.DiGraph) -> set[str]:
+    return {m for c in find_cycles(g) for m in c.modules}
+
+
 def inject_two_cycle(g: nx.DiGraph) -> nx.DiGraph:
     """Add one edge forming exactly one fresh 2-cycle (same rule as delta_direction)."""
-    cyclic = {m for c in find_cycles(g) for m in c.modules}
+    cyclic = _cyclic_modules(g)
     for u, v in sorted(g.edges()):
-        if u in cyclic or v in cyclic or g.has_edge(v, u):
+        if cyclic & {u, v} or g.has_edge(v, u):
             continue
         g1 = g.copy()
         g1.add_edge(v, u, kinds=("import",), lines=(1,))
@@ -201,19 +205,9 @@ def run() -> list[dict]:
     return [r for r in (measure(g, label) for g, label in graphs) if r]
 
 
-def format_report(rows: list[dict]) -> str:
-    cands = [k for k in CANDS if k != "current"]
-    by_size = sorted(rows, key=lambda r: -r["n"])
-    out = ["# Acyclicity-term dilution study (issue #192)", ""]
-    out.append(
-        "Should the score composite be changed so a single structural regression "
-        "registers on `overall` at scale? This compares the current acyclicity axis "
-        "(`1 - tangle_ratio`) against three count-sensitive candidates. Only the "
-        "acyclicity term is swapped; the other four axes and the geometric mean are "
-        "unchanged. See `docs/research/ACYCLICITY_DILUTION_EMPIRICS.md` for the decision."
-    )
-    out.append("")
-
+def _clean_graph_section(rows: list[dict], by_size: list[dict]) -> list[str]:
+    """Section 1: what each candidate costs a healthy graph."""
+    out: list[str] = []
     out.append("## 1. Clean-graph acyclicity axis, per candidate (the decisive cost)")
     out.append(
         "A healthy graph with a few stock cycles. The count candidates dock a large, "
@@ -244,6 +238,12 @@ def format_report(rows: list[dict]) -> str:
         )
     out.append("")
 
+    return out
+
+
+def _inject_section(by_size: list[dict]) -> list[str]:
+    """Section 2: the `overall` response to one injected cycle."""
+    out: list[str] = []
     out.append("## 2. Single-cycle response: absolute `overall` delta on inject")
     out.append(
         "Injecting exactly one fresh 2-cycle, the ABSOLUTE `overall` delta under each "
@@ -269,6 +269,12 @@ def format_report(rows: list[dict]) -> str:
     )
     out.append("")
 
+    return out
+
+
+def _stability_section(rows: list[dict]) -> list[str]:
+    """Section 3: sign correctness and rank stability."""
+    out: list[str] = []
     out.append("## 3. Sign correctness and corpus rank stability")
     for k in CANDS:
         bad = [r["label"] for r in rows if not r["inj"][k]["sign_ok"]]
@@ -282,7 +288,7 @@ def format_report(rows: list[dict]) -> str:
             )
         out.append(line)
     cur = [r["base"]["current"]["overall"] for r in rows]
-    for k in cands:
+    for k in (k for k in CANDS if k != "current"):
         ov = [r["base"][k]["overall"] for r in rows]
         rho = _spearman(cur, ov)
         out.append(f"- `{k}` clean-graph rank stability vs current: Spearman rho = {rho:.3f}.")
@@ -294,6 +300,24 @@ def format_report(rows: list[dict]) -> str:
         "`tangle_ratio` and `cycle_count` and are version-independent."
     )
     out.append("")
+    return out
+
+
+def format_report(rows: list[dict]) -> str:
+    by_size = sorted(rows, key=lambda r: -r["n"])
+    out = ["# Acyclicity-term dilution study (issue #192)", ""]
+    out.append(
+        "Should the score composite be changed so a single structural regression "
+        "registers on `overall` at scale? This compares the current acyclicity axis "
+        "(`1 - tangle_ratio`) against three count-sensitive candidates. Only the "
+        "acyclicity term is swapped; the other four axes and the geometric mean are "
+        "unchanged. See `docs/research/ACYCLICITY_DILUTION_EMPIRICS.md` for the decision."
+    )
+    out.append("")
+
+    out += _clean_graph_section(rows, by_size)
+    out += _inject_section(by_size)
+    out += _stability_section(rows)
     return "\n".join(out) + "\n"
 
 

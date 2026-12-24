@@ -55,11 +55,22 @@ def test_extracts_import_module_with_whitespace(source: bytes, module: str, is_r
     assert [(ref.module, ref.is_relative) for ref in result.imports] == [(module, is_relative)]
 
 
-def test_multiple_imports_preserve_order_by_line():
-    src = b"import a\nimport b\nfrom c import d\n"
+@pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
+def test_multiple_imports_preserve_order_by_line(newline: bytes):
+    src = newline.join([b"import a", b"import b", b"from c import d", b""])
     result = parse_source(src)
     assert [r.line for r in result.imports] == [1, 2, 3]
     assert [r.module for r in result.imports] == ["a", "b", "c"]
+
+
+def test_mixed_newlines_keep_imports_and_calls_on_their_physical_lines(tmp_path: Path):
+    path = tmp_path / "mixed.py"
+    path.write_bytes(b"# comment\rimport pkg.api\r\n\npkg.api.run()\r")
+    result = parse_file(path)
+    assert [(ref.module, ref.line) for ref in result.imports] == [("pkg.api", 2)]
+    assert [(call.head, call.chain, call.line) for call in result.calls] == [
+        ("pkg", ("api", "run"), 4)
+    ]
 
 
 def test_from_import_captures_alias():
@@ -357,6 +368,14 @@ def _error_nodes(source: bytes) -> list[bytes]:
         (b"class D[T = str]: ...\n", []),
         (b"def f[T = int](x): ...\n", []),
         (b"class E[*Ts = *tuple[int]]: ...\n", []),
+        (b"def f[T: int = int](): ...\n", []),
+        (b"def f[T: (int, str) = int](): ...\n", []),
+        (b"def f[**P = [int]](): ...\n", []),
+        (b"def f[*Ts = int](): ...\n", []),
+        (b"class C[**P = [int, str]]: ...\n", []),
+        (b"type X[T: int = int] = list[T]\n", []),
+        (b"def f[T: int = (int, str)](): ...\n", []),
+        (b"def f[T: int = list[int]](): ...\n", []),
     ],
 )
 def test_a_known_grammar_gap_is_not_a_parse_error(source: bytes, modules: list[str]):
@@ -377,6 +396,8 @@ def test_a_known_grammar_gap_is_not_a_parse_error(source: bytes, modules: list[s
         b"def f(:\n",
         b"lazy import 1\n",  # an ERROR on the import itself
         b"class G[T = ]: ...\n",  # a default with no value
+        b"def f[T: int = 1 +](): ...\n",  # an incomplete default
+        b"def f[T: = int](): ...\n",  # a bound with no type
         b"lazy def f(): pass\n",  # `lazy` before something that is not an import
         b"class G[T U]: ...\n",  # a name with no `=`
         b"foo import os\n",  # an ERROR before an import that is not the word `lazy`

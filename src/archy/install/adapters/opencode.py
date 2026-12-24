@@ -25,7 +25,7 @@ from archy.install.base import (
     instructions_action,
     local_root,
 )
-from archy.install.merge import render_opencode_mcp, strip_opencode_mcp
+from archy.install.merge import hold_opencode_mcp, render_opencode_mcp, strip_opencode_mcp
 
 
 class OpencodeAdapter(AgentAdapter):
@@ -60,6 +60,7 @@ class OpencodeAdapter(AgentAdapter):
             FileAction(
                 path=root / "opencode.json",
                 kind="mcp",
+                hold=hold_opencode_mcp,
                 render=render_opencode_mcp,
                 unrender=strip_opencode_mcp,
             ),

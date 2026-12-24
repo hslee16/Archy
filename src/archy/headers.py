@@ -150,7 +150,7 @@ def _grouped(pairs: Iterable[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
     return {module: tuple(sorted(lines)) for module, lines in found.items()}
 
 
-def _censused_paths(modules: Iterable[Module], include_tests: bool) -> dict[str, Path]:
+def _censused_paths(modules: Iterable[Module], root: Path, include_tests: bool) -> dict[str, Path]:
     """Where each module the census looked at lives.
 
     Only where the census looked. Writing a derived block into a module the
@@ -159,7 +159,12 @@ def _censused_paths(modules: Iterable[Module], include_tests: bool) -> dict[str,
     """
     discovered = list(modules)
     censused = censused_modules((m.qualname for m in discovered), include_tests=include_tests)
-    return {m.qualname: m.path.resolve() for m in discovered if m.qualname in censused}
+    return {
+        m.qualname: m.path.resolve()
+        for m in discovered
+        # A link's target outside the project is read, never written to (#1575).
+        if m.qualname in censused and not (m.linked and not m.path.resolve().is_relative_to(root))
+    }
 
 
 def compute_headers(
@@ -183,7 +188,7 @@ def compute_headers(
     # user typed, commonly `.`, so the two have to be reconciled before either
     # is used as a key or printed as a relative path.
     root = root.resolve()
-    paths = _censused_paths(modules, include_tests)
+    paths = _censused_paths(modules, root, include_tests)
     mirrors = _grouped(pair for family in report.surfaces for pair in _mirror_lines(family))
     gates = _grouped((gate.module, _gate_label(gate)) for gate in report.gates)
 
@@ -292,9 +297,9 @@ def existing_block(source: str) -> str | None:
 
 def _is_header_field_line(line: str) -> bool:
     """Whether `line` starts one of archy's own derived header fields."""
-    stripped = line.strip()
+    # The renderer starts fields in column zero. An indented example is prose.
     return any(
-        stripped == prefix or stripped.startswith((f"{prefix} ", f"{prefix}\t"))
+        line == prefix or line.startswith((f"{prefix} ", f"{prefix}\t"))
         for prefix in _FIELD_PREFIXES
     )
 
@@ -305,6 +310,11 @@ def _is_continuation(line: str) -> bool:
     # takes a form feed or U+2028, and a human's line starting with one would be
     # dropped as part of the block.
     return line.startswith((" ", "\t")) and bool(line.strip())
+
+
+def _in_block(line: str, *, may_wrap: bool) -> bool:
+    """A field line, or the continuation of one that ended mid-list."""
+    return _is_header_field_line(line) or (may_wrap and _is_continuation(line))
 
 
 def split_block(doc: str) -> tuple[list[str], list[str]]:
@@ -326,17 +336,17 @@ def split_block(doc: str) -> tuple[list[str], list[str]]:
     """
     block: list[str] = []
     prose: list[str] = []
-    in_block = False
+    may_wrap = False
     # Not `splitlines`: a form feed or U+2028 inside the prose is not a line end,
     # and rejoining on one would rewrite what a human wrote.
     for line in doc.removesuffix("\n").split("\n") if doc else []:
-        if _is_header_field_line(line):
-            in_block = True
+        if _in_block(line, may_wrap=may_wrap):
             block.append(line.rstrip())
-        elif in_block and _is_continuation(line):
-            block.append(line.rstrip())
+            # _wrap_field breaks only after a comma. Indented prose can
+            # immediately follow the last value without a blank separator.
+            may_wrap = block[-1].endswith(",")
         else:
-            in_block = False
+            may_wrap = False
             prose.append(line)
     return block, prose
 

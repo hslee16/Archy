@@ -2,7 +2,7 @@
 
 archy:owns        is_test_path, project_relative_path
 archy:mirrored-by project_relative_path -> archy.cli_git, archy.duplicates,
-                  archy.mcp_runs_graph
+                  archy.mcp_runs_graph, bench.depth_chain_oracle
 """
 
 from __future__ import annotations

@@ -1,52 +1,48 @@
-"""`_package_reexports`: which `from` imports in a package count (#889).
+"""Which `from` imports in a package's `__init__` count as re-exports (#889).
 
-A package's `__init__` re-exports only from inside itself, and only from a
-module the project has. Each case below is one import, so the expected map
-is read straight off it.
+A package re-exports only from modules the project has. `conventions --module`
+reads the graph's own builder, so each case asserts the lookup it returns.
 """
 
 from __future__ import annotations
 
-from archy.conventions_collect import _ModuleFacts, _package_reexports
+from pathlib import Path
+
+import pytest
+
+from archy.conventions_collect import _reexport_maps
+from archy.graph_models import Module
 
 KNOWN = frozenset({"pkg", "pkg.impl", "other", "other.impl", "pkgx.impl"})
 
 
-def _package(*imports: tuple[str, tuple[tuple[str, str], ...]]) -> _ModuleFacts:
-    facts = _ModuleFacts("pkg")
-    facts.is_package = True
-    facts.import_froms = [(base, names, False) for base, names in imports]
-    return facts
+def _lookup(tmp_path: Path, init: str) -> dict[str, str]:
+    path = tmp_path / "__init__.py"
+    path.write_text(init)
+    module = Module(qualname="pkg", path=path, is_package=True)
+    return _reexport_maps([module], KNOWN).get("pkg", {})
 
 
-def test_a_known_submodule_is_re_exported_under_its_local_name():
-    """`from pkg.impl import Thing as Alias` maps Alias to (pkg.impl, Thing)."""
-    facts = _package(("pkg.impl", (("Thing", "Alias"),)))
-    assert _package_reexports("pkg", facts, KNOWN) == {"Alias": ("pkg.impl", "Thing")}
+def test_a_known_submodule_is_re_exported_under_its_local_name(tmp_path: Path):
+    """`from pkg.impl import Thing as Alias` routes Alias to pkg.impl."""
+    assert _lookup(tmp_path, "from pkg.impl import Thing as Alias\n") == {"Alias": "pkg.impl"}
 
 
-def test_an_import_from_the_package_itself_is_not_a_re_export():
-    """`from pkg import thing` inside `pkg`: `pkg` is known, but it is itself."""
-    facts = _package(("pkg", (("thing", "thing"),)))
-    assert "pkg" in KNOWN
-    assert _package_reexports("pkg", facts, KNOWN) == {}
+def test_an_import_from_the_package_itself_stays_on_it(tmp_path: Path):
+    """`from pkg import thing` inside `pkg` names nothing below it."""
+    assert _lookup(tmp_path, "from pkg import thing\n") == {"thing": "pkg"}
 
 
-def test_a_submodule_the_project_does_not_have_is_not_a_re_export():
-    """`from pkg.missing import x`: under the package, but not in `known`."""
-    facts = _package(("pkg.missing", (("x", "x"),)))
-    assert "pkg.missing" not in KNOWN
-    assert _package_reexports("pkg", facts, KNOWN) == {}
-
-
-def test_a_module_outside_the_package_is_not_a_re_export():
-    """`from other.impl import Thing`: known, but outside `pkg`."""
-    facts = _package(("other.impl", (("Thing", "Thing"),)))
-    assert _package_reexports("pkg", facts, KNOWN) == {}
-
-
-def test_a_package_sharing_the_name_prefix_is_outside_it():
-    """`from pkgx.impl import Thing`: `pkgx` starts with `pkg` but is not under it."""
-    facts = _package(("pkgx.impl", (("Thing", "Thing"),)))
-    assert "pkgx.impl" in KNOWN
-    assert _package_reexports("pkg", facts, KNOWN) == {}
+@pytest.mark.parametrize(
+    "init",
+    [
+        # under the package, but not a module the project has
+        "from pkg.missing import x\n",
+        # known, but outside `pkg`
+        "from other.impl import Thing\n",
+        # `pkgx` starts with `pkg` but is not under it
+        "from pkgx.impl import Thing\n",
+    ],
+)
+def test_an_import_from_elsewhere_is_not_a_re_export(tmp_path: Path, init: str):
+    assert _lookup(tmp_path, init) == {}

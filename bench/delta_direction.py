@@ -117,6 +117,10 @@ def synthetic_layered(per_layer: int = 25, layers: int = 4) -> nx.DiGraph:
     return g
 
 
+def _cyclic_modules(g: nx.DiGraph) -> set[str]:
+    return {m for c in find_cycles(g) for m in c.modules}
+
+
 def inject_two_cycle(g: nx.DiGraph) -> tuple[nx.DiGraph, tuple[str, str]]:
     """Return `(g1, (u, v))` where `g1` adds one edge forming exactly the 2-cycle {u, v}.
 
@@ -132,9 +136,9 @@ def inject_two_cycle(g: nx.DiGraph) -> tuple[nx.DiGraph, tuple[str, str]]:
     site-independent, while the measured `overall` delta does depend on the
     chosen site's degree.
     """
-    cyclic = {m for c in find_cycles(g) for m in c.modules}
+    cyclic = _cyclic_modules(g)
     for u, v in sorted(g.edges()):
-        if u in cyclic or v in cyclic or g.has_edge(v, u):
+        if cyclic & {u, v} or g.has_edge(v, u):
             continue
         g1 = g.copy()
         g1.add_edge(v, u, kinds=("import",), lines=(1,))
@@ -291,28 +295,8 @@ def run() -> tuple[list[dict], dict, dict]:
     return rows, resolved, violation
 
 
-def format_report(rows: list[dict], resolved: dict, violation: dict) -> str:
-    out = ["# Score-delta direction validation (issue #178)", ""]
-    out.append(
-        "Each row injects exactly one 2-cycle and asserts `acyclicity` strictly "
-        "drops with `cycles.added == 1`, then reports the `overall` delta so "
-        "per-edge dilution at scale stays visible. The break direction is "
-        "asserted separately (see below) on a graph built natively with a cycle, "
-        "since `compute_diff` is antisymmetric and re-diffing an inject pair "
-        "backwards would pass by construction."
-    )
-    out.append("")
-    out.append(
-        "| graph | modules | edges | acyclicity delta | overall delta | overall/acy survival |"
-    )
-    out.append("|---|--:|--:|--:|--:|--:|")
-    for r in sorted(rows, key=lambda r: -r["modules"]):
-        out.append(
-            f"| {r['label']} | {r['modules']} | {r['edges']} | "
-            f"{r['d_acyclicity']:+.6f} | {r['d_overall']:+.6f} | "
-            f"{r['survival']:.3f} |"
-        )
-    out.append("")
+def _survival_section(rows: list[dict]) -> list[str]:
+    out: list[str] = []
     # "overall/acy survival" = |overall delta| / |acyclicity delta|: the fraction
     # of the one-edge acyclicity regression that reaches the composite. LOW means
     # heavily diluted. Report the range and the broad (NOT monotonic) size trend
@@ -359,6 +343,11 @@ def format_report(rows: list[dict], resolved: dict, violation: dict) -> str:
         "independently of `overall`. The dilution is intended, not a bug."
     )
     out.append("")
+    return out
+
+
+def _direction_sections(resolved: dict, violation: dict) -> list[str]:
+    out: list[str] = []
     out.append("## Break direction (separate native-cycle graph)")
     out.append(
         f"- {resolved['modules']}-node graph built with a 2-cycle on "
@@ -376,6 +365,33 @@ def format_report(rows: list[dict], resolved: dict, violation: dict) -> str:
         "are measured, not asserted."
     )
     out.append("")
+    return out
+
+
+def format_report(rows: list[dict], resolved: dict, violation: dict) -> str:
+    out = ["# Score-delta direction validation (issue #178)", ""]
+    out.append(
+        "Each row injects exactly one 2-cycle and asserts `acyclicity` strictly "
+        "drops with `cycles.added == 1`, then reports the `overall` delta so "
+        "per-edge dilution at scale stays visible. The break direction is "
+        "asserted separately (see below) on a graph built natively with a cycle, "
+        "since `compute_diff` is antisymmetric and re-diffing an inject pair "
+        "backwards would pass by construction."
+    )
+    out.append("")
+    out.append(
+        "| graph | modules | edges | acyclicity delta | overall delta | overall/acy survival |"
+    )
+    out.append("|---|--:|--:|--:|--:|--:|")
+    for r in sorted(rows, key=lambda r: -r["modules"]):
+        out.append(
+            f"| {r['label']} | {r['modules']} | {r['edges']} | "
+            f"{r['d_acyclicity']:+.6f} | {r['d_overall']:+.6f} | "
+            f"{r['survival']:.3f} |"
+        )
+    out.append("")
+    out += _survival_section(rows)
+    out += _direction_sections(resolved, violation)
     return "\n".join(out) + "\n"
 
 

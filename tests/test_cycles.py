@@ -297,3 +297,15 @@ def test_find_cycles_is_unchanged_by_type_checking_edges(tmp_path: Path):
         tmp_path, "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg import a\n"
     )
     assert [c.modules for c in find_cycles(g)] == [("pkg.a", "pkg.b")]
+
+
+def test_find_cycles_counts_guarded_edges_and_names_each_edge_source_file():
+    graph = nx.DiGraph()
+    graph.graph["relative_paths"] = {"a": "src/a.py", "b": "src/b.py"}
+    graph.add_edge("a", "b", type_checking_only=True)
+    graph.add_edge("b", "a")
+
+    [cycle] = find_cycles(graph)
+
+    assert cycle.type_checking_edges == 1
+    assert [(e.source, e.path) for e in cycle.edges] == [("a", "src/a.py"), ("b", "src/b.py")]

@@ -120,14 +120,9 @@ def sample_commits(dest: Path, ref: str, pkg: str, n: int, pool: int = 2000) -> 
 
 
 def cyclic_nodes(g: nx.DiGraph) -> set[str]:
-    out: set[str] = set()
-    for scc in nx.strongly_connected_components(g):
-        if len(scc) > 1:
-            out |= scc
-    for node in g.nodes:
-        if g.has_edge(node, node):
-            out.add(node)
-    return out
+    tangled = (scc for scc in nx.strongly_connected_components(g) if len(scc) > 1)
+    out: set[str] = set().union(*tangled)
+    return out | {node for node in g.nodes if g.has_edge(node, node)}
 
 
 def metrics(pkg_path: Path) -> dict | None:
@@ -175,6 +170,45 @@ def changed_py(dest: Path, parent: str, commit: str, pkg: str) -> int:
     return len([line for line in out.splitlines() if line.strip()])
 
 
+def _commit_row(dest: Path, repo: str, pkg: str, c: str) -> dict | None:
+    """One commit against its parent, or None when either side is unmeasurable."""
+    parent = f"{c}^"
+    if not checkout(dest, c):
+        return None
+    after = metrics(dest / pkg)
+    if not checkout(dest, parent):
+        return None
+    before = metrics(dest / pkg)
+    if after is None or before is None:
+        return None
+    new_cyclic = sorted(after["cyclic"] - before["cyclic"])
+    cycle_reg = after["cycle_count"] > before["cycle_count"] and len(new_cyclic) > 0
+    # size of the *newly-formed* tangle: the largest SCC in the after-graph
+    # that actually contains a module which was acyclic at the parent.
+    new_scc_size = max((after["node_scc_size"].get(m, 0) for m in new_cyclic), default=0)
+    score_reg = after["overall"] < before["overall"] - 1e-9
+    try:
+        size = changed_py(dest, parent, c, pkg)
+    except subprocess.CalledProcessError:
+        size = -1
+    return {
+        "repo": repo,
+        "commit": c[:10],
+        "files_changed": size,
+        "modules_before": before["modules"],
+        "cycle_count_before": before["cycle_count"],
+        "cycle_count_after": after["cycle_count"],
+        "new_cyclic_modules": len(new_cyclic),
+        "max_new_scc": new_scc_size if cycle_reg else 0,
+        "overall_before": round(before["overall"], 5),
+        "overall_after": round(after["overall"], 5),
+        "overall_delta": round(after["overall"] - before["overall"], 5),
+        "acyclicity_delta": round(after["acyclicity"] - before["acyclicity"], 5),
+        "cycle_regression": cycle_reg,
+        "score_regression": score_reg,
+    }
+
+
 def run_repo(repo: str, pkg: str, n: int) -> list[dict]:
     dest = clone(repo)
     rows: list[dict] = []
@@ -183,59 +217,25 @@ def run_repo(repo: str, pkg: str, n: int) -> list[dict]:
     commits = sample_commits(dest, ref, pkg, n)
     print(f"[{repo}] {len(commits)} commits sampled from {ref}", file=sys.stderr)
     for i, c in enumerate(commits):
-        parent = f"{c}^"
-        if not checkout(dest, c):
+        row = _commit_row(dest, repo, pkg, c)
+        if row is None:
             continue
-        after = metrics(dest / pkg)
-        if not checkout(dest, parent):
-            continue
-        before = metrics(dest / pkg)
-        if after is None or before is None:
-            continue
-        new_cyclic = sorted(after["cyclic"] - before["cyclic"])
-        cycle_reg = after["cycle_count"] > before["cycle_count"] and len(new_cyclic) > 0
-        # size of the *newly-formed* tangle: the largest SCC in the after-graph
-        # that actually contains a module which was acyclic at the parent.
-        new_scc_size = max((after["node_scc_size"].get(m, 0) for m in new_cyclic), default=0)
-        score_reg = after["overall"] < before["overall"] - 1e-9
-        try:
-            size = changed_py(dest, parent, c, pkg)
-        except subprocess.CalledProcessError:
-            size = -1
-        rows.append(
-            {
-                "repo": repo,
-                "commit": c[:10],
-                "files_changed": size,
-                "modules_before": before["modules"],
-                "cycle_count_before": before["cycle_count"],
-                "cycle_count_after": after["cycle_count"],
-                "new_cyclic_modules": len(new_cyclic),
-                "max_new_scc": new_scc_size if cycle_reg else 0,
-                "overall_before": round(before["overall"], 5),
-                "overall_after": round(after["overall"], 5),
-                "overall_delta": round(after["overall"] - before["overall"], 5),
-                "acyclicity_delta": round(after["acyclicity"] - before["acyclicity"], 5),
-                "cycle_regression": cycle_reg,
-                "score_regression": score_reg,
-            }
-        )
+        rows.append(row)
         if (i + 1) % 10 == 0:
             print(f"[{repo}] {i + 1}/{len(commits)} done", file=sys.stderr)
     checkout(dest, ref)  # restore default-branch tip for reuse
     return rows
 
 
-def summarize(rows: list[dict]) -> None:
-    if not rows:
-        print("no rows")
-        return
+def _pct(num: int, den: int) -> str:
+    return f"{100 * num / den:.1f}%" if den else "n/a"
+
+
+def _print_prevalence(rows: list[dict]) -> tuple[int, int, int]:
+    """Print the per-repo table; return (commits, cycle regressions, score regressions)."""
     by_repo: dict[str, list[dict]] = {}
     for r in rows:
         by_repo.setdefault(r["repo"], []).append(r)
-
-    def pct(num: int, den: int) -> str:
-        return f"{100 * num / den:.1f}%" if den else "n/a"
 
     print("\n=== Per-repo prevalence ===")
     print(f"{'repo':22} {'N':>4} {'cycle_reg':>10} {'score_reg':>10} {'either':>8}")
@@ -249,38 +249,52 @@ def summarize(rows: list[dict]) -> None:
         tot_cyc += cyc
         tot_score += sco
         tot_either += either
-        print(f"{repo:22} {n:>4} {pct(cyc, n):>10} {pct(sco, n):>10} {pct(either, n):>8}")
+        print(f"{repo:22} {n:>4} {_pct(cyc, n):>10} {_pct(sco, n):>10} {_pct(either, n):>8}")
     print(
-        f"{'TOTAL':22} {tot_n:>4} {pct(tot_cyc, tot_n):>10} "
-        f"{pct(tot_score, tot_n):>10} {pct(tot_either, tot_n):>8}"
+        f"{'TOTAL':22} {tot_n:>4} {_pct(tot_cyc, tot_n):>10} "
+        f"{_pct(tot_score, tot_n):>10} {_pct(tot_either, tot_n):>8}"
     )
+    return tot_n, tot_cyc, tot_score
 
+
+def _print_cycle_regressions(rows: list[dict], tot_n: int, tot_cyc: int) -> None:
     print("\n=== Cycle-regression characterization ===")
     cyc_rows = [r for r in rows if r["cycle_regression"]]
-    print(f"commits introducing a new cycle: {len(cyc_rows)} / {tot_n} ({pct(tot_cyc, tot_n)})")
+    print(f"commits introducing a new cycle: {len(cyc_rows)} / {tot_n} ({_pct(tot_cyc, tot_n)})")
     if cyc_rows:
         sccs = [r["max_new_scc"] for r in cyc_rows]
         twos = sum(1 for x in sccs if x == 2)
         print(f"  new-SCC size: min={min(sccs)} median={statistics.median(sccs)} max={max(sccs)}")
         print(
             f"  2-module cycles (easiest to flag/fix): "
-            f"{twos}/{len(cyc_rows)} ({pct(twos, len(cyc_rows))})"
+            f"{twos}/{len(cyc_rows)} ({_pct(twos, len(cyc_rows))})"
         )
 
+
+def _print_commit_size(rows: list[dict]) -> None:
     print("\n=== Commit-size relationship (cycle regressions) ===")
     small = [r for r in rows if 0 <= r["files_changed"] <= 3]
     large = [r for r in rows if r["files_changed"] >= 10]
-    small_reg = pct(sum(r["cycle_regression"] for r in small), len(small))
-    large_reg = pct(sum(r["cycle_regression"] for r in large), len(large))
+    small_reg = _pct(sum(r["cycle_regression"] for r in small), len(small))
+    large_reg = _pct(sum(r["cycle_regression"] for r in large), len(large))
     print(f"  small commits (<=3 .py files): {small_reg} cycle-reg over N={len(small)}")
     print(f"  large commits (>=10 .py files): {large_reg} cycle-reg over N={len(large)}")
+
+
+def summarize(rows: list[dict]) -> None:
+    if not rows:
+        print("no rows")
+        return
+    tot_n, tot_cyc, tot_score = _print_prevalence(rows)
+    _print_cycle_regressions(rows, tot_n, tot_cyc)
+    _print_commit_size(rows)
 
     print("\n=== Score-delta distribution ===")
     deltas = [r["overall_delta"] for r in rows]
     print(
         f"  overall delta: min={min(deltas)} median={statistics.median(deltas)} max={max(deltas)}"
     )
-    print(f"  commits with any score drop: {pct(tot_score, tot_n)}")
+    print(f"  commits with any score drop: {_pct(tot_score, tot_n)}")
 
 
 def main() -> int:

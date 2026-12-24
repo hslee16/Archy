@@ -671,7 +671,7 @@ def summarize(rows: list[dict]) -> str:
     return greenfield_prereg.render(arm_a, arm_b, greenfield_prereg.verdict(arm_a, arm_b))
 
 
-def main() -> int:
+def _parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--limit", type=int, default=25, help="runs per arm")
     ap.add_argument("--arms", default="AB", help="which arms to run, e.g. A, B, AB")
@@ -707,36 +707,34 @@ def main() -> int:
         help="score before the pre-registered N is reached. Not the pre-registered reading.",
     )
     ap.add_argument("--check-tree", type=Path, help=argparse.SUPPRESS)  # used by the arm B wrapper
-    args = ap.parse_args()
+    return ap, ap.parse_args()
 
-    if args.check_tree:
-        return run_check(args.check_tree)
 
-    ledger = Ledger(LEDGER_PATH)
-    if args.progress:
-        print(render_progress(ledger))
-        return 0
-    if args.report:
-        rows = [r for r in (ledger.get(k) for k in ledger._done) if r]
-        short = missing_for_verdict(ledger)
-        if short and not args.force_partial:
-            print(
-                f"refusing to score: {short} of the pre-registered "
-                f"{TARGET_N_PER_ARM * 2} run(s) are not complete.\n"
-                "The reading is pre-registered at a FIXED N and scoring early is optional\n"
-                "stopping: a partial batch that happens to look good is exactly how a null\n"
-                "becomes a finding. Use --progress to watch the batch without seeing outcomes,\n"
-                "or --force-partial if you have a reason that is not 'I want to know yet'."
-            )
-            return 1
-        if short:
-            print(
-                f"# WARNING: PARTIAL, {short} run(s) short of the pre-registered N.\n"
-                "# This is NOT the pre-registered reading and must not be reported as one.\n"
-            )
-        print(summarize(rows))
-        return 0
+def _report_ledger(ledger: Ledger, force_partial: bool) -> int:
+    rows = [r for r in (ledger.get(k) for k in ledger._done) if r]
+    short = missing_for_verdict(ledger)
+    if short and not force_partial:
+        print(
+            f"refusing to score: {short} of the pre-registered "
+            f"{TARGET_N_PER_ARM * 2} run(s) are not complete.\n"
+            "The reading is pre-registered at a FIXED N and scoring early is optional\n"
+            "stopping: a partial batch that happens to look good is exactly how a null\n"
+            "becomes a finding. Use --progress to watch the batch without seeing outcomes,\n"
+            "or --force-partial if you have a reason that is not 'I want to know yet'."
+        )
+        return 1
+    if short:
+        print(
+            f"# WARNING: PARTIAL, {short} run(s) short of the pre-registered N.\n"
+            "# This is NOT the pre-registered reading and must not be reported as one.\n"
+        )
+    print(summarize(rows))
+    return 0
 
+
+def _planned_units(
+    ap: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[tuple[str, ...], list[tuple[str, str]]]:
     arms = tuple(a for a in args.arms.upper() if a in "AB")
     if not arms:
         ap.error("--arms must name at least one of A, B")
@@ -750,13 +748,34 @@ def main() -> int:
         )
     # Interleaved, so a batch stopped halfway is balanced rather than being all
     # of one arm. An unbalanced partial batch cannot be read at all.
-    units = [(unit_id(i), arm) for i in range(1, args.limit + 1) for arm in arms]
+    return arms, [(unit_id(i), arm) for i in range(1, args.limit + 1) for arm in arms]
 
+
+def _print_plan(
+    ledger: Ledger, units: list[tuple[str, str]], arms: tuple[str, ...], args: argparse.Namespace
+) -> None:
+    pending = [u for u in units if not ledger.is_done(f"{u[0]}:{u[1]}")]
+    print(f"# plan: {len(units)} runs ({len(arms)} arm(s) x {args.limit}), model {args.model}")
+    print(f"# {len(units) - len(pending)} already done, {len(pending)} to run")
+    print(f"# preflight: {preflight(arms) or 'ok'}")
+
+
+def main() -> int:
+    ap, args = _parse_args()
+
+    if args.check_tree:
+        return run_check(args.check_tree)
+
+    ledger = Ledger(LEDGER_PATH)
+    if args.progress:
+        print(render_progress(ledger))
+        return 0
+    if args.report:
+        return _report_ledger(ledger, args.force_partial)
+
+    arms, units = _planned_units(ap, args)
     if args.dry_run:
-        pending = [u for u in units if not ledger.is_done(f"{u[0]}:{u[1]}")]
-        print(f"# plan: {len(units)} runs ({len(arms)} arm(s) x {args.limit}), model {args.model}")
-        print(f"# {len(units) - len(pending)} already done, {len(pending)} to run")
-        print(f"# preflight: {preflight(arms) or 'ok'}")
+        _print_plan(ledger, units, arms, args)
         return 0
 
     problem = preflight(arms)
@@ -789,6 +808,28 @@ def attempts_per_key(path: Path) -> Counter[str]:
     return counts
 
 
+def _still_open(
+    units: list[tuple[str, str]], ledger: Ledger, max_attempts: int
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """(pending, abandoned) among the units that are not yet `ok`."""
+    failures = attempts_per_key(LEDGER_PATH)
+    open_units = [(t, a) for t, a in units if not ledger.is_done(f"{t}:{a}")]
+    pending = [(t, a) for t, a in open_units if failures[f"{t}:{a}"] < max_attempts]
+    abandoned = [(t, a) for t, a in open_units if failures[f"{t}:{a}"] >= max_attempts]
+    return pending, abandoned
+
+
+def _print_complete(
+    ledger: Ledger, total: int, abandoned: list[tuple[str, str]], max_attempts: int
+) -> None:
+    if abandoned:
+        print(
+            f"\n{len(abandoned)} unit(s) gave up after {max_attempts} attempts "
+            f"and are DROPPED, not scored: {[f'{t}:{a}' for t, a in abandoned][:6]}"
+        )
+    print(f"\nbatch complete: {ledger.completed} of {total} unit(s) ok")
+
+
 def loop(units: list[tuple[str, str]], arms: tuple[str, ...], args) -> int:
     """Sweep the batch repeatedly until every unit is `ok` or given up on.
 
@@ -809,26 +850,9 @@ def loop(units: list[tuple[str, str]], arms: tuple[str, ...], args) -> int:
     """
     for sweep_index in range(1, args.passes + 1):
         ledger = Ledger(LEDGER_PATH)
-        failures = attempts_per_key(LEDGER_PATH)
-        pending = [
-            (task_id, arm)
-            for task_id, arm in units
-            if not ledger.is_done(f"{task_id}:{arm}")
-            and failures[f"{task_id}:{arm}"] < args.max_attempts
-        ]
-        abandoned = [
-            (task_id, arm)
-            for task_id, arm in units
-            if not ledger.is_done(f"{task_id}:{arm}")
-            and failures[f"{task_id}:{arm}"] >= args.max_attempts
-        ]
+        pending, abandoned = _still_open(units, ledger, args.max_attempts)
         if not pending:
-            if abandoned:
-                print(
-                    f"\n{len(abandoned)} unit(s) gave up after {args.max_attempts} attempts "
-                    f"and are DROPPED, not scored: {[f'{t}:{a}' for t, a in abandoned][:6]}"
-                )
-            print(f"\nbatch complete: {ledger.completed} of {len(units)} unit(s) ok")
+            _print_complete(ledger, len(units), abandoned, args.max_attempts)
             return 0
 
         print(
@@ -901,22 +925,26 @@ def sweep(units: list[tuple[str, str]], ledger: Ledger, args) -> int:
             print(f"      error: {type(exc).__name__}: {exc}", flush=True)
             continue
 
-        status = "ok" if "error" not in row else "error"
-        ledger.record(key, row, status=status)
-        if status == "ok":
-            structural = row["structural"]
-            behavioral = row["behavioral"]
-            print(
-                f"      compliant={structural['compliant']} "
-                f"layers={structural['layers_present']} "
-                f"behavioral={behavioral.get('pass_rate')} "
-                f"archy_calls={row['archy_invocations']}",
-                flush=True,
-            )
-        else:
-            print(f"      {row['error']}", flush=True)
+        _record_row(ledger, key, row)
 
     return 0
+
+
+def _record_row(ledger: Ledger, key: str, row: dict) -> None:
+    status = "ok" if "error" not in row else "error"
+    ledger.record(key, row, status=status)
+    if status != "ok":
+        print(f"      {row['error']}", flush=True)
+        return
+    structural = row["structural"]
+    behavioral = row["behavioral"]
+    print(
+        f"      compliant={structural['compliant']} "
+        f"layers={structural['layers_present']} "
+        f"behavioral={behavioral.get('pass_rate')} "
+        f"archy_calls={row['archy_invocations']}",
+        flush=True,
+    )
 
 
 if __name__ == "__main__":

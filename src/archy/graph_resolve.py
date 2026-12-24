@@ -1,7 +1,13 @@
 """Resolving imports and call targets to modules, including re-exports and aliases.
 
-archy:owns        resolve_from_import, resolve_relative_import
-archy:mirrored-by _follow_reexport_chains -> archy.conventions_collect, archy.graph,
+archy:owns        Reexports, resolve_from_import, resolve_relative_import
+archy:mirrored-by Reexports -> archy.graph_assemble, archy.graph_reexports,
+                  archy.simulate_rewrite,
+                  _resolve_relative_base -> archy.graph_reexports,
+                  archy.simulate_rewrite, _seen_by -> archy.conventions_collect,
+                  archy.simulate_rewrite,
+                  _src_layout_base -> archy.conventions_collect, archy.graph_reexports,
+                  archy.simulate_rewrite,
                   resolve_from_import -> archy.conventions_collect, archy.graph,
                   resolve_relative_import -> archy.conventions_classes,
                   archy.conventions_collect, archy.graph
@@ -11,9 +17,30 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Iterable, Iterator
+from typing import NamedTuple
 
 from archy.graph_models import Module
-from archy.parser import CallRef, ImportRef, ParseResult
+from archy.parse_models import CallRef, ImportRef
+
+
+class Reexports(NamedTuple):
+    """Per package, each re-exported name's defining module and its spelling there.
+
+    The spelling is None when the name is a module, so the whole of it is taken.
+    A name that is also a submodule's appears only when `__init__` leaves it
+    bound to something else.
+    """
+
+    targets: dict[str, dict[str, str]]
+    names: dict[str, dict[str, str | None]]
+
+
+class _FromImport(NamedTuple):
+    """One `from base import names` statement and the module that wrote it."""
+
+    base: str
+    imported_names: tuple[str, ...]
+    importer: str
 
 
 def _resolve_targets(
@@ -31,23 +58,103 @@ def _resolve_targets(
     fall back to the base's longest internal prefix or top-level package, except that
     a prefix which holds the importer yields no edge (#1201).
     """
+    return _resolve_base_and_targets(ref, source_module, internal_qualnames, reexport_maps)[1]
+
+
+def _resolve_base_and_targets(
+    ref: ImportRef,
+    source_module: Module,
+    internal_qualnames: set[str],
+    reexport_maps: dict[str, dict[str, str]],
+) -> tuple[str, list[str]]:
+    """The base `ref` resolves from, and the targets; `("", [])` past the project root."""
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, source_module)
         if base is None:
-            return []
-        return _expand_with_imported_names(
-            base, ref.imported_names, internal_qualnames, reexport_maps, source_module.qualname
-        )
+            return "", []
+        site = _FromImport(base, ref.imported_names, source_module.qualname)
+        return base, _expand_with_imported_names(site, internal_qualnames, reexport_maps)
 
     source = source_module.qualname
     ref = _read_as_sibling(ref, source, internal_qualnames)
-    return _absolute_import(ref, source, internal_qualnames, reexport_maps)[1]
+    return _absolute_import(ref, source, internal_qualnames, reexport_maps)
+
+
+def _resolve_target_names(
+    ref: ImportRef,
+    source_module: Module,
+    internal_qualnames: set[str],
+    reexports: Reexports,
+) -> dict[str, tuple[str, ...] | None]:
+    """`_resolve_targets`, with the names `ref` takes from each target (#1720).
+
+    None means the names used are unknown: `import x`, `from x import *`, and a
+    `from pkg import submodule`, which imports the whole module. A name is given
+    as the TARGET spells it: the source of a re-export alias, or `sub.name` when
+    the edge fell back to a prefix of the written module.
+    """
+    base, targets = _resolve_base_and_targets(
+        ref, source_module, internal_qualnames, reexports.targets
+    )
+    if not ref.imported_names:
+        return dict.fromkeys(targets)
+    importer = source_module.qualname
+    taken: dict[str, set[str | None]] = {target: set() for target in targets}
+    for name in ref.imported_names:
+        target, entry = _name_on_target(
+            _FromImport(base, (name,), importer), internal_qualnames, reexports
+        )
+        # A name with no edge of its own (an unresolved one under an init-less
+        # base) is in no target's list.
+        if target in taken:
+            taken[target].add(entry)
+    return {target: _known_names(entries) for target, entries in taken.items()}
+
+
+def _name_on_target(
+    site: _FromImport, internal_qualnames: set[str], reexports: Reexports
+) -> tuple[str, str | None]:
+    """The module `from base import name` lands on, and the entry it puts on that edge.
+
+    `site` carries the one name.
+    """
+    base, (name,) = site.base, site.imported_names
+    pkg_map = _seen_by(site.importer, base, internal_qualnames, reexports.targets)
+    target = _resolve_imported_name(base, name, internal_qualnames, pkg_map)
+    if target is None:
+        target = _external_target(base, internal_qualnames)
+        return target, f"{base}.{name}".removeprefix(f"{target}.")
+    # Not re-exported, so the submodule itself, taken whole. A re-exported
+    # module has no name of its own either.
+    return target, reexports.names[base][name] if name in pkg_map else None
+
+
+def _known_names(entries: set[str | None]) -> tuple[str, ...] | None:
+    """Sorted, or None if any entry is unknown: a partial list would read as complete."""
+    named = [entry for entry in entries if entry is not None]
+    return tuple(sorted(named)) if named and len(named) == len(entries) else None
+
+
+def _merge_names(
+    first: tuple[str, ...] | None, second: tuple[str, ...] | None
+) -> tuple[str, ...] | None:
+    """The names of an edge two statements make; unknown if either is."""
+    if first is None or second is None:
+        return None
+    return tuple(sorted({*first, *second}))
 
 
 def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
     """`ref`, or a copy naming the sibling module when `_initless_sibling` finds one."""
     sibling = _initless_sibling(ref.module, source, internal_qualnames)
     return ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
+
+
+def _is_bare_foreign_head(head: str, module: str, internal_qualnames: set[str]) -> bool:
+    """Whether `module` starts with a name the project does not define (a sibling candidate)."""
+    if not head or head in internal_qualnames:
+        return False
+    return _external_target(module, internal_qualnames) == head
 
 
 def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) -> str:
@@ -59,11 +166,7 @@ def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) ->
     name the project already defines keeps its meaning.
     """
     head = module.partition(".")[0]
-    if (
-        not head
-        or head in internal_qualnames
-        or _external_target(module, internal_qualnames) != head
-    ):
+    if not _is_bare_foreign_head(head, module, internal_qualnames):
         return module
     folder = source.rpartition(".")[0]
     if not folder or folder in internal_qualnames:
@@ -87,7 +190,8 @@ def resolve_from_import(
     purpose is being trusted in the negative cannot disagree with the graph it
     sits beside, so the decision lives here once.
 
-    `from pkg import submodule` is an edge to the SUBMODULE, not to `pkg`.
+    `from pkg import submodule` is an edge to the SUBMODULE, not to `pkg`,
+    unless `__init__.py` leaves that name bound to something else (#1745).
     A name the package re-exports routes to the module that defines it. The
     bare package is the fallback only when neither applies, which is when the
     package really is the thing imported, including `from . import NAME` where
@@ -111,6 +215,24 @@ def resolve_from_import(
     return targets
 
 
+def _seen_by(
+    importer: str,
+    base: str,
+    known: set[str] | frozenset[str],
+    reexports: dict[str, dict[str, str]],
+) -> dict[str, str]:
+    """`base`'s re-exports as `importer` sees them.
+
+    A submodule's name bound to the importer, or read by `base` itself, is the
+    importer running while `base` is still being set up: it gets the submodule.
+    """
+    return {
+        name: target
+        for name, target in reexports.get(base, {}).items()
+        if f"{base}.{name}" not in known or importer not in (base, target)
+    }
+
+
 def _resolve_imported_name(
     base: str,
     name: str,
@@ -128,9 +250,9 @@ def _resolve_imported_name(
     fallback to each unresolved local name.
     """
     submodule = f"{base}.{name}"
-    if submodule in known:
-        return submodule
-    return pkg_map.get(name)
+    if name in pkg_map:
+        return pkg_map[name]
+    return submodule if submodule in known else None
 
 
 def resolve_relative_import(module: str | None, level: int, package: str) -> str | None:
@@ -159,11 +281,9 @@ def resolve_relative_import(module: str | None, level: int, package: str) -> str
 
 
 def _expand_with_imported_names(
-    base: str,
-    imported_names: tuple[str, ...],
+    site: _FromImport,
     internal_qualnames: set[str],
     reexport_maps: dict[str, dict[str, str]],
-    source: str = "",
 ) -> list[str]:
     # `from X import a, b` is statically ambiguous (a, b may be submodules or
     # symbols in X's namespace). Prefer known submodules even when X is an
@@ -172,8 +292,10 @@ def _expand_with_imported_names(
     # lives rather than the package node (which would manufacture a cycle).
     # For external X we fall back to the longest internal prefix, else the
     # top-level package (see below).
-    if imported_names:
-        targets = resolve_from_import(base, imported_names, internal_qualnames, reexport_maps)
+    base = site.base
+    if site.imported_names:
+        seen = {base: _seen_by(site.importer, base, internal_qualnames, reexport_maps)}
+        targets = resolve_from_import(base, site.imported_names, internal_qualnames, seen)
         if targets:
             return targets
 
@@ -184,9 +306,16 @@ def _expand_with_imported_names(
     # A module that is not in the tree (a generated `_version.py`, an unbuilt extension)
     # must not become an edge to a package that holds the importer: it is a false
     # self-import, and a false cycle with every sibling that the package imports (#1201).
-    if target != base and target in internal_qualnames and _holds(target, source):
+    if _is_false_self_import(target, site, internal_qualnames):
         return []
     return [target]
+
+
+def _is_false_self_import(target: str, site: _FromImport, internal_qualnames: set[str]) -> bool:
+    """Whether falling back to `target` would point the importer at a package holding it."""
+    if target == site.base or target not in internal_qualnames:
+        return False
+    return _holds(target, site.importer)
 
 
 def _holds(package: str, module: str) -> bool:
@@ -214,96 +343,6 @@ def _resolve_relative_base(
     if not source_module.is_package:
         src_parts = src_parts[:-1]
     return resolve_relative_import(suffix or None, leading_dots, ".".join(src_parts))
-
-
-def _build_reexport_maps(
-    modules: list[Module],
-    parse_results: dict[str, ParseResult],
-    internal_qualnames: set[str],
-) -> dict[str, dict[str, str]]:
-    # Re-exports live in package __init__.py files. For each `from .x import Foo`
-    # (or absolute self-reference), retain the source module AND symbol name so
-    # an alias at one hop does not change which binding the next hop follows. The
-    # consumer-side resolver can route `from pkg import Foo` to `pkg.x` instead
-    # of falling back to `pkg`.
-    maps: dict[str, dict[str, tuple[str, str]]] = {}
-    for m in modules:
-        if not m.is_package:
-            continue
-        result = parse_results.get(m.qualname)
-        if result is None:
-            continue
-        pkg_map = _package_reexports(m, result, internal_qualnames)
-        if pkg_map:
-            maps[m.qualname] = pkg_map
-    return _follow_reexport_chains(maps)
-
-
-def _package_reexports(
-    package: Module, result: ParseResult, internal_qualnames: set[str]
-) -> dict[str, tuple[str, str]]:
-    pkg_map: dict[str, tuple[str, str]] = {}
-    for ref in result.imports:
-        source = _reexport_source(ref, package, internal_qualnames)
-        if source is None:
-            continue
-        for name, local in _local_bindings(ref):
-            pkg_map[local] = (source, name)
-    return pkg_map
-
-
-def _follow_reexport_chains(
-    maps: dict[str, dict[str, tuple[str, str]]], *, max_depth: int = 8
-) -> dict[str, dict[str, str]]:
-    # If pkg/__init__.py re-exports name X from pkg.sub, and pkg.sub/__init__.py
-    # re-exports X from pkg.sub.impl, the consumer's `from pkg import X`
-    # should land on pkg.sub.impl, following source names through any aliases.
-    # Walk each (pkg, name) -> (target, source_name)
-    # in place, capped at max_depth so a malicious cycle (A re-exports from B,
-    # B re-exports from A) cannot loop forever.
-    for pkg, name_map in maps.items():
-        for name, target in name_map.items():
-            name_map[name] = _final_reexport_target(maps, pkg, target, max_depth)
-    return {
-        pkg: {name: target for name, (target, _) in names.items()} for pkg, names in maps.items()
-    }
-
-
-def _final_reexport_target(
-    maps: dict[str, dict[str, tuple[str, str]]],
-    pkg: str,
-    binding: tuple[str, str],
-    max_depth: int,
-) -> tuple[str, str]:
-    target, source_name = binding
-    visited: set[str] = {pkg}
-    for _ in range(max_depth):
-        deeper = maps.get(target, {}).get(source_name)
-        if deeper is None or deeper[0] in visited:
-            break
-        visited.add(target)
-        target, source_name = deeper
-    return target, source_name
-
-
-def _reexport_source(
-    ref: ImportRef,
-    package: Module,
-    internal_qualnames: set[str],
-) -> str | None:
-    if not ref.imported_names:
-        return None
-    if ref.is_relative:
-        base = _resolve_relative_base(ref.module, package)
-    else:
-        base = _src_layout_base(ref.module, internal_qualnames)
-        if base != package.qualname and not base.startswith(package.qualname + "."):
-            # Re-exports of *external* modules don't help us resolve cycles inside
-            # the project, so we skip them.
-            return None
-    if base is None or base not in internal_qualnames:
-        return None
-    return base
 
 
 def _build_alias_table(
@@ -336,39 +375,46 @@ def _build_alias_table(
                 effective, source_module.qualname, internal_qualnames, reexport_maps
             )
         if ref.imported_names:
-            table.update(_from_import_bindings(effective, base, internal_qualnames, reexport_maps))
+            site = _FromImport(base, ref.imported_names, source_module.qualname)
+            table.update(_from_import_bindings(effective, site, internal_qualnames, reexport_maps))
             continue
-        binding = _sibling_aware_binding(
-            ref, effective, base, source_module.qualname, internal_qualnames
-        )
+        binding = _plain_import_binding(effective, base, source_module.qualname, internal_qualnames)
+        binding = _written_name_binding(ref, effective, binding)
         if binding is not None:
             table[binding[0]] = binding[1]
     return table
 
 
-def _sibling_aware_binding(
-    ref: ImportRef, effective: ImportRef, base: str, source: str, internal_qualnames: set[str]
+def _written_name_binding(
+    ref: ImportRef, effective: ImportRef, binding: tuple[str, str] | None
 ) -> tuple[str, str] | None:
-    """`_plain_import_binding` for `effective`, keeping the name `ref` wrote.
+    """`binding` (from `effective`), keeping the name `ref` wrote.
 
     `import helpers` read as `tests.helpers` still binds `helpers`, to the sibling,
     not `tests`.
     """
-    binding = _plain_import_binding(effective, base, source, internal_qualnames)
-    if binding is None or effective is ref or ref.imported_aliases:
+    if _binding_is_already_written(ref, effective, binding):
         return binding
     head = ref.module.partition(".")[0]
     return head, f"{effective.module[: -len(ref.module)]}{head}"
 
 
+def _binding_is_already_written(
+    ref: ImportRef, effective: ImportRef, binding: tuple[str, str] | None
+) -> bool:
+    """Whether `binding` needs no rewrite: nothing bound, no sibling reading, or an alias."""
+    return binding is None or effective is ref or bool(ref.imported_aliases)
+
+
 def _from_import_bindings(
     ref: ImportRef,
-    base: str,
+    site: _FromImport,
     internal_qualnames: set[str],
     reexport_maps: dict[str, dict[str, str]],
 ) -> dict[str, str]:
     """One entry per name `from base import ...` binds, in source order."""
-    pkg_map = reexport_maps.get(base, {})
+    base = site.base
+    pkg_map = _seen_by(site.importer, base, internal_qualnames, reexport_maps)
     bindings: dict[str, str] = {}
     named = [(name, local) for name, local in _local_bindings(ref) if local]
     for name, local in named:
@@ -451,20 +497,36 @@ def _absolute_import(
 
     A `src.` rewrite never targets `source` itself. Only that target is dropped, and
     the import is read as written only when nothing else is left: a wrapper
-    `src/redis.py` doing `import redis` means the installed package (#1202).
+    `src/redis.py` doing `import redis` means the installed package (#1202). A
+    subpackage reaching itself through its parent cannot be that wrapper (#1277).
     """
     base = _src_layout_base(ref.module, internal_qualnames)
-    targets = _expand_with_imported_names(
-        base, ref.imported_names, internal_qualnames, reexport_maps, source
-    )
+    site = _FromImport(base, ref.imported_names, source)
+    targets = _expand_with_imported_names(site, internal_qualnames, reexport_maps)
     if base == ref.module:
         return base, targets
     others = [target for target in targets if target != source]
-    if others:
+    if others or _is_nested_self_import(site, targets, internal_qualnames):
         return base, others
-    return ref.module, _expand_with_imported_names(
-        ref.module, ref.imported_names, internal_qualnames, reexport_maps, source
-    )
+    as_written = _FromImport(ref.module, ref.imported_names, source)
+    return ref.module, _expand_with_imported_names(as_written, internal_qualnames, reexport_maps)
+
+
+def _is_nested_self_import(
+    site: _FromImport, targets: list[str], internal_qualnames: set[str]
+) -> bool:
+    """Whether a package below `src.<name>` reached itself by names the project holds.
+
+    A top-level `src/<name>` importing `<name>` may wrap the installed package, and a
+    name the project lacks may come from an installed portion of the same package
+    (`pkgutil.extend_path`), so neither is counted.
+    """
+    source = site.importer
+    if source not in targets or source.count(".") < 2:
+        return False
+    if any(f"{site.base}.{name}" not in internal_qualnames for name in site.imported_names):
+        return False
+    return any(name.startswith(f"{source}.") for name in internal_qualnames)
 
 
 def _external_target(base: str, internal_qualnames: set[str]) -> str:

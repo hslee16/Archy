@@ -1,7 +1,8 @@
 """The work behind the check, cycles and score tools.
 
 archy:owns        run_check, run_cycles, run_score, run_score_comparison
-archy:mirrored-by run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
+archy:mirrored-by run_check -> archy.mcp_runs, archy.mcp_tools_check,
+                  run_cycles -> archy.mcp_runs, archy.mcp_tools_check,
                   run_score -> archy.mcp_runs, archy.mcp_tools_check,
                   run_score_comparison -> archy.mcp_runs, archy.mcp_tools_check
 """
@@ -20,14 +21,20 @@ from archy.cycles import (
     CycleScan,
     scan_cycles,
 )
+from archy.depth_chain import find_depth_chain
+from archy.diff_since import baseline_at_ref
 from archy.graph import (
     internal_module_count,
+    unmatched_excludes,
     zero_modules_reason,
 )
 from archy.history import append as append_history
 from archy.history import git_metadata, row_from_score, score_gate
 from archy.layers import (
+    LayerConfig,
+    LayerCoverage,
     SdpViolation,
+    Violation,
     compute_coverage,
     contracts_unverified,
     discover_config,
@@ -96,12 +103,11 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
             )
         config_path = discovered
     config = load_config(config_path)
-    graph = _build_graph(path, **scan_kwargs(config))
+    scan = scan_kwargs(config)
+    graph = _build_graph(path, **scan)
     violations = find_violations(graph, config)
     reach_violations = find_reach_violations(graph, config)
-    sdp_violations: list[SdpViolation] = []
-    if config.sdp.enabled:
-        sdp_violations = find_sdp_violations(graph, tolerance=config.sdp.tolerance)
+    sdp_violations = _sdp_violations(graph, config)
     sdp_fails_gate = bool(sdp_violations) and config.sdp.mode == "error"
     coverage = compute_coverage(graph, config)
     # The presence floor gates `passed` here exactly as it gates the CLI's exit
@@ -109,20 +115,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
     # it left the AGENT-FACING surface reporting passed=true on the degenerate
     # single-module solution the check exists to catch: the case an agent in a
     # course-correction loop most needs to be told about.
-    presence_fails = (
-        config.min_layers_present is not None
-        and coverage.layers_present < config.min_layers_present
-    )
-    reason = config.no_rules_reason()
-    if reason is not None:
-        reason = f"{reason}."
-    elif contracts_unverified(config, coverage, violations):
-        reason = (
-            f"{config.forbid_declared()}, but this check "
-            "governs too little of the graph to verify them; it sees DIRECT edges only. "
-            "Call archy_check(contracts=True) to evaluate them transitively via "
-            "import-linter, which sees paths a direct-edge check cannot."
-        )
+    presence_fails = _below_presence_floor(config, coverage)
     return CheckPayload(
         config_path=str(config_path),
         violations=tuple(violations),
@@ -138,8 +131,40 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(
+            path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
+        ),
         transitive_checked=False,
-        transitive_unverified_reason=reason,
+        transitive_unverified_reason=_direct_check_reason(config, coverage, violations),
+    )
+
+
+def _sdp_violations(graph: nx.DiGraph, config: LayerConfig) -> list[SdpViolation]:
+    if not config.sdp.enabled:
+        return []
+    return find_sdp_violations(graph, tolerance=config.sdp.tolerance)
+
+
+def _below_presence_floor(config: LayerConfig, coverage: LayerCoverage) -> bool:
+    """Whether fewer layers have modules than `min_layers_present` asks for."""
+    floor = config.min_layers_present
+    return floor is not None and coverage.layers_present < floor
+
+
+def _direct_check_reason(
+    config: LayerConfig, coverage: LayerCoverage, violations: list[Violation]
+) -> str | None:
+    """Why this direct-edge check leaves the `forbid` rules unverified, if it does."""
+    reason = config.no_rules_reason()
+    if reason is not None:
+        return f"{reason}."
+    if not contracts_unverified(config, coverage, violations):
+        return None
+    return (
+        f"{config.forbid_declared()}, but this check "
+        "governs too little of the graph to verify them; it sees DIRECT edges only. "
+        "Call archy_check(contracts=True) to evaluate them transitively via "
+        "import-linter, which sees paths a direct-edge check cannot."
     )
 
 
@@ -183,9 +208,11 @@ def run_score(
         components=score_components(score),
         inputs=score.inputs,
         gate=gate,
+        depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
 
@@ -202,16 +229,18 @@ def run_score_comparison(
             f"compare_to only reports a change, so it cannot be combined with {', '.join(used)}."
         )
     comparison, current, graph = compare_to_ref(
-        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to")
+        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to", baseline_at_ref)
     )
     return ScorePayload(
         overall=current.score.overall,
         components=score_components(current.score),
         inputs=current.score.inputs,
         comparison=comparison,
+        depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,
+        unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
 

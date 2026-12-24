@@ -8,32 +8,12 @@ A `forbid` rule can be evaluated only when both its layers hold modules, an
 external package counting as one (#1311). Governed edges alone do not show
 that: they may all lie between layers no rule names together.
 
-archy:owns        checked_findings, coverage_line, layers_not_checked, scope_fields
+archy:owns        checked_findings, coverage_line, layers_not_checked
 """
 
 from __future__ import annotations
 
-from archy.layers_check import compute_coverage
-from archy.layers_match import match_layer
-from archy.layers_models import LayerConfig, LayerCoverage
-
-
-def scope_fields(full_graph, config: LayerConfig | None) -> dict[str, object]:
-    """The `StrictVerdict` fields describing which rules ran. Empty with no config.
-
-    `full_graph` keeps external nodes, so the numbers are `archy check`'s.
-    """
-    if config is None:
-        return {}
-    populated = {match_layer(node, config.layers) for node in full_graph.nodes}
-    return {
-        "coverage": compute_coverage(full_graph, config),
-        "forbid_rules": len(config.forbid),
-        "forbid_rules_checkable": sum(
-            rule.from_layer in populated and rule.to_layer in populated for rule in config.forbid
-        ),
-        "required_rules": len(config.required),
-    }
+from archy.layers_models import LayerCoverage
 
 
 def layers_not_checked(
@@ -47,7 +27,7 @@ def layers_not_checked(
 
 
 def _unfireable_forbids(coverage: LayerCoverage, forbid_rules: int, checkable: int) -> str | None:
-    """Why no `forbid` rule can fire in the ratchet, in `archy check`'s terms."""
+    """Why the ratchet could find no layer violation, in `archy check`'s terms."""
     if not forbid_rules:
         return "archy.yaml declares no forbid rule"
     if coverage.governs_nothing:
@@ -60,7 +40,8 @@ def _unfireable_forbids(coverage: LayerCoverage, forbid_rules: int, checkable: i
             return None
         return "no forbid rule has modules in both its layers"
     return (
-        f"archy.yaml governs 0 of {coverage.edges_total} internal edges, so no forbid rule can fire"
+        f"archy.yaml governs 0 of {coverage.edges_total} internal edges, "
+        "so no forbid rule has an edge to judge"
     )
 
 

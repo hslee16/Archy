@@ -234,6 +234,24 @@ def _stdlib() -> frozenset[str]:
     return frozenset(sys.stdlib_module_names)
 
 
+def _is_ignored_stdlib(top: str, stdlib: frozenset[str]) -> bool:
+    """Standard library modules are not external, except the database driver."""
+    return top in stdlib and top != "sqlite3"
+
+
+def _external_top(ref, internal: set[str], stdlib: frozenset[str]) -> str | None:
+    """The external top-level package one import names, or None when it is not one."""
+    if ref.is_relative:
+        return None
+    parts = ref.module.split(".")
+    if any(".".join(parts[:end]) in internal for end in range(len(parts), 0, -1)):
+        return None
+    top = parts[0]
+    if not top or _is_ignored_stdlib(top, stdlib):
+        return None
+    return top
+
+
 def _external_imports(parse_results: dict, internal: set[str]) -> dict[str, set[str]]:
     """Map module qualname -> set of top-level EXTERNAL packages it imports.
 
@@ -245,18 +263,8 @@ def _external_imports(parse_results: dict, internal: set[str]) -> dict[str, set[
     stdlib = _stdlib()
     out: dict[str, set[str]] = {}
     for qualname, result in parse_results.items():
-        ext: set[str] = set()
-        for ref in result.imports:
-            if ref.is_relative:
-                continue
-            parts = ref.module.split(".")
-            if any(".".join(parts[:end]) in internal for end in range(len(parts), 0, -1)):
-                continue
-            top = parts[0]
-            if not top or (top in stdlib and top != "sqlite3"):
-                continue
-            ext.add(top)
-        out[qualname] = ext
+        tops = (_external_top(ref, internal, stdlib) for ref in result.imports)
+        out[qualname] = {top for top in tops if top is not None}
     return out
 
 
@@ -268,30 +276,79 @@ def _has_domain_token(qualname: str) -> bool:
     return any(part in DOMAIN_NAME_TOKENS for part in qualname.split("."))
 
 
-def analyze(root: Path, corpus: str, name: str, label: str) -> RepoResult | None:
+def _is_test_module(qualname: str) -> bool:
+    return any(part in TEST_PARTS for part in qualname.split("."))
+
+
+def _restricted(graph: nx.DiGraph, real: set[str]) -> nx.DiGraph:
+    """The edges between the modules in `real`, every one of them as a node."""
+    internal_graph = nx.DiGraph()
+    internal_graph.add_nodes_from(real)
+    for src, dst in graph.edges():
+        if src in real and dst in real:
+            internal_graph.add_edge(src, dst)
+    return internal_graph
+
+
+def _prefix(q: str) -> str:
+    return ".".join(q.split(".")[:2])
+
+
+def _domains(
+    real: set[str], ext: dict[str, set[str]], internal_graph: nx.DiGraph
+) -> dict[str, set[str]]:
+    """What each detector infers to be the domain."""
+    # D_position_relaxed is the steelman. A strict sink is a demanding definition
+    # (in cosmic, `domain.model` is not one, because it imports `domain.events`).
+    # This variant asks only that every internal dependency stay inside the
+    # module's own top-2-level package, which is the "self-contained core"
+    # reading of the hexagonal ideal. Included so the negative result is a
+    # property of positional inference rather than of one operationalization.
+    return {
+        # D_purity: domain := imports nothing external at all.
+        "purity": {q for q in real if not ext[q]},
+        # D_naming: domain := carries a domain-ish name token.
+        "naming": {q for q in real if _has_domain_token(q)},
+        # D_position: domain := internal sink (imported by peers, imports no peer).
+        "position": {
+            q for q in real if internal_graph.in_degree(q) > 0 and internal_graph.out_degree(q) == 0
+        },
+        "relaxed": {
+            q
+            for q in real
+            if internal_graph.in_degree(q) > 0
+            and all(_prefix(s) == _prefix(q) for s in internal_graph.successors(q))
+        },
+    }
+
+
+def _parse(root: Path) -> tuple | None:
+    """(modules, parse results), or None when unparseable or empty."""
     try:
         modules, parse_results = parse_project(
             root, ignored_dirs=DEFAULT_IGNORED_DIRS, max_modules=0
         )
     except Exception:
         return None
-    if not modules:
+    return (modules, parse_results) if modules else None
+
+
+def analyze(root: Path, corpus: str, name: str, label: str) -> RepoResult | None:
+    parsed = _parse(root)
+    if parsed is None:
         return None
+    modules, parse_results = parsed
     internal = {m.qualname for m in modules}
     ext = _external_imports(parse_results, internal)
     # Tests are not the architecture. A test module importing sqlalchemy is
     # expected and would swamp every detector. Matched on exact path parts, NOT
     # `startswith("test")`, which would also drop shipped public API such as
     # `fastapi.testclient` / `starlette.testclient`.
-    real = {q for q in ext if not any(p in TEST_PARTS for p in q.split("."))}
+    real = {q for q in ext if not _is_test_module(q)}
     ext = {q: v for q, v in ext.items() if q in real}
 
     graph = assemble_graph(root, modules, parse_results, unreadable_dirs=())
-    internal_graph = nx.DiGraph()
-    internal_graph.add_nodes_from(real)
-    for src, dst in graph.edges():
-        if src in real and dst in real:
-            internal_graph.add_edge(src, dst)
+    internal_graph = _restricted(graph, real)
 
     # A project's own foundation dependency is not "infrastructure leaking into
     # the domain": fastapi IS a layer over starlette, boto3 over botocore. Left
@@ -302,58 +359,30 @@ def analyze(root: Path, corpus: str, name: str, label: str) -> RepoResult | None
     def _infra(q: str) -> set[str]:
         return _infra_of(ext[q]) - self_stack
 
-    # D_purity: domain := imports nothing external at all.
-    purity_domain = {q for q in real if not ext[q]}
-    purity_violations = {q for q in purity_domain if _infra(q)}
+    domains = _domains(real, ext, internal_graph)
+    violations = {d: {q for q in members if _infra(q)} for d, members in domains.items()}
 
-    # D_naming: domain := carries a domain-ish name token.
-    naming_domain = {q for q in real if _has_domain_token(q)}
-    naming_violations = {q for q in naming_domain if _infra(q)}
-
-    # D_position: domain := internal sink (imported by peers, imports no peer).
-    position_domain = {
-        q for q in real if internal_graph.in_degree(q) > 0 and internal_graph.out_degree(q) == 0
-    }
-    position_violations = {q for q in position_domain if _infra(q)}
-
-    # D_position_relaxed: the steelman. A strict sink is a demanding definition
-    # (in cosmic, `domain.model` is not one, because it imports `domain.events`).
-    # This variant asks only that every internal dependency stay inside the
-    # module's own top-2-level package, which is the "self-contained core"
-    # reading of the hexagonal ideal. Included so the negative result is a
-    # property of positional inference rather than of one operationalization.
-    def _prefix(q: str) -> str:
-        return ".".join(q.split(".")[:2])
-
-    relaxed_domain = {
-        q
-        for q in real
-        if internal_graph.in_degree(q) > 0
-        and all(_prefix(s) == _prefix(q) for s in internal_graph.successors(q))
-    }
-    relaxed_violations = {q for q in relaxed_domain if _infra(q)}
-
-    truth = GROUND_TRUTH.get(name)
+    truth = GROUND_TRUTH.get(name, set())  # empty where unlabeled
     return RepoResult(
         corpus=corpus,
         name=name,
         label=label,
         n_modules=len(real),
-        purity_domain=len(purity_domain),
-        purity_violations=len(purity_violations),
-        naming_domain=len(naming_domain),
-        naming_violations=len(naming_violations),
-        position_domain=len(position_domain),
-        position_violations=len(position_violations),
-        relaxed_domain=len(relaxed_domain),
-        relaxed_violations=len(relaxed_violations),
+        purity_domain=len(domains["purity"]),
+        purity_violations=len(violations["purity"]),
+        naming_domain=len(domains["naming"]),
+        naming_violations=len(violations["naming"]),
+        position_domain=len(domains["position"]),
+        position_violations=len(violations["position"]),
+        relaxed_domain=len(domains["relaxed"]),
+        relaxed_violations=len(violations["relaxed"]),
         infra_using_modules=len([q for q in real if _infra(q)]),
-        truth_size=len(truth) if truth else 0,
-        purity_tp=len(purity_domain & truth) if truth else 0,
-        naming_tp=len(naming_domain & truth) if truth else 0,
-        position_tp=len(position_domain & truth) if truth else 0,
-        relaxed_tp=len(relaxed_domain & truth) if truth else 0,
-        position_flagged=tuple(sorted(q for q in position_domain if _infra(q))),
+        truth_size=len(truth),
+        purity_tp=len(domains["purity"] & truth),
+        naming_tp=len(domains["naming"] & truth),
+        position_tp=len(domains["position"] & truth),
+        relaxed_tp=len(domains["relaxed"] & truth),
+        position_flagged=tuple(sorted(violations["position"])),
     )
 
 
@@ -383,25 +412,26 @@ def _print_row(prefix: str, label: str, r: RepoResult) -> None:
     )
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--json", type=Path, default=None)
-    ap.add_argument("--skip-corpus-c", action="store_true")
-    args = ap.parse_args()
-
+def _run_cosmic() -> list[RepoResult]:
+    """Corpus A: one analysis per chapter branch of the book's code."""
     results: list[RepoResult] = []
-
     cosmic = _prepare("cosmic", "cosmicpython/code", shallow=False)
-    if cosmic:
-        for branch, label in COSMIC_BRANCHES:
-            if _git(["git", "checkout", "--quiet", branch], cwd=cosmic):
-                print(f"  skip {branch} (checkout failed)", file=sys.stderr)
-                continue
-            r = analyze(cosmic, "A_present", branch, label)
-            if r:
-                results.append(r)
-                _print_row("A", branch, r)
+    if not cosmic:
+        return results
+    for branch, label in COSMIC_BRANCHES:
+        if _git(["git", "checkout", "--quiet", branch], cwd=cosmic):
+            print(f"  skip {branch} (checkout failed)", file=sys.stderr)
+            continue
+        r = analyze(cosmic, "A_present", branch, label)
+        if r:
+            results.append(r)
+            _print_row("A", branch, r)
+    return results
 
+
+def _run_controls() -> list[RepoResult]:
+    """Corpus B: the framework-coupled controls."""
+    results: list[RepoResult] = []
     for name, repo, label in CONTROL_REPOS:
         target = _prepare(name, repo)
         if not target:
@@ -410,20 +440,37 @@ def main() -> int:
         if r:
             results.append(r)
             _print_row("B", name, r)
+    return results
+
+
+def _run_manifest(manifest: list) -> list[RepoResult]:
+    """Corpus C: the bench manifest."""
+    results: list[RepoResult] = []
+    for proj in manifest:
+        target = clone_or_update(proj)
+        if not target:
+            continue
+        src = target / proj.get("src_dir", "")
+        r = analyze(src if src.exists() else target, "C_na", proj["name"], proj.get("why", ""))
+        if r:
+            results.append(r)
+            _print_row("C", proj["name"], r)
+    return results
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", type=Path, default=None)
+    ap.add_argument("--skip-corpus-c", action="store_true")
+    args = ap.parse_args()
+
+    results = _run_cosmic() + _run_controls()
 
     manifest_total = 0
     if not args.skip_corpus_c:
         manifest = load_manifest()
         manifest_total = len(manifest)
-        for proj in manifest:
-            target = clone_or_update(proj)
-            if not target:
-                continue
-            src = target / proj.get("src_dir", "")
-            r = analyze(src if src.exists() else target, "C_na", proj["name"], proj.get("why", ""))
-            if r:
-                results.append(r)
-                _print_row("C", proj["name"], r)
+        results += _run_manifest(manifest)
 
     summarize(results, manifest_total)
     if args.json:
@@ -439,8 +486,7 @@ DETECTORS = [
 ]
 
 
-def summarize(results: list[RepoResult], manifest_total: int = 0) -> None:
-    print("\n" + "=" * 78)
+def _print_detector_rates(results: list[RepoResult]) -> None:
     for detector, dom, vio, _tp in DETECTORS:
         print(f"\n{detector}")
         for corpus in ("A_present", "B_absent", "C_na"):
@@ -455,22 +501,31 @@ def summarize(results: list[RepoResult], manifest_total: int = 0) -> None:
                 f"empty-domain(vacuous)={len(empty_domain):2d}/{len(rows):2d}"
             )
 
+
+def _identification_cells(r: RepoResult) -> str:
+    cells = ""
+    for _d, dom, _vio, tp in DETECTORS:
+        inferred, hit = getattr(r, dom), getattr(r, tp)
+        prec = f"{hit / inferred:.2f}" if inferred else " n/a"
+        rec = f"{hit / r.truth_size:.2f}"
+        cells += f"{prec:>12s}/{rec:<9s}"
+    return cells
+
+
+def _print_identification(results: list[RepoResult]) -> None:
     # Domain identification: does the detector find the domain at all? This is
     # the number the repo-level verdict hides.
     labeled = [r for r in results if r.truth_size]
-    if labeled:
-        print("\ndomain-identification precision (TP / inferred), recall (TP / truth)")
-        header = f"  {'repo':34s}" + "".join(f"{d:>22s}" for d, _, _, _ in DETECTORS)
-        print(header)
-        for r in labeled:
-            cells = ""
-            for _d, dom, _vio, tp in DETECTORS:
-                inferred, hit = getattr(r, dom), getattr(r, tp)
-                prec = f"{hit / inferred:.2f}" if inferred else " n/a"
-                rec = f"{hit / r.truth_size:.2f}"
-                cells += f"{prec:>12s}/{rec:<9s}"
-            print(f"  {r.name:34s}{cells}")
+    if not labeled:
+        return
+    print("\ndomain-identification precision (TP / inferred), recall (TP / truth)")
+    header = f"  {'repo':34s}" + "".join(f"{d:>22s}" for d, _, _, _ in DETECTORS)
+    print(header)
+    for r in labeled:
+        print(f"  {r.name:34s}{_identification_cells(r)}")
 
+
+def _print_corpus_c(results: list[RepoResult], manifest_total: int) -> None:
     c_rows = [r for r in results if r.corpus == "C_na"]
     if manifest_total and c_rows:
         print(
@@ -483,6 +538,13 @@ def summarize(results: list[RepoResult], manifest_total: int = 0) -> None:
         for r in flagged_c:
             flagged = list(r.position_flagged)[:4]
             print(f"  {r.name:20s} {r.position_violations}/{r.position_domain}  {flagged}")
+
+
+def summarize(results: list[RepoResult], manifest_total: int = 0) -> None:
+    print("\n" + "=" * 78)
+    _print_detector_rates(results)
+    _print_identification(results)
+    _print_corpus_c(results, manifest_total)
 
 
 if __name__ == "__main__":

@@ -4,8 +4,8 @@ Split out of `archy.mcp` (#395) because they change for a different reason than
 the tool bodies do: a field here is a change to what agents receive. The
 protocol suite (`tests/test_mcp_protocol.py`) pins their serialised schemas.
 
-archy:owns        BriefConventions, BriefLayer, BriefPayload, CheckErrorPayload,
-                  CheckPayload, ContractsPayload, DSMErrorPayload, DSMTooLargePayload,
+archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
+                  ContractsPayload, DSMErrorPayload, DSMTooLargePayload,
                   DiffErrorPayload, DuplicateGroupSummary, DuplicatesPayload,
                   ForbiddenEdge, GraphEdge, GraphNode, GraphPayload, GraphSummaryEntry,
                   GraphSummaryPayload, GraphTooLargePayload, HealthPayload,
@@ -37,11 +37,18 @@ archy:mirrored-by BriefPayload -> archy.mcp_runs_brief, archy.mcp_tools_check,
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    computed_field,
+    model_serializer,
+)
 
-from archy.contracts import ContractCheck
-from archy.conventions_models import ConventionsReport
+from archy.contracts_models import ContractCheck
+from archy.conventions_models import RankedConventions
 from archy.cycles import Cycle
+from archy.depth_chain import DepthChain
 from archy.duplicates import DuplicateGroup
 from archy.graph import UnresolvedHint
 from archy.graph_namespace import NamespaceGap
@@ -53,8 +60,9 @@ from archy.layers import (
     SdpViolation,
     Violation,
 )
+from archy.parse_models import OpaqueImport
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
-from archy.score_compare import ScoreComparison
+from archy.score_compare_models import ScoreComparison
 
 
 class ScoreComponents(BaseModel):
@@ -89,9 +97,13 @@ class ScorePayload(BaseModel):
     gate: ScoreGate | None = None
     # None unless asked for, so an absent comparison never reads as an empty one.
     comparison: ScoreComparison | None = None
+    # The longest import chain behind `depth` (#1721); None at depth 0.
+    depth_chain: DepthChain | None = None
     # Namespace directories the scan imports but `roots:` does not name (#586); a
     # score over a graph that was never joined is not a clean one.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # `exclude:` entries that name no directory, so they left nothing out (#1577).
+    unmatched_excludes: tuple[str, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187); edges from them may be missing.
@@ -160,6 +172,8 @@ class CheckPayload(BaseModel):
     # Namespace directories imports point at that no root names (#586); passed=true
     # next to one is a verdict over a graph that was never joined.
     namespace_gaps: tuple[NamespaceGap, ...] = ()
+    # `exclude:` entries that name no directory, so they left nothing out (#1577).
+    unmatched_excludes: tuple[str, ...] = ()
     # Directories the scan could not list (#1032); a pass does not cover them.
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187); edges from them may be missing.
@@ -201,21 +215,6 @@ class CheckErrorPayload(BaseModel):
     error: str
 
 
-class BriefConventions(ConventionsReport):
-    """`ConventionsReport` bounded to `top_n` rows in its ranked sections.
-
-    Says how much it dropped (`totals`) rather than handing back a short list
-    that looks complete; the CLI's `brief --format json` follows the same
-    truncation contract (`_conventions_to_dict`).
-    `gates`, `errors`, `export_gaps` and `doc_gaps` are never truncated: a
-    partial inventory of "things you forgot to wire up" reads as a finished
-    checklist.
-    """
-
-    top_n: int
-    totals: dict[str, int]
-
-
 class BriefPayload(BaseModel):
     """What to know before touching an unfamiliar repository, in one call.
 
@@ -226,7 +225,7 @@ class BriefPayload(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    conventions: BriefConventions
+    conventions: RankedConventions
     # None when there is no usable archy.yaml: brief tolerates a missing or
     # malformed config and still reports, where `archy_check` cannot.
     coverage: LayerCoverage | None = None
@@ -252,6 +251,7 @@ class ForbiddenEdge(BaseModel):
 
     from_layer: str
     to_layer: str
+    reason: str = ""
 
 
 class RequiredReach(BaseModel):
@@ -316,6 +316,8 @@ class SnapshotPayload(BaseModel):
     required_violations: tuple[ReachViolation, ...] = ()
     baseline_path: str
     invariant_brief: InvariantBrief
+    # Files that did not parse cleanly, so their edges may be missing (#1329).
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DiffErrorPayload(BaseModel):
@@ -354,6 +356,7 @@ class TrendRow(BaseModel):
     commit: str | None
     branch: str | None
     internal_only: bool | None = None
+    archy_version: str | None = None
     score: TrendRowScore
     inputs: TrendRowInputs
 
@@ -365,6 +368,7 @@ class GraphNode(BaseModel):
     external: bool
     path: str | None = None
     is_package: bool | None = None
+    opaque_imports: tuple[OpaqueImport, ...] = ()
     instability: float | None = None
     propagation_cost: float | None = None
     edit_risk: float | None = None
@@ -383,6 +387,18 @@ class GraphEdge(BaseModel):
     kinds: tuple[str, ...] = ()
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
+    # The names the link takes from `target`, None when unknown (#1720). Sent only
+    # for `focus` with `include_names`: by default both views were over the size
+    # budget with them. The key is then left out, since a null would claim they
+    # are unknown.
+    names: tuple[str, ...] | None = None
+
+    @model_serializer(mode="wrap")
+    def _leave_out_unset_names(self, handler: SerializerFunctionWrapHandler):
+        data = handler(self)
+        if "names" not in self.model_fields_set:
+            del data["names"]
+        return data
 
 
 class GraphPayload(BaseModel):
@@ -493,6 +509,7 @@ class DSMTooLargePayload(BaseModel):
     error: str
     cell_count: int
     max_cells: int
+    unparsed_files: tuple[str, ...] = ()
 
 
 class DuplicateGroupSummary(BaseModel):
@@ -521,8 +538,10 @@ class DuplicatesPayload(BaseModel):
     boilerplate, and test/vendored/independent copies - see `variant_reason`).
     `near_miss` is the opt-in (`co_change` unrelated; `near_miss=True`) Type-3
     tier: gapped clones found by token overlap, each with a `similarity`, LOWER
-    confidence. `total` / `variant_total` / `near_total` count each tier; `shown`
-    is how many of the primary tier are returned (capped by `top_n`).
+    confidence. A near-miss group also lists the exact copies of what it matched,
+    so its members can appear in the other two tiers. `total` / `variant_total` /
+    `near_total` count each tier; `shown` is how many of the primary tier are
+    returned (capped by `top_n`).
     `near_truncated` means the near-miss pass stopped early: clusters may be
     missing, partial or split, so `near_total` is not a count, and `note` says so.
     An empty
@@ -550,8 +569,8 @@ class DuplicatesPayload(BaseModel):
 class HealthPayload(HealthReport):
     """Per-function smells (#871): the `archy health` report, as the tool returns it.
 
-    `findings` lists every function over a threshold, each with the smell, the
-    measured `value`, the `threshold` it is flagged from and a `reason`. `files`
+    `findings` lists every function or file over a threshold, each with the smell, the
+    measured `value`, the `threshold` and a `reason`. `files`
     holds each scanned file's code lines and finding count; `findings_per_kloc` is
     the LoC-weighted project number. `skipped` names files that could not be read
     or parsed, which are left out of every total and never counted as clean.

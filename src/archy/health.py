@@ -7,9 +7,11 @@ value it is flagged from, so a verdict always carries its reason.
 Only detectors that reproduced CodeScene's `cs review` in a pre-registered check are
 reported: four in #870 (`bench/health_repro_results.md`, pooled Jaccard of at least
 0.918 against the 0.80 bar) and Complex Method in #1160 (`docs/research/COMPLEX_METHOD_RESULT.md`,
-0.978 against 0.90). Complex Method uses CodeScene's own count (`archy.health_cc`), not the
-cyclomatic axis of `archy score`, which missed it at 0.673 (#870, #886); a report's
-``notes`` says so.
+0.978 against 0.90). Bumpy Road and
+the per-file Overall Code Complexity came in #1338 and #1339
+(`docs/research/BUMPY_ROAD_RESULT.md`, 0.871 and 0.980 against 0.80). Complex Method uses
+CodeScene's own count (`archy.health_cc`), not the cyclomatic axis of `archy score`, which
+missed it at 0.673 (#870, #886); a report's ``notes`` says so.
 
 What a report claims: "these functions are over these thresholds". It does not
 claim healthier code, fewer defects or better agent runs. The one project number,
@@ -23,31 +25,39 @@ listed in ``skipped`` with the reason and is left out of every total; it is neve
 counted as clean.
 
 archy:owns        FileFindings, FileHealth, HealthReport, compute_health,
-                  file_findings, function_findings, limits_for, python_files
+                  file_findings, function_findings, limits_for, python_files,
+                  refuse_dead_sections
 archy:mirrored-by HealthReport -> archy.cli_render_health, archy.mcp_payloads,
                   compute_health -> archy.cli_health, archy.mcp_runs_health,
+                  file_findings -> archy.smell_diff, bench.health_parity,
                   python_files -> archy.diff_since, archy.smell_diff
 """
 
 from __future__ import annotations
 
 import ast
+import io
+import math
 import os
 import warnings
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.gitlog import changed_python_since
 from archy.graph_discovery import (
     UNREADABLE_MESSAGE,
+    UnmatchedExcludeWarning,
     UnreadableDirectoryWarning,
     is_ignored_path,
+    unmatched_excludes,
     unreadable_directories,
 )
 from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.health_cc import cs_cyclomatic, is_elif
+from archy.health_bumps import bumpy_road_bumps
+from archy.health_cc import cs_cyclomatic, is_elif, mean_complexity
 from archy.health_churn import commits_per_file
 from archy.health_directives import (
     DirectiveError,
@@ -57,11 +67,14 @@ from archy.health_directives import (
 )
 from archy.health_models import (
     COMPLEX_METHOD_NOTE,
+    MODULE_SCOPE,
     SMELL_ARGUMENTS,
+    SMELL_BUMPY,
     SMELL_COMPLEX_METHOD,
     SMELL_CONDITIONAL,
     SMELL_LARGE,
     SMELL_NESTING,
+    SMELL_OVERALL,
     SMELLS,
     Finding,
     SkippedFile,
@@ -74,17 +87,16 @@ from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
 from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
 from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
 from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.health_walk import Function, module_functions
 from archy.layers_config import health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
-from archy.smell_thresholds import HealthRules
+from archy.smell_thresholds import SMELL_FIELD, HealthRules
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
-_Func = ast.FunctionDef | ast.AsyncFunctionDef
 _RECEIVERS = frozenset({"self", "cls"})
 _NESTING = (ast.If, ast.For, ast.AsyncFor, ast.While)
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 
 
 class FileHealth(BaseModel):
@@ -175,35 +187,19 @@ class HealthReport(BaseModel):
         return round(sum((f.commits or 0) * f.findings for f in self.files) / total, 3)
 
 
-def _functions(tree: ast.Module) -> list[tuple[str, _Func, bool]]:
-    """Top-level functions and methods of top-level classes, with a qualified name.
-
-    Functions nested in other functions are skipped, as in the #870 check, where
-    `cs` did not flag a five-parameter nested function.
-    """
-    found: list[tuple[str, _Func, bool]] = []
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            found.append((node.name, node, False))
-        elif isinstance(node, ast.ClassDef):
-            found.extend(
-                (f"{node.name}.{m.name}", m, True)
-                for m in node.body
-                if isinstance(m, ast.FunctionDef | ast.AsyncFunctionDef)
-            )
-    return found
-
-
 def _starts_with_receiver(positional: list[ast.arg]) -> bool:
     return bool(positional) and positional[0].arg in _RECEIVERS
 
 
-def _parameter_count(fn: _Func, *, is_method: bool) -> int:
+def _parameter_count(fn: Function, *, is_method: bool) -> int:
     a = fn.args
-    positional = [*a.posonlyargs, *a.args]
-    if is_method and _starts_with_receiver(positional):
-        positional = positional[1:]
-    return len(positional) + len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    positional = a.posonlyargs or a.args
+    receiver = 1 if is_method and _starts_with_receiver(positional) else 0
+    # `cs` counts nothing after a `/`, `*args` and `**kwargs` included.
+    if a.posonlyargs:
+        return len(positional) - receiver
+    rest = len(a.kwonlyargs) + (a.vararg is not None) + (a.kwarg is not None)
+    return len(positional) - receiver + rest
 
 
 def _is_code_line(line: str) -> bool:
@@ -212,7 +208,12 @@ def _is_code_line(line: str) -> bool:
     return bool(text) and not text.startswith("#")
 
 
-def _code_lines(fn: _Func, lines: list[str]) -> int:
+def _physical_lines(source: str) -> list[str]:
+    """Lines as Python numbers them. `splitlines()` also breaks on form feed and U+2028."""
+    return list(io.StringIO(source, newline=""))
+
+
+def _code_lines(fn: Function, lines: list[str]) -> int:
     """Lines from the `def` to the end that hold code: not blank, not comment-only."""
     span = lines[fn.lineno - 1 : fn.end_lineno]
     return sum(1 for ln in span if _is_code_line(ln))
@@ -224,16 +225,23 @@ def _adds_depth(parent: ast.AST, child: ast.AST) -> bool:
     return not (isinstance(parent, ast.If) and is_elif(parent, child))
 
 
+def _is_depth_leaf(parent: ast.AST, child: ast.AST) -> bool:
+    """A child that counts one level deeper without being descended into as a block."""
+    if isinstance(child, ast.ExceptHandler):
+        return True
+    return isinstance(child, ast.IfExp) and isinstance(parent, ast.Assign | ast.Expr)
+
+
 def _nesting_depth(node: ast.AST, current: int = 0) -> int:
-    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary)."""
+    """Deepest nesting (`if`, `for`, `while`, `except`, assign/expr ternary).
+
+    A function or class defined inside counts into the one around it, at the depth it
+    sits at, as `cs` counts it.
+    """
     deepest = current
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, _SCOPES):
-            continue
         step = 1 if _adds_depth(node, child) else 0
-        if isinstance(child, ast.ExceptHandler) or (
-            isinstance(child, ast.IfExp) and isinstance(node, ast.Assign | ast.Expr)
-        ):
+        if _is_depth_leaf(node, child):
             deepest = max(deepest, current + 1)
         deepest = max(deepest, _nesting_depth(child, current + step))
     return deepest
@@ -243,7 +251,7 @@ def _bool_ops(expr: ast.AST) -> int:
     return sum(len(n.values) - 1 for n in ast.walk(expr) if isinstance(n, ast.BoolOp))
 
 
-def _max_condition_bool_ops(fn: _Func) -> int:
+def _max_condition_bool_ops(fn: Function) -> int:
     """The most boolean operators in any one `if` or `while` condition."""
     return max(
         (_bool_ops(n.test) for n in ast.walk(fn) if isinstance(n, ast.If | ast.While)),
@@ -261,7 +269,7 @@ class FileFindings(BaseModel):
     notes: tuple[str, ...] = ()
 
 
-def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
+def _measures(fn: Function, lines: list[str], is_method: bool, limits: Thresholds) -> tuple:
     return (
         (
             SMELL_ARGUMENTS,
@@ -283,7 +291,76 @@ def _measures(fn: _Func, lines: list[str], is_method: bool, limits: Thresholds) 
             limits.min_cyclomatic,
             "cyclomatic complexity",
         ),
+        (SMELL_BUMPY, bumpy_road_bumps(fn), limits.min_bumps, "bumps"),
     )
+
+
+class _FileScan(NamedTuple):
+    """What measuring one function needs from its file."""
+
+    path: str
+    lines: list[str]
+    limits: Thresholds
+    own_directives: dict[int, str]
+
+
+class _FunctionScan(NamedTuple):
+    """One function's findings, the directive lines it used, and its notes."""
+
+    kept: list[Finding]
+    suppressed: list[Finding]
+    used: set[int]
+    notes: list[str]
+
+
+def _function_scan(name: str, fn: Function, is_method: bool, scan: _FileScan) -> _FunctionScan:
+    """Measure `fn`, splitting its findings by the directives above it."""
+    limits = scan.limits
+    start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
+    above = directives_above(start, scan.own_directives)
+    off = {d.smell for d in above}
+    kept: list[Finding] = []
+    suppressed: list[Finding] = []
+    flagged: set[str] = set()
+    for smell, value, threshold, unit in _measures(fn, scan.lines, is_method, limits):
+        if value < threshold or smell in limits.disabled:
+            continue
+        finding = Finding(
+            path=scan.path,
+            function=name,
+            line=fn.lineno,
+            smell=smell,
+            value=value,
+            threshold=threshold,
+            unit=unit,
+        )
+        flagged.add(smell)
+        (suppressed if smell in off else kept).append(finding)
+    notes = [
+        f"{scan.path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
+        for d in above
+        if d.smell not in flagged and d.smell != SMELL_OVERALL
+    ]
+    return _FunctionScan(kept, suppressed, {d.line for d in above}, notes)
+
+
+def _module_findings(tree: ast.Module, path: str, limits: Thresholds) -> list[Finding]:
+    """The findings about the file as a whole. No comment suppresses one."""
+    mean = None if SMELL_OVERALL in limits.disabled else mean_complexity(tree)
+    if mean is None or mean <= limits.max_mean_cyclomatic:
+        return []
+    return [
+        Finding(
+            path=path,
+            function=MODULE_SCOPE,
+            line=1,
+            smell=SMELL_OVERALL,
+            # Rounded up, so a mean just over the limit never reads as the limit.
+            value=math.ceil(round(mean * 100, 6)) / 100,
+            threshold=limits.max_mean_cyclomatic,
+            unit=SMELL_FIELD[SMELL_OVERALL][1],
+        )
+    ]
 
 
 def file_findings(
@@ -301,40 +378,27 @@ def file_findings(
     """
     limits = thresholds or Thresholds()
     tree = ast.parse(source)
-    lines = source.splitlines()
+    lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
-    kept: list[Finding] = []
+    kept = _module_findings(tree, path, limits)
     suppressed: list[Finding] = []
-    notes: list[str] = []
+    notes = [
+        f"{path}:{n}: disable={smell} does nothing; "
+        "a file-level smell can only be turned off in archy.yaml"
+        for n, smell in directives.own.items()
+        if smell == SMELL_OVERALL
+    ]
     used: set[int] = set()
-    for name, fn, is_method in _functions(tree):
-        start = min([fn.lineno, *(d.lineno for d in fn.decorator_list)])
-        above = directives_above(start, directives.own)
-        used.update(d.line for d in above)
-        off = {d.smell for d in above}
-        flagged: set[str] = set()
-        for smell, value, threshold, unit in _measures(fn, lines, is_method, limits):
-            if value < threshold or smell in limits.disabled:
-                continue
-            finding = Finding(
-                path=path,
-                function=name,
-                line=fn.lineno,
-                smell=smell,
-                value=value,
-                threshold=threshold,
-                unit=unit,
-            )
-            flagged.add(smell)
-            (suppressed if smell in off else kept).append(finding)
-        notes.extend(
-            f"{path}:{d.line}: disable={d.smell} on {name} suppresses nothing"
-            for d in above
-            if d.smell not in flagged
-        )
+    for name, fn, is_method in module_functions(tree):
+        found = _function_scan(name, fn, is_method, _FileScan(path, lines, limits, directives.own))
+        kept.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
+        used.update(found.used)
     notes.extend(
         f"{path}:{n}: an archy directive above no function does nothing"
         for n in stray_directives(directives.own, used)
+        if directives.own[n] != SMELL_OVERALL
     )
     notes.extend(
         f"{path}:{n}: an archy directive after code is not supported; "
@@ -352,7 +416,7 @@ def function_findings(
 
 
 def _code_line_count(source: str) -> int:
-    return sum(1 for ln in source.splitlines() if _is_code_line(ln))
+    return sum(1 for ln in _physical_lines(source) if _is_code_line(ln))
 
 
 def _since_note(since: str, *, found: int) -> str:
@@ -384,7 +448,7 @@ def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     return rules.default
 
 
-def _refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
+def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
     """Raise ValueError naming a `health.paths` glob that matches no file of the project.
 
     A section that matches nothing looks exactly like a section that is working, so it is
@@ -425,6 +489,8 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
             if _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
         ]
         found.extend(Path(folder, name) for name in files if name.endswith(".py"))
+    for message in unmatched_excludes(root, ignored_dirs=ignored, extra_roots=extra_roots):
+        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
 
 
@@ -445,6 +511,51 @@ def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
             raise ValueError(f"No scanned Python file matches {ref!r}.{hint}")
         chosen.update({p: known[p] for p in hits})
     return chosen
+
+
+def _warn_unreadable(root: Path, scan_kwargs: dict) -> tuple[str, ...]:
+    """Warn once per directory the scan could not read, and return them."""
+    unreadable = unreadable_directories(
+        root,
+        frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
+        tuple(scan_kwargs.get("extra_roots", ())),
+    )
+    for name in unreadable:
+        warnings.warn(
+            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=3
+        )
+    return unreadable
+
+
+def _scan_files(
+    known: dict[str, Path], rules: HealthRules, commits: dict[str, int], notes: list[str]
+) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
+    """Read and measure each file in path order; its notes are appended to `notes`."""
+    scanned: list[FileHealth] = []
+    findings: list[Finding] = []
+    suppressed: list[Finding] = []
+    skipped: list[SkippedFile] = []
+    for rel in sorted(known):
+        try:
+            source = known[rel].read_text(encoding="utf-8")
+            found = file_findings(source, rel, limits_for(rules, rel))
+        except DirectiveError:
+            raise
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
+            continue
+        findings.extend(found.kept)
+        suppressed.extend(found.suppressed)
+        notes.extend(found.notes)
+        scanned.append(
+            FileHealth(
+                path=rel,
+                code_lines=_code_line_count(source),
+                findings=len(found.kept),
+                commits=commits.get(rel),
+            )
+        )
+    return scanned, findings, suppressed, skipped
 
 
 def compute_health(
@@ -471,16 +582,8 @@ def compute_health(
     """
     rules = health_rules(root)
     known = python_files(root, scan_kwargs)
-    _refuse_dead_sections(rules, known)
-    unreadable = unreadable_directories(
-        root,
-        frozenset(scan_kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
-        tuple(scan_kwargs.get("extra_roots", ())),
-    )
-    for name in unreadable:
-        warnings.warn(
-            UNREADABLE_MESSAGE.format(name=name), UnreadableDirectoryWarning, stacklevel=2
-        )
+    refuse_dead_sections(rules, known)
+    unreadable = _warn_unreadable(root, scan_kwargs)
     if files:
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]
@@ -498,30 +601,7 @@ def compute_health(
         # the note must say so rather than describe files that were then dropped.
         notes.insert(1, _since_note(since, found=len(known)))
     commits = commits_per_file(root, known) if churn else {}
-    scanned: list[FileHealth] = []
-    findings: list[Finding] = []
-    suppressed: list[Finding] = []
-    skipped: list[SkippedFile] = []
-    for rel in sorted(known):
-        try:
-            source = known[rel].read_text(encoding="utf-8")
-            found = file_findings(source, rel, limits_for(rules, rel))
-        except DirectiveError:
-            raise
-        except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
-            skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
-            continue
-        findings.extend(found.kept)
-        suppressed.extend(found.suppressed)
-        notes.extend(found.notes)
-        scanned.append(
-            FileHealth(
-                path=rel,
-                code_lines=_code_line_count(source),
-                findings=len(found.kept),
-                commits=commits.get(rel),
-            )
-        )
+    scanned, findings, suppressed, skipped = _scan_files(known, rules, commits, notes)
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),

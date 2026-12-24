@@ -85,7 +85,7 @@ GIT_REV_PARSE_ARGS = frozenset(
         "--quiet",
     }
 )
-GIT_LOG_ARGS = frozenset({"-M", "--name-status", "--format=", "--format=%H", "-1"})
+GIT_LOG_ARGS = frozenset({"-M", "-z", "--name-status", "--format=", "--format=%H", "-1"})
 # `blame` reads line history, `diff` and `ls-files` list paths: none can write.
 GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
 GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
@@ -180,14 +180,17 @@ READ_ONLY_COMMANDS: list[list[str]] = [
 # --- claim: archy makes no network connections ------------------------------------
 
 
+def _absolute_imports(node: ast.AST) -> list[str]:
+    """The dotted names an import statement takes from outside its own package."""
+    if isinstance(node, ast.Import):
+        return [a.name for a in node.names]
+    if not isinstance(node, ast.ImportFrom) or node.level != 0:
+        return []
+    return [node.module] if node.module else []
+
+
 def _imported_top_level_names(tree: ast.AST) -> set[str]:
-    names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(a.name.split(".")[0] for a in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            names.add(node.module.split(".")[0])
-    return names
+    return {name.split(".")[0] for node in ast.walk(tree) for name in _absolute_imports(node)}
 
 
 def test_source_imports_no_network_module():
@@ -384,6 +387,27 @@ def _process_module_aliases(tree: ast.AST) -> set[str]:
     return aliases
 
 
+def _banned_attribute(node: ast.AST, aliases: set[str]) -> str | None:
+    """`os.system` and the like, on a name a process module was imported as."""
+    if not isinstance(node, ast.Attribute) or not isinstance(node.value, ast.Name):
+        return None
+    if node.value.id not in aliases or not _BANNED_PROCESS_NAME.match(node.attr):
+        return None
+    return f"{node.value.id}.{node.attr}"
+
+
+def _banned_imports(node: ast.AST) -> list[str]:
+    if not isinstance(node, ast.ImportFrom) or node.level != 0:
+        return []
+    if node.module not in _PROCESS_MODULES:
+        return []
+    return [
+        f"from {node.module} import {a.name}"
+        for a in node.names
+        if _BANNED_PROCESS_NAME.match(a.name)
+    ]
+
+
 def _banned_process_uses(tree: ast.AST) -> list[str]:
     """Every spelling of a spawn other than `subprocess.run`, by attribute or import.
 
@@ -394,23 +418,12 @@ def _banned_process_uses(tree: ast.AST) -> list[str]:
     aliases = _process_module_aliases(tree)
     found: list[str] = []
     for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in aliases
-            and _BANNED_PROCESS_NAME.match(node.attr)
-        ):
-            found.append(f"{node.value.id}.{node.attr}")
-        elif (
-            isinstance(node, ast.ImportFrom) and node.module in _PROCESS_MODULES and node.level == 0
-        ):
-            found.extend(
-                f"from {node.module} import {a.name}"
-                for a in node.names
-                if _BANNED_PROCESS_NAME.match(a.name)
-            )
+        if attribute := _banned_attribute(node, aliases):
+            found.append(attribute)
         elif isinstance(node, ast.keyword) and node.arg == "shell":
             found.append("shell=")
+        else:
+            found.extend(_banned_imports(node))
     return found
 
 
@@ -489,6 +502,25 @@ def _run_matrix_recording_spawns(proj_commands: list[list[str]]) -> list[list[st
     return list(_spawn_records)
 
 
+def _is_read_only_git_arg(subcommand: str, arg: str) -> bool:
+    """Is `arg` one archy may pass to this git subcommand?"""
+    if subcommand == "show":
+        return arg.startswith("HEAD:")
+    if subcommand == "rev-parse":
+        return arg in GIT_REV_PARSE_ARGS or arg.startswith("--since=") or arg.endswith("^{commit}")
+    exact = {
+        "archive": GIT_ARCHIVE_ARGS,
+        "blame": GIT_BLAME_ARGS,
+        "diff": GIT_DIFF_ARGS,
+        "ls-files": GIT_LS_FILES_ARGS,
+        "ls-tree": GIT_LS_TREE_ARGS,
+    }
+    if subcommand in exact:
+        return arg in exact[subcommand]
+    # What is left is `log`, which also takes a date floor and a revision range.
+    return arg in GIT_LOG_ARGS | {"--root"} or arg.startswith("--since=") or ".." in arg
+
+
 def _assert_read_only_git(recorded: list[list[str]]) -> None:
     assert recorded, "no subprocess ran, so this test observed nothing"
     # The one global option archy sets: print non-ASCII paths as UTF-8, not octal-escaped.
@@ -500,33 +532,7 @@ def _assert_read_only_git(recorded: list[list[str]]) -> None:
         assert argv[0] == "git", argv
         assert argv[1] == "-C", argv
         assert argv[3] in GIT_SUBCOMMANDS, argv
-        rest = argv[4:]
-        if argv[3] == "rev-parse":
-            bad = [
-                a
-                for a in rest
-                if a not in GIT_REV_PARSE_ARGS
-                and not a.startswith("--since=")
-                and not a.endswith("^{commit}")
-            ]
-        elif argv[3] == "archive":
-            bad = [a for a in rest if a not in GIT_ARCHIVE_ARGS]
-        elif argv[3] == "show":
-            bad = [a for a in rest if not a.startswith("HEAD:")]
-        elif argv[3] in {"blame", "diff", "ls-files", "ls-tree"}:
-            allowed = {
-                "blame": GIT_BLAME_ARGS,
-                "diff": GIT_DIFF_ARGS,
-                "ls-files": GIT_LS_FILES_ARGS,
-                "ls-tree": GIT_LS_TREE_ARGS,
-            }[argv[3]]
-            bad = [a for a in rest if a not in allowed]
-        else:
-            bad = [
-                a
-                for a in rest
-                if a not in GIT_LOG_ARGS and not a.startswith("--since=") and ".." not in a
-            ]
+        bad = [a for a in argv[4:] if not _is_read_only_git_arg(argv[3], a)]
         assert bad == [], argv
     assert {argv[3] for argv in recorded} == GIT_SUBCOMMANDS
 
@@ -673,6 +679,27 @@ def _call_every_mcp_tool(proj: Path) -> int:
     return len(tools)
 
 
+def test_recording_a_score_appends_to_history_and_writes_nothing_else(sandbox):
+    """The one write under a read-only annotation that the page names."""
+    from archy.mcp import create_server
+
+    proj, home = sandbox
+    server = create_server()
+    asyncio.run(server.call_tool("archy_score", {"path": str(proj)}))  # builds the cache
+    time.sleep(0.3)
+    history = proj / ".archy" / "history.jsonl"
+    rows = history.read_text().splitlines() if history.exists() else []
+    before_p, before_h = _snapshot(proj), _snapshot(home)
+
+    asyncio.run(server.call_tool("archy_score", {"path": str(proj), "record": True}))
+    time.sleep(0.3)
+
+    assert len(history.read_text().splitlines()) == len(rows) + 1
+    changed = set(_changed(before_p, _snapshot(proj)))
+    assert changed - {".archy/index.db"} == {".archy/history.jsonl"}
+    assert _changed(before_h, _snapshot(home)) == []
+
+
 def test_mcp_tools_write_only_cache_and_baseline(sandbox):
     """Read-only tools may populate the derived cache; only archy_snapshot writes the baseline."""
     from archy.mcp import create_server
@@ -711,6 +738,7 @@ def test_mcp_tools_write_only_cache_and_baseline(sandbox):
 
 GLOBAL_INSTALL_WRITES = [
     ".claude.json",
+    ".claude/archy-permissions.json",
     ".claude/settings.json",
     ".codex/config.toml",
     ".config/opencode/opencode.json",
@@ -721,6 +749,7 @@ GLOBAL_INSTALL_WRITES = [
 ]
 
 LOCAL_INSTALL_WRITES = [
+    ".claude/archy-permissions.json",
     ".claude/settings.json",
     ".codex/config.toml",
     ".continue/mcpServers/archy.yaml",

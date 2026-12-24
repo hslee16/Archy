@@ -184,6 +184,49 @@ def _check_gate_exit_codes(archy_path: str, root: Path) -> int:
     return 0
 
 
+def _check_installed_version(archy_path: str, root: Path) -> int:
+    version_proc = _run(archy_path, "--version", cwd=root)
+    if version_proc.returncode != 0:
+        return _fail("`archy --version`", version_proc)
+
+    # Guard against testing the WRONG archy. `shutil.which` returns whatever
+    # PATH offers, and a machine with a global tool install can shadow the
+    # venv: a protocol test written during #391 silently ran against a
+    # year-old archy from PATH and passed 5 of 6 assertions against it.
+    installed = _run(sys.executable, "-c", "import archy; print(archy.__version__)", cwd=root)
+    if installed.returncode != 0:
+        return _fail("importing the installed archy", installed)
+    expected = installed.stdout.strip()
+    if expected not in version_proc.stdout:
+        print(
+            f"FAIL: PATH `archy` reports {version_proc.stdout.strip()!r} but the "
+            f"importable package is {expected!r}. The smoke test would be checking "
+            "a different build than the one just installed.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"OK   archy on PATH: {archy_path}")
+    print(f"OK   {version_proc.stdout.strip()} matches the installed package")
+    return 0
+
+
+def _check_commands(archy_path: str, pkg: Path, root: Path) -> int:
+    score_proc = _run(archy_path, "score", str(pkg), cwd=root)
+    if score_proc.returncode != 0:
+        return _fail("`archy score`", score_proc)
+    if "archy score:" not in score_proc.stdout:
+        print("FAIL: `archy score` output missing 'archy score:' line", file=sys.stderr)
+        print(score_proc.stdout, file=sys.stderr)
+        return 1
+    print("OK   archy score completed with recognisable output")
+
+    cycles_proc = _run(archy_path, "cycles", str(pkg), cwd=root)
+    if cycles_proc.returncode != 0:
+        return _fail("`archy cycles`", cycles_proc)
+    print("OK   archy cycles completed")
+    return 0
+
+
 def main() -> int:
     archy_path = shutil.which("archy")
     if archy_path is None:
@@ -194,43 +237,10 @@ def main() -> int:
         root = Path(tmp)
         pkg = _make_fixture(root)
 
-        version_proc = _run(archy_path, "--version", cwd=root)
-        if version_proc.returncode != 0:
-            return _fail("`archy --version`", version_proc)
-
-        # Guard against testing the WRONG archy. `shutil.which` returns whatever
-        # PATH offers, and a machine with a global tool install can shadow the
-        # venv: a protocol test written during #391 silently ran against a
-        # year-old archy from PATH and passed 5 of 6 assertions against it.
-        installed = _run(sys.executable, "-c", "import archy; print(archy.__version__)", cwd=root)
-        if installed.returncode != 0:
-            return _fail("importing the installed archy", installed)
-        expected = installed.stdout.strip()
-        if expected not in version_proc.stdout:
-            print(
-                f"FAIL: PATH `archy` reports {version_proc.stdout.strip()!r} but the "
-                f"importable package is {expected!r}. The smoke test would be checking "
-                "a different build than the one just installed.",
-                file=sys.stderr,
-            )
-            return 1
-        print(f"OK   archy on PATH: {archy_path}")
-        print(f"OK   {version_proc.stdout.strip()} matches the installed package")
-
-        score_proc = _run(archy_path, "score", str(pkg), cwd=root)
-        if score_proc.returncode != 0:
-            return _fail("`archy score`", score_proc)
-        if "archy score:" not in score_proc.stdout:
-            print("FAIL: `archy score` output missing 'archy score:' line", file=sys.stderr)
-            print(score_proc.stdout, file=sys.stderr)
-            return 1
-        print("OK   archy score completed with recognisable output")
-
-        cycles_proc = _run(archy_path, "cycles", str(pkg), cwd=root)
-        if cycles_proc.returncode != 0:
-            return _fail("`archy cycles`", cycles_proc)
-        print("OK   archy cycles completed")
-
+        if (rc := _check_installed_version(archy_path, root)) != 0:
+            return rc
+        if (rc := _check_commands(archy_path, pkg, root)) != 0:
+            return rc
         if (rc := _check_gate_exit_codes(archy_path, root)) != 0:
             return rc
         if (rc := _check_mcp_surface(archy_path, root)) != 0:

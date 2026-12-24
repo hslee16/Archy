@@ -41,7 +41,10 @@ encode at least one:
    unreadable as a node list).
 3. **DSM back-edges** - under topological ordering, a cell below the diagonal
    marks an edge whose source row comes after its target column (`row > col`).
-   The view shows which module pairs close cycles.
+   The view shows which module pairs close cycles. SCC members are ordered to
+   minimise backward edges within the component (exact for small SCCs, greedy
+   for very large ones), so an isomorphic cycle no longer changes its count
+   when its modules are renamed.
 4. **score trajectory** - the five axes from `history.jsonl`; archy's founding
    story ("cycle count doubled over six weeks and nobody noticed").
 

@@ -2,16 +2,17 @@
 
 ## Community Compact
 
-**Read this first: archy is active, and pointed at the loop rather than the
-surface area.** It spent 2026-07-27 to 2026-09-02 in maintenance, deliberately,
+**Read this first: work on archy is pointed at the loop rather than the
+surface area.** The project's current status is at the top of
+[`docs/ROADMAP.md`](docs/ROADMAP.md). It spent 2026-07-27 to 2026-09-02 in maintenance, deliberately,
 after its premise was measured four times and came back rare each time. It
 reopened on 2026-09-02 to test one more population, coding agents running a
 small model on local hardware ([#408](https://github.com/hslee16/archy/issues/408)).
 That question is now **closed, as six interventions, none positive**, two of
 them measured as costing more than their control (Study 8 in
 [`docs/WHAT_DIDNT_WORK.md`](docs/WHAT_DIDNT_WORK.md#study-8-pushing-the-fact-at-the-model-costs-more-twice)).
-The project stayed active; the banner in [`README.md`](README.md) says where it
-went instead.
+The direction note in [`docs/BACKGROUND.md`](docs/BACKGROUND.md#status) says where
+the work went instead.
 
 This changes what you should expect, so it is said here rather than discovered
 after you have spent a weekend: **work goes deeper into the loop archy already
@@ -33,16 +34,13 @@ What the maintainer commits to:
 - Review pull requests, including feature PRs. A narrow focus means I am not
   *driving* features outside it; it does not mean I will reject yours unread.
 - Keep CI green and the released package working.
+- Keep [`docs/ROADMAP.md`](docs/ROADMAP.md) current. It names direction, not
+  dates; [`docs/FUTURE.md`](docs/FUTURE.md) is a historical record.
 - No surprise re-licensing. archy is MIT and intended to stay that way. Any change would be announced in advance with rationale; released versions stay under their original license.
 - No commercial-feature gating in the OSS package. If a hosted version of archy ever exists, the OSS package will never be the lesser product.
 
 What the maintainer no longer commits to:
 
-- A general forward roadmap. [`docs/ROADMAP.md`](docs/ROADMAP.md) and
-  [`docs/FUTURE.md`](docs/FUTURE.md) stay closed and are kept as a record of
-  what was considered and why; several items in them rest on a claim that has
-  since been retracted, and reopening the project did not reopen them. What is
-  planned lives in the open issues, not in a roadmap file.
 - Building requested features myself, on any timeline.
 
 What contributors are asked to do:
@@ -115,6 +113,13 @@ rule. The headers check fails when a public symbol or a mirror set changes
 without the derived block being regenerated; run `uv run archy conventions .
 --emit-headers --write` to regenerate it, and never hand-edit a block, because
 the next regeneration discards the edit.
+
+`uv sync` installs the runtime and dev dependencies from `uv.lock`, and `uv run
+ruff format` applies the formatting. One pytest case
+(`test_pagerank_matches_networkx_when_available`) compares archy's hand-rolled
+`_pagerank` against `nx.pagerank`, which needs numpy and scipy. They are not in
+the default install (archy stays scientific-stack free); to run that test, sync
+the optional `parity` group with `uv sync --group parity`.
 
 ### If review finds something in code you did not touch
 

@@ -47,12 +47,16 @@ from pathlib import Path
 
 MARKER = "<!-- archy-score-delta -->"
 BOT = "github-actions[bot]"
-AXES = ("modularity", "acyclicity", "depth", "equality", "complexity")
+# The axes the comment lists. Acyclicity is left out: it sat at 1.0 on every PR.
+# It still counts toward the overall score.
+AXES = ("modularity", "depth", "equality", "complexity")
 # Below this absolute overall change the score counts as unchanged: it is noise.
 NOISE = 0.0005
 # A drop past this is flagged as a regression. Mirrors `archy score --strict`'s
 # default tolerance, so the comment and the gate agree on what counts.
 TOLERANCE = 0.02
+# 0.01 - 0.03 is -0.019999999999999997 in binary.
+FLOAT_SLACK = 1e-9
 API_DEFAULT = "https://api.github.com"
 NO_CHANGE = "\N{HEAVY MINUS SIGN}"
 # A real score file is a few hundred bytes; anything near this is not one.
@@ -100,11 +104,11 @@ def _arrow(d: float) -> str:
 
 
 def _verdict(d: float) -> str:
-    if d <= -TOLERANCE:
+    if d <= -TOLERANCE + FLOAT_SLACK:
         return f"🔴 **regression** (drop of {TOLERANCE:g} or more)"
-    if d < -NOISE:
+    if d < -NOISE - FLOAT_SLACK:
         return "⚠️ slight drop"
-    if d > NOISE:
+    if d > NOISE + FLOAT_SLACK:
         return "✅ improved"
     return f"{NO_CHANGE} no change"
 
@@ -211,22 +215,32 @@ def load_health(path: str) -> dict[str, object] | None:
         return None
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
         return None
+    return _checked_health(data)
+
+
+def _checked_health(data: dict[str, object]) -> dict[str, object] | None:
+    """The fields of a decoded report, each checked, or None if any is malformed."""
     checked: dict[str, list[dict[str, object]]] = {}
     for name in ("findings", "suppressed"):
         entries = _checked_findings(data.get(name, []))
         if entries is None:
             return None
         checked[name] = entries
-    files = data.get("files")
-    skipped = data.get("skipped")
-    removed = data.get("since_removed")
+    loosened = data.get("loosened", [])
+    if not isinstance(loosened, list) or not all(isinstance(rule, str) for rule in loosened):
+        return None
     return {
         "findings": checked["findings"],
         "suppressed": checked["suppressed"],
-        "files_scanned": len(files) if isinstance(files, list) else 0,
-        "skipped": len(skipped) if isinstance(skipped, list) else 0,
-        "removed": len(removed) if isinstance(removed, list) else 0,
+        "files_scanned": _length(data.get("files")),
+        "skipped": _length(data.get("skipped")),
+        "removed": _length(data.get("since_removed")),
+        "loosened": [_text(rule) for rule in loosened],
     }
+
+
+def _length(value: object) -> int:
+    return len(value) if isinstance(value, list) else 0
 
 
 def _identity(f: dict[str, object]) -> Finding:
@@ -250,6 +264,22 @@ def _listed(heading: str, items: list[dict[str, object]]) -> list[str]:
     return lines
 
 
+def _loosened_by(finding: dict[str, object], rules: list[str]) -> bool:
+    """Whether a new loosening on the head side affects this finding's smell."""
+    prefix = f"{finding['smell']}: "
+    return any(prefix in rule for rule in rules)
+
+
+def _listed_loosenings(rules: list[str]) -> list[str]:
+    if not rules:
+        return []
+    shown = rules[:MAX_LISTED]
+    lines = ["", f"**Loosened thresholds ({len(rules)}):**", *(f"- {rule}" for rule in shown)]
+    if len(rules) > len(shown):
+        lines.append(f"- ... and {len(rules) - len(shown)} more not shown")
+    return lines
+
+
 def render_smells(base: dict[str, object] | None, head: dict[str, object] | None) -> str:
     """The smells block, or "" when no health file was handed over at all.
 
@@ -258,63 +288,86 @@ def render_smells(base: dict[str, object] | None, head: dict[str, object] | None
     """
     if head is None and base is None:
         return ""
-    lines = ["", "### Smells in changed files (archy health)", ""]
+    heading = ["", "### Smells in changed files (archy health)", ""]
+    return "\n".join(heading + _smell_lines(base, head)) + "\n"
+
+
+def _smell_lines(base: dict[str, object] | None, head: dict[str, object] | None) -> list[str]:
     if head is None:
-        lines.append("⚠️ Could not run `archy health` on this PR's head. See the job log.")
-        return "\n".join(lines) + "\n"
-    findings = head["findings"]
-    suppressed = head["suppressed"]
-    assert isinstance(findings, list)
-    assert isinstance(suppressed, list)
+        return ["⚠️ Could not run `archy health` on this PR's head. See the job log."]
     scanned = int(str(head["files_scanned"]))
     if scanned == 0:
-        lines.append(
+        return [
             "No Python file in scope changed in this PR, so there is nothing to compare. "
             "That says nothing about the rest of the project."
-        )
-        return "\n".join(lines) + "\n"
+        ]
     if base is None:
-        lines.append(
-            f"**{len(findings)} finding(s)** in {scanned} changed file(s) "
-            "(no comparable report on the base)."
-        )
-        lines += _listed("Findings", findings)
-        lines += _listed("Suppressed by `# archy: disable`", suppressed)
-        return "\n".join(lines) + "\n"
-    base_findings = base["findings"]
-    base_suppressed = base["suppressed"]
-    assert isinstance(base_findings, list)
-    assert isinstance(base_suppressed, list)
+        return _head_only_lines(head, scanned)
+    return _compared_lines(base, head, scanned)
+
+
+def _records(report: dict[str, object], name: str) -> list[dict[str, object]]:
+    """One list of findings out of a report `load_health` built."""
+    records = report[name]
+    assert isinstance(records, list)
+    return records
+
+
+def _head_only_lines(head: dict[str, object], scanned: int) -> list[str]:
+    findings = _records(head, "findings")
+    lines = [
+        f"**{len(findings)} finding(s)** in {scanned} changed file(s) "
+        "(no comparable report on the base)."
+    ]
+    lines += _listed("Findings", findings)
+    lines += _listed("Suppressed by `# archy: disable`", _records(head, "suppressed"))
+    return lines
+
+
+def _compared_lines(base: dict[str, object], head: dict[str, object], scanned: int) -> list[str]:
+    findings = _records(head, "findings")
+    suppressed = _records(head, "suppressed")
+    base_findings = _records(base, "findings")
     base_ids = {_identity(f) for f in base_findings}
-    head_ids = {_identity(f) for f in findings}
-    base_suppressed_ids = {_identity(f) for f in base_suppressed}
-    head_suppressed_ids = {_identity(f) for f in suppressed}
+    base_suppressed_ids = {_identity(f) for f in _records(base, "suppressed")}
+    accounted_ids = {_identity(f) for f in (*findings, *suppressed)}
+    newly_loosened = _newly_loosened(base, head)
     new = [f for f in findings if _identity(f) not in base_ids]
     fixed = [
         f
         for f in base_findings
-        if _identity(f) not in head_ids and _identity(f) not in head_suppressed_ids
+        if _identity(f) not in accounted_ids and not _loosened_by(f, newly_loosened)
     ]
     newly_suppressed = [f for f in suppressed if _identity(f) not in base_suppressed_ids]
     change = len(findings) - len(base_findings)
-    lines.append(
+    lines = [
         f"**Findings: {len(base_findings)} → {len(findings)} ({change:+d})** "
         f"in {scanned} changed file(s)"
-    )
+    ]
     lines += _listed("New", new)
     lines += _listed("Fixed", fixed)
     lines += _listed("Newly suppressed by `# archy: disable`", newly_suppressed)
+    lines += _listed_loosenings(newly_loosened)
+    return [*lines, "", _footnote(head)]
+
+
+def _footnote(head: dict[str, object]) -> str:
     notes = [
         "Counts only the files this PR changed, by (file, function, smell). A moved or "
         "renamed function shows as one fixed and one new finding.",
-        "Complex Method is not reported (it did not reproduce CodeScene's count, #870), "
-        "so its absence is not a clean result.",
         "Non-blocking.",
     ]
     if int(str(head["skipped"])):
         notes.insert(1, f"{head['skipped']} file(s) could not be parsed and are left out.")
-    lines += ["", "_" + " ".join(notes) + "_"]
-    return "\n".join(lines) + "\n"
+    return "_" + " ".join(notes) + "_"
+
+
+def _newly_loosened(base: dict[str, object], head: dict[str, object]) -> list[str]:
+    base_loosened = base.get("loosened", [])
+    head_loosened = head.get("loosened", [])
+    assert isinstance(base_loosened, list)
+    assert isinstance(head_loosened, list)
+    return [rule for rule in head_loosened if rule not in base_loosened]
 
 
 class Unavailable(Exception):
@@ -354,21 +407,27 @@ def find_comment(client: Client, pr: int) -> int | None:
     else that merely contains the marker can neither be edited nor hide ours."""
     page = 1
     while True:
-        status, payload = client.request("GET", f"issues/{pr}/comments?per_page=100&page={page}")
-        if status != 200 or not isinstance(payload, list):
-            raise Unavailable(f"listing PR comments failed: HTTP {status}")
+        payload = _comments_page(client, pr, page)
         for comment in payload:
-            user = comment.get("user") if isinstance(comment, dict) else None
-            if (
-                isinstance(comment, dict)
-                and isinstance(user, dict)
-                and user.get("login") == BOT
-                and MARKER in str(comment.get("body", ""))
-            ):
+            if isinstance(comment, dict) and _is_ours(comment):
                 return int(comment["id"])
         if len(payload) < 100:
             return None
         page += 1
+
+
+def _comments_page(client: Client, pr: int, page: int) -> list[object]:
+    status, payload = client.request("GET", f"issues/{pr}/comments?per_page=100&page={page}")
+    if status != 200 or not isinstance(payload, list):
+        raise Unavailable(f"listing PR comments failed: HTTP {status}")
+    return payload
+
+
+def _is_ours(comment: dict[str, object]) -> bool:
+    user = comment.get("user")
+    if not isinstance(user, dict) or user.get("login") != BOT:
+        return False
+    return MARKER in str(comment.get("body", ""))
 
 
 def find_pr(client: Client, head: str, head_sha: str) -> int | None:
@@ -400,7 +459,7 @@ def upsert(client: Client, pr: int, body: str) -> str:
     return verb
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("base_json")
     parser.add_argument("head_json")
@@ -410,8 +469,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--head-sha", help="the head SHA that was scored, with --head")
     parser.add_argument("--health-base", help="`archy health --format json` for the base")
     parser.add_argument("--health-head", help="`archy health --format json` for the PR head")
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
 
+
+def _body(args: argparse.Namespace) -> str:
     base_sha = args.base_sha.strip()
     # Cosmetic, but it lands in a comment, so only a hex SHA is echoed.
     base_sha = base_sha[:7] if re.fullmatch(r"[0-9a-f]{7,40}", base_sha) else "unknown"
@@ -421,26 +482,53 @@ def main(argv: list[str] | None = None) -> int:
             load_health(args.health_base) if args.health_base else None,
             load_health(args.health_head) if args.health_head else None,
         )
+    return body
+
+
+def _write_summary(body: str) -> None:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as fh:
             fh.write(body.replace(MARKER + "\n", "", 1))
 
+
+def _can_find_pr(args: argparse.Namespace) -> bool:
+    return args.pr is not None or bool(args.head and args.head_sha)
+
+
+def _commenting_client(args: argparse.Namespace) -> Client | None:
+    """A client, or None when there is no PR to find or no token to write with."""
     token = os.environ.get("GITHUB_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY")
-    if (args.pr is None and not (args.head and args.head_sha)) or not token or not repo:
-        print("::notice::no PR comment written (no PR number or token); see the job summary")
-        return 0
-    client = Client(os.environ.get("GITHUB_API_URL", API_DEFAULT), repo, token)
+    if not _can_find_pr(args):
+        return None
+    if not token or not repo:
+        return None
+    return Client(os.environ.get("GITHUB_API_URL", API_DEFAULT), repo, token)
+
+
+def _comment(client: Client, args: argparse.Namespace, body: str) -> None:
     try:
         pr = args.pr if args.pr is not None else find_pr(client, args.head, args.head_sha)
         if pr is None:
             print("::notice::no open PR at that head (closed or superseded); nothing to comment")
-            return 0
+            return
         print(f"{upsert(client, pr, body)} the archy score comment")
     except Unavailable as exc:
         # Normal on a fork PR, whose token cannot write. The job summary has it.
         print(f"::notice::no PR comment written ({exc}); see the job summary")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    body = _body(args)
+    _write_summary(body)
+
+    client = _commenting_client(args)
+    if client is None:
+        print("::notice::no PR comment written (no PR number or token); see the job summary")
+        return 0
+    _comment(client, args, body)
     return 0
 
 

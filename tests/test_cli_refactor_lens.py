@@ -182,12 +182,12 @@ def test_cli_refactor_help_lists_lenses():
 
 
 def test_cli_refactor_structural_skips_churn(lens_project: Path, monkeypatch: pytest.MonkeyPatch):
-    from archy import mcp_runs_git
+    from archy import refactor_lens
 
     def unexpected_churn(*args, **kwargs):
         pytest.fail("the structural lens must not read churn")
 
-    monkeypatch.setattr(mcp_runs_git, "git_churn", unexpected_churn)
+    monkeypatch.setattr(refactor_lens, "git_churn", unexpected_churn)
     args = ["what-to-refactor-next", str(lens_project), "--lens", "structural"]
     since = "HEAD" if (lens_project / ".git").exists() else "2024-01-01"
     result = CliRunner().invoke(main, [*args, "--since", since])

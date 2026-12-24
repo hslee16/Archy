@@ -16,13 +16,23 @@ import re
 import subprocess
 from pathlib import Path
 
+import networkx as nx
 import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
+from archy.cli_app import _load_graph_pair
+from archy.cli_render_compare import _compare_to_markdown, _compare_to_text, _direction
 from archy.cycles import Cycle
-from archy.diff import CycleSetDiff, ReachViolationSetDiff, ScoreDelta, SdpViolationSetDiff
+from archy.diff import (
+    CycleSetDiff,
+    DiffReport,
+    ReachViolationSetDiff,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
+from archy.diff_summary import summarize_diff
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, RequiredRule, SdpViolation
 from archy.mcp import create_server
@@ -30,14 +40,15 @@ from archy.mcp_runs import run_score_comparison
 from archy.mcp_tool_descriptions import ARCHY_SCORE_DESCRIPTION
 from archy.score_compare import (
     NO_CONFIG_NOTE,
-    NOISE,
     NOT_ANCESTOR_NOTE,
     RULES_CHANGED_NOTE,
-    TOLERANCE,
     AxisScores,
     ScoreComparison,
+    Surface,
+    compare_to_ref,
     score_verdict,
 )
+from archy.score_compare_models import NOISE, TOLERANCE, fell, rose
 from archy.smell_compare import SmellDiff
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
@@ -163,12 +174,17 @@ def test_the_noise_band_and_tolerance(change: float, expected: str):
     assert score_verdict(change) == expected
 
 
-def test_the_constants_match_the_script_that_still_posts_archys_own_comment():
+def _script():
     script = Path(__file__).parent.parent / "scripts" / "archy_score_delta.py"
     spec = importlib.util.spec_from_file_location("score_delta_script", script)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def test_the_constants_match_the_script_that_still_posts_archys_own_comment():
+    module = _script()
 
     assert (NOISE, TOLERANCE) == (module.NOISE, module.TOLERANCE) == (0.0005, 0.02)
 
@@ -832,3 +848,66 @@ def test_an_exclude_change_is_named_as_a_possible_cause(tmp_path: Path):
 
 def test_the_mcp_description_says_which_tolerance_is_refused():
     assert "no non-default strict_tolerance" in ARCHY_SCORE_DESCRIPTION
+
+
+@pytest.mark.parametrize("compared", [True, False])
+def test_the_markdown_tables_leave_acyclicity_out_and_the_terminal_keeps_it(compared: bool):
+    blank = {"not_compared": "no base", "base": None, "delta": None, "verdict": None}
+    c = _comparison_of(**({} if compared else blank))
+
+    markdown = _compare_to_markdown(c)
+
+    assert "| modularity |" in markdown
+    assert "| acyclicity |" not in markdown
+    assert "acyclicity" in _compare_to_text(c)
+
+
+def test_the_base_comes_from_the_loader_the_caller_passes(repo: Path):
+    def scan(_folder: Path) -> dict:
+        return {}
+
+    asked: list[tuple] = []
+
+    def loader(path, ref, load_pair, scan_options):
+        asked.append((path, ref, load_pair(path), scan_options))
+        raise ValueError("the injected loader was asked")
+
+    surface = Surface(_load_graph_pair, scan, "--compare-to", loader)
+    comparison = compare_to_ref(repo, "HEAD", surface).comparison
+
+    [(path, ref, (graph, _full), scan_options)] = asked
+    assert (path, ref, scan_options) == (repo, "HEAD", scan)
+    assert len(graph) > 0  # the pair it was handed scans the folder
+    assert comparison.not_compared is not None
+    assert comparison.not_compared.endswith("the injected loader was asked")
+
+
+@pytest.mark.parametrize(
+    ("base", "head", "expected"),
+    [
+        # Each difference is a threshold in decimal and misses it in binary (#1750).
+        (0.03, 0.01, "regression"),
+        (0.0006, 0.0011, "no change"),
+        (0.0011, 0.0006, "no change"),
+    ],
+)
+def test_a_change_exactly_on_a_threshold_is_judged_as_written(
+    base: float, head: float, expected: str
+):
+    change = head - base
+    assert change not in (-TOLERANCE, NOISE, -NOISE)  # the fixture does miss
+    assert score_verdict(change) == expected
+    assert _direction(change) == ("down" if expected == "regression" else "unchanged")
+
+    delta = ScoreDelta(**dict.fromkeys(ScoreDelta.model_fields, change))
+    summary = summarize_diff(
+        DiffReport(cycles=CycleSetDiff(), violations=ViolationSetDiff(), score_delta=delta),
+        nx.DiGraph(),
+    )
+    assert bool(summary.top_regressions) == (expected == "regression")
+    assert not summary.top_improvements
+    assert expected in _script()._verdict(change)
+
+
+def test_a_change_past_the_noise_band_still_counts():
+    assert (rose(0.0006), fell(-0.0006), rose(-0.0006), fell(0.0006)) == (True, True, False, False)

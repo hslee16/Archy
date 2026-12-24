@@ -48,6 +48,7 @@ from pathlib import Path
 
 from _common import REPO_ROOT, load_manifest
 from _supervise import Ledger
+from pydantic import BaseModel, ConfigDict
 
 from archy import mcp_runs_core, watcher
 from archy.graph import (
@@ -70,9 +71,10 @@ PER_CATEGORY = 3
 BASE_EXCLUDE: dict[str, tuple[str, ...]] = {"flask": ("examples",)}
 
 
-@dataclass(frozen=True)
-class Unit:
+class Unit(BaseModel):
     """One transition: how to reach the next working-tree state."""
+
+    model_config = ConfigDict(frozen=True)
 
     label: str
     apply: Callable[[Path], None]
@@ -174,7 +176,7 @@ def history_units(root: Path, tip: str, recent: int, exclude: tuple[str, ...]) -
     at = ""
     for target, label in steps:
         if target != at:
-            units.append(Unit(f"{label}:{target[:10]}", _checkout(target, exclude)))
+            units.append(Unit(label=f"{label}:{target[:10]}", apply=_checkout(target, exclude)))
             at = target
     return units
 
@@ -216,9 +218,10 @@ def _target_package(root: Path) -> str:
     return best.as_posix()
 
 
-@dataclass(frozen=True)
-class _Script:
+class _Script(BaseModel):
     """Cumulative edits for the cases real history rarely contains, in `SCRIPT` order."""
+
+    model_config = ConfigDict(frozen=True)
 
     pkg: str
     exclude: tuple[str, ...]
@@ -350,8 +353,8 @@ SCRIPT = (
 
 
 def scripted_units(root: Path, exclude: tuple[str, ...] = ()) -> list[Unit]:
-    script = _Script(_target_package(root), exclude)
-    return [Unit(f"scripted:{step}", getattr(script, step)) for step in SCRIPT]
+    script = _Script(pkg=_target_package(root), exclude=exclude)
+    return [Unit(label=f"scripted:{step}", apply=getattr(script, step)) for step in SCRIPT]
 
 
 # --- comparison ---------------------------------------------------------------
@@ -548,9 +551,10 @@ def plan_units(root: Path, tip: str, recent: int, exclude: tuple[str, ...] = ())
     return [*history, *scripted_units(root, exclude)]
 
 
-@dataclass(frozen=True)
-class Run:
+class Run(BaseModel):
     """Where finished transitions are recorded, for which code, and until when."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     ledger: Ledger
     code: str
@@ -657,7 +661,7 @@ def main(argv: list[str] | None = None) -> int:
         exclude = BASE_EXCLUDE.get(name, ())
         root = _clone(manifest[name], args.cache.resolve(), exclude, resume=resume)
         units = plan_units(root, manifest[name]["sha"], args.recent, exclude)
-        rows, finished = replay(name, root, units, Run(ledger, code, deadline))
+        rows, finished = replay(name, root, units, Run(ledger=ledger, code=code, deadline=deadline))
         print(f"{name}: {summarise(rows)}; {len(units) - len(rows)} not yet run", flush=True)
         for row in rows:
             if not row["match"]:
