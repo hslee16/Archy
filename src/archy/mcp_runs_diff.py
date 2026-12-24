@@ -229,9 +229,10 @@ def _diff_at_ref(
         )
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
+        # Inside, so a refused `health:` section in today's config is a payload too.
+        compared = _compare(path, snapshot, at_ref=True)
     except ValueError as exc:
         return DiffErrorPayload(error=argument_message(exc))
-    compared = _compare(path, snapshot, at_ref=True)
     report = compared.report.model_copy(update={"since_change": since_change(path, since)})
     compared = compared._replace(report=report)
     if not strict:

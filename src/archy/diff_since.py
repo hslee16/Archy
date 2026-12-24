@@ -28,7 +28,7 @@ from archy.graph_models import ScanTooLargeError
 from archy.health import python_files
 from archy.layers import discover_config
 from archy.layers_config import LayerConfigError, health_rules
-from archy.smell_diff import collect_smells
+from archy.smell_diff import collect_smells_at_ref
 
 _Row = TypeVar("_Row")
 
@@ -77,7 +77,9 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
             )
             findings = _with_todays_findings(then, today, ref)
             only = frozenset(python_files(base, scan(base))) - never
-            smells = collect_smells(base, only=only, thresholds=health_rules(base), **scan(base))
+            smells = collect_smells_at_ref(
+                base, only=only, thresholds=health_rules(base), **scan(base)
+            )
             return findings.model_copy(update={"smells": smells})
 
 

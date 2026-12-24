@@ -39,6 +39,7 @@ import ast
 import io
 import math
 import os
+import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -472,25 +473,36 @@ def _config_project(root: Path, known: dict[str, Path], scan_kwargs: dict) -> di
 
 def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     """The limits for the config-relative file `rel`: first matching section, else default."""
-    for section in rules.sections:
-        if compile_glob(section.glob).fullmatch(rel):
-            return section.thresholds
-    return rules.default
+    winner = _winning_section([compile_glob(s.glob) for s in rules.sections], rel)
+    return rules.default if winner is None else rules.sections[winner].thresholds
+
+
+def _winning_section(patterns: list[re.Pattern[str]], rel: str) -> int | None:
+    """The index of the first pattern matching `rel`, whose section sets its limits."""
+    return next((i for i, p in enumerate(patterns) if p.fullmatch(rel)), None)
 
 
 def refuse_dead_sections(rules: HealthRules, known: dict[str, Path]) -> None:
-    """Raise ValueError naming a `health.paths` glob that matches no file of the project.
+    """Raise ValueError naming a `health.paths` glob whose limits apply to no file.
 
-    A section that matches nothing looks exactly like a section that is working, so it is
-    refused rather than ignored (AGENTS.md: a rule set that cannot fire).
+    A section that matches nothing, or only files an earlier one claims (#1588), looks
+    exactly like a section that is working, so it is refused rather than ignored
+    (AGENTS.md: a rule set that cannot fire).
     """
-    for section in rules.sections:
-        pattern = compile_glob(section.glob)
-        if not any(pattern.fullmatch(rel) for rel in known):
-            raise ValueError(
-                f"`health.paths` glob {section.glob!r} in archy.yaml matches no Python file "
-                "of the project, so its limits would never apply; fix the glob or remove it"
-            )
+    patterns = [compile_glob(section.glob) for section in rules.sections]
+    winners = {_winning_section(patterns, rel) for rel in known}
+    for index, section in enumerate(rules.sections):
+        if index in winners:
+            continue
+        why = (
+            "matches only files an earlier section claims"
+            if any(patterns[index].fullmatch(rel) for rel in known)
+            else "matches no Python file of the project"
+        )
+        raise ValueError(
+            f"`health.paths` glob {section.glob!r} in archy.yaml {why}, so its limits would "
+            "never apply; fix the glob or remove it"
+        )
 
 
 def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:

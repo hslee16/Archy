@@ -10,7 +10,7 @@ both.
 Which findings count as the same one, and the comparison itself, are
 `archy.smell_compare`.
 
-archy:owns        collect_smells, measured_for, with_smells
+archy:owns        collect_smells, collect_smells_at_ref, measured_for, with_smells
 archy:mirrored-by measured_for -> archy.cli_history, archy.mcp_runs_diff,
                   with_smells -> archy.cli_history, archy.mcp_runs_diff,
                   archy.score_compare
@@ -93,7 +93,7 @@ def collect_smells(
 ) -> SmellInventory:
     """The smells under `root`. A file that cannot be measured is recorded in
     `skipped` with the reason. Raises ValueError when a `health.paths` section
-    matches no file: measuring every file with the default limits would make a
+    applies to no file: measuring every file with other limits would make a
     dead section look like a working one.
 
     `thresholds` are the limits to measure with: one set for every file, or the whole
@@ -101,14 +101,29 @@ def collect_smells(
     options (`ignored_dirs`, `extra_roots`).
     """
     rules = as_rules(thresholds)
+    known = python_files(root, scan_kwargs)
+    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
+    return _inventory(root, known if only is None else _only(known, only), rules)
+
+
+def collect_smells_at_ref(
+    root: Path, *, only: frozenset[str], thresholds: HealthRules, **scan_kwargs
+) -> SmellInventory:
+    """`collect_smells` for the tree of a git ref, where a `health.paths` section may
+    have had no file yet, so no section is refused here.
+    """
+    return _inventory(root, _only(python_files(root, scan_kwargs), only), thresholds)
+
+
+def _only(known: dict[str, Path], only: frozenset[str]) -> dict[str, Path]:
+    return {rel: file for rel, file in known.items() if rel in only}
+
+
+def _inventory(root: Path, known: dict[str, Path], rules: HealthRules) -> SmellInventory:
     records: list[SmellRecord] = []
     skipped: list[SkippedFile] = []
     base = _config_base(root)
-    known = python_files(root, scan_kwargs)
-    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
     for rel, file in sorted(known.items()):
-        if only is not None and rel not in only:
-            continue
         try:
             source = _SourceKey(file.read_text(encoding="utf-8"))
             limits = limits_for(rules, _config_relative(root, rel, base))
