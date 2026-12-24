@@ -431,3 +431,70 @@ def test_a_move_into_a_directory_already_there_needs_no_init(tmp_path: Path):
     _, [move] = _moved(_project(tmp_path, files), ("pkg.ns.a", "pkg.other.a"))
 
     assert move.unresolved == ()
+
+
+@pytest.mark.parametrize(
+    ("files", "move", "importer"),
+    [
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/x.py": "from pkg import b\n",
+                "pkg/b.py": "from pkg import x\n",
+            },
+            ("pkg.b", "zz"),
+            "pkg.x",
+        ),
+        (
+            {
+                "helpers/__init__.py": "",
+                "helpers/h.py": "from app import x\n",
+                "app/__init__.py": "",
+                "app/x.py": "from helpers import h\nh.f()\n",
+            },
+            ("helpers.h", "h2"),
+            "app.x",
+        ),
+        (
+            {
+                "pkg/__init__.py": "",
+                "pkg/x.py": "from pkg import sub\n",
+                "pkg/sub/__init__.py": "from pkg import x\n",
+            },
+            ("pkg.sub", "sublib"),
+            "pkg.x",
+        ),
+    ],
+)
+def test_a_top_level_target_is_imported_by_its_name(
+    tmp_path: Path, files: dict[str, str], move: tuple[str, str], importer: str
+):
+    root = _project(tmp_path, files)
+    graph = internal_subgraph(build_graph(root))
+    target = move[1]
+
+    moved, _ = _moved(root, move)
+    report = find_simulate_with_moves(graph, [move], SimulateOptions(project_root=root))
+
+    assert "" not in moved
+    assert _out(moved, importer) == {target}
+    assert _out(moved, target) == {importer}
+    # The cycle is renamed, not fixed.
+    assert [sorted(c.modules) for c in report.cycles.added] == [sorted([importer, target])]
+
+
+@pytest.mark.parametrize(
+    ("extra", "move"),
+    [
+        ({"pkg/other/__pycache__/x.pyc": ""}, ("pkg.core", "pkg.other")),
+        ({"pkg/other/deep/__pycache__/x.pyc": ""}, ("pkg.core", "pkg.other")),
+        ({"pkg/conf.example.py": ""}, ("pkg.app", "pkg.conf.b")),
+        ({"pkg/conf.example.py": ""}, ("pkg.app", "pkg.conf")),
+    ],
+)
+def test_leftovers_and_dotted_file_names_are_not_in_the_way(
+    tmp_path: Path, extra: dict[str, str], move: tuple[str, str]
+):
+    moved, _ = _moved(_project(tmp_path, {**LAYOUT, **extra}), move)
+
+    assert move[0] not in moved

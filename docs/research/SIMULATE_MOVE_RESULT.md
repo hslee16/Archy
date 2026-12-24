@@ -54,6 +54,13 @@ directory given no `__init__.py` (1 sample, already unclean); no number changed.
 Errored samples (a move refused or a `ValueError`): 0. The pre-registered bars
 would not count such a sample, so this number is the one to check beside them.
 
+A second review found that a move to a top-level name was rewritten to an import
+from the empty name, so simulate could report a cycle resolved that was only
+renamed. The mover here had the same gap. Both are fixed; no sample has a
+top-level target (with a package as the scan root, one lands outside it), so the
+rerun gave the same numbers and the oracle has no evidence about top-level
+targets. Tests cover them with hand-worked edges.
+
 ## Not shown
 
 That a moved project runs. Strings that make no graph edge (`mock.patch`

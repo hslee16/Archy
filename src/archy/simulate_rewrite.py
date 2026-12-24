@@ -175,7 +175,9 @@ def _from_item(scope: Scope, module: Module, item: _Item) -> _Item:
         return item.model_copy(update={"base": scope.rename.apply(base)})
     parent, _, leaf = scope.rename.target.rpartition(".")
     local = item.alias or name
-    return _Item(base=parent, name=leaf, alias=local if local != leaf else None)
+    alias = local if local != leaf else None
+    # A top-level module has no package to import it from: `import leaf`.
+    return _Item(base=parent or leaf, name=leaf if parent else None, alias=alias)
 
 
 def _is_submodule(scope: Scope, module: Module, item: _Item) -> bool:
@@ -231,9 +233,9 @@ def _reason(module: Module, spelled: bool) -> str | None:
 
 def _render(ref: ImportRef, items: list[_Item]) -> tuple[ImportRef, ...]:
     """Absolute statements for `items`, one per base, keeping the line and the flags."""
-    by_base: dict[str, list[_Item]] = {}
+    by_base: dict[tuple[str, bool], list[_Item]] = {}
     for item in items:
-        by_base.setdefault(item.base, []).append(item)
+        by_base.setdefault((item.base, item.name is None), []).append(item)
     return tuple(
         ref.model_copy(
             update={
@@ -243,7 +245,7 @@ def _render(ref: ImportRef, items: list[_Item]) -> tuple[ImportRef, ...]:
                 "imported_aliases": tuple(i.alias for i in group),
             }
         )
-        for base, group in by_base.items()
+        for (base, _), group in by_base.items()
     )
 
 

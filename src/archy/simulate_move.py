@@ -27,6 +27,7 @@ from archy.graph import (
     suggest_modules,
 )
 from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_discovery import _extension_module_stem
 from archy.graph_models import SOFT_IGNORED_DIRS
 from archy.parse_models import ParseResult
 from archy.scan_config import graph_kwargs
@@ -41,7 +42,6 @@ SCRIPT_TARGET = "script or entry point target in pyproject.toml"
 NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
 ALL_NAMES = "`__all__` names the moved module"
 NO_INIT = "new directory given no __init__.py; adding one changes the graph"
-_PYTHON_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
 
 
 class MoveRefused(ValueError):
@@ -164,9 +164,18 @@ def _taken(names: set[str], name: str) -> bool:
     return name in names or any(n.startswith(f"{name}.") for n in names)
 
 
+def _names_taken(project: _Project, rename: Rename) -> set[str]:
+    """The names that stay. `conf.example.py` cannot be imported, so it takes none."""
+    return {
+        m.qualname
+        for m in project.modules
+        if not rename.covers(m.qualname) and "." not in (_module_name(m.path) or "")
+    }
+
+
 def _refuse_collision(project: _Project, rename: Rename) -> None:
     """Names are compared without case: on macOS and Windows `B.py` is `b.py`."""
-    staying = {n for n in project.names() if not rename.covers(n)}
+    staying = _names_taken(project, rename)
     if _taken({n.casefold() for n in staying}, rename.target.casefold()):
         raise MoveRefused(f"{rename.target} already exists")
     modules = staying - _packages(project)
@@ -230,25 +239,42 @@ def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path 
 
 
 def _entries(folder: Path, part: str) -> list[Path]:
-    """The entries of `folder` that a module called `part` could collide with."""
+    """The entries of `folder` that are a module or directory called `part`, in any case."""
     if not folder.is_dir():
         return []
     wanted = part.casefold()
-    return [e for e in sorted(folder.iterdir()) if e.name.split(".")[0].casefold() == wanted]
+    return [e for e in sorted(folder.iterdir()) if (_module_name(e) or "").casefold() == wanted]
+
+
+def _module_name(entry: Path) -> str | None:
+    """What `entry` is imported as; None for `conf.example.py` and other non-modules."""
+    if entry.is_dir():
+        return entry.name
+    if entry.suffix in (".py", ".pyi"):
+        return entry.stem
+    return _extension_module_stem(entry.name)
 
 
 def _blocks_parent(entry: Path, part: str) -> bool:
     """A directory spelled the same is fine; another spelling, or a module, is not."""
     if entry.is_dir():
         return entry.name != part and entry.name.casefold() == part.casefold()
-    return entry.name.endswith(_PYTHON_SUFFIXES)
+    return True
 
 
 def _blocks_leaf(entry: Path, package: bool) -> bool:
     """A package move takes a free name; a module may sit beside a data directory."""
-    if entry.is_dir():
-        return package or any(entry.rglob("*.py"))
-    return entry.name.endswith(_PYTHON_SUFFIXES)
+    if not entry.is_dir():
+        return True
+    if package:
+        return not _only_bytecode(entry)
+    return any(entry.rglob("*.py"))
+
+
+def _only_bytecode(folder: Path) -> bool:
+    """Whether `folder` is what a deleted package leaves: `__pycache__` and no other file."""
+    files = (f for f in folder.rglob("*") if not f.is_dir())
+    return all("__pycache__" in f.relative_to(folder).parts for f in files)
 
 
 def _ancestors(name: str) -> list[str]:

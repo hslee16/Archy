@@ -98,6 +98,12 @@ def _from_target(move: Move, base: str, alias: ast.alias) -> tuple[str, str]:
     return parent, leaf if local == leaf else f"{leaf} as {local}"
 
 
+def _statement(base: str, names: list[str]) -> str:
+    if base:
+        return f"from {base} import {', '.join(names)}"
+    return f"import {', '.join(names)}"
+
+
 def _as_written(node: ast.ImportFrom, base: str) -> list[tuple[str, str]]:
     return [(base, _spelled(a, a.name)) for a in node.names]
 
@@ -118,7 +124,7 @@ def _rewrite_from(file: _File, node: ast.ImportFrom) -> _Edit | None:
     grouped: dict[str, list[str]] = {}
     for target, text in pairs:
         grouped.setdefault(target, []).append(text)
-    statements = "; ".join(f"from {b} import {', '.join(n)}" for b, n in grouped.items())
+    statements = "; ".join(_statement(b, n) for b, n in grouped.items())
     return _edit(node, statements, _reason(file, bool(node.level)))
 
 
