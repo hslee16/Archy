@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from archy.graph import build_graph
+from archy.mcp_payloads import GraphPayload
 from archy.mcp_runs import run_graph_dump
 
 
@@ -24,6 +25,7 @@ def test_graph_root_is_resolved_on_both_the_cold_and_warm_paths(
     warm = run_graph_dump(Path("."), internal_only=True, max_nodes=100)
 
     assert cold.graph["root"] == expected
+    assert isinstance(warm, GraphPayload)
     assert warm.root == expected
 
 
@@ -40,4 +42,5 @@ def test_graph_root_resolves_a_symlinked_project(tmp_path: Path):
     warm = run_graph_dump(link, internal_only=True, max_nodes=100)
 
     assert cold.graph["root"] == expected
+    assert isinstance(warm, GraphPayload)
     assert warm.root == expected
