@@ -15,7 +15,7 @@ Every gate command uses the same three: `0` nothing to report, `1` a finding (a 
 archy ships a composite action you can drop into any workflow:
 
 ```yaml
-- uses: hslee16/archy@v0.69.0
+- uses: hslee16/archy@v0.70.0
   with:
     command: score      # score | check | cycles | diff | history
     path: .
@@ -49,7 +49,7 @@ Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/hslee16/archy
-    rev: v0.69.0
+    rev: v0.70.0
     hooks:
       - id: archy-check          # layer rules from archy.yaml
       - id: archy-score-strict   # regression gate against last same-scope score
