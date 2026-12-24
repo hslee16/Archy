@@ -23,7 +23,7 @@ archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusE
                   is_ancestor_of_head, is_shallow_history, no_history_phrase,
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
                   require_commit, resolve_changed_paths, resolve_repo_root,
-                  resolve_since_log_args, since_window_empty
+                  resolve_since_log_args, since_window_empty, tracked_links
 archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, argument_message -> archy.mcp,
                   archy.mcp_runs_diff, changed_python_since -> archy.health,
@@ -48,7 +48,7 @@ import re
 import subprocess
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -530,17 +530,13 @@ def _is_commit_hash(token: str) -> bool:
 def normalize_py_path(repo_root: Path, path: str, names: DiskNames) -> str | None:
     """Repo-relative git path -> absolute resolved ``str``, or ``None`` if not ``.py``.
 
-    ``resolve()`` normalizes against symlinked directories and ``..`` segments so
-    the key matches the graph node ``path`` (also produced by ``parse_file``),
-    letting a churn/co-change entry be joined to its module without path-shape
-    mismatches. A path that is itself a symlink keeps its own name: a commit to
-    the link is not a commit to the file it points at (#1631).
+    ``resolve()`` normalizes against symlinks and ``..`` segments so the key
+    matches the graph node ``path`` (also produced by ``parse_file``), letting a
+    churn/co-change entry be joined to its module without path-shape mismatches.
     """
     if not path.endswith(".py"):
         return None
-    full = repo_root / path
-    full = full.parent.resolve() / full.name if os.path.islink(full) else full.resolve()
-    return str(names.locate(full))
+    return str(names.locate((repo_root / path).resolve()))
 
 
 class ChangedPython(NamedTuple):
@@ -766,11 +762,57 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         return None
 
 
-def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
+def _link_target(base: Path, real_base: Path, path: str) -> str | None:
+    """The `.py` under `base` that the symlink `path` points at, relative to it; else None."""
+    if not path.endswith(".py") or not os.path.islink(base / path):
+        return None
+    target = (base / path).resolve()
+    if target.suffix != ".py" or not target.is_relative_to(real_base):
+        return None
+    return target.relative_to(real_base).as_posix()
+
+
+def tracked_links(base: Path, paths: Iterable[str]) -> dict[str, str]:
+    """Each of `paths` that is a tracked symlink to a tracked `.py` under `base`, to its target.
+
+    Both are spelled relative to `base`. Any other link is left to stand for its
+    target: nothing else carries the history of a module only the link holds.
+    """
+    real_base = base.resolve()
+    found = {p: to for p in paths if (to := _link_target(base, real_base, p)) is not None}
+    if not found:
+        return {}
+    named = ("--", *found, *found.values())
+    tracked = set(_git_z(base, "--literal-pathspecs", "ls-files", "-z", *named))
+    return {link: to for link, to in found.items() if link in tracked and to in tracked}
+
+
+def _without_link_commits(
+    entries: list[NameStatusEntry], links: Iterable[str]
+) -> Iterator[NameStatusEntry]:
+    """`entries` (newest first) less those made to a path while it was a symlink (#1631).
+
+    A commit to a link is not a commit to the file it points at. The link begins at
+    its `A` (added) or `T` (turned from a file); what is older than that is the
+    file's own history, which follows the file to where it moved.
+    """
+    linked = set(links)
+    for entry in entries:
+        path = entry.paths[-1]
+        if path not in linked:
+            yield entry
+        elif entry.status[:1] in ("A", "T"):
+            linked.discard(path)
+        elif entry.status[:1] == "R":
+            linked.discard(path)
+            linked.add(entry.paths[0])
+
+
+def _raw_counts(entries: Iterable[NameStatusEntry]) -> tuple[Counter[str], dict[str, str]]:
     """Per-path commit counts and the rename links (old path to new path) in the log."""
     raw_counts: Counter[str] = Counter()
     renames: dict[str, str] = {}
-    for entry in parse_name_status_z(log_stdout):
+    for entry in entries:
         kind = entry.status[:1]
         if kind not in ("R", "C"):
             raw_counts[entry.paths[0]] += 1
@@ -788,7 +830,9 @@ def _raw_counts(log_stdout: str) -> tuple[Counter[str], dict[str, str]]:
 
 def _count_churn(log_stdout: str, repo_root: Path, names: DiskNames) -> dict[str, int]:
     """Commit counts per live `.py` path, with rename history folded onto the current path."""
-    raw_counts, renames = _raw_counts(log_stdout)
+    entries = parse_name_status_z(log_stdout)
+    links = tracked_links(repo_root, {entry.paths[-1] for entry in entries})
+    raw_counts, renames = _raw_counts(_without_link_commits(entries, links))
     counts: Counter[str] = Counter()
     for path, n in raw_counts.items():
         normalized = normalize_py_path(repo_root, fold_rename(renames, path), names)
