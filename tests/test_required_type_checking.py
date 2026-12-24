@@ -70,3 +70,24 @@ def test_a_missing_import_says_nothing_about_type_checking(tmp_path: Path):
     (violation,) = _payload(project).required_violations
 
     assert _SAID not in violation.detail
+
+
+def test_simulate_shows_that_adding_the_runtime_import_resolves_it(tmp_path: Path):
+    project = _project(tmp_path, {"app/cmd/b.py": _TYPED})
+    args = ["simulate", str(project), "--add", "app.cmd.b:app.audit", "--format", "json"]
+
+    result = json.loads(CliRunner().invoke(main, args).stdout)
+
+    assert result["applied"]["no_op_adds"] == []
+    (resolved,) = result["required_violations"]["resolved"]
+    assert resolved["module"] == "app.cmd.b"
+
+
+def test_simulate_still_calls_adding_a_runtime_import_again_a_no_op(tmp_path: Path):
+    project = _project(tmp_path, {"app/cmd/b.py": "import app.audit\n"})
+    args = ["simulate", str(project), "--add", "app.cmd.b:app.audit", "--format", "json"]
+
+    result = json.loads(CliRunner().invoke(main, args).stdout)
+
+    (noop,) = result["applied"]["no_op_adds"]
+    assert noop["target"] == "app.audit"
