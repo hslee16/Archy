@@ -32,6 +32,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import networkx as nx
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, load_manifest
 from pydantic import BaseModel, ConfigDict
 
@@ -512,6 +513,16 @@ def _sweep(projects: list[dict]) -> None:
         print(f"{row['project']}: {row['status']} {row.get('reason', '')}", flush=True)
 
 
+def _refuse_artifacts(rows: list[dict]) -> None:
+    refuse_artifacts(
+        # All firings, so a run with only unscorable ones still reports why.
+        units=sum(len(r.get("fired", [])) for r in rows),
+        canary_fired=None,  # `main` already stops when `_canary` fails
+        # Not per-project precision: a few firings can rightly give 0 or 1 in several.
+        per_project={"firings": [len(r["fired"]) for r in rows if r.get("status") == "ok"]},
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--canary", action="store_true", help="Run only the incident canary.")
@@ -538,7 +549,9 @@ def main() -> int:
 
     _sweep(projects)
     rows = list(_done().values())
-    print(json.dumps(summarize(rows), indent=2))
+    summary = summarize(rows)
+    _refuse_artifacts(rows)
+    print(json.dumps(summary, indent=2))
     return 0
 
 

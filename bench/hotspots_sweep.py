@@ -55,6 +55,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, clone_or_update, load_manifest
 
 RESULTS = REPO_ROOT / "bench" / "hotspots_results.md"
@@ -108,6 +109,12 @@ def main() -> int:
     )
 
     rows = [row for proj in manifest if (row := _sweep_project(proj)) is not None]
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        # Not the `top_*` sizes: TOP_K caps them, so most projects rightly report 20.
+        per_project={k: [r[k] for r in rows] for k in ("j_full_12mo", "j_full_6mo")},
+    )
     report = _report(rows)
     if args.stdout:
         sys.stdout.write(report)

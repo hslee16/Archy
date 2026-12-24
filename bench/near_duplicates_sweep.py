@@ -27,6 +27,7 @@ import sys
 import time
 from pathlib import Path
 
+from _artifacts import refuse_artifacts
 from _common import REPO_ROOT, CloneFailure, checkout_pin, load_manifest
 
 from archy.duplicates import compute_near_duplicates
@@ -118,7 +119,17 @@ def main() -> int:
     parser.add_argument("--stdout", action="store_true")
     args = parser.parse_args()
 
-    report = _format_report(_sweep_rows())
+    rows = _sweep_rows()
+    refuse_artifacts(
+        units=len(rows),
+        canary_fired=None,  # this sweep has no canary
+        # Not `secs`: fast projects rightly all round to 0.0.
+        per_project={
+            "modules": [r["modules"] for r in rows],
+            **{f"clusters@{t}": [r[t]["count"] for r in rows] for t in THRESHOLDS},
+        },
+    )
+    report = _format_report(rows)
     if args.stdout:
         sys.stdout.write(report)
     else:
