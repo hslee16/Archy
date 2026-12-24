@@ -42,11 +42,58 @@ def _run(*args: str) -> str:
     return CliRunner().invoke(main, list(args)).output
 
 
-@pytest.mark.parametrize("fmt", ["text", "github"])
-def test_check_says_why(tmp_path: Path, fmt: str):
-    output = _run("check", str(_project(tmp_path)), "--format", fmt)
+def test_check_says_why(tmp_path: Path):
+    assert f"reason: {WHY}" in _run("check", str(_project(tmp_path)))
 
-    assert WHY in output
+
+def test_the_github_annotation_itself_says_why(tmp_path: Path):
+    output = _run("check", str(_project(tmp_path)), "--format", "github")
+
+    [annotation] = [line for line in output.splitlines() if line.startswith("::error")]
+    assert WHY in annotation
+
+
+def _new_violation(root: Path) -> Path:
+    _project(root, violating=False)
+    _commit(root)
+    (root / "app" / "db" / "model.py").write_text("import app.ui.view\n")
+    return root
+
+
+def test_the_plain_diff_and_its_summary_say_why(tmp_path: Path):
+    root = _new_violation(tmp_path)
+
+    text = _run("diff", str(root), "--since", "HEAD")
+    summary = run_diff(root, since="HEAD").model_dump()["summary"]
+
+    assert f"(db -> ui; reason: {WHY})" in text
+    assert any(WHY in item["prompt"] for item in summary["top_regressions"])
+
+
+def test_simulate_says_why(tmp_path: Path):
+    root = _project(tmp_path, violating=False)
+
+    output = _run("simulate", str(root), "--add", "app.db.model:app.ui.view")
+
+    assert f"(db -> ui; reason: {WHY})" in output
+
+
+def test_the_markdown_comparison_says_why(tmp_path: Path):
+    root = _new_violation(tmp_path)
+
+    output = _run("score", str(root), "--compare-to", "HEAD", "--format", "markdown")
+
+    assert f"(rule `db -> ui`: `{WHY}`)" in output
+
+
+def test_a_multi_line_reason_is_read_as_one_line(tmp_path: Path):
+    (tmp_path / "archy.yaml").write_text(
+        f"{_LAYERS}forbid:\n  - from: db\n    to: ui\n    reason: |\n      two\n      lines\n"
+    )
+
+    [rule] = load_config(tmp_path / "archy.yaml").forbid
+
+    assert rule.reason == "two lines"
 
 
 def test_check_json_and_mcp_carry_the_reason(tmp_path: Path):

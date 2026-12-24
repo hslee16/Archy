@@ -60,8 +60,9 @@ def _rule_of(violation: Violation) -> str:
 
 
 def _edge_under_rule(violation: Violation) -> str:
-    """The offending edge, then the rule it breaks in brackets."""
-    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)})"
+    """The offending edge, then the rule it breaks, and why, in brackets."""
+    why = f"; reason: {violation.rule.reason}" if violation.rule.reason else ""
+    return f"{violation.source} -> {violation.target}  ({_rule_of(violation)}{why})"
 
 
 def _location(path: str, lines: tuple[int, ...]) -> str:

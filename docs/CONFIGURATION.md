@@ -34,7 +34,7 @@ forbid:
   - {from: application, to: infra}
 ```
 
-A forbid rule may say why it exists, and the text is shown with each violation:
+A forbid rule may say why it exists, and `check`, `diff` and `simulate` show the text with the violation:
 
 ```yaml
 forbid:
@@ -43,7 +43,7 @@ forbid:
     reason: domain code must run without a database
 ```
 
-Editing a `reason` does not weaken the rule, so `diff --strict` does not report it.
+`archy contracts` does not show it. Editing a `reason` does not weaken the rule, so `diff --strict` does not report it.
 
 **Unknown keys are errors.** A key `archy.yaml` does not read, at any level, is refused rather than ignored: `forbidden:` for `forbid:` used to print "No layer violations" and exit 0, because a rule that cannot fire looks exactly like a clean codebase. The error names the key, the closest allowed spelling when there is one, and the allowed keys. Top level: `layers`, `forbid`, `required`, `exclude`, `roots`, `sdp`, `max_modules`, `min_layers_present`, `exclude_type_checking_imports`, `affected` (see [Affected tests](CLI.md#affected-tests-ci-gating)); `affected` takes `run_all_when_changed`; a layer takes `modules`; a forbid entry `from`, `to` and `reason`; a required entry `source`, `must_reach`, `reason` and `within`; `sdp` takes `enabled`, `tolerance` and `mode`. `exclude:` matches whole directory names (`generated`), never paths or globs, so an entry containing `/`, `\`, `*`, `?` or `[` is refused too.
 

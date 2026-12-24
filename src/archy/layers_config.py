@@ -460,6 +460,8 @@ def _parse_forbid_entry(
     reason = entry.get("reason", "")
     if not isinstance(reason, str):
         raise LayerConfigError(f"forbid `reason` must be a string in {path}")
+    # A YAML block scalar keeps its newlines, which would break the line it is printed on.
+    reason = " ".join(reason.split())
     return ForbidRule(from_layer=source, to_layer=target, reason=reason)
 
 
@@ -486,6 +488,7 @@ def _parse_required_entry(entry_raw: object, index: int, path: Path) -> Required
     reason = entry.get("reason", "")
     if not isinstance(reason, str):
         raise LayerConfigError(f"required `reason` must be a string in {path}")
+    reason = " ".join(reason.split())
     within = entry.get("within")
     if within is not None and not isinstance(within, str):
         raise LayerConfigError(f"required `within` must be a string in {path}")
