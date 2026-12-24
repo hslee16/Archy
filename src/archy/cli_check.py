@@ -78,7 +78,8 @@ from archy.scan_config import (
     help=(
         "Output format. `github` prints the text report after one GitHub workflow "
         "error per finding that fails the check, which GitHub shows as an annotation "
-        "on the pull request's diff."
+        "on the pull request's diff, plus a warning for each file that did not "
+        "parse cleanly."
     ),
 )
 @click.option(
