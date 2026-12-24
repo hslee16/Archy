@@ -144,14 +144,17 @@ class _StrictSafeLoader(yaml.SafeLoader):
         super().flatten_mapping(node)
 
 
-def load_config(path: Path) -> LayerConfig:
+def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
+    """Read archy.yaml. `roots:` are checked against `scan_root`, the directory
+    the scan applies them to, or the config's own directory without one (#1587).
+    """
     raw = _read_config_mapping(path)
     layers = _parse_layers(raw.get("layers", {}), path)
     forbid = _parse_forbid(raw.get("forbid", []), {layer.name for layer in layers}, path)
     required = _parse_required(raw.get("required", []), path)
     exclude = _parse_exclude(raw.get("exclude", []), path)
     roots = _parse_str_list(raw.get("roots", []), "roots", path)
-    validate_extra_roots(path.parent, roots, config_path=path)
+    validate_extra_roots(scan_root or path.parent, roots, config_path=path)
     sdp = _parse_sdp(raw.get("sdp"), path)
     max_modules = _parse_max_modules(raw.get("max_modules"), path)
     min_layers_present = _parse_min_layers_present(raw.get("min_layers_present"), len(layers), path)
