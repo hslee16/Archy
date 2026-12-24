@@ -68,7 +68,7 @@ def _usable(record: Path) -> bool:
     A link is refused whatever it points at: writing or deleting through one
     would change a file elsewhere.
     """
-    # `os.path` answers False where `Path` raises before Python 3.12.
+    # `os.path` answers False where `Path` raises before Python 3.14.
     if os.path.islink(record):
         return False
     if not os.path.lexists(record):

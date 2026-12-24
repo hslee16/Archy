@@ -473,8 +473,8 @@ def strip_toml_mcp(existing: str | None) -> str:
 def strip_claude_permissions(existing: str | None, owned: frozenset[str] | None = None) -> str:
     """Inverse of :func:`render_claude_permissions`: drop only archy's patterns.
 
-    ``owned`` is the patterns install recorded adding; without a record (None),
-    every archy tool pattern goes.
+    ``owned`` limits which patterns are dropped; None drops every archy tool
+    pattern.
     """
     obj = _load_json_obj(existing)
     permissions = obj.get("permissions")
