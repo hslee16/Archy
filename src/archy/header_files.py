@@ -62,7 +62,8 @@ def read_source(path: Path) -> SourceFile:
 def header_is_current(source: SourceFile, block: str) -> bool:
     """Whether writing `block` would leave the file as it is, byte for byte (#1610).
 
-    Raises ValueError, as `rewritten` does, for a file that cannot be rewritten.
+    Raises ValueError, as `rewritten` does, when the block is wrong in a way no
+    safe rewrite can put right.
     """
     return rewritten(source, block) is None
 
@@ -74,6 +75,7 @@ def rewritten(source: SourceFile, block: str) -> bytes | None:
     """
     updated = apply_header(source.text, block)
     if updated == source.text:
+        _require_block(updated, block)
         return None
     _require_round_trip(source)
     newline = source.newline()
