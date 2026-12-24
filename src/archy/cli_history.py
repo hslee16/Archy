@@ -61,7 +61,7 @@ from archy.graph import (
     zero_modules_reason,
 )
 from archy.history import append as append_history
-from archy.history import git_metadata, read_with_skipped, row_from_score, score_gate
+from archy.history import git_metadata, read_with_skipped, row_from_score, row_to_dict, score_gate
 from archy.layers import (
     discover_config,
 )
@@ -311,33 +311,7 @@ def trend(path: Path, last_n: int, fmt: str) -> None:
         window = rows[-last_n:]
         click.echo(
             json.dumps(
-                [
-                    {
-                        "timestamp": r.timestamp,
-                        "commit": r.commit,
-                        "branch": r.branch,
-                        "internal_only": r.internal_only,
-                        "archy_version": r.archy_version,
-                        "score": {
-                            "overall": r.overall,
-                            "modularity": r.modularity,
-                            "acyclicity": r.acyclicity,
-                            "depth": r.depth,
-                            "equality": r.equality,
-                            # complexity is None on rows written before v0.20.
-                            "complexity": r.complexity,
-                        },
-                        "inputs": {
-                            "module_count": r.module_count,
-                            "edge_count": r.edge_count,
-                            "cycle_count": r.cycle_count,
-                            "tangle_ratio": r.tangle_ratio,
-                            "max_depth": r.max_depth,
-                            "community_count": r.community_count,
-                        },
-                    }
-                    for r in window
-                ],
+                [row_to_dict(r) for r in window],
                 allow_nan=False,
                 indent=2,
                 sort_keys=True,

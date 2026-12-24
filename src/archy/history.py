@@ -5,7 +5,7 @@ branch where available), and rough scale inputs. The file is append-only
 and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
 archy:owns        HistoryRow, append, git_metadata, has_mixed_scopes, read,
-                  read_with_skipped, row_from_score, score_gate
+                  read_with_skipped, row_from_score, row_to_dict, score_gate
 archy:mirrored-by HistoryRow -> archy.render, archy.trend, append -> archy.cli_history,
                   archy.mcp_runs_check, git_metadata -> archy.cli_history,
                   archy.mcp_runs_check, has_mixed_scopes -> archy.render, archy.trend,
@@ -66,7 +66,7 @@ class HistoryRow(BaseModel):
 
 def append(history_path: Path, row: HistoryRow) -> None:
     history_path.parent.mkdir(parents=True, exist_ok=True)
-    record = (json.dumps(_row_to_dict(row), sort_keys=True) + "\n").encode("utf-8")
+    record = (json.dumps(row_to_dict(row), sort_keys=True) + "\n").encode("utf-8")
 
     with history_path.open("a+b") as fh:
         fh.seek(0, 2)
@@ -268,7 +268,7 @@ def _git(path: Path, *args: str) -> str | None:
     return out or None
 
 
-def _row_to_dict(row: HistoryRow) -> dict:
+def row_to_dict(row: HistoryRow) -> dict:
     return {
         "timestamp": row.timestamp,
         "commit": row.commit,
