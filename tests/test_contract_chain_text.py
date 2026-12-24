@@ -53,6 +53,39 @@ def test_layers_contract_names_the_offending_import(tmp_path: Path):
     assert "pkg.c -> pkg.a" in out
 
 
+def _contract_text(tmp_path: Path, body: str) -> list[str]:
+    """`archy contracts` output lines for one contract over the a -> b -> c -> a ring."""
+    root = _ring(tmp_path, "layers")
+    (root / ".importlinter").write_text(
+        f"[importlinter]\nroot_package = pkg\n[importlinter:contract:x]\nname = x\n{body}",
+        encoding="utf-8",
+    )
+    out = _run(root)
+    assert "names no offending import" not in out
+    return out.splitlines()
+
+
+def test_forbidden_contract_names_the_offending_import(tmp_path: Path):
+    body = "type = forbidden\nsource_modules = pkg.a\nforbidden_modules = pkg.b\n"
+    lines = _contract_text(tmp_path, body)
+    assert "X  x  [ForbiddenContract]" in lines
+    assert "    pkg.a -> pkg.b" in lines
+
+
+def test_protected_contract_names_importer_imported_and_line(tmp_path: Path):
+    body = "type = protected\nprotected_modules = pkg.b\nallowed_importers = pkg.c\n"
+    lines = _contract_text(tmp_path, body)
+    assert "X  x  [ProtectedContract]" in lines
+    assert "    pkg.a -> pkg.b (line: 1)" in lines
+
+
+def test_exhaustive_layers_contract_names_the_undeclared_module(tmp_path: Path):
+    body = "type = layers\ncontainers = pkg\nexhaustive = true\nlayers =\n    a\n    b\n"
+    lines = _contract_text(tmp_path, body)
+    assert "X  x  [LayersContract]" in lines
+    assert "    pkg.c is not listed as a layer" in lines
+
+
 def _contract(metadata: dict) -> SimpleNamespace:
     return SimpleNamespace(
         name="n",
@@ -115,6 +148,8 @@ def test_unknown_metadata_shapes_degrade_to_one_note_not_a_traceback():
         {"invalid_chains": [{"chains": 3}]},
         {"invalid_dependencies": {"x": 1}},
         {"invalid_dependencies": [{"routes": [{"chain": 5}, 7]}]},
+        {"undeclared_modules": 3},
+        {"illegal_imports": [1, None]},
     ):
         lines = _contract_lines(_contract(metadata))
         assert lines[0].startswith("X "), metadata
