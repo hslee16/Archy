@@ -62,3 +62,32 @@ def test_max_chains_zero_is_refused_as_max_chains(tmp_path: Path):
     message = _refusal("archy_impact", args)
 
     assert message == "max_chains must be negative (for all) or positive (for a limit); got 0"
+
+
+@pytest.mark.parametrize(
+    ("tool", "extra"), [("archy_health", {}), ("archy_impact", {"mode": "affected"})]
+)
+def test_since_outside_a_repository_is_refused_as_since(tmp_path: Path, tool: str, extra: dict):
+    root = _project(tmp_path)
+    args = {"path": str(root / "sub" / ".."), "since": "HEAD", **extra}
+
+    assert _refusal(tool, args) == _outside(root, "since")
+
+
+def test_diff_since_outside_a_repository_is_refused_as_since(tmp_path: Path):
+    root = _project(tmp_path)
+    path = str(root / "sub" / "..")
+
+    _content, wire = call_tool(create_server(), "archy_diff", {"path": path, "since": "HEAD"})
+    cli = CliRunner().invoke(main, ["diff", path, "--since", "HEAD"])
+
+    assert wire is not None
+    assert wire.get("result", wire)["error"] == _outside(root, "since")
+    assert _outside(root, "--since") in cli.output
+
+
+def _outside(root: Path, name: str) -> str:
+    return (
+        f"{root.resolve()} is not inside a git repository (or git is unavailable); "
+        f"{name} compares against a git ref."
+    )

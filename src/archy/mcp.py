@@ -104,7 +104,7 @@ from functools import wraps
 from pydantic import ConfigDict, TypeAdapter, create_model
 
 from archy import __version__
-from archy.gitlog import ArgumentRefusal
+from archy.gitlog import argument_message
 from archy.graph import ScanTooLargeError
 from archy.layers import LayerConfigError
 from archy.mcp_compat import Server, ToolError, make_server
@@ -246,11 +246,9 @@ def _with_expected_refusal_as_tool_error(fn):
     def wrapped(*args, **kwargs):
         try:
             return fn(*args, **kwargs)
-        except ArgumentRefusal as exc:
-            # The message names a CLI flag; this caller passed an argument (#1565).
-            raise ToolError(exc.for_argument()) from exc
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
-            raise ToolError(str(exc)) from exc
+            # A shared validator names a CLI flag; this caller passed an argument (#1565).
+            raise ToolError(argument_message(exc)) from exc
 
     return wrapped
 

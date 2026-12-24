@@ -17,14 +17,15 @@ what "the same file" is, so their outputs line up module-for-module.
 a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
-                  NoCommitsError, changed_files_since, changed_python_since,
-                  fold_rename, git_churn, git_visible_python, is_ancestor_of_head,
-                  is_shallow_history, normalize_py_path, parse_name_status_z,
-                  refuse_files_outside, require_commit, resolve_changed_paths,
-                  resolve_repo_root, resolve_since_log_args, since_window_empty
-archy:mirrored-by ArgumentRefusal -> archy.health_churn, archy.mcp,
-                  NoCommitsError -> archy.cli_git, archy.health_churn,
-                  archy.refactor_lens, changed_python_since -> archy.health,
+                  NoCommitsError, argument_message, changed_files_since,
+                  changed_python_since, fold_rename, git_churn, git_visible_python,
+                  is_ancestor_of_head, is_shallow_history, normalize_py_path,
+                  parse_name_status_z, refuse_files_outside, require_commit,
+                  resolve_changed_paths, resolve_repo_root, resolve_since_log_args,
+                  since_window_empty
+archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
+                  archy.refactor_lens, argument_message -> archy.mcp,
+                  archy.mcp_runs_diff, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, git_visible_python -> archy.diff_since,
                   archy.smell_diff, is_shallow_history -> archy.cli_git,
@@ -89,6 +90,11 @@ class ArgumentRefusal(ValueError):
 
     def for_argument(self) -> str:
         return f"{self.before}{self.flag.removeprefix('--').replace('-', '_')}{self.after}"
+
+
+def argument_message(exc: Exception) -> str:
+    """The refusal as an MCP caller reads it: arguments spelled as the tool takes them."""
+    return exc.for_argument() if isinstance(exc, ArgumentRefusal) else str(exc)
 
 
 class InvalidSinceError(ArgumentRefusal):
@@ -218,15 +224,14 @@ def _resolves_to_commit(repo: Path, ref: str) -> bool:
 def require_commit(root: Path, ref: str, *, option: str = "--since") -> Path:
     """The git top-level for `root`, once `ref` is known to resolve to a commit.
 
-    Raises ValueError naming the cause: not in a git repository, or `ref` is not a
-    commit (a typo, a date, or a ref a shallow clone does not have).
+    Raises ValueError naming the cause: not in a git repository (an `ArgumentRefusal`
+    naming `option`), or `ref` is not a commit (a typo, a date, or a ref a shallow
+    clone does not have).
     """
     repo = resolve_repo_root(root)
     if repo is None:
-        raise ValueError(
-            f"{root} is not inside a git repository (or git is unavailable); "
-            f"{option} compares against a git ref."
-        )
+        where = f"{root.resolve()} is not inside a git repository (or git is unavailable); "
+        raise ArgumentRefusal(option, where, " compares against a git ref.")
     # `^X` passes `rev-parse --verify` but excludes X; it names no commit to read.
     if ref.startswith("^") or not _resolves_to_commit(repo, ref):
         raise ValueError(
