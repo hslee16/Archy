@@ -1,19 +1,25 @@
 """The value objects `archy conventions` returns: families, gates, census, gaps, the report.
 
 archy:owns        BaseFamily, ConventionsReport, DocGap, ExportGap, Gate, ModelCensus,
-                  ModulePartition, ModuleView, NamingFamily, NamingHome, RegistryEntry,
-                  SharedConstant, SurfaceFamily, UnparsedModule, camel_suffix
+                  ModulePartition, ModuleView, NamingFamily, NamingHome,
+                  RankedConventions, RegistryEntry, SharedConstant, SurfaceFamily,
+                  UnparsedModule, camel_suffix, ranked
 archy:mirrored-by BaseFamily -> archy.cli_render_common, archy.conventions_docs,
-                  archy.conventions_families, Gate -> archy.cli_render_common,
-                  archy.conventions_gates, archy.headers,
-                  ModuleView -> archy.cli_render_conventions, archy.conventions,
-                  archy.mcp_runs_brief, archy.mcp_tools_conventions,
-                  RegistryEntry -> archy.conventions_docs, archy.conventions_families,
+                  archy.conventions_families,
+                  ConventionsReport -> archy.cli_conventions, archy.cli_render_check,
+                  archy.cli_render_conventions, archy.conventions, archy.headers,
+                  Gate -> archy.cli_render_common, archy.conventions_gates,
+                  archy.headers, ModuleView -> archy.cli_render_conventions,
+                  archy.conventions, archy.mcp_runs_brief, archy.mcp_tools_conventions,
+                  RankedConventions -> archy.mcp_payloads, archy.mcp_runs_brief,
+                  archy.mcp_tools_conventions, RegistryEntry -> archy.conventions_docs,
+                  archy.conventions_families,
                   SharedConstant -> archy.cli_render_common,
                   archy.conventions_families,
                   SurfaceFamily -> archy.conventions_families, archy.headers,
                   UnparsedModule -> archy.conventions, archy.conventions_collect,
-                  camel_suffix -> archy.conventions, archy.conventions_families
+                  camel_suffix -> archy.conventions, archy.conventions_families,
+                  ranked -> archy.cli_render_conventions, archy.mcp_runs_brief
 """
 
 from __future__ import annotations
@@ -437,6 +443,37 @@ class ConventionsReport(BaseModel):
     def gate_codes(self) -> tuple[int, ...]:
         """The literal exit statuses this project fails findings with."""
         return tuple(sorted({g.code for g in self.gates if g.code is not None}))
+
+
+class RankedConventions(ConventionsReport):
+    """`ConventionsReport` bounded to `top_n` rows in its ranked sections.
+
+    Says how much it dropped (`totals`) rather than handing back a short list
+    that looks complete. `gates`, `errors`, `export_gaps` and `doc_gaps` are
+    never cut: a partial inventory of exit gates or of forgotten exports reads
+    as a finished checklist.
+    """
+
+    top_n: int
+    totals: dict[str, int]
+
+
+def ranked(report: ConventionsReport, *, top_n: int) -> RankedConventions:
+    """The one truncation behind the CLI's JSON, `archy_conventions` and `archy_brief`."""
+    fields = {name: getattr(report, name) for name in ConventionsReport.model_fields}
+    fields.update(
+        naming=report.naming[:top_n],
+        surfaces=report.surfaces[:top_n],
+        bases=report.bases[:top_n],
+        registries=tuple(
+            r.model_copy(update={"literal_names": r.literal_names[:REGISTRY_LITERAL_NAMES_SHOWN]})
+            for r in report.registries[:top_n]
+        ),
+    )
+    sections = ("naming", "surfaces", "gates", "errors", "bases", "registries")
+    sections += ("export_gaps", "doc_gaps")
+    totals = {name: len(getattr(report, name)) for name in sections}
+    return RankedConventions(**fields, top_n=top_n, totals=totals)
 
 
 def camel_suffix(name: str) -> str:
