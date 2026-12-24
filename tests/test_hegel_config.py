@@ -168,6 +168,9 @@ def sdp_section(tc: hegel.TestCase) -> dict:
         sdp["tolerance"] = tc.draw(gs.sampled_from((0, 1, 0.25, 0.1)))
     if maybe(tc):
         sdp["mode"] = tc.draw(gs.sampled_from(("error", "warn")))
+    # A block with settings and no `enabled` is refused (#1591).
+    if sdp and "enabled" not in sdp:
+        sdp["enabled"] = maybe(tc)
     return sdp
 
 
