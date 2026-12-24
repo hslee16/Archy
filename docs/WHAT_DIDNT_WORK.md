@@ -807,6 +807,9 @@ about the three archy surfaces that miss it.
 
 ## What I decided, 2026-07-27: archy is finished, not abandoned
 
+> A record of the position on that date, not the current one. The current status is at the top of
+> [`ROADMAP.md`](ROADMAP.md).
+
 Six studies. The tool works and I am no longer adding to it.
 
 **The argument, in one paragraph.** There were only ever two ways to justify

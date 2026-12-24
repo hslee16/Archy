@@ -1,7 +1,8 @@
 # Roadmap
 
-> **Status, 2026-12-21: this roadmap is open again.** It closed on 2026-07-27 and archy itself
-> resumed on 2026-09-02. Reopening it retracts nothing: the premise was measured and came back rare
+> **Status, 2026-12-21: archy is active and this roadmap is open again.** This note is the one
+> place the project's status is stated; other documents link here.
+> It closed on 2026-07-27 and archy itself resumed on 2026-09-02. Reopening it retracts nothing: the premise was measured and came back rare
 > (most recently [#369](https://github.com/hslee16/archy/issues/369), capped at 12% by how seldom the mistake happens), and the local-model
 > question ([#408](https://github.com/hslee16/archy/issues/408)) closed as six interventions, none positive. Read
 > [`WHAT_DIDNT_WORK.md`](WHAT_DIDNT_WORK.md) before proposing anything that rests on either.

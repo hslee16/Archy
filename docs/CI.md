@@ -1,6 +1,6 @@
 # CI integration
 
-Running archy as a gate: the GitHub Action, the pre-commit hooks and the ratchet for codebases that already have findings. To keep a score trend across merges, see [`docs/CI_HISTORY.md`](CI_HISTORY.md).
+Running archy as a gate: the GitHub Action, the pre-commit hooks and the ratchet for codebases that already have findings. To keep a score trend across merges, see [`docs/SCORE_TREND_CI.md`](SCORE_TREND_CI.md).
 
 ## Exit codes
 
@@ -26,7 +26,7 @@ Inputs (all optional unless noted):
 
 | Input | Default | Notes |
 |---|---|---|
-| `command` | `score` | `score`, `check`, `cycles`, `diff`, or `history` (see [`docs/CI_HISTORY.md`](CI_HISTORY.md)) |
+| `command` | `score` | `score`, `check`, `cycles`, `diff`, or `history` (see [`docs/SCORE_TREND_CI.md`](SCORE_TREND_CI.md)) |
 | `path` | `.` | Project root to analyze |
 | `strict` | `true` | `score`/`cycles`/`diff`: fail on regression / any cycle / a new finding |
 | `baseline` | `archy-baseline.json` | `diff`: the committed baseline to ratchet against; not needed when `since` applies |
