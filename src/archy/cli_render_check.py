@@ -28,6 +28,7 @@ from archy.contracts import (
 )
 from archy.conventions_models import ConventionsReport
 from archy.layers import (
+    ForbidRule,
     LayerConfig,
     LayerCoverage,
     ReachViolation,
@@ -39,10 +40,21 @@ from archy.layers import (
 from archy.parse_models import format_names
 
 
+def _forbid_rule_to_json(rule: ForbidRule) -> dict:
+    """The rule under the CLI's `from`/`to` and under `archy_check`'s names for them (#1559)."""
+    return {
+        "from": rule.from_layer,
+        "to": rule.to_layer,
+        "from_layer": rule.from_layer,
+        "to_layer": rule.to_layer,
+        "reason": rule.reason,
+    }
+
+
 def _violations_to_json(violations: list[Violation]) -> list[dict]:
     return [
         {
-            "rule": {"from": v.rule.from_layer, "to": v.rule.to_layer, "reason": v.rule.reason},
+            "rule": _forbid_rule_to_json(v.rule),
             "source": v.source,
             "target": v.target,
             "lines": list(v.lines),
