@@ -40,6 +40,7 @@ from archy.simulate_rewrite import (
 SCRIPT_TARGET = "script or entry point target in pyproject.toml"
 NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
 ALL_NAMES = "`__all__` names the moved module"
+NO_INIT = "new directory given no __init__.py; adding one changes the graph"
 _PYTHON_SUFFIXES = (".py", ".pyi", ".so", ".pyd")
 
 
@@ -275,6 +276,7 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         parses[renamed] = done.result
         sites.extend(done.sites)
     sites.extend(_all_names(project, rename))
+    sites.extend(_bare_dirs(project, rename))
     packages = _new_packages(project, rename, paths)
     for package in packages:
         parses[package.qualname] = ParseResult(imports=(), has_errors=False)
@@ -331,15 +333,32 @@ def _new_packages(project: _Project, rename: Rename, paths: dict[str, Path]) -> 
 
     Only where the source sat in a regular package; a namespace layout stays one.
     """
-    packages = {m.qualname for m in project.modules if m.is_package}
-    if rename.source.rpartition(".")[0] not in packages:
+    if not _in_regular_package(project, rename):
         return []
-    names = project.names()
-    missing = [a for a in _ancestors(rename.target) if not _taken(names, a)]
     top = _top_dir(_source_module(project, rename))
     return [
         Module(qualname=a, path=top.joinpath(*a.split("."), "__init__.py"), is_package=True)
-        for a in missing
+        for a in _missing_dirs(project, rename)
+    ]
+
+
+def _in_regular_package(project: _Project, rename: Rename) -> bool:
+    return rename.source.rpartition(".")[0] in _packages(project)
+
+
+def _missing_dirs(project: _Project, rename: Rename) -> list[str]:
+    """The destination's parent directories that hold no module yet."""
+    names = project.names()
+    return [a for a in _ancestors(rename.target) if not _taken(names, a)]
+
+
+def _bare_dirs(project: _Project, rename: Rename) -> list[UnrewritableSite]:
+    """New directories left without an `__init__`, which a mover may well add."""
+    if _in_regular_package(project, rename):
+        return []
+    return [
+        UnrewritableSite(module=name, line=0, reason=NO_INIT)
+        for name in _missing_dirs(project, rename)
     ]
 
 

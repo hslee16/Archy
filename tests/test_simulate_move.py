@@ -394,3 +394,40 @@ def test_a_name_an_earlier_move_created_is_taken_whatever_its_case(tmp_path: Pat
             ("pkg.core.utils", "pkg.infra.thing"),
             ("pkg.core.helpers", "pkg.infra.Thing"),
         )
+
+
+@pytest.mark.parametrize(
+    ("files", "move", "directory"),
+    [
+        # A top-level source.
+        ({"tool/__init__.py": ""}, ("tool", "lib.tool"), "lib"),
+        # A source in a namespace directory.
+        (
+            {"pkg/__init__.py": "", "pkg/ns/a.py": "", "u.py": "import pkg.ns.a\n"},
+            ("pkg.ns.a", "pkg.zz.a"),
+            "pkg.zz",
+        ),
+    ],
+)
+def test_a_new_directory_left_without_init_is_reported(
+    tmp_path: Path, files: dict[str, str], move: tuple[str, str], directory: str
+):
+    root = _project(tmp_path, files)
+    graph = internal_subgraph(build_graph(root))
+
+    report = find_simulate_with_moves(graph, [move], SimulateOptions(project_root=root))
+
+    [applied] = report.applied.moves
+    assert applied.new_packages == ()
+    assert _reasons(applied) == {
+        (directory, "new directory given no __init__.py; adding one changes the graph")
+    }
+    assert report.model_dump()["applied"]["coverage"] == "partial"
+
+
+def test_a_move_into_a_directory_already_there_needs_no_init(tmp_path: Path):
+    files = {"pkg/__init__.py": "", "pkg/ns/a.py": "", "pkg/other/b.py": ""}
+
+    _, [move] = _moved(_project(tmp_path, files), ("pkg.ns.a", "pkg.other.a"))
+
+    assert move.unresolved == ()

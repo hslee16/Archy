@@ -48,7 +48,8 @@ The same day, after review found moves reported `complete` that were not, or
 targets accepted that should be refused, the oracle was run again on the fixed
 code with the same bar and samples. All the numbers above are unchanged.
 Simulate now also names `__all__` listing the moved module (7 samples), and
-reports a missing edge as not carried in 10 samples rather than 9.
+reports a missing edge as not carried in 10 samples rather than 9. A later fix, run again the same way, names a new
+directory given no `__init__.py` (1 sample, already unclean); no number changed.
 
 Errored samples (a move refused or a `ValueError`): 0. The pre-registered bars
 would not count such a sample, so this number is the one to check beside them.
