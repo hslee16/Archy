@@ -135,6 +135,7 @@ def _sources() -> dict[str, str]:
         "pkg/data/near.py": _body("load_near") + "    limit += 1\n    return limit\n",
         "pkg/data/y.py": "from pkg.data import stable\n",
         "pkg/data/z.py": "from pkg.data import stable\nimport pkg.cli\n",
+        "pkg/smells.py": _GONE + _DIRECTIVE + _LOUD + _MOVED,
         "pkg/util/__init__.py": "",
         "pkg/util/text.py": "class TextError(Exception):\n    pass\n",
         "pkg/util/num.py": "class NumError(Exception):\n    pass\n",
@@ -185,6 +186,14 @@ def hushed(a, b, c, d, e):
 """
 
 
+# Smells the baseline records, and what `restructure` turns each into: `gone` is
+# cleared, `loud` loses its directive, `moved` changes file and body.
+_DIRECTIVE = "# archy: disable=Excess Number of Function Arguments\n"
+_GONE = "def gone(a, b, c, d, e):\n    pass\n"
+_LOUD = "def loud(a, b, c, d, e):\n    pass\n"
+_MOVED = "def moved(a, b, c, d, e):\n    pass\n"
+
+
 def restructure(root: Path) -> None:
     """Resolve one finding of each kind, then add one of each."""
     (root / "pkg" / "data" / "y.py").unlink()
@@ -195,6 +204,8 @@ def restructure(root: Path) -> None:
         root,
         {
             "pkg/core/engine.py": _ENGINE,
+            "pkg/smells.py": _LOUD,
+            "pkg/smells_moved.py": _MOVED.replace("pass", "return a"),
             "pkg/registry.py": "import nsp.inner\nimport pkg.data.volatile\nX = 1\n",
             "pkg/core/state.py": "X = 1\n",
             "pkg/data/stable.py": "",

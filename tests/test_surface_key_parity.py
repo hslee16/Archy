@@ -10,59 +10,76 @@ Two things are exact, so that neither can drift unnoticed:
   new difference fails, and so does an entry that no longer differs.
 - `hollow`: keys that came out empty on both sides, whose nested keys were
   therefore never compared. A fixture that stops reaching a branch fails here.
+  A hollow scalar (`smells.not_compared`, a `reason` string) has no nested keys
+  to miss: its presence on both sides is all there is to compare.
+
+Keys are merged across the rows of a list, so a key missing from only some rows
+is not caught.
+
+Every command that offers JSON and every MCP tool has a case or is excluded with
+a reason. A case covers one way of calling its command, not every flag.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+import click
 import pytest
 from click.testing import CliRunner
+from pydantic import BaseModel, ConfigDict, Field
 
 from archy.cli import main
 from archy.mcp import create_server
-from tests.mcp_helpers import call_tool
+from tests.mcp_helpers import _list_tools, call_tool
 from tests.surface_parity_fixtures import BUILDERS, restructure
 
 # Dicts keyed by project data (a layer name), not by field name.
 _DATA_KEYED = frozenset({"coverage.layer_sizes"})
 
 
+# Reasons more than one entry gives.
+_KNOWN = "#1559"
+_LAYER_NAMES = "#1559: the CLI names the layers `from` and `to`"
+_TYPE_NAME = "the CLI names `contract_type` `type`"
+_NO_COMPLEXITY = "complexity is not on MCP `GraphNode`"
+_FOCUS_ONLY = "for MCP `focus`; `archy graph` takes no focus"
+
 # Differences that several commands share.
 _RULE_NAMES = {
-    "cli:violations[].rule.from": "#1559: the CLI names the layers `from` and `to`",
-    "cli:violations[].rule.to": "#1559",
-    "mcp:violations[].rule.from_layer": "#1559",
-    "mcp:violations[].rule.to_layer": "#1559",
+    "cli:violations[].rule.from": _LAYER_NAMES,
+    "cli:violations[].rule.to": _LAYER_NAMES,
+    "mcp:violations[].rule.from_layer": _LAYER_NAMES,
+    "mcp:violations[].rule.to_layer": _LAYER_NAMES,
 }
 _LAYER_SIZES = {
     "cli:coverage.layer_sizes.*": "#1559: a dict keyed by layer on the CLI, pairs on MCP",
 }
 _GAP_REASON = {
-    "cli:namespace_gaps[].reason": "the CLI adds the reason (#586); MCP `NamespaceGap` lacks it",
+    "cli:namespace_gaps[].reason": "#1810: the CLI adds the reason; MCP `NamespaceGap` lacks it",
 }
 _CONTRACT_TYPE = {
-    "cli:contracts.contracts[].type": "the CLI names `contract_type` `type`",
-    "mcp:contracts.contracts[].contract_type": "the CLI names `contract_type` `type`",
+    "cli:contracts.contracts[].type": _TYPE_NAME,
+    "mcp:contracts.contracts[].contract_type": _TYPE_NAME,
 }
 
 
-@dataclass(frozen=True)
-class Case:
+class Case(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     name: str
     cli: str
     tool: str
-    args: dict = field(default_factory=dict)
+    args: dict = Field(default_factory=dict)
     project: str = "broken"
     prepare: Callable[[Path], None] | None = None
     # Where the compared object sits inside the tool's payload.
     within: str | None = None
     cli_within: str | None = None
-    only: dict[str, str] = field(default_factory=dict)
+    only: dict[str, str] = Field(default_factory=dict)
     hollow: frozenset[str] = frozenset()
 
 
@@ -157,16 +174,16 @@ def _change_after_committed_baseline(root: Path) -> None:
 
 CASES: list[Case] = [
     Case(
-        "check",
-        "check {root} --format json",
-        "archy_check",
+        name="check",
+        cli="check {root} --format json",
+        tool="archy_check",
         only={
             **_RULE_NAMES,
             **_LAYER_SIZES,
             **_GAP_REASON,
-            "mcp:config_path": "#1559",
+            "mcp:config_path": _KNOWN,
             "mcp:contracts": "#1559: MCP sends null when not asked; the CLI omits the key",
-            "mcp:passed": "#1559",
+            "mcp:passed": _KNOWN,
         },
         hollow=frozenset(
             {
@@ -178,18 +195,18 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "check_contracts",
-        "check {root} --contracts --format json",
-        "archy_check",
-        {"contracts": True},
+        name="check_contracts",
+        cli="check {root} --contracts --format json",
+        tool="archy_check",
+        args={"contracts": True},
         project="parsed",
         only={
             **_RULE_NAMES,
             **_LAYER_SIZES,
             **_GAP_REASON,
             **_CONTRACT_TYPE,
-            "mcp:config_path": "#1559",
-            "mcp:passed": "#1559",
+            "mcp:config_path": _KNOWN,
+            "mcp:passed": _KNOWN,
         },
         hollow=frozenset(
             {
@@ -206,16 +223,16 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "contracts",
-        "contracts {root} --format json",
-        "archy_check",
-        {"contracts": True},
+        name="contracts",
+        cli="contracts {root} --format json",
+        tool="archy_check",
+        args={"contracts": True},
         project="parsed",
         within="contracts",
         only={
-            "cli:contracts[].type": "the CLI names `contract_type` `type`",
+            "cli:contracts[].type": _TYPE_NAME,
             "mcp:available": "MCP reports a missing import-linter in-band; the CLI exits non-zero",
-            "mcp:contracts[].contract_type": "the CLI names `contract_type` `type`",
+            "mcp:contracts[].contract_type": _TYPE_NAME,
             "mcp:error": "MCP reports a failed run in-band; the CLI exits non-zero",
         },
         hollow=frozenset(
@@ -223,17 +240,17 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "brief",
-        "brief {root} --format json",
-        "archy_brief",
+        name="brief",
+        cli="brief {root} --format json",
+        tool="archy_brief",
         only={**_LAYER_SIZES},
         hollow=frozenset({"contracts", "conventions.errors", "coverage_error"}),
     ),
     Case(
-        "brief_contracts",
-        "brief {root} --contracts --format json",
-        "archy_brief",
-        {"contracts": True},
+        name="brief_contracts",
+        cli="brief {root} --contracts --format json",
+        tool="archy_brief",
+        args={"contracts": True},
         project="parsed",
         only={
             **_LAYER_SIZES,
@@ -253,24 +270,24 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "conventions",
-        "conventions {root} --min-family 2 --format json",
-        "archy_conventions",
-        {"min_family": 2},
+        name="conventions",
+        cli="conventions {root} --min-family 2 --format json",
+        tool="archy_conventions",
+        args={"min_family": 2},
         hollow=frozenset({"errors"}),
     ),
     Case(
-        "module_view",
-        "conventions {root} --module pkg.cli --format json",
-        "archy_module_view",
-        {"module": "pkg.cli"},
+        name="module_view",
+        cli="conventions {root} --module pkg.cli --format json",
+        tool="archy_module_view",
+        args={"module": "pkg.cli"},
         hollow=frozenset({"unreadable_dirs"}),
     ),
     Case(
-        "duplicates",
-        "duplicates {root} --min-nodes 5 --near-miss --format json",
-        "archy_duplicates",
-        {"min_nodes": 5, "response_format": "full", "near_miss": True},
+        name="duplicates",
+        cli="duplicates {root} --min-nodes 5 --near-miss --format json",
+        tool="archy_duplicates",
+        args={"min_nodes": 5, "response_format": "full", "near_miss": True},
         hollow=frozenset(
             {
                 "duplicates[].similarity",
@@ -282,28 +299,26 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "health",
-        "health {root} --file pkg/core/engine.py --since HEAD~3 --churn --format json",
-        "archy_health",
-        {"files": ["pkg/core/engine.py"], "since": "HEAD~3", "churn": True},
+        name="health",
+        cli="health {root} --file pkg/core/engine.py --since HEAD~3 --churn --format json",
+        tool="archy_health",
+        args={"files": ["pkg/core/engine.py"], "since": "HEAD~3", "churn": True},
         project="history",
         hollow=frozenset({"loosened", "skipped", "unreadable_dirs"}),
     ),
     Case(
-        "impact",
-        "impact {root} --file pkg/core/engine.py --file pkg.core.engin --format json",
-        "archy_impact",
-        {"files": ["pkg/core/engine.py", "pkg.core.engin"], "mode": "blast"},
+        name="impact",
+        cli="impact {root} --file pkg/core/engine.py --file pkg/core/engin.py --format json",
+        tool="archy_impact",
+        args={"files": ["pkg/core/engine.py", "pkg/core/engin.py"], "mode": "blast"},
         only={"mcp:co_changed": "`co_change` is MCP-only; null when not asked"},
-        hollow=frozenset(
-            {"chains[].hops[].implicit", "empty_caveat", "unreadable_dirs", "unresolved_hints"}
-        ),
+        hollow=frozenset({"chains[].hops[].implicit", "empty_caveat", "unreadable_dirs"}),
     ),
     Case(
-        "affected",
-        "affected {root} pkg/core/engine.py pkg.core.engin --json",
-        "archy_impact",
-        {"files": ["pkg/core/engine.py", "pkg.core.engin"], "mode": "affected"},
+        name="affected",
+        cli="affected {root} pkg/core/engine.py pkg/core/engin.py --json",
+        tool="archy_impact",
+        args={"files": ["pkg/core/engine.py", "pkg/core/engin.py"], "mode": "affected"},
         hollow=frozenset(
             {
                 "deleted",
@@ -314,71 +329,72 @@ CASES: list[Case] = [
                 "run_all_unmatched_patterns",
                 "test_filter",
                 "unreadable_dirs",
-                "unresolved_hints",
                 "whole_suite_reason",
                 "workspace_members",
             }
         ),
     ),
     Case(
-        "graph",
-        "graph {root} --format json",
-        "archy_graph",
-        {"internal_only": False, "response_format": "full", "include_names": True},
+        name="graph",
+        cli="graph {root} --format json",
+        tool="archy_graph",
+        args={"internal_only": False, "response_format": "full", "include_names": True},
         only={
             "cli:edges[].call_count": "MCP edges carry `call_lines`, whose length is the count",
             "cli:edges[].deferred": "not on MCP `GraphEdge`",
-            "cli:edges[].names": "MCP `include_names` applies to a focused graph only",
-            "cli:nodes[].cc_max": "complexity is not on MCP `GraphNode`",
-            "cli:nodes[].cc_mean": "complexity is not on MCP `GraphNode`",
-            "cli:nodes[].cc_sum": "complexity is not on MCP `GraphNode`",
-            "cli:nodes[].function_count": "complexity is not on MCP `GraphNode`",
-            "cli:nodes[].opaque_imports": "not on MCP `GraphNode`",
-            "mcp:unresolved": "for MCP `focus`; `archy graph` takes no focus",
-            "mcp:unresolved_hints": "for MCP `focus`; `archy graph` takes no focus",
+            "cli:edges[].names": "#1811: `include_names` has no effect on a full dump",
+            "cli:nodes[].cc_max": _NO_COMPLEXITY,
+            "cli:nodes[].cc_mean": _NO_COMPLEXITY,
+            "cli:nodes[].cc_sum": _NO_COMPLEXITY,
+            "cli:nodes[].function_count": _NO_COMPLEXITY,
+            "cli:nodes[].opaque_imports": "#1812: not on MCP `GraphNode`",
+            "mcp:unresolved": _FOCUS_ONLY,
+            "mcp:unresolved_hints": _FOCUS_ONLY,
         },
     ),
     Case(
-        "dsm",
-        "dsm {root} --format json",
-        "archy_dsm",
-        {"response_format": "full"},
+        name="dsm",
+        cli="dsm {root} --format json",
+        tool="archy_dsm",
+        args={"response_format": "full"},
         only={"cli:n": "the matrix size, which is also `len(ordering)`; not on the MCP model"},
     ),
     Case(
-        "refactor",
-        "what-to-refactor-next {root} --format json",
-        "archy_what_to_refactor_next",
+        name="refactor",
+        cli="what-to-refactor-next {root} --format json",
+        tool="archy_what_to_refactor_next",
         project="history",
         hollow=frozenset({"function_file", "functions", "note", "since"}),
     ),
     Case(
-        "function_hotspots",
-        "hotspots {root} --functions pkg/core/state.py --format json",
-        "archy_what_to_refactor_next",
-        {"function_file": "pkg/core/state.py"},
+        name="function_hotspots",
+        cli="hotspots {root} --functions pkg/core/state.py --format json",
+        tool="archy_what_to_refactor_next",
+        args={"function_file": "pkg/core/state.py"},
         project="history",
         within="functions",
         cli_within="functions",
     ),
     Case(
-        "cycles",
-        "cycles {root} --format json",
-        "archy_cycles",
+        name="cycles",
+        cli="cycles {root} --format json",
+        tool="archy_cycles",
         only={**_GAP_REASON},
         hollow=frozenset({"unreadable_dirs"}),
     ),
     Case(
-        "simulate",
-        "simulate {root} --add pkg.core.state:pkg.ui.view --add pkg.core.engine:pkg.commands.run"
+        name="simulate",
+        cli="simulate {root} --add pkg.core.state:pkg.ui.view"
+        " --add pkg.core.engine:pkg.commands.run"
         " --add pkg.commands.run:pkg.registry --remove pkg.core.state:pkg.core.engine"
-        " --remove pkg.ui.view:os --format json",
-        "archy_simulate",
-        {
+        " --remove pkg.ui.view:os --add pkg.core.engin:pkg.ui.view --format json",
+        tool="archy_simulate",
+        args={
             "add": [
                 {"from": "pkg.core.state", "to": "pkg.ui.view"},
                 {"from": "pkg.core.engine", "to": "pkg.commands.run"},
                 {"from": "pkg.commands.run", "to": "pkg.registry"},
+                {"from": "pkg.core.engin", "to": "pkg.ui.view"},
             ],
             "remove": [
                 {"from": "pkg.core.state", "to": "pkg.core.engine"},
@@ -391,7 +407,6 @@ CASES: list[Case] = [
                 "applied.no_op_adds",
                 "applied.no_op_removes",
                 "applied.rejected",
-                "applied.unresolved_hints",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "required_violations.added",
@@ -406,9 +421,9 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "score",
-        "score {root} --format json",
-        "archy_score",
+        name="score",
+        cli="score {root} --format json",
+        tool="archy_score",
         only={
             **_GAP_REASON,
             "mcp:comparison": "MCP sends null without `compare_to`; the CLI omits the key",
@@ -417,10 +432,10 @@ CASES: list[Case] = [
         hollow=frozenset({"note", "unreadable_dirs"}),
     ),
     Case(
-        "score_strict",
-        "score {root} --strict --format json",
-        "archy_score",
-        {"strict": True},
+        name="score_strict",
+        cli="score {root} --strict --format json",
+        tool="archy_score",
+        args={"strict": True},
         prepare=_record_history,
         only={
             **_GAP_REASON,
@@ -429,10 +444,10 @@ CASES: list[Case] = [
         hollow=frozenset({"gate.previous_commit", "note", "unreadable_dirs"}),
     ),
     Case(
-        "score_compare",
-        "score {root} --compare-to HEAD~3 --format json",
-        "archy_score",
-        {"compare_to": "HEAD~3"},
+        name="score_compare",
+        cli="score {root} --compare-to HEAD~3 --format json",
+        tool="archy_score",
+        args={"compare_to": "HEAD~3"},
         project="history",
         only={**_GAP_REASON, "mcp:gate": "MCP sends null without `strict`; the CLI omits the key"},
         hollow=frozenset(
@@ -445,10 +460,7 @@ CASES: list[Case] = [
                 "comparison.required_violations.resolved[].rule.within",
                 "comparison.sdp_violations.added[].names",
                 "comparison.sdp_violations.resolved[].names",
-                "comparison.smells.cleared",
-                "comparison.smells.newly_unsuppressed",
                 "comparison.smells.not_compared",
-                "comparison.smells.possibly_moved",
                 "comparison.unreadable_dirs",
                 "comparison.violations.added[].names",
                 "depth_chain.hops[].link.names",
@@ -458,18 +470,18 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "trend",
-        "trend {root} --format json",
-        "archy_score",
-        {"view": "history"},
+        name="trend",
+        cli="trend {root} --format json",
+        tool="archy_score",
+        args={"view": "history"},
         project="history",
         prepare=_record_history,
-        only={"mcp:[].inputs": "#1559"},
+        only={"mcp:[].inputs": _KNOWN},
     ),
     Case(
-        "diff",
-        "diff {root} --format json",
-        "archy_diff",
+        name="diff",
+        cli="diff {root} --format json",
+        tool="archy_diff",
         prepare=_change_after_baseline,
         hollow=frozenset(
             {
@@ -486,10 +498,7 @@ CASES: list[Case] = [
                 "sdp_violations.added[].names",
                 "sdp_violations.resolved[].names",
                 "since_change",
-                "smells.cleared",
-                "smells.newly_unsuppressed",
                 "smells.not_compared",
-                "smells.possibly_moved",
                 "stale_baseline",
                 "strict",
                 "unreadable_dirs",
@@ -499,10 +508,10 @@ CASES: list[Case] = [
         ),
     ),
     Case(
-        "diff_strict",
-        "diff {root} --baseline {root}/baseline.json --strict --strict-smells --format json",
-        "archy_diff",
-        {"baseline": "baseline.json", "strict": True, "strict_smells": True},
+        name="diff_strict",
+        cli="diff {root} --baseline {root}/baseline.json --strict --strict-smells --format json",
+        tool="archy_diff",
+        args={"baseline": "baseline.json", "strict": True, "strict_smells": True},
         prepare=_change_after_committed_baseline,
         hollow=frozenset(
             {
@@ -521,10 +530,7 @@ CASES: list[Case] = [
                 "sdp_violations.added",
                 "sdp_violations.resolved",
                 "since_change",
-                "smells.cleared",
-                "smells.newly_unsuppressed",
                 "smells.not_compared",
-                "smells.possibly_moved",
                 "strict.findings[].edges[].names",
                 "strict.layers_not_checked",
                 "strict.refused",
@@ -545,3 +551,34 @@ def test_cli_json_and_mcp_payload_carry_the_same_keys(case: Case, tmp_path: Path
     cli, mcp = surfaces(case, tmp_path)
     assert hollow_paths(cli, mcp) == set(case.hollow), "the fixture reaches other branches"
     assert differences(cli, mcp) == set(case.only)
+
+
+# Commands and tools with nothing to compare against.
+_NO_COUNTERPART = {
+    "command coupling": "no MCP tool returns the co-change table",
+    "tool archy_snapshot": "`archy snapshot` writes a file and has no JSON output",
+}
+
+
+def _offers_json(command: click.Command) -> bool:
+    return any(
+        "--json" in param.opts
+        or ("--format" in param.opts and "json" in getattr(param.type, "choices", ()))
+        for param in command.params
+    )
+
+
+def _json_commands(group: click.Group, prefix: str = "") -> Iterator[str]:
+    for name, command in group.commands.items():
+        if isinstance(command, click.Group):
+            yield from _json_commands(command, f"{prefix}{name} ")
+        elif _offers_json(command):
+            yield f"{prefix}{name}"
+
+
+def test_every_json_command_and_mcp_tool_has_a_case_or_a_reason():
+    surfaced = {f"command {name}" for name in _json_commands(main)}
+    surfaced |= {f"tool {tool.name}" for tool in _list_tools(create_server())}
+    used = {f"command {case.cli.split()[0]}" for case in CASES}
+    used |= {f"tool {case.tool}" for case in CASES}
+    assert surfaced - used == set(_NO_COUNTERPART)
