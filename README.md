@@ -118,7 +118,7 @@ forbid:
 archy check .    # exits 1 on a violation
 ```
 
-Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md).
+A `forbid` or `required` entry may carry a `reason`, shown with each violation. Read the `layer coverage` line it prints. A rule that matches no code passes, and that line is how you tell. All the options are in [Configuration](https://github.com/hslee16/archy/blob/main/docs/CONFIGURATION.md).
 
 ### 4. Enforce it in CI
 

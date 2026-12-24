@@ -156,7 +156,7 @@ def test_check_json_output(tmp_path: Path):
     payload = json.loads(result.output)
     assert isinstance(payload, dict)
     [violation] = payload["violations"]
-    assert violation["rule"] == {"from": "core", "to": "cli"}
+    assert violation["rule"] == {"from": "core", "to": "cli", "reason": ""}
     assert violation["source"] == "myapp.core.api"
     assert violation["target"] == "myapp.cli.runner"
     assert payload["sdp_violations"] == []

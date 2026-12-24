@@ -104,10 +104,17 @@ class Document:
     def put_forbid(self) -> None:
         name = gs.sampled_from(self.names)
         pairs = self.tc.draw(gs.lists(gs.tuples(name, name), max_size=3))
+        reasons = ["why: it must" if maybe(self.tc) else "" for _ in pairs]
         self.put(
             "forbid",
-            [{"from": a, "to": b} for a, b in pairs],
-            tuple(ForbidRule(from_layer=a, to_layer=b) for a, b in pairs),
+            [
+                {"from": a, "to": b, **({"reason": why} if why else {})}
+                for (a, b), why in zip(pairs, reasons, strict=True)
+            ],
+            tuple(
+                ForbidRule(from_layer=a, to_layer=b, reason=why)
+                for (a, b), why in zip(pairs, reasons, strict=True)
+            ),
         )
 
     def put_scalars(self) -> None:
@@ -249,7 +256,8 @@ DEFECTS = (
     (set_at("layers", []), "layers"),
     (set_at("forbid", {}), "forbid"),
     (set_at("forbid", 0, "to", "hihg"), "hihg"),
-    (set_at("forbid", 0, "reason", "x"), "reason"),
+    (set_at("forbid", 0, "reason", 3), "reason"),
+    (set_at("forbid", 0, "severity", "x"), "severity"),
     (set_at("forbid", [{"from": "low"}]), "'to'"),
     (set_at("required", [{**REQUIRED, "must_reach": "app.class"}]), "must_reach"),
     (set_at("required", [{**REQUIRED, "within": "app.**"}]), "within"),
@@ -278,7 +286,7 @@ DEFECTS = (
 def test_each_defect_is_refused_and_named() -> None:
     drawn: Counter[int] = Counter()
 
-    @hegel_test(test_cases=150)
+    @hegel_test(test_cases=300)
     def run(tc: hegel.TestCase) -> None:
         index = tc.draw(gs.integers(0, len(DEFECTS) - 1))
         defect, named = DEFECTS[index]

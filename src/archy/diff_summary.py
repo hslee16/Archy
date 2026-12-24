@@ -292,7 +292,8 @@ def _violation_added(v: Violation, hypothetical: bool) -> _Finding:
         kind="violation_added",
         modules=(v.source, v.target),
         description=f"new layer violation: {v.source} -> {v.target} ({boundary})",
-        prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical),
+        prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical)
+        + (f" The rule's reason: {v.rule.reason}" if v.rule.reason else ""),
     )
 
 
