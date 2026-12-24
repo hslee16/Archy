@@ -60,11 +60,12 @@ def _dataclass_decorator(cls: ast.ClassDef) -> ast.expr | None:
 
 
 def _dataclass_frozen(decorator: ast.expr) -> bool:
-    """`frozen=True`, given to the decorator or to a pydantic dataclass's `config`."""
+    """`frozen=` on the decorator, else in a pydantic dataclass's `config`."""
     keywords = decorator.keywords if isinstance(decorator, ast.Call) else []
-    said = [(kw.arg, kw.value) for kw in keywords]
-    said += [s for kw in keywords if kw.arg == "config" for s in _settings(kw.value)]
-    return any(name == "frozen" and _is_true(value) for name, value in said)
+    said = [kw.value for kw in keywords if kw.arg == "frozen"]
+    configs = (_settings(kw.value) for kw in keywords if kw.arg == "config")
+    said = said or [value for config in configs for name, value in config if name == "frozen"]
+    return any(map(_is_true, said))
 
 
 def _own_frozen(cls: ast.ClassDef) -> bool | None:
@@ -143,8 +144,16 @@ def _is_value_class(lineage: list[ast.ClassDef]) -> bool:
 def _is_frozen(lineage: list[ast.ClassDef]) -> bool:
     if any("NamedTuple" in _declared_bases(cls) for cls in lineage):
         return True
-    said = (_own_frozen(cls) for cls in lineage)
+    said = (_own_frozen(lineage[0]), *map(_inherited_frozen, lineage[1:]))
     return next((frozen for frozen in said if frozen is not None), False)
+
+
+def _inherited_frozen(cls: ast.ClassDef) -> bool | None:
+    """What a base passes on: a dataclass that is not frozen says nothing about its
+    subclasses' other bases.
+    """
+    own = _own_frozen(cls)
+    return None if own is False and _dataclass_decorator(cls) is not None else own
 
 
 def _by_count(counts: Counter[str]) -> tuple[tuple[str, int], ...]:

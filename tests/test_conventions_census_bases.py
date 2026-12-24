@@ -99,8 +99,29 @@ def test_a_plain_dataclass_and_a_named_tuple(tmp_path: Path):
         ),
         ("@dataclass(frozen=True)\nclass A: pass\nclass B(A): pass\n", 2, 2),
         ("class A(B): pass\nclass B(A): pass\n", 0, 0),
+        (
+            "class A(BaseModel, frozen=True): pass\n@dataclass\nclass M: pass\n"
+            "class C(A, M): pass\n",
+            3,
+            2,
+        ),
+        (
+            "@pydantic.dataclasses.dataclass(frozen=False, config=ConfigDict(frozen=True))\n"
+            "class A: pass\n",
+            1,
+            0,
+        ),
     ],
-    ids=["generic", "later-base-wins", "keyword-wins", "pydantic-dataclass", "subclass", "cycle"],
+    ids=[
+        "generic",
+        "later-base-wins",
+        "keyword-wins",
+        "pydantic-dataclass",
+        "subclass",
+        "cycle",
+        "dataclass-mixin",
+        "decorator-over-config",
+    ],
 )
 def test_frozen_follows_python_and_pydantic(tmp_path: Path, source: str, value: int, frozen: int):
     census = _census(tmp_path, m=source)
