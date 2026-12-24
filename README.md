@@ -159,6 +159,7 @@ This registers the archy MCP server with the agents it detects, after asking. De
 | Set up CI and pre-commit | [CI integration](https://github.com/hslee16/archy/blob/main/docs/CI.md) |
 | Use archy from an agent | [MCP server](https://github.com/hslee16/archy/blob/main/docs/MCP.md), [agent feedback loop](https://github.com/hslee16/archy/blob/main/docs/AGENT_LOOP.md) |
 | Understand the score | [Scoring](https://github.com/hslee16/archy/blob/main/docs/SCORING.md), [case studies](https://github.com/hslee16/archy/blob/main/docs/CASE_STUDIES.md) |
+| Choose between archy, import-linter and tach | [Choosing](https://github.com/hslee16/archy/blob/main/docs/CHOOSING.md) |
 | See why archy exists and what was measured | [Background](https://github.com/hslee16/archy/blob/main/docs/BACKGROUND.md) |
 | Know what archy reads and writes on your machine | [Safety](https://github.com/hslee16/archy/blob/main/docs/SAFETY.md) |
 
