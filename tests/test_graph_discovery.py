@@ -13,7 +13,11 @@ from archy.graph import (
     build_graph,
     effective_max_modules,
 )
-from archy.graph_discovery import _qualname_under_roots
+from archy.graph_discovery import (
+    UnreadableSymlinkWarning,
+    _iter_python_files,
+    _qualname_under_roots,
+)
 from archy.layers import LayerConfigError
 from archy.reach import package_init_edges, with_package_init_edges
 from tests.graph_helpers import _internal_nodes, _tiny_pkg_project
@@ -480,3 +484,55 @@ def test_a_lazy_only_package_has_no_parse_errors(tmp_path: Path, pkg: Path):
     g = build_graph(tmp_path)
     assert g.has_edge("pkg.lazy_user", "pkg.dep")
     assert not g.graph["parse_errors"]
+
+
+@pytest.mark.parametrize(
+    ("name", "target"),
+    [("loop.py", "loop.py"), ("gone.py", "missing.py")],
+    ids=["self-referential", "dangling"],
+)
+def test_an_unreadable_symlink_warns_and_discovery_continues(
+    tmp_path: Path, name: str, target: str
+):
+    """A loop or dangling `.py` symlink is named and skipped instead of crashing (#1572)."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "good.py").write_text("")
+    link = pkg / name
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are not available")
+
+    with pytest.warns(UnreadableSymlinkWarning, match=name):
+        g = build_graph(tmp_path)
+
+    assert "pkg.good" in g
+    assert f"pkg.{name.removesuffix('.py')}" not in g
+
+
+def test_iter_python_files_warns_for_an_unresolvable_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The walk skips and names a symlink whose target cannot be resolved."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "good.py").write_text("")
+    (pkg / "loop.py").write_text("")
+
+    real_resolve = Path.resolve
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        if self.name == "loop.py":
+            raise RuntimeError("Symlink loop from 'loop.py'")
+        return real_resolve(self, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    monkeypatch.setattr("archy.graph_discovery._is_link", lambda path: path.name == "loop.py")
+
+    with pytest.warns(UnreadableSymlinkWarning, match="loop.py"):
+        files = list(_iter_python_files(tmp_path, frozenset()))
+
+    assert [path.name for path in files] == ["__init__.py", "good.py"]

@@ -1,9 +1,10 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
 archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
-                  UnreadableDirectoryWarning, discover_modules,
-                  discover_with_unreadable, is_ignored_path, unmatched_excludes,
-                  unreadable_directories, validate_extra_roots, warn_unparsed
+                  UnreadableDirectoryWarning, UnreadableSymlinkWarning,
+                  discover_modules, discover_with_unreadable, is_ignored_path,
+                  unmatched_excludes, unreadable_directories, validate_extra_roots,
+                  warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
@@ -163,9 +164,15 @@ UNREADABLE_MESSAGE = (
     "make it readable or add it to `exclude:`"
 )
 
+UNREADABLE_SYMLINK_MESSAGE = "cannot scan symlink {name!r} ({reason}); fix or remove it"
+
 
 class UnreadableDirectoryWarning(ScanWarning):
     """A directory the scan could not list, so whatever is in it is missing."""
+
+
+class UnreadableSymlinkWarning(ScanWarning):
+    """A symlink the scan could not follow, so the file behind it is missing."""
 
 
 class UnmatchedExcludeWarning(ScanWarning):
@@ -709,7 +716,11 @@ def _bars_every_path(walk: _IgnoreWalk, folder: str, name: str, declared: set[Pa
     if name in SOFT_IGNORED_DIRS and _holds_no_package(directory):
         return True
     if name.startswith("."):
-        resolved = directory.resolve()
+        try:
+            resolved = directory.resolve()
+        except (OSError, RuntimeError):
+            # An unreadable or looping hidden directory cannot hold a declared root.
+            return True
         return not any(root.is_relative_to(resolved) for root in declared)
     return False
 
@@ -718,9 +729,30 @@ def _iter_python_files(
     root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...] = ()
 ) -> Iterable[Path]:
     for path in sorted(_pruned_rglob(root, "*.py", ignored, extra_roots)):
-        if _is_directory(path) or is_ignored_path(path, ignored, root, extra_roots=extra_roots):
+        if _is_directory(path):
+            continue
+        if _is_unreadable_symlink(path, root):
+            continue
+        if is_ignored_path(path, ignored, root, extra_roots=extra_roots):
             continue
         yield path
+
+
+def _is_unreadable_symlink(path: Path, root: Path) -> bool:
+    """Warn and return True when `path` is a symlink whose target cannot be resolved."""
+    # `Path.is_symlink` raises inside a directory that cannot be searched.
+    if not _is_link(path):
+        return False
+    try:
+        path.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        warnings.warn(
+            UNREADABLE_SYMLINK_MESSAGE.format(name=_display_path(path, root.resolve()), reason=exc),
+            UnreadableSymlinkWarning,
+            stacklevel=2,
+        )
+        return True
+    return False
 
 
 def _is_directory(path: Path) -> bool:
@@ -760,8 +792,13 @@ def is_ignored_path(
     under a directory named ``build`` / ``dist`` / ``venv`` would otherwise
     scan as empty when given an absolute path (#517).
     """
-    resolved_path = path.resolve()
     resolved_root = root.resolve()
+    try:
+        resolved_path = path.resolve()
+    except (OSError, RuntimeError):
+        # The walk warns about an unreadable symlink before asking; any other
+        # caller gets the safe answer.
+        return True
     rel = _rel_in_scan(resolved_path, resolved_root)
     if rel is None:
         # A symlink to a file outside the root is judged by where it sits (#1575).
