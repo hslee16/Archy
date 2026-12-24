@@ -97,3 +97,11 @@ def test_simulate_says_the_same(grown: Path):
     cycles = json.loads(result.stdout)["cycles"]
     assert [c["modules"] for c in cycles["grown"]] == [OLD]
     assert cycles["resolved"] == []
+
+
+def test_simulate_text_names_the_cycle_that_grew(grown: Path):
+    git(grown, "checkout", "-q", "--", "pkg/a.py")
+
+    result = CliRunner().invoke(main, ["simulate", str(grown), "--add", "pkg.a:pkg.h"])
+
+    assert "# now part of a larger cycle:\n  ~ pkg.a, pkg.b" in result.output

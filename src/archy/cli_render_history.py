@@ -418,6 +418,10 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
             f"# new cycles (+{len(cycles)}):", [f"  + {', '.join(c.modules)}" for c in cycles]
         ),
         *_added_block(
+            "# now part of a larger cycle:",
+            [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
+        ),
+        *_added_block(
             f"# cycle-closing edges (+{len(back)}):",
             [f"  + {e.source} -> {e.target}" for e in back],
         ),

@@ -150,7 +150,7 @@ SimulateReport:
     unresolved_hints: tuple[UnresolvedHint, ...]  # {ref, did_you_mean} per endpoint
     coverage: "complete" | "partial" | "none"     # computed_field, see below
   score_delta:   ScoreDelta                 # reuse diff.ScoreDelta
-  cycles:        CycleSetDiff               # added / resolved
+  cycles:        CycleSetDiff               # added / resolved / grown
   violations:    ViolationSetDiff           # layer rules added / resolved
   sdp_violations: SdpViolationSetDiff
   new_back_edges: tuple[EdgeRef, ...]       # from DSMDiff, mapped to qualnames

@@ -142,7 +142,7 @@ ARCHY_SIMULATE_DESCRIPTION = (
     "Before writing an import: would adding it create a cycle or violate the "
     "layering? Counterfactual pre-edit check: given a proposed edge delta "
     "(`add` / `remove` lists of {from, to} module-or-path pairs), return "
-    "the structural consequence BEFORE any file is written -- new/resolved "
+    "the structural consequence BEFORE any file is written -- new, grown and resolved "
     "cycles, cycle-closing edges, new layer/SDP violations, per-axis score "
     "delta, and the propagation_cost change -- with a risk-ranked "
     "`summary` phrased conditionally ('would form a cycle'). `unmoved_axes` "
