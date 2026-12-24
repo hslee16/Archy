@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from archy.cli_render_common import _dumped
 from archy.coupling import (
     CouplingPair,
 )
@@ -18,10 +19,10 @@ from archy.duplicates import (
     with_truncation,
 )
 from archy.hotspots import FunctionHotspot, Hotspot
-from archy.mcp_runs_git import _refactor_note, _RefactorNoteInputs
 from archy.refactor import (
     RefactorPriority,
 )
+from archy.refactor_lens import RefactorNoteInputs, refactor_note
 from archy.refactor_notes import (
     SHALLOW_HISTORY_NOTE,
     empty_window_note,
@@ -258,10 +259,14 @@ def _duplicate_group_lines(group: DuplicateGroup, *, with_reason: bool) -> list[
     return lines
 
 
+def _in_category(rows: list[DuplicateGroup], category: str) -> list[DuplicateGroup]:
+    return [g for g in rows if g.category == category]
+
+
 def _duplicates_to_dict(rows: list[DuplicateGroup], *, top_n: int, min_nodes: int) -> dict:
-    dups = [g for g in rows if g.category == "duplicate"]
-    variants = [g for g in rows if g.category == "variant"]
-    near = [g for g in rows if g.category == "near_miss"]
+    dups = _in_category(rows, "duplicate")
+    variants = _in_category(rows, "variant")
+    near = _in_category(rows, "near_miss")
     return {
         "min_nodes": min_nodes,
         "total": len(dups),
@@ -270,9 +275,9 @@ def _duplicates_to_dict(rows: list[DuplicateGroup], *, top_n: int, min_nodes: in
         "near_total": len(near),
         "shown": min(top_n, len(dups)),
         "duplicated_functions": sum(g.member_count for g in dups),
-        "duplicates": [g.model_dump() for g in dups[:top_n]],
-        "variants": [g.model_dump() for g in variants[:top_n]],
-        "near_miss": [g.model_dump() for g in near[:top_n]],
+        "duplicates": _dumped(dups[:top_n]),
+        "variants": _dumped(variants[:top_n]),
+        "near_miss": _dumped(near[:top_n]),
         "note": _duplicates_note(dups, min_nodes=min_nodes, variant_count=len(variants)),
     }
 
@@ -309,28 +314,12 @@ def _duplicates_section(
 
 
 def _duplicates_to_text(rows: list[DuplicateGroup], *, top_n: int, min_nodes: int) -> str:
-    exact = [g for g in rows if g.category == "duplicate" and g.exact]
-    near = [g for g in rows if g.category == "duplicate" and not g.exact]
-    variants = [g for g in rows if g.category == "variant"]
-    near_miss = [g for g in rows if g.category == "near_miss"]
+    dups = _in_category(rows, "duplicate")
+    variants = _in_category(rows, "variant")
+    near_miss = _in_category(rows, "near_miss")
     out: list[str] = []
-    if exact:
-        _duplicates_section(
-            out,
-            f"# {len(exact)} exact duplicate(s) (byte-identical; high confidence); "
-            f"showing top {min(top_n, len(exact))} (min-nodes {min_nodes})",
-            exact[:top_n],
-            with_reason=False,
-        )
-    if near:
-        _duplicates_section(
-            out,
-            f"# {len(near)} likely duplicate(s) (same shape, differ by names/values); "
-            f"showing top {min(top_n, len(near))}",
-            near[:top_n],
-            with_reason=False,
-        )
-    if not exact and not near:
+    _likely_duplicate_sections(out, dups, top_n=top_n, min_nodes=min_nodes)
+    if not dups:
         out.append(f"# {_duplicates_note([], min_nodes=min_nodes, variant_count=len(variants))}")
     if variants:
         _duplicates_section(
@@ -350,44 +339,78 @@ def _duplicates_to_text(rows: list[DuplicateGroup], *, top_n: int, min_nodes: in
     return "\n".join(out)
 
 
-def _refactor_to_dict(
-    rows: list[RefactorPriority],
-    *,
-    top_n: int,
-    since: str | None,
-    min_risk: float,
-    git_available: bool | None,
-    lens: str = "fused",
-    missing_git: str = "",
-    no_commits: bool = False,
-    flags: _HistoryFlags = _NO_FLAGS,
-) -> dict:
+def _likely_duplicate_sections(
+    out: list[str], dups: list[DuplicateGroup], *, top_n: int, min_nodes: int
+) -> None:
+    """The primary tier: byte-identical clusters first, then same-shape ones."""
+    exact = [g for g in dups if g.exact]
+    near = [g for g in dups if not g.exact]
+    if exact:
+        _duplicates_section(
+            out,
+            f"# {len(exact)} exact duplicate(s) (byte-identical; high confidence); "
+            f"showing top {min(top_n, len(exact))} (min-nodes {min_nodes})",
+            exact[:top_n],
+            with_reason=False,
+        )
+    if near:
+        _duplicates_section(
+            out,
+            f"# {len(near)} likely duplicate(s) (same shape, differ by names/values); "
+            f"showing top {min(top_n, len(near))}",
+            near[:top_n],
+            with_reason=False,
+        )
+
+
+class _RefactorView(BaseModel):
+    """What the JSON and text renderers of `what-to-refactor-next` share."""
+
+    model_config = ConfigDict(frozen=True)
+
+    top_n: int
+    min_risk: float
+    git_available: bool | None
+    since: str | None = None
+    lens: str = "fused"
+    missing_git: str = ""
+    no_commits: bool = False
+    flags: _HistoryFlags = _NO_FLAGS
+
+
+def _refactor_view_note(view: _RefactorView, *, has_rows: bool) -> str | None:
+    note = refactor_note(
+        RefactorNoteInputs(
+            lens=view.lens,
+            missing_git=view.missing_git,
+            has_rows=has_rows,
+            min_risk=view.min_risk,
+            git_available=view.git_available,
+            no_commits=view.no_commits,
+            empty_window_since=view.since if view.flags.empty_window else None,
+        )
+    )
+    return with_shallow_note(note, view.flags.shallow)
+
+
+def _refactor_to_dict(rows: list[RefactorPriority], view: _RefactorView) -> dict:
     return {
-        "since": since,
-        "min_risk": min_risk,
-        "git_available": git_available,
+        "since": view.since,
+        "min_risk": view.min_risk,
+        "git_available": view.git_available,
         "total": len(rows),
-        "shown": min(top_n, len(rows)),
+        "shown": min(view.top_n, len(rows)),
         "priorities": [
             r.model_dump()
-            | (dict.fromkeys(("cc_sum", "churn", "hotspot_score")) if lens == "structural" else {})
-            for r in rows[:top_n]
+            | (
+                dict.fromkeys(("cc_sum", "churn", "hotspot_score"))
+                if view.lens == "structural"
+                else {}
+            )
+            for r in rows[: view.top_n]
         ],
-        "note": with_shallow_note(
-            _refactor_note(
-                _RefactorNoteInputs(
-                    lens=lens,
-                    missing_git=missing_git,
-                    has_rows=bool(rows),
-                    min_risk=min_risk,
-                    git_available=git_available,
-                    no_commits=no_commits,
-                    empty_window_since=since if flags.empty_window else None,
-                )
-            ),
-            flags.shallow,
-        ),
-        "shallow_history": flags.shallow,
+        "note": _refactor_view_note(view, has_rows=bool(rows)),
+        "shallow_history": view.flags.shallow,
         # The per-function mode (`archy hotspots --functions`, #902) shares the MCP
         # payload, so these two keys exist here, empty, to keep the surfaces identical.
         "function_file": None,
@@ -395,49 +418,28 @@ def _refactor_to_dict(
     }
 
 
-def _refactor_to_text(
-    rows: list[RefactorPriority],
-    *,
-    top_n: int,
-    min_risk: float,
-    git_available: bool | None,
-    lens: str = "fused",
-    missing_git: str = "",
-    no_commits: bool = False,
-    flags: _HistoryFlags = _NO_FLAGS,
-    since: str | None = None,
-) -> str:
+def _refactor_to_text(rows: list[RefactorPriority], view: _RefactorView) -> str:
     if not rows:
-        note = with_shallow_note(
-            _refactor_note(
-                _RefactorNoteInputs(
-                    lens=lens,
-                    missing_git=missing_git,
-                    has_rows=False,
-                    min_risk=min_risk,
-                    git_available=git_available,
-                    no_commits=no_commits,
-                    empty_window_since=since if flags.empty_window else None,
-                )
-            ),
-            flags.shallow,
-        )
-        return f"# {note}"
-    shown = rows[:top_n]
+        return f"# {_refactor_view_note(view, has_rows=False)}"
+    shown = rows[: view.top_n]
     header = f"# {len(rows)} refactor candidate(s); showing top {len(shown)}"
-    if lens == "structural":
-        header += " (structural lens)"
-    elif flags.empty_window:
-        header += " (structural-only: no commits in the --since window)"
-    elif not git_available:
-        if no_commits:
-            header += " (structural-only: no commits yet)"
-        else:
-            header += " (structural-only: not a git repo or git is unavailable)"
-    lines = [header, ""]
+    lines = [header + _refactor_header_suffix(view), ""]
     for i, r in enumerate(shown, 1):
-        lines.extend(_refactor_row_lines(i, r, lens))
-    return "\n".join(_with_shallow_footer(lines, flags.shallow))
+        lines.extend(_refactor_row_lines(i, r, view.lens))
+    return "\n".join(_with_shallow_footer(lines, view.flags.shallow))
+
+
+def _refactor_header_suffix(view: _RefactorView) -> str:
+    """What the header adds when the ranking is not the fused one."""
+    if view.lens == "structural":
+        return " (structural lens)"
+    if view.flags.empty_window:
+        return " (structural-only: no commits in the --since window)"
+    if view.git_available:
+        return ""
+    if view.no_commits:
+        return " (structural-only: no commits yet)"
+    return " (structural-only: not a git repo or git is unavailable)"
 
 
 def _refactor_row_lines(i: int, r: RefactorPriority, lens: str) -> list[str]:

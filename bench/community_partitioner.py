@@ -188,6 +188,83 @@ def run() -> list[dict]:
     return rows
 
 
+def _score_path_findings(rows: list[dict], real: list[dict]) -> list[str]:
+    """What switching the score path would move."""
+    out: list[str] = []
+    q_gain = [r["louvain_q"] - r["greedy_q"] for r in rows]
+    score_delta = [r["louvain_mod"] - r["greedy_mod"] for r in rows]
+    better = sum(1 for r in rows if r["louvain_q"] > r["greedy_q"] + 1e-9)
+    real_gain = [r["louvain_q"] - r["greedy_q"] for r in real]
+    out.append(
+        f"Louvain Q vs greedy Q: from {min(q_gain):+.4f} to {max(q_gain):+.4f} "
+        f"(mean {sum(q_gain) / len(q_gain):+.4f}); louvain wins on {better}/{len(rows)} "
+        f"graphs. On the real corpus alone the gain is marginal "
+        f"({min(real_gain):+.4f}..{max(real_gain):+.4f}, mean "
+        f"{sum(real_gain) / len(real_gain):+.4f}) -- the large gains are confined to the "
+        "regular synthetic graphs greedy handles poorly, not real codebases."
+    )
+    out.append(
+        f"If the SCORE path switched, the modularity sub-metric would move by "
+        f"{min(score_delta):+.4f}..{max(score_delta):+.4f} per project, breaking trend "
+        "continuity and the deliberate sentrux comparability unless renormalized (see #192)."
+    )
+    return out
+
+
+def _advisory_path_findings(rows: list[dict], real: list[dict]) -> list[str]:
+    """DSM block cohesion and determinism."""
+    out: list[str] = []
+    repeat_all = all(r["louvain_repeat_stable"] for r in rows)
+    louvain_order_n = sum(r["louvain_order_stable"] for r in rows)
+    greedy_order_all = all(r["greedy_order_stable"] for r in rows)
+    cov_gain = [r["louvain_cov"] - r["greedy_cov"] for r in real]
+    cov_better = sum(1 for r in real if r["louvain_cov"] > r["greedy_cov"] + 1e-9)
+    out.append(
+        f"DSM block cohesion (the advisory path's product): on the real corpus louvain's "
+        f"coverage vs greedy's ranges {min(cov_gain):+.3f}..{max(cov_gain):+.3f} "
+        f"(mean {sum(cov_gain) / len(cov_gain):+.3f}); louvain has tighter blocks on "
+        f"{cov_better}/{len(real)} repos. Coverage can favor coarser partitions, but the "
+        "two produce comparable community counts on the real repos (e.g. fastapi 267/267, "
+        "pydantic 83/81, rich 13/14), so this is not a granularity artifact: at similar "
+        "block counts louvain's blocks are simply less cohesive. The swap does not buy "
+        "more cohesive DSM blocks on real code, which was its entire rationale."
+    )
+    out.append(
+        f"Determinism across three node reorderings under `seed={SEED}`: louvain is "
+        f"order-stable on only {louvain_order_n}/{len(rows)} graphs (repeat-stable on "
+        f"{'all' if repeat_all else 'NOT all'} -- the instability is parse-order, not "
+        f"run-to-run), so its partition changes with parse order. Greedy is order-stable "
+        f"on {'all' if greedy_order_all else 'NOT all'} graphs, measured here, not cited."
+    )
+    out.append("")
+    return out
+
+
+def _decision() -> list[str]:
+    out: list[str] = []
+    out.append("## Decision")
+    out.append(
+        "Keep greedy for both paths. The SCORE path stays greedy because a louvain switch "
+        "buys a marginal real-corpus Q gain (mean +0.008) while making the score "
+        "parse-order-dependent and breaking trend/sentrux comparability."
+    )
+    out.append(
+        "The ADVISORY DSM path also stays greedy, on the evidence the ticket asked for: "
+        "louvain's block cohesion (coverage) is no better on real repos (above), and its "
+        "partition MEMBERSHIP changes with parse order, so the DSM blocks an agent reads "
+        "would differ run to run on the same code. Note this is a visual-consistency cost, "
+        "NOT a `diff_dsm` correctness regression: `diff_dsm` is name-keyed and explicitly "
+        "reorder-robust (its added/removed/weight-changed sets are invariant to community "
+        "grouping), so that earlier worry does not apply. Greedy's own layout is stable in "
+        "block MEMBERSHIP; only the Community-N label of equal-size blocks can reorder, a "
+        "minor pre-existing tiebreak detail, not membership churn. Leiden's "
+        "well-connectedness guarantee could change this calculus but needs the "
+        "`leidenalg`/`igraph` C dependency and is out of scope for this experiment."
+    )
+    out.append("")
+    return out
+
+
 def format_report(rows: list[dict]) -> str:
     out = ["# greedy vs louvain partitioner (issue #190)", ""]
     out.append(
@@ -223,67 +300,10 @@ def format_report(rows: list[dict]) -> str:
     )
     out.append("")
 
-    q_gain = [r["louvain_q"] - r["greedy_q"] for r in rows]
-    score_delta = [r["louvain_mod"] - r["greedy_mod"] for r in rows]
-    repeat_all = all(r["louvain_repeat_stable"] for r in rows)
-    louvain_order_n = sum(r["louvain_order_stable"] for r in rows)
-    greedy_order_all = all(r["greedy_order_stable"] for r in rows)
-    better = sum(1 for r in rows if r["louvain_q"] > r["greedy_q"] + 1e-9)
     real = [r for r in rows if not r["label"].startswith("synthetic")]
-    real_gain = [r["louvain_q"] - r["greedy_q"] for r in real]
-    out.append(
-        f"Louvain Q vs greedy Q: from {min(q_gain):+.4f} to {max(q_gain):+.4f} "
-        f"(mean {sum(q_gain) / len(q_gain):+.4f}); louvain wins on {better}/{len(rows)} "
-        f"graphs. On the real corpus alone the gain is marginal "
-        f"({min(real_gain):+.4f}..{max(real_gain):+.4f}, mean "
-        f"{sum(real_gain) / len(real_gain):+.4f}) -- the large gains are confined to the "
-        "regular synthetic graphs greedy handles poorly, not real codebases."
-    )
-    out.append(
-        f"If the SCORE path switched, the modularity sub-metric would move by "
-        f"{min(score_delta):+.4f}..{max(score_delta):+.4f} per project, breaking trend "
-        "continuity and the deliberate sentrux comparability unless renormalized (see #192)."
-    )
-    cov_gain = [r["louvain_cov"] - r["greedy_cov"] for r in real]
-    cov_better = sum(1 for r in real if r["louvain_cov"] > r["greedy_cov"] + 1e-9)
-    out.append(
-        f"DSM block cohesion (the advisory path's product): on the real corpus louvain's "
-        f"coverage vs greedy's ranges {min(cov_gain):+.3f}..{max(cov_gain):+.3f} "
-        f"(mean {sum(cov_gain) / len(cov_gain):+.3f}); louvain has tighter blocks on "
-        f"{cov_better}/{len(real)} repos. Coverage can favor coarser partitions, but the "
-        "two produce comparable community counts on the real repos (e.g. fastapi 267/267, "
-        "pydantic 83/81, rich 13/14), so this is not a granularity artifact: at similar "
-        "block counts louvain's blocks are simply less cohesive. The swap does not buy "
-        "more cohesive DSM blocks on real code, which was its entire rationale."
-    )
-    out.append(
-        f"Determinism across three node reorderings under `seed={SEED}`: louvain is "
-        f"order-stable on only {louvain_order_n}/{len(rows)} graphs (repeat-stable on "
-        f"{'all' if repeat_all else 'NOT all'} -- the instability is parse-order, not "
-        f"run-to-run), so its partition changes with parse order. Greedy is order-stable "
-        f"on {'all' if greedy_order_all else 'NOT all'} graphs, measured here, not cited."
-    )
-    out.append("")
-    out.append("## Decision")
-    out.append(
-        "Keep greedy for both paths. The SCORE path stays greedy because a louvain switch "
-        "buys a marginal real-corpus Q gain (mean +0.008) while making the score "
-        "parse-order-dependent and breaking trend/sentrux comparability."
-    )
-    out.append(
-        "The ADVISORY DSM path also stays greedy, on the evidence the ticket asked for: "
-        "louvain's block cohesion (coverage) is no better on real repos (above), and its "
-        "partition MEMBERSHIP changes with parse order, so the DSM blocks an agent reads "
-        "would differ run to run on the same code. Note this is a visual-consistency cost, "
-        "NOT a `diff_dsm` correctness regression: `diff_dsm` is name-keyed and explicitly "
-        "reorder-robust (its added/removed/weight-changed sets are invariant to community "
-        "grouping), so that earlier worry does not apply. Greedy's own layout is stable in "
-        "block MEMBERSHIP; only the Community-N label of equal-size blocks can reorder, a "
-        "minor pre-existing tiebreak detail, not membership churn. Leiden's "
-        "well-connectedness guarantee could change this calculus but needs the "
-        "`leidenalg`/`igraph` C dependency and is out of scope for this experiment."
-    )
-    out.append("")
+    out += _score_path_findings(rows, real)
+    out += _advisory_path_findings(rows, real)
+    out += _decision()
     return "\n".join(out) + "\n"
 
 

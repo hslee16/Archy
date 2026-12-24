@@ -47,7 +47,7 @@ def _workspace_table(root: Path) -> dict | None:
         return None
     try:
         data = tomli.loads(pyproject.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, tomli.TOMLDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None
     table = data.get("tool", {}).get("uv", {}).get("workspace")
     return table if isinstance(table, dict) else None
@@ -56,7 +56,7 @@ def _workspace_table(root: Path) -> dict | None:
 def _project_name(directory: Path) -> str:
     try:
         data = tomli.loads((directory / "pyproject.toml").read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, tomli.TOMLDecodeError):
+    except (OSError, ValueError, RecursionError):
         return directory.name
     name = data.get("project", {}).get("name")
     return name if isinstance(name, str) and name else directory.name

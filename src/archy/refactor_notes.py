@@ -3,7 +3,7 @@
 archy:owns        FusedNoteInputs, empty_window_note, function_hotspots_note,
                   function_hotspots_since_refusal, fused_refactor_note,
                   with_shallow_note
-archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.mcp_runs_git,
+archy:mirrored-by empty_window_note -> archy.cli_render_git, archy.refactor_lens,
                   function_hotspots_note -> archy.cli_render_git, archy.mcp_runs_git,
                   function_hotspots_since_refusal -> archy.cli_git, archy.mcp_runs_git,
                   with_shallow_note -> archy.cli_render_git, archy.mcp_runs_git

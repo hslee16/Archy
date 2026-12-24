@@ -1,0 +1,93 @@
+"""Near-miss clustering on hand-made token bags: the floor, the budget and the group."""
+
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from archy import duplicates
+from archy.duplicates import (
+    _Candidate,
+    _cluster_by_similarity,
+    _near_miss_group,
+    compute_near_duplicates,
+)
+from tests.duplicates_helpers import make_fn
+
+
+def _cand(qual: str, size: int, bag: dict[str, int]):
+
+    return _Candidate(
+        qual, f"{qual}.py", make_fn(qual, shape=f"s-{qual}", size=size, line=1), Counter(bag)
+    )
+
+
+def test_a_pair_exactly_at_the_floor_joins_when_its_size_is_exactly_the_band_limit():
+    """Jaccard 10/20 is 0.5, and size 20 is exactly size 10 / 0.5: both edges are inclusive."""
+
+    items = [_cand("a", 10, {"x": 10}), _cand("b", 20, {"x": 10, "y": 10})]
+
+    components, weights, truncated = _cluster_by_similarity(items, 0.5, 100)
+
+    assert not truncated
+    assert sorted(len(c) for c in components.values()) == [2]
+    assert list(weights.values()) == [0.5]
+
+
+def test_the_comparison_budget_stops_at_exactly_max_comparisons_and_warns():
+
+    same = {"x": 10}
+    items = [_cand("a", 10, same), _cand("b", 10, same), _cand("c", 10, same)]
+
+    with pytest.warns(UserWarning, match="token-comparison budget"):
+        _components, weights, truncated = _cluster_by_similarity(items, 0.5, 1)
+
+    assert truncated
+    assert len(weights) == 1  # a-b was compared; a-c and b-c were not
+
+
+def test_a_near_miss_group_reports_its_weakest_edge_and_its_median_size():
+
+    items = [_cand("a", 10, {"x": 1}), _cand("b", 12, {"x": 1}), _cand("c", 14, {"x": 1})]
+    edges = {frozenset({0, 1}): 0.9, frozenset({1, 2}): 0.6}
+
+    group = _near_miss_group(items, [0, 1, 2], edges, 0.5)
+
+    assert group.similarity == 0.6
+    assert group.size == 12
+    assert group.member_count == 3
+    assert group.redundancy == 12 * 2
+
+
+def test_a_two_member_near_miss_group_ranks_by_its_larger_member():
+    """With two members the median index is 1, so the group is as big as the larger one."""
+    items = [_cand("a", 10, {"x": 1}), _cand("b", 14, {"x": 1})]
+
+    group = _near_miss_group(items, [0, 1], {frozenset({0, 1}): 0.9}, 0.5)
+
+    assert group.size == 14
+    assert group.redundancy == 14
+
+
+def test_exact_copies_do_not_lift_a_near_miss_group_in_the_ranking(monkeypatch):
+    """Both pairs are Jaccard 0.9. The small one has 14 copies of one side: counted as
+    members that is 10 * 15 = 150 against the big pair's 100, as shapes 10 against 100."""
+    small = _cand("small", 10, {"x": 10})
+    copies = tuple(
+        (f"copy{i}", f"copy{i}.py", make_fn(f"copy{i}", shape="s-small", size=10, line=1))
+        for i in range(15)
+    )
+    items = [
+        small._replace(copies=copies),
+        _cand("small_gapped", 10, {"x": 9}),
+        _cand("big", 100, {"y": 100}),
+        _cand("big_gapped", 100, {"y": 90}),
+    ]
+    monkeypatch.setattr(duplicates, "_near_miss_candidates", lambda sized: items)
+
+    big, little = compute_near_duplicates([], {}, min_similarity=0.8).groups
+
+    assert big.similarity == little.similarity == 0.9
+    assert (big.size, little.size) == (100, 10)
+    assert little.redundancy > big.redundancy

@@ -13,7 +13,9 @@ Item kinds:
 * ``sdp_violation_added`` / ``sdp_violation_resolved`` - same as violation
 * ``required_reach_violation_added`` / ``..._resolved`` - risk = the offending
   module's edit_risk (0.0 for a whole-rule item, which names no module)
-* ``score_component_drop`` / ``score_component_gain`` - risk = clamp(|delta| * 5, 0, 1)
+* ``score_component_drop`` / ``score_component_gain`` - risk = clamp(|delta| * 5, 0, 1);
+  listed only when |delta| is above `score_compare_models.NOISE`, so a change
+  that prints as 0.000 is not one (#1717)
 
 Score-component items use magnitude rather than module risk because they're
 project-wide signals with no module to weight against. The x5 scaler maps
@@ -34,14 +36,23 @@ archy:mirrored-by summarize_diff -> archy.cli_history, archy.mcp_runs_diff,
 from __future__ import annotations
 
 from collections.abc import Iterable
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 import networkx as nx
 
 from archy.cycles import Cycle
-from archy.diff import DiffReport, DiffSummary, DiffSummaryItem
+from archy.diff_models import (
+    CycleSetDiff,
+    DiffSummary,
+    DiffSummaryItem,
+    ReachViolationSetDiff,
+    ScoreDelta,
+    SdpViolationSetDiff,
+    ViolationSetDiff,
+)
 from archy.layers import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
+from archy.score_compare_models import fell, rose, within_noise
 from archy.smell_compare import SmellDiff
 
 _COMPONENT_NAMES = ("modularity", "acyclicity", "depth", "equality", "complexity")
@@ -53,8 +64,31 @@ _SCORE_MAGNITUDE_SCALER = 5.0
 _MAX_CYCLE_MEMBERS_IN_DESCRIPTION = 5
 
 
+class _Findings(Protocol):
+    """What a summary reads from a `DiffReport`.
+
+    Declared here so that summarizing does not import `archy.diff` and the scan
+    and comparison behind it. Read-only properties, since the report is frozen.
+    """
+
+    @property
+    def score_delta(self) -> ScoreDelta | None: ...
+    @property
+    def baseline_empty(self) -> bool: ...
+    @property
+    def cycles(self) -> CycleSetDiff: ...
+    @property
+    def violations(self) -> ViolationSetDiff: ...
+    @property
+    def sdp_violations(self) -> SdpViolationSetDiff: ...
+    @property
+    def required_violations(self) -> ReachViolationSetDiff: ...
+    @property
+    def smells(self) -> SmellDiff | None: ...
+
+
 def summarize_diff(
-    diff: DiffReport, graph: nx.DiGraph, *, top_n: int = 5, hypothetical: bool = False
+    diff: _Findings, graph: nx.DiGraph, *, top_n: int = 5, hypothetical: bool = False
 ) -> DiffSummary:
     """Rank diff items by risk and produce a structured headline.
 
@@ -80,14 +114,16 @@ def summarize_diff(
 # stay in sync as the vocabulary evolves.
 
 
-def _cycle_added_prompt(members: str, hypothetical: bool) -> str:
+def _cycle_added_prompt(members: str, hypothetical: bool, scored: bool) -> str:
     if hypothetical:
         return (
             f"Acyclicity would drop because {members} would form an import cycle. "
             "Proceed, or pick a different seam?"
         )
+    # With no score delta there is no drop to speak of (#1240).
+    lead = "Acyclicity dropped because " if scored else ""
     return (
-        f"Acyclicity dropped because {members} now form an import cycle. "
+        f"{lead}{members} now form an import cycle. "
         "Intended, or should an edge be inverted or removed to break it?"
     )
 
@@ -194,12 +230,13 @@ def _sdp_resolved_prompt(source: str, target: str, hypothetical: bool) -> str:
 _CYCLE_DEPTH_NOTE = "a new cycle can raise depth by collapsing its modules, so not a real gain"
 
 
-def _may_be_the_new_cycle(diff: DiffReport) -> bool:
-    return bool(diff.cycles.added) and diff.score_delta is not None and diff.score_delta.depth > 0
+def _may_be_the_new_cycle(diff: _Findings) -> bool:
+    score = diff.score_delta
+    return bool(diff.cycles.added) and score is not None and rose(score.depth)
 
 
 def _score_gain_item(
-    name: str, delta: float, diff: DiffReport, hypothetical: bool
+    name: str, delta: float, diff: _Findings, hypothetical: bool
 ) -> DiffSummaryItem:
     description = f"{name} improved {delta:+.3f}"
     prompt = _score_gain_prompt(name, delta, hypothetical)
@@ -221,7 +258,7 @@ def _score_gain_prompt(name: str, delta: float, hypothetical: bool) -> str:
     return f"{name} {verb} {delta:+.3f}. No action needed; noted for context."
 
 
-def _component_deltas(diff: DiffReport) -> list[tuple[str, float]]:
+def _component_deltas(diff: _Findings) -> list[tuple[str, float]]:
     # A findings-only baseline records no score, so there are no deltas.
     if diff.score_delta is None:
         return []
@@ -243,9 +280,9 @@ def _weighted(findings: Iterable[_Finding], risk: dict[str, float]) -> list[Diff
     ]
 
 
-def _cycle_added(cycle: Cycle, hypothetical: bool) -> _Finding:
+def _cycle_added(cycle: Cycle, hypothetical: bool, scored: bool) -> _Finding:
     members = _format_modules(cycle.modules)
-    prompt = _cycle_added_prompt(members, hypothetical)
+    prompt = _cycle_added_prompt(members, hypothetical, scored)
     return _Finding("cycle_added", tuple(cycle.modules), f"new cycle: {members}", prompt)
 
 
@@ -255,7 +292,8 @@ def _violation_added(v: Violation, hypothetical: bool) -> _Finding:
         kind="violation_added",
         modules=(v.source, v.target),
         description=f"new layer violation: {v.source} -> {v.target} ({boundary})",
-        prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical),
+        prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical)
+        + (f" The rule's reason: {v.rule.reason}" if v.rule.reason else ""),
     )
 
 
@@ -299,10 +337,10 @@ def _score_drop_item(name: str, delta: float, hypothetical: bool) -> DiffSummary
 
 
 def _collect_regressions(
-    diff: DiffReport, risk: dict[str, float], hypothetical: bool
+    diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
-        *(_cycle_added(c, hypothetical) for c in diff.cycles.added),
+        *(_cycle_added(c, hypothetical, diff.score_delta is not None) for c in diff.cycles.added),
         *(_violation_added(v, hypothetical) for v in diff.violations.added),
         *(_sdp_added(v, hypothetical) for v in diff.sdp_violations.added),
         *(_reach_added(v, hypothetical) for v in diff.required_violations.added),
@@ -310,7 +348,7 @@ def _collect_regressions(
     drops = [
         _score_drop_item(name, delta, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta < 0
+        if fell(delta)
     ]
     return _weighted(findings, risk) + drops
 
@@ -359,7 +397,7 @@ def _reach_resolved(v: ReachViolation, hypothetical: bool) -> _Finding:
 
 
 def _collect_improvements(
-    diff: DiffReport, risk: dict[str, float], hypothetical: bool
+    diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
         *(_cycle_resolved(c, hypothetical) for c in diff.cycles.resolved),
@@ -370,7 +408,7 @@ def _collect_improvements(
     gains = [
         _score_gain_item(name, delta, diff, hypothetical)
         for name, delta in _component_deltas(diff)
-        if delta > 0
+        if rose(delta)
     ]
     return _weighted(findings, risk) + gains
 
@@ -397,24 +435,29 @@ def _score_risk(delta: float) -> float:
 
 
 def _rank(items: list[DiffSummaryItem], top_n: int) -> tuple[DiffSummaryItem, ...]:
-    items.sort(key=lambda i: (-i.risk, i.description))
+    items.sort(key=lambda i: (-round(i.risk, 2), i.description))
     return tuple(items[:top_n])
 
 
-def _overall_part(diff: DiffReport) -> str:
-    # A findings-only baseline records no score, so there is no delta to state.
+def _overall_part(diff: _Findings) -> str:
+    # No delta to state: the baseline scanned no module, or records no score.
+    if diff.baseline_empty:
+        return "baseline has no Python module"
     score = diff.score_delta
-    return f"overall {score.overall:+.3f}" if score is not None else "score not in baseline"
+    if score is None:
+        return "score not in baseline"
+    # An agent investigates `overall -...`, so noise must not print as -0.000 (#1731).
+    overall = 0.0 if within_noise(score.overall) else score.overall
+    return f"overall {overall:+.3f}"
 
 
-def _driver_parts(diff: DiffReport) -> list[str]:
-    drivers = [
-        f"{name} {delta:+.2f}" for name, delta in _component_deltas(diff) if abs(delta) >= 0.01
-    ]
+def _driver_parts(diff: _Findings) -> list[str]:
+    ranked = sorted(_component_deltas(diff), key=lambda item: abs(item[1]), reverse=True)
+    drivers = [f"{name} {delta:+.2f}" for name, delta in ranked if abs(delta) >= 0.01]
     return ["driven by " + ", ".join(drivers[:3])] if drivers else []
 
 
-def _count_parts(diff: DiffReport) -> list[str]:
+def _count_parts(diff: _Findings) -> list[str]:
     sets = (
         ("cycles", diff.cycles),
         ("violations", diff.violations),
@@ -428,7 +471,7 @@ def _count_parts(diff: DiffReport) -> list[str]:
     ]
 
 
-def _make_headline(diff: DiffReport) -> str:
+def _make_headline(diff: _Findings) -> str:
     parts = [
         _overall_part(diff),
         *_driver_parts(diff),
@@ -450,8 +493,10 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
     # nothing, and the headline must not read as if it did nothing (#873).
     if smells.newly_suppressed:
         parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
+    if smells.newly_unsuppressed:
+        parts.append(f"smells no longer suppressed {len(smells.newly_unsuppressed)}")
     return parts
 
 
-def _headline_notes(diff: DiffReport) -> list[str]:
+def _headline_notes(diff: _Findings) -> list[str]:
     return [f"depth: {_CYCLE_DEPTH_NOTE}"] if _may_be_the_new_cycle(diff) else []

@@ -60,7 +60,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -201,6 +201,17 @@ def fetch_suite() -> int:
     return 0 if fetched else 1
 
 
+def _nested_patterns(alias: str, modules: Sequence[str]) -> Iterator[str]:
+    """`<prefix>.<alias>.**` for every module that has `alias` below the top level."""
+    for module in modules:
+        segments = module.split(".")
+        if alias not in segments[1:]:
+            # segments[0] is already covered by the unnested `alias.**`.
+            continue
+        prefix = ".".join(segments[: segments.index(alias)])
+        yield f"{prefix}.{alias}.**"
+
+
 def nesting_tolerant_config(config: LayerConfig, modules: Sequence[str]) -> LayerConfig:
     """Expand each layer alias to the package prefixes it actually appears under.
 
@@ -222,17 +233,14 @@ def nesting_tolerant_config(config: LayerConfig, modules: Sequence[str]) -> Laye
     expanded: list[LayerSpec] = []
     for layer in config.layers:
         patterns: list[str] = list(layer.patterns)
-        for pattern in layer.patterns:
-            alias = pattern.split(".", 1)[0]
-            for module in modules:
-                segments = module.split(".")
-                if alias not in segments[1:]:
-                    # segments[0] is already covered by the unnested `alias.**`.
-                    continue
-                prefix = ".".join(segments[: segments.index(alias)])
-                candidate = f"{prefix}.{alias}.**"
-                if candidate not in patterns:
-                    patterns.append(candidate)
+        candidates = (
+            candidate
+            for pattern in layer.patterns
+            for candidate in _nested_patterns(pattern.split(".", 1)[0], modules)
+        )
+        for candidate in candidates:
+            if candidate not in patterns:
+                patterns.append(candidate)
         expanded.append(layer.model_copy(update={"patterns": tuple(patterns)}))
     return config.model_copy(update={"layers": tuple(expanded)})
 
@@ -424,27 +432,9 @@ def behavioral_verdict(host: str, timeout: float) -> BehavioralVerdict:
       code under test.
     """
     uid = f"{int(time.time())}{os.getpid()}"
-    if not SUITE_DIR.exists() or not any(SUITE_DIR.glob("*.hurl")):
-        return BehavioralVerdict(evaluable=False, reason="suite missing; run --fetch-suite")
-    if shutil.which("docker") is None:
-        return BehavioralVerdict(evaluable=False, reason="docker not available")
-    if not _server_responds(host):
-        # NOT a pass rate of zero. A server that never started and a server that
-        # answers every request wrongly both make the suite report 0 of 13, and
-        # they are different facts: the first is a generation or startup failure,
-        # the second is a behavioral result. Folding them together would let an
-        # arm that produced code which does not run masquerade as an arm whose
-        # code runs badly, which is the same "unmeasurable is not clean" trap
-        # #356 hit from the other direction.
-        return BehavioralVerdict(evaluable=False, reason=f"nothing listening at {host}")
-    if not _suite_can_reach(host):
-        # The server is up and the container cannot see it. That is a fact about
-        # this machine's docker networking, not about the generated code, so it
-        # must never reach the ledger as a score of any kind.
-        return BehavioralVerdict(
-            evaluable=False,
-            reason=f"server is up at {host} but the suite container cannot reach it",
-        )
+    blocked = _why_unrunnable(host)
+    if blocked is not None:
+        return BehavioralVerdict(evaluable=False, reason=blocked)
 
     with tempfile.TemporaryDirectory() as out:
         try:
@@ -459,6 +449,36 @@ def behavioral_verdict(host: str, timeout: float) -> BehavioralVerdict:
         report_path = Path(out) / "json/report.json"
         report = json.loads(report_path.read_text()) if report_path.exists() else None
 
+    return _suite_verdict(proc, report, uid)
+
+
+def _why_unrunnable(host: str) -> str | None:
+    """Why the suite cannot be run against `host`, or None if it can."""
+    if not SUITE_DIR.exists() or not any(SUITE_DIR.glob("*.hurl")):
+        return "suite missing; run --fetch-suite"
+    if shutil.which("docker") is None:
+        return "docker not available"
+    if not _server_responds(host):
+        # NOT a pass rate of zero. A server that never started and a server that
+        # answers every request wrongly both make the suite report 0 of 13, and
+        # they are different facts: the first is a generation or startup failure,
+        # the second is a behavioral result. Folding them together would let an
+        # arm that produced code which does not run masquerade as an arm whose
+        # code runs badly, which is the same "unmeasurable is not clean" trap
+        # #356 hit from the other direction.
+        return f"nothing listening at {host}"
+    if not _suite_can_reach(host):
+        # The server is up and the container cannot see it. That is a fact about
+        # this machine's docker networking, not about the generated code, so it
+        # must never reach the ledger as a score of any kind.
+        return f"server is up at {host} but the suite container cannot reach it"
+    return None
+
+
+def _suite_verdict(
+    proc: subprocess.CompletedProcess[str], report: object, uid: str
+) -> BehavioralVerdict:
+    """The verdict for a suite run that finished, from its output and report."""
     blob = f"{proc.stdout}\n{proc.stderr}"
     counts = {
         m.group("label").strip().lower(): int(m.group("count")) for m in SUMMARY.finditer(blob)
@@ -495,6 +515,21 @@ def behavioral_verdict(host: str, timeout: float) -> BehavioralVerdict:
     )
 
 
+def _calibrate(host: str, timeout: float) -> int:
+    verdict = behavioral_verdict(host, timeout)
+    print(json.dumps(verdict.model_dump(), indent=2, sort_keys=True))
+    if not verdict.evaluable:
+        return 1
+    executed = verdict.asserts_executed or 0
+    print(
+        f"\n# ASSERT_DENOMINATOR is {ASSERT_DENOMINATOR} "
+        f"(from {ASSERT_DENOMINATOR_SOURCE}); this host executed {executed}."
+    )
+    if executed > ASSERT_DENOMINATOR:
+        print("# This host is a better floor. Re-pin deliberately and say so in the results.")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--tree", type=Path, help="directory holding the generated backend")
@@ -517,18 +552,7 @@ def main() -> int:
     if args.calibrate:
         if not args.host:
             ap.error("--calibrate needs --host")
-        verdict = behavioral_verdict(args.host, args.timeout)
-        print(json.dumps(verdict.model_dump(), indent=2, sort_keys=True))
-        if not verdict.evaluable:
-            return 1
-        executed = verdict.asserts_executed or 0
-        print(
-            f"\n# ASSERT_DENOMINATOR is {ASSERT_DENOMINATOR} "
-            f"(from {ASSERT_DENOMINATOR_SOURCE}); this host executed {executed}."
-        )
-        if executed > ASSERT_DENOMINATOR:
-            print("# This host is a better floor. Re-pin deliberately and say so in the results.")
-        return 0
+        return _calibrate(args.host, args.timeout)
     if args.tree is None:
         ap.print_help()
         return 1

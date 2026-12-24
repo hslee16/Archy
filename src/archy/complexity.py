@@ -14,10 +14,9 @@ Module-level branches (top-level `if`/`for` outside any function) are
 not counted anywhere - they don't belong to any function, and Python's
 module scope doesn't have a CC analogue.
 
-archy:owns        FunctionComplexity, FunctionFeatures, compute_function_complexity,
+archy:owns        FunctionFeatures, compute_function_complexity,
                   extract_function_features, extract_token_bags, walk_functions
-archy:mirrored-by FunctionComplexity -> archy.duplicates, archy.graph_assemble,
-                  archy.parser, FunctionFeatures -> archy.duplicates, archy.smell_diff,
+archy:mirrored-by FunctionFeatures -> archy.duplicates, archy.smell_diff,
                   extract_function_features -> archy.duplicates, archy.smell_diff,
                   extract_token_bags -> archy.duplicates,
                   bench.duplicates_recall_experiment, bench.embedding_oracle_a_target
@@ -31,6 +30,8 @@ from collections import Counter
 import tree_sitter_python as tsp
 from pydantic import BaseModel, ConfigDict
 from tree_sitter import Language, Node, Parser
+
+from archy.parse_models import FunctionComplexity
 
 PY_LANGUAGE = Language(tsp.language())
 
@@ -54,31 +55,6 @@ _BRANCH_NODE_TYPES = frozenset(
         "if_clause",
     }
 )
-
-
-class FunctionComplexity(BaseModel):
-    """A single function (or method, or nested def) and its CC.
-
-    `qualified_name` is dotted via class/function ancestors, e.g.
-    `Foo.bar` for a method or `outer.inner` for a nested def. Module
-    functions are unqualified.
-
-    `shape_hash` / `size` describe the function *body* as a normalized
-    structural fingerprint (see `_analyze_body`): identifiers and literals
-    are folded to placeholders, so two functions that differ only by names
-    or literal values share a hash. `size` is the count of normalized tokens
-    (an AST-node count, layout-invariant). Both power duplicate-function
-    detection (`archy.duplicates`); `shape_hash` is `""` for an empty body.
-    """
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    qualified_name: str
-    line: int
-    cyclomatic: int
-    shape_hash: str = ""
-    size: int = 0
 
 
 def _parse(source: bytes):
@@ -382,19 +358,17 @@ def _decorator_names(func_node, source: bytes) -> tuple[str, ...]:
     parent = func_node.parent
     if parent is None or parent.type != "decorated_definition":
         return ()
-    names: list[str] = []
-    for child in parent.children:
-        if child.type != "decorator":
-            continue
-        expr = next((c for c in child.named_children), None)
-        if expr is None:
-            continue
-        if expr.type == "call":
-            fn = expr.child_by_field_name("function")
-            if fn is not None:
-                expr = fn
-        names.append(_node_text(expr, source))
-    return tuple(names)
+    heads = (_decorator_head(c) for c in parent.children if c.type == "decorator")
+    return tuple(_node_text(head, source) for head in heads if head is not None)
+
+
+def _decorator_head(decorator):
+    """The expression a decorator names, with any call wrapper stripped."""
+    expr = next((c for c in decorator.named_children), None)
+    if expr is None or expr.type != "call":
+        return expr
+    fn = expr.child_by_field_name("function")
+    return expr if fn is None else fn
 
 
 def _is_trivial_body(func_node) -> bool:

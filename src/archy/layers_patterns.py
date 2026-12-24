@@ -12,8 +12,8 @@ from __future__ import annotations
 import keyword
 from pathlib import Path
 
-from archy.layers_match import is_floating_pattern
-from archy.layers_models import LayerConfigError
+from archy.graph_models import LayerConfigError
+from archy.layer_spec import is_floating_pattern
 
 # Characters `affected`'s globs read literally, so a pattern using them as syntax
 # would never match and the rule could not fire.

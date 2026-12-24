@@ -5,6 +5,8 @@ measured on this repository (#872, 2026-12-18), 9 of 13 findings gained over 60
 commits sat exactly at their limit, so an always-on gate would have failed 13% of
 commits. The flag turns
 each gained smell into a `StrictFinding` of kind `smell`, so `strict.passed` is false.
+Removing a `# archy: disable=` directive exposes an existing finding the same way
+(#1613), so that also counts.
 
 Nothing is netted against `cleared`: a repair that swaps one finding for another is
 still a new finding. A pair labelled "possibly moved" still counts, because that
@@ -33,6 +35,7 @@ def with_smell_findings(verdict: StrictVerdict, smells: SmellDiff | None) -> Str
     if smells is None or not smells.compared:
         why = "no smell data" if smells is None else smells.not_compared
         return verdict.model_copy(update={"smells_unchecked": NO_SMELL_COMPARISON.format(why=why)})
+    exposed = tuple(f for f in (*smells.gained, *smells.newly_unsuppressed))
     found = tuple(
         StrictFinding(
             kind="smell",
@@ -40,6 +43,6 @@ def with_smell_findings(verdict: StrictVerdict, smells: SmellDiff | None) -> Str
             edges=(),
             detail=f"{f.path}:{f.line} {f.function}: {f.reason}",
         )
-        for f in smells.gained
+        for f in exposed
     )
     return verdict.model_copy(update={"findings": (*verdict.findings, *found)})

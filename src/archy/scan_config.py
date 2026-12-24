@@ -24,7 +24,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.graph import DEFAULT_IGNORED_DIRS, effective_max_modules
+from archy.graph import effective_max_modules
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import LayerConfig, discover_config, load_config
 from archy.run_all import RunAllRule
 

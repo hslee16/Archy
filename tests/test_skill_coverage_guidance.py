@@ -48,11 +48,11 @@ def test_every_field_the_guidance_names_is_on_the_wire():
     assert "coverage_error" in _serialized_fields(BriefPayload)
 
 
-def test_both_readme_rows_point_at_the_guidance():
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+def test_both_mcp_doc_rows_point_at_the_guidance():
+    doc = (ROOT / "docs" / "MCP.md").read_text(encoding="utf-8")
     rows = [
         line
-        for line in readme.splitlines()
+        for line in doc.splitlines()
         if line.startswith(("| `archy_check` |", "| `archy_brief` |"))
     ]
 

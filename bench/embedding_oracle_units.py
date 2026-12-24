@@ -25,8 +25,9 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 REQUIRED = ("occurrence", "counterpart")
 
@@ -35,9 +36,10 @@ class UnitIndexError(ValueError):
     """The unit index is not the schema this reader joins on (an older extractor wrote it)."""
 
 
-@dataclass(frozen=True)
-class UnitFn:
+class UnitFn(BaseModel):
     """One function, as the unit index records it."""
+
+    model_config = ConfigDict(frozen=True)
 
     id: str
     pr: str
@@ -59,9 +61,10 @@ class UnitFn:
         return (self.path, self.qualname, self.occurrence)
 
 
-@dataclass(frozen=True)
-class PrUnits:
+class PrUnits(BaseModel):
     """A PR's new functions and the existing functions that may be their neighbours."""
+
+    model_config = ConfigDict(frozen=True)
 
     pr: str
     repo: str

@@ -122,14 +122,20 @@ def _newest_mtime(paths: list[Path]) -> float:
         if p.is_file():
             newest = max(newest, p.stat().st_mtime)
             continue
-        for root, dirs, files in os.walk(p):
-            # .git churns on its own during checkouts and would mask a stall.
-            dirs[:] = [d for d in dirs if d != ".git"]
-            for name in files:
-                try:
-                    newest = max(newest, (Path(root) / name).stat().st_mtime)
-                except OSError:
-                    continue  # file vanished mid-walk; not a progress signal
+        newest = max(newest, _newest_mtime_in_tree(p))
+    return newest
+
+
+def _newest_mtime_in_tree(directory: Path) -> float:
+    newest = 0.0
+    for root, dirs, files in os.walk(directory):
+        # .git churns on its own during checkouts and would mask a stall.
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for name in files:
+            try:
+                newest = max(newest, (Path(root) / name).stat().st_mtime)
+            except OSError:
+                continue  # file vanished mid-walk; not a progress signal
     return newest
 
 
@@ -204,6 +210,36 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     proc.wait(timeout=15)
 
 
+class _ProgressWatch:
+    """The stall signals of one supervised child: transcript/repo mtimes and group CPU."""
+
+    def __init__(self, pgid: int, paths: list[Path], cpu_epsilon: float) -> None:
+        self.pgid = pgid
+        self.paths = paths
+        self.cpu_epsilon = cpu_epsilon
+        self.cpu_start = _group_cpu_seconds(pgid)
+        # Track the peak seen while the group is ALIVE. Reading CPU after the child
+        # exits returns nothing (the group is gone) and would report 0.0 for every
+        # completed run, which is what the first live smoke test did.
+        self.cpu_peak = self.cpu_start
+        self.last_progress_at = time.monotonic()
+        self.last_mtime = _newest_mtime(paths)
+        self.cpu_at_last_progress = self.cpu_start
+
+    def advanced(self, now: float) -> bool:
+        """Poll both signals, recording `now` if either moved."""
+        mtime = _newest_mtime(self.paths)
+        cpu_now = _group_cpu_seconds(self.pgid)
+        self.cpu_peak = max(self.cpu_peak, cpu_now)
+        cpu_moved = (cpu_now - self.cpu_at_last_progress) > self.cpu_epsilon
+        if not (mtime > self.last_mtime or cpu_moved):
+            return False
+        self.last_mtime = max(mtime, self.last_mtime)
+        self.last_progress_at = now
+        self.cpu_at_last_progress = cpu_now
+        return True
+
+
 def run_supervised(
     cmd: list[str],
     *,
@@ -238,15 +274,7 @@ def run_supervised(
         start_new_session=True,
     )
 
-    pgid = os.getpgid(proc.pid)
-    cpu_start = _group_cpu_seconds(pgid)
-    # Track the peak seen while the group is ALIVE. Reading CPU after the child
-    # exits returns nothing (the group is gone) and would report 0.0 for every
-    # completed run, which is what the first live smoke test did.
-    cpu_peak = cpu_start
-    last_progress_at = time.monotonic()
-    last_mtime = _newest_mtime(progress_paths)
-    cpu_at_last_progress = cpu_start
+    watch = _ProgressWatch(os.getpgid(proc.pid), progress_paths, cpu_epsilon)
 
     while True:
         try:
@@ -260,23 +288,20 @@ def run_supervised(
             _kill_tree(proc)
             raise WallTimeout(f"exceeded max_wall={max_wall}s (still alive)")
 
-        mtime = _newest_mtime(progress_paths)
-        cpu_now = _group_cpu_seconds(pgid)
-        cpu_peak = max(cpu_peak, cpu_now)
-        made_progress = mtime > last_mtime or (cpu_now - cpu_at_last_progress) > cpu_epsilon
-        if made_progress:
-            last_mtime = max(mtime, last_mtime)
-            last_progress_at = now
-            cpu_at_last_progress = cpu_now
+        if watch.advanced(now):
             continue
 
-        if now - last_progress_at > stall_after:
+        if now - watch.last_progress_at > stall_after:
             _kill_tree(proc)
             raise StallTimeout(
                 f"no mtime advance and <{cpu_epsilon}s CPU for {stall_after}s "
                 f"(alive {now - start:.0f}s)"
             )
 
+    return _finished(proc, watch, start)
+
+
+def _finished(proc: subprocess.Popen, watch: _ProgressWatch, start: float) -> SupervisedResult:
     stdout, stderr = proc.communicate()
     wall = time.monotonic() - start
     return SupervisedResult(
@@ -284,7 +309,7 @@ def run_supervised(
         stdout=stdout or "",
         stderr=stderr or "",
         wall_seconds=wall,
-        cpu_seconds=max(0.0, cpu_peak - cpu_start),
+        cpu_seconds=max(0.0, watch.cpu_peak - watch.cpu_start),
     )
 
 

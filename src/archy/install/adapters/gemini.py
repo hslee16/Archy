@@ -26,7 +26,7 @@ from archy.install.base import (
     local_root,
     scoped_dot_dir,
 )
-from archy.install.merge import render_json_mcp, strip_json_mcp
+from archy.install.merge import hold_json_mcp, render_json_mcp, strip_json_mcp
 
 
 class GeminiAdapter(AgentAdapter):
@@ -60,6 +60,7 @@ class GeminiAdapter(AgentAdapter):
             FileAction(
                 path=self.config_paths(scope, project_root)[0],
                 kind="mcp",
+                hold=hold_json_mcp,
                 render=render_json_mcp,
                 unrender=strip_json_mcp,
             ),

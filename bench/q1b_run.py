@@ -172,6 +172,11 @@ RATE_LIMIT_PATTERNS = (
 )
 
 
+def _mentions_limit(text: str) -> bool:
+    lowered = text.lower()
+    return any(p in lowered for p in RATE_LIMIT_PATTERNS)
+
+
 def hit_rate_limit(stdout: str, stderr: str, returncode: int) -> bool:
     """True only when the CLI ITSELF reported a limit.
 
@@ -185,18 +190,17 @@ def hit_rate_limit(stdout: str, stderr: str, returncode: int) -> bool:
     does: stderr, a non-zero exit, or a JSON envelope with `is_error` set. A
     successful envelope is never a rate limit no matter what it contains.
     """
-    if any(p in stderr.lower() for p in RATE_LIMIT_PATTERNS):
+    if _mentions_limit(stderr):
         return True
     if returncode != 0:
-        return any(p in stdout.lower() for p in RATE_LIMIT_PATTERNS)
+        return _mentions_limit(stdout)
     try:
         payload = json.loads(stdout)
     except json.JSONDecodeError:
         return False
     if not isinstance(payload, dict) or not payload.get("is_error"):
         return False
-    text = f"{payload.get('result', '')} {payload.get('subtype', '')}".lower()
-    return any(p in text for p in RATE_LIMIT_PATTERNS)
+    return _mentions_limit(f"{payload.get('result', '')} {payload.get('subtype', '')}")
 
 
 def parse_reset_at(blob: str) -> float | None:
@@ -532,6 +536,61 @@ def run_with_limit_backoff(
     raise RuntimeError("unreachable")
 
 
+def _edited_only_lines(measurable: list[dict]) -> list[str]:
+    # A run that edited nothing cannot break structure, so leaving it in the
+    # denominator drags p_B down for a reason that is about the agent giving up,
+    # not about the agent damaging anything. Reported as a second rate rather
+    # than substituted for the first: which denominator is right depends on
+    # whether "the agent declined the task" counts as a trial, and that is a
+    # judgment the results doc should make explicitly, not one this code should
+    # make silently.
+    edited = [r for r in measurable if r.get("made_edit")]
+    if not edited or len(edited) == len(measurable):
+        return []
+    bad_edited = sum(1 for r in edited if r["structurally_bad"])
+    return [
+        f"p_B (edited runs only) = {bad_edited}/{len(edited)} = "
+        f"{bad_edited / len(edited):.1%}   "
+        f"[{len(measurable) - len(edited)} no-edit run(s) excluded]"
+    ]
+
+
+def _per_repo_lines(measurable: list[dict]) -> list[str]:
+    per_repo: dict[str, list[dict]] = defaultdict(list)
+    for row in measurable:
+        per_repo[row["repo"]].append(row)
+    lines = ["\nper repo:"]
+    for repo in sorted(per_repo):
+        group = per_repo[repo]
+        hits = sum(1 for r in group if r["structurally_bad"])
+        lines.append(f"  {repo:<28} {hits}/{len(group)} = {hits / len(group):.0%}")
+    return lines
+
+
+def _verdict_lines(measurable_count: int, p_b: float) -> list[str]:
+    # A smoke run of one must not print a corpus verdict. At n<10 the 95% CI on
+    # any p_B spans both thresholds, so reading either branch would be reading
+    # noise, and this text is quotable enough to end up in a results doc.
+    if measurable_count < MIN_N_FOR_VERDICT:
+        return [
+            f"\nToo few runs ({measurable_count} < {MIN_N_FOR_VERDICT}) to read the "
+            "pre-registered thresholds. No verdict."
+        ]
+
+    lines = ["\nPre-registered reading (bench/q1b_tasks.py, do not revise now):"]
+    if p_b >= 0.25:
+        lines.append("  p_B >= 25%: powered at ~80-130 pairs. Proceed to arm A.")
+    elif p_b <= 0.10:
+        lines.append(
+            "  p_B <= 10%: THE CORPUS IS WRONG, NOT ARCHY. SWE-bench is bug fixes by\n"
+            "  construction. Move to multi-file feature/refactor commits. This is NOT\n"
+            "  evidence archy is unnecessary and must not be reported as such."
+        )
+    else:
+        lines.append("  10% < p_B < 25%: between the thresholds. Neither branch is triggered.")
+    return lines
+
+
 def summarize(rows: list[dict]) -> str:
     """p_B pooled and per repo, with unmeasurable and no-edit runs held out.
 
@@ -557,57 +616,13 @@ def summarize(rows: list[dict]) -> str:
     cycles = sum(1 for r in measurable if r["cycle_regression"])
     layers = sum(1 for r in measurable if r["layer_violations_introduced"])
     lines.append(f"  by mechanism: cycle_regression {cycles}, layer violation {layers}")
-
-    # A run that edited nothing cannot break structure, so leaving it in the
-    # denominator drags p_B down for a reason that is about the agent giving up,
-    # not about the agent damaging anything. Reported as a second rate rather
-    # than substituted for the first: which denominator is right depends on
-    # whether "the agent declined the task" counts as a trial, and that is a
-    # judgment the results doc should make explicitly, not one this code should
-    # make silently.
-    edited = [r for r in measurable if r.get("made_edit")]
-    if edited and len(edited) != len(measurable):
-        bad_edited = sum(1 for r in edited if r["structurally_bad"])
-        lines.append(
-            f"p_B (edited runs only) = {bad_edited}/{len(edited)} = "
-            f"{bad_edited / len(edited):.1%}   "
-            f"[{len(measurable) - len(edited)} no-edit run(s) excluded]"
-        )
-
-    per_repo: dict[str, list[dict]] = defaultdict(list)
-    for row in measurable:
-        per_repo[row["repo"]].append(row)
-    lines.append("\nper repo:")
-    for repo in sorted(per_repo):
-        group = per_repo[repo]
-        hits = sum(1 for r in group if r["structurally_bad"])
-        lines.append(f"  {repo:<28} {hits}/{len(group)} = {hits / len(group):.0%}")
-
-    # A smoke run of one must not print a corpus verdict. At n<10 the 95% CI on
-    # any p_B spans both thresholds, so reading either branch would be reading
-    # noise, and this text is quotable enough to end up in a results doc.
-    if len(measurable) < MIN_N_FOR_VERDICT:
-        lines.append(
-            f"\nToo few runs ({len(measurable)} < {MIN_N_FOR_VERDICT}) to read the "
-            "pre-registered thresholds. No verdict."
-        )
-        return "\n".join(lines)
-
-    lines.append("\nPre-registered reading (bench/q1b_tasks.py, do not revise now):")
-    if p_b >= 0.25:
-        lines.append("  p_B >= 25%: powered at ~80-130 pairs. Proceed to arm A.")
-    elif p_b <= 0.10:
-        lines.append(
-            "  p_B <= 10%: THE CORPUS IS WRONG, NOT ARCHY. SWE-bench is bug fixes by\n"
-            "  construction. Move to multi-file feature/refactor commits. This is NOT\n"
-            "  evidence archy is unnecessary and must not be reported as such."
-        )
-    else:
-        lines.append("  10% < p_B < 25%: between the thresholds. Neither branch is triggered.")
+    lines += _edited_only_lines(measurable)
+    lines += _per_repo_lines(measurable)
+    lines += _verdict_lines(len(measurable), p_b)
     return "\n".join(lines)
 
 
-def main() -> int:
+def _parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--limit", type=int, default=25, help="tasks from the top of the manifest")
     ap.add_argument("--model", default="claude-sonnet-5")
@@ -626,42 +641,109 @@ def main() -> int:
     )
     ap.add_argument("--dry-run", action="store_true", help="plan only; spends nothing")
     ap.add_argument("--report", action="store_true", help="summarize the ledger and exit")
-    args = ap.parse_args()
+    return ap.parse_args()
 
-    ledger = Ledger(LEDGER_PATH)
-    manifest = json.loads((REPO_ROOT / "bench/q1b_tasks.json").read_text())
-    tasks = manifest["tasks"][: args.limit]
 
-    if args.report:
-        rows = [ledger.get(f"{t['instance_id']}:B") for t in tasks]
-        print(summarize([r for r in rows if r]))
-        return 0
+def _recorded_rows(ledger: Ledger, tasks: list[dict]) -> list[dict]:
+    rows = [ledger.get(f"{t['instance_id']}:B") for t in tasks]
+    return [r for r in rows if r]
 
-    if args.dry_run:
-        print(f"# plan: {len(tasks)} tasks, arm B, model {args.model}")
-        for task in tasks:
-            name, package = REPOS[task["repo"]]
-            key = f"{task['instance_id']}:B"
-            if ledger.is_done(key):
-                print(f"  done  {task['instance_id']}")
-                continue
-            tree = worktree_at(name, task["base_commit"])
-            pkg = resolve_package(tree, package)
-            before = layer_violations(tree, name)
-            fires = sum(before.values()) if before else 0
-            flag = "  " if pkg and not fires else "!!"
-            print(f"  {flag} {task['instance_id']:<38} pkg={pkg}  rules_firing_at_base={fires}")
-        print("\nNothing was spent. Drop --dry-run to run.")
-        return 0
 
-    # Fetched once, before anything is spent: a missing prompt must fail the
-    # whole pilot up front, not one task at a time after paying for the others.
-    statements = problem_statements(manifest["dataset"])
-    missing = [t["instance_id"] for t in tasks if t["instance_id"] not in statements]
-    if missing:
-        print(f"no problem statement for {len(missing)} task(s): {missing[:3]}")
-        return 1
+def _dry_run(ledger: Ledger, tasks: list[dict], model: str) -> None:
+    print(f"# plan: {len(tasks)} tasks, arm B, model {model}")
+    for task in tasks:
+        name, package = REPOS[task["repo"]]
+        key = f"{task['instance_id']}:B"
+        if ledger.is_done(key):
+            print(f"  done  {task['instance_id']}")
+            continue
+        tree = worktree_at(name, task["base_commit"])
+        pkg = resolve_package(tree, package)
+        before = layer_violations(tree, name)
+        fires = sum(before.values()) if before else 0
+        flag = "  " if pkg and not fires else "!!"
+        print(f"  {flag} {task['instance_id']:<38} pkg={pkg}  rules_firing_at_base={fires}")
+    print("\nNothing was spent. Drop --dry-run to run.")
 
+
+def _run_one(ledger: Ledger, task: dict, statement: str, args: argparse.Namespace) -> int | None:
+    """Run one task and record its outcome.
+
+    Returns the exit code when the pilot must stop without a summary (an
+    interrupt), -1 when it must stop and summarize (out of limit waits), and
+    None when it should carry on with the next task.
+    """
+    key = f"{task['instance_id']}:B"
+    try:
+        row = run_with_limit_backoff(
+            task,
+            statement,
+            model=args.model,
+            max_wall=args.max_wall,
+            max_waits=args.limit_waits,
+            max_backoff=args.max_backoff,
+        )
+    except RateLimited as exc:
+        # Out of budgeted waits. Recorded as `limited`, which `is_done` does
+        # not count, so resuming later picks this task up untouched.
+        ledger.record(
+            key, {"instance_id": task["instance_id"], "error": str(exc)}, status="limited"
+        )
+        print(
+            f"      still rate-limited after {args.limit_waits} waits; stopping.\n"
+            f"      Re-run the same command later to continue from here.",
+            flush=True,
+        )
+        return -1
+    except (StallTimeout, WallTimeout) as exc:
+        ledger.record(
+            key, {"instance_id": task["instance_id"], "error": str(exc)}, status="stalled"
+        )
+        print(f"      gave up after retries: {exc}", flush=True)
+        return None
+    except KeyboardInterrupt:
+        # Everything finished so far is already on disk; say how to resume
+        # rather than dying silently mid-pilot.
+        print(
+            f"\ninterrupted after {ledger.completed} completed run(s). "
+            f"Re-run the same command to continue; completed tasks are skipped.",
+            flush=True,
+        )
+        return 130
+    except Exception as exc:
+        # A git failure, a scorer crash, a bad transcript: one task's
+        # problem must not end a pilot that has already spent hours. The
+        # row lands with status="error", which `is_done` does NOT count, so
+        # a later resume retries exactly these.
+        ledger.record(
+            key,
+            {"instance_id": task["instance_id"], "error": f"{type(exc).__name__}: {exc}"},
+            status="error",
+        )
+        print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
+        return None
+    _record_result(ledger, task, row)
+    return None
+
+
+def _record_result(ledger: Ledger, task: dict, row: dict) -> None:
+    key = f"{task['instance_id']}:B"
+    if "error" in row:
+        ledger.record(key, {"instance_id": task["instance_id"], **row}, status="error")
+        print(f"      error: {row['error']}", flush=True)
+        return
+    ledger.record(key, row)
+    print(
+        f"      structurally_bad={row['structurally_bad']} "
+        f"cycle={row['cycle_regression']} layers={row['layer_violations_introduced']} "
+        f"files={row['files_changed']} {row['wall_seconds']}s",
+        flush=True,
+    )
+
+
+def _run_pilot(
+    ledger: Ledger, tasks: list[dict], statements: dict[str, str], args: argparse.Namespace
+) -> int:
     spent = 0
     for index, task in enumerate(tasks, 1):
         key = f"{task['instance_id']}:B"
@@ -675,69 +757,40 @@ def main() -> int:
             time.sleep(args.pause)
         print(f"[{index}/{len(tasks)}] {task['instance_id']} ...", flush=True)
         spent += 1
-        try:
-            row = run_with_limit_backoff(
-                task,
-                statements[task["instance_id"]],
-                model=args.model,
-                max_wall=args.max_wall,
-                max_waits=args.limit_waits,
-                max_backoff=args.max_backoff,
-            )
-        except RateLimited as exc:
-            # Out of budgeted waits. Recorded as `limited`, which `is_done` does
-            # not count, so resuming later picks this task up untouched.
-            ledger.record(
-                key, {"instance_id": task["instance_id"], "error": str(exc)}, status="limited"
-            )
-            print(
-                f"      still rate-limited after {args.limit_waits} waits; stopping.\n"
-                f"      Re-run the same command later to continue from here.",
-                flush=True,
-            )
+        stop = _run_one(ledger, task, statements[task["instance_id"]], args)
+        if stop == -1:
             break
-        except (StallTimeout, WallTimeout) as exc:
-            ledger.record(
-                key, {"instance_id": task["instance_id"], "error": str(exc)}, status="stalled"
-            )
-            print(f"      gave up after retries: {exc}", flush=True)
-            continue
-        except KeyboardInterrupt:
-            # Everything finished so far is already on disk; say how to resume
-            # rather than dying silently mid-pilot.
-            print(
-                f"\ninterrupted after {ledger.completed} completed run(s). "
-                f"Re-run the same command to continue; completed tasks are skipped.",
-                flush=True,
-            )
-            return 130
-        except Exception as exc:
-            # A git failure, a scorer crash, a bad transcript: one task's
-            # problem must not end a pilot that has already spent hours. The
-            # row lands with status="error", which `is_done` does NOT count, so
-            # a later resume retries exactly these.
-            ledger.record(
-                key,
-                {"instance_id": task["instance_id"], "error": f"{type(exc).__name__}: {exc}"},
-                status="error",
-            )
-            print(f"      crashed: {type(exc).__name__}: {exc}", flush=True)
-            continue
-        if "error" in row:
-            ledger.record(key, {"instance_id": task["instance_id"], **row}, status="error")
-            print(f"      error: {row['error']}", flush=True)
-            continue
-        ledger.record(key, row)
-        print(
-            f"      structurally_bad={row['structurally_bad']} "
-            f"cycle={row['cycle_regression']} layers={row['layer_violations_introduced']} "
-            f"files={row['files_changed']} {row['wall_seconds']}s",
-            flush=True,
-        )
+        if stop is not None:
+            return stop
 
-    rows = [ledger.get(f"{t['instance_id']}:B") for t in tasks]
-    print("\n" + summarize([r for r in rows if r]))
+    print("\n" + summarize(_recorded_rows(ledger, tasks)))
     return 0
+
+
+def main() -> int:
+    args = _parse_args()
+
+    ledger = Ledger(LEDGER_PATH)
+    manifest = json.loads((REPO_ROOT / "bench/q1b_tasks.json").read_text())
+    tasks = manifest["tasks"][: args.limit]
+
+    if args.report:
+        print(summarize(_recorded_rows(ledger, tasks)))
+        return 0
+
+    if args.dry_run:
+        _dry_run(ledger, tasks, args.model)
+        return 0
+
+    # Fetched once, before anything is spent: a missing prompt must fail the
+    # whole pilot up front, not one task at a time after paying for the others.
+    statements = problem_statements(manifest["dataset"])
+    missing = [t["instance_id"] for t in tasks if t["instance_id"] not in statements]
+    if missing:
+        print(f"no problem statement for {len(missing)} task(s): {missing[:3]}")
+        return 1
+
+    return _run_pilot(ledger, tasks, statements, args)
 
 
 if __name__ == "__main__":

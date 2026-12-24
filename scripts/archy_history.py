@@ -105,8 +105,7 @@ class Client:
             return []
         if status != 200 or not isinstance(payload, list):
             raise HistoryError(f"listing {HISTORY_DIR}/ on {branch} failed: HTTP {status}")
-        names = [e["name"] for e in payload if isinstance(e, dict) and "name" in e]
-        return sorted(n for n in names if isinstance(n, str) and n.endswith(".jsonl"))
+        return _month_names(payload)
 
     def get_file(self, branch: str, path: str) -> Remote | None:
         status, payload = self.request("GET", f"contents/{path}?ref={branch}")
@@ -143,20 +142,14 @@ class Client:
 
     def create_branch(self, branch: str, path: str, text: str, message: str) -> None:
         """Create the branch as an ORPHAN root commit holding the first file."""
-        status, tree = self.request(
-            "POST",
+        tree_sha = self._create_object(
+            "tree",
             "git/trees",
             {"tree": [{"path": path, "mode": "100644", "type": "blob", "content": text}]},
         )
-        tree_sha = tree.get("sha") if isinstance(tree, dict) else None
-        if status != 201 or not isinstance(tree_sha, str):
-            raise HistoryError(f"creating the history tree failed: HTTP {status}")
-        status, commit = self.request(
-            "POST", "git/commits", {"message": message, "tree": tree_sha, "parents": []}
+        commit_sha = self._create_object(
+            "commit", "git/commits", {"message": message, "tree": tree_sha, "parents": []}
         )
-        commit_sha = commit.get("sha") if isinstance(commit, dict) else None
-        if status != 201 or not isinstance(commit_sha, str):
-            raise HistoryError(f"creating the history commit failed: HTTP {status}")
         status, _ = self.request(
             "POST", "git/refs", {"ref": f"refs/heads/{branch}", "sha": commit_sha}
         )
@@ -164,6 +157,19 @@ class Client:
             raise Conflict(f"branch {branch} was created by another writer")
         if status != 201:
             raise HistoryError(f"creating branch {branch} failed: HTTP {status}")
+
+    def _create_object(self, kind: str, endpoint: str, body: dict[str, object]) -> str:
+        """The SHA of a git object just created for the history branch."""
+        status, payload = self.request("POST", endpoint, body)
+        sha = payload.get("sha") if isinstance(payload, dict) else None
+        if status != 201 or not isinstance(sha, str):
+            raise HistoryError(f"creating the history {kind} failed: HTTP {status}")
+        return sha
+
+
+def _month_names(payload: list[object]) -> list[str]:
+    names = [e["name"] for e in payload if isinstance(e, dict) and "name" in e]
+    return sorted(n for n in names if isinstance(n, str) and n.endswith(".jsonl"))
 
 
 def _loads(raw: bytes) -> object:
@@ -220,24 +226,8 @@ def append_row(
     """
     path = month_path(row_line)
     for attempt in range(ATTEMPTS):
-        remote = client.get_file(branch, path)
-        text = remote.content if remote is not None else ""
-        if commit is not None and commit in commits_in(text):
-            return "skipped"
-        if text and not text.endswith("\n"):
-            text += "\n"
-        text += row_line + "\n"
-        if len(text.encode()) > MAX_FILE_BYTES:
-            raise HistoryError(f"{path} would exceed {MAX_FILE_BYTES} bytes; not writing it")
-        message = f"archy: record score for {(commit or 'unknown')[:7]}"
         try:
-            if remote is not None:
-                client.put_file(branch, path, text, remote.sha, message)
-            elif client.branch_exists(branch):
-                client.put_file(branch, path, text, None, message)
-            else:
-                client.create_branch(branch, path, text, message)
-            return "recorded"
+            return _try_append(client, branch, row_line, commit)
         except Conflict:
             if attempt == ATTEMPTS - 1:
                 break
@@ -247,16 +237,51 @@ def append_row(
     raise HistoryError(f"gave up after {ATTEMPTS} conflicting writes to {path}")
 
 
+def _with_row(text: str, row_line: str, path: str) -> str:
+    """`text` with `row_line` appended on its own line, within the size limit."""
+    if text and not text.endswith("\n"):
+        text += "\n"
+    text += row_line + "\n"
+    if len(text.encode()) > MAX_FILE_BYTES:
+        raise HistoryError(f"{path} would exceed {MAX_FILE_BYTES} bytes; not writing it")
+    return text
+
+
+def _try_append(client: Client, branch: str, row_line: str, commit: str | None) -> str:
+    """One read-modify-write of the month's file; `Conflict` if another writer won."""
+    path = month_path(row_line)
+    remote = client.get_file(branch, path)
+    text = remote.content if remote is not None else ""
+    if commit is not None and commit in commits_in(text):
+        return "skipped"
+    text = _with_row(text, row_line, path)
+    message = f"archy: record score for {(commit or 'unknown')[:7]}"
+    if remote is not None:
+        client.put_file(branch, path, text, remote.sha, message)
+    elif client.branch_exists(branch):
+        client.put_file(branch, path, text, None, message)
+    else:
+        client.create_branch(branch, path, text, message)
+    return "recorded"
+
+
 def run(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(args, capture_output=True, text=True, check=False)
 
 
 def head_commit(project: Path) -> str | None:
-    sha = os.environ.get("GITHUB_SHA")
-    if sha:
-        return sha
+    """The commit a score row carries: the project's git HEAD.
+
+    `GITHUB_SHA` is not that commit. On a `ref:` checkout, a `workflow_run` or a
+    scheduled job that scores another branch, it names a different commit than the
+    tree the row is about, so deduping on it both misses the row already recorded
+    for HEAD and writes a fresh one on every run (#1627). It stays as a fallback
+    for a checkout where git cannot answer.
+    """
     out = run("git", "-C", str(project), "rev-parse", "HEAD")
-    return out.stdout.strip() or None if out.returncode == 0 else None
+    if out.returncode == 0 and out.stdout.strip():
+        return out.stdout.strip()
+    return os.environ.get("GITHUB_SHA") or None
 
 
 def score_row(project: Path) -> str:
@@ -286,7 +311,7 @@ def render(project: Path, html_out: Path, summary: Path | None, last: int) -> No
             fh.write(f"### archy score trend (last {last})\n\n```\n{table.stdout.rstrip()}\n```\n")
 
 
-def main(argv: list[str] | None = None) -> int:
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--project", type=Path, default=Path("."))
     parser.add_argument("--branch", default="archy-history")
@@ -299,33 +324,58 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--repo or GITHUB_REPOSITORY is required")
     if args.last < 1:
         parser.error("--last must be >= 1")
+    return args
 
+
+def _may_record(requested: bool, token: str | None) -> bool:
+    """Whether this run records; says why when a requested record is dropped."""
+    if not requested:
+        return False
+    if os.environ.get("GITHUB_EVENT_NAME") in PULL_REQUEST_EVENTS:
+        print("::warning::not recording history on a pull request; it only records merges")
+        return False
+    if not token:
+        print("::warning::no ARCHY_HISTORY_TOKEN; reading history without recording")
+        return False
+    return True
+
+
+def _restore_history(client: Client, branch: str, history: Path) -> str:
+    """Bring the history branch into the local file and return its text."""
+    if client.branch_exists(branch):
+        text = fetch_all(client, branch)
+        history.parent.mkdir(parents=True, exist_ok=True)
+        history.write_text(text, encoding="utf-8")
+        return text
+    if history.exists():
+        text = history.read_text(encoding="utf-8")
+        print(f"::warning::history branch {branch!r} is absent; keeping the existing local history")
+        return text
+    return ""
+
+
+def _record_head(client: Client, branch: str, project: Path, text: str) -> None:
+    commit = head_commit(project)
+    if commit is not None and commit in commits_in(text):
+        print(f"history already has a row for {commit[:7]}")
+        return
+    row_line = score_row(project)
+    print(append_row(client, branch, row_line, commit), "history row")
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
     token = os.environ.get("ARCHY_HISTORY_TOKEN") or None
     client = Client(os.environ.get("GITHUB_API_URL", API_DEFAULT), args.repo, token)
     summary_env = os.environ.get("GITHUB_STEP_SUMMARY")
     summary = Path(summary_env) if summary_env else None
     project: Path = args.project
-
-    record = args.record
-    if record and os.environ.get("GITHUB_EVENT_NAME") in PULL_REQUEST_EVENTS:
-        print("::warning::not recording history on a pull request; it only records merges")
-        record = False
-    if record and not token:
-        print("::warning::no ARCHY_HISTORY_TOKEN; reading history without recording")
-        record = False
+    record = _may_record(args.record, token)
 
     try:
-        text = fetch_all(client, args.branch)
-        history = project / ".archy" / "history.jsonl"
-        history.parent.mkdir(parents=True, exist_ok=True)
-        history.write_text(text, encoding="utf-8")
+        text = _restore_history(client, args.branch, project / ".archy" / "history.jsonl")
         if record:
-            commit = head_commit(project)
-            if commit is not None and commit in commits_in(text):
-                print(f"history already has a row for {commit[:7]}")
-            else:
-                row_line = score_row(project)
-                print(append_row(client, args.branch, row_line, commit), "history row")
+            _record_head(client, args.branch, project, text)
     except HistoryError as exc:
         print(f"::warning::archy history: {exc}")
     render(project, args.html_out, summary, args.last)

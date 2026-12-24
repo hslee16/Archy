@@ -27,29 +27,37 @@ PATTERN = re.compile(
 MAX_CHARS = 1200
 
 
+def _assistant_blocks(line: str) -> list:
+    """The content blocks of a transcript line, when it is an assistant message."""
+    try:
+        msg = json.loads(line).get("message")
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(msg, dict) or msg.get("role") != "assistant":
+        return []
+    blocks = msg.get("content")
+    return blocks if isinstance(blocks, list) else []
+
+
+def _assistant_texts(line: str) -> list[str]:
+    """The matching text and thinking blocks of one transcript line."""
+    texts = []
+    for b in _assistant_blocks(line):
+        text = b.get("text") or b.get("thinking") or ""
+        if b.get("type") in ("text", "thinking") and PATTERN.search(text):
+            texts.append(text)
+    return texts
+
+
 def candidates(bench: Path) -> list[dict]:
     out: list[dict] = []
     for corpus in CORPORA:
         for path in sorted((bench / corpus).glob("*.jsonl")):
             for n, line in enumerate(path.read_text().splitlines()):
-                try:
-                    msg = json.loads(line).get("message")
-                except json.JSONDecodeError:
-                    continue
-                if not isinstance(msg, dict) or msg.get("role") != "assistant":
-                    continue
-                blocks = msg.get("content")
-                for b in blocks if isinstance(blocks, list) else []:
-                    text = b.get("text") or b.get("thinking") or ""
-                    if b.get("type") in ("text", "thinking") and PATTERN.search(text):
-                        out.append(
-                            {
-                                "corpus": corpus,
-                                "file": path.name,
-                                "line": n,
-                                "text": text[:MAX_CHARS],
-                            }
-                        )
+                out.extend(
+                    {"corpus": corpus, "file": path.name, "line": n, "text": text[:MAX_CHARS]}
+                    for text in _assistant_texts(line)
+                )
     return out
 
 
