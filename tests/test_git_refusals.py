@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from archy import hotspots, refactor_lens
+from archy import gitlog, hotspots, refactor_lens
 from archy.cli import main
 from archy.gitlog import git_failure, history_failure
 from archy.mcp_runs_check import run_score
@@ -188,6 +188,7 @@ def test_a_ranking_that_worked_does_not_ask_git_why(
         raise AssertionError("nothing failed, so git has no reason to give")
 
     monkeypatch.setattr(refactor_lens, "history_failure", fail)
+    monkeypatch.setattr(gitlog, "history_failure", fail)
     run_what_to_refactor_next(repo, lens=lens, top_n=5, min_risk=0.15, since=None)
     result = CliRunner().invoke(main, ["what-to-refactor-next", str(repo), "--lens", lens])
     assert result.exit_code == 0, result.exception
