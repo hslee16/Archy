@@ -411,11 +411,11 @@ def _classify_module(
         return "nonsource", "set aside: under a dot-directory, not library source"
     if not include_tests and _is_test_module(qualname):
         return "test", "set aside: a test module -- pass --include-tests to census it"
-    root_of = next(
-        (sh for sh in sorted(shadows) if qualname == sh or qualname.startswith(sh + ".")), None
-    )
-    if root_of:
-        return "shadowed", f"set aside: in {root_of}, which duplicates its parent"
+    if shadows:
+        # _inner_names_by_prefix groups shadows by the first two components.
+        root_of = ".".join(qualname.split(".", 2)[:2])
+        if root_of in shadows:
+            return "shadowed", f"set aside: in {root_of}, which duplicates its parent"
     return "censused", "censused"
 
 
