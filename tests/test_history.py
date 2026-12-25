@@ -399,3 +399,12 @@ def test_score_gate_passes_a_drop_equal_to_a_decimal_tolerance(
     )
 
     assert past["passed"] is False
+
+
+def test_score_gate_uses_the_same_drop_boundary_as_the_report(tmp_path: Path):
+    history = tmp_path / "history.jsonl"
+    append(history, row_from_score(_score(0.62), commit="abc", branch="main", internal_only=True))
+
+    for current, passed in [(0.6001, True), (0.60, True), (0.5999, False)]:
+        gate = score_gate(history, current, 0.02, internal_only=True, record=False)
+        assert gate["passed"] is passed

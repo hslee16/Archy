@@ -166,7 +166,8 @@ def test_the_delta_is_current_minus_base_and_the_base_is_the_ref(repo: Path, tmp
         (-0.0005, "no change"),
         (-0.0006, "slight drop"),
         (-0.0199, "slight drop"),
-        (-0.02, "regression"),
+        (-0.02, "slight drop"),
+        (-0.0201, "regression"),
         (-0.3, "regression"),
     ],
 )
@@ -552,7 +553,7 @@ def test_a_regression_says_how_large_a_drop_earns_the_name():
     c = _comparison_of(verdict=score_verdict(-0.1))
 
     for out in (_compare_to_text(c), _compare_to_markdown(c)):
-        assert "regression (a drop of 0.02 or more)" in out
+        assert "regression (a drop of more than 0.02)" in out
 
 
 def test_markdown_names_only_the_first_members_of_a_large_cycle():
@@ -886,7 +887,8 @@ def test_the_base_comes_from_the_loader_the_caller_passes(repo: Path):
     ("base", "head", "expected"),
     [
         # Each difference is a threshold in decimal and misses it in binary (#1750).
-        (0.03, 0.01, "regression"),
+        (0.03, 0.01, "slight drop"),
+        (0.62, 0.60, "slight drop"),
         (0.0006, 0.0011, "no change"),
         (0.0011, 0.0006, "no change"),
     ],
@@ -897,14 +899,14 @@ def test_a_change_exactly_on_a_threshold_is_judged_as_written(
     change = head - base
     assert change not in (-TOLERANCE, NOISE, -NOISE)  # the fixture does miss
     assert score_verdict(change) == expected
-    assert _direction(change) == ("down" if expected == "regression" else "unchanged")
+    assert _direction(change) == ("down" if expected == "slight drop" else "unchanged")
 
     delta = ScoreDelta(**dict.fromkeys(ScoreDelta.model_fields, change))
     summary = summarize_diff(
         DiffReport(cycles=CycleSetDiff(), violations=ViolationSetDiff(), score_delta=delta),
         nx.DiGraph(),
     )
-    assert bool(summary.top_regressions) == (expected == "regression")
+    assert bool(summary.top_regressions) == (expected == "slight drop")
     assert not summary.top_improvements
     assert expected in _script()._verdict(change)
 

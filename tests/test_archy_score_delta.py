@@ -42,6 +42,7 @@ def test_a_drop_past_the_tolerance_is_a_regression_with_hand_worked_numbers():
     ("base", "head", "words"),
     [
         (0.6000, 0.5801, "slight drop"),  # -0.0199: under the tolerance
+        (0.6000, 0.5800, "slight drop"),  # -0.0200: equal, not past
         (0.6000, 0.5799, "regression"),  # -0.0201: past it
         (0.5000, 0.5100, "improved"),
         (0.5000, 0.5003, "no change"),  # +0.0003 is inside the 0.0005 noise band
