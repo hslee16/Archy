@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 from archy.conventions_models import ConventionsReport, NamingFamily
@@ -29,14 +28,13 @@ def _families(report: ConventionsReport) -> list[NamingFamily]:
     return [family for home in report.naming for family in home.families]
 
 
-def _tmp(source: str) -> Path:
+def _tmp(tmp_path: Path, source: str) -> Path:
     """One module in a throwaway package, for cases reduced from a real project."""
-    root = Path(tempfile.mkdtemp())
-    pkg = root / "pkg"
+    pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "__init__.py").write_text("")
     (pkg / "mod.py").write_text(source)
-    return root
+    return tmp_path
 
 
 def _project(tmp_path: Path, files: dict[str, str]) -> Path:
@@ -52,9 +50,9 @@ def _project(tmp_path: Path, files: dict[str, str]) -> Path:
     return tmp_path
 
 
-def _new_project(files: dict[str, str]) -> Path:
-    """`_project` in a scratch directory, for cases that do not take `tmp_path`."""
-    return _project(Path(tempfile.mkdtemp()), files)
+def _new_project(tmp_path: Path, files: dict[str, str]) -> Path:
+    """`_project` in a caller-owned directory such as pytest's `tmp_path`."""
+    return _project(tmp_path, files)
 
 
 def _nested_model_project(tmp_path: Path) -> Path:

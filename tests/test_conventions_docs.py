@@ -151,12 +151,13 @@ def test_doc_gap_does_not_report_private_members(tmp_path: Path):
     assert not compute_conventions(tmp_path).doc_gaps
 
 
-def test_consumer_family_crosses_modules_that_share_no_name_stem():
+def test_consumer_family_crosses_modules_that_share_no_name_stem(tmp_path: Path):
     """The CLI renders a result through `_x_to_text` / `_x_to_json`, which share
     a stem; the MCP surface renders the same result through a handler that
     shares nothing with them. What the three have in common is the symbol they
     consume, so a stem-keyed census can only ever find two of them."""
     root = _new_project(
+        tmp_path,
         {
             "layers.py": "def find_violations():\n    return []\n",
             "cli.py": (
@@ -176,12 +177,13 @@ def test_consumer_family_crosses_modules_that_share_no_name_stem():
     assert set(helper.surfaces) == {"json", "text"}
 
 
-def test_consumer_family_reads_the_module_an_import_names():
+def test_consumer_family_reads_the_module_an_import_names(tmp_path: Path):
     """Keying on the bare name and taking the first definition reported the
     wrong home: importers of `pkg.b.foo` were listed as consuming `pkg.a`,
     pointing an agent at a module it must not edit. This repository carries
     seven such collisions, `_load_graph` and `_score_to_dict` among them."""
     root = _new_project(
+        tmp_path,
         {
             "a.py": "def foo(): return 1\n",
             "b.py": "def foo(): return 2\n",
@@ -195,12 +197,13 @@ def test_consumer_family_reads_the_module_an_import_names():
     assert set(fam.surfaces) == {"pkg.c", "pkg.d"}
 
 
-def test_consumer_family_stays_silent_when_the_home_is_ambiguous():
+def test_consumer_family_stays_silent_when_the_home_is_ambiguous(tmp_path: Path):
     """A relative import does not say which module it reached, so a colliding
     name cannot be resolved. Saying nothing beats naming the wrong module:
     this section exists to tell an agent what to wire, and a confident wrong
     answer sends it to edit the wrong file."""
     root = _new_project(
+        tmp_path,
         {
             "a.py": "def foo(): return 1\n",
             "b.py": "def foo(): return 2\n",
@@ -211,12 +214,13 @@ def test_consumer_family_stays_silent_when_the_home_is_ambiguous():
     assert not [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
 
 
-def test_consumer_family_ignores_a_widely_used_utility():
+def test_consumer_family_ignores_a_widely_used_utility(tmp_path: Path):
     """A co-update set is small. Sixteen modules import the graph builder here;
     forgetting one is not a failure mode, that is infrastructure. Without the
     cap this section ranks the most-imported helper first and never reaches the
     sets it exists to name."""
     root = _new_project(
+        tmp_path,
         {"util.py": "def build_graph(): ...\n"}
         | {f"m{i}.py": "from pkg.util import build_graph\n" for i in range(9)},
     )
