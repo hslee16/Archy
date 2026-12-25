@@ -483,7 +483,7 @@ def strict_verdict(
     One entry point so the CLI and MCP surfaces cannot drift. `graph` is the
     scan `current` was taken from, with external nodes kept (the coverage counts
     them). `location_root` is what `path:line` locations are relative to (the
-    CLI's working directory, so they paste straight into `git blame`; MCP's `path`).
+    project root for JSON and MCP, the working directory for CLI text).
 
     `target` is the committed baseline file, or None for a baseline read from a git ref
     (`--since`, `label` is then the ref). A refusal tells the reader what to run; with
