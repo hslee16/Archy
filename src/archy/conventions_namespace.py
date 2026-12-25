@@ -29,13 +29,14 @@ RelativeResolver = Callable[[str | None, int, str], str]
 
 
 def _dotted(node: ast.expr) -> str:
-    """Render `a.b.c` / `a` from an expression, or "" for anything else."""
+    """Render a dotted name, keeping only the suffix after a non-name root."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
     if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        prefix = _dotted(node.value)
-        return f"{prefix}.{node.attr}" if prefix else node.attr
-    return ""
+        parts.append(node.id)
+    return ".".join(reversed(parts))
 
 
 class Namespace(BaseModel):
