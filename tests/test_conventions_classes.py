@@ -6,6 +6,7 @@ Expected families are read off the fixture sources by hand.
 from __future__ import annotations
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from archy.conventions import compute_conventions
 from archy.conventions_classes import ClassIndex
 from archy.conventions_collect import _collect
+from archy.conventions_namespace import _dotted
 
 HTTP = "class Error(Exception): pass\nclass NotFound(Error): pass\nclass Timeout(Error): pass\n"
 DB = "class Error(Exception): pass\nclass Deadlock(Error): pass\nclass Integrity(Error): pass\n"
@@ -44,6 +46,20 @@ def _index(root: Path) -> ClassIndex:
 
 def _families(report: dict) -> set[tuple[str, str, tuple[str, ...]]]:
     return {(b["base"], b["home_module"], b["members"]) for b in report["bases"]}
+
+
+def test_deep_attribute_chain_keeps_the_whole_census(tmp_path: Path):
+    chain = "a" + ".b.c" * 600
+    assert chain.count(".") > sys.getrecursionlimit()
+    report = _report(tmp_path, {"m.py": f"import a\nx = {chain}\n", "ok.py": "def ok(): pass\n"})
+    assert report["modules_scanned"] == 3  # Includes pkg/__init__.py.
+    assert report["unparsed_modules"] == ()
+    assert _dotted(ast.parse(chain, mode="eval").body) == chain
+
+
+def test_dotted_keeps_only_the_attributes_after_a_call():
+    assert _dotted(ast.parse("factory().item.name", mode="eval").body) == "item.name"
+    assert _dotted(ast.parse("factory()", mode="eval").body) == ""
 
 
 def test_two_hierarchies_with_one_name_stay_apart(tmp_path: Path):
