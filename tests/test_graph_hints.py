@@ -85,6 +85,19 @@ def test_suggest_modules_offers_every_module_containing_a_bare_name():
     assert suggest_modules(_KNOWN, "cli") == ["pkg.cli", "tests.test_cli"]
 
 
+def test_suggest_modules_ranks_whole_segments_before_applying_the_limit():
+    known = [f"pkg.cli_render_{i}" for i in range(5)] + ["pkg.render.text", "z.render"]
+    # Alphabetical truncation alone would lose both whole-segment matches.
+    assert sorted(known).index("z.render") >= 5
+    assert suggest_modules(reversed(known), "render") == [
+        "z.render",
+        "pkg.render.text",
+        "pkg.cli_render_0",
+        "pkg.cli_render_1",
+        "pkg.cli_render_2",
+    ]
+
+
 def test_suggest_modules_puts_containing_names_before_misspellings():
     """`m.scorf` is a misspelling of `m.score` (12/14 = 0.86) and sorts first by
     name, so only the tiering can put `z.m.score`, which contains it, ahead."""
