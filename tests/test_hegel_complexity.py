@@ -1,8 +1,10 @@
 """Per-function cyclomatic complexity against a reference count over CPython's `ast`.
 
 The rule, from the `archy.complexity` docstring: 1 plus one per `if`/`elif`,
-loop, `except`, `case`, conditional expression, extra `and`/`or` operand, and
-comprehension `for` and `if`. A `case` guard is an `if` clause and counts too.
+loop, `except`, refutable or guarded `case`, conditional expression, extra
+`and`/`or` operand, and comprehension `for` and `if`. An unguarded `case _:` or
+bare capture `case name:` adds nothing, like `else:`. A `case` guard is an `if`
+clause and counts too.
 A nested `def` or `class` contributes nothing to the function around it, apart
 from the decorators written above it, which run there.
 """
@@ -244,8 +246,16 @@ def own_branches(node: ast.AST) -> int:
     """What `node` itself adds, not counting its children."""
     if isinstance(node, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.IfExp)):
         return 1
-    if isinstance(node, (ast.ExceptHandler, ast.match_case)):
-        return 1 + bool(getattr(node, "guard", None))
+    if isinstance(node, ast.ExceptHandler):
+        return 1
+    if isinstance(node, ast.match_case):
+        if (
+            node.guard is None
+            and isinstance(node.pattern, ast.MatchAs)
+            and node.pattern.pattern is None
+        ):
+            return 0
+        return 1 + bool(node.guard)
     if isinstance(node, ast.BoolOp):
         return len(node.values) - 1
     if isinstance(node, ast.comprehension):

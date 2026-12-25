@@ -413,10 +413,12 @@ bigger refactoring target than one with a single high-CC dispatcher
 
 **Caveats:**
 
-- `assert` is not counted (matches radon-default; `assert` compiles
-  out at `-O`).
-- `try` / `else` / `finally` / `with` / `async with` are not branches
-  (matches radon).
+- `assert` is not counted (`assert` compiles out at `-O`; unlike
+  radon's default).
+- `try`, `finally`, `with`, `async with`, `else` (on `if`, `for`,
+  `while`, or `try`), and unguarded irrefutable `case` clauses (`case _:`
+  or a bare capture `case x:`) are not branches (radon counts `for`/`while`
+  `else` and `try` `else`).
 - **Cognitive complexity** (Sonar / Campbell 2017) is *not* what this
   axis measures; cognitive complexity needs nesting-depth bookkeeping
   the single-pass walker doesn't track. McCabe was chosen because the
