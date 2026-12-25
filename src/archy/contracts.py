@@ -716,23 +716,25 @@ def _reject_floating_forbidden_layers(config: LayerConfig) -> None:
 
 
 def _reject_external_sources(config: LayerConfig, external_roots: set[str]) -> None:
-    for rule in config.forbid:
-        source = next(layer for layer in config.layers if layer.name == rule.from_layer)
+    by_name = {layer.name: layer for layer in config.layers}
+    # Keep rule order so the first invalid source still owns the diagnostic.
+    for name in dict.fromkeys(rule.from_layer for rule in config.forbid):
+        source = by_name[name]
         named = sorted(set(_pattern_roots(source.patterns)) & external_roots)
         if named:
             raise LayerConfigError(
-                f"layer {rule.from_layer!r} is the source of a forbid rule but names the "
+                f"layer {name!r} is the source of a forbid rule but names the "
                 f"external package {named[0]!r}; import-linter reads imports made by the "
                 "project's own modules, so an external package cannot be a source."
             )
 
 
 def _forbids_external_package(config: LayerConfig, external_roots: set[str]) -> bool:
+    targets = {rule.to_layer for rule in config.forbid}
     return any(
         root in external_roots
-        for rule in config.forbid
         for layer in config.layers
-        if layer.name == rule.to_layer
+        if layer.name in targets
         for root in _pattern_roots(layer.patterns)
     )
 
