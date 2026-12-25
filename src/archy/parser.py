@@ -234,18 +234,16 @@ def _writes_all(node: Node, source: bytes) -> bool:
     return target is not None and _node_text(target, source) == "__all__"
 
 
-def _strings_under(node: Node, source: bytes) -> list[str]:
-    strings: list[str] = []
+def _strings_under(node: Node, source: bytes) -> Iterator[str]:
     pending = [node]
     while pending:
         current = pending.pop()
         if current.type == "string":
             value = _str_value(current, source)
             if value is not None:
-                strings.append(value)
+                yield value
         else:
             pending += reversed(current.named_children)
-    return strings
 
 
 def _bound_here(node: Node, source: bytes) -> list[str]:
