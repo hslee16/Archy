@@ -2,7 +2,8 @@
 
 Windows gives a piped stdout the ANSI code page, so the trend sparkline and the
 `conventions --module` glyphs ended in a UnicodeEncodeError and exit 1, which
-reads as a finding. PYTHONIOENCODING gives a pipe that encoding on every OS.
+reads as a finding. PYTHONIOENCODING gives a pipe that encoding on every OS; its
+handler defaults to `strict`, while a real Windows pipe has `surrogateescape`.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.parametrize("encoding", ["cp1252", "cp1252:surrogateescape"])
 @pytest.mark.parametrize(
     ("command", "glyph"),
     [
@@ -45,17 +47,27 @@ def project(tmp_path: Path) -> Path:
     ],
 )
 def test_glyphs_are_escaped_only_when_stdout_cannot_encode_them(
-    project: Path, command: tuple[str, ...], glyph: str
+    project: Path, command: tuple[str, ...], glyph: str, encoding: str
 ):
     name, *options = command
 
-    cp1252 = _archy(name, str(project), *options, encoding="cp1252")
+    cp1252 = _archy(name, str(project), *options, encoding=encoding)
     assert cp1252.returncode == 0, cp1252.stderr
     assert glyph.encode("ascii", "backslashreplace") in cp1252.stdout
 
     utf8 = _archy(name, str(project), *options, encoding="utf-8")
     assert utf8.returncode == 0, utf8.stderr
     assert glyph.encode("utf-8") in utf8.stdout
+
+
+def test_a_surrogate_escaped_byte_is_still_written_as_itself():
+    code = (
+        "import sys; from archy.cli_app import _escape_unencodable_stdout as escape;"
+        "escape(); sys.stdout.write('a\\udcff\\u2585b')"
+    )
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252:surrogateescape"}
+    proc = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, env=env)
+    assert proc.stdout == b"a\xff\\u2585b", proc.stderr
 
 
 def test_an_explicit_error_handler_is_kept(project: Path):
