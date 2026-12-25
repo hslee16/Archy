@@ -632,24 +632,25 @@ def test_conventions_report_lists_unparsed_modules(tmp_path: Path):
     assert "pkg.bad" in text
 
 
+def _is_bare_mkdtemp_call(node: object) -> bool:
+    import ast
+
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    return name == "mkdtemp" and not any(kw.arg == "dir" for kw in node.keywords)
+
+
 def test_tests_do_not_call_mkdtemp_without_dir():
     """#2002: bare tempfile.mkdtemp() leaks directories outside pytest's tmp_path tree."""
     import ast
 
     tests_dir = Path(__file__).resolve().parent
-    offenders: list[str] = []
-    for path in sorted(tests_dir.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            is_mkdtemp = (isinstance(func, ast.Attribute) and func.attr == "mkdtemp") or (
-                isinstance(func, ast.Name) and func.id == "mkdtemp"
-            )
-            if not is_mkdtemp:
-                continue
-            has_dir = any(kw.arg == "dir" for kw in node.keywords)
-            if not has_dir:
-                offenders.append(f"{path.relative_to(tests_dir.parent)}:{node.lineno}")
+    offenders = [
+        f"{path.relative_to(tests_dir.parent)}:{node.lineno}"
+        for path in sorted(tests_dir.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        if _is_bare_mkdtemp_call(node)
+    ]
     assert not offenders, f"mkdtemp() called without dir=: {offenders}"
