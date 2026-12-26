@@ -42,13 +42,15 @@ def suggest_modules(known: Iterable[str], ref: str, limit: int = 5) -> list[str]
     Of the misspellings only those within `_SUGGEST_MARGIN` of the closest are
     kept: a clear winner is not diluted by siblings that merely share its
     prefix (`tests.test_dsmm` finds `tests.test_dsm`, not also `tests.test_mcp`).
-    Each tier is ordered by name, the second by similarity then name, so the
-    answer does not depend on the order `known` arrives in.
+    Among containing names, prefer an exact final segment, then an exact
+    segment elsewhere, then a substring. Misspellings rank by similarity.
+    Ties in either group are broken by name.
     """
     if not ref:
         return []
     names = sorted(set(known))
     contained = [n for n in names if ref in n]
+    contained.sort(key=lambda n: (n.rpartition(".")[2] != ref, ref not in n.split(".")))
     taken = set(contained)
     scored = []
     for n in names:
