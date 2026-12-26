@@ -175,8 +175,17 @@ jobs:
   # the OTHER major, deliberately outside the lock, and speaks real stdio to the
   # server, so a future SDK break fails here instead of on a user's machine.
   mcp-2x:
-    name: mcp 2.x compatibility
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mcp 2.x compatibility
+            requirement: "mcp>=2,<3"
+          # 2.0.x validates and calls tools through a different path (#1893).
+          - name: mcp 2.0.x compatibility
+            requirement: "mcp==2.0.*"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -189,9 +198,11 @@ jobs:
         run: uv python install 3.12
 
       - name: Install archy against mcp 2.x (no lockfile)
+        env:
+          MCP_REQUIREMENT: ${{ matrix.requirement }}
         run: |
           uv venv .venv-mcp2
-          uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "mcp>=2,<3" pytest pytest-snapshot
+          uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "$MCP_REQUIREMENT" pytest pytest-snapshot
 
       - name: Confirm the 2.x SDK is what got installed
         run: |

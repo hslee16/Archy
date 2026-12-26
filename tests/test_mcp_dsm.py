@@ -412,34 +412,40 @@ def test_archy_dsm_names_the_allowed_group_by_or_weight_values(
 
 
 @pytest.mark.parametrize(
-    ("tool_name", "args", "unknown"),
+    ("tool_name", "args", "message"),
     [
         (
             "archy_graph",
             {"path": ".", "focus_modules": ["pkg.a"]},
-            "focus_modules",
+            "Unknown argument 'focus_modules'",
         ),
         (
             "archy_dsm",
             {"path": ".", "module": "pkg.a"},
-            "module",
+            "Unknown argument 'module'",
         ),
         (
             "archy_simulate",
             {"path": ".", "adds": []},
-            "adds",
+            "Unknown argument 'adds'",
+        ),
+        (
+            "archy_score",
+            {"zz": 1, "aa": 2},
+            "Unknown arguments: 'aa', 'zz'",
         ),
     ],
 )
 def test_unknown_tool_argument_is_refused(
-    acyclic_project: Path, tool_name: str, args: dict, unknown: str
+    acyclic_project: Path, tool_name: str, args: dict, message: str
 ):
-    """A misspelled or invented argument must raise ToolError naming the key (#662)."""
+    """Both SDK majors must give the same single-line refusal (#662, #1893)."""
 
     server = create_server()
     call_args = {**args, "path": str(acyclic_project)}
-    with pytest.raises(ToolError, match=unknown):
+    with pytest.raises(ToolError) as caught:
         _call_tool(server, tool_name, call_args)
+    assert str(caught.value) == f"Error executing tool {tool_name}: {message}"
 
 
 def test_dsm_missing_baseline_snapshot_reports_the_path(acyclic_project: Path, tmp_path: Path):
