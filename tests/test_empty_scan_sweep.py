@@ -147,14 +147,14 @@ def _small_project(tmp_path: Path) -> Path:
 
 def _invoke(argv: list[str], seen: set[str] | None = None):
     """Run the CLI, adding to `seen` each renderer the run calls."""
+    called = set() if seen is None else seen
 
     def profile(frame, event, _arg):
-        if seen is not None and event == "call" and "cli_render_" in frame.f_code.co_filename:
-            seen.add(frame.f_code.co_name)
+        if event == "call" and "cli_render_" in frame.f_code.co_filename:
+            called.add(frame.f_code.co_name)
 
     previous = sys.getprofile()
-    if seen is not None:
-        sys.setprofile(profile)
+    sys.setprofile(profile)
     try:
         return CliRunner().invoke(main, argv)
     finally:
@@ -217,10 +217,9 @@ def test_known_gap_says_nothing_was_scanned(tmp_path, monkeypatch, argv):
     assert "0 module" in result.output or "nothing was" in result.output
 
 
-@pytest.mark.parametrize(
-    ("argv", "code", "says"), [c[1:] for c in UNRESOLVED], ids=[c[0] for c in UNRESOLVED]
-)
-def test_unresolved_name_is_not_a_clean_result(tmp_path, monkeypatch, argv, code, says):
+@pytest.mark.parametrize("case", UNRESOLVED, ids=[c[0] for c in UNRESOLVED])
+def test_unresolved_name_is_not_a_clean_result(tmp_path, monkeypatch, case):
+    _name, argv, code, says = case
     monkeypatch.chdir(_small_project(tmp_path))
     result = _invoke(argv)
     assert result.exit_code == code, result.output
