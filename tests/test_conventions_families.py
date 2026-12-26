@@ -294,7 +294,7 @@ def test_home_families_are_ordered_largest_first(tmp_path: Path):
     assert home.total == 5
 
 
-def test_kind_family_follows_inheritance_past_the_intermediate_class():
+def test_kind_family_follows_inheritance_past_the_intermediate_class(tmp_path: Path):
     """`click` names `ClickException` on three classes; the rest arrive via
     `UsageError`. A direct-edge census reports the intermediate as the family."""
     src = """
@@ -305,13 +305,13 @@ class UsageError(ClickException):
 class BadParameter(UsageError): pass
 class MissingParameter(BadParameter): pass
 """
-    report = compute_conventions(_tmp(src))
+    report = compute_conventions(_tmp(tmp_path, src))
     family = next(b for b in report.bases if b.base == "ClickException")
     assert family.count == 4  # the three descendants and the base itself
     assert "MissingParameter" in family.members
 
 
-def test_kind_family_ignores_bases_this_project_does_not_define():
+def test_kind_family_ignores_bases_this_project_does_not_define(tmp_path: Path):
     """`ABC`, `Protocol` and `Exception` are used identically everywhere and
     out-count every real family, so a local definition is required."""
     src = """
@@ -320,7 +320,7 @@ class A(ABC): pass
 class B(ABC): pass
 class C(ABC): pass
 """
-    report = compute_conventions(_tmp(src))
+    report = compute_conventions(_tmp(tmp_path, src))
     assert not [b for b in report.bases if b.base == "ABC"]
 
 
@@ -351,7 +351,7 @@ def test_kind_family_home_is_the_same_under_every_hash_seed(tmp_path: Path):
     assert homes == {"pkg.alpha 2"}
 
 
-def test_shared_constant_reports_the_split_not_just_the_values():
+def test_shared_constant_reports_the_split_not_just_the_values(tmp_path: Path):
     """The gate convention lives in the declaration. `click`'s single
     `sys.exit` is in generic dispatch code, so an exit-site census finds
     nothing in the module that actually decides severity."""
@@ -362,14 +362,14 @@ class Usage(Base):
     exit_code = 2
 class Other(Base): pass
 """
-    report = compute_conventions(_tmp(src))
+    report = compute_conventions(_tmp(tmp_path, src))
     family = next(b for b in report.bases if b.base == "Base")
     const = next(c for c in family.shared_constants if c.name == "exit_code")
     assert const.setters == 2
     assert dict(const.distribution) == {"1": 1, "2": 1}
 
 
-def test_registry_reports_keyword_defaults_of_repeated_construction():
+def test_registry_reports_keyword_defaults_of_repeated_construction(tmp_path: Path):
     """`mypy` declares 79 error codes as module-level assignments, so a census
     that walks only ClassDef sees none of them -- including `default_enabled`,
     the keyword that answers whether a new code gates."""
@@ -381,7 +381,7 @@ B = ErrorCode("attr-defined", "d")
 C = ErrorCode("unimported-reveal", "d", default_enabled=False)
 D = ErrorCode("explicit-any", "d", default_enabled=False)
 """
-    report = compute_conventions(_tmp(src))
+    report = compute_conventions(_tmp(tmp_path, src))
     entry = next(r for r in report.registries if r.constructor == "ErrorCode")
     assert entry.count == 4
     assert "arg-type" in entry.literal_names
@@ -391,7 +391,7 @@ D = ErrorCode("explicit-any", "d", default_enabled=False)
     assert kw.setters == 2
 
 
-def test_registry_does_not_echo_prose_as_a_name():
+def test_registry_does_not_echo_prose_as_a_name(tmp_path: Path):
     """`mypy.message_registry` has 102 entries whose first argument is a full
     diagnostic sentence. Echoing them would spend the context this saves."""
     src = """
@@ -401,20 +401,22 @@ A = ErrorMessage("Cannot infer type of lambda from the surrounding context")
 B = ErrorMessage("Argument after ** must be a mapping, not a sequence type")
 C = ErrorMessage("Overloaded function signatures 1 and 2 overlap")
 """
-    report = compute_conventions(_tmp(src))
+    report = compute_conventions(_tmp(tmp_path, src))
     entry = next(r for r in report.registries if r.constructor == "ErrorMessage")
     assert entry.count == 3
     assert entry.literal_names == ()
 
 
-def test_registry_skips_type_system_plumbing():
+def test_registry_skips_type_system_plumbing(tmp_path: Path):
     src = """
 from typing import TypeVar
 A = TypeVar("A")
 B = TypeVar("B")
 C = TypeVar("C")
 """
-    assert not [r for r in compute_conventions(_tmp(src)).registries if r.constructor == "TypeVar"]
+    assert not [
+        r for r in compute_conventions(_tmp(tmp_path, src)).registries if r.constructor == "TypeVar"
+    ]
 
 
 def test_vendored_subtree_is_set_aside_by_overlap_with_its_parent(tmp_path: Path):
@@ -465,11 +467,12 @@ def test_conventions_reports_nothing_when_a_project_ships_no_docs(tmp_path: Path
     assert report.doc_gaps == ()
 
 
-def test_two_definitions_of_one_name_stay_separate_families():
+def test_two_definitions_of_one_name_stay_separate_families(tmp_path: Path):
     """Keying the census on the bare name merged them: importers of `pkg.a.foo`
     were reported under `pkg.b` because the last home written won. Each
     definition consumed unambiguously is its own co-update set."""
     root = _new_project(
+        tmp_path,
         {
             "a.py": "def foo(): return 1\n",
             "b.py": "def foo(): return 2\n",
@@ -477,7 +480,7 @@ def test_two_definitions_of_one_name_stay_separate_families():
             "d.py": "from pkg.a import foo\n",
             "e.py": "from pkg.b import foo\n",
             "f.py": "from pkg.b import foo\n",
-        }
+        },
     )
     fams = [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
     assert {(s.module, s.surfaces) for s in fams} == {
@@ -486,12 +489,13 @@ def test_two_definitions_of_one_name_stay_separate_families():
     }
 
 
-def test_cross_module_families_outrank_larger_same_module_ones():
+def test_cross_module_families_outrank_larger_same_module_ones(tmp_path: Path):
     """Sorting by member count alone buried this project's own render surfaces
     at rank 38 of 50, behind a 13-member family of one-helper-per-tool that no
     caller has to keep in step. A family confined to one file is wired in a
     single edit; a family spanning several is the one that gets half-wired."""
     root = _new_project(
+        tmp_path,
         {
             "core.py": "def render(): ...\n",
             "a.py": "from pkg.core import render\n",
@@ -626,3 +630,27 @@ def test_conventions_report_lists_unparsed_modules(tmp_path: Path):
     assert [u["module"] for u in dumped["unparsed_modules"]] == ["pkg.bad"]
     text = _conventions_to_text(report, top_n=8)
     assert "pkg.bad" in text
+
+
+def _is_bare_mkdtemp_call(node: object) -> bool:
+    import ast
+
+    if not isinstance(node, ast.Call):
+        return False
+    func = node.func
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    return name == "mkdtemp" and not any(kw.arg == "dir" for kw in node.keywords)
+
+
+def test_tests_do_not_call_mkdtemp_without_dir():
+    """#2002: bare tempfile.mkdtemp() leaks directories outside pytest's tmp_path tree."""
+    import ast
+
+    tests_dir = Path(__file__).resolve().parent
+    offenders = [
+        f"{path.relative_to(tests_dir.parent)}:{node.lineno}"
+        for path in sorted(tests_dir.rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+        if isinstance(node, ast.Call) and _is_bare_mkdtemp_call(node)
+    ]
+    assert not offenders, f"mkdtemp() called without dir=: {offenders}"
