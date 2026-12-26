@@ -385,6 +385,67 @@ def test_a_directory_scopes_to_the_files_under_it(tmp_path: Path):
     assert [f.path for f in report.files] == ["pkg/__init__.py", "pkg/wide.py"]
 
 
+@pytest.fixture
+def sibling_packages(tmp_path: Path) -> Path:
+    for package, module in (("app", "core.py"), ("app2", "other.py")):
+        folder = tmp_path / package
+        folder.mkdir()
+        (folder / "__init__.py").touch()
+        (folder / module).write_text("def f(a, b, c, d, e, g): return a\n")
+    return tmp_path
+
+
+def test_directory_filter_matches_a_whole_path_segment(sibling_packages: Path):
+    root = sibling_packages
+    assert {f.path for f in compute_health(root).findings} == {"app/core.py", "app2/other.py"}
+
+    report = compute_health(root, files=("app",))
+    assert report.files_scanned == 2
+    assert [f.path for f in report.findings] == ["app/core.py"]
+    with pytest.raises(ValueError, match="No scanned Python file"):
+        compute_health(root, files=("ap",))
+
+    server = create_server()
+    _content, wire = call_tool(server, "archy_health", {"path": str(root), "files": ["app"]})
+    assert wire is not None
+    assert wire["files_scanned"] == 2
+    assert [f["path"] for f in wire["findings"]] == ["app/core.py"]
+    with pytest.raises(ToolError, match="No scanned Python file"):
+        call_tool(server, "archy_health", {"path": str(root), "files": ["ap"]})
+
+
+def test_unreadable_file_is_skipped_and_the_scan_continues(
+    sibling_packages: Path, monkeypatch: pytest.MonkeyPatch
+):
+    root = sibling_packages
+    blocked = root / "app" / "core.py"
+    read = Path.read_text
+
+    # chmod cannot reliably deny a read on Windows or when running as root.
+    def refuse(self: Path, *args, **kwargs):
+        if self == blocked:
+            raise PermissionError("denied")
+        return read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", refuse)
+    runner = CliRunner()
+    text = runner.invoke(main, ["health", str(root)])
+    assert text.exit_code == 0, text.output
+    assert "warn: app2/other.py:1: f:" in text.output
+    assert "skipped: app/core.py: PermissionError" in text.output
+    assert "1 finding(s) in 1 of 3 file(s)" in text.output
+
+    result = runner.invoke(main, ["health", str(root), "--format", "json"])
+    assert result.exit_code == 0, result.output
+    _content, wire = call_tool(create_server(), "archy_health", {"path": str(root)})
+    assert wire is not None
+    for payload in (json.loads(result.output), wire):
+        assert payload["files_scanned"] == 3
+        assert [f["path"] for f in payload["findings"]] == ["app2/other.py"]
+        assert [s["path"] for s in payload["skipped"]] == ["app/core.py"]
+        assert payload["skipped"][0]["reason"].startswith("PermissionError")
+
+
 def test_a_name_that_matches_nothing_is_refused_with_near_misses(tmp_path: Path):
     root = _project(tmp_path)
     with pytest.raises(
