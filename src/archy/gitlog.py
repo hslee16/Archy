@@ -180,7 +180,7 @@ def resolve_repo_root(root: Path) -> Path | None:
         proc = _run_git(root, "rev-parse", "--show-toplevel")
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None
-    return Path(proc.stdout.strip())
+    return Path(proc.stdout.removesuffix("\n"))
 
 
 def git_failure(repo: Path, *args: str) -> str | None:

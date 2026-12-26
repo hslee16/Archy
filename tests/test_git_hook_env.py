@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from archy.gitlog import git_churn, git_env, resolve_repo_root
@@ -21,7 +22,8 @@ def test_git_env_drops_only_the_discovery_overrides(monkeypatch):
 
 
 def test_hook_git_dir_does_not_move_the_project_root(tmp_path: Path, monkeypatch):
-    repo = tmp_path / "repo"
+    # Windows trims trailing spaces from directory names (#1948).
+    repo = tmp_path / ("repo" if os.name == "nt" else "repo ")
     pkg = repo / "pkg"
     pkg.mkdir(parents=True)
     init_git_repo(repo)
