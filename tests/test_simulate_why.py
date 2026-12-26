@@ -6,11 +6,14 @@ import json
 from pathlib import Path
 
 import networkx as nx
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.mcp import create_server
 from archy.mcp_runs_diff import run_simulate
 from archy.simulate import EdgeSpec, SimulateReport, find_simulate
+from tests.mcp_helpers import call_tool
 
 SELF_ONLY = "only self-imports changed, which this axis ignores"
 
@@ -180,3 +183,64 @@ def test_every_surface_carries_the_reason(tmp_path: Path):
         tmp_path, add=[EdgeSpec.model_validate({"from": "pkg.a", "to": "pkg.b"})], remove=[]
     )
     assert {"axis": "depth", "reason": reason} in mcp.model_dump()["unmoved_axes"]
+
+
+@pytest.fixture
+def move_project(tmp_path: Path) -> Path:
+    """A move rewrites pkg.b's import of pkg.x and creates a new package (#2016)."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    for name, source in {
+        "__init__": "",
+        "a": "import pkg.b\n",
+        "b": "import pkg.x\nimport pkg.y\nimport pkg.z\n",
+        "c": "import pkg.a\n",
+        "d": "import pkg.a\n",
+        "x": "V = 1\n",
+        "y": "V = 1\n",
+        "z": "V = 1\n",
+    }.items():
+        (pkg / f"{name}.py").write_text(source)
+    return tmp_path
+
+
+def test_move_without_cycle_change_gives_no_unmoved_reason(move_project: Path):
+    move = [EdgeSpec.model_validate({"from": "pkg.x", "to": "pkg.sub.x"})]
+    report = run_simulate(move_project, add=[], remove=[], move=move)
+    assert report.applied.coverage == "complete"
+    [applied] = report.applied.moves
+    assert applied.modules == ("pkg.x",)
+    assert applied.new_packages == ("pkg.sub",)
+    # Acyclicity stays unchanged, but the move changes the module set. Reasons
+    # comparing import edges on a fixed module set do not apply here.
+    assert report.score_delta.acyclicity == 0
+    assert report.score_delta.equality != 0
+    assert report.unmoved_axes == ()
+
+
+def test_move_does_not_explain_unmoved_axes_in_cli(move_project: Path):
+    args = ["simulate", str(move_project), "--move", "pkg.x:pkg.sub.x"]
+    runner = CliRunner()
+    result = runner.invoke(main, args)
+    assert result.exit_code == 0, result.output
+    assert "moved pkg.x -> pkg.sub.x (1 module)" in result.output
+    assert "# why an axis did not move:" not in result.output
+
+    result = runner.invoke(main, [*args, "--format", "json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["score_delta"]["acyclicity"] == 0
+    assert payload["unmoved_axes"] == []
+
+
+def test_move_does_not_explain_unmoved_axes_on_mcp_wire(move_project: Path):
+    _content, payload = call_tool(
+        create_server(),
+        "archy_simulate",
+        {"path": str(move_project), "move": [{"from": "pkg.x", "to": "pkg.sub.x"}]},
+    )
+    assert payload is not None
+    assert payload["applied"]["coverage"] == "complete"
+    assert payload["applied"]["moves"][0]["new_packages"] == ["pkg.sub"]
+    assert payload["score_delta"]["acyclicity"] == 0
+    assert payload["unmoved_axes"] == []
