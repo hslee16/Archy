@@ -670,7 +670,7 @@ def diff(
             target=ratchet_file,
             label=label,
             config_path=config_path,
-            location_root=Path.cwd(),
+            location_root=path if fmt == "json" else Path.cwd(),
         )
         if strict_smells:
             update["strict"] = with_smell_findings(update["strict"], result.smells)
