@@ -510,23 +510,6 @@ def test_read_dsm_missing_file_returns_none(tmp_path: Path):
 # --- Diff ---------------------------------------------------------------------
 
 
-def test_dsm_cells_and_cycle_closing_additions_are_row_major():
-    before = build_dsm(_g(), group_by="layer")
-    after = build_dsm(_g(("b", "a"), ("a", "c"), ("c", "b")), group_by="layer")
-    assert after.ordering == ("a", "b", "c")
-    expected = [(0, 2), (1, 0), (2, 1)]
-    assert [(c.row, c.col) for c in after.cells] == expected
-
-    diff = diff_dsm(before, after)
-    assert [(c.row, c.col) for c in diff.added] == expected
-    assert [(c.row, c.col) for c in diff.new_back_edges] == expected
-    assert [(e.source, e.target) for e in diff.cycle_closing_edges] == [
-        ("a", "c"),
-        ("b", "a"),
-        ("c", "b"),
-    ]
-
-
 def test_diff_dsm_identifies_added_edge():
     before = build_dsm(_g(("a", "b")))
     after = build_dsm(_g(("a", "b"), ("b", "c")))

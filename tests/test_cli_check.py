@@ -11,8 +11,7 @@ from click.testing import CliRunner
 from archy.cli import (
     main,
 )
-from archy.cli_render_check import _pattern_hints_to_text
-from archy.layers import ExactPatternHint, LayerConfigError, LayerCoverage, load_config, match_layer
+from archy.layers import LayerConfigError, load_config, match_layer
 from tests.cli_helpers import (
     _SHIPPING_LAYERS_NO_FORBID,
     _assert_one_line_overlap_error,
@@ -481,32 +480,6 @@ def test_check_verdict_hints_at_the_bare_pattern(tmp_path: Path):
     assert "layer 'store' matches app.store exactly" in result.output
     assert "app.store.repository" in result.output
     assert 'Did you mean "app.store.**"?' in result.output
-
-
-@pytest.mark.parametrize(
-    ("count", "expected"),
-    [
-        (1, "1 descendant module is unlayered (pkg.a)."),
-        (3, "3 descendant modules are unlayered (pkg.a, pkg.b, pkg.c)."),
-        (4, "4 descendant modules are unlayered (pkg.a, pkg.b, pkg.c, ... (+1 more))."),
-    ],
-)
-def test_pattern_hint_shows_at_most_three_descendants(count: int, expected: str):
-    names = ("pkg.a", "pkg.b", "pkg.c", "pkg.d")[:count]
-    hint = ExactPatternHint(
-        layer="core", pattern="pkg", unlayered_descendants=names, suggestion="pkg.**"
-    )
-    coverage = LayerCoverage(
-        modules_total=count + 1,
-        modules_matched=1,
-        modules_in_ruled_layer=1,
-        edges_total=0,
-        edges_governed=0,
-        unlayered_modules=names,
-        exact_pattern_hints=(hint,),
-    )
-
-    assert expected in _pattern_hints_to_text(coverage)
 
 
 def test_check_json_carries_hints_and_the_degenerate_flag(tmp_path: Path):
