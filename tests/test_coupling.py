@@ -87,6 +87,22 @@ def test_pair_with_count_missing_is_skipped_not_raised():
     assert compute_coupling(g, co, min_support=1, min_confidence=0.0) == []
 
 
+def test_coupling_defaults():
+    assert coupling.DEFAULT_MIN_SUPPORT == 5
+    assert coupling.DEFAULT_MIN_CONFIDENCE == 0.5
+    assert coupling.DEFAULT_MAX_COMMIT_FILES == 30
+
+
+def test_default_thresholds_keep_five_shared_commits_but_not_four(tmp_path: Path):
+    a, b, c = (_p(tmp_path, name) for name in ("a.py", "b.py", "c.py"))
+    g = _graph({"a": a, "b": b, "c": c})
+    # a and b meet both floors exactly. Every change to c also touches a.
+    co = _cochange({a: 10, b: 10, c: 4}, {_key(a, b): 5, _key(a, c): 4})
+
+    [pair] = compute_coupling(g, co)
+    assert (pair.module_a, pair.module_b, pair.support, pair.confidence) == ("a", "b", 5, 0.5)
+
+
 def test_min_support_floor():
     g = _graph({"pkg.a": "/a.py", "pkg.b": "/b.py"})
     co = _cochange({"/a.py": 4, "/b.py": 4}, {("/a.py", "/b.py"): 4})
@@ -142,6 +158,15 @@ def test_co_changed_with_surfaces_hidden_partner():
     # Directional: b co-changes with the edited a, and carries b's own path.
     assert hint.module == "b" and hint.coupled_to == "a" and hint.path == "/b.py"
     assert hint.confidence > 0 and hint.support == 9
+
+
+def test_co_changed_with_breaks_confidence_ties_by_support_before_name(tmp_path: Path):
+    a, b, z = (_p(tmp_path, name) for name in ("a.py", "b.py", "z.py"))
+    g = _graph({"a": a, "b": b, "z": z})
+    co = _cochange({a: 11, b: 5, z: 6}, {_key(a, b): 5, _key(a, z): 6})
+
+    hints = co_changed_with(g, co, frozenset({"a"}))
+    assert [(h.module, h.confidence, h.support) for h in hints] == [("z", 1.0, 6), ("b", 1.0, 5)]
 
 
 def test_co_changed_with_skips_pair_fully_inside_targets():
@@ -437,6 +462,20 @@ def _make_coupled_project(repo: Path) -> None:
         (pkg / "b.py").write_text(f"VALUE_B = {i}\n")
         _git(repo, "add", "-A")
         _git(repo, "commit", "-q", "-m", f"tick {i}")
+
+
+def test_cli_coupling_min_confidence_excludes_zero_and_includes_one(tmp_path: Path):
+    _make_coupled_project(tmp_path)
+    runner = CliRunner()
+    args = ["coupling", str(tmp_path), "--min-confidence"]
+
+    zero = runner.invoke(main, [*args, "0"])
+    assert zero.exit_code == 2, zero.output
+    assert "in (0, 1]" in zero.output
+
+    one = runner.invoke(main, [*args, "1.0"])
+    assert one.exit_code == 0, one.output
+    assert "pkg.a <-> pkg.b" in one.output
 
 
 def test_cli_coupling_text_smoke(tmp_path: Path):
