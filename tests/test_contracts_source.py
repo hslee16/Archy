@@ -95,3 +95,22 @@ def test_the_text_output_names_the_config_and_the_rules_left_out(tmp_path, comma
 
     assert f"# contracts from {root.resolve() / '.importlinter'}" in result.output
     assert "# not verified: 1 forbid rule declared" in result.output
+
+
+def test_an_explicit_config_outside_the_project_keeps_its_roots(tmp_path: Path):
+    """`roots:` belongs to the scanned project, not to the config's directory (#1587)."""
+    (tmp_path / "proj").mkdir()
+    root = _project(tmp_path / "proj", importlinter=False)
+    (root / "tools").mkdir()
+    config = tmp_path / "cfg" / "archy.yaml"
+    config.parent.mkdir()
+    config.write_text((root / "archy.yaml").read_text() + "roots: [tools]\n")
+
+    _, wire = call_tool(
+        create_server(),
+        "archy_check",
+        {"path": str(root), "config_path": str(config), "contracts": True},
+    )
+
+    assert wire is not None
+    assert wire.get("result", wire)["transitive_checked"] is True

@@ -112,8 +112,14 @@ def register_archy_cycles(server: Server) -> None:
         )
 
 
-def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
-    """`result` with the transitive contracts run, and what that run could settle."""
+def _with_contracts(
+    result: CheckPayload, root: Path, contracts_file: Path | None, *, scan_root: Path | None
+) -> CheckPayload:
+    """`result` with the transitive contracts run, and what that run could settle.
+
+    `scan_root` is the directory `run_check` checked the config's `roots:` against:
+    the project for an explicit config, None for a discovered one (#1587).
+    """
     # `run_check` already judged whether the config it scanned declares any
     # rule, so that answer is taken from its result, not from a second read.
     # Which `forbid` rules exist is not in the payload, so that is read again
@@ -158,7 +164,7 @@ def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | Non
             f"produced no transitive verdict ({payload.error})."
         )
     checked, reason = with_forbid_not_run(
-        (checked, reason), load_config(Path(result.config_path)), payload
+        (checked, reason), load_config(Path(result.config_path), scan_root=scan_root), payload
     )
     return result.model_copy(
         update={
@@ -183,10 +189,12 @@ def register_archy_check(server: Server) -> None:
         contracts_config_path: str | None = None,
     ) -> CheckPayload | CheckErrorPayload:
         root = _project_dir(path)
-        result = run_check(root, config_path=_resolve_optional(root, config_path))
+        config_file = _resolve_optional(root, config_path)
+        result = run_check(root, config_path=config_file)
         if contracts and isinstance(result, CheckPayload):
             contracts_file = _resolve_optional(root, contracts_config_path)
-            result = _with_contracts(result, root, contracts_file)
+            scan_root = None if config_file is None else root
+            result = _with_contracts(result, root, contracts_file, scan_root=scan_root)
         return result
 
 
