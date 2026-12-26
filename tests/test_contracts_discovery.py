@@ -75,6 +75,22 @@ def test_the_missing_config_error_names_every_place_looked(tmp_path: Path):
         assert place in message
 
 
+def test_the_missing_config_error_and_the_fallback_warning_link_the_contract_types_page(
+    tmp_path: Path,
+):
+    """import-linter moved the page: the old `contract_types.html` is a 404 (#1900)."""
+    url = "https://import-linter.readthedocs.io/en/stable/contract_types/"
+    project = _project(tmp_path)
+    with pytest.raises(ContractsConfigError) as raised:
+        run_contracts(project)
+    assert str(raised.value).endswith(url)
+
+    (project / "archy.yaml").write_text(_ARCHY_YAML, encoding="utf-8")
+    with pytest.warns(UserWarning, match="best-effort fallback") as warned:
+        run_contracts(project)
+    assert any(str(w.message).endswith(url) for w in warned)
+
+
 def test_setup_cfg_contract_wins_over_dot_importlinter(tmp_path: Path):
     project = _project(tmp_path)
     (project / "setup.cfg").write_text(_SETUP_CFG, encoding="utf-8")
