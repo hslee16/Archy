@@ -86,6 +86,18 @@ def test_both_lens_beats_equal_magnitude_single_lens():
     assert by_module["hub"].priority > by_module["leaf"].priority
 
 
+def test_equal_priority_prefers_edit_risk_over_hotspot_score():
+    graph = _central_volatile_graph()
+    # Only x churns, while m has the highest structural risk. Each wins one lens.
+    churn = {str(Path(graph.nodes["x"]["path"]).resolve()): 3}
+    first, second = compute_refactor_priorities(graph, churn=churn)
+
+    assert first.priority == second.priority
+    assert first.edit_risk > second.edit_risk
+    assert first.hotspot_score < second.hotspot_score
+    assert (first.module, second.module) == ("m", "x")
+
+
 def test_dominant_single_lens_can_outrank_modest_both_lens():
     # The fused priority is intentionally NOT a strict tier. A giant hotspot at
     # the import-graph leaves (fan_in 0 -> risk 0) is the highest-leverage

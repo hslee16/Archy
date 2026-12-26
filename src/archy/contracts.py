@@ -74,6 +74,10 @@ if TYPE_CHECKING:
     from importlinter.application.user_options import UserOptions
     from importlinter.domain.imports import ModuleExpression
 
+# The index of contract types in import-linter's docs, named in the no-config error
+# and the archy.yaml fallback warning (#1900).
+_CONTRACT_TYPES_URL = "https://import-linter.readthedocs.io/en/stable/contract_types/"
+
 
 class ContractsResult(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -192,7 +196,7 @@ def run_contracts(
             "(canonical, supports every import-linter contract type and ignore_imports whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
             "transitive Forbidden contracts). See "
-            "https://import-linter.readthedocs.io/en/stable/contract_types.html"
+            f"{_CONTRACT_TYPES_URL}"
         )
     notes: dict[str, tuple[str, ...]] = {}
     user_options = _derive_user_options(archy_yaml_path, project_dir, notes)
@@ -201,7 +205,7 @@ def run_contracts(
         "fallback and cannot express ignore_imports / whitelisted edges. For any "
         "project that needs to allow legitimate transitive paths, add a "
         ".importlinter file (the canonical contracts config). See "
-        "https://import-linter.readthedocs.io/en/stable/contract_types.html",
+        f"{_CONTRACT_TYPES_URL}",
         UserWarning,
         stacklevel=2,
     )

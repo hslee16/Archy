@@ -260,7 +260,7 @@ Two configs, one concern each:
 
 When an import-linter config is present, `check --contracts` and `brief --contracts` run its contracts, not the `forbid:` rules in `archy.yaml`. The output names the file the contracts came from (`contracts.source`, with `contracts.derived_from_archy_yaml`), and if `archy.yaml` declares `forbid:` rules, `transitive_checked` is `false` with a reason saying those rules were not evaluated transitively.
 
-Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types.html) for the full grammar.
+Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types/) for the full grammar.
 
 Common case: forbid services from reaching `psycopg` but allow the sanctioned db library to do so:
 

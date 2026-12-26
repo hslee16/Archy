@@ -6,12 +6,15 @@ import json
 import subprocess
 from pathlib import Path
 
+import networkx as nx
 import pytest
 from click.testing import CliRunner
 
 from archy.cli import (
     main,
 )
+from archy.cli_render_history import _call_weighted_modularity_prose
+from archy.score import compute_score
 from tests.cli_helpers import (
     _DELETED_NOTE,
     _git,
@@ -93,6 +96,24 @@ def test_cycles_min_size_rejects_invalid_values(tmp_path: Path):
     result = CliRunner().invoke(main, ["cycles", str(project), "--min-size", "0"])
     assert result.exit_code != 0
     assert "--min-size must be >= 1; got 0" in result.output
+
+
+@pytest.mark.parametrize(
+    ("gap", "expected"),
+    [
+        (0.06, "calls amplify community structure"),
+        (-0.06, "calls cross community boundaries"),
+        (0.04, "calls roughly track community structure"),
+        (-0.04, "calls roughly track community structure"),
+    ],
+)
+def test_call_weighted_prose_tracks_the_modularity_gap(gap: float, expected: str):
+    score = compute_score(nx.DiGraph())
+    inputs = score.inputs.model_copy(
+        update={"raw_modularity": 0.3, "raw_modularity_weighted": 0.3 + gap}
+    )
+
+    assert _call_weighted_modularity_prose(score.model_copy(update={"inputs": inputs})) == expected
 
 
 def test_score_text_output(tmp_path: Path):

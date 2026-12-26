@@ -1,11 +1,18 @@
-"""`transitive_unverified_reason` stays quiet beside a concrete violation (#808)."""
+"""When a direct check should and should not report `transitive_unverified_reason`."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.graph import build_graph
+from archy.layers import compute_coverage, contracts_unverified, find_violations, load_config
 from archy.mcp_payloads import CheckPayload
 from archy.mcp_runs_check import run_check
+from tests.cli_helpers import _invoke_json, _make_acyclic_project
 
 
 def _project(root: Path, *, violating: bool) -> Path:
@@ -45,3 +52,44 @@ def test_the_same_project_without_the_violation_does_say_unverified(tmp_path: Pa
     assert dumped["violations"] == ()
     assert dumped["coverage"]["unlayered_modules"]
     assert dumped["transitive_unverified_reason"]
+
+
+@pytest.fixture
+def fully_governed(tmp_path: Path) -> Path:
+    """The one edge goes from cli to core. Only the reverse is forbidden (#2010)."""
+    root = _make_acyclic_project(tmp_path)
+    (root / "archy.yaml").write_text(
+        "layers:\n  cli: {modules: [pkg, pkg.a]}\n  core: {modules: [pkg.b]}\n"
+        "forbid:\n  - {from: core, to: cli}\n"
+    )
+    return root
+
+
+def test_full_edge_coverage_verifies_a_clean_forbid_rule(fully_governed: Path):
+    config = load_config(fully_governed / "archy.yaml")
+    graph = build_graph(fully_governed)
+    coverage = compute_coverage(graph, config)
+    violations = find_violations(graph, config)
+    assert config.forbid
+    assert coverage.edges_governed == coverage.edges_total == 1
+    assert not violations
+    assert contracts_unverified(config, coverage, violations) is False
+
+
+def test_fully_governed_check_json_has_no_unverified_reason(fully_governed: Path):
+    payload = _invoke_json(["check", str(fully_governed), "--format", "json"])
+    assert payload["passed"] is True
+    assert payload["transitive_unverified_reason"] is None
+
+
+def test_fully_governed_mcp_check_has_no_unverified_reason(fully_governed: Path):
+    payload = _checked(fully_governed)
+    assert payload["passed"] is True
+    assert payload["transitive_unverified_reason"] is None
+
+
+def test_fully_governed_check_text_has_no_coverage_warning(fully_governed: Path):
+    result = CliRunner().invoke(main, ["check", str(fully_governed)])
+    assert result.exit_code == 0, result.output
+    assert "1 of 1 internal edges" in result.output
+    assert "too little" not in result.output
