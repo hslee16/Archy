@@ -13,7 +13,8 @@ from archy.diff import (
     compute_diff,
     take_snapshot,
 )
-from archy.diff_summary import summarize_diff
+from archy.diff_models import DiffSummaryItem
+from archy.diff_summary import _format_modules, _rank, summarize_diff
 from archy.graph import build_graph
 from archy.layers import ReachViolation, RequiredRule, SdpViolation
 from archy.simulate import find_simulate
@@ -36,6 +37,23 @@ def _make_cycle_summary(tmp_path: Path):
     current = take_snapshot(current_graph)
     diff = compute_diff(baseline, current)
     return summarize_diff(diff, current_graph)
+
+
+def test_equal_rounded_risks_rank_by_description_before_the_cutoff():
+    def item(description: str, risk: float) -> DiffSummaryItem:
+        return DiffSummaryItem(
+            kind="cycle", risk=risk, modules=(), description=description, prompt=""
+        )
+
+    items = [item("zeta", 0.504), item("alpha", 0.501), item("mid", 0.9)]
+
+    assert [i.description for i in _rank(items, 2)] == ["mid", "alpha"]
+
+
+def test_cycle_description_truncates_only_after_five_members():
+    names = ["a", "b", "c", "d", "e"]
+    assert _format_modules(names) == "a, b, c, d, e"
+    assert _format_modules([*names, "f"]) == "a, b, c, d, e (+1 more)"
 
 
 def test_summary_on_clean_diff_is_empty_lists(tmp_path: Path):
