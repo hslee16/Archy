@@ -12,8 +12,10 @@ archy:gates       exit 141 (hardcoded)
 
 from __future__ import annotations
 
+import codecs
 import errno
 import functools
+import io
 import os
 import sys
 import warnings
@@ -93,6 +95,10 @@ class _ArchyGroup(click.Group):
     once here beats a handler at each of the ~10 call sites that would drift.
     """
 
+    def main(self, *args, **kwargs):
+        _escape_unencodable_stdout()
+        return super().main(*args, **kwargs)
+
     def invoke(self, ctx: click.Context) -> object:
         try:
             with _scan_warnings_on_stderr():
@@ -105,6 +111,31 @@ class _ArchyGroup(click.Group):
             if exc.errno != errno.EPIPE:
                 raise
             _die_of_broken_pipe()
+
+
+def _escape_unencodable(exc: UnicodeError) -> tuple[str | bytes, int]:
+    """Codec error handler: a surrogate-escaped byte as itself, the rest as backslash escapes."""
+    if isinstance(exc, UnicodeEncodeError):
+        exc.end = exc.start + 1
+        try:
+            return codecs.lookup_error("surrogateescape")(exc)
+        except UnicodeEncodeError:
+            pass
+    return codecs.backslashreplace_errors(exc)
+
+
+def _escape_unencodable_stdout() -> None:
+    """Write a character stdout cannot encode as a backslash escape, not a traceback (#1877).
+
+    A piped stdout on Windows uses the ANSI code page, which lacks the trend and
+    conventions glyphs and most non-Latin module names. Exit 1 would then read as
+    a finding. Both default handlers raise on them: `strict`, and `surrogateescape`,
+    which Python picks on Windows and under the C locale. stderr already escapes.
+    """
+    stdout = sys.stdout
+    if isinstance(stdout, io.TextIOWrapper) and stdout.errors in ("strict", "surrogateescape"):
+        codecs.register_error("archy-escape", _escape_unencodable)
+        stdout.reconfigure(errors="archy-escape")
 
 
 def _unusable_path_refusal(exc: OSError) -> Refusal:
