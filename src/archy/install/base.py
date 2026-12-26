@@ -23,7 +23,7 @@ archy:mirrored-by Scope also in archy.simulate_rewrite,
                   permission_patterns -> archy.install.merge,
                   archy.install.permission_record,
                   scoped_dot_dir -> archy.install.adapters.continue_,
-                  archy.install.adapters.cursor, archy.install.adapters.gemini,
+                  archy.install.adapters.cursor,
                   windows_dirs -> archy.install.adapters.claude,
                   archy.install.adapters.codex, archy.install.adapters.continue_,
                   archy.install.adapters.cursor

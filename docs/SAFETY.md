@@ -128,7 +128,9 @@ earlier version wrote the block there, a global install removes it: it edits or
 deletes that one file, leaving your own text as it was.
 
 `CODEX_HOME` and `XDG_CONFIG_HOME`, when set, decide where the `.codex` and
-`.config` files go instead.
+`.config` files go instead. `CLAUDE_CONFIG_DIR` and `COPILOT_HOME` redirect
+their clients' global files directly. Gemini uses `$GEMINI_CLI_HOME/.gemini/`.
+See [the install guide](INSTALL.md) for the paths.
 
 Install, local (paths relative to the project):
 

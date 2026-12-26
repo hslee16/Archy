@@ -103,7 +103,15 @@ def _sandbox():
         (root / "p").mkdir()
         env = {"HOME": str(root / "h"), "USERPROFILE": str(root / "h")}
         with mock.patch.dict(os.environ, env):
-            for name in ("CODEX_HOME", "XDG_CONFIG_HOME", "APPDATA", "LOCALAPPDATA"):
+            for name in (
+                "CODEX_HOME",
+                "XDG_CONFIG_HOME",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "CLAUDE_CONFIG_DIR",
+                "COPILOT_HOME",
+                "GEMINI_CLI_HOME",
+            ):
                 os.environ.pop(name, None)
             # Never go on against a real home directory.
             assert paths.home() == root / "h"

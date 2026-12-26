@@ -1,7 +1,8 @@
 """Single source of truth for platform detection and OS-specific path roots.
 
 Every `os.environ` lookup (`APPDATA`, `LOCALAPPDATA`, `USERPROFILE`, `CODEX_HOME`,
-`XDG_CONFIG_HOME`) and every `Path.home()` / `sys.platform` read in the installer
+`XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `COPILOT_HOME`, `GEMINI_CLI_HOME`) and every
+`Path.home()` / `sys.platform` read in the installer
 flows through this module.
 That is deliberate: the install path is the kind of code that silently breaks on
 the OS the maintainer does not develop on, so unit tests simulate Linux, macOS,
@@ -15,8 +16,9 @@ Homedir-anchored paths (`~/.claude.json`, `~/.cursor/mcp.json`, ...) use
 is just `home() / ".claude.json"`. Only the roaming/local AppData roots and the
 Windows install-dir fallbacks need explicit branching.
 
-archy:owns        appdata, codex_home, current_platform, home, is_macos, is_windows,
-                  local_appdata, user_profile, xdg_config_home
+archy:owns        appdata, claude_config_dir, claude_user_config, codex_home,
+                  copilot_home, current_platform, gemini_home, home, is_macos,
+                  is_windows, local_appdata, user_profile, xdg_config_home
 """
 
 from __future__ import annotations
@@ -68,6 +70,26 @@ def local_appdata() -> Path | None:
 def user_profile() -> Path:
     """``%USERPROFILE%`` on Windows, falling back to :func:`home` everywhere."""
     return _env_path("USERPROFILE") or home()
+
+
+def claude_config_dir() -> Path:
+    """Claude Code settings and plugins live under this directory."""
+    return _env_path("CLAUDE_CONFIG_DIR") or home() / ".claude"
+
+
+def claude_user_config() -> Path:
+    """Only a custom config directory puts .claude.json beside settings.json."""
+    return (_env_path("CLAUDE_CONFIG_DIR") or home()) / ".claude.json"
+
+
+def copilot_home() -> Path:
+    """Copilot CLI uses the configured directory itself."""
+    return _env_path("COPILOT_HOME") or home() / ".copilot"
+
+
+def gemini_home() -> Path:
+    """Gemini CLI creates .gemini inside its configured home."""
+    return (_env_path("GEMINI_CLI_HOME") or home()) / ".gemini"
 
 
 def codex_home() -> Path:

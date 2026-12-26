@@ -45,11 +45,10 @@ class ClaudeAdapter(AgentAdapter):
     def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
         if scope is Scope.LOCAL:
             return [local_root(project_root) / ".mcp.json"]
-        return [paths.home() / ".claude.json"]
+        return [paths.claude_user_config()]
 
     def detection_paths(self) -> list[Path]:
-        home = paths.home()
-        return [home / ".claude.json", home / ".claude"]
+        return [paths.claude_user_config(), paths.claude_config_dir()]
 
     def mac_app_bundles(self) -> list[Path]:
         return [
@@ -63,12 +62,12 @@ class ClaudeAdapter(AgentAdapter):
     def _permissions_path(self, scope: Scope, project_root: Path | None) -> Path:
         if scope is Scope.LOCAL:
             return local_root(project_root) / ".claude" / "settings.json"
-        return paths.home() / ".claude" / "settings.json"
+        return paths.claude_config_dir() / "settings.json"
 
     def _instructions_path(self, scope: Scope, project_root: Path | None) -> Path:
         if scope is Scope.LOCAL:
             return local_root(project_root) / "CLAUDE.md"
-        return paths.home() / ".claude" / "CLAUDE.md"
+        return paths.claude_config_dir() / "CLAUDE.md"
 
     def _instructions_action(
         self, scope: Scope, project_root: Path | None, for_uninstall: bool
@@ -87,7 +86,7 @@ class ClaudeAdapter(AgentAdapter):
         "not installed", since a false negative just risks a redundant stanza
         the user can remove, while a false positive would leave them unwired.
         """
-        plugins_dir = paths.home() / ".claude" / "plugins"
+        plugins_dir = paths.claude_config_dir() / "plugins"
         if not plugins_dir.exists():
             return False
         try:

@@ -183,6 +183,12 @@ Windows) and opencode's go to `$XDG_CONFIG_HOME/opencode/`. Install, uninstall,
 `--print-config` and detection all follow them. "owned" marks files archy creates
 exclusively; everything else is a shared file archy merges into.
 
+For a global install, `CLAUDE_CONFIG_DIR` holds both `.claude.json` and
+`settings.json`. Without it the two files stay at `~/.claude.json` and
+`~/.claude/settings.json`. Copilot CLI uses `$COPILOT_HOME/mcp-config.json`
+and Gemini CLI uses `$GEMINI_CLI_HOME/.gemini/settings.json` when those
+variables are set. Project-local paths stay the same.
+
 Copilot CLI and Gemini CLI ignore a project's MCP servers until you trust the
 folder, so after `--location local` the entry shows as skipped or disabled until
 you approve it in that client. Gemini CLI also suppresses user-level servers

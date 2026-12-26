@@ -1,4 +1,4 @@
-"""`CODEX_HOME` and `XDG_CONFIG_HOME` move the files the clients read (#797)."""
+"""Client configuration overrides move the files the clients read (#797, #1882)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,12 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.install import paths
+from archy.install.adapters.claude import ClaudeAdapter
 from archy.install.adapters.codex import CodexAdapter
+from archy.install.adapters.copilot import CopilotAdapter
+from archy.install.adapters.gemini import GeminiAdapter
 from archy.install.adapters.opencode import OpencodeAdapter
+from archy.install.base import Scope
 
 
 def _files(root: Path) -> list[Path]:
@@ -94,3 +98,56 @@ def test_simulate_os_clears_the_variables_a_runner_may_set(simulate_os, monkeypa
 
     assert CodexAdapter().detection_paths() == [fake.home / ".codex"]
     assert OpencodeAdapter().detection_paths() == [fake.home / ".config" / "opencode"]
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin", "win32"])
+def test_client_roots_apply_to_the_whole_install_cycle(
+    simulate_os, monkeypatch, tmp_path, platform
+):
+    fake = simulate_os(platform)
+    claude = tmp_path / "claude-profile"
+    copilot = tmp_path / "copilot-profile"
+    gemini = tmp_path / "gemini-profile"
+    assert claude != fake.home / ".claude"
+    assert copilot != fake.home / ".copilot"
+    assert gemini != fake.home
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude))
+    monkeypatch.setenv("COPILOT_HOME", str(copilot))
+    monkeypatch.setenv("GEMINI_CLI_HOME", str(gemini))
+
+    runner = CliRunner()
+    targets = ["--target", "claude,copilot,gemini", "-y"]
+    installed = runner.invoke(main, ["install", *targets])
+    assert installed.exit_code == 0, installed.output
+    assert _files(fake.home) == []
+    assert set(_files(claude)) == {
+        claude / ".claude.json",
+        claude / "settings.json",
+        claude / "archy-permissions.json",
+    }
+    files = {
+        "claude": claude / ".claude.json",
+        "copilot": copilot / "mcp-config.json",
+        "gemini": gemini / ".gemini" / "settings.json",
+    }
+    for name, path in files.items():
+        assert "archy" in path.read_text(encoding="utf-8")
+        printed = runner.invoke(main, ["install", "--print-config", name])
+        assert printed.exit_code == 0, printed.output
+        assert str(path) in printed.output
+    assert ClaudeAdapter().detection_paths() == [files["claude"], claude]
+    assert CopilotAdapter().detection_paths() == [copilot]
+    assert GeminiAdapter().detection_paths() == [gemini / ".gemini"]
+
+    project = tmp_path / "project"
+    assert ClaudeAdapter().config_paths(Scope.LOCAL, project) == [project / ".mcp.json"]
+    assert CopilotAdapter().config_paths(Scope.LOCAL, project) == [project / ".github" / "mcp.json"]
+    assert GeminiAdapter().config_paths(Scope.LOCAL, project) == [
+        project / ".gemini" / "settings.json"
+    ]
+
+    removed = runner.invoke(main, ["uninstall", *targets])
+    assert removed.exit_code == 0, removed.output
+    for path in files.values():
+        assert "archy" not in path.read_text(encoding="utf-8")
+    assert _files(fake.home) == []
