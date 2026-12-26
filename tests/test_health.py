@@ -528,7 +528,7 @@ def test_a_very_deep_expression_is_reported_not_a_recursion_error(tmp_path: Path
 
     assert result.exit_code == 0, result.output
     assert "RecursionError" not in result.output
-    assert json.loads(result.output)["findings_per_kloc"] >= 0
+    assert json.loads(result.output)["findings_total"] == 0
 
 
 def test_a_conditionally_defined_function_reaches_text_json_and_mcp(tmp_path: Path):
