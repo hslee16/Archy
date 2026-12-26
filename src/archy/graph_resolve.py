@@ -199,20 +199,18 @@ def resolve_from_import(
     `from . import submodule, NAME` reaches both the submodule and the package,
     the same edges the two-line spelling gives (#1203).
     """
-    targets: list[str] = []
+    targets: dict[str, None] = {}
     pkg_map = reexports.get(base, {})
     any_unresolved = False
     for name in imported_names:
         target = _resolve_imported_name(base, name, known, pkg_map)
         if target is None:
             any_unresolved = True
-        elif target not in targets:
-            targets.append(target)
-    if base not in known or base in targets:
-        return targets
-    if any_unresolved or not targets:
-        targets.append(base)
-    return targets
+        else:
+            targets[target] = None
+    if base in known and (any_unresolved or not targets):
+        targets[base] = None
+    return list(targets)
 
 
 def _seen_by(
