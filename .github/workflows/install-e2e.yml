@@ -7,10 +7,25 @@ name: Installer E2E (gated)
 # works for the version we are about to publish) and on manual dispatch. No
 # cron, by design (see the spec's "Why E2E is gated"). It is excluded from PRs
 # because it costs API tokens and needs the client API-key secrets.
+#
+# This run is Linux and Windows. The macOS cells run these same steps from
+# install-e2e-macos.yml: a hosted macOS job that never gets a runner marks its
+# whole run failed, whatever `continue-on-error` says (#2004).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      os:
+        description: JSON list of runner labels
+        type: string
+        required: true
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: false
+      CURSOR_API_KEY:
+        required: false
 
 permissions:
   contents: read
@@ -22,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.os || '["ubuntu-latest", "windows-latest"]') }}
         client: [claude-code, cursor]
         exclude:
           # The official Cursor Agent CLI ships for Linux and macOS only; on

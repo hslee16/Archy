@@ -68,7 +68,12 @@ def test_neither_client_updates_itself_past_the_pin():
 def test_api_keys_reach_only_the_step_that_calls_the_client():
     # The whole serialized form, so `with:`, `run:`, another job and the
     # `secrets['X']` spelling all count, not just a step's `env:`.
-    assert "secrets" not in str({k: v for k, v in E2E.items() if k != "jobs"})
+    # YAML reads the key `on` as True; its `workflow_call` only declares the names.
+    assert "secrets" not in str({k: v for k, v in E2E.items() if k not in ("jobs", True)})
+    assert E2E[True]["workflow_call"]["secrets"] == {
+        "ANTHROPIC_API_KEY": {"required": False},
+        "CURSOR_API_KEY": {"required": False},
+    }
     assert list(E2E["jobs"]) == ["e2e"]
     assert "secrets" not in str({k: v for k, v in JOB.items() if k not in ("env", "steps")})
     assert JOB["env"] == {
@@ -83,6 +88,21 @@ def test_api_keys_reach_only_the_step_that_calls_the_client():
     assert holders == {
         "Headless reachability (Claude Code)": ["ANTHROPIC_API_KEY"],
         "Headless reachability (Cursor)": ["CURSOR_API_KEY"],
+    }
+
+
+def test_the_macos_run_is_the_same_job_with_the_same_two_keys():
+    """A local `uses:` runs no code from elsewhere with the keys."""
+    macos = yaml.safe_load((WORKFLOWS / "install-e2e-macos.yml").read_text(encoding="utf-8"))
+    assert macos["jobs"] == {
+        "e2e": {
+            "uses": "./.github/workflows/install-e2e.yml",
+            "with": {"os": '["macos-latest"]'},
+            "secrets": {
+                name: f"${{{{ secrets.{name} }}}}"
+                for name in ("ANTHROPIC_API_KEY", "CURSOR_API_KEY")
+            },
+        }
     }
 
 

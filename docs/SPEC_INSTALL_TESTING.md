@@ -84,7 +84,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS runs these steps from install-e2e-macos.yml, so that a runner
+        # that never arrives does not turn this run red (#2004).
+        os: [ubuntu-latest, windows-latest]
         client: [claude-code, cursor]
         exclude:
           # Cursor's official CLI is Linux/macOS only (Windows is WSL); the
