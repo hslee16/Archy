@@ -175,7 +175,7 @@ uv run --python 3.10 python bench/health_repro.py --ledger LEDGER.jsonl --report
 ```
 
 `--python 3.10` is what reproduces the file counts above; a newer interpreter parses more
-files and measures a different set (#1299).
+files and measures a different set (#1299). Each row records its interpreter; a ledger is not resumed or reported across Python minor versions, and rows written before the field existed show as `unrecorded`, so such a ledger can be reported on its own but not resumed.
 
 The ledger is 10.8 MB (every flagged function on both sides) and is not committed; the
 SHAs are pinned in `bench/projects.yaml` and the run is resumable. It needs the `cs` CLI

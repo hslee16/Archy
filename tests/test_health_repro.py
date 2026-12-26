@@ -14,6 +14,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 # bench/ is appended, never prepended, so a bench module cannot shadow stdlib
 # or installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
@@ -367,7 +369,8 @@ def test_the_report_splits_dropped_files_by_reason_and_names_old_rows_unrecorded
         "dropped: 8 (null_score 2, syntax_error 1, decode_error 0, unreadable 0, unrecorded 5)"
     ]
     # With only new rows there is nothing unrecorded to show.
-    assert "unrecorded" not in hr.report([new])
+    (only_new,) = [ln for ln in hr.report([new]).splitlines() if ln.startswith("dropped:")]
+    assert "unrecorded" not in only_new
 
 
 # The CodeScene count (#1160, docs/research/COMPLEX_METHOD_PREREG.md). Each expectation is the
@@ -487,3 +490,44 @@ def test_the_file_level_measure_ignores_the_codescene_count():
     }
     _, xs, ys = hr._pool([row])
     assert (xs, ys) == ([1.0], [8.0])
+
+
+def _ok_row(**fields) -> dict:
+    return {
+        "project": "p",
+        "status": "ok",
+        "files": 0,
+        "scores": {},
+        "archy": {},
+        "cs": {},
+    } | fields
+
+
+def test_the_report_names_the_interpreter_and_ignores_the_patch_level():
+    out = hr.report([_ok_row(python="3.10.4"), _ok_row(python="3.10.16")])
+
+    assert "python: 3.10" in out.splitlines()
+
+
+@pytest.mark.parametrize(
+    "other",
+    [{"python": "3.12.1"}, {}],
+    ids=["another-version", "unrecorded"],
+)
+def test_rows_from_two_interpreters_are_not_pooled(tmp_path, capsys, other):
+    ledger = tmp_path / "ledger.jsonl"
+    rows = [_ok_row(python="3.10.4"), _ok_row(**other)]
+    ledger.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    assert hr.main(["--ledger", str(ledger), "--report"]) == 2
+    assert "different Python versions" in capsys.readouterr().err
+
+
+def test_a_run_refuses_before_measuring_into_another_interpreters_ledger(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text(json.dumps(_ok_row(python="3.10.4")) + "\n")
+    monkeypatch.setattr(hr.platform, "python_version", lambda: "3.12.1")
+    monkeypatch.setattr(hr, "run_project", lambda *a: pytest.fail("measured despite the refusal"))
+
+    assert hr.main(["--ledger", str(ledger)]) == 2
+    assert len(ledger.read_text().splitlines()) == 1

@@ -22,8 +22,8 @@ Usage:
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --only archy anyio
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --report
 
-archy:owns        cs_cyclomatic, cs_flags, jaccard, main, report, run_project,
-                  smells_in_source, spearman
+archy:owns        MixedInterpreters, cs_cyclomatic, cs_flags, jaccard, main, report,
+                  run_project, smells_in_source, spearman
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ import argparse
 import ast
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -434,6 +435,8 @@ def run_project(name: str, root: Path) -> dict:
         "project": name,
         "status": "ok",
         "cs_version": _cs_version(),
+        # Which files parse, and so which are measured, depends on it (#1299).
+        "python": platform.python_version(),
         "seconds": round(time.time() - started, 1),
         "files": len(scores),
         "dropped": len(dropped_files),
@@ -453,11 +456,14 @@ def _append(ledger: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
-def _done(ledger: Path) -> set[str]:
+def _rows(ledger: Path) -> list[dict]:
     if not ledger.exists():
-        return set()
-    rows = (json.loads(line) for line in ledger.read_text().splitlines() if line.strip())
-    return {r["project"] for r in rows if r.get("status") == "ok"}
+        return []
+    return [json.loads(line) for line in ledger.read_text().splitlines() if line.strip()]
+
+
+def _done(ledger: Path) -> set[str]:
+    return {r["project"] for r in _rows(ledger) if r.get("status") == "ok"}
 
 
 def _pool(rows: list[dict]) -> tuple[dict[str, tuple[set, set]], list[float], list[float]]:
@@ -485,7 +491,7 @@ def _agreement_line(smell: str, archy: set, cs: set) -> str:
     )
 
 
-UNRECORDED = "unrecorded"  # rows written before the reason was kept (#888)
+UNRECORDED = "unrecorded"  # in rows older than the field: drop reason (#888), Python (#1299)
 
 
 def _dropped_split(rows: list[dict]) -> dict[str, int]:
@@ -534,13 +540,45 @@ def _per_project_line(r: dict) -> str:
     return f"  {r['project']:24} archy {len(mine):5}  cs {len(theirs):5}  jaccard {shown}"
 
 
+def _minor(version: str) -> str:
+    return version.rsplit(".", 1)[0]
+
+
+def _interpreters(rows: Iterable[dict]) -> list[str]:
+    """The Python minor versions behind the ``ok`` rows, ``unrecorded`` for old ones.
+
+    The minor version is what decides which syntax `ast` accepts.
+    """
+    found = {
+        _minor(r["python"]) if "python" in r else UNRECORDED
+        for r in rows
+        if r.get("status") == "ok"
+    }
+    return sorted(found)
+
+
+class MixedInterpreters(ValueError):
+    """Rows measured on different Pythons cover different files (#1299)."""
+
+
+def _refuse_mixed(versions: Iterable[str]) -> None:
+    found = sorted(set(versions))
+    if len(found) > 1:
+        raise MixedInterpreters(
+            f"rows come from different Python versions ({', '.join(found)}), which parse "
+            "different files, so they are not pooled; use one ledger per version"
+        )
+
+
 def report(rows: Iterable[dict], exclude: Iterable[str] = ()) -> str:
     """The pooled result. `exclude` drops the pilot projects, which the
     pre-registration keeps out of the result."""
     skip = set(exclude)
     kept = [r for r in rows if r.get("status") == "ok" and r["project"] not in skip]
+    _refuse_mixed(_interpreters(kept))
     pooled, xs, ys = _pool(kept)
     lines = [f"projects: {len(kept)}   files: {sum(r['files'] for r in kept)}"]
+    lines.append(f"python: {', '.join(_interpreters(kept)) or 'none'}")
     lines.append(_dropped_line(kept))
     lines += [_agreement_line(s, *pooled[s]) for s in COUNTS]
     lines.append(f"file-level spearman (archy smell count vs cs score): {spearman(xs, ys)}")
@@ -579,6 +617,9 @@ def _run_all(args: argparse.Namespace) -> None:
     from _common import CloneFailure, checkout_pin, load_manifest
 
     done = _done(args.ledger)
+    # Before any paid work: a row from a second interpreter would spoil the ledger.
+    current = _minor(platform.python_version())
+    _refuse_mixed([current, *_interpreters(_rows(args.ledger))])
     for proj in load_manifest():
         name = proj["name"]
         if not _should_run(name, args, done):
@@ -600,12 +641,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--exclude", nargs="*", default=[], help="pilot projects: skip and unreport")
     ap.add_argument("--report", action="store_true")
     args = ap.parse_args(argv)
-    if args.report:
-        rows = [json.loads(ln) for ln in args.ledger.read_text().splitlines() if ln.strip()]
-        print(report(rows, args.exclude))
-        return 0
     try:
+        if args.report:
+            if not args.ledger.exists():
+                ap.error(f"no ledger at {args.ledger}")
+            print(report(_rows(args.ledger), args.exclude))
+            return 0
         _run_all(args)
+    except MixedInterpreters as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print(f"interrupted; re-run with --ledger {args.ledger} to resume", file=sys.stderr)
         return 130
