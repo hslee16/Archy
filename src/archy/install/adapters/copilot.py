@@ -41,13 +41,13 @@ class CopilotAdapter(AgentAdapter):
     def _mcp_path(self, scope: Scope, project_root: Path | None) -> Path:
         if scope is Scope.LOCAL:
             return local_root(project_root) / ".github" / "mcp.json"
-        return paths.home() / ".copilot" / "mcp-config.json"
+        return paths.copilot_home() / "mcp-config.json"
 
     def config_paths(self, scope: Scope, project_root: Path | None = None) -> list[Path]:
         return [self._mcp_path(scope, project_root)]
 
     def detection_paths(self) -> list[Path]:
-        return [paths.home() / ".copilot"]
+        return [paths.copilot_home()]
 
     def plan(
         self,
@@ -60,7 +60,7 @@ class CopilotAdapter(AgentAdapter):
         instructions = (
             local_root(project_root) / ".github" / "copilot-instructions.md"
             if scope is Scope.LOCAL
-            else paths.home() / ".copilot" / "copilot-instructions.md"
+            else paths.copilot_home() / "copilot-instructions.md"
         )
         return [
             FileAction(
