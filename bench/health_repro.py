@@ -22,8 +22,8 @@ Usage:
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --only archy anyio
     uv run python bench/health_repro.py --ledger LEDGER.jsonl --report
 
-archy:owns        cs_cyclomatic, cs_flags, jaccard, main, report, run_project,
-                  smells_in_source, spearman
+archy:owns        MixedInterpreters, cs_cyclomatic, cs_flags, jaccard, main, report,
+                  run_project, smells_in_source, spearman
 """
 
 from __future__ import annotations
@@ -491,7 +491,7 @@ def _agreement_line(smell: str, archy: set, cs: set) -> str:
     )
 
 
-UNRECORDED = "unrecorded"  # rows written before the reason was kept (#888)
+UNRECORDED = "unrecorded"  # in rows older than the field: drop reason (#888), Python (#1299)
 
 
 def _dropped_split(rows: list[dict]) -> dict[str, int]:
@@ -540,13 +540,17 @@ def _per_project_line(r: dict) -> str:
     return f"  {r['project']:24} archy {len(mine):5}  cs {len(theirs):5}  jaccard {shown}"
 
 
+def _minor(version: str) -> str:
+    return version.rsplit(".", 1)[0]
+
+
 def _interpreters(rows: Iterable[dict]) -> list[str]:
     """The Python minor versions behind the ``ok`` rows, ``unrecorded`` for old ones.
 
     The minor version is what decides which syntax `ast` accepts.
     """
     found = {
-        r["python"].rsplit(".", 1)[0] if "python" in r else UNRECORDED
+        _minor(r["python"]) if "python" in r else UNRECORDED
         for r in rows
         if r.get("status") == "ok"
     }
@@ -614,7 +618,7 @@ def _run_all(args: argparse.Namespace) -> None:
 
     done = _done(args.ledger)
     # Before any paid work: a row from a second interpreter would spoil the ledger.
-    current = platform.python_version().rsplit(".", 1)[0]
+    current = _minor(platform.python_version())
     _refuse_mixed([current, *_interpreters(_rows(args.ledger))])
     for proj in load_manifest():
         name = proj["name"]
