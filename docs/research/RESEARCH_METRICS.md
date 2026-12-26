@@ -2108,8 +2108,8 @@ Specific validations referenced above:
 [entropy-arxiv]: https://arxiv.org/pdf/1001.3473
 [entropy-mdpi]: https://www.mdpi.com/1099-4300/25/2/328
 [fowler-context]: https://martinfowler.com/articles/exploring-gen-ai/context-engineering-coding-agents.html
-[import-linter-docs]: https://import-linter.readthedocs.io/en/latest/contract_types.html
-[il]: https://import-linter.readthedocs.io/en/latest/contract_types.html
+[import-linter-docs]: https://import-linter.readthedocs.io/en/latest/contract_types/
+[il]: https://import-linter.readthedocs.io/en/latest/contract_types/
 [pluggy-doc]: https://pluggy.readthedocs.io/
 [pydeps-doc]: https://pydeps.readthedocs.io/
 [pyan-repo]: https://github.com/davidfraser/pyan
