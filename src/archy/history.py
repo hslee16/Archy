@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 from archy import __version__
 from archy.gitlog import git_env, head_failure
 from archy.score import Score
+from archy.score_thresholds import is_regression
 
 
 class HistoryRow(BaseModel):
@@ -152,11 +153,6 @@ def has_mixed_scopes(rows: list[HistoryRow]) -> bool:
     return {True, False} <= {r.internal_only for r in rows}
 
 
-# A drop written as 0.02 in decimal is -0.020000000000000018 in binary, so an
-# exact `>= -tolerance` fails a drop that only equals the tolerance (#749).
-_TOLERANCE_EPSILON = 1e-9
-
-
 def score_gate(
     history_path: Path,
     current: float,
@@ -197,7 +193,7 @@ def score_gate(
         "delta": delta,
         "tolerance": tolerance,
         "passed": (
-            delta >= -tolerance - _TOLERANCE_EPSILON if delta is not None else record or not rows
+            not is_regression(delta, tolerance) if delta is not None else record or not rows
         ),
         "reason": reason,
     }

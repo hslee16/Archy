@@ -128,7 +128,7 @@ def _direction(value: float) -> str:
 
 def _verdict(c: ScoreComparison) -> str:
     if c.verdict == REGRESSION:
-        return f"{c.verdict} (a drop of {c.tolerance:g} or more)"
+        return f"{c.verdict} (a drop of more than {c.tolerance:g})"
     return str(c.verdict)
 
 

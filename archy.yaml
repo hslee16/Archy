@@ -56,6 +56,7 @@ layers:
       - "archy.graph_reexports"
       - "archy.cycles"
       - "archy.score"
+      - "archy.score_thresholds"
       - "archy.history"
       - "archy.trend"
       - "archy.index"
