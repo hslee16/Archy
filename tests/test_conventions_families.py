@@ -651,6 +651,6 @@ def test_tests_do_not_call_mkdtemp_without_dir():
         f"{path.relative_to(tests_dir.parent)}:{node.lineno}"
         for path in sorted(tests_dir.rglob("*.py"))
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
-        if _is_bare_mkdtemp_call(node)
+        if isinstance(node, ast.Call) and _is_bare_mkdtemp_call(node)
     ]
     assert not offenders, f"mkdtemp() called without dir=: {offenders}"
