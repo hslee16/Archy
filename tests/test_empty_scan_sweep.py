@@ -1,7 +1,7 @@
 """An empty result must not read as a pass, in any renderer (#1540).
 
-Every command runs over a project with no modules, or with a name that matches
-nothing, and its output has to say so. The renderers each run calls are
+Each command that renders a scan result runs over a project with no modules, or
+with a name that matches nothing, and its output has to say so. The renderers each run calls are
 recorded, so a new `_to_text` or `_to_dict` that no run reaches and no
 allowlist explains fails the last test.
 """
@@ -63,6 +63,9 @@ EMPTY_SCAN = [
     ),
     ("diff", ["diff", "."], "baseline has no Python module", lambda p: p["baseline_empty"]),
 ]
+
+AFFECTED_JSON = ["affected", ".", "gone.py", "--json"]
+CYCLES_JSON = ["cycles", ".", "--format", "json"]
 
 # `diff --strict` refuses an empty baseline, in both formats, rather than pass.
 STRICT_DIFF = ["diff", ".", "--strict", "--baseline", "base.json"]
@@ -184,9 +187,9 @@ def test_json_output_says_nothing_was_scanned(tmp_path, monkeypatch, argv, says_
 def test_affected_and_cycles_json_say_nothing_was_scanned(tmp_path, monkeypatch):
     """Their JSON has no count: `affected` names the file, `cycles` warns on stderr."""
     monkeypatch.chdir(_empty_project(tmp_path))
-    affected = json.loads(_invoke(["affected", ".", "gone.py", "--json"]).stdout)
+    affected = json.loads(_invoke(AFFECTED_JSON).stdout)
     assert affected["deleted_reason"] and affected["impacted_tests"] == []
-    cycles = _invoke(["cycles", ".", "--format", "json"])
+    cycles = _invoke(CYCLES_JSON)
     assert "nothing was checked" in cycles.stderr
 
 
@@ -234,7 +237,7 @@ def test_every_renderer_is_swept_or_allowlisted(tmp_path, monkeypatch):
     for _name, argv in KNOWN_GAPS:
         _invoke(argv, seen)
         _invoke([*argv, "--format", "json"], seen)
-    for argv in (["affected", ".", "gone.py", "--json"], ["cycles", ".", "--format", "json"]):
+    for argv in (AFFECTED_JSON, CYCLES_JSON):
         _invoke(argv, seen)
     for argv in (STRICT_DIFF, [*STRICT_DIFF, "--format", "json"]):
         _invoke(argv, seen)
