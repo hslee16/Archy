@@ -188,6 +188,8 @@ For a global install, `CLAUDE_CONFIG_DIR` holds both `.claude.json` and
 `~/.claude/settings.json`. Copilot CLI uses `$COPILOT_HOME/mcp-config.json`
 and Gemini CLI uses `$GEMINI_CLI_HOME/.gemini/settings.json` when those
 variables are set. Project-local paths stay the same.
+If an earlier version of archy installed to the default location, unset the
+corresponding variable and run `archy uninstall` to remove that entry.
 
 Copilot CLI and Gemini CLI ignore a project's MCP servers until you trust the
 folder, so after `--location local` the entry shows as skipped or disabled until

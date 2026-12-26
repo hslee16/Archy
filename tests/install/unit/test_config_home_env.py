@@ -14,7 +14,7 @@ from archy.install.adapters.codex import CodexAdapter
 from archy.install.adapters.copilot import CopilotAdapter
 from archy.install.adapters.gemini import GeminiAdapter
 from archy.install.adapters.opencode import OpencodeAdapter
-from archy.install.base import Scope
+from archy.install.base import INSTRUCTIONS_BEGIN, INSTRUCTIONS_END, Scope
 
 
 def _files(root: Path) -> list[Path]:
@@ -151,3 +151,41 @@ def test_client_roots_apply_to_the_whole_install_cycle(
     for path in files.values():
         assert "archy" not in path.read_text(encoding="utf-8")
     assert _files(fake.home) == []
+
+
+@pytest.mark.parametrize(
+    ("target", "variable", "relative"),
+    [
+        ("claude", "CLAUDE_CONFIG_DIR", "CLAUDE.md"),
+        ("copilot", "COPILOT_HOME", "copilot-instructions.md"),
+        ("gemini", "GEMINI_CLI_HOME", ".gemini/GEMINI.md"),
+    ],
+)
+def test_global_install_cleans_relocated_instructions(
+    simulate_os, monkeypatch, tmp_path, target, variable, relative
+):
+    simulate_os("linux")
+    profile = tmp_path / "profile"
+    monkeypatch.setenv(variable, str(profile))
+    instructions = profile / relative
+    instructions.parent.mkdir(parents=True)
+    old = f"{INSTRUCTIONS_BEGIN}\nCall archy_hotspots.\n{INSTRUCTIONS_END}\n"
+    instructions.write_text("Keep my instructions.\n\n" + old, encoding="utf-8")
+
+    result = CliRunner().invoke(main, ["install", "--target", target, "-y"])
+
+    assert result.exit_code == 0, result.output
+    assert instructions.read_text(encoding="utf-8").strip() == "Keep my instructions."
+
+
+def test_claude_detects_plugin_in_relocated_profile(simulate_os, monkeypatch, tmp_path):
+    simulate_os("linux")
+    profile = tmp_path / "profile"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(profile))
+    manifest = profile / "plugins" / "local" / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    assert not ClaudeAdapter().plugin_installed()
+
+    manifest.write_text('{"name": "archy"}', encoding="utf-8")
+
+    assert ClaudeAdapter().plugin_installed()
