@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 import networkx as nx
@@ -10,7 +11,13 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.gitlog import InvalidSinceError, NoCommitsError, git_churn, resolve_since_log_args
+from archy.gitlog import (
+    InvalidSinceError,
+    NoCommitsError,
+    _is_unparsed_now,
+    git_churn,
+    resolve_since_log_args,
+)
 from archy.hotspots import compute_hotspots
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="these filenames are not legal on Windows")
@@ -471,6 +478,31 @@ def test_git_churn_since_one_minute_ago_is_accepted(tmp_path: Path):
     assert args == ("--since=1 minute ago",)
     churn = git_churn(repo, since="1 minute ago")
     assert churn is not None
+
+
+@pytest.mark.parametrize("value", ["now", " NOW "])
+def test_since_now_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str):
+    """#2011: a value that asks for now is not one git failed to read."""
+    # Commits made in the second the window opens would be in it.
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2024-01-01T00:00:00Z")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2024-01-01T00:00:00Z")
+    repo = tmp_path
+    _make_hotspot_project(repo)
+
+    assert resolve_since_log_args(repo, value) == (f"--since={value}",)
+
+    result = CliRunner().invoke(main, ["hotspots", str(repo), "--since", value])
+    assert result.exit_code == 0, result.output
+    assert "No commits in the --since window" in result.output
+
+
+def test_a_date_git_resolved_to_now_is_refused_unless_it_asks_for_now():
+    """#2011: git reads what it cannot parse as the current second."""
+    now = int(time.time())
+    assert _is_unparsed_now(now, "3 fortnights")
+    assert not _is_unparsed_now(now - 3600, "1 hour ago")
+    assert not _is_unparsed_now(now, "now")
+    assert not _is_unparsed_now(now, " Today ")
 
 
 def test_cli_hotspots_since_empty_window_note(tmp_path: Path):
