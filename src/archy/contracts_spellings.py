@@ -175,8 +175,13 @@ def _matching(expression: str, modules: Collection[str]) -> list[str]:
 def _covered(expressions: Iterable[str], modules: Collection[str]) -> set[str]:
     """Every module the expressions take in: those they name and all below them."""
     named = {module for expression in expressions for module in _matching(expression, modules)}
-    return {
-        module
-        for module in modules
-        if any(module == name or module.startswith(f"{name}.") for name in named)
-    }
+    if not named:
+        return set()
+    covered: set[str] = set()
+    for module in modules:
+        candidate = module
+        while candidate not in named and "." in candidate:
+            candidate = candidate.rpartition(".")[0]
+        if candidate in named:
+            covered.add(module)
+    return covered
