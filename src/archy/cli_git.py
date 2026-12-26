@@ -62,6 +62,7 @@ from archy.gitlog import (
     is_shallow_history,
     no_history_phrase,
     resolve_repo_root,
+    resolve_since_log_args,
     since_window_empty,
 )
 from archy.graph import (
@@ -213,6 +214,7 @@ def hotspots(path: Path, opts: _HotspotsOptions) -> None:
         _refuse_since_with_functions(opts.since)
         _hotspots_in_file(path, opts.functions_file, opts.top_n, opts.fmt)
         return
+    _preflight_history(path, opts.since, _hotspots_history_refusal)
     g = _load_graph(path, internal_only=True)
     rows = compute_hotspots(g, churn=_file_churn_or_exit(path, opts.since))
     empty_window = _empty_since_window(path, opts.since, rows)
@@ -239,12 +241,16 @@ def _file_churn_or_exit(path: Path, since: str | None):
             "`archy hotspots` needs commits to compute per-file churn."
         ) from exc
     if churn is None:
-        plain = f"{path} is not inside a git repository (or git is unavailable)"
-        raise Refusal(
-            f"{no_history_phrase(path, plain)}; "
-            "`archy hotspots` needs git history to compute per-file churn."
-        )
+        raise _hotspots_history_refusal(path)
     return churn
+
+
+def _hotspots_history_refusal(path: Path) -> Refusal:
+    plain = f"{path} is not inside a git repository (or git is unavailable)"
+    return Refusal(
+        f"{no_history_phrase(path, plain)}; "
+        "`archy hotspots` needs git history to compute per-file churn."
+    )
 
 
 def _hotspots_in_file(path: Path, file: str, top_n: int, fmt: str) -> None:
@@ -326,6 +332,7 @@ def coupling(path: Path, opts: _CouplingOptions) -> None:
         "in (0, 1]",
         opts.min_confidence,
     )
+    _preflight_history(path, opts.since, _coupling_history_refusal)
     g = _load_graph(path, internal_only=True)
     cochange = _cochange_or_exit(path, g, opts)
     rows = compute_coupling(
@@ -355,14 +362,30 @@ def _cochange_or_exit(path: Path, g: nx.DiGraph, opts: _CouplingOptions):
     with _since_errors():
         cochange = git_cochange(path, since=opts.since, keep_paths=keep)
     if cochange is None:
-        plain = (
-            f"{path} is not inside a git repository, has no commit history, or git is unavailable"
-        )
-        raise Refusal(
-            f"{no_history_phrase(path, plain)}; "
-            "`archy coupling` needs git history to compute co-change."
-        )
+        raise _coupling_history_refusal(path)
     return cochange
+
+
+def _coupling_history_refusal(path: Path) -> Refusal:
+    plain = f"{path} is not inside a git repository, has no commit history, or git is unavailable"
+    return Refusal(
+        f"{no_history_phrase(path, plain)}; "
+        "`archy coupling` needs git history to compute co-change."
+    )
+
+
+def _preflight_history(path: Path, since: str | None, missing: Callable[[Path], Refusal]) -> None:
+    """Reject an invalid git window or missing repo without building an import graph."""
+    repo = resolve_repo_root(path)
+    if repo is None:
+        # Preserve malformed-config errors, without entering graph discovery.
+        _scan_args_or_exit(path)
+        raise missing(path)
+    # The history functions also validate the window when they read the log.
+    # Keep their later checks: objects can disappear between preflight and read.
+    if since:
+        with _since_errors(config_path=path):
+            resolve_since_log_args(repo, since)
 
 
 @main.command()
@@ -527,18 +550,19 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     """
     _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
     _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
+    with _since_errors(config_path=path):
+        validate_since(path, opts.since)
+    if opts.lens == "behavioral" and resolve_repo_root(path) is None:
+        _scan_args_or_exit(path)
+        raise _behavioral_history_refusal(missing_git_phrase(path, False))
     g = _load_graph(path, internal_only=True)
     with _since_errors():
-        validate_since(path, opts.since)
         churn, no_commits = refactor_churn(path, opts.lens, opts.since)
     # Asking git why costs a process, so only when the churn lens had nothing to read.
     skipped = opts.lens != "structural" and churn is None
     missing_git = missing_git_phrase(path, no_commits) if skipped else ""
     if opts.lens == "behavioral" and churn is None:
-        raise Refusal(
-            f"{missing_git}; the behavioral lens needs git "
-            "history. Use --lens structural for a git-free signal."
-        )
+        raise _behavioral_history_refusal(missing_git)
     git_available = None if opts.lens == "structural" else churn is not None
     empty_window = bool(git_available) and _empty_since_window(path, opts.since, ())
     priorities = compute_refactor_priorities(
@@ -565,12 +589,25 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     )
 
 
+def _behavioral_history_refusal(missing_git: str) -> Refusal:
+    return Refusal(
+        f"{missing_git}; the behavioral lens needs git "
+        "history. Use --lens structural for a git-free signal."
+    )
+
+
 @contextmanager
-def _since_errors() -> Iterator[None]:
-    """Keep invalid git-history windows behind the CLI error boundary."""
+def _since_errors(*, config_path: Path | None = None) -> Iterator[None]:
+    """Keep invalid git-history windows behind the CLI error boundary.
+
+    Preflight callers preserve malformed-config precedence without doing a graph scan.
+    Later callers have already validated config, so they omit ``config_path``.
+    """
     try:
         yield
     except InvalidSinceError as exc:
+        if config_path is not None:
+            _scan_args_or_exit(config_path)
         raise Refusal(str(exc)) from exc
 
 
