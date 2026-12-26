@@ -8,6 +8,8 @@ every tie left is between interchangeable nodes. Other ties (two disjoint cycles
 of different lengths, say) are still broken by name: closing that needs a full
 canonical labeling, which costs far more than such shapes in an import graph
 are worth.
+
+archy:owns        renumbered
 """
 
 from __future__ import annotations
@@ -18,28 +20,34 @@ import networkx as nx
 
 
 class _Partition:
-    """Ordered cells; a cell's color is the position it starts at."""
+    """Ordered cells; a cell's color is the position it starts at.
+
+    A split moves members to the top of their cell and leaves the rest where
+    they are, so each costs what it moves and not the size of the cell.
+    """
 
     def __init__(self, graph: nx.DiGraph, weight: str | None) -> None:
         self.succ = {v: _weights(graph.succ[v], weight) for v in graph}
         self.pred = {v: _weights(graph.pred[v], weight) for v in graph}
-        self.cells = {0: sorted(graph, key=str)}
+        # Dicts as ordered sets: removal is constant time and order is stable.
+        self.cells = {0: dict.fromkeys(sorted(graph, key=str))}
         self.color = dict.fromkeys(graph, 0)
         self.queue = [0]
         self.queued = {0}
 
-    def _push(self, start: int) -> None:
-        if start not in self.queued:
-            self.queued.add(start)
-            heapq.heappush(self.queue, start)
-
-    def _split(self, start: int, groups: list[list]) -> None:
-        for group in groups:
-            self.cells[start] = group
+    def _move_to_top(self, start: int, groups: list[list]) -> None:
+        """Take `groups` out of the cell at `start` into cells of their own above it."""
+        members = self.cells[start]
+        position = start + len(members)
+        for group in reversed(groups):
+            position -= len(group)
             for v in group:
-                self.color[v] = start
-            self._push(start)
-            start += len(group)
+                del members[v]
+                self.color[v] = position
+            self.cells[position] = dict.fromkeys(group)
+            if position not in self.queued:
+                self.queued.add(position)
+                heapq.heappush(self.queue, position)
 
     def _edges_into(self, splitter: list) -> dict:
         """Per neighbour of the splitter: its edge weights into and out of it."""
@@ -55,24 +63,33 @@ class _Partition:
             start = heapq.heappop(self.queue)
             self.queued.discard(start)
             keys = self._edges_into(list(self.cells[start]))
-            for cell in sorted({self.color[v] for v in keys}):
-                groups: dict = {}
-                for v in self.cells[cell]:
-                    groups.setdefault(keys.get(v, ((), ())), []).append(v)
-                if len(groups) > 1:
-                    self._split(cell, [groups[key] for key in sorted(groups)])
+            touched: dict = {}
+            for v, key in keys.items():
+                touched.setdefault(self.color[v], {}).setdefault(key, []).append(v)
+            for cell in sorted(touched):
+                self._split_cell(cell, touched[cell])
+
+    def _split_cell(self, cell: int, by_key: dict) -> None:
+        groups = [by_key[key] for key in sorted(by_key)]
+        if sum(map(len, groups)) == len(self.cells[cell]):
+            # Every member was touched: the first group is the one that stays.
+            groups = groups[1:]
+        self._move_to_top(cell, groups)
+
+    def _are_twins(self, members: dict) -> bool:
+        """Same edges to the same nodes, so any order numbers the same graph."""
+        last = next(reversed(members))
+        return all(
+            self.succ[v] == self.succ[last] and self.pred[v] == self.pred[last] for v in members
+        )
 
     def break_tie(self, start: int) -> None:
-        """Set apart the members of a cell that refinement could not separate."""
+        """Set apart one member of a cell that refinement could not separate."""
         members = self.cells[start]
-        first = members[0]
-        if all(
-            self.succ[v] == self.succ[first] and self.pred[v] == self.pred[first] for v in members
-        ):
-            # Twins: any order numbers the same graph, so take them all at once.
-            self._split(start, [[v] for v in members])
+        if self._are_twins(members):
+            self._move_to_top(start, [[v] for v in list(members)[1:]])
         else:
-            self._split(start, [[first], members[1:]])
+            self._move_to_top(start, [[next(reversed(members))]])
 
 
 def _weights(neighbours, weight: str | None) -> dict:

@@ -3,9 +3,9 @@
 Import resolution has changed in several releases (#741, #853, #1150): a baseline
 written before such a change and compared after it shows a cycle nobody added.
 `GRAPH_SEMANTICS` is bumped when, and only when, a change alters which edges or
-cycles an unchanged tree produces, or how those are scored. It is not the package version, so an ordinary
-release does not ask anyone to re-baseline. Forgetting to bump it is the cost of
-that choice; a change to `graph_resolve.py`, `graph_reexports.py`,
+cycles an unchanged tree produces, or how those are scored. It is not the package
+version, so an ordinary release does not ask anyone to re-baseline. Forgetting to
+bump it is the cost of that choice; a change to `graph_resolve.py`, `graph_reexports.py`,
 `graph_bindings.py` or `graph_hints.py` that moves a bench or fixture result is
 the cue.
 

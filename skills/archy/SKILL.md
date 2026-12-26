@@ -216,7 +216,7 @@ Decision rule:
 
 `stale_baseline` (set only for a committed findings-only `baseline`) means the file still records findings that no longer exist; its `command` is `archy snapshot PATH --shrink-only --out FILE`, which drops them so a fix cannot return as "carried". It changes no verdict.
 
-`scan_mismatch` is set when the baseline was written under a different graph-semantics number than this scan. Read an added cycle with that in mind: the resolver changed, not necessarily your code. A note only; it changes no verdict.
+`scan_mismatch` is set when the baseline was written under a different graph-semantics number than this scan. Read an added cycle or a score delta with that in mind: archy changed how it resolves or scores, not necessarily your code. A note only; it changes no verdict.
 
 With `since`, `since_change.files` is how many Python files differ from the ref; `0` means nothing was compared (the edit was not saved, or the ref is wrong), not that the change is clean.
 

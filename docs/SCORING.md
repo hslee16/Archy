@@ -123,7 +123,9 @@ partition.
 Where two merges gain equally, the algorithm takes the one that comes first
 in node order. archy numbers the nodes by their edges before partitioning,
 not by module name, so renaming or moving modules without changing their
-imports leaves the score unchanged.
+imports is not expected to change the score. Shapes where two different nodes
+look alike from every side (two disjoint cycles of different lengths, say) are
+still ordered by name.
 
 For directed graphs, Newman's Q is:
 
