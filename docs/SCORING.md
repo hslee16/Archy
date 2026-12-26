@@ -202,9 +202,13 @@ tangle_ratio = nodes_in_cycles / total_nodes
 acyclicity   = 1 - tangle_ratio
 ```
 
-This is the [Structure101 "Tangle"][structure101-xs] formulation:
-the metric reads as a *fraction of code in cyclic regions*, not a
-count of cycles. It has the property that a small isolated cycle in a
+This node-share ratio is archy's own measure: it reads as a
+*fraction of modules in cyclic regions*, not a count of cycles. It is
+not [Structure101's "Tangle"][structure101-xs], which is the minimum
+feedback set as a share of all dependencies, weighted by code-level
+references (a share of edges, not of nodes). archy reports a
+feedback-edge count separately, as `back_edge_count` in the
+`archy dsm` summary. The node share has the property that a small isolated cycle in a
 50-module codebase reads very differently from the same cycle in a
 5-module codebase, which the older `1 / (1 + cycle_count)` form did
 not capture (it gave 0.5 either way).

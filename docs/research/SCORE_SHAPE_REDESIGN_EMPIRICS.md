@@ -109,7 +109,7 @@ Notes:
   is asymptotically depth-independent. Lower-bound implementation
   rather than exact MFAS (Karp 1972 NP-hard; Eades-Lin-Smyth 1993
   greedy is the standard polynomial approximation).
-- `log_cycle_count` and `sentrux_legacy` (the pre-Structure101 form)
+- `log_cycle_count` and `sentrux_legacy` (the form before the node-share ratio)
   flip the sign of `r(acy, dep)` to mildly positive but **saturate**:
   multiple projects with one SCC all score `0.591`, multiple projects
   with zero cycles all score `1.0`. Discriminative power across the
