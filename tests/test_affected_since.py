@@ -132,3 +132,37 @@ def test_the_mcp_tool_takes_since_and_refuses_the_misuses_with_their_reason(repo
 def test_the_direct_run_pins_the_refusal_text(repo: Path):
     with pytest.raises(ValueError, match="'no-such-ref' is not a git ref"):
         run_affected_since(repo, since="no-such-ref", depth=None, test_filter=None)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        "layers: [oops]",
+        "forbidden: []",
+        "",
+        "max_modules: -5",
+        "affected:\n  run_all_when_changed: 5",
+        "layers:\n  api: [oops",
+    ],
+)
+@pytest.mark.parametrize(
+    "args", [["pkg/foo.py"], ["pkg/foo.py", "-q"], ["pkg/foo.py", "--json"], ["--since", "HEAD"]]
+)
+def test_affected_refuses_invalid_config(repo: Path, config: str, args: list[str]):
+    (repo / "archy.yaml").write_text(config)
+    result = CliRunner().invoke(main, ["affected", str(repo), *args])
+    assert result.exit_code == 2, result.exception
+    assert result.stdout == ""
+    assert result.stderr.startswith("Error: ")
+    assert "archy.yaml" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_mcp_affected_refuses_invalid_config(repo: Path):
+    (repo / "archy.yaml").write_text("layers: [oops]")
+    with pytest.raises(ToolError, match="must be a mapping"):
+        call_tool(
+            create_server(),
+            "archy_impact",
+            {"path": str(repo), "files": ["pkg/foo.py"], "mode": "affected"},
+        )
