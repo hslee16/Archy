@@ -7,6 +7,7 @@ from pathlib import Path
 import networkx as nx
 import pytest
 
+from archy.cli_render_check import _pattern_hints_to_text
 from archy.layers import (
     ExactPatternHint,
     LayerConfigError,
@@ -232,6 +233,32 @@ def test_a_layer_that_matches_something_gets_no_empty_layer_hint(tmp_path: Path)
 
     assert coverage.empty_layers == ()
     assert coverage.empty_layer_hints == ()
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (1, "1 descendant module is unlayered (pkg.a)."),
+        (3, "3 descendant modules are unlayered (pkg.a, pkg.b, pkg.c)."),
+        (4, "4 descendant modules are unlayered (pkg.a, pkg.b, pkg.c, ... (+1 more))."),
+    ],
+)
+def test_pattern_hint_shows_at_most_three_descendants(count: int, expected: str):
+    names = ("pkg.a", "pkg.b", "pkg.c", "pkg.d")[:count]
+    hint = ExactPatternHint(
+        layer="core", pattern="pkg", unlayered_descendants=names, suggestion="pkg.**"
+    )
+    coverage = LayerCoverage(
+        modules_total=count + 1,
+        modules_matched=1,
+        modules_in_ruled_layer=1,
+        edges_total=0,
+        edges_governed=0,
+        unlayered_modules=names,
+        exact_pattern_hints=(hint,),
+    )
+
+    assert expected in _pattern_hints_to_text(coverage)
 
 
 def test_governs_no_edges_survives_model_dump():

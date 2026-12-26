@@ -70,6 +70,24 @@ def test_a_two_member_near_miss_group_ranks_by_its_larger_member():
     assert group.redundancy == 14
 
 
+def test_near_miss_groups_tied_on_similarity_and_redundancy_rank_larger_first(monkeypatch):
+    # The smaller group is discovered first. Both save 60 nodes at 0.9 similarity.
+    items = [
+        _cand("a", 30, {"x": 27}),
+        _cand("b", 30, {"x": 30}),
+        _cand("c", 30, {"x": 30}),
+        _cand("d", 60, {"y": 54}),
+        _cand("e", 60, {"y": 60}),
+    ]
+    monkeypatch.setattr(duplicates, "_near_miss_candidates", lambda sized: items)
+
+    first, second = compute_near_duplicates([], {}, min_similarity=0.8).groups
+
+    assert first.similarity == second.similarity == 0.9
+    assert first.redundancy == second.redundancy == 60
+    assert (first.size, second.size) == (60, 30)
+
+
 def test_exact_copies_do_not_lift_a_near_miss_group_in_the_ranking(monkeypatch):
     """Both pairs are Jaccard 0.9. The small one has 14 copies of one side: counted as
     members that is 10 * 15 = 150 against the big pair's 100, as shapes 10 against 100."""
