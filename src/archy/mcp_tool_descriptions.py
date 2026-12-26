@@ -134,8 +134,8 @@ ARCHY_DIFF_DESCRIPTION = (
     "as carried. With `since`, `since_change.files` counts the Python files that "
     "differ from the ref: 0 means nothing was compared, not that the change is clean. "
     "`scan_mismatch` lists how the baseline was built differently "
-    "from this scan (the graph-semantics number): an added cycle may then "
-    "come from the resolver, not the code. A note only. `depth_chain` (as in "
+    "from this scan (the graph-semantics number): an added cycle or a score "
+    "delta may then come from archy, not the code. A note only. `depth_chain` (as in "
     "`archy_score`) is set only when the depth axis moved."
 )
 
