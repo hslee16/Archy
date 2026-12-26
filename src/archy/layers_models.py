@@ -205,7 +205,9 @@ class LayerConfig(BaseModel):
         `.importlinter`, `setup.cfg` or `pyproject.toml` config is a different
         set of rules (#1282).
         """
-        if derived or contracts_source is None or not self.forbid:
+        if derived or contracts_source is None:
+            return None
+        if not self.forbid:
             return None
         rules = "that rule was" if len(self.forbid) == 1 else "those rules were"
         return (

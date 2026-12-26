@@ -550,7 +550,9 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
 
 def _forbid_not_run(config: LayerConfig | None, outcome: ContractsOutcome | None) -> str | None:
     """Why the layer config's `forbid` rules were not the contracts run, or None."""
-    if config is None or outcome is None or outcome.result is None:
+    if config is None:
+        return None
+    if outcome is None or outcome.result is None:
         return None
     result = outcome.result
     return config.forbid_not_run_reason(
