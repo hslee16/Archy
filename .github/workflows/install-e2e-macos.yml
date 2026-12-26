@@ -6,6 +6,7 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+  pull_request:  # TEMPORARY: check the matrix expands
 
 permissions:
   contents: read
