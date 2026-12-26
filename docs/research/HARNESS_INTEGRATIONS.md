@@ -3,9 +3,9 @@
 **Decision: no-go on every harness-specific integration.** No epic, no
 follow-up tickets. Closes the question in [#601](https://github.com/hslee16/archy/issues/601).
 
-Desk research on 2026-12-05, with the usage signal, repository activity and the
-two coverage gaps rechecked on 2026-12-26. No harness was installed or run.
-External pages were read partly.
+Desk research on 2026-12-05, with the usage signal and the two coverage gaps
+rechecked on 2026-12-26. No harness was installed or run. External pages were
+read partly.
 
 ## The question
 
@@ -26,9 +26,9 @@ counts are from 2026-12-26 and are not user counts.
 | opencode (237k) | plugin `execute.after` | adapter |
 | pi (130k) | TypeScript `tool_result`, `agent_before_settle` | manual MCP |
 | Gemini CLI (110k) | `AfterTool`, `AfterAgent` | adapter |
-| Cline (72k) | plugin `afterTool`, `afterRun` | manual MCP |
+| Cline (72k) | plugin `afterTool` (can stop); `afterRun` only observes | manual MCP |
 | goose (58k) | `AfterFileEdit`, and a `Stop` hook that can block | manual MCP |
-| omp (42k) | extensions, `session_stop` can block | project `.mcp.json` only |
+| omp (42k) | extensions, `session_stop` can block | via project files (`.mcp.json`, `.codex/`, `opencode.json`) |
 
 Claude Code, Codex and Copilot CLI have hooks of the same kind and already have
 adapters. Every one of these harnesses speaks MCP, so archy reaches all of them
@@ -45,14 +45,17 @@ A deeper integration could do three things. None clears the bar.
    the sections read. Passing `affected` to the model is delivery again.
 3. **Gate after an edit or at turn end.** This one does differ in mechanism:
    silent on pass and enforced by the harness, which plain MCP cannot do. It
-   does not differ in evidence. Agents introduced 0 structural regressions in
-   25 runs (95% upper bound 12%), so such a gate would rarely fire. The one
-   positive result here (88% to 100%) came from telling the agent to run the
-   checker, with no hook. The lever is also common to most harnesses, so it is
-   no advantage of any one of them. #132 stays closed.
+   does not differ in evidence. Agents editing mature codebases introduced 0
+   structural regressions in 25 runs (95% upper bound 12%), so such a gate
+   would rarely fire there. In greenfield generation, 3 of 25 unaided runs
+   broke the declared layers, but the one positive result (88% to 100%) came
+   from telling the agent to run the checker, with no hook, so it is no
+   evidence that a harness-enforced gate is needed. The lever is also common to
+   most harnesses, so it is no advantage of any one of them. #132 stays closed.
 
-**Usage signal: none.** ADOPTERS is empty, no issue or pull request from anyone
-else asks for one of these harnesses, and the repository's referrers name none.
+**Usage signal for a deeper integration: none.** ADOPTERS is empty, no outside
+issue or pull request asks for one (outside fixes to the config adapters, #836
+and #2050, are not that), and the repository's referrers name no harness.
 
 ## Coverage gaps (from documentation, untested)
 
@@ -62,9 +65,9 @@ for want of anyone asking.
 - omp reads its own user config at `~/.omp/agent/mcp.json`, and other tools'
   project files but not their home configs. A global `archy install` does not
   reach it; `--location local` should.
-- pi's built-in MCP does not declare tools to the model under its default
-  exposure (read on 2026-12-05), so archy would likely need
-  `"exposure": "direct"`.
+- Under pi's default exposure, archy's tools are callable only from `codemode`
+  scripts and are not declared to the model. `"exposure": "direct"` would
+  declare them.
 
 ## When to reopen
 
