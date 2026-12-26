@@ -54,6 +54,23 @@ except ImportError:  # mcp 1.x
 __all__ = ["Server", "ToolError", "make_server", "sdk_major"]
 
 
+class _ArchyServer(Server):
+    async def call_tool(self, name: str, arguments: dict[str, object], *args, **kwargs):
+        # Both SDKs dispatch here. The old metadata hook gained pre_validated
+        # in 2.0 and stopped running altogether in 2.1 (#1893).
+        tool = self._tool_manager.get_tool(name)
+        if tool is not None:
+            fields = tool.fn_metadata.arg_model.model_fields
+            allowed = set(fields)
+            allowed.update(field.alias for field in fields.values() if field.alias)
+            unknown = sorted(arguments.keys() - allowed)
+            if unknown:
+                label = "Unknown argument" if len(unknown) == 1 else "Unknown arguments:"
+                keys = ", ".join(repr(key) for key in unknown)
+                raise ToolError(f"Error executing tool {name}: {label} {keys}")
+        return await super().call_tool(name, arguments, *args, **kwargs)
+
+
 def make_server(name: str, version: str) -> Server:
     """Construct the server so it reports OUR version, on either major.
 
@@ -71,15 +88,11 @@ def make_server(name: str, version: str) -> Server:
     both majors, which is what would catch either path silently breaking.
     """
     if sdk_major() >= 2:
-        # Same suppression convention as the imports above: uv.lock pins 1.x,
-        # so `ty` sees `FastMCP`, which has no `version`. The guard above is
-        # what makes this reachable only on 2.x. Working against a 2.x
-        # environment inverts it; flip the suppression, do not delete it.
-        return Server(name, version=version)  # ty: ignore[unknown-argument]
+        return _ArchyServer(name, version=version)
     # `_mcp_server` is private because `FastMCP` exposes no setter, not because
     # the attribute is off limits: its own constructor takes `version` and
     # passes it straight here.
-    server = Server(name)
+    server = _ArchyServer(name)
     server._mcp_server.version = version
     return server
 
