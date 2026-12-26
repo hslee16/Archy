@@ -2,10 +2,15 @@ name: Installer tests
 
 # Layers 1-4 of docs/SPEC_INSTALL_TESTING.md for the `archy install` registry.
 # Layer 5 (real-client E2E) is gated separately in install-e2e.yml.
+# macOS runs on pushes to main and nightly, not on pull requests: its hosted
+# runners often never arrive, and the job is cancelled with no steps (#2004).
+# It is not a required check.
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 7 * * *"
 
 permissions:
   contents: read
@@ -15,6 +20,7 @@ jobs:
     # Layers 1 (unit) + 2 (snapshot). Pure renders + mocked detection, so one
     # Linux runner covers all three simulated OSes in well under a minute.
     name: unit + snapshot (ubuntu)
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,7 +47,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
+        os: >-
+          ${{ fromJSON(
+          github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]'
+          || github.event_name == 'schedule' && '["macos-15-intel"]'
+          || '["ubuntu-latest", "macos-15-intel", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -58,3 +68,9 @@ jobs:
 
       - name: Integration + contract tests
         run: uv run pytest tests/install/integration tests/install/contract
+
+      # They skip unless the file system composes names the way macOS does, so
+      # no Linux job runs them (#1626, #2003).
+      - name: macOS file-name tests
+        if: runner.os == 'macOS'
+        run: uv run pytest -rs tests/test_nfd_names.py
