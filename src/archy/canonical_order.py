@@ -1,14 +1,13 @@
-"""Number a graph's nodes by their place in it, never by their names (#1592).
+"""Number a graph's nodes by their edges, so module names rarely decide the order (#1592).
 
 `greedy_modularity_communities` breaks ties by node order, so an order taken
 from module names lets a rename move the score. Cells of nodes are split by
 their edges into other cells until no split is left; where nodes still tie, one
-is set apart and the splitting resumes. Tied nodes that are interchangeable give
-the same numbered graph whichever is picked. That is not proven for every graph
-(a full canonical labeling would be needed), only for the symmetries import
-graphs have.
-
-archy:owns        renumbered
+is set apart and the splitting resumes. A rename cannot change the result when
+every tie left is between interchangeable nodes. Other ties (two disjoint cycles
+of different lengths, say) are still broken by name: closing that needs a full
+canonical labeling, which costs far more than such shapes in an import graph
+are worth.
 """
 
 from __future__ import annotations
@@ -81,7 +80,7 @@ def _weights(neighbours, weight: str | None) -> dict:
 
 
 def renumbered(graph: nx.DiGraph, weight: str | None = None) -> nx.DiGraph:
-    """`graph` with nodes 0..n-1 in an order that renaming cannot change.
+    """`graph` with nodes 0..n-1, ordered by their edges (limits in the module docstring).
 
     Only the edges and, when `weight` names one, that edge attribute survive.
     """

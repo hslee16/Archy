@@ -1,9 +1,9 @@
-"""What shaped the graph a snapshot was taken from, so a diff can say when two differ (#1184).
+"""How the archy behind a snapshot read the graph, so a diff can say when two differ (#1184).
 
 Import resolution has changed in several releases (#741, #853, #1150): a baseline
 written before such a change and compared after it shows a cycle nobody added.
 `GRAPH_SEMANTICS` is bumped when, and only when, a change alters which edges or
-cycles an unchanged tree produces. It is not the package version, so an ordinary
+cycles an unchanged tree produces, or how those are scored. It is not the package version, so an ordinary
 release does not ask anyone to re-baseline. Forgetting to bump it is the cost of
 that choice; a change to `graph_resolve.py`, `graph_reexports.py`,
 `graph_bindings.py` or `graph_hints.py` that moves a bench or fixture result is
@@ -70,6 +70,6 @@ def receipt_mismatches(
         return ()
     return (
         f"the baseline was written with graph semantics {baseline.graph_semantics} and this "
-        f"archy uses {current.graph_semantics}: import resolution changed in between, so a "
-        "finding below may not be a change in your code",
+        f"archy uses {current.graph_semantics}: how archy reads or scores the graph changed "
+        "in between, so a difference below may not be a change in your code",
     )
