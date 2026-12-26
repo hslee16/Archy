@@ -1,15 +1,17 @@
 """The contracts run and its verdict, shared by the check and brief tools.
 
-archy:owns        contracts_verdict, run_contracts
+archy:owns        contracts_verdict, run_contracts, with_forbid_not_run
 archy:mirrored-by contracts_verdict -> archy.mcp_runs, archy.mcp_runs_brief,
                   archy.mcp_tools_check, run_contracts -> archy.mcp_runs,
-                  archy.mcp_runs_brief, archy.mcp_tools_check
+                  archy.mcp_runs_brief, archy.mcp_tools_check,
+                  with_forbid_not_run -> archy.mcp_runs_brief, archy.mcp_tools_check
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
+from archy.layers_models import LayerConfig
 from archy.mcp_payloads import ContractsPayload
 
 
@@ -41,7 +43,30 @@ def run_contracts(
         import_count=result.import_count,
         contracts=result.contracts,
         unscanned_dirs=result.unscanned_dirs,
+        source=result.source,
+        derived_from_archy_yaml=result.derived_from_archy_yaml,
     )
+
+
+def with_forbid_not_run(
+    verdict: tuple[bool, str | None],
+    config: LayerConfig | None,
+    contracts: ContractsPayload | None,
+) -> tuple[bool, str | None]:
+    """`verdict`, unchecked when the config's `forbid` rules were not what ran (#1282).
+
+    Shared by `archy_check` and `archy_brief`, and the CLI does the same.
+    """
+    checked, reason = verdict
+    # A run that errored carries no source, so it gets no reason here.
+    if config is None or contracts is None:
+        return checked, reason
+    skipped = config.forbid_not_run_reason(
+        contracts_source=contracts.source, derived=contracts.derived_from_archy_yaml
+    )
+    if skipped is None:
+        return checked, reason
+    return False, f"{reason} {skipped}" if reason else skipped
 
 
 def contracts_verdict(contracts: ContractsPayload) -> tuple[bool, str | None]:

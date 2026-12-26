@@ -30,6 +30,7 @@ from archy.cli_render_check import (
     _brief_to_text,
     _contracts_outcome_to_dict,
     _coverage_to_json,
+    _forbid_not_run,
 )
 from archy.cli_render_conventions import (
     _conventions_to_dict,
@@ -343,13 +344,24 @@ def _brief_payload(briefing: _Briefing, *, top_n: int) -> dict:
         # brief's TEXT output has rendered this handoff from the start; its
         # JSON had not, which left the same clean-pass-says-nothing gap #343
         # closed on `check` open one command over.
-        "transitive_checked": _transitive_checked(contracts),
+        "transitive_checked": (
+            _transitive_checked(contracts) and _forbid_not_run(briefing.config, contracts) is None
+        ),
         "transitive_unverified_reason": _brief_unverified_reason(briefing),
     }
 
 
 def _brief_unverified_reason(briefing: _Briefing) -> str | None:
     """Why `brief` reached no transitive verdict, when it has something to say."""
+    contracts = briefing.contracts
+    skipped = _forbid_not_run(briefing.config, contracts)
+    reason = _brief_contracts_reason(briefing)
+    if skipped is None:
+        return reason
+    return f"{reason} {skipped}" if reason else skipped
+
+
+def _brief_contracts_reason(briefing: _Briefing) -> str | None:
     contracts = briefing.contracts
     if _transitive_checked(contracts):
         return None

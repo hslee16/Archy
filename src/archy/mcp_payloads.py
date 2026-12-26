@@ -146,6 +146,10 @@ class ContractsPayload(BaseModel):
     # Directories inside a root package the contracts engine does not read (no
     # `__init__.py`); a pass says nothing about the modules in them (#528).
     unscanned_dirs: tuple[str, ...] = ()
+    # The file the contracts came from, and whether they were translated from its
+    # `forbid:` rules rather than read from an import-linter config (#1282).
+    source: str | None = None
+    derived_from_archy_yaml: bool = False
 
 
 class CheckPayload(BaseModel):

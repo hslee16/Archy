@@ -13,6 +13,7 @@ from archy.cycles import Cycle, CycleScan
 from archy.diff import (
     DiffReport,
 )
+from archy.layers import load_config
 from archy.layers_models import NO_RULES_REASON
 from archy.mcp_compat import Server
 from archy.mcp_payloads import (
@@ -26,7 +27,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_brief import run_brief
 from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
-from archy.mcp_runs_contracts import contracts_verdict, run_contracts
+from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
 from archy.mcp_runs_core import resolve_against
 from archy.mcp_runs_diff import apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
 from archy.mcp_tool_descriptions import (
@@ -111,10 +112,18 @@ def register_archy_cycles(server: Server) -> None:
         )
 
 
-def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
-    """`result` with the transitive contracts run, and what that run could settle."""
-    # `run_check` already judged the config it scanned; reading
-    # archy.yaml again here could see a different file.
+def _with_contracts(
+    result: CheckPayload, root: Path, contracts_file: Path | None, *, scan_root: Path | None
+) -> CheckPayload:
+    """`result` with the transitive contracts run, and what that run could settle.
+
+    `scan_root` is the directory `run_check` checked the config's `roots:` against:
+    the project for an explicit config, None for a discovered one (#1587).
+    """
+    # `run_check` already judged whether the config it scanned declares any
+    # rule, so that answer is taken from its result, not from a second read.
+    # Which `forbid` rules exist is not in the payload, so that is read again
+    # below, as the derived contracts run does.
     no_rules = result.transitive_unverified_reason == f"{NO_RULES_REASON}."
     payload = run_contracts(
         root, config_filename=contracts_file, archy_config=Path(result.config_path)
@@ -154,6 +163,9 @@ def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | Non
             "the `forbid` rules are still unverified: archy_check(contracts=True) "
             f"produced no transitive verdict ({payload.error})."
         )
+    checked, reason = with_forbid_not_run(
+        (checked, reason), load_config(Path(result.config_path), scan_root=scan_root), payload
+    )
     return result.model_copy(
         update={
             "contracts": payload,
@@ -177,10 +189,12 @@ def register_archy_check(server: Server) -> None:
         contracts_config_path: str | None = None,
     ) -> CheckPayload | CheckErrorPayload:
         root = _project_dir(path)
-        result = run_check(root, config_path=_resolve_optional(root, config_path))
+        config_file = _resolve_optional(root, config_path)
+        result = run_check(root, config_path=config_file)
         if contracts and isinstance(result, CheckPayload):
             contracts_file = _resolve_optional(root, contracts_config_path)
-            result = _with_contracts(result, root, contracts_file)
+            scan_root = None if config_file is None else root
+            result = _with_contracts(result, root, contracts_file, scan_root=scan_root)
         return result
 
 
