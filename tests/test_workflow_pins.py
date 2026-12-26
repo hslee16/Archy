@@ -69,7 +69,9 @@ def test_api_keys_reach_only_the_step_that_calls_the_client():
     # The whole serialized form, so `with:`, `run:`, another job and the
     # `secrets['X']` spelling all count, not just a step's `env:`.
     assert "secrets" not in str({k: v for k, v in E2E.items() if k != "jobs"})
-    assert list(E2E["jobs"]) == ["e2e"]
+    assert list(E2E["jobs"]) == ["e2e", "macos-report"]
+    # The report job only reads the run's job list; it gets no key.
+    assert "secrets" not in str(E2E["jobs"]["macos-report"])
     assert "secrets" not in str({k: v for k, v in JOB.items() if k not in ("env", "steps")})
     assert JOB["env"] == {
         "HAS_ANTHROPIC_KEY": "${{ secrets.ANTHROPIC_API_KEY != '' }}",

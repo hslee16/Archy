@@ -19,6 +19,9 @@ jobs:
   e2e:
     name: ${{ matrix.client }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    # A macOS cell that never gets a runner must not turn the run red (#2004).
+    # `macos-report` fails the run for a macOS cell that ran and did not pass.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,3 +133,33 @@ jobs:
     env:
       HAS_ANTHROPIC_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
       HAS_CURSOR_KEY: ${{ secrets.CURSOR_API_KEY != '' }}
+
+  macos-report:
+    name: macOS cells
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Report macOS cells that did not run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+        run: |
+          gh api "$JOBS" --jq '.jobs[]
+            | select(.name | test(" on macos"))
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | [if .conclusion == "cancelled" and (.steps | length) == 0
+               then "notice" else "error" end, .name, .conclusion]
+            | @tsv' > cells.tsv
+          failed=0
+          while IFS=$'\t' read -r level name conclusion; do
+            if [ "$level" = notice ]; then
+              echo "::notice title=macOS leg did not run::$name got no runner"
+            else
+              echo "::error::$name ran and ended $conclusion"
+              failed=1
+            fi
+          done < cells.tsv
+          exit "$failed"
