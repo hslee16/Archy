@@ -114,8 +114,10 @@ def register_archy_cycles(server: Server) -> None:
 
 def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
     """`result` with the transitive contracts run, and what that run could settle."""
-    # `run_check` already judged the config it scanned; reading
-    # archy.yaml again here could see a different file.
+    # `run_check` already judged whether the config it scanned declares any
+    # rule, so that answer is taken from its result, not from a second read.
+    # Which `forbid` rules exist is not in the payload, so that is read again
+    # below, as the derived contracts run does.
     no_rules = result.transitive_unverified_reason == f"{NO_RULES_REASON}."
     payload = run_contracts(
         root, config_filename=contracts_file, archy_config=Path(result.config_path)

@@ -24,6 +24,7 @@ from archy.cli_render_check import (
     _contracts_to_text,
     _coverage_to_json,
     _coverage_to_text,
+    _forbid_not_run,
     _pattern_hints_to_text,
     _presence_to_text,
     _reach_violations_to_json,
@@ -227,7 +228,8 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
     )
 
 
-def _check_payload(run: _CheckRun) -> dict:
+def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
+    """`(transitive_checked, transitive_unverified_reason)` for `check`."""
     checked = _transitive_checked(run.contracts)
     reason = (
         None
@@ -242,12 +244,16 @@ def _check_payload(run: _CheckRun) -> dict:
         )
     )
     if skipped := _forbid_not_run(run.config, run.contracts):
-        checked = False
-        reason = f"{reason} {skipped}" if reason else skipped
+        return False, f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
             reason = f"`--contracts` produced no transitive verdict ({error})."
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
+    return checked, reason
+
+
+def _check_payload(run: _CheckRun) -> dict:
+    checked, reason = _check_transitive(run)
     payload = {
         "passed": not _check_fails(run),
         "config_path": str(run.config_path),
@@ -402,16 +408,6 @@ def _run_check_contracts(
     except ContractsConfigError as exc:
         click.echo(f"# --contracts unavailable: {exc}", err=True)
         return ContractsOutcome(available=True, error=str(exc))
-
-
-def _forbid_not_run(config: LayerConfig | None, outcome: ContractsOutcome | None) -> str | None:
-    """Why the layer config's `forbid` rules were not the contracts run, or None."""
-    if config is None or outcome is None or outcome.result is None:
-        return None
-    result = outcome.result
-    return config.forbid_not_run_reason(
-        contracts_source=result.source, derived=result.derived_from_archy_yaml
-    )
 
 
 def _transitive_checked(outcome: ContractsOutcome | None) -> bool:

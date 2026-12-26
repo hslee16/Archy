@@ -3,7 +3,8 @@
 archy:owns        ContractsOutcome
 archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
                   _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
-                  _coverage_to_json -> archy.cli_check, archy.cli_conventions
+                  _coverage_to_json -> archy.cli_check, archy.cli_conventions,
+                  _forbid_not_run -> archy.cli_check, archy.cli_conventions
 """
 
 from __future__ import annotations
@@ -294,13 +295,8 @@ def _brief_to_text(
     if contracts is not None:
         lines.append("")
         lines.append(_contracts_outcome_to_text(contracts))
-        if config is not None and contracts.result is not None:
-            skipped = config.forbid_not_run_reason(
-                contracts_source=contracts.result.source,
-                derived=contracts.result.derived_from_archy_yaml,
-            )
-            if skipped:
-                lines.append(f"# not verified: {skipped}")
+        if skipped := _forbid_not_run(config, contracts):
+            lines.append(f"# not verified: {skipped}")
     return "\n".join(lines)
 
 
@@ -552,6 +548,16 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
     }
 
 
+def _forbid_not_run(config: LayerConfig | None, outcome: ContractsOutcome | None) -> str | None:
+    """Why the layer config's `forbid` rules were not the contracts run, or None."""
+    if config is None or outcome is None or outcome.result is None:
+        return None
+    result = outcome.result
+    return config.forbid_not_run_reason(
+        contracts_source=result.source, derived=result.derived_from_archy_yaml
+    )
+
+
 def _contracts_outcome_to_dict(outcome: ContractsOutcome) -> dict:
     payload: dict = {"available": outcome.available, "error": outcome.error}
     if outcome.result is not None:
@@ -565,6 +571,14 @@ def _contracts_outcome_to_text(outcome: ContractsOutcome) -> str:
     return _contracts_to_text(outcome.result)
 
 
+def _contracts_source_lines(result: ContractsResult) -> list[str]:
+    if not result.source:
+        return []
+    if result.derived_from_archy_yaml:
+        return [f"# contracts derived from the `forbid:` rules in {result.source}"]
+    return [f"# contracts from {result.source}"]
+
+
 def _contracts_to_text(result: ContractsResult) -> str:
     summary = (
         f"# contracts: {result.kept} kept, {result.broken} broken "
@@ -572,10 +586,7 @@ def _contracts_to_text(result: ContractsResult) -> str:
     )
     if result.unverifiable:
         summary += f", {result.unverifiable} unverifiable"
-    lines = [summary]
-    if result.source:
-        origin = "derived from the `forbid:` rules in " if result.derived_from_archy_yaml else ""
-        lines.append(f"# contracts from {origin}{result.source}")
+    lines = [summary, *_contracts_source_lines(result)]
     if result.unverified_reason:
         lines.append(f"# not verified: {result.unverified_reason}")
     if result.unscanned_dirs:

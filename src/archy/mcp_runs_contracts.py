@@ -58,7 +58,8 @@ def with_forbid_not_run(
     Shared by `archy_check` and `archy_brief`, and the CLI does the same.
     """
     checked, reason = verdict
-    if config is None or contracts is None or contracts.error is not None:
+    # A run that errored carries no source, so it gets no reason here.
+    if config is None or contracts is None:
         return checked, reason
     skipped = config.forbid_not_run_reason(
         contracts_source=contracts.source, derived=contracts.derived_from_archy_yaml

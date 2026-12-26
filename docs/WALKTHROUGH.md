@@ -108,6 +108,7 @@ file contains.
 ```console
 $ archy contracts .
 # contracts: 1 kept, 2 broken (10 modules, 4 imports)
+# contracts derived from the `forbid:` rules in /path/to/shipping/archy.yaml
 X  store layer must not reach api layer  [ForbiddenContract]
     shipping.store -> shipping.api
       via shipping.store.repository -> shipping.common.tenancy -> shipping.api.context

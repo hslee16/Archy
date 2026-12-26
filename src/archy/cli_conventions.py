@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import Refusal, _require, _scan_args_or_exit, format_option, main, path_argument
 from archy.cli_check import (
-    _forbid_not_run,
     _no_contracts_reason,
     _no_verdict_error,
     _run_check_contracts,
@@ -31,6 +30,7 @@ from archy.cli_render_check import (
     _brief_to_text,
     _contracts_outcome_to_dict,
     _coverage_to_json,
+    _forbid_not_run,
 )
 from archy.cli_render_conventions import (
     _conventions_to_dict,
