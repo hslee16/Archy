@@ -626,6 +626,9 @@ def compute_health(
     the report's `loosened`.
     """
     rules = health_rules(root)
+    # The ref must name a commit before file discovery or config-path validation.
+    # Keep the resolved change set for the existing scope intersection below.
+    changed = changed_python_since(root, since) if since is not None else None
     known = python_files(root, scan_kwargs)
     base = _config_base(root)
     refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
@@ -634,8 +637,7 @@ def compute_health(
         known = _select(known, files)
     notes = [COMPLEX_METHOD_NOTE]
     removed: tuple[str, ...] = ()
-    if since is not None:
-        changed = changed_python_since(root, since)
+    if changed is not None:
         removed = changed.removed
         changed_now = set(changed.present)
         known = {p: f for p, f in known.items() if p in changed_now}

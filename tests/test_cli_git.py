@@ -231,3 +231,84 @@ def test_duplicates_rejects_out_of_range_flags_with_the_clean_error(
     assert result.exit_code == 2
     assert message in result.output
     assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["hotspots"],
+        ["coupling"],
+        ["what-to-refactor-next"],
+        ["what-to-refactor-next", "--lens", "structural"],
+        ["what-to-refactor-next", "--lens", "behavioral"],
+    ],
+)
+def test_bad_since_is_refused_before_building_graph(
+    tmp_path: Path, monkeypatch, command: list[str]
+):
+    init_git_repo(tmp_path)
+    (tmp_path / "m.py").write_text("x = 1\n")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "initial")
+
+    def forbidden_scan(*_args, **_kwargs):
+        raise AssertionError("must refuse before scanning the project")
+
+    monkeypatch.setattr("archy.cli_app.build_graph", forbidden_scan)
+    result = CliRunner().invoke(main, [*command, str(tmp_path), "--since", "no-such-ref"])
+    assert result.exit_code == 2, result.output
+    assert result.output == (
+        "Error: invalid --since value 'no-such-ref': not a git ref and not a date git understands\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        (["hotspots"], "`archy hotspots` needs git history to compute per-file churn."),
+        (["coupling"], "`archy coupling` needs git history to compute co-change."),
+        (
+            ["what-to-refactor-next", "--lens", "behavioral"],
+            "the behavioral lens needs git history.",
+        ),
+    ],
+)
+def test_missing_repo_is_refused_before_building_graph(
+    tmp_path: Path, monkeypatch, command, reason
+):
+    (tmp_path / "m.py").write_text("x = 1\n")
+
+    def forbidden_scan(*_args, **_kwargs):
+        raise AssertionError("must refuse before scanning the project")
+
+    monkeypatch.setattr("archy.cli_app.build_graph", forbidden_scan)
+    result = CliRunner().invoke(main, [*command, str(tmp_path)])
+    assert result.exit_code == 2, result.output
+    assert reason in result.output
+
+
+@pytest.mark.parametrize(
+    "command", [["hotspots"], ["coupling"], ["what-to-refactor-next", "--lens", "behavioral"]]
+)
+@pytest.mark.parametrize("has_repo", [False, True])
+def test_history_preflight_preserves_bad_config_refusal(
+    tmp_path: Path, monkeypatch, command, has_repo
+):
+    if has_repo:
+        init_git_repo(tmp_path)
+        (tmp_path / "m.py").write_text("x = 1\n")
+        git(tmp_path, "add", ".")
+        git(tmp_path, "commit", "-qm", "initial")
+    (tmp_path / "archy.yaml").write_text("layers: [\n")
+
+    def forbidden_scan(*_args, **_kwargs):
+        raise AssertionError("must refuse before scanning the project")
+
+    monkeypatch.setattr("archy.cli_app.build_graph", forbidden_scan)
+    args = [*command, str(tmp_path)]
+    if has_repo:
+        args.extend(["--since", "no-such-ref"])
+    result = CliRunner().invoke(main, args)
+    assert result.exit_code == 2, result.output
+    assert "archy.yaml" in result.output
+    assert "Traceback" not in result.output

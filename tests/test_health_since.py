@@ -232,3 +232,26 @@ def test_a_window_where_only_test_files_changed_is_empty_and_says_so(tmp_path: P
     assert report.files_scanned == 0
     assert any("it is not a clean result" in note for note in report.notes)
     assert not any("Limited to the" in note for note in report.notes)
+
+
+@pytest.mark.parametrize("since", ["no-such-ref", "2020-01-01"])
+def test_health_invalid_ref_is_refused_before_file_discovery(branch: Path, monkeypatch, since):
+    def forbidden_discovery(*_args, **_kwargs):
+        raise AssertionError("must refuse before discovering Python files")
+
+    monkeypatch.setattr("archy.health.python_files", forbidden_discovery)
+    result = CliRunner().invoke(main, ["health", str(branch), "--since", since])
+    assert result.exit_code == 2, result.output
+    assert f"{since!r} is not a git ref that resolves to a commit" in result.output
+
+
+def test_health_missing_repo_is_refused_before_file_discovery(tmp_path: Path, monkeypatch):
+    (tmp_path / "m.py").write_text(SMELLY)
+
+    def forbidden_discovery(*_args, **_kwargs):
+        raise AssertionError("must refuse before discovering Python files")
+
+    monkeypatch.setattr("archy.health.python_files", forbidden_discovery)
+    result = CliRunner().invoke(main, ["health", str(tmp_path), "--since", "HEAD"])
+    assert result.exit_code == 2, result.output
+    assert "--since compares against a git ref" in result.output

@@ -36,9 +36,9 @@ archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.hotspots, archy.refactor_lens,
                   require_commit -> archy.gitcheckout, archy.score_compare,
                   resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
-                  archy.run_all, resolve_since_log_args -> archy.coupling,
-                  archy.refactor_lens, since_window_empty -> archy.cli_git,
-                  archy.mcp_runs_git
+                  archy.run_all, resolve_since_log_args -> archy.cli_git,
+                  archy.coupling, archy.refactor_lens,
+                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
