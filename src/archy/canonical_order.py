@@ -3,7 +3,8 @@
 `greedy_modularity_communities` breaks ties by node order, so an order taken
 from module names lets a rename move the score. Cells of nodes are split by
 their edges into other cells until no split is left; where nodes still tie, one
-is set apart and the splitting resumes. A rename cannot change the result when
+is set apart (or all of them at once, when they are twins) and the splitting
+resumes. A rename cannot change the result when
 every tie left is between interchangeable nodes. Other ties (two disjoint cycles
 of different lengths, say) are still broken by name: closing that needs a full
 canonical labeling, which costs far more than such shapes in an import graph
@@ -84,7 +85,7 @@ class _Partition:
         )
 
     def break_tie(self, start: int) -> None:
-        """Set apart one member of a cell that refinement could not separate."""
+        """Split a cell refinement could not separate: twins all at once, else one member."""
         members = self.cells[start]
         if self._are_twins(members):
             self._move_to_top(start, [[v] for v in list(members)[1:]])
