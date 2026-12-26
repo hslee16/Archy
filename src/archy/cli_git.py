@@ -550,11 +550,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     """
     _require(opts.top_n >= 1, "top", ">= 1", opts.top_n)
     _require(0.0 <= opts.min_risk <= 1.0, "min-risk", "in [0, 1]", opts.min_risk)
-    with _since_errors(config_path=path):
-        validate_since(path, opts.since)
-    if opts.lens == "behavioral" and resolve_repo_root(path) is None:
-        _scan_args_or_exit(path)
-        raise _behavioral_history_refusal(missing_git_phrase(path, False))
+    _preflight_refactor_history(path, opts)
     g = _load_graph(path, internal_only=True)
     with _since_errors():
         churn, no_commits = refactor_churn(path, opts.lens, opts.since)
@@ -587,6 +583,15 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         lambda: _refactor_to_dict(rows, view),
         lambda: _refactor_to_text(rows, view),
     )
+
+
+def _preflight_refactor_history(path: Path, opts: _RefactorOptions) -> None:
+    """Validate the selected lens's history before graph discovery."""
+    with _since_errors(config_path=path):
+        validate_since(path, opts.since)
+    if opts.lens == "behavioral" and resolve_repo_root(path) is None:
+        _scan_args_or_exit(path)
+        raise _behavioral_history_refusal(missing_git_phrase(path, False))
 
 
 def _behavioral_history_refusal(missing_git: str) -> Refusal:
