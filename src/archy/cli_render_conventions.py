@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
 from archy.cli_render_common import (
     _added_block,
     _distribution,
@@ -259,10 +261,8 @@ def _gate_lines(report: ConventionsReport) -> list[str]:
 
 
 def _error_lines(report: ConventionsReport) -> list[str]:
-    kinds = ", ".join(
-        f"{kind}={sum(1 for g in report.errors if g.kind == kind)}"
-        for kind in sorted({g.kind for g in report.errors})
-    )
+    counts = Counter(g.kind for g in report.errors)
+    kinds = ", ".join(f"{kind}={counts[kind]}" for kind in sorted(counts))
     where = ", ".join(sorted({g.module for g in report.errors}))
     return [
         "",
