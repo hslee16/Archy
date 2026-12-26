@@ -120,6 +120,11 @@ node in its own community and repeatedly merge the pair whose merger
 most increases Newman's Q. archy then evaluates Newman's Q on that
 partition.
 
+Where two merges gain equally, the algorithm takes the one that comes first
+in node order. archy numbers the nodes by their edges before partitioning,
+not by module name, so renaming or moving modules without changing their
+imports leaves the score unchanged.
+
 For directed graphs, Newman's Q is:
 
 ```

@@ -54,6 +54,7 @@ layers:
       - "archy.graph_parse"
       - "archy.graph_resolve"
       - "archy.graph_reexports"
+      - "archy.canonical_order"
       - "archy.cycles"
       - "archy.score"
       - "archy.score_thresholds"
