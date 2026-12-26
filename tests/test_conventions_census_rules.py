@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from archy.conventions import compute_conventions
 from tests.conventions_helpers import _families, _project
 
@@ -63,7 +65,33 @@ def test_a_consumer_family_holds_at_most_five_modules(tmp_path: Path):
     assert consumers == {"five": 5}
 
 
-def test_a_flag_is_the_longest_long_option_and_non_strings_are_ignored(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("declarations", "parameter", "flag"),
+    [
+        ('"--strict/--no-strict"', "strict", "--strict/--no-strict"),
+        ('"--dry-run / --no-dry-run"', "dry_run", "--dry-run / --no-dry-run"),
+        ('"-t", "--to", "--target"', "to", "--to"),
+        ('"-V"', "v", "-V"),
+        ('"--fail-under"', "fail_under", "--fail-under"),
+    ],
+)
+def test_gate_control_uses_click_option_names(
+    tmp_path: Path, declarations: str, parameter: str, flag: str
+):
+    source = (
+        "import sys\n"
+        "import click\n"
+        "@click.command()\n"
+        f"@click.option({declarations})\n"
+        f"def check({parameter}):\n"
+        f"    if {parameter}:\n"
+        "        sys.exit(1)\n"
+    )
+    (gate,) = compute_conventions(_project(tmp_path, {"cli.py": source})).gates
+    assert gate.control == f"flag:{flag}"
+
+
+def test_explicit_dest_overrides_the_first_long_option_and_non_strings_are_ignored(tmp_path: Path):
     source = (
         "import sys\n"
         "import click\n"
@@ -75,7 +103,7 @@ def test_a_flag_is_the_longest_long_option_and_non_strings_are_ignored(tmp_path:
         "        sys.exit(1)\n"
     )
     (gate,) = compute_conventions(_project(tmp_path, {"cli.py": source})).gates
-    assert gate.control == "flag:--fail-on-any"
+    assert gate.control == "flag:--fail"
 
 
 def test_an_exit_in_an_except_handler_is_a_gate(tmp_path: Path):
