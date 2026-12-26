@@ -42,6 +42,7 @@ jobs:
       # files with numpy supplied for this step only, and fails if one skipped for want of numpy
       # (a new numpy test file must be added to this list or it never runs in CI).
       - name: Tests that need numpy (embedding oracle, #587)
+        shell: bash  # pipefail: a failing pytest must fail the step, not pass through tee
         run: |
           uv run --with numpy python -m pytest -q -rs \
             tests/test_embedding_oracle_vectors.py \
