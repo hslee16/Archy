@@ -60,8 +60,6 @@ SWALLOW = ("try:", "    pass", "except E:", "    print(1)")
         pytest.param(("if x:", "    return 1 if x else 2") * 2, 0, id="returned-ternary"),
         pytest.param(("if x:", "    g(1) if x else g(2)") * 2, 2, id="ternary-called"),
         pytest.param(("async for a in x:", "    if a:", "        print(a)") * 2, 2, id="async-for"),
-        pytest.param(("if x:", "    g(1) if x else g(2)") * 2, 2, id="ternary-called"),
-        pytest.param(("async for a in x:", "    if a:", "        print(a)") * 2, 2, id="async-for"),
         pytest.param(("def g(y):", *_indent(LOOP + LOOP)), 2, id="nested-def"),
     ],
 )

@@ -334,10 +334,11 @@ def test_archy_dsm_rejects_negative_focus_depth(acyclic_project: Path):
             {"path": path, "focus": "app.a", "focus_depth": -1},
         )
 
-    # focus_depth=0 is a valid CLI bound and must still succeed.
-    summary = _dsm(acyclic_project, focus_depth=0)
+    # focus_depth=0 is a valid CLI bound and must still succeed: the focus alone,
+    # without pkg.b, which a depth of 1 adds.
+    summary = _dsm(acyclic_project, focus="pkg.a", focus_depth=0)
     assert isinstance(summary, DSMSummary)
-    assert summary.module_count >= 0
+    assert summary.module_count == 1
 
 
 @pytest.mark.parametrize(

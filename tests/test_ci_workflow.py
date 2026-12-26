@@ -32,9 +32,13 @@ def _steps(job: dict) -> list[dict]:
 
 
 def test_no_job_that_runs_pr_code_can_write():
-    for wf in (CI, SCORE):
-        assert wf["permissions"] == {"contents": "read"}
-        assert not [n for n, j in wf["jobs"].items() if "permissions" in j]
+    # Every workflow a pull request starts, so a new one is held to this too.
+    workflows = {path.name: _load_workflow(path.name) for path in WORKFLOWS.glob("*.yml")}
+    on_pr = {name: wf for name, wf in workflows.items() if "pull_request" in wf[True]}
+    assert {"ci.yml", "install.yml", "score-delta.yml", "smoke.yml"} <= on_pr.keys()
+    for name, wf in on_pr.items():
+        assert wf["permissions"] == {"contents": "read"}, name
+        assert not [n for n, j in wf["jobs"].items() if "permissions" in j], name
 
 
 def test_the_scoring_workflow_runs_on_pull_requests_and_never_on_pull_request_target():

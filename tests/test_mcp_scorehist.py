@@ -131,7 +131,7 @@ def test_run_score_payload_shape(acyclic_project: Path):
     assert payload.overall > 0
     assert payload.components.modularity is not None
     assert payload.components.acyclicity is not None
-    assert payload.inputs.module_count >= 0
+    assert payload.inputs.module_count == 3  # pkg/__init__.py, a.py and b.py
     assert payload.gate is None
 
 
