@@ -154,8 +154,8 @@ def test_module_scope_definitions_stop_at_class_and_function_bodies(
     assert view.functions == ("coroutine", "function")
 
 
-def test_module_view_refusal_suggests_modules_containing_the_name():
-    root = _new_project({"risk.py": "", "risk_utils.py": ""})
+def test_module_view_refusal_suggests_modules_containing_the_name(tmp_path: Path):
+    root = _new_project(tmp_path, {"risk.py": "", "risk_utils.py": ""})
     with pytest.raises(LookupError) as caught:
         compute_module_view(root, "risk")
     assert str(caught.value) == (
@@ -163,16 +163,16 @@ def test_module_view_refusal_suggests_modules_containing_the_name():
     )
 
 
-def test_module_view_refusal_suggests_the_spelling_it_was_probably_meant_to_be():
+def test_module_view_refusal_suggests_the_spelling_it_was_probably_meant_to_be(tmp_path: Path):
     """`pkg.risj` is in no module name, so this is answered by the misspelling leg."""
-    root = _new_project({"risk.py": ""})
+    root = _new_project(tmp_path, {"risk.py": ""})
     with pytest.raises(LookupError) as caught:
         compute_module_view(root, "pkg.risj")
     assert str(caught.value) == f"no module 'pkg.risj' under {root}; did you mean pkg.risk?"
 
 
-def test_module_view_refusal_with_no_near_miss_names_none():
-    root = _new_project({"risk.py": ""})
+def test_module_view_refusal_with_no_near_miss_names_none(tmp_path: Path):
+    root = _new_project(tmp_path, {"risk.py": ""})
     with pytest.raises(LookupError) as caught:
         compute_module_view(root, "elsewhere.thing")
     assert str(caught.value) == f"no module 'elsewhere.thing' under {root}"
@@ -469,10 +469,10 @@ def test_module_view_resolves_an_init_path_to_its_package(tmp_path: Path):
     assert view.classes == ("Thing",)
 
 
-def test_module_view_refusal_for_a_mistyped_path_names_the_module():
+def test_module_view_refusal_for_a_mistyped_path_names_the_module(tmp_path: Path):
     """`pkg/cor.py` names no file, so it still refuses, but the hint names the
     module the path was probably meant to be, not another path to guess at."""
-    root = _new_project({"core.py": ""})
+    root = _new_project(tmp_path, {"core.py": ""})
     with pytest.raises(LookupError) as caught:
         compute_module_view(root, "pkg/cor.py")
     assert str(caught.value) == (f"no module 'pkg/cor.py' under {root}; did you mean pkg.core?")
