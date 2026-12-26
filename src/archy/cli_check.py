@@ -24,6 +24,7 @@ from archy.cli_render_check import (
     _contracts_to_text,
     _coverage_to_json,
     _coverage_to_text,
+    _forbid_not_run,
     _pattern_hints_to_text,
     _presence_to_text,
     _reach_violations_to_json,
@@ -227,7 +228,8 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
     )
 
 
-def _check_payload(run: _CheckRun) -> dict:
+def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
+    """`(transitive_checked, transitive_unverified_reason)` for `check`."""
     checked = _transitive_checked(run.contracts)
     reason = (
         None
@@ -241,10 +243,17 @@ def _check_payload(run: _CheckRun) -> dict:
             no_contracts=_no_contracts_reason(run.contracts),
         )
     )
+    if skipped := _forbid_not_run(run.config, run.contracts):
+        return False, f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
             reason = f"`--contracts` produced no transitive verdict ({error})."
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
+    return checked, reason
+
+
+def _check_payload(run: _CheckRun) -> dict:
+    checked, reason = _check_transitive(run)
     payload = {
         "passed": not _check_fails(run),
         "config_path": str(run.config_path),
@@ -290,6 +299,8 @@ def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     if run.contracts is not None:
         click.echo("")
         click.echo(_contracts_outcome_to_text(run.contracts))
+        if skipped := _forbid_not_run(config, run.contracts):
+            click.echo(f"# not verified: {skipped}")
 
 
 def _echo_lines(lines: Iterable[str]) -> None:

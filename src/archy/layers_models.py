@@ -198,6 +198,23 @@ class LayerConfig(BaseModel):
         n = len(self.forbid)
         return f"{n} forbid {'rule' if n == 1 else 'rules'} declared"
 
+    def forbid_not_run_reason(self, *, contracts_source: str | None, derived: bool) -> str | None:
+        """Why a contracts run says nothing about these `forbid` rules, or None.
+
+        Only contracts derived from the layer config evaluate them; a
+        `.importlinter`, `setup.cfg` or `pyproject.toml` config is a different
+        set of rules (#1282).
+        """
+        if derived or contracts_source is None:
+            return None
+        if not self.forbid:
+            return None
+        rules = "that rule was" if len(self.forbid) == 1 else "those rules were"
+        return (
+            f"{self.forbid_declared()} in the layer config, but the contracts came from "
+            f"{contracts_source}, so {rules} not evaluated transitively."
+        )
+
     def no_rules_reason(self) -> str | None:
         """Explain a check with only a layer map, shared by CLI and MCP (#1226)."""
         has_floor = self.min_layers_present is not None

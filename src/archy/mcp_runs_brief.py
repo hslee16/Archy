@@ -37,7 +37,7 @@ from archy.mcp_payloads import (
     BriefPayload,
     ContractsPayload,
 )
-from archy.mcp_runs_contracts import contracts_verdict, run_contracts
+from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
 from archy.mcp_runs_core import (
     _build_graph,
 )
@@ -110,7 +110,9 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         if with_contracts
         else None
     )
-    checked, reason = _brief_verdict(config, coverage, contracts)
+    checked, reason = with_forbid_not_run(
+        _brief_verdict(config, coverage, contracts), config, contracts
+    )
 
     return BriefPayload(
         conventions=ranked(report, top_n=top_n),

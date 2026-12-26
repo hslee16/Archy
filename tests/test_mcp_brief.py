@@ -54,8 +54,11 @@ def test_check_contracts_config_path_is_relative_to_project(
 
     assert isinstance(wire, dict)
     result = wire["result"]
-    assert result["transitive_checked"] is True
+    # The contracts ran, but they are not archy.yaml's `forbid` rules (#1282).
+    assert result["transitive_checked"] is False
+    assert "not evaluated transitively" in result["transitive_unverified_reason"]
     contracts = result["contracts"]
+    assert contracts["source"] == str(config.resolve())
     assert contracts["error"] is None
     assert contracts["all_kept"] is False
     assert contracts["broken"] == 1
