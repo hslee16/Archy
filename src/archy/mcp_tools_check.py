@@ -13,6 +13,7 @@ from archy.cycles import Cycle, CycleScan
 from archy.diff import (
     DiffReport,
 )
+from archy.layers import load_config
 from archy.layers_models import NO_RULES_REASON
 from archy.mcp_compat import Server
 from archy.mcp_payloads import (
@@ -26,7 +27,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_brief import run_brief
 from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
-from archy.mcp_runs_contracts import contracts_verdict, run_contracts
+from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
 from archy.mcp_runs_core import resolve_against
 from archy.mcp_runs_diff import apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
 from archy.mcp_tool_descriptions import (
@@ -154,6 +155,9 @@ def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | Non
             "the `forbid` rules are still unverified: archy_check(contracts=True) "
             f"produced no transitive verdict ({payload.error})."
         )
+    checked, reason = with_forbid_not_run(
+        (checked, reason), load_config(Path(result.config_path)), payload
+    )
     return result.model_copy(
         update={
             "contracts": payload,

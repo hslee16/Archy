@@ -241,6 +241,9 @@ def _check_payload(run: _CheckRun) -> dict:
             no_contracts=_no_contracts_reason(run.contracts),
         )
     )
+    if skipped := _forbid_not_run(run.config, run.contracts):
+        checked = False
+        reason = f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
             reason = f"`--contracts` produced no transitive verdict ({error})."
@@ -290,6 +293,8 @@ def _echo_check_text(run: _CheckRun, *, show_unlayered: bool) -> None:
     if run.contracts is not None:
         click.echo("")
         click.echo(_contracts_outcome_to_text(run.contracts))
+        if skipped := _forbid_not_run(config, run.contracts):
+            click.echo(f"# not verified: {skipped}")
 
 
 def _echo_lines(lines: Iterable[str]) -> None:
@@ -397,6 +402,16 @@ def _run_check_contracts(
     except ContractsConfigError as exc:
         click.echo(f"# --contracts unavailable: {exc}", err=True)
         return ContractsOutcome(available=True, error=str(exc))
+
+
+def _forbid_not_run(config: LayerConfig | None, outcome: ContractsOutcome | None) -> str | None:
+    """Why the layer config's `forbid` rules were not the contracts run, or None."""
+    if config is None or outcome is None or outcome.result is None:
+        return None
+    result = outcome.result
+    return config.forbid_not_run_reason(
+        contracts_source=result.source, derived=result.derived_from_archy_yaml
+    )
 
 
 def _transitive_checked(outcome: ContractsOutcome | None) -> bool:

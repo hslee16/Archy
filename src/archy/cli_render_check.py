@@ -294,6 +294,13 @@ def _brief_to_text(
     if contracts is not None:
         lines.append("")
         lines.append(_contracts_outcome_to_text(contracts))
+        if config is not None and contracts.result is not None:
+            skipped = config.forbid_not_run_reason(
+                contracts_source=contracts.result.source,
+                derived=contracts.result.derived_from_archy_yaml,
+            )
+            if skipped:
+                lines.append(f"# not verified: {skipped}")
     return "\n".join(lines)
 
 
@@ -526,6 +533,8 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
         "unverified_reason": result.unverified_reason,
         # Directories the engine does not read; a pass says nothing about them.
         "unscanned_dirs": list(result.unscanned_dirs),
+        "source": result.source,
+        "derived_from_archy_yaml": result.derived_from_archy_yaml,
         "contracts": [
             {
                 "name": c.name,
@@ -564,6 +573,9 @@ def _contracts_to_text(result: ContractsResult) -> str:
     if result.unverifiable:
         summary += f", {result.unverifiable} unverifiable"
     lines = [summary]
+    if result.source:
+        origin = "derived from the `forbid:` rules in " if result.derived_from_archy_yaml else ""
+        lines.append(f"# contracts from {origin}{result.source}")
     if result.unverified_reason:
         lines.append(f"# not verified: {result.unverified_reason}")
     if result.unscanned_dirs:
