@@ -37,6 +37,7 @@ archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
 
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
@@ -332,16 +333,16 @@ def _pair_by(
     key: _Key, old: list[SmellRecord], new: list[SmellRecord]
 ) -> tuple[list[tuple[SmellRecord, SmellRecord]], list[SmellRecord]]:
     """One pass: `(pairs, new records still unmatched)`. A None key matches nothing."""
-    waiting: dict[Hashable, list[SmellRecord]] = {}
+    waiting: defaultdict[Hashable, deque[SmellRecord]] = defaultdict(deque)
     for record in old:
-        waiting.setdefault(key(record), []).append(record)
+        waiting[key(record)].append(record)
     waiting.pop(None, None)
     pairs: list[tuple[SmellRecord, SmellRecord]] = []
     unmatched: list[SmellRecord] = []
     for record in new:
         candidates = waiting.get(key(record))
         if candidates:
-            pairs.append((candidates.pop(0), record))
+            pairs.append((candidates.popleft(), record))
         else:
             unmatched.append(record)
     return pairs, unmatched

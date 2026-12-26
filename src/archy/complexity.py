@@ -1,13 +1,16 @@
 """Per-function cyclomatic complexity over Python source.
 
 Tree-sitter walk over (function_definition) nodes. CC = 1 + branch count,
-counting each: `if`, `elif`, `for`, `while`, `except`, `case`,
-conditional expressions (`a if b else c`), boolean operators (`and`/`or`),
-and comprehension `for`/`if` clauses. `assert` is excluded to match
-radon's default; `try`/`else`/`finally` add nothing. Descendants of
-nested `function_definition` / `class_definition` are skipped so each
-function carries only its own branches; nested defs get their own
-FunctionComplexity row with a dotted qualified_name (Class.method,
+counting each: `if`, `elif`, `for`, `while`, `except`, refutable or guarded
+`case` (unguarded `case _:` and bare capture `case x:` add nothing, like
+`else:`), conditional expressions (`a if b else c`), boolean operators
+(`and`/`or`), and comprehension `for`/`if` clauses (and `case` guards, which
+parse as `if_clause`). `assert`, `try`, `finally`, and `else` (on `if`, `for`,
+`while`, or `try`) add nothing. Compared with radon's default, archy does not
+count `assert`, `for`/`while` `else`, `try` `else`, or unguarded irrefutable
+`case` clauses. Descendants of nested `function_definition` / `class_definition`
+are skipped so each function carries only its own branches; nested defs get
+their own FunctionComplexity row with a dotted qualified_name (Class.method,
 outer.inner).
 
 Module-level branches (top-level `if`/`for` outside any function) are
@@ -197,11 +200,34 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             tokens.append("STR")
             count += _count_interpolation_branches(n)
             continue
-        if t in _BRANCH_NODE_TYPES:
+        if t in _BRANCH_NODE_TYPES and not (t == "case_clause" and _is_irrefutable_case(n)):
             count += 1
         tokens.append(_TOKEN.get(t, t))
         stack.extend(reversed(n.children))
     return count, tokens
+
+
+def _is_irrefutable_case(node: Node) -> bool:
+    """True for an unguarded wildcard (`case _:`) or bare capture (`case x:`).
+
+    Such a clause matches every value unconditionally, like `else:`, so it
+    adds no decision point. A dotted name (`case mod.VAL:`) is a refutable
+    value pattern and has multiple named children inside its `dotted_name`
+    node; a guarded clause (`case _ if cond:`) has a `guard` field and still
+    branches.
+    """
+    if node.child_by_field_name("guard") is not None:
+        return False
+    patterns = [c for c in node.children if c.type == "case_pattern"]
+    if len(patterns) != 1:
+        return False
+    pattern_children = patterns[0].children
+    if len(pattern_children) != 1:
+        return False
+    inner = pattern_children[0]
+    if inner.type == "_":
+        return True
+    return inner.type == "dotted_name" and len(inner.named_children) == 1
 
 
 def _interpolation_step(node: Node, in_interp: bool) -> tuple[int, list[tuple[Node, bool]]]:

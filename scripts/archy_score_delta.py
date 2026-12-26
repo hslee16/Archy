@@ -104,8 +104,8 @@ def _arrow(d: float) -> str:
 
 
 def _verdict(d: float) -> str:
-    if d <= -TOLERANCE + FLOAT_SLACK:
-        return f"🔴 **regression** (drop of {TOLERANCE:g} or more)"
+    if d < -TOLERANCE - FLOAT_SLACK:
+        return f"🔴 **regression** (drop of more than {TOLERANCE:g})"
     if d < -NOISE - FLOAT_SLACK:
         return "⚠️ slight drop"
     if d > NOISE + FLOAT_SLACK:
@@ -151,7 +151,7 @@ def render(base: dict[str, object] | None, head: dict[str, object] | None, base_
     lines += [
         "",
         "_Both scored by this PR's archy, so the delta is the code and not the scorer. "
-        f"Non-blocking; a drop of {TOLERANCE:g} or more overall is flagged. Higher is better._",
+        f"Non-blocking; an overall drop of more than {TOLERANCE:g} is flagged. Higher is better._",
     ]
     return "\n".join(lines) + "\n"
 

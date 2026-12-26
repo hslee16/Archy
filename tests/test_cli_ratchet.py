@@ -444,6 +444,23 @@ def test_diff_malformed_baseline_is_a_clean_error(
     assert output == f"Error: {message}\n"
 
 
+def test_findings_only_snapshot_keys_with_sdp_enabled(tmp_path: Path):
+    """#2013: the full snapshot has SDP rows, but their ratios do not belong in the baseline."""
+    project = _make_sdp_ratchet_project(tmp_path)
+    assert _snapshot_findings_only(project).exit_code == 0
+
+    baseline = json.loads((project / "base.json").read_text())
+    assert set(baseline) == {
+        "cycles",
+        "findings_only",
+        "modules",
+        "required_violations",
+        "rules",
+        "scan",
+        "violations",
+    }
+
+
 def test_findings_only_snapshot_is_stable_when_sdp_ratios_move(tmp_path: Path):
     """With SDP enabled, an unrelated new importer shifts instability ratios
     without changing any finding; the committed file must not change. The

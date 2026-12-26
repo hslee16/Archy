@@ -32,23 +32,23 @@ def _click_flags(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, str]:
 def _click_parameter(dec: ast.expr) -> tuple[str, str] | None:
     """`(parameter name, flag)` for a Click option or argument decorator, else None.
 
-    Click's own resolution rules: an explicit non-dash string argument names
-    the destination, otherwise the longest `--long-option` becomes it with
-    dashes folded to underscores.
+    An explicit destination wins. Otherwise Click prefers the first long
+    option to short ones and derives the name from the positive flag only.
     """
     if not isinstance(dec, ast.Call):
         return None
     if _dotted(dec.func).rsplit(".", 1)[-1] not in {"option", "argument"}:
         return None
     literals = _string_args(dec)
-    longs = sorted((s for s in literals if s.startswith("--")), key=lambda s: len(s), reverse=True)
-    explicit = [s for s in literals if not s.startswith("-")]
-    display = next(iter(longs or explicit), "")
+    flags = [s for s in literals if s.startswith("-")]
+    explicit = next((s for s in literals if not s.startswith("-")), None)
+    display = max(flags, key=lambda s: s.startswith("--"), default=explicit or "")
     # The text reaches source headers and agents, so only flag-shaped text is
     # repeated; anything else is reported by parameter name instead.
     if not _FLAG_SHAPED.fullmatch(display):
         return None
-    dest = explicit[0] if explicit else longs[0].lstrip("-").replace("-", "_")
+    primary = display.partition("/")[0].rstrip()
+    dest = explicit or primary.lstrip("-").replace("-", "_").lower()
     return dest, display
 
 

@@ -49,7 +49,8 @@ from __future__ import annotations
 
 import subprocess
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import cache
 from itertools import combinations
 from pathlib import Path
 from typing import NamedTuple
@@ -185,8 +186,14 @@ def git_cochange(
 
     commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))
     names = DiskNames(root.resolve())
+
+    # A folded path can occur in thousands of commits. Resolve it once per log.
+    @cache
+    def normalized(path: str) -> str | None:
+        return normalize_py_path(repo_root, path, names)
+
     return _count_cochanges(
-        (_py_files(repo_root, raw_files, renames, names) for raw_files in commits),
+        (_py_files(raw_files, renames, normalized) for raw_files in commits),
         max_commit_files=max_commit_files,
         keep_paths=keep_paths,
     )
@@ -245,13 +252,11 @@ def _current_path(entry: NameStatusEntry, renames: dict[str, str]) -> str:
 
 
 def _py_files(
-    repo_root: Path, raw_files: list[str], renames: dict[str, str], names: DiskNames
+    raw_files: list[str], renames: dict[str, str], normalize: Callable[[str], str | None]
 ) -> set[str]:
     """One commit's `.py` files, resolved and folded onto their final names."""
-    normalized = (
-        normalize_py_path(repo_root, fold_rename(renames, raw), names) for raw in raw_files
-    )
-    return {path for path in normalized if path is not None}
+    paths = (normalize(fold_rename(renames, raw)) for raw in raw_files)
+    return {path for path in paths if path is not None}
 
 
 def _count_cochanges(

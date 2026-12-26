@@ -53,6 +53,20 @@ def test_added_line_ranges_parses_hunks_and_skips_deletions() -> None:
     assert ddp.added_line_ranges(diff) == {"p/x.py": [(4, 5), (21, 21)]}
 
 
+@pytest.mark.parametrize("escape", [r"\400", r"\777"])
+def test_added_line_ranges_skips_out_of_range_octal_bytes(escape: str) -> None:
+    diff = "\n".join(
+        [
+            f'+++ "b/bad{escape}.py"',
+            "@@ -0,0 +1 @@",
+            r'+++ "b/caf\303\251.py"',
+            "@@ -0,0 +2 @@",
+        ]
+    )
+
+    assert ddp.added_line_ranges(diff) == {"café.py": [(2, 2)]}
+
+
 def test_added_line_ranges_parses_spaced_unicode_and_quoted_paths() -> None:
     diff = "\n".join(
         [

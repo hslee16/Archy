@@ -187,6 +187,7 @@ def _layer_reading_commands() -> tuple[dict[str, ast.FunctionDef | ast.AsyncFunc
     edges = {key: index.calls(key) for key in index.functions}
     readers = {
         index.resolve("archy.diff.take_snapshot"),
+        index.resolve("archy.scan_config.resolve_run_all"),
         index.resolve("archy.layers.compute_coverage"),
         index.resolve("archy.layers.find_violations"),
         index.resolve("archy.layers.find_reach_violations"),
@@ -204,7 +205,7 @@ def _layer_reading_commands() -> tuple[dict[str, ast.FunctionDef | ast.AsyncFunc
 def test_layer_reading_commands_have_error_guard() -> None:
     commands, readers = _layer_reading_commands()
     # Independent canaries: a broken discovery walk must not pass an empty loop.
-    assert {"check", "snapshot", "simulate", "diff"} <= readers, readers
+    assert {"affected", "check", "snapshot", "simulate", "diff"} <= readers, readers
     assert _ALLOWLIST.keys() <= readers, "Remove stale layer-error exceptions"
     assert all(reason.strip() for reason in _ALLOWLIST.values())
     unguarded = {name for name in readers - _ALLOWLIST.keys() if not _guarded(commands[name])}

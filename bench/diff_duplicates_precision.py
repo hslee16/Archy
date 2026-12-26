@@ -69,7 +69,10 @@ def _decode_git_escape(
     octal = re.match(r"[0-7]{1,3}", value[index:end])
     if octal is None:
         return None
-    return int(octal.group(), 8), index + len(octal.group())
+    byte = int(octal.group(), 8)
+    if byte > 0xFF:
+        return None
+    return byte, index + len(octal.group())
 
 
 _GIT_ESCAPES = {

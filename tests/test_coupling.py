@@ -11,6 +11,7 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
+from archy import coupling
 from archy.cli import main
 from archy.cli_git import _cochange_or_exit, _CouplingOptions
 from archy.coupling import (
@@ -21,6 +22,7 @@ from archy.coupling import (
     git_cochange,
     internal_module_paths,
 )
+from archy.disk_names import DiskNames
 from archy.impact import Impact
 from archy.mcp_runs import run_impact
 from archy.mcp_runs_git import run_duplicates
@@ -303,6 +305,40 @@ def test_git_cochange_folds_rename_into_pair(tmp_path: Path):
     # Both commits touched the (a->renamed) file together with b, folded onto
     # the current path, so support is 2 - not split across old/new names.
     assert data.pair_support[_key(renamed, b)] == 2
+
+
+def test_git_cochange_normalizes_each_folded_path_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo = tmp_path
+    _init_repo(repo)
+    _write(repo, "a.py", "x = 0\n")
+    _write(repo, "b.py", "y = 0\n")
+    _git(repo, "add", "a.py", "b.py")
+    _git(repo, "commit", "-qm", "initial")
+    _write(repo, "a.py", "x = 1\n")
+    _write(repo, "b.py", "y = 1\n")
+    _git(repo, "commit", "-qam", "change both")
+    _git(repo, "mv", "a.py", "renamed.py")
+    _git(repo, "commit", "-qm", "rename")
+    _write(repo, "renamed.py", "x = 2\n")
+    _write(repo, "b.py", "y = 2\n")
+    _git(repo, "commit", "-qam", "change both again")
+
+    calls: list[str] = []
+    normalize = coupling.normalize_py_path
+
+    def count_normalizations(root: Path, path: str, names: DiskNames) -> str | None:
+        calls.append(path)
+        return normalize(root, path, names)
+
+    monkeypatch.setattr(coupling, "normalize_py_path", count_normalizations)
+    data = git_cochange(repo)
+    assert data is not None
+    renamed, peer = _p(repo, "renamed.py"), _p(repo, "b.py")
+    assert data.counts == {renamed: 4, peer: 3}
+    assert data.pair_support == {_key(renamed, peer): 3}
+    assert sorted(calls) == ["b.py", "renamed.py"]
 
 
 def test_git_cochange_keeps_pair_support_across_a_rename_back(tmp_path: Path):

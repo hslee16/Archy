@@ -262,16 +262,25 @@ and diagnostics, not scoring.
 
 ---
 
-## 6. Tangle ratio (Structure101)
+## 6. Tangle ratio (node share; compared with Structure101)
 
-[Structure101][structure101-xs] frames complexity as two ratios:
+[Structure101][structure101-xs] frames over-complexity as two
+measures:
 
-- **Fat:** percentage of the codebase inside packages with
-  above-threshold dependency density.
-- **Tangle:** percentage of the codebase inside cyclic regions.
+- **Fat:** the degree to which an item exceeds a complexity
+  threshold, measured per item from the dependency graph of its
+  children. It is not a percentage of the codebase.
+- **Tangle:** the dependencies in the minimum feedback set (the
+  smallest set whose removal makes the graph acyclic) divided by all
+  dependencies in the graph, counted in code-level references. It is
+  a share of edges.
 
-Tangle is **a percentage of code, not a count of cycles**. archy's
-acyclicity score is **already** computed as `1 - tangle_ratio`,
+archy's tangle ratio is a different measure: the share of modules
+that sit in a cycle. It is **a percentage of modules, not a count of
+cycles**, and it is archy's own formulation, not Structure101's. The
+edge-level form was evaluated as a candidate in
+`SCORE_SHAPE_REDESIGN_EMPIRICS.md` and not adopted. archy's
+acyclicity score is computed as `1 - tangle_ratio`,
 where `tangle_ratio = |nodes in SCCs of size ≥ 2| / N`
 (`compute_acyclicity` in `src/archy/score.py`). The earlier
 `acyclicity = 1 / (1 + N)` normalization treated one big SCC the

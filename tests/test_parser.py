@@ -7,6 +7,13 @@ import pytest
 from archy.parser import parse_file, parse_source
 
 
+def test_deeply_concatenated_all_keeps_every_name_in_source_order():
+    names = tuple(f"n{i}" for i in range(2000))
+    source = "__all__ = " + " + ".join(f"['{name}']" for name in names)
+
+    assert parse_source(source.encode()).star_names == names
+
+
 def test_extracts_simple_import():
     result = parse_source(b"import os\n")
     assert [(r.module, r.is_relative) for r in result.imports] == [("os", False)]

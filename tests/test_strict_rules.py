@@ -99,6 +99,24 @@ def _surfaces(root: Path):
     return text, cli, mcp
 
 
+def test_strict_json_paths_are_project_relative(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    root = _project(tmp_path, _ISSUE_YAML)
+    _snapshot(root)
+    service = Path("myapp/domain/service.py")
+    (root / service).write_text(_IMPORT)
+    monkeypatch.chdir(tmp_path)
+
+    text, cli, mcp = _surfaces(root)
+
+    assert text.exit_code == 1, text.output
+    assert f"{(root / service).relative_to(tmp_path)}:1" in text.output
+    for strict in (cli, mcp):
+        [finding] = strict["findings"]
+        [edge] = finding["edges"]
+        assert list(edge["locations"]) == [f"{service}:1"]
+    assert cli["findings"][0]["detail"] == mcp["findings"][0]["detail"]
+
+
 def _assert_failed(root: Path, phrase: str) -> None:
     text, cli, mcp = _surfaces(root)
     assert text.exit_code == 1, text.output

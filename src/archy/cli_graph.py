@@ -20,7 +20,15 @@ from pydantic import BaseModel, ConfigDict
 from archy.affected import Affected, find_affected
 from archy.affected_since import changed_since, trust_git_deletions
 from archy.affected_workspace import with_workspace_members
-from archy.cli_app import Refusal, _load_graph, _require, format_option, main, path_argument
+from archy.cli_app import (
+    Refusal,
+    _layer_config_errors,
+    _load_graph,
+    _require,
+    format_option,
+    main,
+    path_argument,
+)
 from archy.cli_render_graph import (
     _affected_to_dict,
     _affected_to_text,
@@ -174,6 +182,7 @@ def impact(path: Path, files: tuple[Path, ...], fmt: str, max_chains: int) -> No
     is_flag=True,
     help="Terminate each quiet output path with a NUL byte. Requires --quiet.",
 )
+@_layer_config_errors
 def affected(
     path: Path,
     files: tuple[Path, ...],

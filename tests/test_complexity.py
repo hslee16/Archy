@@ -59,7 +59,7 @@ def test_comprehension_clauses_count():
     assert _by_name(src) == {"f": 3}
 
 
-def test_match_case_each_adds_one():
+def test_match_case_counts_refutable_and_guarded_cases_only():
     src = (
         b"def f(x):\n"
         b"    match x:\n"
@@ -67,8 +67,51 @@ def test_match_case_each_adds_one():
         b"        case 2:\n            return 'b'\n"
         b"        case _:\n            return 'c'\n"
     )
-    # Three case_clauses -> CC = 1 + 3 = 4
-    assert _by_name(src)["f"] == 4
+    # Two refutable cases + unguarded wildcard (like else) -> CC = 1 + 2 = 3
+    assert _by_name(src)["f"] == 3
+
+
+def test_match_irrefutable_wildcard_and_capture_match_if_else():
+    """Unguarded `case _:` and bare capture `case other:` add 0 like `else:` (#1914)."""
+    src = (
+        b"def m_wild(x):\n"
+        b"    match x:\n"
+        b"        case 1:\n            return 'a'\n"
+        b"        case _:\n            return 'b'\n"
+        b"\n"
+        b"def if_else(x):\n"
+        b"    if x == 1:\n        return 'a'\n"
+        b"    else:\n        return 'b'\n"
+        b"\n"
+        b"def m_capture(x):\n"
+        b"    match x:\n"
+        b"        case [a]:\n            return a\n"
+        b"        case other:\n            return other\n"
+        b"\n"
+        b"def m_guarded_wild(x, y):\n"
+        b"    match x:\n"
+        b"        case 1:\n            return 'a'\n"
+        b"        case _ if y:\n            return 'b'\n"
+        b"\n"
+        b"def m_guarded_capture(x, y):\n"
+        b"    match x:\n"
+        b"        case other if y:\n            return other\n"
+        b"\n"
+        b"def m_dotted_value(x):\n"
+        b"    match x:\n"
+        b"        case mod.VAL:\n            return 1\n"
+        b"\n"
+        b"def m_sequence_pattern(x):\n"
+        b"    match x:\n"
+        b"        case a, b:\n            return a\n"
+    )
+    got = _by_name(src)
+    assert got["m_wild"] == got["if_else"] == 2
+    assert got["m_capture"] == 2
+    assert got["m_guarded_wild"] == 4
+    assert got["m_guarded_capture"] == 3
+    assert got["m_dotted_value"] == 2
+    assert got["m_sequence_pattern"] == 2
 
 
 def test_methods_qualified_with_class_name():
@@ -115,7 +158,7 @@ def test_class_body_top_level_branches_do_not_count_for_any_function():
 
 
 def test_assert_does_not_count():
-    # radon-default behavior; assert can be compiled out at -O.
+    # archy excludes assert; assert can be compiled out at -O.
     src = b"def f(x):\n    assert x > 0\n    return x\n"
     assert _by_name(src) == {"f": 1}
 

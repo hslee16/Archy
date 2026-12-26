@@ -203,19 +203,28 @@ def _judging_verdict(result: DiffReport) -> StrictVerdict | None:
     return verdict
 
 
-def _diff_cycle(c: Cycle, result: DiffReport, level: str, anchor: _Anchor) -> Annotation:
+def _closing_edges(verdict: StrictVerdict) -> dict[frozenset[str], set[tuple[str, str]]]:
+    closing = {}
+    for finding in verdict.findings:
+        if finding.kind == "cycle":
+            members = frozenset(finding.modules)
+            closing.setdefault(members, {(e.source, e.target) for e in finding.edges})
+    return closing
+
+
+def _diff_cycle(
+    c: Cycle,
+    by_members: dict[frozenset[str], set[tuple[str, str]]] | None,
+    level: str,
+    anchor: _Anchor,
+) -> Annotation:
     """A cycle the diff added, as the `--strict` verdict judges it: an error at
     an edge that closed it, or a warning when the ratchet carries it."""
-    verdict = _judging_verdict(result)
-    if verdict is None:
+    if by_members is None:
         return _cycle(c, level, anchor)
-    members = set(c.modules)
-    finding = next(
-        (f for f in verdict.findings if f.kind == "cycle" and set(f.modules) == members), None
-    )
-    if finding is None:
+    closing = by_members.get(frozenset(c.modules))
+    if closing is None:
         return _cycle(c, "warning", anchor, title="archy cycle carried by the ratchet")
-    closing = {(e.source, e.target) for e in finding.edges}
     edges = tuple(sorted(c.edges, key=lambda e: (e.source, e.target) not in closing))
     return _cycle(c.model_copy(update={"edges": edges}), level, anchor)
 
@@ -274,6 +283,8 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
     level = "error" if strict else "warning"
     tail = "; the baseline has no such edge"
     anchor = _Anchor(root=root, bases=_anchor_candidates(root))
+    verdict = _judging_verdict(result)
+    closing = _closing_edges(verdict) if verdict is not None and result.cycles.added else None
     smell_level = "error" if _smells_fail(result) else "warning"
     return [
         *_strict_refusal(result, strict=strict),
@@ -282,7 +293,7 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_diff_cycle(c, result, level, anchor) for c in result.cycles.added),
+        *(_diff_cycle(c, closing, level, anchor) for c in result.cycles.added),
         *(
             _sdp(v, "warning", "; not an SDP violation in the baseline", anchor)
             for v in result.sdp_violations.added
