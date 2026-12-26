@@ -2,7 +2,7 @@
 
 Companion to [`SPEC_INDEX_AND_INSTALL.md`](SPEC_INDEX_AND_INSTALL.md) Part 4. That spec defines *what* the installer does; this one defines *how we know it works* across Linux, macOS, and Windows for five agent clients (Claude Code, Cursor, Codex CLI, opencode, Continue).
 
-The install path is the kind of code that silently breaks on the platform the maintainer does not develop on. The strategy below is layered so every class of failure has at least one layer cheap enough to run on every PR.
+The install path is the kind of code that silently breaks on the platform the maintainer does not develop on. The strategy below is layered so every class of failure has at least one layer cheap enough to run on every PR. The exception is real macOS file-system behaviour, checked on pushes to `main` and nightly rather than on pull requests (#2004).
 
 ## Prior art and what we learned from it
 
@@ -44,8 +44,11 @@ The forcing function that actually matters is **shipping a release**. Layer 5 ru
 ## CI shape
 
 ```yaml
-# .github/workflows/test.yml (PR-blocking)
-on: [pull_request, push]
+# .github/workflows/install.yml (simplified)
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "23 7 * * *" }]   # macOS leg only; `fast` is skipped
 jobs:
   fast:                     # layers 1 and 2, ~30s
     runs-on: ubuntu-latest
@@ -59,7 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # PR: ubuntu-latest, windows-latest. Push to main: those and
+        # macos-15-intel. Nightly: macos-15-intel only.
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -113,6 +118,9 @@ What every adapter must have at every layer before its PR can merge.
 | 4 contract (parse-roundtrip) | required | required | required | required | required |
 | 5 E2E (real client, headless) | required (all OSes) | required (Unix only) | best-effort | best-effort | excluded |
 
+Layers 3 and 4 run on Ubuntu and Windows before merge. The macOS leg runs after
+merge and nightly, and is not a required check.
+
 ### Uninstall coverage
 
 `archy uninstall` is the inverse of install and is covered by the same layers, not a parallel suite, because it reuses the install plan (each `FileAction` carries paired `render`/`unrender`). The load-bearing assertions:
@@ -133,7 +141,7 @@ What every adapter must have at every layer before its PR can merge.
 ## Cost estimate
 
 - Layers 1 and 2: about 30 seconds per PR. Free GHA minutes.
-- Layers 3 and 4: about three minutes per PR across the three-OS matrix. Free.
+- Layers 3 and 4: about three minutes per PR across Ubuntu and Windows; macOS runs on pushes to `main` and nightly. Free.
 - Layer 5: about five minutes per release tag. Free GHA minutes; cost is the API tokens consumed by the headless agent runs (small, trivial prompt).
 - Engineering cost to set up: roughly one focused day for layers 1 through 4, half a day for layer 5.
 
