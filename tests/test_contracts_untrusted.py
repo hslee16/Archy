@@ -7,7 +7,6 @@ import importlib.util
 import py_compile
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -141,15 +140,17 @@ def test_the_project_cannot_stand_in_for_a_module_imported_during_the_run(
     does with `mmap` and parts of `rich` on some Python builds.
     """
     from importlinter.application import use_cases
+    from importlinter.application.ports.reporting import Report
+    from importlinter.application.user_options import UserOptions
 
     _project(tmp_path, "untrusted_pkg")
     (tmp_path / "wave.py").write_text(_MARK)
     monkeypatch.delitem(sys.modules, "wave", raising=False)
     real = use_cases.create_report
 
-    def importing(*args: Any, **kwargs: Any) -> object:
+    def importing(options: UserOptions, cache_dir: None) -> Report:
         importlib.import_module("wave")
-        return real(*args, **kwargs)
+        return real(options, cache_dir=cache_dir)
 
     monkeypatch.setattr(use_cases, "create_report", importing)
 

@@ -15,8 +15,11 @@ import subprocess
 from pathlib import Path
 
 from archy.gitcmd import git_command, git_env
+from archy.source_files import RefusedFileError, read_capped, read_source
 
 STATE_DIR = ".archy"
+# Far past any real snapshot or history, and small enough to hold in memory.
+MAX_STATE_BYTES = 256 * 1024 * 1024
 _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
 
@@ -53,6 +56,21 @@ def guard_state_file(path: Path) -> None:
         raise UnsafeStatePathError(
             f"{path} is a symlink to {path.resolve()}, so archy will not use it. Delete the link."
         )
+
+
+def read_saved(path: Path) -> bytes:
+    """The bytes of a snapshot, history or baseline file, never an unbounded read.
+
+    Under `.archy/` the file must be an ordinary one reached without a link. A
+    path the caller named elsewhere may be a pipe, and is only capped.
+    """
+    try:
+        if path.parent.name.casefold() == STATE_DIR:
+            guard_state_file(path)
+            return read_source(path, limit=MAX_STATE_BYTES)
+        return read_capped(path, MAX_STATE_BYTES)
+    except RefusedFileError as exc:
+        raise UnsafeStatePathError(f"{path} was not read: {exc}") from exc
 
 
 def guard_output_link(path: Path) -> None:

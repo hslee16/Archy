@@ -14,6 +14,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from archy.dsm_models import DSM, DSMCell, DSMGroup, GroupBy, Weight
+from archy.state_paths import read_saved
 
 
 def render_json(dsm: DSM) -> dict[str, object]:
@@ -100,8 +101,9 @@ def read_dsm(path: Path) -> DSM | None:
         raise ValueError(
             f"{path} is a directory, not a DSM snapshot (write one with `archy dsm --format json`)"
         )
+    saved = read_saved(path)
     try:
-        return dsm_from_dict(json.loads(path.read_text()))
+        return dsm_from_dict(json.loads(saved))
     except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:
         if isinstance(exc, KeyError):
             missing = exc.args[0] if exc.args else exc

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
+from archy import diff, dsm_io, history, state_paths
 from archy.cli import main
 from archy.index import open_index
 from archy.mcp import create_server
-from archy.state_paths import UnsafeStatePathError
+from archy.state_paths import UnsafeStatePathError, read_saved
 from tests.git_helpers import git
 from tests.mcp_helpers import call_tool
 
@@ -158,3 +160,37 @@ def test_committed_baseline_and_history_are_still_written(tmp_path: Path) -> Non
 
     assert (snapshot.exit_code, score.exit_code) == (0, 0), snapshot.output + score.output
     assert len((project / ".archy" / "history.jsonl").read_text().splitlines()) == 2
+
+
+@pytest.mark.parametrize("name", ["history.jsonl", "snapshot.json", "dsm.json"])
+def test_a_saved_file_that_is_a_link_is_not_read(tmp_path: Path, name: str) -> None:
+    state = tmp_path / ".archy"
+    state.mkdir()
+    (tmp_path / "other").write_text("{}\n")
+    (state / name).symlink_to(tmp_path / "other")
+
+    with pytest.raises(UnsafeStatePathError, match="symlink"):
+        read_saved(state / name)
+
+
+def test_a_saved_file_past_the_cap_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(state_paths, "MAX_STATE_BYTES", 4)
+    named = tmp_path / "baseline.json"
+    named.write_bytes(b"12345")
+
+    with pytest.raises(UnsafeStatePathError, match="larger than 4 bytes"):
+        read_saved(named)
+
+
+@pytest.mark.parametrize("read", [history.read, diff.read_snapshot, dsm_io.read_dsm])
+def test_every_saved_file_reader_is_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: Callable[[Path], object]
+) -> None:
+    monkeypatch.setattr(state_paths, "MAX_STATE_BYTES", 4)
+    named = tmp_path / "saved.json"
+    named.write_bytes(b'{"a": 1}')
+
+    with pytest.raises(UnsafeStatePathError, match="larger than"):
+        read(named)

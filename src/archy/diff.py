@@ -82,7 +82,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.state_paths import guard_output_link, guard_state_file
+from archy.state_paths import guard_output_link, guard_state_file, read_saved
 from archy.strict_coverage import scope_fields
 
 
@@ -337,7 +337,7 @@ def _read_text(path: Path) -> str:
     if path.is_dir():
         raise _unreadable_snapshot(path, "it is a directory, not a file")
     try:
-        return path.read_text()
+        return read_saved(path).decode("utf-8")
     except UnicodeDecodeError as exc:
         raise _unreadable_snapshot(path, f"not valid UTF-8 ({exc.reason})") from exc
 
