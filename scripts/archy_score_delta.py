@@ -163,7 +163,7 @@ def _prose(value: object) -> str:
     """`_text` for a value placed outside a code span, where markdown would act on it."""
     # Brackets cover links and images; parentheses alone do nothing and are common.
     escaped = re.sub(r"([\\\[\]<>*_~|&])", r"\\\1", _text(value))
-    # A zero width joiner keeps `@name` and `://` readable without notifying or linking.
+    # A word joiner keeps `@name` and `://` readable without notifying or linking.
     return escaped.replace("@", "@\u2060").replace("://", ":\u2060//")
 
 

@@ -237,3 +237,22 @@ def test_a_filter_name_that_cannot_be_overridden_is_refused(tmp_path: Path):
 
     with pytest.raises(ValueError, match="unsupported filter name"):
         git_command(repo, "blame")
+
+
+@pytest.mark.parametrize(
+    ("subcommand", "flags"),
+    [
+        ("diff", ["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"]),
+        ("log", ["--no-ext-diff", "--no-textconv"]),
+        ("show", ["--no-ext-diff", "--no-textconv"]),
+        ("blame", ["--no-textconv"]),
+    ],
+)
+def test_each_subcommand_carries_its_flags(
+    tmp_path: Path, subcommand: str, flags: list[str]
+) -> None:
+    """Not every one of these has a route that shows its absence, so pin them here."""
+    argv = git_command(tmp_path, subcommand, "HEAD")
+
+    after = argv[argv.index(subcommand) + 1 :]
+    assert after[: len(flags)] == flags

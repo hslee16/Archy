@@ -1,5 +1,7 @@
 """Text printed beside annotations must not read as a workflow command."""
 
+from __future__ import annotations
+
 from pathlib import Path
 
 import pytest

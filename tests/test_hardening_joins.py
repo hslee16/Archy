@@ -1,5 +1,7 @@
 """Where the readers and writers that bypass a scan meet the same refusals."""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
 
@@ -25,12 +27,19 @@ def _package(root: Path) -> Path:
 
 
 @pytest.mark.parametrize("kind", ["link to a device", "pipe"])
+@pytest.mark.parametrize("config", [".importlinter", "archy.yaml"])
 def test_contracts_refuse_a_source_that_would_never_finish_reading(
-    tmp_path: Path, kind: str
+    tmp_path: Path, kind: str, config: str
 ) -> None:
     pytest.importorskip("importlinter")
     project = tmp_path / "project"
     package = _package(project)
+    if config == "archy.yaml":
+        (project / ".importlinter").unlink()
+        (project / "archy.yaml").write_text(
+            "layers:\n  a: {modules: ['joined_pkg.a']}\n  b: {modules: ['joined_pkg.b']}\n"
+            "forbid:\n  - {from: a, to: b}\n"
+        )
     if kind == "link to a device":
         if not os.path.exists("/dev/zero"):
             pytest.skip("needs /dev/zero")

@@ -1,5 +1,7 @@
 """A contracts config must not run the analysed project's code."""
 
+from __future__ import annotations
+
 import sys
 from pathlib import Path
 

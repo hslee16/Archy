@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -12,6 +11,7 @@ from archy.cli import main
 from archy.index import open_index
 from archy.mcp import create_server
 from archy.state_paths import UnsafeStatePathError
+from tests.git_helpers import git
 from tests.mcp_helpers import call_tool
 
 
@@ -22,15 +22,6 @@ def _project(tmp_path: Path) -> Path:
     (project / "pkg" / "a.py").write_text("from pkg import b\n")
     (project / "pkg" / "b.py").write_text("")
     return project
-
-
-def _git(project: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        cwd=project,
-        check=True,
-        capture_output=True,
-    )
 
 
 def _linked_file(tmp_path: Path, name: str) -> tuple[Path, Path]:
@@ -135,8 +126,8 @@ def test_a_cache_tracked_by_git_is_refused(tmp_path: Path, name: str) -> None:
     project = _project(tmp_path)
     open_index(project / ".archy" / "index.db").close()
     (project / ".archy" / "index.db").rename(project / ".archy" / name)
-    _git(project, "init", "-q")
-    _git(project, "add", "-f", ".")
+    git(project, "init", "-q")
+    git(project, "add", "-f", ".")
     (project / ".archy" / name).rename(project / ".archy" / "index.db")
 
     with pytest.raises(UnsafeStatePathError, match="is tracked by git"):
@@ -145,8 +136,8 @@ def test_a_cache_tracked_by_git_is_refused(tmp_path: Path, name: str) -> None:
 
 def test_an_untracked_cache_in_a_repository_is_used(tmp_path: Path) -> None:
     project = _project(tmp_path)
-    _git(project, "init", "-q")
-    _git(project, "add", ".")
+    git(project, "init", "-q")
+    git(project, "add", ".")
 
     open_index(project / ".archy" / "index.db").close()
     open_index(project / ".archy" / "index.db").close()
@@ -158,9 +149,9 @@ def test_committed_baseline_and_history_are_still_written(tmp_path: Path) -> Non
     runner = CliRunner()
     assert runner.invoke(main, ["snapshot", str(project)]).exit_code == 0
     assert runner.invoke(main, ["score", "--record", str(project)]).exit_code == 0
-    _git(project, "init", "-q")
-    _git(project, "add", "-f", ".")
-    _git(project, "commit", "-qm", "state")
+    git(project, "init", "-q")
+    git(project, "add", "-f", ".")
+    git(project, "commit", "-qm", "state")
 
     snapshot = runner.invoke(main, ["snapshot", str(project)])
     score = runner.invoke(main, ["score", "--record", str(project)])

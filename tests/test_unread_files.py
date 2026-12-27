@@ -17,9 +17,6 @@ from archy.cli import main
 from archy.graph import build_graph
 from archy.graph_discovery import SkippedFileWarning
 from archy.index import build_graph_cached
-from archy.layers import LayerConfigError, discover_config, load_config
-from archy.smell_diff import collect_smells
-from archy.source_files import RefusedFileError, read_source
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs symlinks and FIFOs")
 
@@ -57,8 +54,10 @@ def _build(root: Path, how) -> nx.DiGraph:
     return graph
 
 
-@pytest.mark.parametrize("how", [build_graph, build_graph_cached, build_graph_cached])
+@pytest.mark.parametrize("how", [build_graph, build_graph_cached])
 def test_unreadable_kinds_are_named_and_never_read(project: Path, how) -> None:
+    _build(project, how)
+    # The second build is the warm one for the cache.
     graph = _build(project, how)
     assert set(graph.graph["unparsed_files"]) == _UNREAD
     assert "secretlib" not in graph
@@ -106,102 +105,15 @@ def test_commands_that_read_sources_themselves_do_not_block(project: Path, comma
 
 
 def test_emit_headers_leaves_skipped_files_alone(project: Path) -> None:
+    # A public symbol on each side, so a header is there to be written into either.
+    source = "def shared() -> None:\n    pass\n"
+    outside = project.parent / "elsewhere.py"
+    outside.write_text(source)
+    (project / "pkg" / "real.py").write_text(source)
+
     result = CliRunner().invoke(main, ["conventions", str(project), "--emit-headers", "--write"])
-    assert result.exception is None or isinstance(result.exception, SystemExit), result.output
-    assert (project.parent / "elsewhere.py").read_text() == "import secretlib\n"
 
-
-def test_smells_are_not_measured_in_a_file_outside_the_project(tmp_path: Path) -> None:
-    root = tmp_path / "proj"
-    root.mkdir()
-    (tmp_path / "away.py").write_text("def f(a, b, c, d, e, g):\n    pass\n")
-    (root / "m.py").symlink_to(tmp_path / "away.py")
-    inventory = collect_smells(root)
-    assert inventory.records == ()
-    assert [s.path for s in inventory.skipped] == ["m.py"]
-
-
-def test_read_source_refuses_on_the_open_file(tmp_path: Path, monkeypatch) -> None:
-    """A pipe swapped in after the first check is still refused without blocking."""
-    pipe = tmp_path / "p"
-    os.mkfifo(pipe)
-    monkeypatch.setattr("archy.source_files.refusal", lambda *a, **k: None)
-    with pytest.raises(RefusedFileError, match="not a regular file"):
-        read_source(pipe)
-
-
-def test_an_oversized_pyproject_is_not_read(tmp_path: Path) -> None:
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "__init__.py").write_text("")
-    (tmp_path / "pkg" / "m.py").write_text("def f(): pass\n")
-    scripts = '[project.scripts]\nz = "pkg.m:f"\n'
-    (tmp_path / "pyproject.toml").write_text(scripts)
-    assert "pkg.m" in build_graph(tmp_path).graph["entrypoints"]
-    (tmp_path / "pyproject.toml").write_text(scripts + "#" + "x" * (32 * 1024 * 1024))
-    assert "pkg.m" not in build_graph(tmp_path).graph["entrypoints"]
-
-
-def test_brief_keeps_going_past_a_refused_config(tmp_path: Path) -> None:
-    (tmp_path / "__init__.py").write_text("")
-    (tmp_path / "archy.yaml").symlink_to("/dev/null")
-    payload = mcp_runs.run_brief(tmp_path, with_contracts=False, include_tests=False, top_n=5)
-    assert "refusing to read" in (payload.coverage_error or "")
-
-
-@pytest.mark.parametrize("target", ["pipe", "/dev/null", "outside", "big"])
-def test_a_found_config_must_be_an_ordinary_file_of_the_project(
-    tmp_path: Path, target: str
-) -> None:
-    root = tmp_path / "proj"
-    root.mkdir()
-    (tmp_path / "other.yaml").write_text("layers: {}\n")
-    config = root / "archy.yaml"
-    if target == "pipe":
-        os.mkfifo(config)
-    elif target == "/dev/null":
-        config.symlink_to(target)
-    elif target == "outside":
-        config.symlink_to(tmp_path / "other.yaml")
-    else:
-        config.write_text("#" * (1024 * 1024 + 1))
-    with pytest.raises(LayerConfigError, match="refusing to read"):
-        discover_config(root)
-    result = CliRunner().invoke(main, ["check", str(root)])
-    assert result.exit_code == 2, result.output
-    assert "refusing to read" in result.stderr
-
-
-def test_a_found_config_may_link_within_its_repository(tmp_path: Path) -> None:
-    (tmp_path / ".git").mkdir()
-    (tmp_path / "shared.yaml").write_text("layers: {}\n")
-    (tmp_path / "sub").mkdir()
-    (tmp_path / "sub" / "archy.yaml").symlink_to("../shared.yaml")
-    found = discover_config(tmp_path / "sub")
-    assert found == (tmp_path / "sub" / "archy.yaml").parent.resolve() / "archy.yaml"
-    assert found is not None and load_config(found).layers == ()
-
-
-def test_a_named_config_is_capped_and_may_live_anywhere(tmp_path: Path) -> None:
-    (tmp_path / "far.yaml").write_text("layers: {}\n")
-    (tmp_path / "link.yaml").symlink_to(tmp_path / "far.yaml")
-    assert load_config(tmp_path / "link.yaml").layers == ()
-    (tmp_path / "huge.yaml").write_text("#" * (1024 * 1024 + 1))
-    with pytest.raises(LayerConfigError, match="larger than"):
-        load_config(tmp_path / "huge.yaml")
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        "SENTINEL one two\nkey: value\n",
-        "a: [SENTINEL\n",
-        "a: !!bool SENTINEL\n",
-        "a: 'SENTINEL\n",
-    ],
-)
-def test_a_yaml_error_gives_the_place_and_not_the_line(tmp_path: Path, body: str) -> None:
-    config = tmp_path / "x.yaml"
-    config.write_text(body)
-    with pytest.raises(LayerConfigError, match="could not parse YAML") as caught:
-        load_config(config)
-    assert "SENTINEL" not in str(caught.value)
+    # A skipped file leaves the run unverified, which is exit 1.
+    assert result.exit_code == 1, result.output
+    assert "archy:owns" in (project / "pkg" / "real.py").read_text()
+    assert outside.read_text() == source

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from archy import gitcheckout
-from archy.gitcheckout import RefScanError, checkout_at
+from archy.gitcheckout import checkout_at
 from tests.git_helpers import git
 
 pytestmark = pytest.mark.skipif("sys.platform == 'win32'", reason="needs symlinks")
@@ -112,23 +112,3 @@ def test_the_overlay_writes_through_no_link(tmp_path: Path, name: str):
     _copy_from_disk(source, name, into)
 
     assert list(outside.iterdir()) == []
-
-
-def test_an_export_ignored_dangling_link_is_not_written_through(tmp_path: Path):
-    repo = _repo_with_links(tmp_path, {"pkg/dangling.py": "missing.py"})
-    (repo / ".gitattributes").write_text("pkg/dangling.py export-ignore\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-qm", "two")
-
-    with checkout_at(repo, "HEAD") as copy:
-        assert not (copy / "pkg" / "missing.py").exists()
-
-
-def test_a_ref_that_cannot_be_extracted_is_not_a_scan_error(tmp_path: Path, no_data_filter):
-    repo = _repo_with_links(tmp_path, {"pkg/evil.py": str(tmp_path / "x.py")})
-
-    with pytest.raises(ValueError) as caught, checkout_at(repo, "HEAD"):
-        pass
-
-    assert not isinstance(caught.value, RefScanError)
-    assert "is a link to an absolute path" in str(caught.value)

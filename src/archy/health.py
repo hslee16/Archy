@@ -634,7 +634,6 @@ def compute_health(
     """
     rules = health_rules(root)
     # The ref must name a commit before file discovery or config-path validation.
-    # Keep the resolved change set for the existing scope intersection below.
     changed = changed_python_since(root, since) if since is not None else None
     known = python_files(root, scan_kwargs)
     base = _config_base(root)

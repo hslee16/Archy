@@ -211,11 +211,7 @@ def run_contracts(
         stacklevel=2,
     )
     with _ProjectOnSysPath(project_dir):
-        result = _drive_import_linter(
-            user_options=user_options,
-            derived_from=str(archy_yaml_path),
-            vet_roots=partial(_reject_unread_sources, project_dir),
-        )
+        result = _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
     return _with_notes(result, notes)
 
 
@@ -305,7 +301,7 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
-    _reject_unread_sources(project_dir, user_options)
+    _reject_unread_sources(project_dir, _root_packages(user_options))
 
 
 def _reject_submodule_root(root: str, project_dir: Path) -> None:
@@ -324,14 +320,14 @@ def _reject_submodule_root(root: str, project_dir: Path) -> None:
                 raise NotATopLevelModule()
 
 
-def _reject_unread_sources(project_dir: Path, user_options: UserOptions) -> None:
+def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
     """Refuse a run over a source that would hang it or exhaust memory.
 
     grimp opens the files itself and offers no way to skip one, hence a refusal. A
     link to an ordinary file outside the project is left alone: projects share
     packages that way, and only module names are read from it.
     """
-    for root in _root_packages(user_options):
+    for root in roots:
         for base in (project_dir, project_dir / "src"):
             package = base.joinpath(*root.split("."))
             for path in (package.with_name(f"{package.name}.py"), *package.rglob("*.py")):
@@ -848,6 +844,8 @@ def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
     import grimp
     from grimp.exceptions import GrimpException
 
+    # This is the first place grimp opens the sources.
+    _reject_unread_sources(project_dir, roots)
     try:
         with _ProjectOnSysPath(project_dir):
             return grimp.build_graph(*roots, cache_dir=None).modules
