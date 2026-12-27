@@ -30,10 +30,16 @@ def module_functions(tree: ast.Module) -> list[tuple[str, Function, bool]]:
 def _collect(
     node: ast.AST, prefix: str, in_class: bool, found: list[tuple[str, Function, bool]]
 ) -> None:
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, Function):
-            found.append((f"{prefix}{child.name}", child, in_class))
-        elif isinstance(child, ast.ClassDef):
-            _collect(child, f"{prefix}{child.name}.", True, found)
-        elif isinstance(child, _BLOCKS):
-            _collect(child, prefix, in_class, found)
+    pending = [(node, prefix, in_class)]
+    while pending:
+        current, current_prefix, current_in_class = pending.pop()
+        if isinstance(current, Function):
+            found.append((f"{current_prefix}{current.name}", current, current_in_class))
+            continue
+        for child in reversed(list(ast.iter_child_nodes(current))):
+            if isinstance(child, Function):
+                pending.append((child, current_prefix, current_in_class))
+            elif isinstance(child, ast.ClassDef):
+                pending.append((child, f"{current_prefix}{child.name}.", True))
+            elif isinstance(child, _BLOCKS):
+                pending.append((child, current_prefix, current_in_class))

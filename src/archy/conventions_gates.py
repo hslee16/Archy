@@ -177,13 +177,20 @@ def _scan_gates(
     out: list[tuple[tuple[str, str, int | None], ast.expr | None]],
 ) -> None:
     """Walk statements, remembering the innermost `if` test above each exit."""
-    for node in body:
+    pending: list[tuple[Iterator[ast.stmt], ast.expr | None]] = [(iter(body), condition)]
+    while pending:
+        statements, current_condition = pending[-1]
+        try:
+            node = next(statements)
+        except StopIteration:
+            pending.pop()
+            continue
         site = _exit_site(node)
         if site is not None:
-            out.append((site, condition))
+            out.append((site, current_condition))
             continue
-        for block, guard in _nested_blocks(node, condition):
-            _scan_gates(block, condition=guard, out=out)
+        for block, guard in reversed(list(_nested_blocks(node, current_condition))):
+            pending.append((iter(block), guard))
 
 
 def _nested_blocks(
