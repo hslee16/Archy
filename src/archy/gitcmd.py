@@ -30,7 +30,14 @@ _AFTER_SUBCOMMAND = {
 # git-lfs is usually configured by the user, but it downloads, and runs programs,
 # as the repository's own `.lfsconfig` and config tell it to.
 _ALWAYS_EMPTIED = frozenset({"lfs"})
-# The subcommands that convert file contents, and so run `filter.*` commands.
+# What `-c` sets for each such name.
+_SWITCHED_OFF = {
+    "filter": (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")),
+    "hook": (("enabled", "false"),),
+}
+_PROGRAM_KEYS = r"^(filter|hook)\."
+# The subcommands that convert file contents or refresh the index, and so run
+# `filter.*` commands or configured hooks.
 _RUNS_FILTERS = frozenset({"archive", "blame", "diff"})
 _REPOSITORY_SCOPES = frozenset({"local", "worktree"})
 
@@ -65,7 +72,7 @@ def git_command(repo: Path, *args: str) -> list[str]:
     subcommand = args[at]
     base = _base(repo)
     if subcommand in _RUNS_FILTERS:
-        base += _without_repository_filters(repo)
+        base += _without_repository_programs(repo)
     return [
         *base,
         *args[: at + 1],
@@ -79,41 +86,48 @@ def _base(repo: Path) -> list[str]:
     return ["git", "-C", str(repo), "--no-pager", *options]
 
 
-def _without_repository_filters(repo: Path) -> list[str]:
-    """`-c` options that empty git-lfs and every filter the repository's config defines.
+def _without_repository_programs(repo: Path) -> list[str]:
+    """`-c` options that switch off git-lfs and the filters and hooks the repository defines.
 
     The repository chooses those names, so they have to be read first. Any other
-    filter from the user's global or system config is left alone.
+    filter or hook from the user's global or system config is left alone.
+    `core.hooksPath` does not cover a hook defined in config (git 2.54).
     """
+    names = _repository_names(repo)
     options: list[str] = []
-    for name in sorted(_repository_filters(repo) | _ALWAYS_EMPTIED):
+    for section, name in sorted(names | {("filter", lfs) for lfs in _ALWAYS_EMPTIED}):
         if "=" in name:
-            # `-c` would split the name there and leave the filter in place.
-            raise ValueError(f"refusing to run git: unsupported filter name in {repo}: {name!r}")
-        for key, value in (("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")):
-            options += ["-c", f"filter.{name}.{key}={value}"]
+            # `-c` would split the name there and leave the program in place.
+            raise ValueError(f"refusing to run git: unsupported {section} name in {repo}: {name!r}")
+        for key, value in _SWITCHED_OFF[section]:
+            options += ["-c", f"{section}.{name}.{key}={value}"]
     return options
 
 
-def _repository_filters(repo: Path) -> set[str]:
-    scoped = _config_filter_keys(repo, "--show-scope")
+def _repository_names(repo: Path) -> set[tuple[str, str]]:
+    """`(section, name)` of each filter and hook the repository's own config touches."""
+    scoped = _config_keys(repo, "--show-scope")
     if scoped is None:
         # git before 2.26 cannot say where a key came from: treat all as the repository's.
-        keys = _config_filter_keys(repo) or []
+        keys = _config_keys(repo) or []
     else:
         keys = [
             key
             for scope, key in zip(scoped[::2], scoped[1::2], strict=False)
             if scope in _REPOSITORY_SCOPES
         ]
-    # `filter.<name>.<variable>`, where the name may itself contain dots.
-    return {key[len("filter.") : key.rindex(".")] for key in keys if key.count(".") >= 2}
+    # `<section>.<name>.<variable>`, where the name may itself contain dots.
+    return {
+        (key[: key.index(".")], key[key.index(".") + 1 : key.rindex(".")])
+        for key in keys
+        if key.count(".") >= 2
+    }
 
 
-def _config_filter_keys(repo: Path, *flags: str) -> list[str] | None:
-    """NUL-delimited fields of the configured `filter.*` keys, None if git refused."""
+def _config_keys(repo: Path, *flags: str) -> list[str] | None:
+    """NUL-delimited fields of the `filter.*` and `hook.*` keys, None if git refused."""
     proc = subprocess.run(
-        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", r"^filter\."],
+        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", _PROGRAM_KEYS],
         capture_output=True,
         env=git_env(),
     )

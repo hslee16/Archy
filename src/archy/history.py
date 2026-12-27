@@ -33,12 +33,7 @@ from archy.gitcmd import git_command, git_env
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
-from archy.state_paths import (
-    UnsafeStatePathError,
-    guard_state_file,
-    read_saved,
-    reject_forging_strings,
-)
+from archy.state_paths import guard_state_file, read_saved
 
 
 class HistoryRow(BaseModel):
@@ -116,21 +111,13 @@ def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
             skipped += 1
             continue
 
-        row = None if _forges_lines(data) else _row_from_dict(data)
+        row = _row_from_dict(data)
         if row is not None:
             rows.append(row)
         else:
             skipped += 1
 
     return rows, skipped
-
-
-def _forges_lines(data: object) -> bool:
-    try:
-        reject_forging_strings(Path(), data)
-    except UnsafeStatePathError:
-        return True
-    return False
 
 
 def row_from_score(

@@ -254,3 +254,46 @@ def test_a_saved_name_holding_a_line_break_is_refused(
 
     with pytest.raises(UnsafeStatePathError, match="line break"):
         read(saved)
+
+
+@pytest.mark.parametrize("value", ["::error::x", "  ::add-mask::x", "a\x1b[2J", "a##[group]"])
+def test_a_saved_value_that_reads_as_a_command_is_refused(value: str) -> None:
+    with pytest.raises(UnsafeStatePathError):
+        state_paths.reject_forging_strings(Path("saved.json"), {"nodes": [value]})
+
+
+def test_a_delete_that_failed_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".git").write_text("not a repository\n")
+    cache = tmp_path / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_bytes(b"planted")
+    real = Path.unlink
+
+    def refused(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(self)
+
+    monkeypatch.setattr(Path, "unlink", refused)
+    with pytest.raises(PermissionError):
+        state_paths.guard_cache_file(cache)
+    monkeypatch.setattr(Path, "unlink", real)
+
+    state_paths.guard_cache_file(cache)
+
+    assert not cache.exists()
+
+
+def test_trend_prints_a_forging_history_value_escaped(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    assert CliRunner().invoke(main, ["score", str(project), "--record"]).exit_code == 0
+    recorded = project / ".archy" / "history.jsonl"
+    row = json.loads(recorded.read_text())
+    row["timestamp"] = "::error::x\n::error::y"
+    row["commit"] = "\n::warn"
+    recorded.write_text(json.dumps(row) + "\n")
+
+    result = CliRunner().invoke(main, ["trend", str(project)])
+
+    assert result.exit_code == 0, result.output
+    assert not any(line.lstrip().startswith("::") for line in result.output.splitlines())

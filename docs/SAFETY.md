@@ -13,7 +13,7 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 | | |
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
-| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show`, `config` (to list filter names) or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
+| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show`, `config` (to list filter and hook names) or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
 | Your analysed code | Parsed with tree-sitter, never imported or executed, unless you opt in to custom contract types (below). |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
@@ -61,7 +61,7 @@ Before it reads an existing parse cache, archy also runs
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
-`ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters only) or `archive --format=tar <ref>`,
+`ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
 with the arguments the test allows for each, after the global settings that stop git running a
 program the repository names (`-c core.fsmonitor=false` among them). All nine
 subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
@@ -246,9 +246,10 @@ following, and says why:
   its repository. A `--config` you name yourself may live anywhere. Layer and file
   globs are limited to 512 characters.
 - **git** runs with fsmonitor, hooks, external diff, textconv, signature checks and
-  git-lfs and the repository's own filters switched off, and never fetches. A partial clone that
+  git-lfs, configured hooks and the repository's own filters switched off, and never fetches. A partial clone that
   is missing an object gets an error, and files that rely on a repository filter
-  (git-crypt, git-lfs) are read as stored.
+  (git-crypt, git-lfs) are read as stored. An untouched git-lfs file whose
+  timestamp changed can be listed as changed.
 - **Contracts** locate your root packages without importing them, and nothing else
   in the repository is importable during the run. **Custom contract types** are
   your code, so they need `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`, which puts the

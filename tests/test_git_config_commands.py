@@ -170,6 +170,11 @@ _ROUTES = [
 ]
 
 
+def _git_version() -> tuple[int, ...]:
+    text = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout
+    return tuple(int(part) for part in text.split()[2].split(".")[:2])
+
+
 @pytest.mark.parametrize("arm, ours", [r[1:] for r in _ROUTES], ids=[r[0] for r in _ROUTES])
 def test_repository_config_starts_no_program(tmp_path: Path, arm, ours):
     repo, marker, script = _make_repo(tmp_path)
@@ -221,10 +226,10 @@ def test_a_filter_from_the_users_own_config_still_runs(tmp_path: Path, monkeypat
 def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeypatch):
     repo, _marker, script = _make_repo(tmp_path)
     git(repo, "config", "filter.x.clean", str(script))
-    real = gitcmd._config_filter_keys
+    real = gitcmd._config_keys
     monkeypatch.setattr(
         gitcmd,
-        "_config_filter_keys",
+        "_config_keys",
         lambda repo, *flags: None if flags else real(repo),
     )
 
@@ -242,6 +247,41 @@ def test_the_users_lfs_filter_never_runs(tmp_path: Path, monkeypatch, command):
     _attributes(repo, "*.py filter=lfs")
 
     subprocess.run(git_command(repo, *command), capture_output=True, check=True, env=git_env())
+
+    assert not marker.exists()
+
+
+def test_a_hook_defined_in_the_repository_config_is_switched_off(tmp_path: Path):
+    repo, _marker, script = _make_repo(tmp_path)
+    git(repo, "config", "hook.odd.name.command", str(script))
+    git(repo, "config", "hook.odd.name.event", "post-index-change")
+
+    assert "hook.odd.name.enabled=false" in git_command(repo, "diff")
+
+
+def test_a_hook_from_the_users_own_config_is_left_alone(tmp_path: Path, monkeypatch):
+    repo, _marker, script = _make_repo(tmp_path)
+    config = tmp_path / "global"
+    config.write_text(f'[hook "mine"]\n\tcommand = {script}\n\tevent = post-index-change\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+
+    assert "hook.mine.enabled=false" not in git_command(repo, "diff")
+
+
+@pytest.mark.skipif(_git_version() < (2, 54), reason="hooks can be defined in config from git 2.54")
+def test_a_configured_hook_does_not_run_during_a_diff(tmp_path: Path):
+    repo, marker, script = _make_repo(tmp_path)
+    git(repo, "config", "hook.x.command", str(script))
+    git(repo, "config", "hook.x.event", "post-index-change")
+    target = repo / "pkg" / "a.py"
+    stat = target.stat()
+
+    os.utime(target, (stat.st_atime, stat.st_mtime - 100))
+    subprocess.run(["git", "-C", str(repo), "diff"], capture_output=True, check=False)
+    assert marker.exists(), "bare git no longer reaches this setting"
+    marker.unlink()
+    os.utime(target, (stat.st_atime, stat.st_mtime - 200))
+    subprocess.run(git_command(repo, "diff"), capture_output=True, check=True, env=git_env())
 
     assert not marker.exists()
 

@@ -95,7 +95,9 @@ GIT_DIFF_ARGS = frozenset(
     | {"--ignore-submodules=dirty"}
 )
 # Only ever reads the names of the configured filters.
-GIT_CONFIG_ARGS = frozenset({"--show-scope", "--name-only", "-z", "--get-regexp", r"^filter\."})
+GIT_CONFIG_ARGS = frozenset(
+    {"--show-scope", "--name-only", "-z", "--get-regexp", r"^(filter|hook)\."}
+)
 # What goes before the subcommand on every call. Each one switches off a command the
 # repository's config could name; anything else there must fail.
 GIT_NO_LFS_ARGS = [

@@ -5,11 +5,13 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file, read_saved, reject_forging_strings
-archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io, archy.history,
+                  guard_state_dir, guard_state_file, printable, read_saved,
+                  reject_forging_strings
+archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.diff, archy.history,
+                  printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
-                  reject_forging_strings -> archy.diff, archy.dsm_io, archy.history
+                  reject_forging_strings -> archy.diff, archy.dsm_io
 """
 
 from __future__ import annotations
@@ -41,6 +43,17 @@ def _in_state_dir(path: Path) -> bool:
     return path.parent.name.casefold() == STATE_DIR
 
 
+def _forges_output(value: str) -> bool:
+    """A line break, terminal escape or CI log command in a saved value."""
+    breaks = any(c in value for c in "\n\r\x1b\u2028\u2029")
+    return breaks or value.lstrip().startswith("::") or "##[" in value
+
+
+def printable(value: str) -> str:
+    """`value` as one inert piece of a text report: escaped when it could forge output."""
+    return repr(value).replace("##[", "## [") if _forges_output(value) else value
+
+
 def reject_forging_strings(path: Path, payload: object) -> None:
     """Refuse a saved file holding a string that would start its own output line.
 
@@ -53,7 +66,7 @@ def reject_forging_strings(path: Path, payload: object) -> None:
             pending.extend((*item, *item.values()))
         elif isinstance(item, list):
             pending.extend(item)
-        elif isinstance(item, str) and ("\n" in item or "\r" in item or "##[" in item):
+        elif isinstance(item, str) and _forges_output(item):
             raise UnsafeStatePathError(
                 f"{path} holds a line break or log command inside a value, so it was not used"
             )
@@ -134,9 +147,10 @@ def guard_cache_file(path: Path) -> None:
     if tracked is None:
         # Once per process: after that the files are the ones this process wrote.
         if path.resolve() not in _rebuilt:
-            _rebuilt.add(path.resolve())
             for stale in files:
                 stale.unlink(missing_ok=True)
+            # Only now: a delete that failed must be tried again.
+            _rebuilt.add(path.resolve())
     elif tracked:
         raise UnsafeStatePathError(
             f"{path} is tracked by git, and archy will not read a parse cache that came with "
