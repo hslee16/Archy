@@ -37,6 +37,10 @@ def _config_json(payload: dict) -> bool:
     return payload["coverage"]["edges_total"] == 0
 
 
+def _ranking_empty(payload: dict) -> bool:
+    return payload["modules_scanned"] == 0 and "nothing was analysed" in payload["note"]
+
+
 # (id, argv, what the text output must contain, what the JSON payload must say).
 # `None` for JSON means the command's JSON is covered below or does not exist.
 EMPTY_SCAN = [
@@ -62,6 +66,16 @@ EMPTY_SCAN = [
         lambda p: p["applied"]["unresolved"],
     ),
     ("diff", ["diff", "."], "baseline has no Python module", lambda p: p["baseline_empty"]),
+    ("hotspots", ["hotspots", "."], "nothing was analysed", _ranking_empty),
+    ("coupling", ["coupling", "."], "nothing was analysed", _ranking_empty),
+    ("duplicates", ["duplicates", "."], "nothing was analysed", _ranking_empty),
+    (
+        "what-to-refactor-next",
+        ["what-to-refactor-next", "."],
+        "nothing was analysed",
+        _ranking_empty,
+    ),
+    ("snapshot", ["snapshot", "."], "nothing was scored", None),
 ]
 
 AFFECTED_JSON = ["affected", ".", "gone.py", "--json"]
@@ -69,16 +83,6 @@ CYCLES_JSON = ["cycles", ".", "--format", "json"]
 
 # `diff --strict` refuses an empty baseline, in both formats, rather than pass.
 STRICT_DIFF = ["diff", ".", "--strict", "--baseline", "base.json"]
-
-# Commands that print a clean result for an empty scan today (#2043). Strict, so
-# the fix fails here until its entry is removed.
-KNOWN_GAPS = [
-    ("hotspots", ["hotspots", "."]),
-    ("coupling", ["coupling", "."]),
-    ("duplicates", ["duplicates", "."]),
-    ("what-to-refactor-next", ["what-to-refactor-next", "."]),
-    ("snapshot", ["snapshot", "."]),
-]
 
 # A name that matches nothing, on a project that does have modules.
 UNRESOLVED = [
@@ -209,14 +213,6 @@ def test_strict_diff_refuses_an_empty_baseline(tmp_path, monkeypatch):
     assert payload["strict"]["refused"]
 
 
-@pytest.mark.xfail(strict=True, reason="#2043: prints a clean result for an empty scan")
-@pytest.mark.parametrize("argv", [c[1] for c in KNOWN_GAPS], ids=[c[0] for c in KNOWN_GAPS])
-def test_known_gap_says_nothing_was_scanned(tmp_path, monkeypatch, argv):
-    monkeypatch.chdir(_empty_project(tmp_path))
-    result = _invoke(argv)
-    assert "0 module" in result.output or "nothing was" in result.output
-
-
 @pytest.mark.parametrize("case", UNRESOLVED, ids=[c[0] for c in UNRESOLVED])
 def test_unresolved_name_is_not_a_clean_result(tmp_path, monkeypatch, case):
     _name, argv, code, says = case
@@ -233,9 +229,6 @@ def test_every_renderer_is_swept_or_allowlisted(tmp_path, monkeypatch):
         _invoke(argv, seen)
         if says_empty is not None:
             _invoke([*argv, "--format", "json"], seen)
-    for _name, argv in KNOWN_GAPS:
-        _invoke(argv, seen)
-        _invoke([*argv, "--format", "json"], seen)
     for argv in (AFFECTED_JSON, CYCLES_JSON):
         _invoke(argv, seen)
     for argv in (STRICT_DIFF, [*STRICT_DIFF, "--format", "json"]):
@@ -245,3 +238,32 @@ def test_every_renderer_is_swept_or_allowlisted(tmp_path, monkeypatch):
     assert renderers - swept - set(ALLOWLIST) == set(), "add a sweep case or an allowlist reason"
     assert set(ALLOWLIST) - renderers == set(), "allowlisted renderer no longer exists"
     assert set(ALLOWLIST) & swept == set(), "allowlisted renderer is now swept"
+
+
+@pytest.mark.parametrize("command", ["hotspots", "coupling", "duplicates", "what-to-refactor-next"])
+def test_empty_ranking_is_distinct_from_a_scan_with_modules(tmp_path, monkeypatch, command):
+    monkeypatch.chdir(_small_project(tmp_path))
+    result = _invoke([command, ".", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["modules_scanned"] == 2
+    assert payload["total"] == 0
+    assert "nothing was analysed" not in payload["note"]
+
+    # Files still exist, but the configured scan excludes the only package.
+    Path("archy.yaml").write_text("exclude: [pkg]\n")
+    result = _invoke([command, ".", "--format", "json"])
+    assert result.exit_code == 0, result.output
+    assert _ranking_empty(json.loads(result.stdout))
+    plain = _invoke([command, "."])
+    assert plain.exit_code == 0, plain.output
+    assert "nothing was analysed" in plain.output
+
+
+def test_empty_snapshot_artifact_identifies_empty_scan(tmp_path, monkeypatch):
+    monkeypatch.chdir(_empty_project(tmp_path))
+    result = _invoke(["snapshot", ".", "--out", "out.json"])
+    assert result.exit_code == 0
+    payload = json.loads(Path("out.json").read_text())
+    assert payload["modules"] == []
+    assert payload["score"]["inputs"]["module_count"] == 0

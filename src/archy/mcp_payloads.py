@@ -327,6 +327,16 @@ class SnapshotPayload(BaseModel):
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def modules_scanned(self) -> int:
+        return self.score.inputs.module_count
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def note(self) -> str | None:
+        return VACUOUS_SCORE_NOTE if self.modules_scanned == 0 else None
+
 
 class DiffErrorPayload(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -497,6 +507,8 @@ class WhatToRefactorPayload(BaseModel):
     total: int
     shown: int
     priorities: tuple[RefactorPriorityEntry, ...]
+    # None for the per-function mode, which does not scan the project.
+    modules_scanned: int | None = None
     note: str | None = None
     # True when the clone is shallow, so churn is truncated (#756). Plain field, not a
     # property: FastMCP sends model_dump(), which drops properties.
@@ -560,6 +572,7 @@ class DuplicatesPayload(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     min_nodes: int
+    modules_scanned: int
     total: int
     exact_total: int
     variant_total: int

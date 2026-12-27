@@ -22,6 +22,9 @@ def empty_window_note(since: str) -> str:
     )
 
 
+EMPTY_SCAN_NOTE = "0 internal modules scanned; nothing was analysed."
+
+
 SHALLOW_HISTORY_NOTE = (
     "History is shallow (git clone --depth): churn and co-change are truncated, so this "
     "ranks mostly on complexity. Run `git fetch --unshallow` for real numbers."

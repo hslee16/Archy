@@ -51,6 +51,7 @@ from archy.refactor_lens import (
     validate_since,
 )
 from archy.refactor_notes import (
+    EMPTY_SCAN_NOTE,
     function_hotspots_note,
     function_hotspots_since_refusal,
     with_shallow_note,
@@ -116,6 +117,7 @@ def run_duplicates(
 
     return DuplicatesPayload(
         min_nodes=min_nodes,
+        modules_scanned=len(modules),
         total=len(dups),
         exact_total=sum(1 for g in dups if g.exact),
         variant_total=len(variants),
@@ -127,7 +129,8 @@ def run_duplicates(
         near_miss=_shape_tier(near, top_n, response_format),
         near_truncated=found.truncated,
         note=with_truncation(
-            _duplicates_note(len(dups), len(variants), min_nodes), found.truncated
+            _duplicates_note(len(dups), len(variants), min_nodes, modules_scanned=len(modules)),
+            found.truncated,
         ),
     )
 
@@ -160,7 +163,11 @@ def _validate_duplicates_args(
         raise ValueError(f"members must be >= 2; got {members}")
 
 
-def _duplicates_note(dup_count: int, variant_count: int, min_nodes: int) -> str | None:
+def _duplicates_note(
+    dup_count: int, variant_count: int, min_nodes: int, *, modules_scanned: int
+) -> str | None:
+    if modules_scanned == 0:
+        return EMPTY_SCAN_NOTE
     if dup_count:
         return None
     note = (
@@ -256,6 +263,7 @@ def run_what_to_refactor_next(
             RefactorNoteInputs(
                 lens=lens,
                 has_rows=bool(rows),
+                modules_scanned=graph.number_of_nodes(),
                 git_available=git_available,
                 min_risk=min_risk,
                 missing_git=skipped_git_phrase(path, git_available, no_commits),
@@ -271,6 +279,7 @@ def run_what_to_refactor_next(
         since=since,
         min_risk=min_risk,
         git_available=git_available,
+        modules_scanned=graph.number_of_nodes(),
         total=len(rows),
         shown=len(entries),
         priorities=entries,

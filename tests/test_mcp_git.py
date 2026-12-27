@@ -82,8 +82,8 @@ def test_run_duplicates_says_why_it_found_nothing(acyclic_project: Path):
 
 
 def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_duplicates():
-    quiet = _duplicates_note(0, 0, 20)
-    with_variants = _duplicates_note(0, 2, 20)
+    quiet = _duplicates_note(0, 0, 20, modules_scanned=2)
+    with_variants = _duplicates_note(0, 2, 20, modules_scanned=2)
 
     assert quiet is not None
     assert "variant" not in quiet
@@ -91,7 +91,7 @@ def test_duplicates_note_mentions_demoted_variants_and_is_silent_when_there_are_
         quiet + " (2 likely-intentional variant(s) were found but demoted: "
         "same-class / boilerplate / test / vendored / independent.)"
     )
-    assert _duplicates_note(1, 1, 20) is None
+    assert _duplicates_note(1, 1, 20, modules_scanned=2) is None
 
 
 def test_refactor_structural_lens_reports_unconsulted_signals(tmp_path: Path):
@@ -501,3 +501,39 @@ def test_refactor_behavioral_lens_sets_note_when_git_has_no_hotspots(tmp_path: P
     assert wire["priorities"] == []
     assert wire["note"] is not None
     assert "No behavioral hotspots surfaced" in wire["note"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "reason"),
+    [
+        ("archy_duplicates", {}, "nothing was analysed"),
+        ("archy_what_to_refactor_next", {}, "nothing was analysed"),
+        ("archy_what_to_refactor_next", {"lens": "structural"}, "nothing was analysed"),
+        ("archy_what_to_refactor_next", {"lens": "behavioral"}, "nothing was analysed"),
+        ("archy_snapshot", {}, "nothing was scored"),
+    ],
+)
+def test_empty_scan_is_explicit_on_mcp_wire(tmp_path, tool, args, reason):
+    _init_git_repo(tmp_path)
+    (tmp_path / "README.md").write_text("No Python modules here.\n")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "init")
+    _, payload = _call_tool(create_server(), tool, {"path": str(tmp_path), **args})
+    assert payload is not None
+    assert payload["modules_scanned"] == 0
+    assert reason in payload["note"]
+
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "mod.py").write_text("x = 1\n")
+    _, payload = _call_tool(create_server(), tool, {"path": str(tmp_path), **args})
+    assert payload is not None
+    assert payload["modules_scanned"] == 2
+    assert reason not in (payload["note"] or "")
+
+    (tmp_path / "archy.yaml").write_text("exclude: [pkg]\n")
+    _, payload = _call_tool(create_server(), tool, {"path": str(tmp_path), **args})
+    assert payload is not None
+    assert payload["modules_scanned"] == 0
+    assert reason in payload["note"]

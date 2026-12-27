@@ -179,10 +179,13 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
 
 
 def _snapshot_to_text(snap: CapturedSnapshot) -> str:
-    return (
+    summary = (
         f"# score: {snap.score.overall:.3f}  "
         f"cycles: {len(snap.cycles)}  violations: {len(snap.violations)}"
     )
+    if snap.score.inputs.module_count == 0:
+        return f"{summary} ({VACUOUS_SCORE_NOTE})"
+    return summary
 
 
 def _diff_to_text(result: DiffReport) -> str:
