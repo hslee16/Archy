@@ -15,6 +15,7 @@ archy:owns        GeminiAdapter
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 
 from archy.install import paths
@@ -61,8 +62,8 @@ class GeminiAdapter(AgentAdapter):
             FileAction(
                 path=self.config_paths(scope, project_root)[0],
                 kind="mcp",
-                hold=hold_json_mcp,
-                render=render_json_mcp,
+                hold=partial(hold_json_mcp, jsonc=True),
+                render=partial(render_json_mcp, jsonc=True),
                 unrender=strip_json_mcp,
             ),
             instructions_action(instructions, scope, for_uninstall=for_uninstall),
