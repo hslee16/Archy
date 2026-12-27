@@ -43,7 +43,8 @@ targets, not contractual SLAs.
   tests, and archy itself never phones home. The entry they write runs
   `uvx archy mcp`, so your agent's launcher may download archy from PyPI.
 - The persistent cache (`.archy/index.db`) and history (`.archy/`) are local
-  files; deleting them is always safe.
+  files; deleting them is always safe. archy does not use a `.archy/` that is a
+  link, a link inside it, or a parse cache that git tracks.
 
 For the full list of what archy reads, writes and runs, each claim backed by a
 test, see [`docs/SAFETY.md`](docs/SAFETY.md).

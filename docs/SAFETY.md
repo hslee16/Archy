@@ -51,9 +51,12 @@ the install path to stay off the network.
 ## Subprocesses
 
 Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
-`gitlog.py`, `hotspots.py` and `history.py`. None uses a shell, `os.system`,
+`gitlog.py`, `hotspots.py`, `history.py` and `state_paths.py`. None uses a shell, `os.system`,
 `os.popen` or `Popen`.
 (`test_only_git_modules_use_subprocess`)
+
+Before it reads an existing parse cache, archy also runs
+`git -c core.fsmonitor=false -C <project> ls-files -z -- :(icase).archy`.
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
@@ -149,6 +152,10 @@ files, another server already in the file is kept through install and uninstall
 `archy install` only configures the agents it detects; `--target all` is what the test uses. The
 Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
+A local install or uninstall refuses a path that a link takes outside the
+project, names where it leads, and changes nothing for any client. A global
+install follows your own links, as a dotfile manager needs.
+
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
 in place; the same holds for an edited Continue `archy.yaml`.
@@ -173,6 +180,10 @@ with a ref runs `git diff`, which may refresh the cached file times in
 `.git/index` without changing what is staged
 ([#1803](https://github.com/hslee16/archy/issues/1803)). Apart from those, no tool writes anywhere in the
 project or your home directory. Deleting `.archy/` is always safe.
+
+`.archy/` arrives with the repository, so archy refuses one that is a link, a
+link inside it, and an `index.db` that git tracks, and says which. A committed
+`history.jsonl` or `baseline.json` that is a regular file is used as usual.
 
 ## What this page does not claim
 
