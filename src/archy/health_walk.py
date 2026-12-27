@@ -33,13 +33,31 @@ def _collect(
     pending = [(node, prefix, in_class)]
     while pending:
         current, current_prefix, current_in_class = pending.pop()
-        if isinstance(current, Function):
-            found.append((f"{current_prefix}{current.name}", current, current_in_class))
-            continue
-        for child in reversed(list(ast.iter_child_nodes(current))):
-            if isinstance(child, Function):
-                pending.append((child, current_prefix, current_in_class))
-            elif isinstance(child, ast.ClassDef):
-                pending.append((child, f"{current_prefix}{child.name}.", True))
-            elif isinstance(child, _BLOCKS):
-                pending.append((child, current_prefix, current_in_class))
+        current_found, children = _visit(current, current_prefix, current_in_class)
+        found.extend(current_found)
+        pending.extend(children)
+
+
+def _visit(
+    node: ast.AST, prefix: str, in_class: bool
+) -> tuple[list[tuple[str, Function, bool]], list[tuple[ast.AST, str, bool]]]:
+    """Return the function finding and the children to visit for one node."""
+    if isinstance(node, Function):
+        return [(f"{prefix}{node.name}", node, in_class)], []
+    children = []
+    for child in reversed(list(ast.iter_child_nodes(node))):
+        children.extend(_child_entries(child, prefix, in_class))
+    return [], children
+
+
+def _child_entries(
+    child: ast.AST, prefix: str, in_class: bool
+) -> list[tuple[ast.AST, str, bool]]:
+    """Return zero or one pending entries for a child node."""
+    if isinstance(child, Function):
+        return [(child, prefix, in_class)]
+    if isinstance(child, ast.ClassDef):
+        return [(child, f"{prefix}{child.name}.", True)]
+    if isinstance(child, _BLOCKS):
+        return [(child, prefix, in_class)]
+    return []
