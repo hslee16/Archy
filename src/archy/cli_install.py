@@ -264,6 +264,12 @@ class _TargetArgs(BaseModel):
     no_permissions: bool
 
     @property
+    def auto(self) -> bool:
+        from archy.install.runner import TARGET_AUTO
+
+        return self.target.strip().lower() == TARGET_AUTO
+
+    @property
     def seed_permissions(self) -> bool:
         return not self.no_permissions
 
@@ -334,17 +340,28 @@ def install(print_id: str | None, full: bool, force: bool, **shared: _SharedOpti
 
     if result is None:
         return
-    _echo_install_result(result)
+    _echo_result(result, installing=True)
 
 
-def _echo_install_result(result) -> None:
-    paths_written = result.all_paths()
-    click.echo(f"Wrote {len(paths_written)} file(s):")
-    for path in paths_written:
-        click.echo(f"  {path}")
-    for note in result.all_notes():
-        click.echo(note)
-    click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+def _report_skipped(skipped: tuple[str, ...]) -> None:
+    for reason in skipped:
+        click.echo(f"Skipped {reason}", err=True)
+    if skipped:
+        raise click.exceptions.Exit(1)
+
+
+def _echo_result(result, *, installing: bool) -> None:
+    if result.results:
+        verb = "Wrote" if installing else "Cleaned up"
+        touched = result.all_paths()
+        click.echo(f"{verb} {len(touched)} file(s):")
+        for path in touched:
+            click.echo(f"  {path}")
+        for note in result.all_notes():
+            click.echo(note)
+        if installing:
+            click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+    _report_skipped(result.skipped)
 
 
 def _echo_stale_blocks(adapters, project_root: Path) -> None:
@@ -402,6 +419,7 @@ def _run_install_confirmed(args: _TargetArgs, *, force: bool):
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
+        skip_refused=args.auto,
     )
 
 
@@ -434,12 +452,7 @@ def uninstall(dry_run: bool, **shared: _SharedOption) -> None:
 
     if result is None:
         return
-    touched = result.all_paths()
-    click.echo(f"Cleaned up {len(touched)} file(s):")
-    for path in touched:
-        click.echo(f"  {path}")
-    for note in result.all_notes():
-        click.echo(note)
+    _echo_result(result, installing=False)
 
 
 def _uninstall_dry_run(args: _TargetArgs) -> None:
@@ -454,9 +467,11 @@ def _uninstall_dry_run(args: _TargetArgs) -> None:
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
+        skip_refused=args.auto,
         write_system=ws,
     )
-    _echo_uninstall_preview(ws, result.all_notes())
+    _echo_uninstall_preview(ws, result.all_notes(), skipped=bool(result.skipped))
+    _report_skipped(result.skipped)
 
 
 def _run_uninstall_confirmed(args: _TargetArgs):
@@ -472,10 +487,11 @@ def _run_uninstall_confirmed(args: _TargetArgs):
         _scope_of(args.location),
         project_root=args.project_root,
         seed_permissions=args.seed_permissions,
+        skip_refused=args.auto,
     )
 
 
-def _echo_uninstall_preview(ws: DryRunWriteSystem, notes: list[str]) -> None:
+def _echo_uninstall_preview(ws: DryRunWriteSystem, notes: list[str], *, skipped: bool) -> None:
     """What `uninstall` would delete and strip, once per file (#1041)."""
     for path in dict.fromkeys(ws.removed):
         click.echo(f"delete {path}")
@@ -483,7 +499,7 @@ def _echo_uninstall_preview(ws: DryRunWriteSystem, notes: list[str]) -> None:
         click.echo(f"strip  {path}")
     for note in notes:
         click.echo(note)
-    if not any((ws.removed, ws.records, notes)):
+    if not any((ws.removed, ws.records, notes, skipped)):
         click.echo("Nothing to remove; archy is not installed for these targets.")
 
 

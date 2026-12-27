@@ -109,7 +109,8 @@ from archy.scan_config import graph_kwargs, resolve_max_modules
     is_flag=True,
     default=False,
     help="Derive a per-module header block (what it owns, what mirrors it, whether a "
-    "finding here gates) and print it. Prints only; add --write to put it in the files.",
+    "finding here gates) and print it. Add --write to put it in the files. "
+    "Cannot be combined with --module, --min-family or --top.",
 )
 @click.option(
     "--write",
@@ -163,7 +164,7 @@ def conventions(
     # Before the `--module` early return, or the flags it cannot honour are
     # parsed and dropped on the floor.
     _require_headers_flags(emit_headers, write, check_headers, module)
-    if module:
+    if module is not None:
         _echo_module_view(path, module, include_tests=include_tests, fmt=fmt)
         return
     report = _census_or_exit(path, min_family=min_family, include_tests=include_tests)
@@ -397,11 +398,19 @@ def _require_headers_flags(
     Someone running that in a script would believe a header had been written.
     """
     _require_consistent_header_flags(emit_headers, write, check)
-    if module and any((emit_headers, write, check)):
+    if not emit_headers:
+        return
+    if module is not None:
         raise click.UsageError(
             "--module reports on one module; --emit-headers derives blocks for the whole tree. "
             "Run them separately."
         )
+    # A different family threshold makes a plain --check disagree with --write.
+    # Headers are unranked, so --top would have no effect.
+    ctx = click.get_current_context()
+    for param, flag in (("min_family", "--min-family"), ("top_n", "--top")):
+        if ctx.get_parameter_source(param) is click.core.ParameterSource.COMMANDLINE:
+            raise click.UsageError(f"{flag} cannot be combined with --emit-headers.")
 
 
 def _require_consistent_header_flags(emit_headers: bool, write: bool, check: bool) -> None:

@@ -57,6 +57,8 @@ dependencies = [
 
 [project.optional-dependencies]
 contracts = [
+    # Earlier releases panic in the Rust scanner on an unreadable source (#2017).
+    "grimp>=3.18",
     # Wraps import-linter for `archy contracts` and the `archy_contracts`
     # MCP tool. The upper bound matters: the wrap depends on a non-public
     # entry point (`_register_contract_types`) and on the `UserOptions`
@@ -77,6 +79,7 @@ Issues = "https://github.com/hslee16/archy/issues"
 
 [dependency-groups]
 dev = [
+    "grimp>=3.18",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "ruff>=0.6",

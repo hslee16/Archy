@@ -31,7 +31,7 @@ shape; `pyproject.toml` caps the range at the newest tested minor, and
 breaks loudly.
 
 archy:owns        ContractsConfigError, ContractsNotAvailable, ContractsResult,
-                  run_contracts
+                  ContractsSourceError, run_contracts
 archy:mirrored-by ContractsConfigError -> archy.cli_check, archy.mcp_runs_contracts,
                   ContractsNotAvailable -> archy.cli_check, archy.mcp_runs_contracts,
                   run_contracts -> archy.cli_check, archy.mcp_runs_contracts
@@ -156,7 +156,27 @@ class ContractsNotAvailable(RuntimeError):
 
 
 class ContractsConfigError(RuntimeError):
-    """Raised when the .importlinter file is missing or invalid."""
+    """Raised when a contract or its inputs could not be checked."""
+
+
+class ContractsSourceError(ContractsConfigError):
+    """The scanner could not read the modules a contract covers."""
+
+
+@contextlib.contextmanager
+def _scanning_sources() -> Iterator[None]:
+    """Both module discovery and the report call grimp's native scanner."""
+    try:
+        yield
+    except BaseException as exc:
+        # PyO3's panic type is not importable. Let interrupts and all other
+        # unexpected failures through, including ordinary Python exceptions.
+        kind = type(exc)
+        native_panic = (kind.__module__, kind.__name__) == ("pyo3_runtime", "PanicException")
+        if not isinstance(exc, OSError) and not native_panic:
+            raise
+        reason = " ".join(str(exc).splitlines()) or kind.__name__
+        raise ContractsSourceError(f"could not scan contract sources: {reason}") from exc
 
 
 def run_contracts(
@@ -467,7 +487,8 @@ def _drive_import_linter(
             imports.serve(_root_packages(user_options))
         if vet_roots is not None:
             vet_roots(user_options)
-        report = _silenced_consoles()(create_report)(user_options, cache_dir=None)
+        with _scanning_sources(), _silenced_consoles():
+            report = create_report(user_options, cache_dir=None)
     except (
         configparser.Error,
         FileNotFoundError,
@@ -918,8 +939,9 @@ def _same_file(location: str, scanned: Path) -> bool:
 def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
     """The modules import-linter will check.
 
-    A tree grimp cannot read gives none here, and the run itself reports why. A
-    source archy refuses to read raises `ContractsConfigError` here.
+    Leave invalid package names and syntax to the report. A failed source
+    read cannot give a verdict, so refuse before the second scan. A source
+    archy refuses to read raises `ContractsConfigError` here.
     """
     import grimp
     from grimp.exceptions import GrimpException
@@ -929,6 +951,7 @@ def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
         # This is the first place grimp opens the sources.
         _reject_unread_sources(project_dir, roots)
         try:
-            return grimp.build_graph(*roots, cache_dir=None).modules
-        except (GrimpException, OSError, SyntaxError, ValueError):
+            with _scanning_sources():
+                return grimp.build_graph(*roots, cache_dir=None).modules
+        except (GrimpException, SyntaxError, ValueError):
             return ()

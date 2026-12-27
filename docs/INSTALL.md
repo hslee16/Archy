@@ -68,8 +68,7 @@ name the file and the line. Delete that marker, or add the end marker right afte
 archy's text and before anything of yours, then re-run. A marker counts only
 when it is alone on its line. Quoted with text on both sides (in backticks, say)
 it is your text and is ignored; with text on one side only the file is refused,
-since it could be either. Neither writes anything
-when it refuses. Cursor's and Continue's rules files are archy's own,
+since it could be either. Cursor's and Continue's rules files are archy's own,
 but are treated the same way: uninstall removes archy's block and deletes the file
 only when nothing else is in it, so text you added there, or reach through a link
 to it, is kept.
@@ -246,11 +245,18 @@ layout beyond archy's part:
 Two shapes of `config.toml` cannot be edited in place: `mcp_servers` written
 inline (`mcp_servers = { ... }`, even `{}` or holding only other servers, which
 blocks install), and an archy entry written inline or as dotted keys. Without
-comments, archy rewrites the whole file. With comments it refuses, and writes
-nothing for any client in that run. To fix the first, delete the `mcp_servers =`
+comments, archy rewrites the whole file. With comments it refuses to edit
+the file. To fix the first, delete the `mcp_servers =`
 line and add one `[mcp_servers.<name>]` table per server at the end of the file.
 For the second, delete the archy entry (a `[mcp_servers.archy]` table at the end
 of the file works instead).
+
+If Gemini's `settings.json` or `opencode.json` contains comments, archy leaves
+the file alone, even with `--force`. Install and `--print-config` show the entry
+to merge by hand. If the server list already exists, add just the `archy`
+entry to it. Uninstall tells you which entry to remove. Check `GEMINI.md`
+or `AGENTS.md` for a remaining archy instruction block. Another client may
+still use a shared `AGENTS.md`.
 
 ## Flag reference
 
@@ -263,6 +269,10 @@ whole file instead, secrets included);
 
 - `--target` accepts `auto` (detected clients only), `all` (every known client),
   or a comma list of ids (`claude,cursor,codex,opencode,continue,copilot,gemini`).
+  With `auto` (the default), if a client fails the checks before writing,
+  archy skips that client, explains why on stderr and exits 1 after processing
+  the others. This applies to install, uninstall and the uninstall preview.
+  With `all` or named clients, a refusal stops the whole run before any writes.
 - `--location` is `global` (default) or `local`.
 - `--no-permissions` leaves Claude's allowlist untouched in both directions.
 

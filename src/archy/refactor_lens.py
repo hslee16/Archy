@@ -29,7 +29,12 @@ from archy.gitlog import (
     resolve_since_log_args,
 )
 from archy.hotspots import _hotspot_rank_key
-from archy.refactor_notes import FusedNoteInputs, empty_window_note, fused_refactor_note
+from archy.refactor_notes import (
+    EMPTY_SCAN_NOTE,
+    FusedNoteInputs,
+    empty_window_note,
+    fused_refactor_note,
+)
 
 
 class RefactorNoteInputs(BaseModel):
@@ -39,6 +44,7 @@ class RefactorNoteInputs(BaseModel):
 
     lens: str
     has_rows: bool
+    modules_scanned: int | None = None
     git_available: bool | None
     min_risk: float
     missing_git: str
@@ -75,6 +81,8 @@ def refactor_note(note: RefactorNoteInputs) -> str | None:
     to structural-only off git. A non-empty single-lens result needs no note.
     An empty --since window is named so it is not mistaken for a calm codebase.
     """
+    if note.modules_scanned == 0:
+        return EMPTY_SCAN_NOTE
     if note.lens == "fused":
         return fused_refactor_note(
             FusedNoteInputs(
