@@ -53,9 +53,9 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
+from archy.gitcmd import git_command, git_env
 from archy.gitlog import (
     fatal_line,
-    git_env,
     no_history_phrase,
     resolve_repo_root,
     tracked_links,
@@ -155,7 +155,7 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
     """The commit behind each line of `file` (1-based line number to sha)."""
     try:
         out = subprocess.run(
-            ["git", "-C", str(root), "blame", "-w", "-p", "--", file],
+            git_command(root, "blame", "-w", "-p", "--", file),
             capture_output=True,
             text=True,
             errors="surrogateescape",
@@ -199,7 +199,7 @@ def _blame_path(root: Path, file: str) -> str:
 
 def _tracked_python_files(root: Path) -> list[str]:
     out = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--", "*.py"],
+        git_command(root, "ls-files", "--", "*.py"),
         capture_output=True,
         text=True,
         check=False,

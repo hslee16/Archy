@@ -18,7 +18,7 @@ a ``<ref>..HEAD`` range, passes real dates through, and refuses garbage.
 
 archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusEntry,
                   NoCommitsError, argument_message, changed_files_since,
-                  changed_python_since, fatal_line, fold_rename, git_churn, git_env,
+                  changed_python_since, fatal_line, fold_rename, git_churn,
                   git_failure, git_visible_python, head_failure, history_failure,
                   is_ancestor_of_head, is_shallow_history, no_history_phrase,
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archy.disk_names import DiskNames
+from archy.gitcmd import git_command, git_env
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -131,28 +132,13 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
     read the exit code themselves.
     """
     return subprocess.run(
-        ["git", "-C", str(repo), *args],
+        git_command(repo, *args),
         capture_output=True,
         text=True,
         errors="surrogateescape",
         check=check,
         env=git_env(),
     )
-
-
-def git_env() -> dict[str, str]:
-    """The environment for `git -C <project>` commands.
-
-    A git hook exports `GIT_DIR` (and sometimes `GIT_WORK_TREE`); with either
-    set, `-C` no longer makes git discover the worktree from the directory it
-    was given. A pre-commit hook running archy on a subdirectory then resolves
-    the wrong top-level and scans the wrong files (#1622). Strip just those two
-    discovery overrides and let `-C` do what the caller asked.
-    """
-    env = os.environ.copy()
-    env.pop("GIT_DIR", None)
-    env.pop("GIT_WORK_TREE", None)
-    return env
 
 
 def is_shallow_history(root: Path) -> bool:
@@ -190,7 +176,7 @@ def git_failure(repo: Path, *args: str) -> str | None:
     """
     try:
         proc = subprocess.run(
-            ["git", "-C", str(repo), *args],
+            git_command(repo, *args),
             capture_output=True,
             text=True,
             errors="replace",
@@ -578,7 +564,9 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     present, removed = _status_paths(iter(diff))
     present.update(untracked)
     for path, old in _gitlinks(repo, ref).items():
-        if path in present or path in removed:
+        # git is told not to look inside submodules, so a checked-out one is asked
+        # here even when the diff did not name it.
+        if path in present or path in removed or (repo / path / ".git").exists():
             expanded, gone = _submodule_changes(repo, path, old)
             present.update(expanded)
             removed.update(gone)
@@ -729,17 +717,15 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
     # NUL-delimited paths: without it, git C-quotes a path containing a quote,
     # backslash, tab or newline, and that quoted name never joins to a graph
     # node (#1628).
-    cmd = [
-        "git",
-        "-C",
-        str(repo_root),
+    cmd = git_command(
+        repo_root,
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",  # The commit of each entry, for `_link_commits`.
-    ]
+    )
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
     try:

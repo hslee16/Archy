@@ -13,7 +13,7 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 | | |
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
-| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
+| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show`, `config` (to list filter names) or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
 | Your analysed code | Parsed with tree-sitter, never imported or executed, unless you opt in to custom contract types (below). |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
@@ -51,7 +51,7 @@ the install path to stay off the network.
 ## Subprocesses
 
 Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
-`gitlog.py`, `hotspots.py`, `history.py` and `state_paths.py`. None uses a shell, `os.system`,
+`gitcmd.py`, `gitlog.py`, `hotspots.py`, `history.py` and `state_paths.py`. None uses a shell, `os.system`,
 `os.popen` or `Popen`.
 (`test_only_git_modules_use_subprocess`)
 
@@ -62,7 +62,7 @@ Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
 `ls-files -v -z` or `archive --format=tar <ref>`, with the arguments the test allows for each, and
-all eight subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
+all nine subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
 `archy diff --since REF` can leave paths a sparse checkout never reads out of the baseline. `log -z` only changes how the name-status records are delimited: NUL-delimited records keep quotes, tabs and newlines in paths raw, so their churn joins the graph node. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
 `archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
 that differ from a ref (`archy health --since REF`), and `ls-files --cached` the files
@@ -71,6 +71,13 @@ a ref could hold (`archy diff --since REF`). `archive` is what
 directory, which is removed afterwards, and never touches your working tree,
 index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
+
+Every call also turns off the settings in a repository's own git config that would
+start another program: the file system monitor, hooks, signature checks, filters,
+text conversion and external diff drivers. Filters from your global or system
+config still run. A partial clone is not allowed to fetch missing objects, so a
+command that needs one reports git's error instead.
+(`tests/test_git_config_commands.py`)
 
 A run that is killed can leave that directory behind. A later `--since` or
 `--compare-to` run using the same temp directory deletes your own abandoned

@@ -32,6 +32,7 @@ layers:
       - "archy.dsm_scope"
       - "archy.disk_names"
       - "archy.entrypoints"
+      - "archy.gitcmd"
       - "archy.gitlog"
       - "archy.instability"
       - "archy.reach"

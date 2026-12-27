@@ -12,7 +12,7 @@ A disk copy never replaces a file already written, so a file tracked at the ref 
 its content there even when it has since been untracked and ignored. The scan reads
 Python and `archy.yaml` only, so nothing else is copied.
 
-archy:owns        overlay_unarchived
+archy:owns        overlay_unarchived, through_link
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from archy.gitlog import git_env
+from archy.gitcmd import git_command, git_env
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 
 _SUBMODULE_MODE = "160000"
@@ -37,7 +37,7 @@ def _wanted(rel: str) -> bool:
 
 
 def _git(repo: Path, *args: str) -> bytes:
-    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, env=git_env())
+    proc = subprocess.run(git_command(repo, *args), capture_output=True, env=git_env())
     return proc.stdout if proc.returncode == 0 else b""
 
 
@@ -49,7 +49,7 @@ def overlay_unarchived(repo: Path, ref: str, into: Path) -> None:
     """Add to `into` (the extracted `ref`) the files its archive left out."""
     tracked, submodules = _tree_entries(repo, ref)
     for name in tracked:
-        if _wanted(name) and not (into / name).exists():
+        if _wanted(name) and _is_free(into, name):
             _write(into / name, _git(repo, "show", f"{ref}:{name}"))
     ignored = _names(_git(repo, "ls-files", "-z", "--others", "--ignored", "--exclude-standard"))
     on_disk = [*ignored, *(n for sub in submodules for n in _walk(repo, sub))]
@@ -87,11 +87,27 @@ def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
         for nested in _walk(repo, name.rstrip("/")):
             _copy_from_disk(repo, nested, into)
         return
-    target = into / name
-    if not _wanted(name) or target.exists():
+    if not _wanted(name) or not _is_free(into, name):
         return
     with contextlib.suppress(OSError):
-        _write(target, source.read_bytes())
+        _write(into / name, source.read_bytes())
+
+
+def through_link(into: Path, name: str) -> bool:
+    """True when a directory on the way to `name` under `into` is a link."""
+    parents = Path(name).parents
+    return any((into / parent).is_symlink() for parent in parents if parent.parts)
+
+
+def _is_free(into: Path, name: str) -> bool:
+    """True when `name` can be created: nothing is there, not even a dangling link,
+    and no link would carry the write elsewhere. Raises OSError for a link loop,
+    which leaves the copy unscannable."""
+    target = into / name
+    if target.is_symlink():
+        with contextlib.suppress(FileNotFoundError):
+            target.stat()
+    return not os.path.lexists(target) and not through_link(into, name)
 
 
 def _write(target: Path, data: bytes) -> None:

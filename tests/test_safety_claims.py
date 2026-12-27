@@ -63,6 +63,7 @@ SUBPROCESS_MODULES = frozenset(
         "coupling.py",
         "gitcheckout.py",
         "gitcheckout_overlay.py",
+        "gitcmd.py",
         "gitlog.py",
         "hotspots.py",
         "history.py",
@@ -70,7 +71,7 @@ SUBPROCESS_MODULES = frozenset(
     }
 )
 GIT_SUBCOMMANDS = frozenset(
-    {"rev-parse", "log", "archive", "blame", "diff", "ls-files", "ls-tree", "show"}
+    {"rev-parse", "log", "archive", "blame", "config", "diff", "ls-files", "ls-tree", "show"}
 )
 # `git archive` only writes the tree to stdout; `diff --since` extracts it elsewhere.
 GIT_ARCHIVE_ARGS = frozenset({"--format=tar", "HEAD"})
@@ -88,8 +89,24 @@ GIT_REV_PARSE_ARGS = frozenset(
 )
 GIT_LOG_ARGS = frozenset({"-M", "-z", "--name-status", "--format=", "--format=%H", "-1"})
 # `blame` reads line history, `diff` and `ls-files` list paths: none can write.
-GIT_BLAME_ARGS = frozenset({"-w", "-p", "--", "pkg/a.py"})
-GIT_DIFF_ARGS = frozenset({"--name-status", "-z", "-M", "HEAD", "--"})
+GIT_BLAME_ARGS = frozenset({"--no-textconv", "-w", "-p", "--", "pkg/a.py"})
+GIT_DIFF_ARGS = frozenset(
+    {"--name-status", "-z", "-M", "HEAD", "--", "--no-ext-diff", "--no-textconv"}
+    | {"--ignore-submodules=dirty"}
+)
+# Only ever reads the names of the configured filters.
+GIT_CONFIG_ARGS = frozenset({"--show-scope", "--name-only", "-z", "--get-regexp", r"^filter\."})
+# What goes before the subcommand on every call. Each one switches off a command the
+# repository's config could name; anything else there must fail.
+GIT_GLOBAL_ARGS = [
+    "--no-pager",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={os.devnull}",
+    "-c",
+    "log.showSignature=false",
+]
 GIT_LS_FILES_ARGS = frozenset(
     {"--cached", "--others", "--ignored", "--exclude-standard", "-v", "-z", "--", "*.py"}
 )
@@ -509,12 +526,13 @@ def _run_matrix_recording_spawns(proj_commands: list[list[str]]) -> list[list[st
 def _is_read_only_git_arg(subcommand: str, arg: str) -> bool:
     """Is `arg` one archy may pass to this git subcommand?"""
     if subcommand == "show":
-        return arg.startswith("HEAD:")
+        return arg in {"--no-ext-diff", "--no-textconv"} or arg.startswith("HEAD:")
     if subcommand == "rev-parse":
         return arg in GIT_REV_PARSE_ARGS or arg.startswith("--since=") or arg.endswith("^{commit}")
     exact = {
         "archive": GIT_ARCHIVE_ARGS,
         "blame": GIT_BLAME_ARGS,
+        "config": GIT_CONFIG_ARGS,
         "diff": GIT_DIFF_ARGS,
         "ls-files": GIT_LS_FILES_ARGS,
         "ls-tree": GIT_LS_TREE_ARGS,
@@ -522,23 +540,38 @@ def _is_read_only_git_arg(subcommand: str, arg: str) -> bool:
     if subcommand in exact:
         return arg in exact[subcommand]
     # What is left is `log`, which also takes a date floor and a revision range.
-    return arg in GIT_LOG_ARGS | {"--root"} or arg.startswith("--since=") or ".." in arg
+    if arg.startswith("-"):
+        flags = GIT_LOG_ARGS | {"--root", "--no-ext-diff", "--no-textconv"}
+        return arg in flags or arg.startswith("--since=")
+    return ".." in arg
+
+
+@pytest.mark.parametrize("arg", ["--output=../x", "--output=a..b", "-o..", "-c"])
+def test_a_flag_holding_two_dots_is_not_a_revision_range(arg: str):
+    assert not _is_read_only_git_arg("log", arg)
+    assert _is_read_only_git_arg("log", "v1..HEAD")
+
+
+@pytest.mark.parametrize("extra", [["-c", "core.pager=x"], ["--exec-path=/x"]])
+def test_an_unexpected_global_option_fails_the_audit(extra: list[str]):
+    argv = ["git", "-C", ".", *GIT_GLOBAL_ARGS, *extra, "log"]
+    with pytest.raises(AssertionError, match="log"):
+        _assert_read_only_git([argv])
 
 
 def _assert_read_only_git(recorded: list[list[str]]) -> None:
     assert recorded, "no subprocess ran, so this test observed nothing"
-    # The one global option archy sets: print non-ASCII paths as UTF-8, not octal-escaped.
-    # It only changes how git renders names; any other `-c` must still fail below.
-    recorded = [
-        [*a[:3], *a[5:]] if a[3:5] == ["-c", "core.quotePath=false"] else a for a in recorded
-    ]
+    start = 3 + len(GIT_GLOBAL_ARGS)
+    subcommands = set()
     for argv in recorded:
         assert argv[0] == "git", argv
         assert argv[1] == "-C", argv
-        assert argv[3] in GIT_SUBCOMMANDS, argv
-        bad = [a for a in argv[4:] if not _is_read_only_git_arg(argv[3], a)]
-        assert bad == [], argv
-    assert {argv[3] for argv in recorded} == GIT_SUBCOMMANDS
+        assert argv[3:start] == GIT_GLOBAL_ARGS, argv
+        subcommand, args = argv[start], argv[start + 1 :]
+        assert subcommand in GIT_SUBCOMMANDS, argv
+        assert [a for a in args if not _is_read_only_git_arg(subcommand, a)] == [], argv
+        subcommands.add(subcommand)
+    assert subcommands == GIT_SUBCOMMANDS
 
 
 _SPAWN_MATRIX = [*READ_ONLY_COMMANDS, ["score", ".", "--record"]]

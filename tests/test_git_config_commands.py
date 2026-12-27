@@ -1,0 +1,235 @@
+"""A repository's own git config must not make archy's git calls start a program.
+
+Each case first runs the same git command bare and requires the marker to appear, so
+a fixture that stopped reaching its setting fails instead of passing on nothing.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy import gitcmd
+from archy.cli import main
+from archy.gitcmd import git_command, git_env
+from tests.git_helpers import git
+
+pytestmark = pytest.mark.skipif("sys.platform == 'win32'", reason="marker is a shell script")
+
+
+def _make_repo(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """`(repo, marker, script)`: two commits, and a script that records each run."""
+    repo, marker = tmp_path / "repo", tmp_path / "ran"
+    (repo / "pkg").mkdir(parents=True)
+    script = tmp_path / "mark.sh"
+    script.write_text(f"#!/bin/sh\necho ran >> '{marker}'\ncat 2>/dev/null\n")
+    script.chmod(0o755)
+    git(repo, "init", "-q")
+    (repo / "pkg" / "__init__.py").write_text("")
+    (repo / "pkg" / "a.py").write_text("def f():\n    return 1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "one")
+    (repo / "pkg" / "a.py").write_text("def f():\n    return 2\n")
+    git(repo, "commit", "-qam", "two")
+    return repo, marker, script
+
+
+def _dirty(repo: Path) -> None:
+    (repo / "pkg" / "a.py").write_text("def f():\n    return 30\n")
+
+
+def _attributes(repo: Path, line: str) -> None:
+    (repo / ".git" / "info").mkdir(exist_ok=True)
+    (repo / ".git" / "info" / "attributes").write_text(line + "\n")
+
+
+def _fsmonitor(repo: Path, script: Path) -> None:
+    git(repo, "config", "core.fsmonitor", str(script))
+
+
+def _filter(key: str):
+    def arm(repo: Path, script: Path) -> None:
+        git(repo, "config", f"filter.odd.name.{key}", str(script))
+        git(repo, "config", "filter.odd.name.required", "true")
+        _attributes(repo, "*.py filter=odd.name")
+        _dirty(repo)
+
+    return arm
+
+
+def _included_filter(repo: Path, script: Path) -> None:
+    (repo / ".git" / "more").write_text(f'[filter "x"]\n\tclean = {script}\n')
+    git(repo, "config", "include.path", "more")
+    _attributes(repo, "*.py filter=x")
+    _dirty(repo)
+
+
+def _worktree_filter(repo: Path, script: Path) -> None:
+    git(repo, "config", "extensions.worktreeConfig", "true")
+    git(repo, "config", "--worktree", "filter.x.clean", str(script))
+    _attributes(repo, "*.py filter=x")
+    _dirty(repo)
+
+
+def _textconv(repo: Path, script: Path) -> None:
+    git(repo, "config", "diff.x.textconv", str(script))
+    _attributes(repo, "*.py diff=x")
+
+
+def _external_diff(repo: Path, script: Path) -> None:
+    git(repo, "config", "diff.external", str(script))
+    _dirty(repo)
+
+
+def _hook(repo: Path, script: Path) -> None:
+    hook = repo / ".git" / "hooks" / "post-index-change"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_bytes(script.read_bytes())
+    hook.chmod(0o755)
+    # A stale stat cache is what makes git rewrite the index.
+    _stale_stat(repo)
+
+
+def _stale_stat(repo: Path, at: int = 1_000_000) -> None:
+    os.utime(repo / "pkg" / "a.py", (at, at))
+
+
+def _signature(repo: Path, script: Path) -> None:
+    head = subprocess.run(
+        git_command(repo, "cat-file", "commit", "HEAD"),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    headers, message = head.split("\n\n", 1)
+    signed = (
+        f"{headers}\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----"
+    )
+    sha = subprocess.run(
+        ["git", "-C", str(repo), "hash-object", "-t", "commit", "-w", "--stdin"],
+        input=f"{signed}\n\n{message}",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    git(repo, "update-ref", "HEAD", sha)
+    git(repo, "config", "log.showSignature", "true")
+    git(repo, "config", "gpg.program", str(script))
+
+
+def _lazy_fetch(repo: Path, script: Path) -> None:
+    """A partial clone whose missing blob is fetched over a transport that runs a command."""
+    blob = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD:pkg/a.py"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+    # git waits for this one to speak, so it must not wait on git with `cat`.
+    silent = script.with_name("silent.sh")
+    silent.write_text(script.read_text().replace("cat 2>/dev/null\n", "exit 1\n"))
+    silent.chmod(0o755)
+    for key, value in (
+        ("core.repositoryformatversion", "1"),
+        ("extensions.partialclone", "origin"),
+        ("remote.origin.promisor", "true"),
+        ("remote.origin.url", f"ext::{silent}"),
+        ("protocol.ext.allow", "always"),
+    ):
+        git(repo, "config", key, value)
+
+
+_DIFF = ("diff", "--name-status", "-z", "-M", "HEAD", "--")
+_BLAME = ("blame", "-w", "-p", "--", "pkg/a.py")
+_ARCHIVE = ("archive", "--format=tar", "HEAD")
+_LS = ("ls-files", "--", "*.py")
+_LOG = ("log", "-1", "--format=%H")
+_SHOW = ("show", "HEAD:pkg/a.py")
+
+# (id, setting, command archy runs, the same command as bare git needs to reach it)
+_ROUTES = [
+    ("fsmonitor-ls-files", _fsmonitor, _LS, _LS),
+    ("fsmonitor-blame", _fsmonitor, _BLAME, _BLAME),
+    ("clean-blame", _filter("clean"), _BLAME, _BLAME),
+    ("process-blame", _filter("process"), _BLAME, _BLAME),
+    ("clean-diff", _filter("clean"), _DIFF, _DIFF),
+    ("smudge-archive", _filter("smudge"), _ARCHIVE, _ARCHIVE),
+    ("included-filter", _included_filter, _BLAME, _BLAME),
+    ("worktree-filter", _worktree_filter, _BLAME, _BLAME),
+    ("textconv-blame", _textconv, _BLAME, _BLAME),
+    ("external-diff", _external_diff, ("diff", "HEAD"), ("diff", "HEAD")),
+    # A bare `diff` rewrites a stale index; no command archy runs is known to.
+    ("index-hook", _hook, ("diff",), ("diff",)),
+    ("signature-log", _signature, _LOG, _LOG),
+    ("lazy-fetch-show", _lazy_fetch, _SHOW, _SHOW),
+]
+
+
+@pytest.mark.parametrize("arm, ours, bare", [r[1:] for r in _ROUTES], ids=[r[0] for r in _ROUTES])
+def test_repository_config_starts_no_program(tmp_path: Path, arm, ours, bare):
+    repo, marker, script = _make_repo(tmp_path)
+    arm(repo, script)
+    subprocess.run(["git", "-C", str(repo), *bare], capture_output=True, check=False, timeout=60)
+    assert marker.exists(), "bare git no longer reaches this setting"
+    marker.unlink()
+    if arm is _hook:
+        _stale_stat(repo, at=2_000_000)
+
+    subprocess.run(
+        git_command(repo, *ours), capture_output=True, check=False, env=git_env(), timeout=60
+    )
+
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize(
+    "command", [["health", ".", "--since", "HEAD~1"], ["diff", ".", "--since", "HEAD~1"]]
+)
+def test_history_commands_start_no_program(tmp_path: Path, monkeypatch, command):
+    repo, marker, script = _make_repo(tmp_path)
+    _fsmonitor(repo, script)
+    git(repo, "config", "filter.x.clean", str(script))
+    git(repo, "config", "filter.x.smudge", str(script))
+    _attributes(repo, "*.py filter=x")
+    monkeypatch.chdir(repo)
+
+    result = CliRunner().invoke(main, command)
+
+    assert result.exit_code == 0, result.output
+    assert not marker.exists()
+
+
+def test_a_filter_from_the_users_own_config_still_runs(tmp_path: Path, monkeypatch):
+    repo, marker, script = _make_repo(tmp_path)
+    config = tmp_path / "global"
+    config.write_text(f'[filter "x"]\n\tsmudge = {script}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    _attributes(repo, "*.py filter=x")
+
+    subprocess.run(git_command(repo, *_ARCHIVE), capture_output=True, check=True, env=git_env())
+
+    assert marker.exists()
+
+
+def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeypatch):
+    repo, _marker, script = _make_repo(tmp_path)
+    git(repo, "config", "filter.x.clean", str(script))
+    real = gitcmd._config_filter_keys
+    monkeypatch.setattr(
+        gitcmd, "_config_filter_keys", lambda repo, *flags: None if flags else real(repo)
+    )
+
+    assert "filter.x.clean=" in git_command(repo, "blame")
+
+
+def test_a_filter_name_that_cannot_be_overridden_is_refused(tmp_path: Path):
+    repo, _marker, script = _make_repo(tmp_path)
+    git(repo, "config", "filter.a=b.clean", str(script))
+
+    with pytest.raises(ValueError, match="unsupported filter name"):
+        git_command(repo, "blame")
