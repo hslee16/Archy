@@ -207,6 +207,7 @@ def test_summarize_dsm_back_edge_sample_is_the_same_with_independent_cycles():
 
 
 def test_summarize_dsm_back_edge_sample_is_capped():
+    assert SUMMARY_BACK_EDGE_SAMPLE == 10
     # A fully-connected 8-node graph has many back-edges; the count is exact but
     # the listed sample is bounded.
     nodes = "abcdefgh"

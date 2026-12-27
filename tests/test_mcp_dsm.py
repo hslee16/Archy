@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from archy.dsm import DSM, DSMSummary
+from archy.dsm import DEFAULT_MAX_DSM_CELLS, DSM, DSMSummary
 from archy.graph import build_graph
 from archy.mcp import (
     DSMErrorPayload,
@@ -154,12 +154,18 @@ def test_dsm_summary_localizes_back_edges(tmp_path: Path):
 def test_dsm_full_oversized_returns_too_large(tmp_path: Path, monkeypatch):
     # The full matrix is capped; over the ceiling it refuses with an explicit
     # indicator pointing at the summary / focus / package escape hatches.
-    monkeypatch.setattr("archy.mcp_runs_graph.DEFAULT_MAX_DSM_CELLS", 2)
-    project = _fan_out_project(tmp_path, fan=5)  # 5 cells > cap of 2
+    assert DEFAULT_MAX_DSM_CELLS == 2000
+    project = _fan_out_project(tmp_path, fan=5)
+    monkeypatch.setattr("archy.mcp_runs_graph.DEFAULT_MAX_DSM_CELLS", 5)
+    full = _dsm(project, response_format="full")
+    assert isinstance(full, DSM)
+    assert len(full.cells) == 5
+
+    monkeypatch.setattr("archy.mcp_runs_graph.DEFAULT_MAX_DSM_CELLS", 4)
     result = _dsm(project, response_format="full")
     assert isinstance(result, DSMTooLargePayload)
     assert result.cell_count == 5
-    assert result.max_cells == 2
+    assert result.max_cells == 4
 
 
 def test_dsm_diff_ignores_response_format(acyclic_project: Path, tmp_path: Path):
