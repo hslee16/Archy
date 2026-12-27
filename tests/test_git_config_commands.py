@@ -221,14 +221,24 @@ def test_a_filter_from_the_users_own_config_still_runs(tmp_path: Path, monkeypat
 def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeypatch):
     repo, _marker, script = _make_repo(tmp_path)
     git(repo, "config", "filter.x.clean", str(script))
-    real = gitcmd._config_filter_keys
+    real = gitcmd._config_keys
     monkeypatch.setattr(
-        gitcmd, "_config_filter_keys", lambda repo, *flags: None if flags else real(repo)
+        gitcmd,
+        "_config_keys",
+        lambda repo, pattern, *flags: None if flags else real(repo, pattern),
     )
 
     # git 2.55 lets an empty `process` alone mask the other two; all are set anyway.
     emptied = {"filter.x.clean=", "filter.x.smudge=", "filter.x.process="}
     assert emptied <= set(git_command(repo, "blame"))
+
+
+def test_the_users_lfs_filter_is_switched_off_when_the_repository_extends_it(tmp_path: Path):
+    repo, _marker, script = _make_repo(tmp_path)
+    assert "filter.lfs.clean=" not in git_command(repo, "blame")
+    git(repo, "config", "lfs.extension.x.clean", str(script))
+
+    assert "filter.lfs.clean=" in git_command(repo, "blame")
 
 
 def test_a_filter_name_that_cannot_be_overridden_is_refused(tmp_path: Path):

@@ -92,20 +92,30 @@ def guard_cache_file(path: Path) -> None:
 
     The cache is also refused when git tracks it: its rows are trusted by
     content hash, so one that came with the checkout would decide what the
-    scan reports.
+    scan reports. In a repository git cannot answer for, the cache is deleted
+    and rebuilt instead.
     """
     guard_state_file(path)
     for suffix in _SQLITE_SIDECARS:
         guard_state_file(path.with_name(path.name + suffix))
-    if path.parent.name.casefold() == STATE_DIR and path.exists() and _tracked_by_git(path):
+    if path.parent.name.casefold() != STATE_DIR or not path.exists():
+        return
+    tracked = _tracked_by_git(path)
+    if tracked is None:
+        for stale in (path, *(path.with_name(path.name + s) for s in _SQLITE_SIDECARS)):
+            stale.unlink(missing_ok=True)
+    elif tracked:
         raise UnsafeStatePathError(
             f"{path} is tracked by git, and archy will not read a parse cache that came with "
             f"the repository. Remove it with `git rm -rf {STATE_DIR}/{path.name}`."
         )
 
 
-def _tracked_by_git(path: Path) -> bool:
-    """Whether git tracks `path`, or `.archy` itself (a submodule), under any letter case."""
+def _tracked_by_git(path: Path) -> bool | None:
+    """Whether git tracks `path`, or `.archy` itself (a submodule), under any letter case.
+
+    None when the project is in a repository and git could not say.
+    """
     try:
         listed = subprocess.run(
             git_command(path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}"),
@@ -114,6 +124,8 @@ def _tracked_by_git(path: Path) -> bool:
             check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
-        return False
+        project = path.parent.parent.resolve()
+        inside = any((above / ".git").exists() for above in (project, *project.parents))
+        return None if inside else False
     wanted = {STATE_DIR.encode(), f"{STATE_DIR}/{path.name}".casefold().encode()}
     return any(entry.lower() in wanted for entry in listed.split(b"\0"))

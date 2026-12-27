@@ -194,3 +194,26 @@ def test_every_saved_file_reader_is_capped(
 
     with pytest.raises(UnsafeStatePathError, match="larger than"):
         read(named)
+
+
+def test_a_cache_git_cannot_answer_for_is_rebuilt(tmp_path: Path) -> None:
+    project = _project(tmp_path)
+    # A `.git` git refuses to read, as with a repository owned by another user.
+    (project / ".git").write_text("not a repository\n")
+    cache = project / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_bytes(b"planted")
+
+    state_paths.guard_cache_file(cache)
+
+    assert not cache.exists()
+
+
+def test_a_cache_outside_any_repository_is_kept(tmp_path: Path) -> None:
+    cache = tmp_path / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_bytes(b"kept")
+
+    state_paths.guard_cache_file(cache)
+
+    assert cache.read_bytes() == b"kept"

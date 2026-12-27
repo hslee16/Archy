@@ -58,6 +58,7 @@ from archy.contracts_imports import ProjectImports
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_spellings import forbidden_contracts
+from archy.entrypoints import repo_root
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
@@ -67,6 +68,7 @@ from archy.layers import (
     is_floating_pattern,
     load_config,
 )
+from archy.layers_config import MAX_CONFIG_BYTES
 from archy.source_files import refusal
 
 if TYPE_CHECKING:
@@ -238,15 +240,28 @@ def _discovered_config(project_dir: Path) -> Path | None:
     section, since most projects have those files for other tools (#1227).
     """
     setup_cfg = project_dir / "setup.cfg"
-    if setup_cfg.is_file() and _cfg_has_section(setup_cfg):
+    if _is_config_file(setup_cfg, project_dir) and _cfg_has_section(setup_cfg):
         return setup_cfg
     candidate = project_dir / ".importlinter"
-    if candidate.is_file():
+    if _is_config_file(candidate, project_dir):
         return candidate
     pyproject = project_dir / "pyproject.toml"
-    if pyproject.is_file() and _toml_has_section(pyproject):
+    if _is_config_file(pyproject, project_dir) and _toml_has_section(pyproject):
         return pyproject
     return None
+
+
+def _is_config_file(path: Path, project_dir: Path) -> bool:
+    """Whether `path` is there to read; refused when archy will not read it.
+
+    It is found, not named by the caller, and a parse error quotes its lines.
+    """
+    if not path.is_file():
+        return False
+    reason = refusal(path, inside=repo_root(project_dir) or project_dir, limit=MAX_CONFIG_BYTES)
+    if reason is not None:
+        raise ContractsConfigError(f"contracts not run: {path}: {reason}")
+    return True
 
 
 def _cfg_has_section(path: Path) -> bool:
@@ -348,10 +363,22 @@ def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
     for root in roots:
         for base in (project_dir, project_dir / "src"):
             package = base.joinpath(*root.split("."))
-            for path in (package.with_name(f"{package.name}.py"), *package.rglob("*.py")):
+            for path in (package.with_name(f"{package.name}.py"), *_python_files(package)):
                 reason = None if path.is_dir() else refusal(path)
                 if reason is not None:
                     raise ContractsConfigError(f"contracts not run: {path}: {reason}")
+
+
+def _python_files(package: Path) -> Iterator[Path]:
+    """Every `.py` path under `package`, through linked directories, as grimp reads them."""
+    seen: set[str] = set()
+    for folder, subfolders, files in os.walk(package, followlinks=True):
+        real = os.path.realpath(folder)
+        if real in seen:
+            subfolders.clear()
+            continue
+        seen.add(real)
+        yield from (Path(folder, name) for name in (*files, *subfolders) if name.endswith(".py"))
 
 
 def _derive_user_options(

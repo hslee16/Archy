@@ -93,24 +93,33 @@ def _without_repository_filters(repo: Path) -> list[str]:
 
 
 def _repository_filters(repo: Path) -> set[str]:
-    scoped = _config_filter_keys(repo, "--show-scope")
+    keys = _repository_keys(repo, r"^filter\.")
+    # `filter.<name>.<variable>`, where the name may itself contain dots.
+    names = {key[len("filter.") : key.rindex(".")] for key in keys if key.count(".") >= 2}
+    # git-lfs, usually configured by the user, runs the extension commands it finds
+    # in the repository's config.
+    if _repository_keys(repo, r"^lfs\.extension\."):
+        names.add("lfs")
+    return names
+
+
+def _repository_keys(repo: Path, pattern: str) -> list[str]:
+    """The names matching `pattern` that the repository's own config sets."""
+    scoped = _config_keys(repo, pattern, "--show-scope")
     if scoped is None:
         # git before 2.26 cannot say where a key came from: treat all as the repository's.
-        keys = _config_filter_keys(repo) or []
-    else:
-        keys = [
-            key
-            for scope, key in zip(scoped[::2], scoped[1::2], strict=False)
-            if scope in _REPOSITORY_SCOPES
-        ]
-    # `filter.<name>.<variable>`, where the name may itself contain dots.
-    return {key[len("filter.") : key.rindex(".")] for key in keys if key.count(".") >= 2}
+        return _config_keys(repo, pattern) or []
+    return [
+        key
+        for scope, key in zip(scoped[::2], scoped[1::2], strict=False)
+        if scope in _REPOSITORY_SCOPES
+    ]
 
 
-def _config_filter_keys(repo: Path, *flags: str) -> list[str] | None:
-    """NUL-delimited fields of the configured `filter.*` keys, None if git refused."""
+def _config_keys(repo: Path, pattern: str, *flags: str) -> list[str] | None:
+    """NUL-delimited fields of the configured keys matching `pattern`, None if git refused."""
     proc = subprocess.run(
-        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", r"^filter\."],
+        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", pattern],
         capture_output=True,
         env=git_env(),
     )

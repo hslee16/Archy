@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import os
 import py_compile
 import sys
 from pathlib import Path
@@ -172,3 +173,29 @@ def test_a_root_package_is_located_but_cannot_be_imported(tmp_path: Path) -> Non
 
     assert not (package / "MARKER").exists()
     assert importlib.util.find_spec("untrusted_pkg") is None
+
+
+@pytest.mark.parametrize("name", [".importlinter", "setup.cfg", "pyproject.toml"])
+def test_a_discovered_config_linked_outside_is_not_quoted(tmp_path: Path, name: str) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (tmp_path / "secret").write_text("token-4f1a9\n")
+    (project / name).symlink_to(tmp_path / "secret")
+
+    with pytest.raises(ContractsConfigError, match="outside") as refused:
+        run_contracts(project)
+
+    assert "token-4f1a9" not in str(refused.value)
+
+
+def test_a_pipe_behind_a_linked_directory_is_refused(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    package = _project(project, "untrusted_pkg")
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    os.mkfifo(shared / "pipe.py")
+    (package / "linked").symlink_to(shared, target_is_directory=True)
+
+    with pytest.raises(ContractsConfigError, match="not a regular file"):
+        run_contracts(project)
