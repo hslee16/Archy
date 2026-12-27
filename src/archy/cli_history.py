@@ -27,7 +27,7 @@ from archy.cli_app import (
 from archy.cli_render_common import _gate_to_dict, _gate_to_text
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cli_render_depth import _depth_chain_json
-from archy.cli_render_github import diff_annotations, github_lines
+from archy.cli_render_github import diff_annotations, github_lines, inert_text
 from archy.cli_render_history import (
     _cycle_scan_to_dict,
     _cycles_to_json,
@@ -688,6 +688,8 @@ def _echo_diff(result, fmt: str, path: Path, *, strict: bool) -> None:
     if fmt == "github":
         for line in github_lines(diff_annotations(result, strict=strict, root=path)):
             click.echo(line)
+        click.echo(inert_text(_diff_to_text(result)))
+        return
     click.echo(_diff_to_text(result))
 
 

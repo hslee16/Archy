@@ -59,6 +59,18 @@ def escape_property(text: str) -> str:
     return escape_data(text).replace(":", "%3A").replace(",", "%2C")
 
 
+def inert_text(text: str) -> str:
+    """`text` with no line the Actions runner would read as a workflow command.
+
+    Text reports carry layer names, reasons and paths from the analysed project. The
+    runner trims a line before looking for `::`, and reads `##[` anywhere in one.
+    """
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(
+        f"| {line}" if line.lstrip().startswith("::") else line for line in lines
+    ).replace("##[", "## [")
+
+
 def _anchor_candidates(root: Path) -> tuple[Path, ...]:
     """Ordered workspace bases for GitHub `file=` anchoring (#1230)."""
     candidates: list[Path] = []
@@ -128,7 +140,7 @@ def github_lines(annotations: Sequence[Annotation]) -> list[str]:
             title = escape_property("archy: findings not annotated")
             lines.append(f"::notice title={title}::{escape_data(note)}")
             overflow.extend(rest)
-    lines.extend(_plain(a) for a in overflow)
+    lines.extend(inert_text(_plain(a)) for a in overflow)
     return lines
 
 
