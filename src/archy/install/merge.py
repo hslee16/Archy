@@ -184,6 +184,14 @@ def _comment_refusal(key: str, uninstalling: bool) -> InstallError:
     return InstallError(f"{reason}{advice}\n{snippet}")
 
 
+def _json_error(
+    text: str, exc: Exception, jsonc_key: str | None, uninstalling: bool
+) -> InstallError:
+    if jsonc_key and _commented_object(text):
+        return _comment_refusal(jsonc_key, uninstalling)
+    return InstallError(f"JSON decode error: {exc}")
+
+
 def _load_json_obj(
     existing: str | None, *, jsonc_key: str | None = None, uninstalling: bool = False
 ) -> JsonObj:
@@ -192,9 +200,7 @@ def _load_json_obj(
     try:
         loaded = json.loads(existing)
     except (ValueError, RecursionError) as exc:
-        if jsonc_key and _commented_object(existing):
-            raise _comment_refusal(jsonc_key, uninstalling) from exc
-        raise InstallError(f"JSON decode error: {exc}") from exc
+        raise _json_error(existing, exc, jsonc_key, uninstalling) from exc
     if not isinstance(loaded, dict):
         raise InstallError("expected a JSON object at the top level")
     return cast(JsonObj, loaded)
