@@ -218,6 +218,39 @@ def _assert_baseline_refused(project: Path, baseline: Path, message: str) -> Non
     assert result.model_dump() == {"error": message}
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("row", -1, "invalid row index -1"),
+        ("col", 2, "invalid col index 2"),
+        ("row", True, "invalid row index True"),
+        ("col", 0.5, "invalid col index 0.5"),
+        ("weight", float("nan"), "weight must be a finite number"),
+        ("weight", float("inf"), "weight must be a finite number"),
+        ("weight", False, "weight must be a finite number"),
+    ],
+)
+def test_dsm_refuses_invalid_cell(acyclic_project: Path, field: str, value: object, reason: str):
+    import json
+
+    baseline = acyclic_project / "bad.json"
+    cell = {"row": 0, "col": 1, "weight": 1}
+    payload = {
+        "ordering": ["a", "b"],
+        "groups": [],
+        "cells": [cell, {**cell, field: value}],
+        "group_by": "community",
+        "weight": "imports",
+    }
+    baseline.write_text(json.dumps(payload))
+    _assert_baseline_refused(
+        acyclic_project,
+        baseline,
+        f"{baseline} is not a DSM snapshot (write one with `archy dsm --format json`): "
+        f"cell 1: {reason}",
+    )
+
+
 def test_dsm_bad_baseline_returns_error_on_the_wire(acyclic_project: Path, tmp_path: Path):
     baseline = tmp_path / "bad.json"
     baseline.write_text("not json")
