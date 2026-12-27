@@ -28,7 +28,6 @@ from archy.mcp_payloads import (
 from archy.mcp_runs_brief import run_brief
 from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
 from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
-from archy.mcp_runs_core import resolve_against
 from archy.mcp_runs_diff import apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
 from archy.mcp_tool_descriptions import (
     ARCHY_BRIEF_DESCRIPTION,
@@ -39,14 +38,19 @@ from archy.mcp_tool_descriptions import (
     ARCHY_SIMULATE_DESCRIPTION,
     ARCHY_SNAPSHOT_DESCRIPTION,
 )
-from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _SNAPSHOT_ANNOTATIONS, _project_dir
+from archy.mcp_tools_common import (
+    _READ_ONLY_ANNOTATIONS,
+    _SNAPSHOT_ANNOTATIONS,
+    _inside_project,
+    _project_dir,
+)
 from archy.score_compare import TOLERANCE
 from archy.simulate import EdgeSpec, SimulateReport
 
 
-def _resolve_optional(root: Path, value: str | None) -> Path | None:
-    """A caller's path argument resolved against the project, or None when not given."""
-    return resolve_against(root, [Path(value)])[0] if value else None
+def _resolve_optional(root: Path, value: str | None, name: str) -> Path | None:
+    """A caller's path argument inside the project, or None when not given."""
+    return _inside_project(root, value, name) if value else None
 
 
 def register_archy_score(server: Server) -> None:
@@ -189,10 +193,10 @@ def register_archy_check(server: Server) -> None:
         contracts_config_path: str | None = None,
     ) -> CheckPayload | CheckErrorPayload:
         root = _project_dir(path)
-        config_file = _resolve_optional(root, config_path)
+        config_file = _resolve_optional(root, config_path, "config_path")
         result = run_check(root, config_path=config_file)
         if contracts and isinstance(result, CheckPayload):
-            contracts_file = _resolve_optional(root, contracts_config_path)
+            contracts_file = _resolve_optional(root, contracts_config_path, "contracts_config_path")
             scan_root = None if config_file is None else root
             result = _with_contracts(result, root, contracts_file, scan_root=scan_root)
         return result
@@ -223,7 +227,10 @@ def register_archy_diff(server: Server) -> None:
         since: str | None = None,
         strict_smells: bool = False,
     ) -> DiffReport | DiffErrorPayload:
-        report = run_diff(_project_dir(path), baseline=baseline, strict=strict, since=since)
+        root = _project_dir(path)
+        if baseline is not None:
+            _inside_project(root, baseline, "baseline")
+        report = run_diff(root, baseline=baseline, strict=strict, since=since)
         return apply_strict_smells(report, strict=strict) if strict_smells else report
 
 
