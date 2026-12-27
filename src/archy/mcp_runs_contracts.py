@@ -21,6 +21,7 @@ def run_contracts(
     from archy.contracts import (
         ContractsConfigError,
         ContractsNotAvailable,
+        ContractsSourceError,
         run_contracts,
     )
 
@@ -28,6 +29,8 @@ def run_contracts(
         result = run_contracts(path, config_filename=config_filename, archy_config=archy_config)
     except ContractsNotAvailable as exc:
         return ContractsPayload(available=False, error=str(exc))
+    except ContractsSourceError as exc:
+        raise ValueError(str(exc)) from exc
     except ContractsConfigError as exc:
         return ContractsPayload(available=True, error=str(exc))
 
