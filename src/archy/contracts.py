@@ -167,9 +167,8 @@ def _scanning_sources() -> Iterator[None]:
         # PyO3's panic type is not importable. Let interrupts and all other
         # unexpected failures through, including ordinary Python exceptions.
         kind = type(exc)
-        if not isinstance(exc, OSError) and (
-            kind.__module__ != "pyo3_runtime" or kind.__name__ != "PanicException"
-        ):
+        native_panic = (kind.__module__, kind.__name__) == ("pyo3_runtime", "PanicException")
+        if not isinstance(exc, OSError) and not native_panic:
             raise
         reason = " ".join(str(exc).splitlines()) or kind.__name__
         raise ContractsSourceError(f"could not scan contract sources: {reason}") from exc
