@@ -14,7 +14,7 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
 | Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
-| Your analysed code | Parsed with tree-sitter, never imported or executed. |
+| Your analysed code | Parsed with tree-sitter, never imported or executed, unless you opt in to custom contract types (below). |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
 
@@ -195,3 +195,12 @@ Other limits:
   paths it exercises; it does not audit their code.
 - **Release checksums.** PyPI publishes a SHA-256 for the wheel and the sdist on
   each file's page. archy publishes no separate checksum file.
+
+## Custom contract types
+
+`archy contracts`, `--contracts` and the matching MCP tools hand the work to
+import-linter. A `contract_types` entry in its config names Python classes that
+import-linter imports and runs, so archy refuses such a config by default. To use
+your own contract types in a project whose code you trust, set
+`ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` in the environment that runs archy. Only the
+environment is read, so the analysed project cannot switch this on.

@@ -32,7 +32,9 @@ targets, not contractual SLAs.
 
 - archy **statically parses** Python source with tree-sitter. It does **not
   import or execute** the code it analyzes, so pointing archy at an untrusted
-  repository does not run that repository's code.
+  repository does not run that repository's code. The one exception is opt-in:
+  setting `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` lets import-linter load the
+  custom contract types a project's config names.
 - The MCP server (`archy mcp`) runs **locally over stdio**; it opens no network
   listener and makes no outbound network calls.
 - `archy install` / `archy uninstall` write agent config files under the user's

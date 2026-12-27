@@ -296,9 +296,26 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     that is not there at all.
     """
     for root in _root_packages(user_options):
+        _reject_submodule_root(root, project_dir)
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
+
+
+def _reject_submodule_root(root: str, project_dir: Path) -> None:
+    """Refuse `pkg.sub` when `pkg` is a regular package of this project.
+
+    Looking such a name up imports `pkg`, which runs its code, and grimp refuses the
+    name afterwards anyway. A namespace parent holds no code and is left alone.
+    """
+    parts = root.split(".")
+    for depth in range(1, len(parts)):
+        for base in (project_dir, project_dir / "src"):
+            if base.joinpath(*parts[:depth], "__init__.py").exists():
+                from grimp.exceptions import NotATopLevelModule
+
+                # The class grimp itself raises, so the refusal reads as it always has.
+                raise NotATopLevelModule()
 
 
 def _derive_user_options(
