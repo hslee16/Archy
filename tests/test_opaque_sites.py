@@ -102,6 +102,7 @@ def test_a_leaf_with_no_dependents_still_shows_its_own_sites(tmp_path: Path):
 
 
 def test_the_list_is_capped_and_says_by_how_much(tmp_path: Path):
+    assert MAX_OPAQUE_SITES == 20
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
     (tmp_path / "pkg" / "many.py").write_text("__import__(x)\n" * (MAX_OPAQUE_SITES + 3))
