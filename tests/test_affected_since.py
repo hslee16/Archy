@@ -67,6 +67,21 @@ def test_without_git_the_same_old_name_reads_as_a_typo(repo: Path):
     assert result.deleted == ()
 
 
+@pytest.mark.parametrize("from_child", [False, True])
+def test_relative_project_anchors_deleted_file_once(repo: Path, monkeypatch, from_child: bool):
+    git(repo, "mv", "pkg/foo.py", "pkg/foo2.py")
+    monkeypatch.chdir(repo / "pkg" if from_child else repo.parent)
+    project = Path("..") if from_child else Path(repo.name)
+    expected = str(project / "pkg" / "foo.py")
+
+    payload = _since(project)
+    assert payload["deleted"] == [expected]
+    assert payload["changed"] == ["pkg.foo2"]
+    assert payload["unresolved"] == []
+    result = run_affected_since(project, since="HEAD", depth=None, test_filter=None)
+    assert [str(p) for p in result.deleted] == [expected]
+
+
 def test_a_deleted_file_is_deleted(repo: Path):
     git(repo, "rm", "-q", "pkg/lone.py")
     payload = _since(repo)
