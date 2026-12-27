@@ -57,7 +57,7 @@ def test_duplicates_text_sections_have_header_blank_columns_then_rows():
         _dup_group("variant"),
         _dup_group("near_miss", similarity=0.75),
     ]
-    text = _duplicates_to_text(rows, top_n=5, min_nodes=5)
+    text = _duplicates_to_text(rows, top_n=5, min_nodes=5, modules_scanned=2)
     assert text.splitlines() == [
         "# 1 exact duplicate(s) (byte-identical; high confidence); showing top 1 (min-nodes 5)",
         "",

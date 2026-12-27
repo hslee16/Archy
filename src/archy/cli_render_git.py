@@ -24,6 +24,7 @@ from archy.refactor import (
 )
 from archy.refactor_lens import RefactorNoteInputs, refactor_note
 from archy.refactor_notes import (
+    EMPTY_SCAN_NOTE,
     SHALLOW_HISTORY_NOTE,
     empty_window_note,
     function_hotspots_note,
@@ -32,12 +33,13 @@ from archy.refactor_notes import (
 
 
 class _HistoryFlags(BaseModel):
-    """What the git history did to this answer: an empty --since window, a shallow clone."""
+    """Scan context: module count and the history limits on this answer."""
 
     model_config = ConfigDict(frozen=True)
 
     empty_window: bool = False
     shallow: bool = False
+    modules_scanned: int | None = None
 
 
 _NO_FLAGS = _HistoryFlags()
@@ -50,6 +52,8 @@ def _with_shallow_footer(lines: list[str], shallow: bool) -> list[str]:
 
 def _hotspots_note(rows: list[Hotspot], *, since: str | None, flags: _HistoryFlags) -> str | None:
     """Explain an empty hotspot list (naming an empty --since window) and a shallow clone."""
+    if flags.modules_scanned == 0:
+        return with_shallow_note(EMPTY_SCAN_NOTE, flags.shallow)
     if rows:
         return with_shallow_note(None, flags.shallow)
     if flags.empty_window and since:
@@ -69,6 +73,7 @@ def _hotspots_to_dict(
 ) -> dict:
     return {
         "since": since,
+        "modules_scanned": flags.modules_scanned,
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "hotspots": [r.model_dump() for r in rows[:top_n]],
@@ -163,6 +168,8 @@ def _coupling_note_flagged(
     rows: list[CouplingPair], *, min_support: int, since: str | None, flags: _HistoryFlags
 ) -> str | None:
     """`_coupling_note` plus the shallow-history caveat."""
+    if flags.modules_scanned == 0:
+        return with_shallow_note(EMPTY_SCAN_NOTE, flags.shallow)
     note = _coupling_note(
         rows, min_support=min_support, since=since, empty_window=flags.empty_window
     )
@@ -180,6 +187,7 @@ def _coupling_to_dict(
     return {
         "since": since,
         "min_support": min_support,
+        "modules_scanned": flags.modules_scanned,
         "total": len(rows),
         "shown": min(top_n, len(rows)),
         "pairs": [r.model_dump() for r in rows[:top_n]],
@@ -211,13 +219,15 @@ def _coupling_to_text(
 
 
 def _duplicates_note(
-    dups: list[DuplicateGroup], *, min_nodes: int, variant_count: int = 0
+    dups: list[DuplicateGroup], *, min_nodes: int, modules_scanned: int, variant_count: int = 0
 ) -> str | None:
     """Explain an empty primary tier (mirrors the CLI/MCP note pattern).
 
     Speaks to the primary "likely duplicate" tier only; if the semantic de-noiser
     demoted everything to the variant tier, say so rather than imply nothing was
     found at all."""
+    if modules_scanned == 0:
+        return EMPTY_SCAN_NOTE
     if dups:
         return None
     note = (
@@ -263,12 +273,15 @@ def _in_category(rows: list[DuplicateGroup], category: str) -> list[DuplicateGro
     return [g for g in rows if g.category == category]
 
 
-def _duplicates_to_dict(rows: list[DuplicateGroup], *, top_n: int, min_nodes: int) -> dict:
+def _duplicates_to_dict(
+    rows: list[DuplicateGroup], *, top_n: int, min_nodes: int, modules_scanned: int
+) -> dict:
     dups = _in_category(rows, "duplicate")
     variants = _in_category(rows, "variant")
     near = _in_category(rows, "near_miss")
     return {
         "min_nodes": min_nodes,
+        "modules_scanned": modules_scanned,
         "total": len(dups),
         "exact_total": sum(1 for g in dups if g.exact),
         "variant_total": len(variants),
@@ -278,7 +291,9 @@ def _duplicates_to_dict(rows: list[DuplicateGroup], *, top_n: int, min_nodes: in
         "duplicates": _dumped(dups[:top_n]),
         "variants": _dumped(variants[:top_n]),
         "near_miss": _dumped(near[:top_n]),
-        "note": _duplicates_note(dups, min_nodes=min_nodes, variant_count=len(variants)),
+        "note": _duplicates_note(
+            dups, min_nodes=min_nodes, modules_scanned=modules_scanned, variant_count=len(variants)
+        ),
     }
 
 
@@ -313,14 +328,19 @@ def _duplicates_section(
         out.extend(_duplicate_group_lines(g, with_reason=with_reason))
 
 
-def _duplicates_to_text(rows: list[DuplicateGroup], *, top_n: int, min_nodes: int) -> str:
+def _duplicates_to_text(
+    rows: list[DuplicateGroup], *, top_n: int, min_nodes: int, modules_scanned: int
+) -> str:
     dups = _in_category(rows, "duplicate")
     variants = _in_category(rows, "variant")
     near_miss = _in_category(rows, "near_miss")
     out: list[str] = []
     _likely_duplicate_sections(out, dups, top_n=top_n, min_nodes=min_nodes)
     if not dups:
-        out.append(f"# {_duplicates_note([], min_nodes=min_nodes, variant_count=len(variants))}")
+        note = _duplicates_note(
+            [], min_nodes=min_nodes, modules_scanned=modules_scanned, variant_count=len(variants)
+        )
+        out.append(f"# {note}")
     if variants:
         _duplicates_section(
             out,
@@ -386,6 +406,7 @@ def _refactor_view_note(view: _RefactorView, *, has_rows: bool) -> str | None:
             missing_git=view.missing_git,
             git_reason=view.git_reason,
             has_rows=has_rows,
+            modules_scanned=view.flags.modules_scanned,
             min_risk=view.min_risk,
             git_available=view.git_available,
             no_commits=view.no_commits,
@@ -400,6 +421,7 @@ def _refactor_to_dict(rows: list[RefactorPriority], view: _RefactorView) -> dict
         "since": view.since,
         "min_risk": view.min_risk,
         "git_available": view.git_available,
+        "modules_scanned": view.flags.modules_scanned,
         "total": len(rows),
         "shown": min(view.top_n, len(rows)),
         "priorities": [

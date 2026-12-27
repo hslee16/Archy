@@ -221,7 +221,11 @@ def hotspots(path: Path, opts: _HotspotsOptions) -> None:
     shared = _HotspotsView(
         top_n=opts.top_n,
         since=opts.since,
-        flags=_HistoryFlags(empty_window=empty_window, shallow=is_shallow_history(path)),
+        flags=_HistoryFlags(
+            empty_window=empty_window,
+            shallow=is_shallow_history(path),
+            modules_scanned=g.number_of_nodes(),
+        ),
     )
     _emit(
         opts.fmt,
@@ -343,7 +347,11 @@ def coupling(path: Path, opts: _CouplingOptions) -> None:
         top_n=opts.top_n,
         since=opts.since,
         min_support=opts.min_support,
-        flags=_HistoryFlags(empty_window=empty_window, shallow=is_shallow_history(path)),
+        flags=_HistoryFlags(
+            empty_window=empty_window,
+            shallow=is_shallow_history(path),
+            modules_scanned=g.number_of_nodes(),
+        ),
     )
     _emit(
         opts.fmt,
@@ -470,11 +478,15 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
     _emit(
         opts.fmt,
         lambda: _truncation_marked(
-            _duplicates_to_dict(rows, top_n=opts.top_n, min_nodes=opts.min_nodes),
+            _duplicates_to_dict(
+                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
+            ),
             near_truncated,
         ),
         lambda: _text_with_truncation(
-            _duplicates_to_text(rows, top_n=opts.top_n, min_nodes=opts.min_nodes),
+            _duplicates_to_text(
+                rows, top_n=opts.top_n, min_nodes=opts.min_nodes, modules_scanned=len(modules)
+            ),
             near_truncated,
         ),
     )
@@ -575,7 +587,9 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
         git_reason=git_reason_for(path, git_available),
         no_commits=no_commits,
         flags=_HistoryFlags(
-            empty_window=empty_window, shallow=bool(git_available) and is_shallow_history(path)
+            empty_window=empty_window,
+            shallow=bool(git_available) and is_shallow_history(path),
+            modules_scanned=g.number_of_nodes(),
         ),
     )
     _emit(

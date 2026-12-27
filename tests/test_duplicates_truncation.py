@@ -128,7 +128,9 @@ def test_a_truncated_pass_that_found_something_still_says_so():
         ),
     )
 
-    text = _text_with_truncation(_duplicates_to_text([near], top_n=5, min_nodes=10), True)
+    text = _text_with_truncation(
+        _duplicates_to_text([near], top_n=5, min_nodes=10, modules_scanned=2), True
+    )
 
     assert "near-miss (Type-3" in text and NEAR_TRUNCATED_NOTE in text
 

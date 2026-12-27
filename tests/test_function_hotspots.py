@@ -213,6 +213,7 @@ def test_the_three_surfaces_agree_on_the_rows_and_the_note(busy_vs_stable: Path)
     for key in ("function_file", "total", "shown", "functions", "note"):
         assert wire[key] == cli[key], key
     assert wire["priorities"] == []  # the per-module list is empty in this mode
+    assert wire["modules_scanned"] is None  # one file, not a project scan
     assert wire["note"] == FUNCTION_HOTSPOT_BASIS
     assert [f["score"] for f in wire["functions"]] == [11, 9]  # model_dump() carries every field
 
