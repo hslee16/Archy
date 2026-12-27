@@ -1,0 +1,98 @@
+"""Checks on the files archy keeps under a project's `.archy/` directory.
+
+`.archy/` arrives with whatever repository is scanned, so nothing in it is
+trusted: a link there would send a write somewhere else, and a parse cache that
+came with the checkout would be read back as archy's own work.
+
+archy:owns        UnsafeStatePathError, guard_cache_file, guard_state_dir,
+                  guard_state_file
+archy:mirrored-by guard_state_file -> archy.cli_history, archy.diff, archy.history
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from archy.gitlog import git_env
+
+STATE_DIR = ".archy"
+_SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
+
+
+class UnsafeStatePathError(ValueError):
+    """archy will not use a `.archy/` path, and the message says why.
+
+    A `ValueError` so the MCP tool boundary passes the reason on to the agent.
+    """
+
+
+def guard_state_dir(path: Path) -> None:
+    """Refuse `path` when the `.archy/` directory holding it is not a real directory.
+
+    A path that is not directly inside a `.archy/` was named by the caller and
+    is left alone.
+    """
+    directory = path.parent
+    if directory.name.casefold() != STATE_DIR:
+        return
+    expected = directory.parent.resolve() / directory.name
+    # `resolve()` also follows a Windows junction, which `is_symlink` misses.
+    moved = directory.exists() and str(directory.resolve()).casefold() != str(expected).casefold()
+    if directory.is_symlink() or moved:
+        raise UnsafeStatePathError(
+            f"{directory} is a link to {directory.resolve()}, so archy will not use it. "
+            f"Replace it with a real directory."
+        )
+
+
+def guard_state_file(path: Path) -> None:
+    """Refuse to write `path` through a link, at the file or at its `.archy/`."""
+    guard_state_dir(path)
+    if path.parent.name.casefold() == STATE_DIR and path.is_symlink():
+        raise UnsafeStatePathError(
+            f"{path} is a symlink to {path.resolve()}, so archy will not use it. Delete the link."
+        )
+
+
+def guard_cache_file(path: Path) -> None:
+    """`guard_state_file` for the parse cache and its SQLite sidecars.
+
+    The cache is also refused when git tracks it: its rows are trusted by
+    content hash, so one that came with the checkout would decide what the
+    scan reports.
+    """
+    guard_state_file(path)
+    for suffix in _SQLITE_SIDECARS:
+        guard_state_file(path.with_name(path.name + suffix))
+    if path.parent.name.casefold() == STATE_DIR and path.exists() and _tracked_by_git(path):
+        raise UnsafeStatePathError(
+            f"{path} is tracked by git, and archy will not read a parse cache that came with "
+            f"the repository. Remove it with `git rm -rf {STATE_DIR}/{path.name}`."
+        )
+
+
+def _tracked_by_git(path: Path) -> bool:
+    """Whether git tracks `path`, or `.archy` itself (a submodule), under any letter case."""
+    try:
+        listed = subprocess.run(
+            [
+                "git",
+                # The repository is not trusted: none of its configured programs may run.
+                "-c",
+                "core.fsmonitor=false",
+                "-C",
+                str(path.parent.parent),
+                "ls-files",
+                "-z",
+                "--",
+                f":(icase){STATE_DIR}",
+            ],
+            capture_output=True,
+            env=git_env(),
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    wanted = {STATE_DIR.encode(), f"{STATE_DIR}/{path.name}".casefold().encode()}
+    return any(entry.lower() in wanted for entry in listed.split(b"\0"))

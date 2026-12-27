@@ -36,6 +36,7 @@ layers:
       - "archy.instability"
       - "archy.reach"
       - "archy.risk"
+      - "archy.state_paths"
   parser:
     modules:
       - "archy.parse_models"

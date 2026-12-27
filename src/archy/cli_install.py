@@ -20,6 +20,7 @@ from archy.graph import (
     ScanTooLargeError,
     discover_modules,
 )
+from archy.state_paths import guard_state_dir
 
 if TYPE_CHECKING:
     # Type-only: archy.install is imported lazily inside `install` to keep startup cheap.
@@ -77,6 +78,8 @@ def index_clear(path: Path) -> None:
     from archy.index import default_db_path
 
     db = default_db_path(path)
+    # Only the directory: unlinking a linked `index.db` removes the link itself.
+    guard_state_dir(db)
     if db.exists():
         db.unlink()
         click.echo(f"removed {db}")

@@ -32,6 +32,7 @@ from archy import __version__
 from archy.gitlog import git_env, head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
+from archy.state_paths import guard_state_file
 
 
 class HistoryRow(BaseModel):
@@ -69,6 +70,7 @@ class HistoryRow(BaseModel):
 
 
 def append(history_path: Path, row: HistoryRow) -> None:
+    guard_state_file(history_path)
     history_path.parent.mkdir(parents=True, exist_ok=True)
     record = (json.dumps(row_to_dict(row), sort_keys=True) + "\n").encode("utf-8")
 

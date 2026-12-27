@@ -41,6 +41,7 @@ from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
 from archy.graph_parse import leaf_parse, unreadable_parse
 from archy.parse_models import ParseResult
 from archy.parser import parse_file_bytes
+from archy.state_paths import guard_cache_file
 
 # Bump whenever the persisted `ParseResult` shape changes so stale rows are
 # dropped rather than silently deserialized with defaults. v2 added
@@ -116,6 +117,7 @@ def open_index(db_path: Path, *, check_same_thread: bool = True) -> sqlite3.Conn
     connection (the IndexManager serializes all access with a lock, so this is
     safe); the CLI keeps the stdlib default.
     """
+    guard_cache_file(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row

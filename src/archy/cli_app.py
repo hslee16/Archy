@@ -42,6 +42,7 @@ from archy.scan_config import (
     graph_kwargs,
     scan_args,
 )
+from archy.state_paths import UnsafeStatePathError
 
 
 class Refusal(click.ClickException):
@@ -105,6 +106,8 @@ class _ArchyGroup(click.Group):
             with _scan_warnings_on_stderr():
                 return super().invoke(ctx)
         except QualnameCollisionError as exc:
+            raise Refusal(str(exc)) from exc
+        except UnsafeStatePathError as exc:
             raise Refusal(str(exc)) from exc
         except _UNUSABLE_PATH_ERRORS as exc:
             raise _unusable_path_refusal(exc) from exc

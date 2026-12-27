@@ -85,6 +85,7 @@ from archy.simulate_move import MoveRefused
 from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells
 from archy.stale_baseline import shrunk, with_stale_baseline
+from archy.state_paths import guard_state_file
 from archy.strict_smells import with_smell_findings
 from archy.trend import render_text as render_trend
 
@@ -160,6 +161,9 @@ def score(
         strict_tolerance,
     )
 
+    if record:
+        # Before anything is printed, so a refusal is the whole answer.
+        guard_state_file(path / ".archy" / "history.jsonl")
     g = _load_graph(path, internal_only=internal_only)
     s = compute_score(g)
     _refuse_vacuous_score(path, s, record=record, strict=strict)

@@ -66,6 +66,7 @@ SUBPROCESS_MODULES = frozenset(
         "gitlog.py",
         "hotspots.py",
         "history.py",
+        "state_paths.py",
     }
 )
 GIT_SUBCOMMANDS = frozenset(

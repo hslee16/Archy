@@ -82,6 +82,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.state_paths import guard_state_file
 from archy.strict_coverage import scope_fields
 
 
@@ -305,6 +306,7 @@ def _sorted_smells(smells: SmellInventory) -> dict[str, object]:
 def write_snapshot(
     snap: Snapshot, path: Path, *, findings_only: bool = False, with_smells: bool = False
 ) -> None:
+    guard_state_file(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = snapshot_to_dict(snap, findings_only=findings_only, with_smells=with_smells)
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
