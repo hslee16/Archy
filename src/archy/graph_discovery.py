@@ -27,6 +27,7 @@ import warnings
 from collections.abc import Iterable
 from fnmatch import fnmatch
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
@@ -191,6 +192,26 @@ class UnparsedFileWarning(ScanWarning):
 _UNPARSED_NAMED = 10
 
 
+UNPRINTABLE_MESSAGE = (
+    "did not scan {name!r}: its name holds a line break or other control character, "
+    "or reads as a log command, so it cannot be reported safely; rename it"
+)
+
+
+def is_unprintable_name(name: str) -> bool:
+    """Whether a file or directory name could forge lines in archy's output.
+
+    Names reach reports and CI logs as they are, and a GitHub Actions runner reads
+    a line starting `::`, or holding `##[`, as a command. No import can name such a
+    file, so leaving it out loses no edge.
+    """
+    return (
+        any(ord(c) < 32 or 127 <= ord(c) < 160 or c in "\u2028\u2029" for c in name)
+        or name.lstrip().startswith("::")
+        or "##[" in name
+    )
+
+
 def warn_unparsed(files: tuple[str, ...]) -> None:
     """One warning naming `files`, the first few of a long list; none when it is empty."""
     if not files:
@@ -216,16 +237,21 @@ def unreadable_directories(
     verdict would otherwise cover a smaller project than the one asked about.
     Directories the scan ignores are not entered, let alone reported.
     """
-    return _walk_directories(root, ignored, extra_roots)[0]
+    return _walk_directories(root, ignored, extra_roots).unreadable
 
 
-def _walk_directories(
-    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
-) -> tuple[tuple[str, ...], frozenset[str]]:
-    """`unreadable_directories`, and the name of every directory listed on the way."""
+class _Walk(NamedTuple):
+    unreadable: tuple[str, ...]
+    names: frozenset[str]  # of every directory listed on the way
+    unprintable: tuple[str, ...]  # paths left out for their name
+
+
+def _walk_directories(root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]) -> _Walk:
+    """What the scan's walk could not list or will not name."""
     root = root.resolve()
     unreadable: set[str] = set()
     names: set[str] = set()
+    unprintable: list[str] = []
 
     def refused(folder: str) -> None:
         unreadable.add(Path(folder).relative_to(root).as_posix())
@@ -242,14 +268,20 @@ def _walk_directories(
             subfolders.clear()
             continue
         names.update(subfolders)
+        unprintable.extend(
+            Path(folder, name).relative_to(root).as_posix()
+            for name in (*subfolders, *files)
+            if is_unprintable_name(name) and (name.endswith((".py", ".pyi")) or name in subfolders)
+        )
         subfolders[:] = [
             name
             for name in subfolders
-            if not is_ignored_path(
+            if not is_unprintable_name(name)
+            and not is_ignored_path(
                 Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
             )
         ]
-    return tuple(sorted(unreadable)), frozenset(names)
+    return _Walk(tuple(sorted(unreadable)), frozenset(names), tuple(sorted(unprintable)))
 
 
 def unmatched_excludes(
@@ -265,7 +297,7 @@ def unmatched_excludes(
     ignored = frozenset(ignored_dirs)
     if not ignored - DEFAULT_IGNORED_DIRS:
         return ()
-    names = _walk_directories(root, ignored, tuple(extra_roots))[1]
+    names = _walk_directories(root, ignored, tuple(extra_roots)).names
     return _unmatched_messages(root, ignored, names)
 
 
@@ -336,7 +368,9 @@ def _discover(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    unreadable, names = _walk_directories(root, ignored, extra_roots)
+    unreadable, names, unprintable = _walk_directories(root, ignored, extra_roots)
+    for name in unprintable:
+        warnings.warn(UNPRINTABLE_MESSAGE.format(name=name), SkippedFileWarning, stacklevel=2)
     for message in _unmatched_messages(root, ignored, names):
         warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     for name in unreadable:
@@ -722,9 +756,15 @@ def _pruned_rglob(
     found: list[Path] = []
     for folder, subfolders, files in os.walk(root):
         # Matched before cutting: `rglob` yields a cut directory's own name too.
-        found.extend(Path(folder, name) for name in (*subfolders, *files) if fnmatch(name, pattern))
+        found.extend(
+            Path(folder, name)
+            for name in (*subfolders, *files)
+            if fnmatch(name, pattern) and not is_unprintable_name(name)
+        )
         subfolders[:] = [
-            name for name in subfolders if not _bars_every_path(walk, folder, name, declared)
+            name
+            for name in subfolders
+            if not is_unprintable_name(name) and not _bars_every_path(walk, folder, name, declared)
         ]
     return found
 

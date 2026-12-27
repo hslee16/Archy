@@ -53,6 +53,7 @@ from archy.graph_discovery import (
     UnmatchedExcludeWarning,
     UnreadableDirectoryWarning,
     is_ignored_path,
+    is_unprintable_name,
     unmatched_excludes,
     unreadable_directories,
 )
@@ -534,9 +535,16 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
         subfolders[:] = [
             name
             for name in subfolders
-            if _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
+            if not is_unprintable_name(name)
+            and (
+                _holds_any(Path(folder, name), declared) or not skipped(Path(folder, name, "_.py"))
+            )
         ]
-        found.extend(Path(folder, name) for name in files if name.endswith(".py"))
+        found.extend(
+            Path(folder, name)
+            for name in files
+            if name.endswith(".py") and not is_unprintable_name(name)
+        )
     for message in unmatched_excludes(root, ignored_dirs=ignored, extra_roots=extra_roots):
         warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     return {_relative(path, root): path for path in sorted(found) if not skipped(path)}

@@ -547,7 +547,7 @@ def _count_unreadable_walks(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
     def counting(
         root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
-    ) -> tuple[tuple[str, ...], frozenset[str]]:
+    ) -> graph_discovery._Walk:
         walks.append(root)
         return real(root, ignored, extra_roots)
 

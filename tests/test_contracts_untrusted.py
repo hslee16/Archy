@@ -7,6 +7,7 @@ import importlib.util
 import py_compile
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -146,7 +147,7 @@ def test_the_project_cannot_stand_in_for_a_module_imported_during_the_run(
     monkeypatch.delitem(sys.modules, "wave", raising=False)
     real = use_cases.create_report
 
-    def importing(*args: object, **kwargs: object) -> object:
+    def importing(*args: Any, **kwargs: Any) -> object:
         importlib.import_module("wave")
         return real(*args, **kwargs)
 
