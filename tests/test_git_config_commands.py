@@ -180,11 +180,13 @@ def test_repository_config_starts_no_program(tmp_path: Path, arm, ours, bare):
     if arm is _hook:
         _stale_stat(repo, at=2_000_000)
 
-    subprocess.run(
+    proc = subprocess.run(
         git_command(repo, *ours), capture_output=True, check=False, env=git_env(), timeout=60
     )
 
     assert not marker.exists()
+    # Switched off, not broken: only the fetch that was refused may fail.
+    assert (proc.returncode == 0) is (arm is not _lazy_fetch), proc.stderr
 
 
 @pytest.mark.parametrize(
@@ -224,7 +226,9 @@ def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeyp
         gitcmd, "_config_filter_keys", lambda repo, *flags: None if flags else real(repo)
     )
 
-    assert "filter.x.clean=" in git_command(repo, "blame")
+    # git 2.55 lets an empty `process` alone mask the other two; all are set anyway.
+    emptied = {"filter.x.clean=", "filter.x.smudge=", "filter.x.process="}
+    assert emptied <= set(git_command(repo, "blame"))
 
 
 def test_a_filter_name_that_cannot_be_overridden_is_refused(tmp_path: Path):

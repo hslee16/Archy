@@ -555,7 +555,7 @@ def test_a_flag_holding_two_dots_is_not_a_revision_range(arg: str):
 @pytest.mark.parametrize("extra", [["-c", "core.pager=x"], ["--exec-path=/x"]])
 def test_an_unexpected_global_option_fails_the_audit(extra: list[str]):
     argv = ["git", "-C", ".", *GIT_GLOBAL_ARGS, *extra, "log"]
-    with pytest.raises(AssertionError, match="log"):
+    with pytest.raises(AssertionError, match=re.escape(f"{extra[0]!r} in frozenset")):
         _assert_read_only_git([argv])
 
 
