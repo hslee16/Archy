@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="340" viewBox="0 0 800 340" font-family="system-ui, sans-serif">
+<rect width="800" height="340" fill="#fcfcfb"/>
+<text x="16.0" y="28.0" text-anchor="start" font-size="16" fill="#0b0b0b">archy scoring its own repository</text>
+<text x="16.0" y="48.0" text-anchor="start" font-size="12" fill="#52514e">Overall score, last value of each day, 09 May to 26 Dec 2026</text>
+<line x1="56.0" y1="290.0" x2="744.0" y2="290.0" stroke="#e4e3df"/>
+<text x="48.0" y="294.0" text-anchor="end" font-size="12" fill="#52514e">0.55</text>
+<line x1="56.0" y1="218.7" x2="744.0" y2="218.7" stroke="#e4e3df"/>
+<text x="48.0" y="222.7" text-anchor="end" font-size="12" fill="#52514e">0.60</text>
+<line x1="56.0" y1="147.3" x2="744.0" y2="147.3" stroke="#e4e3df"/>
+<text x="48.0" y="151.3" text-anchor="end" font-size="12" fill="#52514e">0.65</text>
+<line x1="56.0" y1="76.0" x2="744.0" y2="76.0" stroke="#e4e3df"/>
+<text x="48.0" y="80.0" text-anchor="end" font-size="12" fill="#52514e">0.70</text>
+<text x="124.5" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Jun</text>
+<text x="213.9" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Jul</text>
+<text x="306.2" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Aug</text>
+<text x="398.5" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Sep</text>
+<text x="487.9" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Oct</text>
+<text x="580.2" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Nov</text>
+<text x="669.5" y="310.0" text-anchor="middle" font-size="12" fill="#52514e">Dec</text>
+<line x1="672.5" y1="76.0" x2="672.5" y2="290.0" stroke="#52514e" stroke-dasharray="3 4"/>
+<text x="666.5" y="282.0" text-anchor="end" font-size="12" fill="#52514e">backfilled</text>
+<text x="678.5" y="282.0" text-anchor="start" font-size="12" fill="#52514e">recorded</text>
+<polyline points="56.0,110.0 59.0,126.8 62.0,128.1 64.9,135.2 67.9,134.6 70.9,129.4 73.9,138.4 76.8,137.3 79.8,149.6 82.8,161.7 88.8,163.4 91.7,163.4 97.7,110.4 103.7,110.2 106.6,110.2 109.6,108.0 118.5,108.0 127.5,108.3 130.5,113.6 133.4,113.6 142.4,113.1 145.4,112.9 151.3,112.6 157.3,113.0 160.2,111.3 163.2,111.3 169.2,111.1 175.1,111.1 181.1,111.1 184.1,110.7 187.0,110.7 193.0,110.5 196.0,112.0 201.9,115.6 207.9,115.6 222.8,111.9 225.8,107.1 228.7,107.1 231.7,107.1 249.6,107.1 261.5,110.9 270.4,110.9 273.4,111.1 282.4,111.5 285.3,119.5 288.3,123.0 291.3,122.7 306.2,123.5 312.1,123.5 333.0,123.5 353.8,123.5 398.5,127.6 401.5,129.5 404.5,131.0 407.4,133.3 410.4,132.8 413.4,132.4 416.4,132.4 425.3,132.4 440.2,132.4 464.0,132.4 505.7,132.4 511.7,131.5 529.6,133.4 535.5,134.9 547.4,134.8 550.4,134.8 553.4,132.9 559.3,132.9 562.3,144.1 565.3,146.4 568.3,152.9 571.3,153.0 574.2,152.1 577.2,151.9 580.2,150.0 583.2,159.3 586.1,160.0 589.1,173.9 592.1,173.2 595.1,173.2 598.1,172.8 601.0,174.9 604.0,195.5 607.0,192.7 610.0,196.9 613.0,198.5 615.9,199.1 621.9,198.7 627.8,199.1 630.8,197.3 636.8,197.3 639.8,197.3 645.7,197.0 648.7,197.0 651.7,196.5 657.6,197.9 660.6,194.0 663.6,194.2 666.6,193.2 672.5,206.3 675.5,209.6 681.5,207.6 684.4,216.3 687.4,230.6 690.4,230.6 693.4,226.3 696.3,226.6 699.3,226.5 702.3,226.1 711.2,209.5 720.2,216.0 723.2,216.9 726.1,217.3 729.1,219.4 732.1,150.0 735.1,157.7 738.0,166.7 741.0,166.6 744.0,165.7" fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="56.0" cy="110.0" r="4" fill="#2a78d6"/>
+<text x="56.0" y="100.0" text-anchor="start" font-size="12" fill="#52514e">0.676</text>
+<circle cx="744.0" cy="165.7" r="4" fill="#2a78d6"/>
+<text x="752.0" y="155.7" text-anchor="middle" font-size="12" fill="#52514e">0.637</text>
+<text x="16.0" y="328.0" text-anchor="start" font-size="12" fill="#52514e">The y axis starts at 0.55. Scorer and config changes move the line too.</text>
+</svg>

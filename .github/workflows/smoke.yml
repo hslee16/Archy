@@ -1,0 +1,65 @@
+name: Fresh-install smoke
+
+# Builds the wheel from source and installs it into a clean venv on every
+# supported OS with Python 3.12, then exercises the CLI end-to-end via
+# `tests/smoke_install.py`. Catches packaging, console-script, and runtime
+# import regressions that the unit-test suite does not (the unit suite runs
+# from source against the dev environment, not from a built wheel).
+
+# macOS runs on pushes to main and nightly, not on pull requests: its hosted
+# runners often never arrive, and the job is cancelled with no steps (#2004).
+# It is not a required check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 7 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }} / Python 3.12
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(
+          github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]'
+          || github.event_name == 'schedule' && '["macos-15-intel"]'
+          || '["ubuntu-latest", "macos-15-intel", "windows-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir dist
+
+      - name: Install wheel into fresh venv (POSIX)
+        if: runner.os != 'Windows'
+        run: |
+          python -m venv /tmp/archy-smoke-venv
+          . /tmp/archy-smoke-venv/bin/activate
+          pip install --upgrade pip
+          pip install dist/*.whl
+          python tests/smoke_install.py
+
+      - name: Install wheel into fresh venv (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m venv $env:RUNNER_TEMP\archy-smoke-venv
+          & "$env:RUNNER_TEMP\archy-smoke-venv\Scripts\Activate.ps1"
+          pip install --upgrade pip
+          $wheel = Get-ChildItem dist\*.whl | Select-Object -First 1
+          pip install $wheel.FullName
+          python tests/smoke_install.py

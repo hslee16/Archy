@@ -1,0 +1,187 @@
+"""archy's zero-or-more `**`, written as expressions import-linter reads (#1582).
+
+import-linter's `**` is one or more segments, so `a.**.b` leaves out `a.b`. Both
+spellings are written, chosen against the graph import-linter itself checks: it
+refuses a literal module it cannot find, and it refuses two sides of a rule that
+share modules, which a literal does by taking in everything below it.
+
+That also makes a contract wider than a rule whose pattern takes in no
+submodules, which the contract says in a warning (#1586).
+
+archy:owns        Translation, forbidden_contracts, translate, trim_descendants
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Collection, Iterable
+
+from pydantic import BaseModel, ConfigDict
+
+from archy.layers import ForbidRule, LayerConfig, LayerConfigError
+
+
+class Translation(BaseModel):
+    """One side of a rule, and what about it could not be written."""
+
+    model_config = ConfigDict(frozen=True)
+
+    expressions: tuple[str, ...]
+    notes: tuple[str, ...] = ()
+
+
+def trim_descendants(pattern: str) -> str:
+    """`pkg.**` as `pkg`: import-linter reads a named package with its descendants."""
+    return pattern[: -len(".**")] if pattern.endswith(".**") else pattern
+
+
+def translate(
+    patterns: Iterable[str], other_side: Iterable[str], modules: Collection[str]
+) -> Translation:
+    """Translate archy layer patterns into import-linter module expressions.
+
+    The two dialects disagree on one thing, and it is the one archy tells
+    people to write. archy's `pkg.**` means "pkg AND every descendant"
+    (`layers._translate_pattern` collapses the dot so the bare parent
+    matches); import-linter's `pkg.**` means the descendants ONLY. So
+    `shipping.store.**` on a leaf module resolved to the empty set, the
+    Forbidden contract had no source modules, and a project with a real
+    forbidden transitive path reported a clean pass at exit 0 (#435).
+
+    Dropping the trailing `.**` restores archy's meaning exactly, because
+    import-linter's `as_packages` (on by default) already reads a named
+    package as itself plus its descendants. Emitting the wildcard as well
+    would add nothing and would report `pkg.**` as matching no module every
+    time `pkg` is a leaf, which is noise archy itself generated.
+
+    A `**` further in differs the same way, and is written both with and
+    without it (#1582). `modules` are import-linter's own; with none, only the
+    trailing `.**` is dropped. Nothing else is rewritten. A bare `pkg`
+    keeps whatever `as_packages` gives it, which is how every existing config
+    already behaves.
+    """
+    taken = _covered_by_patterns(other_side, modules)
+    expressions: list[str] = []
+    notes: list[str] = []
+    for pattern in patterns:
+        written = trim_descendants(pattern)
+        refused = [s for s in _spellings(written)[1:] if _covered([s], modules) & taken]
+        notes.extend(_overlap_note(spelling, pattern) for spelling in refused)
+        kept = [s for s in _spellings(written) if s not in refused and _matching(s, modules)]
+        # With no spelling to keep, the pattern is left to be reported as matching nothing.
+        expressions.extend(kept or [written])
+    return Translation(expressions=tuple(dict.fromkeys(expressions)), notes=tuple(notes))
+
+
+def _covered_by_patterns(patterns: Iterable[str], modules: Collection[str]) -> set[str]:
+    """What one side of a rule takes in, under any of its spellings."""
+    spellings = (s for p in patterns for s in _spellings(trim_descendants(p)))
+    return _covered(spellings, modules)
+
+
+def forbidden_contracts(
+    config: LayerConfig, modules: Collection[str], notes: dict[str, tuple[str, ...]]
+) -> list[dict[str, object]]:
+    layer_modules = {layer.name: list(layer.patterns) for layer in config.layers}
+    contracts: list[dict[str, object]] = []
+    for rule in config.forbid:
+        source = layer_modules.get(rule.from_layer, [])
+        forbidden = layer_modules.get(rule.to_layer, [])
+        sources = translate(source, forbidden, modules)
+        targets = translate(forbidden, source, modules)
+        _reject_shared(rule, sources, targets, modules)
+        # No "id": 2.17 rejects a repeated one, or one holding ":", which a
+        # repeated rule or a layer name can produce, and archy never reads it.
+        name = f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
+        said = sources.notes + targets.notes
+        said += _wider_notes(source, sources, modules) + _wider_notes(forbidden, targets, modules)
+        if said:
+            notes[name] = said
+        contracts.append(
+            {
+                "name": name,
+                "type": "forbidden",
+                "source_modules": list(sources.expressions),
+                "forbidden_modules": list(targets.expressions),
+            }
+        )
+    return contracts
+
+
+def _reject_shared(
+    rule: ForbidRule, sources: Translation, targets: Translation, modules: Collection[str]
+) -> None:
+    """import-linter refuses a contract whose sides share a module, and says neither
+    which module nor which rule (#1586).
+    """
+    shared = _covered(sources.expressions, modules) & _covered(targets.expressions, modules)
+    if shared:
+        raise LayerConfigError(
+            f"forbid {{from: {rule.from_layer}, to: {rule.to_layer}}} cannot be checked "
+            f"transitively: {min(shared)} is on both sides, counting submodules. "
+            "`archy check` covers its direct imports."
+        )
+
+
+def _wider_notes(
+    patterns: list[str], written: Translation, modules: Collection[str]
+) -> tuple[str, ...]:
+    """A note for each pattern whose contract takes in modules its layer does not."""
+    spellings = (s for p in patterns for s in _spellings(p) + _spellings(trim_descendants(p)))
+    named = {module for spelling in spellings for module in _matching(spelling, modules)}
+    extras = ((pattern, _extra(pattern, written, modules) - named) for pattern in patterns)
+    return tuple(_wider_note(pattern, extra) for pattern, extra in extras if extra)
+
+
+def _extra(pattern: str, written: Translation, modules: Collection[str]) -> set[str]:
+    """What the contract takes in for `pattern`, which may be more than its layer."""
+    if pattern.endswith(".**"):
+        return set()
+    # A spelling withheld as overlapping is not in the contract, so it widens nothing.
+    return _covered([s for s in _spellings(pattern) if s in written.expressions], modules)
+
+
+def _wider_note(pattern: str, extra: set[str]) -> str:
+    return (
+        f"wider than `archy check`: `{pattern}` takes in no submodules in archy, but "
+        f"this contract covers them too ({min(extra)}, {len(extra)} in all)."
+    )
+
+
+def _overlap_note(spelling: str, pattern: str) -> str:
+    return (
+        f"`{spelling}`, which `{pattern}` matches in archy, is not checked: it holds modules "
+        "of the rule's other side. `archy check` covers its direct imports."
+    )
+
+
+def _spellings(expression: str) -> list[str]:
+    """`expression` as written, then with each middle `**` left out."""
+    first, *rest = expression.split(".")
+    spellings = [[first]]
+    for segment in rest:
+        kept = [[*spelling, segment] for spelling in spellings]
+        spellings = kept + spellings if segment == "**" else kept
+    return list(dict.fromkeys(".".join(spelling) for spelling in spellings))
+
+
+def _matching(expression: str, modules: Collection[str]) -> list[str]:
+    """The modules import-linter's reading of `expression` names (`**` is one or more)."""
+    segments = {"**": r"[^.]+(?:\.[^.]+)*", "*": r"[^.]+"}
+    pattern = re.compile(r"\.".join(segments.get(s, re.escape(s)) for s in expression.split(".")))
+    return [module for module in modules if pattern.fullmatch(module)]
+
+
+def _covered(expressions: Iterable[str], modules: Collection[str]) -> set[str]:
+    """Every module the expressions take in: those they name and all below them."""
+    named = {module for expression in expressions for module in _matching(expression, modules)}
+    if not named:
+        return set()
+    covered: set[str] = set()
+    for module in modules:
+        candidate = module
+        while candidate not in named and "." in candidate:
+            candidate = candidate.rpartition(".")[0]
+        if candidate in named:
+            covered.add(module)
+    return covered

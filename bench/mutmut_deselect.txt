@@ -1,0 +1,20 @@
+# Tests that fail only inside mutmut's copy of the repository, one pytest node id per line.
+#
+# mutmut rewrites every module under src/archy into a trampoline form, so a test that reads
+# archy's own source, shells out to it, or asserts the call site of a warning sees a different
+# program there and fails before any mutant runs. Each is a property of the copy, not of the
+# suite. Found on commit 34cce3ad by running the suite in the copy without -x (#1388); when the
+# run stops with "failed to collect stats", add the failing test here and say why.
+#
+# reads source text
+tests/test_cli_options.py::test_path_argument_declarations_use_shared_helper
+tests/test_equivalence_calls.py::test_archys_canary_applies_to_the_tree_as_it_is
+# the output differs inside the copy
+tests/test_cli_render_github.py::test_a_diff_reports_each_added_finding_and_none_that_were_resolved
+tests/test_cli_render_github.py::test_without_strict_a_diff_finding_is_a_warning_because_the_exit_code_is_zero
+tests/test_greenfield_run.py::test_the_gate_agrees_with_the_paper_on_each_fixture
+tests/test_greenfield_run.py::test_the_gate_sees_layers_nested_under_a_package
+# asserts which frame a warning points at
+tests/test_contracts.py::test_the_fallback_warning_points_at_the_caller
+tests/test_duplicates_truncation.py::test_a_truncated_near_miss_pass_says_so_on_every_surface
+tests/test_duplicates_truncation.py::test_the_budget_warning_points_at_the_caller_of_the_pass

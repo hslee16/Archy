@@ -1,0 +1,237 @@
+"""`score --compare-to REF`: findings added and resolved since a git ref, then the score (#604).
+
+Nothing here measures anything new. The base is `diff --since`'s
+(`diff_since.baseline_at_ref`, which the
+caller passes in) and the added and resolved findings are
+`diff.compute_diff`'s, so the two commands cannot disagree on which finding is
+the same one. This only decides whether the two sides can be compared, names the
+score change, and says what the reader should not conclude from it.
+
+A report only: nothing here gates. A base that cannot be compared sets
+`not_compared` to the reason, and every comparison field stays empty, so it never
+reads as "no change". A ref that is not a commit is refused instead.
+
+archy:owns        Compared, Surface, compare_to_ref, score_verdict
+archy:mirrored-by Surface -> archy.cli_history, archy.mcp_runs_check,
+                  compare_to_ref -> archy.cli_history, archy.mcp_runs_check
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import NamedTuple
+
+import networkx as nx
+
+from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
+from archy.diff_models import LoadPair, ScanOptions
+from archy.gitcheckout import RefScanError
+from archy.gitlog import is_ancestor_of_head, require_commit
+from archy.graph import ScanTooLargeError, zero_modules_reason
+from archy.graph_namespace import namespace_gap_reason
+from archy.layers import LayerConfigError, discover_config, load_config
+from archy.score import VACUOUS_SCORE_NOTE, Score
+from archy.score_compare_models import (
+    TOLERANCE as TOLERANCE,  # re-exported for the CLI and MCP
+)
+from archy.score_compare_models import (
+    AxisScores,
+    ScoreComparison,
+    fell,
+    is_regression,
+    rose,
+)
+from archy.smell_diff import with_smells
+
+IMPROVED = "improved"
+NO_CHANGE = "no change"
+SLIGHT_DROP = "slight drop"
+REGRESSION = "regression"
+
+NO_CONFIG_NOTE = (
+    "No archy.yaml on either side, so layer, stable-dependencies and required-reach "
+    "rules were not checked."
+)
+RULES_CHANGED_NOTE = (
+    "archy.yaml differs between the base and the current tree (rules, `exclude:`, `roots:` "
+    "or stable-dependencies settings), so added and resolved findings (cycles, smells, "
+    "violations) and the score change may all come from the config change and not from "
+    "the code."
+)
+NOT_ANCESTOR_NOTE = (
+    "The ref is not an ancestor of HEAD (or a shallow clone lacks the history to tell), so "
+    "what changed on the ref's side since the two diverged shows up here too, reversed. "
+    "Compare with `git merge-base <ref> HEAD` to see only this branch's changes."
+)
+
+
+# `diff_since.baseline_at_ref`: a snapshot of a project as it was at a ref. Injected,
+# so comparing does not import the git checkout and scan behind it.
+LoadBaseline = Callable[[Path, str, LoadPair, ScanOptions], Snapshot]
+
+
+class Surface(NamedTuple):
+    """How the caller scans and loads the base, and what it called the ref."""
+
+    load_pair: LoadPair
+    scan: ScanOptions
+    option: str
+    load_baseline: LoadBaseline
+
+
+class Compared(NamedTuple):
+    """The comparison, with the current side's snapshot and internal graph."""
+
+    comparison: ScoreComparison
+    current: CapturedSnapshot
+    graph: nx.DiGraph
+
+
+class _Base(NamedTuple):
+    """What the base's scan saw that its snapshot does not carry."""
+
+    snapshot: Snapshot
+    graph_attrs: dict
+    sdp: object
+
+
+def score_verdict(change: float) -> str:
+    """What an overall change is called."""
+    if is_regression(change):
+        return REGRESSION
+    if fell(change):
+        return SLIGHT_DROP
+    if rose(change):
+        return IMPROVED
+    return NO_CHANGE
+
+
+def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
+    """`path` now against `path` at `ref`.
+
+    ValueError when `ref` is not a commit or `path` is not in a git repository:
+    a mistyped name is refused, not reported.
+    """
+    require_commit(path, ref, option=surface.option)
+    graph, full = surface.load_pair(path)
+    current = take_snapshot(graph, config_path=discover_config(path), reach_graph=full)
+    assert current.score is not None
+    base: _Base | None = None
+    if current.score.inputs.module_count == 0:
+        problem = zero_modules_reason(path, "scored", graph.graph.get("unreadable_dirs", ()))
+    else:
+        base, problem = _base_at(path, ref, surface)
+    notes: list[str] = []
+    if current.score.inputs.module_count == 0:
+        notes.append(f"The current score is vacuous: {VACUOUS_SCORE_NOTE}.")
+    # What is known of the current side whether or not there is a base to compare with.
+    one_sided = ScoreComparison(
+        ref=ref,
+        not_compared=problem,
+        current=_axes(current.score),
+        current_modules=current.score.inputs.module_count,
+        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        notes=tuple(notes),
+        namespace_warnings=tuple(
+            namespace_gap_reason(g) for g in graph.graph.get("namespace_gaps", ())
+        ),
+    )
+    if base is None:
+        return Compared(one_sided, current, graph)
+    current = with_smells(current, path, surface.scan(path), git_visible=True)
+    report = compute_diff(base.snapshot, current)
+    notes = [
+        *_history_notes(path, ref),
+        *_rule_notes(base, current, path),
+        *notes,
+        *_smell_notes(report),
+    ]
+    two_sided = {**_two_sided(base, report), "notes": tuple(notes)}
+    return Compared(one_sided.model_copy(update=two_sided), current, graph)
+
+
+def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str | None]:
+    """The base, or why there is none to compare with."""
+    seen: dict = {}
+
+    def _load(folder: Path) -> tuple:
+        graph, full = surface.load_pair(folder)
+        seen["attrs"] = dict(graph.graph)
+        seen["sdp"] = _sdp_settings(folder)
+        return graph, full
+
+    try:
+        snapshot = surface.load_baseline(path, ref, _load, surface.scan)
+    except (ValueError, LayerConfigError, ScanTooLargeError) as exc:
+        reason = exc.reason if isinstance(exc, RefScanError) else exc
+        return None, f"the project at {ref!r} could not be scanned: {reason}"
+    assert snapshot.score is not None
+    if snapshot.score.inputs.module_count == 0:
+        return None, (
+            f"no Python module was found in the project folder at {ref!r} (it may not "
+            "have existed there), so the base has no score"
+        )
+    return _Base(snapshot, seen["attrs"], seen["sdp"]), None
+
+
+def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
+    """The fields that exist only when there is a base."""
+    before = base.snapshot.score
+    delta = report.score_delta
+    assert before is not None and delta is not None
+    return {
+        "cycles": report.cycles,
+        "violations": report.violations,
+        "sdp_violations": report.sdp_violations,
+        "required_violations": report.required_violations,
+        "smells": report.smells,
+        "base": _axes(before),
+        "delta": delta,
+        "verdict": score_verdict(delta.overall),
+        "base_modules": before.inputs.module_count,
+        "base_unparsed_files": tuple(base.graph_attrs.get("unparsed_files", ())),
+        "base_unreadable_dirs": tuple(base.graph_attrs.get("unreadable_dirs", ())),
+    }
+
+
+def _smell_notes(report: DiffReport) -> list[str]:
+    if report.smells is None:
+        return []
+    skipped = len(report.smells.skipped)
+    unmeasured = (
+        f"{skipped} file(s) could not be measured for smells on at least one side, so "
+        "their smells are not compared."
+    )
+    return [*([unmeasured] if skipped else []), *report.smells.notes]
+
+
+def _history_notes(path: Path, ref: str) -> list[str]:
+    return [] if is_ancestor_of_head(path, ref) else [NOT_ANCESTOR_NOTE]
+
+
+def _sdp_settings(folder: Path) -> object:
+    """The stable-dependencies settings, which the rules fingerprint leaves out."""
+    config = discover_config(folder)
+    return None if config is None else load_config(config).sdp
+
+
+def _rule_notes(base: _Base, current: CapturedSnapshot, path: Path) -> list[str]:
+    sdp = _sdp_settings(path)
+    if base.snapshot.rules is None and current.rules is None:
+        return [NO_CONFIG_NOTE]
+    if base.snapshot.rules != current.rules or base.sdp != sdp:
+        return [RULES_CHANGED_NOTE]
+    return []
+
+
+def _axes(score: Score) -> AxisScores:
+    return AxisScores(
+        overall=score.overall,
+        modularity=score.modularity,
+        acyclicity=score.acyclicity,
+        depth=score.depth,
+        equality=score.equality,
+        complexity=score.complexity,
+    )

@@ -1,0 +1,46 @@
+name: First run report
+description: You ran archy on your own project. Say what it found, including nothing useful
+title: "First run: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying archy. "It told me nothing useful" is as welcome as a real find. This issue is public, so leave out names, paths and code you cannot share. archy sends nothing by itself; this form is the only way a result reaches me.
+  - type: input
+    id: size
+    attributes:
+      label: Repository size
+      description: A rough count is enough.
+      placeholder: "about 200 Python files"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: What you ran
+      placeholder: "uvx archy score ."
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: found
+    attributes:
+      label: What it found
+    validations:
+      required: true
+  - type: dropdown
+    id: useful
+    attributes:
+      label: Was it useful?
+      options:
+        - "Yes, I changed or will change something"
+        - "Partly: interesting, but nothing I will act on"
+        - "No, nothing useful"
+        - "It was wrong or misleading"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Version (`archy --version`), what you expected, what got in the way.

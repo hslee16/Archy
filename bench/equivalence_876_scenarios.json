@@ -1,0 +1,196 @@
+[
+  {
+    "name": "conventions default",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "conventions top 3",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--top",
+      "3"
+    ]
+  },
+  {
+    "name": "conventions min family 5 with tests",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--min-family",
+      "5",
+      "--include-tests"
+    ]
+  },
+  {
+    "name": "conventions module",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--module",
+      "archy.reach"
+    ]
+  },
+  {
+    "name": "conventions json",
+    "corpus": "src",
+    "args": [
+      "conventions",
+      "{corpus}",
+      "--format",
+      "json"
+    ]
+  },
+  {
+    "name": "brief default",
+    "corpus": "src",
+    "args": [
+      "brief",
+      "{corpus}"
+    ]
+  },
+  {
+    "name": "brief contracts with tests",
+    "corpus": "src",
+    "args": [
+      "brief",
+      "{corpus}",
+      "--contracts",
+      "--include-tests"
+    ]
+  },
+  {
+    "name": "simulate add creating a cycle",
+    "corpus": "src",
+    "args": [
+      "simulate",
+      "{corpus}",
+      "--add",
+      "archy.reach:archy.refactor"
+    ]
+  },
+  {
+    "name": "simulate mixed add and remove",
+    "corpus": "src",
+    "args": [
+      "simulate",
+      "{corpus}",
+      "--add",
+      "archy.reach:archy.cycles",
+      "--remove",
+      "archy.refactor:archy.reach"
+    ]
+  },
+  {
+    "name": "simulate partial",
+    "corpus": "src",
+    "args": [
+      "simulate",
+      "{corpus}",
+      "--add",
+      "archy.reach:archy.cycles",
+      "--add",
+      "archy.reach:archy.nope"
+    ]
+  },
+  {
+    "name": "simulate nothing resolved",
+    "corpus": "src",
+    "args": [
+      "simulate",
+      "{corpus}",
+      "--add",
+      "archy.nope:archy.also_nope"
+    ]
+  },
+  {
+    "name": "simulate no-op",
+    "corpus": "src",
+    "args": [
+      "simulate",
+      "{corpus}",
+      "--add",
+      "archy.refactor:archy.reach"
+    ]
+  },
+  {
+    "name": "diff unchanged",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}"
+    ],
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}"
+      ]
+    ]
+  },
+  {
+    "name": "diff text after a cycle",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}"
+    ],
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "archy/reach.py": "\nimport archy.refactor\n"
+    }
+  },
+  {
+    "name": "diff strict after a cycle",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}",
+      "--strict",
+      "--baseline",
+      "{corpus}/archy-baseline.json"
+    ],
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}",
+        "--findings-only",
+        "--out",
+        "{corpus}/archy-baseline.json"
+      ]
+    ],
+    "append": {
+      "archy/reach.py": "\nimport archy.refactor\n"
+    }
+  },
+  {
+    "name": "diff json after a cycle",
+    "corpus": "src",
+    "args": [
+      "diff",
+      "{corpus}",
+      "--format",
+      "json"
+    ],
+    "setup": [
+      [
+        "snapshot",
+        "{corpus}"
+      ]
+    ],
+    "append": {
+      "archy/reach.py": "\nimport archy.refactor\n"
+    }
+  }
+]

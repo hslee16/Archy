@@ -1,0 +1,76 @@
+name: Installer tests
+
+# Layers 1-4 of docs/SPEC_INSTALL_TESTING.md for the `archy install` registry.
+# Layer 5 (real-client E2E) is gated separately in install-e2e.yml.
+# macOS runs on pushes to main and nightly, not on pull requests: its hosted
+# runners often never arrive, and the job is cancelled with no steps (#2004).
+# It is not a required check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 7 * * *"
+
+permissions:
+  contents: read
+
+jobs:
+  fast:
+    # Layers 1 (unit) + 2 (snapshot). Pure renders + mocked detection, so one
+    # Linux runner covers all three simulated OSes in well under a minute.
+    name: unit + snapshot (ubuntu)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Unit + snapshot tests
+        run: uv run pytest tests/install/unit tests/install/snapshot
+
+  cross-os:
+    # Layers 3 (filesystem integration) + 4 (contract). Real os.replace, real
+    # path resolution, and Windows file-locking must run on each OS itself.
+    name: integration + contract (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(
+          github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]'
+          || github.event_name == 'schedule' && '["macos-15-intel"]'
+          || '["ubuntu-latest", "macos-15-intel", "windows-latest"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Integration + contract tests
+        run: uv run pytest tests/install/integration tests/install/contract
+
+      # They skip unless the file system composes names the way macOS does, so
+      # no Linux job runs them (#1626, #2003).
+      - name: macOS file-name tests
+        if: runner.os == 'macOS'
+        run: uv run pytest -rs tests/test_nfd_names.py

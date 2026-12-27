@@ -1,0 +1,218 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Ruff lint
+        run: uv run ruff check
+
+      - name: Ruff format
+        run: uv run ruff format --check
+
+      - name: Type check (ty)
+        run: uv run ty check
+
+      - name: Tests
+        run: uv run pytest
+
+      # numpy is not an archy dependency (only the optional `parity` group has it), so the
+      # #587 embedding-oracle tests skip in the step above. This runs them on a fixed list of
+      # files with numpy supplied for this step only, and fails if one skipped for want of numpy
+      # (a new numpy test file must be added to this list or it never runs in CI).
+      - name: Tests that need numpy (embedding oracle, #587)
+        shell: bash  # pipefail: a failing pytest must fail the step, not pass through tee
+        run: |
+          uv run --with numpy python -m pytest -q -rs \
+            tests/test_embedding_oracle_vectors.py \
+            tests/test_embedding_oracle_generate.py \
+            tests/test_embedding_oracle_canary.py \
+            tests/test_embedding_oracle_evaluation_scoring.py \
+            | tee numpy-tests.log
+          ! grep -q "could not import" numpy-tests.log
+
+      - name: Layer rules (archy check)
+        uses: ./
+        with:
+          command: check
+          python-version: "3.12"
+
+      - name: Cycle gate (archy cycles --strict)
+        uses: ./
+        with:
+          command: cycles
+          python-version: "3.12"
+          strict: "true"
+
+      # `archy check` sees direct edges only. This evaluates the `forbid:` rules
+      # in archy.yaml transitively through import-linter, which is the only place
+      # a path via a third module shows up. There is deliberately no
+      # .importlinter: a hand-written mirror drifted from archy.yaml and reported
+      # a broken contract that was not one (#689), so the contracts are derived
+      # from archy.yaml and cannot disagree with it.
+      - name: Transitive contracts (archy contracts)
+        run: uv run archy contracts .
+
+      # The headers in archy's own modules are DERIVED, so they can go stale the
+      # moment a public symbol is added or a mirror set changes. A generated
+      # block that quietly stops matching the tree is worse than no block: it
+      # reads like a fact and is not one. This is the gate that stops that.
+      - name: Derived headers are current (archy conventions --emit-headers --check)
+        run: uv run archy conventions . --emit-headers --check
+
+  # The lockfile holds import-linter at the bottom of its declared range, while a
+  # fresh `pip install "archy[contracts]"` resolves the top. This runs the suite
+  # on the top, so a range widened to a minor that moves the wrapped entry points
+  # fails here (#765). The range is split at Python 3.11 (#1194), so each side
+  # has its own top.
+  import-linter-top:
+    # The 3.12 leg keeps the name `main` requires as a status check.
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: import-linter range top (Python 3.10)
+            python: "3.10"
+            marker: "<"
+          - name: import-linter range top
+            python: "3.12"
+            marker: ">="
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python }}
+
+      - name: Install the locked environment, then the newest declared minor
+        env:
+          MARKER: ${{ matrix.marker }}
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          uv sync --extra contracts
+          top=$(python3 -c '
+          import os, re
+          text = open("pyproject.toml").read()
+          pattern = r"import-linter>=[\d.]+,<(\d+)\.(\d+) ; python_version " + os.environ["MARKER"] + " "
+          (major, minor), = set(re.findall(pattern, text))
+          print(f"{major}.{int(minor) - 1}")
+          ')
+          uv pip install "import-linter==${top}.*"
+          uv run --no-sync python -c "
+          import importlib.metadata as m
+          got = m.version('import-linter')
+          print('import-linter', got)
+          assert got == '${top}' or got.startswith('${top}.'), f'expected ${top}.x, got {got}'
+          "
+
+      - name: Run the suite
+        run: uv run --no-sync pytest -q
+
+  # uv.lock pins the NEWEST of every dependency, so a declared floor that is too
+  # low is invisible to every other job: pyproject said tree-sitter>=0.23 while
+  # the parser imports QueryCursor, which arrived in 0.25 (#764). This installs
+  # each direct dependency at its declared floor, outside the lock, asserts the
+  # floor is what landed, and runs one real analysis command. Python 3.11, not
+  # 3.12: pyyaml's declared floor (6.0) has no 3.12 wheel and does not build there.
+  lowest-direct:
+    name: lowest direct dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install at the declared floors
+        run: |
+          uv venv --python 3.11 /tmp/lowest
+          uv pip install --python /tmp/lowest/bin/python --resolution lowest-direct .
+          /tmp/lowest/bin/python -c "
+          import importlib.metadata as m, re, tomllib
+          deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']
+          floor = next(re.search(r'>=([\d.]+)', d).group(1) for d in deps if d.startswith('tree-sitter>='))
+          got = m.version('tree-sitter')
+          print('tree-sitter floor', floor, 'installed', got)
+          assert got.split('.')[: len(floor.split('.'))] == floor.split('.'), (
+          f'tree-sitter {got} installed, floor is {floor}')
+          "
+
+      - name: Analyse a project on the lowest versions
+        run: /tmp/lowest/bin/archy cycles .
+
+  # The lockfile pins ONE mcp major, so every job above proves archy works on
+  # exactly the version a user installing from PyPI probably does not get. That
+  # gap shipped a broken MCP server in v0.42.0 (#391): `archy mcp` died on import
+  # under mcp 2.0 while CI stayed green on 1.28.1 from uv.lock. This job installs
+  # the OTHER major, deliberately outside the lock, and speaks real stdio to the
+  # server, so a future SDK break fails here instead of on a user's machine.
+  mcp-2x:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: mcp 2.x compatibility
+            requirement: "mcp>=2,<3"
+          # 2.0.x validates and calls tools through a different path (#1893).
+          - name: mcp 2.0.x compatibility
+            requirement: "mcp==2.0.*"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install archy against mcp 2.x (no lockfile)
+        env:
+          MCP_REQUIREMENT: ${{ matrix.requirement }}
+        run: |
+          uv venv .venv-mcp2
+          uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "$MCP_REQUIREMENT" pytest pytest-snapshot
+
+      - name: Confirm the 2.x SDK is what got installed
+        run: |
+          .venv-mcp2/bin/python -c "
+          import importlib.metadata as m
+          from archy.mcp_compat import sdk_major
+          assert sdk_major() == 2, f'expected mcp 2.x, got {m.version(\"mcp\")}'
+          print('mcp', m.version('mcp'), '-> sdk_major', sdk_major())
+          "
+
+      - name: MCP suites (in-process + real stdio protocol)
+        run: .venv-mcp2/bin/python -m pytest -m mcp_sdk -q

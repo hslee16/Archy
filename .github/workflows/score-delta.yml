@@ -1,0 +1,94 @@
+name: Score delta
+
+# Scores a pull request's head and its base with the SAME archy and hands the two
+# numbers to `score-comment.yml`, which posts them (#604). This half runs the PR's
+# code, so it holds a read-only token and posts nothing: a fork PR's token cannot
+# write anyway, and a write token must never sit beside code from a fork.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  score-delta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit has to be present to score it
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Score the PR head and its base with the same archy
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/score"
+          uv run archy score . --format json > "$RUNNER_TEMP/score/head.json" || echo '{}' > "$RUNNER_TEMP/score/head.json"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          uv run archy score "$RUNNER_TEMP/base" --format json > "$RUNNER_TEMP/score/base.json" || echo '{}' > "$RUNNER_TEMP/score/base.json"
+          echo "$BASE_SHA" > "$RUNNER_TEMP/score/base_sha.txt"
+
+      # Smells in the files this PR changed (#1119): the head with `--since` the base, and
+      # the base on those same files, both by this PR's archy so the delta is the code.
+      # Tests are included on both sides so the two reports cover the same kind of file.
+      # Failed head analysis keeps its diagnostic artifact and fails the final gate.
+      - name: Report smells in the changed files, head and base
+        id: health-delta
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/score"
+          if uv run archy health . --since "$BASE_SHA" --include-tests --format json > "$out/health_head.json"; then
+            :
+          else
+            status=$?
+            echo '{}' > "$out/health_head.json"
+            exit "$status"
+          fi
+          # Only files that exist on the base can be read there; a new file has no base findings.
+          files=()
+          while IFS= read -r f; do
+            if [ -f "$RUNNER_TEMP/base/$f" ]; then files+=(--file "$f"); fi
+          done < <(jq -r '((.files // [])[].path), ((.since_removed // [])[])' "$out/health_head.json" | sort -u)
+          if [ "${#files[@]}" -gt 0 ]; then
+            uv run archy health "$RUNNER_TEMP/base" "${files[@]}" --include-tests --format json > "$out/health_base.json" || echo '{}' > "$out/health_base.json"
+          else
+            echo '{"files":[],"findings":[]}' > "$out/health_base.json"
+          fi
+
+      # No PR number is passed: the table goes to the job summary, and the comment
+      # job finds the PR itself from this run's head branch and SHA.
+      - name: Show the table in the job summary
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          uv run --no-project python scripts/archy_score_delta.py \
+            "$RUNNER_TEMP/score/base.json" "$RUNNER_TEMP/score/head.json" "$BASE_SHA" \
+            --health-base "$RUNNER_TEMP/score/health_base.json" \
+            --health-head "$RUNNER_TEMP/score/health_head.json"
+
+      - name: Hand the scores to the comment workflow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: score-delta
+          path: ${{ runner.temp }}/score/
+          retention-days: 1
+
+
+      - name: Require successful head health analysis
+        if: ${{ always() && steps.health-delta.outcome == 'failure' }}
+        run: exit 1
