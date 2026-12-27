@@ -249,7 +249,18 @@ following, and says why:
   the repository's own filters switched off, and never fetches. A partial clone that
   is missing an object gets an error, and files that rely on a repository filter
   (git-crypt, `git lfs install --local`) are read as stored.
-- **Custom contract types** need `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`.
+- **Contracts** locate your root packages without importing them, and nothing else
+  in the repository is importable during the run. **Custom contract types** are
+  your code, so they need `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`, which puts the
+  repository on the Python path.
+- **File names** holding a line break or other control character, or reading as a
+  CI log command, are left out of the scan with a warning.
+- **Contracts config files** found by discovery follow the `archy.yaml` rule above.
 - **`.archy/`** and **local install** targets that a link takes elsewhere are refused,
   as is `snapshot --out` through a link leaving its directory.
 - **MCP path arguments** must stay inside `path` or its repository.
+
+Two things archy cannot cover. A `.archy/index.db` that arrives in a tree with no
+`.git` (an archive you unpacked) is indistinguishable from archy's own, so delete
+it before scanning. And `python -m archy` run from inside a repository lets Python
+import that repository's files; use the `archy` command.
