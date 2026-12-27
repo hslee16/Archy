@@ -14,8 +14,9 @@ also printed as a plain line after them. A message or property that held a newli
 escaped the way GitHub specifies.
 
 archy:owns        Annotation, check_annotations, diff_annotations, escape_data,
-                  escape_property, github_lines
-archy:mirrored-by github_lines -> archy.cli_check, archy.cli_history
+                  escape_property, github_lines, inert_text
+archy:mirrored-by github_lines -> archy.cli_check, archy.cli_history,
+                  inert_text -> archy.cli_check, archy.cli_history
 """
 
 from __future__ import annotations

@@ -222,3 +222,11 @@ import-linter imports and runs, so archy refuses such a config by default. To us
 your own contract types in a project whose code you trust, set
 `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` in the environment that runs archy. Only the
 environment is read, so the analysed project cannot switch this on.
+
+A contracts run also reads source files itself. It is refused over a pipe, a device
+or an oversized file. A link to an ordinary file outside the project is followed
+there, unlike in a scan, so its module name and imports can appear in the result.
+
+The MCP tools take `config_path`, `contracts_config_path`, `baseline` and
+`baseline_path` only inside `path` or the repository that holds it. The CLI takes
+them from anywhere.

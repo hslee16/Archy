@@ -66,6 +66,7 @@ from archy.layers import (
     is_floating_pattern,
     load_config,
 )
+from archy.source_files import refusal
 
 if TYPE_CHECKING:
     import networkx as nx
@@ -210,7 +211,11 @@ def run_contracts(
         stacklevel=2,
     )
     with _ProjectOnSysPath(project_dir):
-        result = _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+        result = _drive_import_linter(
+            user_options=user_options,
+            derived_from=str(archy_yaml_path),
+            vet_roots=partial(_reject_unread_sources, project_dir),
+        )
     return _with_notes(result, notes)
 
 
@@ -300,6 +305,7 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
+    _reject_unread_sources(project_dir, user_options)
 
 
 def _reject_submodule_root(root: str, project_dir: Path) -> None:
@@ -316,6 +322,22 @@ def _reject_submodule_root(root: str, project_dir: Path) -> None:
 
                 # The class grimp itself raises, so the refusal reads as it always has.
                 raise NotATopLevelModule()
+
+
+def _reject_unread_sources(project_dir: Path, user_options: UserOptions) -> None:
+    """Refuse a run over a source that would hang it or exhaust memory.
+
+    grimp opens the files itself and offers no way to skip one, hence a refusal. A
+    link to an ordinary file outside the project is left alone: projects share
+    packages that way, and only module names are read from it.
+    """
+    for root in _root_packages(user_options):
+        for base in (project_dir, project_dir / "src"):
+            package = base.joinpath(*root.split("."))
+            for path in (package.with_name(f"{package.name}.py"), *package.rglob("*.py")):
+                reason = None if path.is_dir() else refusal(path)
+                if reason is not None:
+                    raise ContractsConfigError(f"contracts not run: {path}: {reason}")
 
 
 def _derive_user_options(

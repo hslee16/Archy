@@ -1,4 +1,4 @@
-"""The optional path arguments of the MCP tools stay inside `path`."""
+"""The optional path arguments of the MCP tools stay inside the project."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def test_a_path_argument_outside_the_project_is_refused(
     }[how]
     if how == "link":
         (project / "inner").symlink_to(project.parent / "secret.txt")
-    with pytest.raises(Exception, match="must be a path inside `path`") as caught:
+    with pytest.raises(Exception, match="must be a path inside `path` or its repository") as caught:
         call_tool(create_server(), tool, {"path": str(project), argument: value, **extra})
     assert "SENTINEL" not in str(caught.value)
 
@@ -57,3 +57,15 @@ def test_a_path_argument_inside_the_project_is_read(project: Path) -> None:
             create_server(), "archy_check", {"path": str(project), "config_path": value}
         )
         assert "other.yaml" in str(result)
+
+
+def test_a_subdirectory_may_name_a_config_elsewhere_in_its_repository(project: Path) -> None:
+    (project.parent / ".git").mkdir()
+    shared = project.parent / "shared.yaml"
+    shared.write_text("layers:\n  a:\n    modules: ['proj']\n")
+
+    result = call_tool(
+        create_server(), "archy_check", {"path": str(project), "config_path": "../shared.yaml"}
+    )
+
+    assert "shared.yaml" in str(result)

@@ -11,6 +11,8 @@ from pathlib import Path
 
 from mcp.types import ToolAnnotations
 
+from archy.entrypoints import repo_root
+
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
     destructiveHint=False,
@@ -41,7 +43,10 @@ running the overwrite without asking."""
 
 
 def _inside_project(root: Path, value: str, name: str) -> Path:
-    """`value`, anchored on `root`, refused when it is not inside `root` (links followed).
+    """`value`, anchored on `root`, refused when it leaves the project (links followed).
+
+    The project is the repository holding `root`, so a subdirectory of a monorepo can
+    still name a config at the top; outside a repository it is `root` itself.
 
     Only the MCP surface does this: its caller may be allowed to reach nothing
     but the project, where the CLI runs in the user's own shell. Judged before
@@ -49,11 +54,11 @@ def _inside_project(root: Path, value: str, name: str) -> Path:
     """
     target = root / value
     try:
-        inside = target.resolve().is_relative_to(root.resolve())
+        inside = target.resolve().is_relative_to(repo_root(root) or root.resolve())
     except (OSError, RuntimeError, ValueError):
         inside = False
     if not inside:
-        raise ValueError(f"{name} must be a path inside `path`; got {value!r}.")
+        raise ValueError(f"{name} must be a path inside `path` or its repository; got {value!r}.")
     if target.exists() and not (target.is_file() or target.is_dir()):
         raise ValueError(f"{name} is not a regular file: {value!r}.")
     return target

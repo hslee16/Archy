@@ -4,8 +4,8 @@
 trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
-archy:owns        UnsafeStatePathError, guard_cache_file, guard_state_dir,
-                  guard_state_file
+archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
+                  guard_state_dir, guard_state_file
 archy:mirrored-by guard_state_file -> archy.cli_history, archy.diff, archy.history
 """
 
@@ -14,7 +14,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from archy.gitlog import git_env
+from archy.gitcmd import git_command, git_env
 
 STATE_DIR = ".archy"
 _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
@@ -55,6 +55,20 @@ def guard_state_file(path: Path) -> None:
         )
 
 
+def guard_output_link(path: Path) -> None:
+    """Refuse to write a named output through a link that leaves its directory.
+
+    The documented baseline is committed to the repository, so a link at that name
+    can arrive with a checkout.
+    """
+    if not path.is_symlink() or path.resolve().is_relative_to(path.parent.resolve()):
+        return
+    raise UnsafeStatePathError(
+        f"{path} is a symlink to {path.resolve()}, so archy will not write it. "
+        "Delete the link, or name the target itself."
+    )
+
+
 def guard_cache_file(path: Path) -> None:
     """`guard_state_file` for the parse cache and its SQLite sidecars.
 
@@ -76,18 +90,7 @@ def _tracked_by_git(path: Path) -> bool:
     """Whether git tracks `path`, or `.archy` itself (a submodule), under any letter case."""
     try:
         listed = subprocess.run(
-            [
-                "git",
-                # The repository is not trusted: none of its configured programs may run.
-                "-c",
-                "core.fsmonitor=false",
-                "-C",
-                str(path.parent.parent),
-                "ls-files",
-                "-z",
-                "--",
-                f":(icase){STATE_DIR}",
-            ],
+            git_command(path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}"),
             capture_output=True,
             env=git_env(),
             check=True,

@@ -5,11 +5,11 @@ machine, so nothing is opened before it is known to be an ordinary file of a
 bounded size.
 
 archy:owns        RefusedFileError, read_capped, read_source, read_source_text, refusal
-archy:mirrored-by read_source -> archy.conventions_collect, archy.conventions_docs,
-                  archy.headers, archy.index, archy.parser,
+archy:mirrored-by RefusedFileError -> archy.conventions_collect,
+                  archy.gitcheckout_overlay,
                   read_source_text -> archy.affected_workspace, archy.entrypoints,
                   archy.health, archy.hotspots, archy.smell_diff,
-                  refusal -> archy.graph_discovery, archy.layers_config
+                  refusal -> archy.contracts, archy.graph_discovery, archy.layers_config
 """
 
 from __future__ import annotations

@@ -24,6 +24,7 @@ from pathlib import Path
 
 from archy.gitcmd import git_command, git_env
 from archy.graph_models import DEFAULT_IGNORED_DIRS
+from archy.source_files import RefusedFileError, read_source
 
 _SUBMODULE_MODE = "160000"
 
@@ -89,8 +90,9 @@ def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
         return
     if not _wanted(name) or not _is_free(into, name):
         return
-    with contextlib.suppress(OSError):
-        _write(into / name, source.read_bytes())
+    # The same files the scan of the working tree leaves unread are left out here.
+    with contextlib.suppress(OSError, RefusedFileError):
+        _write(into / name, read_source(source, inside=repo))
 
 
 def through_link(into: Path, name: str) -> bool:

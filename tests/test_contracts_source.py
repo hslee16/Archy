@@ -99,6 +99,8 @@ def test_the_text_output_names_the_config_and_the_rules_left_out(tmp_path, comma
 
 def test_an_explicit_config_outside_the_project_keeps_its_roots(tmp_path: Path):
     """`roots:` belongs to the scanned project, not to the config's directory (#1587)."""
+    # One repository around both: the MCP surface takes no path from outside it.
+    (tmp_path / ".git").mkdir()
     (tmp_path / "proj").mkdir()
     root = _project(tmp_path / "proj", importlinter=False)
     (root / "tools").mkdir()
