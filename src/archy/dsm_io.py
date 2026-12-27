@@ -7,6 +7,7 @@ archy:mirrored-by read_dsm -> archy.cli_graph, archy.dsm, archy.mcp_runs_graph,
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import cast
 
@@ -28,12 +29,41 @@ def render_json(dsm: DSM) -> dict[str, object]:
     }
 
 
+def _read_cell(raw: object, index: int, size: int) -> DSMCell:
+    if not isinstance(raw, dict):
+        raise ValueError(f"cell {index}: expected an object")
+
+    cell = cast(dict[str, object], raw)
+
+    def position(axis: str) -> int:
+        value = cell.get(axis)
+        if type(value) is not int or not 0 <= value < size:
+            raise ValueError(f"cell {index}: invalid {axis} index {value!r}")
+        return value
+
+    row, col = position("row"), position("col")
+    weight = cell.get("weight")
+    if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+        raise ValueError(f"cell {index}: weight must be a finite number")
+    try:
+        finite = math.isfinite(weight)
+    except OverflowError:
+        finite = False
+    if not finite:
+        raise ValueError(f"cell {index}: weight must be a finite number")
+    return DSMCell(row=row, col=col, weight=weight)
+
+
 def dsm_from_dict(payload: dict[str, object]) -> DSM:
-    ordering = cast(list[str], payload["ordering"])
+    ordering = payload["ordering"]
+    if not isinstance(ordering, list) or not all(isinstance(name, str) for name in ordering):
+        raise ValueError("ordering must be a list of module names")
     raw_groups = cast(list[dict[str, object]], payload["groups"])
-    raw_cells = cast(list[dict[str, object]], payload["cells"])
+    raw_cells = payload["cells"]
+    if not isinstance(raw_cells, list):
+        raise ValueError("cells must be a list")
     return DSM(
-        ordering=tuple(ordering),
+        ordering=tuple(cast(list[str], ordering)),
         unparsed_files=tuple(cast(list[str], payload.get("unparsed_files", []))),
         groups=tuple(
             DSMGroup(
@@ -42,14 +72,7 @@ def dsm_from_dict(payload: dict[str, object]) -> DSM:
             )
             for g in raw_groups
         ),
-        cells=tuple(
-            DSMCell(
-                row=cast(int, c["row"]),
-                col=cast(int, c["col"]),
-                weight=cast(float, c["weight"]),
-            )
-            for c in raw_cells
-        ),
+        cells=tuple(_read_cell(c, i, len(ordering)) for i, c in enumerate(raw_cells)),
         group_by=cast(GroupBy, payload["group_by"]),
         weight=cast(Weight, payload["weight"]),
     )

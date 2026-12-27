@@ -458,6 +458,13 @@ def test_dsm_diff_missing_baseline_errors_cleanly(tmp_path: Path):
         ("not json", "Expecting value: line 1 column 1 (char 0)"),
         ("{}", "missing 'ordering'"),
         ("graph", "missing 'ordering'"),
+        ('{"ordering":[1]}', "ordering must be a list of module names"),
+        ('{"ordering":[],"groups":[],"cells":{}}', "cells must be a list"),
+        (
+            '{"ordering":["a"],"groups":[],"cells":[{"row":-1,"col":0,"weight":1}],'
+            '"group_by":"community","weight":"imports"}',
+            "cell 0: invalid row index -1",
+        ),
     ],
 )
 def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reason: str) -> None:
