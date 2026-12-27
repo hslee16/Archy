@@ -151,30 +151,30 @@ _LS = ("ls-files", "--", "*.py")
 _LOG = ("log", "-1", "--format=%H")
 _SHOW = ("show", "HEAD:pkg/a.py")
 
-# (id, setting, command archy runs, the same command as bare git needs to reach it)
+# (id, setting, command archy runs, which bare git needs to reach the setting too)
 _ROUTES = [
-    ("fsmonitor-ls-files", _fsmonitor, _LS, _LS),
-    ("fsmonitor-blame", _fsmonitor, _BLAME, _BLAME),
-    ("clean-blame", _filter("clean"), _BLAME, _BLAME),
-    ("process-blame", _filter("process"), _BLAME, _BLAME),
-    ("clean-diff", _filter("clean"), _DIFF, _DIFF),
-    ("smudge-archive", _filter("smudge"), _ARCHIVE, _ARCHIVE),
-    ("included-filter", _included_filter, _BLAME, _BLAME),
-    ("worktree-filter", _worktree_filter, _BLAME, _BLAME),
-    ("textconv-blame", _textconv, _BLAME, _BLAME),
-    ("external-diff", _external_diff, ("diff", "HEAD"), ("diff", "HEAD")),
+    ("fsmonitor-ls-files", _fsmonitor, _LS),
+    ("fsmonitor-blame", _fsmonitor, _BLAME),
+    ("clean-blame", _filter("clean"), _BLAME),
+    ("process-blame", _filter("process"), _BLAME),
+    ("clean-diff", _filter("clean"), _DIFF),
+    ("smudge-archive", _filter("smudge"), _ARCHIVE),
+    ("included-filter", _included_filter, _BLAME),
+    ("worktree-filter", _worktree_filter, _BLAME),
+    ("textconv-blame", _textconv, _BLAME),
+    ("external-diff", _external_diff, ("diff", "HEAD")),
     # A bare `diff` rewrites a stale index; no command archy runs is known to.
-    ("index-hook", _hook, ("diff",), ("diff",)),
-    ("signature-log", _signature, _LOG, _LOG),
-    ("lazy-fetch-show", _lazy_fetch, _SHOW, _SHOW),
+    ("index-hook", _hook, ("diff",)),
+    ("signature-log", _signature, _LOG),
+    ("lazy-fetch-show", _lazy_fetch, _SHOW),
 ]
 
 
-@pytest.mark.parametrize("arm, ours, bare", [r[1:] for r in _ROUTES], ids=[r[0] for r in _ROUTES])
-def test_repository_config_starts_no_program(tmp_path: Path, arm, ours, bare):
+@pytest.mark.parametrize("arm, ours", [r[1:] for r in _ROUTES], ids=[r[0] for r in _ROUTES])
+def test_repository_config_starts_no_program(tmp_path: Path, arm, ours):
     repo, marker, script = _make_repo(tmp_path)
     arm(repo, script)
-    subprocess.run(["git", "-C", str(repo), *bare], capture_output=True, check=False, timeout=60)
+    subprocess.run(["git", "-C", str(repo), *ours], capture_output=True, check=False, timeout=60)
     assert marker.exists(), "bare git no longer reaches this setting"
     marker.unlink()
     if arm is _hook:
@@ -221,11 +221,11 @@ def test_a_filter_from_the_users_own_config_still_runs(tmp_path: Path, monkeypat
 def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeypatch):
     repo, _marker, script = _make_repo(tmp_path)
     git(repo, "config", "filter.x.clean", str(script))
-    real = gitcmd._config_keys
+    real = gitcmd._config_filter_keys
     monkeypatch.setattr(
         gitcmd,
-        "_config_keys",
-        lambda repo, pattern, *flags: None if flags else real(repo, pattern),
+        "_config_filter_keys",
+        lambda repo, *flags: None if flags else real(repo),
     )
 
     # git 2.55 lets an empty `process` alone mask the other two; all are set anyway.
@@ -233,12 +233,17 @@ def test_without_show_scope_every_filter_is_switched_off(tmp_path: Path, monkeyp
     assert emptied <= set(git_command(repo, "blame"))
 
 
-def test_the_users_lfs_filter_is_switched_off_when_the_repository_extends_it(tmp_path: Path):
-    repo, _marker, script = _make_repo(tmp_path)
-    assert "filter.lfs.clean=" not in git_command(repo, "blame")
-    git(repo, "config", "lfs.extension.x.clean", str(script))
+@pytest.mark.parametrize("command", [_ARCHIVE, _BLAME, _DIFF])
+def test_the_users_lfs_filter_never_runs(tmp_path: Path, monkeypatch, command):
+    repo, marker, script = _make_repo(tmp_path)
+    config = tmp_path / "global"
+    config.write_text(f'[filter "lfs"]\n\tsmudge = {script}\n\tclean = {script}\n')
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    _attributes(repo, "*.py filter=lfs")
 
-    assert "filter.lfs.clean=" in git_command(repo, "blame")
+    subprocess.run(git_command(repo, *command), capture_output=True, check=True, env=git_env())
+
+    assert not marker.exists()
 
 
 def test_a_filter_name_that_cannot_be_overridden_is_refused(tmp_path: Path):

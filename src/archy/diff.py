@@ -82,7 +82,12 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.state_paths import guard_output_link, guard_state_file, read_saved
+from archy.state_paths import (
+    guard_output_link,
+    guard_state_file,
+    read_saved,
+    reject_forging_strings,
+)
 from archy.strict_coverage import scope_fields
 
 
@@ -330,7 +335,9 @@ def read_snapshot(path: Path) -> Snapshot | None:
 
 def _read_payload(path: Path) -> dict[str, object]:
     """The JSON object in `path`, or the ValueError that says why it is not one."""
-    return _json_object(path, _read_text(path))
+    payload = _json_object(path, _read_text(path))
+    reject_forging_strings(path, payload)
+    return payload
 
 
 def _read_text(path: Path) -> str:

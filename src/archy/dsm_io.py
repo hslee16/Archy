@@ -14,7 +14,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from archy.dsm_models import DSM, DSMCell, DSMGroup, GroupBy, Weight
-from archy.state_paths import read_saved
+from archy.state_paths import UnsafeStatePathError, read_saved, reject_forging_strings
 
 
 def render_json(dsm: DSM) -> dict[str, object]:
@@ -103,7 +103,11 @@ def read_dsm(path: Path) -> DSM | None:
         )
     saved = read_saved(path)
     try:
-        return dsm_from_dict(json.loads(saved))
+        payload = json.loads(saved)
+        reject_forging_strings(path, payload)
+        return dsm_from_dict(payload)
+    except UnsafeStatePathError:
+        raise  # already says why
     except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:
         if isinstance(exc, KeyError):
             missing = exc.args[0] if exc.args else exc

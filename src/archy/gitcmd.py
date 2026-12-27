@@ -27,6 +27,9 @@ _AFTER_SUBCOMMAND = {
     "show": ("--no-ext-diff", "--no-textconv"),
     "blame": ("--no-textconv",),
 }
+# git-lfs is usually configured by the user, but it downloads, and runs programs,
+# as the repository's own `.lfsconfig` and config tell it to.
+_ALWAYS_EMPTIED = frozenset({"lfs"})
 # The subcommands that convert file contents, and so run `filter.*` commands.
 _RUNS_FILTERS = frozenset({"archive", "blame", "diff"})
 _REPOSITORY_SCOPES = frozenset({"local", "worktree"})
@@ -77,13 +80,13 @@ def _base(repo: Path) -> list[str]:
 
 
 def _without_repository_filters(repo: Path) -> list[str]:
-    """`-c` options that empty every filter the repository's own config defines.
+    """`-c` options that empty git-lfs and every filter the repository's config defines.
 
-    Their names are the repository's choice, so they have to be read first. A filter
-    from the user's global or system config (git-lfs, say) is left alone.
+    The repository chooses those names, so they have to be read first. Any other
+    filter from the user's global or system config is left alone.
     """
     options: list[str] = []
-    for name in sorted(_repository_filters(repo)):
+    for name in sorted(_repository_filters(repo) | _ALWAYS_EMPTIED):
         if "=" in name:
             # `-c` would split the name there and leave the filter in place.
             raise ValueError(f"refusing to run git: unsupported filter name in {repo}: {name!r}")
@@ -93,33 +96,24 @@ def _without_repository_filters(repo: Path) -> list[str]:
 
 
 def _repository_filters(repo: Path) -> set[str]:
-    keys = _repository_keys(repo, r"^filter\.")
-    # `filter.<name>.<variable>`, where the name may itself contain dots.
-    names = {key[len("filter.") : key.rindex(".")] for key in keys if key.count(".") >= 2}
-    # git-lfs, usually configured by the user, runs the extension commands it finds
-    # in the repository's config.
-    if _repository_keys(repo, r"^lfs\.extension\."):
-        names.add("lfs")
-    return names
-
-
-def _repository_keys(repo: Path, pattern: str) -> list[str]:
-    """The names matching `pattern` that the repository's own config sets."""
-    scoped = _config_keys(repo, pattern, "--show-scope")
+    scoped = _config_filter_keys(repo, "--show-scope")
     if scoped is None:
         # git before 2.26 cannot say where a key came from: treat all as the repository's.
-        return _config_keys(repo, pattern) or []
-    return [
-        key
-        for scope, key in zip(scoped[::2], scoped[1::2], strict=False)
-        if scope in _REPOSITORY_SCOPES
-    ]
+        keys = _config_filter_keys(repo) or []
+    else:
+        keys = [
+            key
+            for scope, key in zip(scoped[::2], scoped[1::2], strict=False)
+            if scope in _REPOSITORY_SCOPES
+        ]
+    # `filter.<name>.<variable>`, where the name may itself contain dots.
+    return {key[len("filter.") : key.rindex(".")] for key in keys if key.count(".") >= 2}
 
 
-def _config_keys(repo: Path, pattern: str, *flags: str) -> list[str] | None:
-    """NUL-delimited fields of the configured keys matching `pattern`, None if git refused."""
+def _config_filter_keys(repo: Path, *flags: str) -> list[str] | None:
+    """NUL-delimited fields of the configured `filter.*` keys, None if git refused."""
     proc = subprocess.run(
-        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", pattern],
+        [*_base(repo), "config", *flags, "--name-only", "-z", "--get-regexp", r"^filter\."],
         capture_output=True,
         env=git_env(),
     )

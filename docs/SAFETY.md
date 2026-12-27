@@ -246,9 +246,9 @@ following, and says why:
   its repository. A `--config` you name yourself may live anywhere. Layer and file
   globs are limited to 512 characters.
 - **git** runs with fsmonitor, hooks, external diff, textconv, signature checks and
-  the repository's own filters switched off, and never fetches. A partial clone that
+  git-lfs and the repository's own filters switched off, and never fetches. A partial clone that
   is missing an object gets an error, and files that rely on a repository filter
-  (git-crypt, `git lfs install --local`) are read as stored.
+  (git-crypt, git-lfs) are read as stored.
 - **Contracts** locate your root packages without importing them, and nothing else
   in the repository is importable during the run. **Custom contract types** are
   your code, so they need `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`, which puts the

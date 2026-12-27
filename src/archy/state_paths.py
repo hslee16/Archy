@@ -5,8 +5,11 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file
-archy:mirrored-by guard_state_file -> archy.cli_history, archy.diff, archy.history
+                  guard_state_dir, guard_state_file, read_saved, reject_forging_strings
+archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io, archy.history,
+                  guard_state_file -> archy.cli_history, archy.diff, archy.history,
+                  read_saved -> archy.diff, archy.dsm_io, archy.history,
+                  reject_forging_strings -> archy.diff, archy.dsm_io, archy.history
 """
 
 from __future__ import annotations
@@ -23,11 +26,37 @@ MAX_STATE_BYTES = 256 * 1024 * 1024
 _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
 
+# Caches this process has already thrown away and now owns.
+_rebuilt: set[Path] = set()
+
+
 class UnsafeStatePathError(ValueError):
     """archy will not use a `.archy/` path, and the message says why.
 
     A `ValueError` so the MCP tool boundary passes the reason on to the agent.
     """
+
+
+def _in_state_dir(path: Path) -> bool:
+    return path.parent.name.casefold() == STATE_DIR
+
+
+def reject_forging_strings(path: Path, payload: object) -> None:
+    """Refuse a saved file holding a string that would start its own output line.
+
+    Snapshots are committed, and their names are printed as they are.
+    """
+    pending = [payload]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, dict):
+            pending.extend((*item, *item.values()))
+        elif isinstance(item, list):
+            pending.extend(item)
+        elif isinstance(item, str) and ("\n" in item or "\r" in item or "##[" in item):
+            raise UnsafeStatePathError(
+                f"{path} holds a line break or log command inside a value, so it was not used"
+            )
 
 
 def guard_state_dir(path: Path) -> None:
@@ -37,7 +66,7 @@ def guard_state_dir(path: Path) -> None:
     is left alone.
     """
     directory = path.parent
-    if directory.name.casefold() != STATE_DIR:
+    if not _in_state_dir(path):
         return
     expected = directory.parent.resolve() / directory.name
     # `resolve()` also follows a Windows junction, which `is_symlink` misses.
@@ -52,7 +81,7 @@ def guard_state_dir(path: Path) -> None:
 def guard_state_file(path: Path) -> None:
     """Refuse to write `path` through a link, at the file or at its `.archy/`."""
     guard_state_dir(path)
-    if path.parent.name.casefold() == STATE_DIR and path.is_symlink():
+    if _in_state_dir(path) and path.is_symlink():
         raise UnsafeStatePathError(
             f"{path} is a symlink to {path.resolve()}, so archy will not use it. Delete the link."
         )
@@ -65,7 +94,7 @@ def read_saved(path: Path) -> bytes:
     path the caller named elsewhere may be a pipe, and is only capped.
     """
     try:
-        if path.parent.name.casefold() == STATE_DIR:
+        if _in_state_dir(path):
             guard_state_file(path)
             return read_source(path, limit=MAX_STATE_BYTES)
         return read_capped(path, MAX_STATE_BYTES)
@@ -96,14 +125,18 @@ def guard_cache_file(path: Path) -> None:
     and rebuilt instead.
     """
     guard_state_file(path)
-    for suffix in _SQLITE_SIDECARS:
-        guard_state_file(path.with_name(path.name + suffix))
-    if path.parent.name.casefold() != STATE_DIR or not path.exists():
+    files = (path, *(path.with_name(path.name + suffix) for suffix in _SQLITE_SIDECARS))
+    for sidecar in files[1:]:
+        guard_state_file(sidecar)
+    if not _in_state_dir(path):
         return
     tracked = _tracked_by_git(path)
     if tracked is None:
-        for stale in (path, *(path.with_name(path.name + s) for s in _SQLITE_SIDECARS)):
-            stale.unlink(missing_ok=True)
+        # Once per process: after that the files are the ones this process wrote.
+        if path.resolve() not in _rebuilt:
+            _rebuilt.add(path.resolve())
+            for stale in files:
+                stale.unlink(missing_ok=True)
     elif tracked:
         raise UnsafeStatePathError(
             f"{path} is tracked by git, and archy will not read a parse cache that came with "
@@ -112,7 +145,8 @@ def guard_cache_file(path: Path) -> None:
 
 
 def _tracked_by_git(path: Path) -> bool | None:
-    """Whether git tracks `path`, or `.archy` itself (a submodule), under any letter case.
+    """Whether git tracks `path`, a SQLite sidecar of it, or `.archy` itself (a
+    submodule), under any letter case.
 
     None when the project is in a repository and git could not say.
     """
@@ -127,5 +161,7 @@ def _tracked_by_git(path: Path) -> bool | None:
         project = path.parent.parent.resolve()
         inside = any((above / ".git").exists() for above in (project, *project.parents))
         return None if inside else False
-    wanted = {STATE_DIR.encode(), f"{STATE_DIR}/{path.name}".casefold().encode()}
+    cache = f"{STATE_DIR}/{path.name}".casefold()
+    names = (STATE_DIR, cache, *(cache + suffix for suffix in _SQLITE_SIDECARS))
+    wanted = {name.encode() for name in names}
     return any(entry.lower() in wanted for entry in listed.split(b"\0"))

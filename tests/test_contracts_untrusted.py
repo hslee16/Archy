@@ -199,3 +199,66 @@ def test_a_pipe_behind_a_linked_directory_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(ContractsConfigError, match="not a regular file"):
         run_contracts(project)
+
+
+@pytest.mark.parametrize("root_package", ["untrusted_a.b", "untrusted_a.b.c"])
+def test_a_deeper_namespace_root_is_analysed(tmp_path: Path, root_package: str) -> None:
+    package = tmp_path.joinpath(*root_package.split("."))
+    package.mkdir(parents=True)
+    (package / "a.py").write_text(f"import {root_package}.b\n")
+    (package / "b.py").write_text("")
+    (package / "__init__.py").write_text("")
+    (tmp_path / ".importlinter").write_text(
+        f"[importlinter]\nroot_package = {root_package}\n"
+        "[importlinter:contract:x]\nname = x\ntype = forbidden\n"
+        f"source_modules = {root_package}.a\nforbidden_modules = {root_package}.b\n"
+    )
+
+    result = run_contracts(tmp_path)
+
+    assert (result.kept, result.broken) == (0, 1)
+
+
+def test_one_process_analyses_two_projects_sharing_a_namespace(tmp_path: Path) -> None:
+    results = []
+    for name in ("first", "second"):
+        package = tmp_path / name / "src" / "untrusted_shared" / "pkg"
+        package.mkdir(parents=True)
+        (package / "__init__.py").write_text("")
+        (package / "a.py").write_text("")
+        (package / "b.py").write_text("")
+        (tmp_path / name / ".importlinter").write_text(
+            "[importlinter]\nroot_package = untrusted_shared.pkg\n"
+            "[importlinter:contract:x]\nname = x\ntype = forbidden\n"
+            "source_modules = untrusted_shared.pkg.a\n"
+            "forbidden_modules = untrusted_shared.pkg.b\n"
+        )
+        results.append(run_contracts(tmp_path / name).kept)
+
+    assert results == [1, 1]
+    assert "untrusted_shared" not in sys.modules
+
+
+def test_a_large_source_is_refused_wherever_the_package_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "proj"
+    library = project / "lib"
+    library.mkdir(parents=True)
+    package = _project(library, "untrusted_pkg")
+    (library / ".importlinter").rename(project / ".importlinter")
+    os.mkfifo(package / "pipe.py")
+    monkeypatch.syspath_prepend(str(library))
+
+    with pytest.raises(ContractsConfigError, match="not a regular file"):
+        run_contracts(project)
+
+
+def test_a_source_name_that_could_forge_a_line_is_refused_escaped(tmp_path: Path) -> None:
+    package = _project(tmp_path, "untrusted_pkg")
+    (package / "x\n::error::forged.py").write_text("")
+
+    with pytest.raises(ContractsConfigError, match=r"x\\n::error") as refused:
+        run_contracts(tmp_path)
+
+    assert "\n::error" not in str(refused.value)

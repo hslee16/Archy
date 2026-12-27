@@ -19,7 +19,8 @@ why the rule applied to a module the author never named.
 
 archy:owns        Pyproject, declared_targets, derive_entrypoints, read_pyprojects,
                   repo_root
-archy:mirrored-by repo_root -> archy.mcp_runs_core, archy.mcp_tools_common
+archy:mirrored-by repo_root -> archy.contracts, archy.mcp_runs_core,
+                  archy.mcp_tools_common
 """
 
 from __future__ import annotations

@@ -60,6 +60,7 @@ from archy.contracts_options import read_checked_options
 from archy.contracts_spellings import forbidden_contracts
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
+from archy.graph_discovery import is_unprintable_name
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
     LayerConfig,
@@ -349,36 +350,50 @@ def _reject_submodule_root(root: str) -> None:
 
             # The class grimp itself raises, so the refusal reads as it always has.
             raise NotATopLevelModule()
-        name = ".".join(parts[: depth + 1])
-        spec = PathFinder.find_spec(name, list(spec.submodule_search_locations))
+        # The leaf name alone: a dotted one needs the parent in `sys.modules`.
+        spec = PathFinder.find_spec(parts[depth], list(spec.submodule_search_locations))
 
 
 def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
-    """Refuse a run over a source that would hang it or exhaust memory.
+    """Refuse a run over a source that would hang it, or whose name could forge output.
 
     grimp opens the files itself and offers no way to skip one, hence a refusal. A
     link to an ordinary file outside the project is left alone, because projects
-    share packages that way.
+    share packages that way. Runs inside `ProjectImports`, with the roots served,
+    so a package in `lib/` or anywhere else is checked where it is found.
     """
     for root in roots:
-        for base in (project_dir, project_dir / "src"):
-            package = base.joinpath(*root.split("."))
+        parts = root.split(".")
+        packages = dict.fromkeys(
+            (
+                project_dir.joinpath(*parts),
+                project_dir.joinpath("src", *parts),
+                *map(Path, import_locations(root)),
+            )
+        )
+        for package in packages:
             for path in (package.with_name(f"{package.name}.py"), *_python_files(package)):
-                reason = None if path.is_dir() else refusal(path)
+                if is_unprintable_name(path.name):
+                    reason = "its name holds a line break or reads as a log command; rename it"
+                else:
+                    reason = None if path.is_dir() else refusal(path)
                 if reason is not None:
-                    raise ContractsConfigError(f"contracts not run: {path}: {reason}")
+                    # A name that could forge a line is shown escaped.
+                    shown = repr(str(path)) if is_unprintable_name(path.name) else path
+                    raise ContractsConfigError(f"contracts not run: {shown}: {reason}")
 
 
 def _python_files(package: Path) -> Iterator[Path]:
-    """Every `.py` path under `package`, through linked directories, as grimp reads them."""
+    """Every `.py` file and every directory under `package`, linked ones included."""
     seen: set[str] = set()
     for folder, subfolders, files in os.walk(package, followlinks=True):
-        real = os.path.realpath(folder)
+        real = str(Path(folder).resolve())
         if real in seen:
             subfolders.clear()
             continue
         seen.add(real)
-        yield from (Path(folder, name) for name in (*files, *subfolders) if name.endswith(".py"))
+        yield from (Path(folder, name) for name in files if name.endswith(".py"))
+        yield from (Path(folder, name) for name in subfolders)
 
 
 def _derive_user_options(
@@ -619,8 +634,8 @@ def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
 
     Only a directory whose subtree holds a `.py` file is reported, so a data or
     docs directory stays quiet. A root with no `__init__.py` is a namespace
-    package and is left to import-linter. Must run while the project is on
-    `sys.path`, since the root is located the way import-linter locates it.
+    package and is left to import-linter. Must run inside `ProjectImports`,
+    with the roots served, so the root is located as import-linter locates it.
     """
     found: list[str] = []
     for root in root_packages:
@@ -864,7 +879,7 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
     case when PATH is the package itself, so its parent is not on `sys.path`).
     A "kept" verdict would then describe code nobody checked (#1222).
 
-    `find_spec` under the same `sys.path` is how grimp resolves a root, so this
+    `find_spec` under the same `ProjectImports` is how grimp resolves a root, so this
     sees what it will see, `sys.modules` included. A root it cannot resolve at
     all is left to import-linter, which says so.
     """
@@ -903,16 +918,17 @@ def _same_file(location: str, scanned: Path) -> bool:
 def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
     """The modules import-linter will check.
 
-    A tree it cannot read gives none here, and the run itself reports why.
+    A tree grimp cannot read gives none here, and the run itself reports why. A
+    source archy refuses to read raises `ContractsConfigError` here.
     """
     import grimp
     from grimp.exceptions import GrimpException
 
-    # This is the first place grimp opens the sources.
-    _reject_unread_sources(project_dir, roots)
-    try:
-        with ProjectImports(project_dir) as imports:
-            imports.serve(roots)
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
+        # This is the first place grimp opens the sources.
+        _reject_unread_sources(project_dir, roots)
+        try:
             return grimp.build_graph(*roots, cache_dir=None).modules
-    except (GrimpException, OSError, SyntaxError, ValueError):
-        return ()
+        except (GrimpException, OSError, SyntaxError, ValueError):
+            return ()

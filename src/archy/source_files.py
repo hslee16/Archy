@@ -6,7 +6,8 @@ bounded size.
 
 archy:owns        RefusedFileError, read_capped, read_source, read_source_text, refusal
 archy:mirrored-by RefusedFileError -> archy.conventions_collect,
-                  archy.gitcheckout_overlay,
+                  archy.gitcheckout_overlay, archy.state_paths,
+                  read_capped -> archy.layers_config, archy.state_paths,
                   read_source_text -> archy.affected_workspace, archy.entrypoints,
                   archy.health, archy.hotspots, archy.smell_diff,
                   refusal -> archy.contracts, archy.graph_discovery, archy.layers_config

@@ -95,11 +95,14 @@ GIT_DIFF_ARGS = frozenset(
     | {"--ignore-submodules=dirty"}
 )
 # Only ever reads the names of the configured filters.
-GIT_CONFIG_ARGS = frozenset(
-    {"--show-scope", "--name-only", "-z", "--get-regexp", r"^filter\.", r"^lfs\.extension\."}
-)
+GIT_CONFIG_ARGS = frozenset({"--show-scope", "--name-only", "-z", "--get-regexp", r"^filter\."})
 # What goes before the subcommand on every call. Each one switches off a command the
 # repository's config could name; anything else there must fail.
+GIT_NO_LFS_ARGS = [
+    part
+    for setting in ("clean=", "smudge=", "process=", "required=false")
+    for part in ("-c", f"filter.lfs.{setting}")
+]
 GIT_GLOBAL_ARGS = [
     "--no-pager",
     "-c",
@@ -569,7 +572,11 @@ def _assert_read_only_git(recorded: list[list[str]]) -> None:
         assert argv[0] == "git", argv
         assert argv[1] == "-C", argv
         assert argv[3:start] == GIT_GLOBAL_ARGS, argv
-        subcommand, args = argv[start], argv[start + 1 :]
+        rest = argv[start:]
+        # The subcommands that convert contents also carry the emptied lfs filter.
+        if rest[: len(GIT_NO_LFS_ARGS)] == GIT_NO_LFS_ARGS:
+            rest = rest[len(GIT_NO_LFS_ARGS) :]
+        subcommand, args = rest[0], rest[1:]
         assert subcommand in GIT_SUBCOMMANDS, argv
         assert [a for a in args if not _is_read_only_git_arg(subcommand, a)] == [], argv
         subcommands.add(subcommand)

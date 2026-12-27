@@ -3,8 +3,8 @@
 archy:owns        ScanWarning, SkippedFileWarning, UnmatchedExcludeWarning,
                   UnparsedFileWarning, UnreadableDirectoryWarning,
                   UnreadableSymlinkWarning, discover_modules, discover_with_unreadable,
-                  is_ignored_path, unmatched_excludes, unreadable_directories,
-                  validate_extra_roots, warn_unparsed
+                  is_ignored_path, is_unprintable_name, unmatched_excludes,
+                  unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
@@ -12,6 +12,7 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
                   archy.health, archy.simulate_move, archy.watcher,
+                  is_unprintable_name -> archy.contracts, archy.health,
                   unmatched_excludes -> archy.cli_check, archy.cli_history,
                   archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
@@ -27,7 +28,6 @@ import warnings
 from collections.abc import Iterable
 from fnmatch import fnmatch
 from pathlib import Path
-from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict
 
@@ -178,7 +178,7 @@ class UnreadableSymlinkWarning(ScanWarning):
 
 
 class SkippedFileWarning(ScanWarning):
-    """A module whose source is deliberately not read."""
+    """A file or directory left unread, or out of the scan altogether."""
 
 
 class UnmatchedExcludeWarning(ScanWarning):
@@ -240,7 +240,9 @@ def unreadable_directories(
     return _walk_directories(root, ignored, extra_roots).unreadable
 
 
-class _Walk(NamedTuple):
+class _Walk(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     unreadable: tuple[str, ...]
     names: frozenset[str]  # of every directory listed on the way
     unprintable: tuple[str, ...]  # paths left out for their name
@@ -281,7 +283,11 @@ def _walk_directories(root: Path, ignored: frozenset[str], extra_roots: tuple[st
                 Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
             )
         ]
-    return _Walk(tuple(sorted(unreadable)), frozenset(names), tuple(sorted(unprintable)))
+    return _Walk(
+        unreadable=tuple(sorted(unreadable)),
+        names=frozenset(names),
+        unprintable=tuple(sorted(unprintable)),
+    )
 
 
 def unmatched_excludes(
@@ -368,10 +374,11 @@ def _discover(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    unreadable, names, unprintable = _walk_directories(root, ignored, extra_roots)
-    for name in unprintable:
+    walk = _walk_directories(root, ignored, extra_roots)
+    unreadable = walk.unreadable
+    for name in walk.unprintable:
         warnings.warn(UNPRINTABLE_MESSAGE.format(name=name), SkippedFileWarning, stacklevel=2)
-    for message in _unmatched_messages(root, ignored, names):
+    for message in _unmatched_messages(root, ignored, walk.names):
         warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     for name in unreadable:
         warnings.warn(
@@ -743,7 +750,8 @@ def _pruned_rglob(
     50,000 excluded files. Only a directory that bars EVERY path below it is cut,
     by the same per-part rule `is_ignored_path` applies, so callers keep their own
     `is_ignored_path` filter and an answer that differs from `rglob`'s plus that
-    filter cannot come from here. A hidden directory is kept when a declared root
+    filter cannot come from here, apart from unprintable names, which are always left
+    out. A hidden directory is kept when a declared root
     lies in it, and a soft-skipped one when it is a package (#518, #743).
 
     Like `rglob`, this does not follow a symlinked directory, and it also yields a

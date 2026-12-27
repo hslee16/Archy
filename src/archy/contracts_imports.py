@@ -1,4 +1,7 @@
-"""Make the analysed project findable to import-linter without running any of it."""
+"""Make the analysed project findable to import-linter without running any of it.
+
+archy:owns        ProjectImports
+"""
 
 from __future__ import annotations
 
@@ -34,6 +37,8 @@ class _LocateOnly(MetaPathFinder):
     def __init__(self, entries: list[str]) -> None:
         self._entries = entries
         self.names: set[str] = set()
+        # What the running process already imported is its own code, not ours to block.
+        self.loaded: frozenset[str] = frozenset()
 
     def find_spec(
         self,
@@ -41,7 +46,8 @@ class _LocateOnly(MetaPathFinder):
         path: Sequence[str] | None = None,
         target: ModuleType | None = None,
     ) -> ModuleSpec | None:
-        if fullname.partition(".")[0] not in self.names:
+        top = fullname.partition(".")[0]
+        if top not in self.names or top in self.loaded:
             return None
         search = [*self._entries, *sys.path] if path is None else list(path)
         spec = PathFinder.find_spec(fullname, search)
@@ -62,7 +68,7 @@ class _LocateOnly(MetaPathFinder):
 
     def _is_project(self, location: str | None) -> bool:
         return location is not None and any(
-            location.startswith(os.path.join(entry, "")) for entry in self._entries
+            Path(location).is_relative_to(entry) for entry in self._entries
         )
 
 
@@ -78,6 +84,18 @@ class ProjectImports:
         self._entries = [str(entry) for entry in candidates if entry.is_dir()]
         self._finder = _LocateOnly(self._entries)
         self._added: list[str] = []
+        self._before: frozenset[str] = frozenset()
+
+    def _forget(self) -> None:
+        """Unload the namespace packages this run imported.
+
+        They point into this project, and the next one in the same process (the
+        MCP server) would be located through them.
+        """
+        for name in set(sys.modules) - self._before:
+            top = name.partition(".")[0]
+            if top in self._finder.names and top not in self._finder.loaded:
+                del sys.modules[name]
 
     def serve(self, roots: Iterable[str]) -> None:
         """Make these root packages findable."""
@@ -88,12 +106,15 @@ class ProjectImports:
             self._added = [entry for entry in self._entries if entry not in sys.path]
             sys.path[:0] = self._added
         else:
+            self._before = frozenset(sys.modules)
+            self._finder.loaded = frozenset(name.partition(".")[0] for name in self._before)
             sys.meta_path.insert(0, self._finder)
         return self
 
     def __exit__(self, *exc: object) -> None:
-        with contextlib.suppress(ValueError):
+        if self._finder in sys.meta_path:
             sys.meta_path.remove(self._finder)
+            self._forget()
         for entry in self._added:
             with contextlib.suppress(ValueError):
                 sys.path.remove(entry)

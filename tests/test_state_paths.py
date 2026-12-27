@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -217,3 +218,39 @@ def test_a_cache_outside_any_repository_is_kept(tmp_path: Path) -> None:
     state_paths.guard_cache_file(cache)
 
     assert cache.read_bytes() == b"kept"
+
+
+@pytest.mark.parametrize("name", ["index.db-journal", "index.db-wal"])
+def test_a_sidecar_tracked_by_git_is_refused_without_the_cache(tmp_path: Path, name: str) -> None:
+    project = _project(tmp_path)
+    (project / ".archy").mkdir()
+    (project / ".archy" / name).write_bytes(b"planted")
+    git(project, "init", "-q")
+    git(project, "add", "-f", ".")
+
+    with pytest.raises(UnsafeStatePathError, match="is tracked by git"):
+        state_paths.guard_cache_file(project / ".archy" / "index.db")
+
+
+def test_an_unverifiable_cache_is_rebuilt_only_once_per_process(tmp_path: Path) -> None:
+    (tmp_path / ".git").write_text("not a repository\n")
+    cache = tmp_path / ".archy" / "index.db"
+    cache.parent.mkdir()
+    cache.write_bytes(b"planted")
+    state_paths.guard_cache_file(cache)
+    cache.write_bytes(b"written since")
+
+    state_paths.guard_cache_file(cache)
+
+    assert cache.read_bytes() == b"written since"
+
+
+@pytest.mark.parametrize("read", [diff.read_snapshot, dsm_io.read_dsm])
+def test_a_saved_name_holding_a_line_break_is_refused(
+    tmp_path: Path, read: Callable[[Path], object]
+) -> None:
+    saved = tmp_path / "saved.json"
+    saved.write_text(json.dumps({"cycles": [["a\n::error::forged"]]}))
+
+    with pytest.raises(UnsafeStatePathError, match="line break"):
+        read(saved)
