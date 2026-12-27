@@ -16,6 +16,7 @@ archy:mirrored-by ConfigPreview -> archy.cli_install, archy.install,
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from archy.install.base import (
     AgentAdapter,
     FileAction,
     Scope,
+    local_root,
     remove_instructions,
     render_plan,
     write_rendered,
@@ -290,6 +292,31 @@ def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[st
     return tuple(notes)
 
 
+def _outside_project(plan: list[FileAction], scope: Scope, project_root: Path | None) -> list[str]:
+    """Why each local-scope target that leaves the project through a link is refused.
+
+    A repository can ship a link at any project path, so local scope never
+    writes through one that leaves the project. Global config is the user's own,
+    where writing through a dotfile manager's link is wanted (#1009).
+    """
+    if scope is not Scope.LOCAL:
+        return []
+    root = Path(os.path.abspath(local_root(project_root)))
+    real_root = Path(os.path.realpath(root))
+    refusals: list[str] = []
+    for action in plan:
+        path = Path(os.path.abspath(action.path))
+        if not path.is_relative_to(root):
+            continue
+        resolved = Path(os.path.realpath(path))
+        if not resolved.is_relative_to(real_root):
+            refusals.append(
+                f"{action.path}: resolves to {resolved}, outside the project {real_root}; "
+                "a local install changes only files inside the project"
+            )
+    return list(dict.fromkeys(refusals))
+
+
 def _run_for_adapters(
     adapters: list[AgentAdapter],
     scope: Scope,
@@ -317,6 +344,11 @@ def _run_for_adapters(
             seed_permissions=seed_permissions,
             for_uninstall=for_uninstall,
         )
+        outside = _outside_project(plan, scope, project_root)
+        if outside:
+            # Not even read: the errors below stop every write.
+            errors.extend(f"{adapter.id}: {why}" for why in outside)
+            continue
         pairs, notes = prepare(adapter, plan, pending, errors)
         write_rendered(pairs, pending)
         prepared.append((adapter.id, notes, pairs))
@@ -488,6 +520,9 @@ def preview_adapter(
         project_root=project_root,
         seed_permissions=seed_permissions,
     )
+    outside = _outside_project(plan, scope, project_root)
+    if outside:
+        raise InstallError("; ".join(outside))
     previews: list[ConfigPreview] = []
     for action in plan:
         if not action.retire:
