@@ -405,5 +405,6 @@ def test_derived_contracts_empty_grimp_error_names_its_type(
     with pytest.raises(
         ContractsConfigError, match=r"contracts derived from archy\.yaml: GrimpException"
     ) as caught:
-        _drive_import_linter(user_options=UserOptions(session_options={}, contracts_options=[]))
+        options = UserOptions(session_options={}, contracts_options=[])
+        _drive_import_linter(vet_dir=Path.cwd(), user_options=options)
     assert isinstance(caught.value.__cause__, GrimpException)

@@ -11,6 +11,12 @@ archy check path/to/project --config custom.yaml
 archy check path/to/project --format github   # in CI: annotate each violation on the PR diff
 ```
 
+## Limits
+
+Unreadable or oversized sources are skipped and listed as unparsed, a discovered `archy.yaml`
+must be a regular file of at most 1 MiB inside its repository, and globs are limited to 512
+characters: see [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:

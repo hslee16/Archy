@@ -211,7 +211,9 @@ def run_contracts(
         stacklevel=2,
     )
     with _ProjectOnSysPath(project_dir):
-        result = _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+        result = _drive_import_linter(
+            vet_dir=project_dir, user_options=user_options, derived_from=str(archy_yaml_path)
+        )
     return _with_notes(result, notes)
 
 
@@ -286,12 +288,16 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
     with _ProjectOnSysPath(project_dir):
         return _drive_import_linter(
-            config_path=config_path, vet_roots=partial(_reject_other_copies, project_dir)
+            vet_dir=project_dir,
+            config_path=config_path,
+            vet_roots=partial(_reject_other_copies, project_dir),
         )
 
 
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     """The derived run's other-copy refusal, for a config read from a file (#1278).
+
+    Submodule roots and sources that would never finish reading are refused here too.
 
     A root `project_dir` does not hold is left alone: a config may name a package
     that is not there at all.
@@ -324,8 +330,8 @@ def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
     """Refuse a run over a source that would hang it or exhaust memory.
 
     grimp opens the files itself and offers no way to skip one, hence a refusal. A
-    link to an ordinary file outside the project is left alone: projects share
-    packages that way, and only module names are read from it.
+    link to an ordinary file outside the project is left alone, because projects
+    share packages that way.
     """
     for root in roots:
         for base in (project_dir, project_dir / "src"):
@@ -371,6 +377,7 @@ def _silenced_consoles() -> Iterator[None]:
 
 def _drive_import_linter(
     *,
+    vet_dir: Path,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
@@ -413,6 +420,7 @@ def _drive_import_linter(
         InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
         ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
     ) as exc:
+        _withhold_outside_source(exc, vet_dir)
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc
     finally:
@@ -485,6 +493,19 @@ def _register_contract_types(user_options: UserOptions) -> None:
         register(user_options)
     else:
         use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
+
+
+def _withhold_outside_source(exc: Exception, project_dir: Path) -> None:
+    """Drop the quoted line from a syntax error in a file outside the project.
+
+    A link can point at any file, and a file that is not Python fails to parse.
+    """
+    from grimp.exceptions import SourceSyntaxError
+
+    if isinstance(exc, SourceSyntaxError) and not (
+        Path(exc.filename).resolve().is_relative_to(project_dir)
+    ):
+        exc.text = None
 
 
 def _refusal_message(

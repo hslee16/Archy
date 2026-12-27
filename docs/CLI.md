@@ -4,6 +4,12 @@ What each `archy` command does, its flags and its edge cases. Layer rules and co
 
 All examples use the installed `archy` command. Without an install, prefix them with `uvx` (e.g. `uvx archy graph .`); from a checkout of archy, with `uv run`.
 
+## Untrusted repositories
+
+Some inputs a repository controls are refused or skipped, custom contract types need
+`ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`, and `--since` never fetches into a partial clone: see
+[SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
+
 ## All commands
 
 | Mode | Command |

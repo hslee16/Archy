@@ -53,6 +53,19 @@ def test_contracts_refuse_a_source_that_would_never_finish_reading(
         run_contracts(project)
 
 
+def test_contracts_do_not_quote_a_file_outside_the_project(tmp_path: Path) -> None:
+    pytest.importorskip("importlinter")
+    project = tmp_path / "project"
+    package = _package(project)
+    (tmp_path / "secret").write_text("SENTINEL not python\n")
+    (package / "c.py").symlink_to(tmp_path / "secret")
+
+    with pytest.raises(ContractsConfigError, match=r"c\.py") as caught:
+        run_contracts(project)
+
+    assert "SENTINEL" not in str(caught.value)
+
+
 def test_a_link_leaving_the_output_directory_is_not_written(tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()

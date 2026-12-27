@@ -90,7 +90,7 @@ def _copy_from_disk(repo: Path, name: str, into: Path) -> None:
         return
     if not _wanted(name) or not _is_free(into, name):
         return
-    # The same files the scan of the working tree leaves unread are left out here.
+    # Links leaving the repository, and non-regular or oversized files, are left out.
     with contextlib.suppress(OSError, RefusedFileError):
         _write(into / name, read_source(source, inside=repo))
 

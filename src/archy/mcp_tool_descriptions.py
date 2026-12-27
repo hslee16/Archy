@@ -85,7 +85,10 @@ ARCHY_CHECK_DESCRIPTION = (
     "is found, returns an in-band CheckErrorPayload (an `error` field, not "
     "a raised error) so you can create one or pass `config_path` (relative to `path`), and "
     "contracts are not run in that case; a malformed archy.yaml instead "
-    "raises (it cannot be checked against)."
+    "raises (it cannot be checked against). Both config paths must be inside "
+    "`path` or its repository. Custom `contract_types` are refused unless the "
+    "server's environment sets ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1; tell the "
+    "user rather than working around it."
 )
 
 ARCHY_SNAPSHOT_DESCRIPTION = (

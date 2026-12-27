@@ -33,7 +33,7 @@ _UNREADABLE_PARSE = ParseResult(imports=(), has_errors=True)
 
 
 def unread_parse(module: Module) -> ParseResult | None:
-    """The parse of a module whose source is not to be read, else None.
+    """The fixed parse for a module that is never opened (a leaf or a skipped file), else None.
 
     A skipped file is flagged like one that did not parse, so every surface that
     lists unparsed files names it.
