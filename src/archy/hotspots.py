@@ -62,6 +62,7 @@ from archy.gitlog import (
 )
 from archy.graph_hints import suggest_modules
 from archy.health_walk import module_functions
+from archy.source_files import read_source_text
 
 
 class Hotspot(BaseModel):
@@ -227,7 +228,7 @@ def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]
         raise ValueError(f"{no_history_phrase(root, plain)}; function hotspots need git history.")
     target = _checked_target(root, file)
     try:
-        source = target.read_text(encoding="utf-8")
+        source = read_source_text(target)
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"{file} cannot be read as UTF-8 text: {exc}") from exc
     try:

@@ -217,11 +217,11 @@ def test_a_console_script_naming_a_link_still_marks_the_module(project: Path):
     assert "pkg.b" in build_graph(project).graph["entrypoints"]
 
 
-def test_a_test_link_to_an_outside_file_is_still_a_test(project: Path):
-    _write(project.parent, "shared/real.py", "from pkg import b\n")
+def test_a_test_link_to_a_file_elsewhere_in_the_project_is_still_a_test(project: Path):
+    _write(project, "data/real.txt", "from pkg import b\n")
     _write(project, "pkg/b.py", _BODY)
     (project / "tests").mkdir()
-    _link(project / "tests" / "test_linked.py", "../../shared/real.py")
+    _link(project / "tests" / "test_linked.py", "../data/real.txt")
 
     args = ["affected", str(project), str(project / "pkg" / "b.py")]
     out = CliRunner().invoke(main, args).stdout
@@ -273,12 +273,12 @@ def test_copies_behind_a_link_are_demoted_like_real_files(tmp_path: Path):
     body += "        out.append(i * k if i > k else i + k)\n    return out\n"
     root = tmp_path / "app"
     _write(root, "pkg/__init__.py")
-    _write(tmp_path, "shared/s.py", body)
+    _write(root, "shared/s.py", body)
     _write(root, "pkg/t.py", body)
-    _link(root / "pkg" / "s.py", "../../shared/s.py")
+    _link(root / "pkg" / "s.py", "../shared/s.py")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     _commit(tmp_path, "start")
-    for name in ("shared/s.py", "app/pkg/t.py"):
+    for name in ("app/shared/s.py", "app/pkg/t.py"):
         for n in range(8):
             (tmp_path / name).write_text(body + f"# {n}\n")
             _commit(tmp_path, f"{name} {n}")

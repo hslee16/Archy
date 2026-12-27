@@ -42,6 +42,7 @@ from archy.health_models import MODULE_SCOPE, Finding, SkippedFile, Thresholds
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 from archy.smell_thresholds import HealthRules, as_rules
+from archy.source_files import read_source_text
 
 _CACHED_FILES = 8192
 
@@ -125,7 +126,7 @@ def _inventory(root: Path, known: dict[str, Path], rules: HealthRules) -> SmellI
     base = _config_base(root)
     for rel, file in sorted(known.items()):
         try:
-            source = _SourceKey(file.read_text(encoding="utf-8"))
+            source = _SourceKey(read_source_text(file, inside=root))
             limits = limits_for(rules, _config_relative(root, rel, base))
             records.extend(_source_records(source, rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;

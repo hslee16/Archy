@@ -39,7 +39,6 @@ import ast
 import io
 import math
 import os
-import re
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -48,6 +47,7 @@ from typing import NamedTuple
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.gitlog import changed_python_since
+from archy.glob_match import GlobMatcher
 from archy.graph_discovery import (
     UNREADABLE_MESSAGE,
     UnmatchedExcludeWarning,
@@ -94,6 +94,7 @@ from archy.layers_config import discover_config, health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
 from archy.smell_thresholds import SMELL_FIELD, HealthRules
+from archy.source_files import read_source_text
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
@@ -447,6 +448,11 @@ def _relative(path: Path, root: Path) -> str:
     try:
         return path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
+        pass
+    # A link leading outside is named where it sits.
+    try:
+        return (path.parent.resolve() / path.name).relative_to(root.resolve()).as_posix()
+    except ValueError:
         return path.as_posix()
 
 
@@ -477,7 +483,7 @@ def limits_for(rules: HealthRules, rel: str) -> Thresholds:
     return rules.default if winner is None else rules.sections[winner].thresholds
 
 
-def _winning_section(patterns: list[re.Pattern[str]], rel: str) -> int | None:
+def _winning_section(patterns: list[GlobMatcher], rel: str) -> int | None:
     """The index of the first pattern matching `rel`, whose section sets its limits."""
     return next((i for i, p in enumerate(patterns) if p.fullmatch(rel)), None)
 
@@ -574,6 +580,7 @@ def _scan_files(
     limits: Callable[[str], Thresholds],
     commits: dict[str, int],
     notes: list[str],
+    root: Path,
 ) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
     """Read and measure each file in path order; its notes are appended to `notes`."""
     scanned: list[FileHealth] = []
@@ -582,7 +589,7 @@ def _scan_files(
     skipped: list[SkippedFile] = []
     for rel in sorted(known):
         try:
-            source = known[rel].read_text(encoding="utf-8")
+            source = read_source_text(known[rel], inside=root)
             found = file_findings(source, rel, limits(rel))
         except DirectiveError:
             raise
@@ -654,6 +661,7 @@ def compute_health(
         lambda rel: limits_for(rules, _config_relative(root, rel, base)),
         commits,
         notes,
+        root,
     )
     return HealthReport(
         files=tuple(scanned),

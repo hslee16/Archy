@@ -10,6 +10,7 @@ from pathlib import Path
 from archy.conventions_classes import ClassIndex, ClassKey
 from archy.conventions_collect import _ModuleFacts
 from archy.conventions_models import BaseFamily, DocGap, ExportGap, RegistryEntry
+from archy.source_files import read_source
 
 # Directive targets: reStructuredText `.. autoclass:: Thing` and the
 # mkdocstrings `::: pkg.Thing` form. Both name a symbol unambiguously.
@@ -107,7 +108,7 @@ def _read_doc(path: Path) -> str | None:
     try:
         if path.stat().st_size > _DOC_MAX_BYTES:
             return None
-        return path.read_text(encoding="utf-8", errors="replace")
+        return read_source(path).decode("utf-8", errors="replace")
     except OSError:
         return None
 

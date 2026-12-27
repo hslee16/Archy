@@ -1,10 +1,10 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
-                  UnreadableDirectoryWarning, UnreadableSymlinkWarning,
-                  discover_modules, discover_with_unreadable, is_ignored_path,
-                  unmatched_excludes, unreadable_directories, validate_extra_roots,
-                  warn_unparsed
+archy:owns        ScanWarning, SkippedFileWarning, UnmatchedExcludeWarning,
+                  UnparsedFileWarning, UnreadableDirectoryWarning,
+                  UnreadableSymlinkWarning, discover_modules, discover_with_unreadable,
+                  is_ignored_path, unmatched_excludes, unreadable_directories,
+                  validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
@@ -41,6 +41,7 @@ from archy.graph_models import (
     ScanTooLargeError,
 )
 from archy.graph_ref_scan import current_ref
+from archy.source_files import refusal
 
 
 def validate_extra_roots(
@@ -173,6 +174,10 @@ class UnreadableDirectoryWarning(ScanWarning):
 
 class UnreadableSymlinkWarning(ScanWarning):
     """A symlink the scan could not follow, so the file behind it is missing."""
+
+
+class SkippedFileWarning(ScanWarning):
+    """A module whose source is deliberately not read."""
 
 
 class UnmatchedExcludeWarning(ScanWarning):
@@ -360,6 +365,7 @@ def _discover(
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
     modules.sort(key=lambda m: m.qualname)
+    _warn_skipped(modules, root.resolve())
     return modules, unreadable
 
 
@@ -380,6 +386,7 @@ def _package_modules(
                 path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
                 linked=_is_link(py_file),
+                skipped=refusal(py_file, inside=root),
             )
         )
     return modules, outside
@@ -393,6 +400,7 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
             path=_in_tree(py_file),
             is_package=False,
             linked=_is_link(py_file),
+            skipped=refusal(py_file, inside=root),
         )
         for py_file, qualname in named
         if qualname is not None
@@ -423,6 +431,7 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
             path=_in_tree(leaf_path),
             is_package=False,
             linked=_is_link(leaf_path),
+            skipped=refusal(leaf_path, inside=scan.root),
         )
         leaves.append(leaf)
         seen.add(qualname)
@@ -453,6 +462,18 @@ def _fold_group(group: list[Module]) -> list[Module]:
     if not aliases:
         return kept
     return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _warn_skipped(modules: list[Module], resolved_root: Path) -> None:
+    """Name each source file that is left unread; a compiled extension never is read."""
+    for module in modules:
+        if module.skipped and module.path.suffix in (".py", ".pyi"):
+            name = _display_path(module.path, resolved_root)
+            warnings.warn(
+                f"did not read {name!r} because {module.skipped}, so its imports are missing",
+                SkippedFileWarning,
+                stacklevel=3,
+            )
 
 
 def _is_link(path: Path) -> bool:

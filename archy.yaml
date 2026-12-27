@@ -38,6 +38,8 @@ layers:
       - "archy.reach"
       - "archy.risk"
       - "archy.state_paths"
+      - "archy.source_files"
+      - "archy.glob_match"
   parser:
     modules:
       - "archy.parse_models"

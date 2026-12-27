@@ -18,6 +18,7 @@ from pathlib import Path
 from archy.conventions_exports import Exports, read_exports
 from archy.conventions_models import UnparsedModule
 from archy.graph_models import Module
+from archy.graph_parse import unread_parse
 from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
     _seen_by,
@@ -27,6 +28,7 @@ from archy.graph_resolve import (
 )
 from archy.parse_models import ParseResult
 from archy.parser import parse_file
+from archy.source_files import RefusedFileError, read_source
 
 
 class _ModuleFacts:
@@ -301,7 +303,9 @@ class _LazyParses(Mapping[str, ParseResult]):
 
     def __init__(self, modules: list[Module]) -> None:
         self._paths = {m.qualname: m.path for m in modules}
-        self._parsed: dict[str, ParseResult] = {}
+        self._parsed: dict[str, ParseResult] = {
+            m.qualname: unread for m in modules if (unread := unread_parse(m)) and m.skipped
+        }
 
     def __getitem__(self, qualname: str) -> ParseResult:
         if qualname not in self._parsed:
@@ -374,12 +378,16 @@ def _try_collect_detailed(
         # Bytes, not read_text("utf-8"): ast.parse honours the PEP 263 cookie,
         # so a Latin-1 module is parsed instead of being reported as unparsed
         # (#649).
-        tree = ast.parse(module.path.read_bytes())
+        if module.skipped:
+            raise RefusedFileError(module.skipped)
+        tree = ast.parse(read_source(module.path))
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
         rel: str
         if root is not None:
             try:
-                rel = str(module.path.resolve().relative_to(root.resolve()))
+                # A skipped link is named where it sits, not by its target.
+                file = module.path if module.skipped else module.path.resolve()
+                rel = str(file.relative_to(root.resolve()))
             except ValueError:
                 rel = str(module.path)
         else:

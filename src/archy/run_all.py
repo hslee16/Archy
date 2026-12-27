@@ -22,6 +22,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from archy.gitlog import refuse_files_outside, resolve_changed_paths, resolve_repo_root
+from archy.glob_match import GlobBuilder, GlobMatcher
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 
 
@@ -134,7 +135,7 @@ def _names_under(path: Path, base: Path) -> Iterator[str]:
 
 
 def _first_match(
-    names: Iterator[str], compiled: list[tuple[str, re.Pattern[str]]]
+    names: Iterator[str], compiled: list[tuple[str, GlobMatcher]]
 ) -> RunAllMatch | None:
     for name in names:
         for pattern, regex in compiled:
@@ -143,7 +144,7 @@ def _first_match(
     return None
 
 
-def _matches_on_disk(base: Path, pattern: str, regex: re.Pattern[str]) -> bool:
+def _matches_on_disk(base: Path, pattern: str, regex: GlobMatcher) -> bool:
     """Whether any file under `base` matches, walking only below the literal prefix."""
     segments = pattern.split("/")
     literal = list(takewhile(lambda s: "*" not in s and "?" not in s, segments))
@@ -170,11 +171,10 @@ _GLOB_TOKEN = re.compile(
     r"|(?P<one>\?)"
     r"|(?P<literal>[^*?]+)"
 )
-_GLOB_REGEX = {"dirs": "(?:.*/)?", "rest": ".*", "star": "[^/]*", "one": "[^/]"}
 
 
-def compile_glob(pattern: str) -> re.Pattern[str]:
-    """Translate a recursive glob to a regex.
+def compile_glob(pattern: str) -> GlobMatcher:
+    """Compile a recursive glob to a matcher.
 
     Semantics match the common "gitignore-ish" recursive glob:
     - `**` matches any number of path segments (including zero)
@@ -187,13 +187,22 @@ def compile_glob(pattern: str) -> re.Pattern[str]:
     `PurePath.match` because recursive `**` only landed in Python 3.13
     and archy targets 3.10+.
     """
-    return re.compile("".join(map(_translate_token, _GLOB_TOKEN.finditer(pattern))))
+    glob = GlobBuilder()
+    for token in _GLOB_TOKEN.finditer(pattern):
+        _append_token(glob, token)
+    return glob.matcher()
 
 
-def _translate_token(token: re.Match[str]) -> str:
-    # Literals go through `re.escape` so ALL regex metachars are covered: a
-    # hand-maintained allowlist once omitted `[`/`]`, which made a user
-    # `--filter` containing them raise an uncaught `re.error`.
+def _append_token(glob: GlobBuilder, token: re.Match[str]) -> None:
+    # Every literal is taken as written: a hand-maintained allowlist of regex
+    # metacharacters once omitted `[`/`]`, so a `--filter` holding them raised.
     kind = token.lastgroup
     assert kind is not None
-    return re.escape(token.group()) if kind == "literal" else _GLOB_REGEX[kind]
+    if kind == "literal":
+        glob.literal(token.group())
+    elif kind == "dirs":
+        glob.optional_prefix("/")
+    elif kind == "one":
+        glob.one("/")
+    else:
+        glob.repeat("\n" if kind == "rest" else "/")

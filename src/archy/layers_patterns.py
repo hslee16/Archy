@@ -19,9 +19,14 @@ from archy.layer_spec import is_floating_pattern
 # would never match and the rule could not fire.
 _GLOB_UNSUPPORTED = ("\\", "[", "]", "{", "}")
 
+# Matching costs the length of the pattern for every character of every name.
+MAX_PATTERN_LENGTH = 512
+
 
 def file_glob_problem(pattern: str) -> str | None:
     """Why `pattern` could never match a file path as written, or None."""
+    if len(pattern) > MAX_PATTERN_LENGTH:
+        return f"is longer than {MAX_PATTERN_LENGTH} characters."
     return _glob_syntax_problem(pattern) or _glob_path_problem(pattern)
 
 
@@ -77,6 +82,10 @@ def validate_pattern(
     derive, so that fallback refuses it with its own message when a `forbid`
     rule names its layer, and otherwise leaves it out of root inference.
     """
+    if len(pattern) > MAX_PATTERN_LENGTH:
+        raise LayerConfigError(
+            f"{prefix} in {path}: a pattern is longer than {MAX_PATTERN_LENGTH} characters."
+        )
     segments = pattern.split(".")
     where = f"{prefix} {pattern!r} in {path}: "
     if "" in segments:

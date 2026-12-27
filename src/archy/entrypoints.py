@@ -30,6 +30,8 @@ from typing import cast
 import tomli
 from pydantic import BaseModel, ConfigDict
 
+from archy.source_files import read_source_text
+
 MAIN_GUARD = 'top-level `if __name__ == "__main__":` guard'
 MAIN_MODULE = "`__main__.py` module"
 
@@ -135,7 +137,7 @@ def read_pyprojects(root: Path, paths: Iterable[Path]) -> tuple[Pyproject, ...]:
 
 def _read_pyproject(path: Path) -> Pyproject:
     try:
-        return Pyproject(path=path, text=path.read_text(encoding="utf-8"))
+        return Pyproject(path=path, text=read_source_text(path))
     except (OSError, UnicodeDecodeError) as exc:
         return Pyproject(path=path, error=str(exc))
 

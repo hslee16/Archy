@@ -105,7 +105,7 @@ class _ArchyGroup(click.Group):
         try:
             with _scan_warnings_on_stderr():
                 return super().invoke(ctx)
-        except QualnameCollisionError as exc:
+        except (QualnameCollisionError, LayerConfigError) as exc:
             raise Refusal(str(exc)) from exc
         except UnsafeStatePathError as exc:
             raise Refusal(str(exc)) from exc

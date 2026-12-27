@@ -38,9 +38,10 @@ from archy import __version__
 from archy.graph_assemble import assemble_graph
 from archy.graph_discovery import discover_with_unreadable
 from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
-from archy.graph_parse import leaf_parse, unreadable_parse
+from archy.graph_parse import leaf_parse, unread_parse, unreadable_parse
 from archy.parse_models import ParseResult
 from archy.parser import parse_file_bytes
+from archy.source_files import read_source
 from archy.state_paths import guard_cache_file
 
 # Bump whenever the persisted `ParseResult` shape changes so stale rows are
@@ -313,7 +314,7 @@ def _sync_file(conn: sqlite3.Connection, row: sqlite3.Row | None, probe: _Probe)
     try:
         # One read feeds the hash and the parse, so a row cannot pair the hash
         # of one content with the parse of another (#1292).
-        source = probe.path.read_bytes()
+        source = read_source(probe.path)
     except OSError:
         # Gone after the stat: skip this build, re-parsed next time. Still there
         # but unreadable: flagged, and never cached, so a fixed mode is picked up.
@@ -361,6 +362,11 @@ def sync(
     reparsed = unchanged = 0
 
     for module in modules:
+        unread = unread_parse(module) if module.skipped else None
+        if unread is not None and leaf_parse(module.path) is None:
+            # Never opened, and no cache row: its stale one is pruned below.
+            results[module.qualname] = unread
+            continue
         probe = _probe(module.path)
         if probe is None:
             # The file vanished between discovery and sync (a branch switch, a

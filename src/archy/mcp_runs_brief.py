@@ -144,10 +144,10 @@ def _brief_verdict(
 def _brief_coverage(
     path: Path,
 ) -> tuple[LayerConfig | None, LayerCoverage | None, str | None]:
-    config_path = discover_config(path)
-    if config_path is None:
-        return None, None, None
     try:
+        config_path = discover_config(path)
+        if config_path is None:
+            return None, None, None
         config = load_config(config_path)
         return config, compute_coverage(_build_graph(path, **scan_kwargs(config)), config), None
     except LayerConfigError as exc:
