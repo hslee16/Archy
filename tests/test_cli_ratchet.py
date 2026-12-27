@@ -413,6 +413,7 @@ def test_diff_with_a_missing_committed_baseline_says_how_to_create_it(tmp_path: 
     [
         ("not json\n", "invalid JSON (Expecting value: line 1 column 1 (char 0))"),
         ("{}\n", "missing snapshot fields"),
+        ('{"score": {"overall": NaN}}', "invalid JSON (non-finite number NaN)"),
         ("[]\n", "expected a JSON object, got list"),
         ('{"score": {}}\n', "missing 'components'"),
         (

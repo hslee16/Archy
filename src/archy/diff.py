@@ -32,6 +32,7 @@ archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_histor
 from __future__ import annotations
 
 import json
+import math
 import shlex
 from collections.abc import Callable, Hashable
 from pathlib import Path
@@ -339,9 +340,16 @@ def _read_text(path: Path) -> str:
         raise _unreadable_snapshot(path, f"not valid UTF-8 ({exc.reason})") from exc
 
 
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"non-finite number {token}")
+    return value
+
+
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
-        payload = json.loads(text)
+        payload = json.loads(text, parse_constant=_finite_float, parse_float=_finite_float)
     except (ValueError, RecursionError) as exc:
         # An integer past the str-digit limit is a bare ValueError; nesting too
         # deep to parse is a RecursionError (#1751).

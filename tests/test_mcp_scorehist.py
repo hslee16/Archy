@@ -319,6 +319,20 @@ def test_run_diff_directory_baseline_returns_error_on_the_wire(acyclic_project: 
     }
 
 
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e999"])
+def test_run_diff_rejects_nonfinite_score(acyclic_project: Path, value: str):
+    import json
+
+    target = Path(run_snapshot(acyclic_project).baseline_path)
+    payload = json.loads(target.read_text())
+    payload["score"]["components"]["depth"] = "bad-depth"
+    target.write_text(json.dumps(payload).replace('"bad-depth"', value))
+
+    result = run_diff(acyclic_project, baseline=str(target))
+    assert isinstance(result, DiffErrorPayload)
+    assert result.error.endswith(f"invalid JSON (non-finite number {value})")
+
+
 def test_run_diff_corrupt_baseline_returns_error_on_the_wire(acyclic_project: Path):
     target = acyclic_project / ".archy" / "baseline.json"
     target.parent.mkdir(parents=True)
