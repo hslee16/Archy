@@ -142,6 +142,36 @@ def test_conventions_rejects_a_nonsense_top(tmp_path: Path):
     assert result.exit_code != 0
 
 
+@pytest.mark.parametrize(
+    ("flag", "value"),
+    [
+        ("--min-family", "3"),
+        ("--top", "1"),
+        ("--min-family", "2"),
+        ("--top", "12"),
+        ("--module", ""),
+    ],
+)
+def test_header_write_refuses_report_options_before_editing(tmp_path: Path, flag: str, value: str):
+    project = _make_conventions_project(tmp_path)
+    before = {p: p.read_bytes() for p in project.rglob("*.py")}
+    result = CliRunner().invoke(
+        main, ["conventions", str(project), "--emit-headers", "--write", flag, value]
+    )
+
+    assert result.exit_code == 2, result.output
+    assert flag in result.output and "--emit-headers" in result.output
+    assert {p: p.read_bytes() for p in project.rglob("*.py")} == before
+
+
+def test_empty_module_is_a_failed_lookup_instead_of_a_full_report(tmp_path: Path):
+    project = _make_conventions_project(tmp_path)
+    result = CliRunner().invoke(main, ["conventions", str(project), "--module="])
+
+    assert result.exit_code == 2
+    assert "no module ''" in result.output
+
+
 def test_conventions_default_output_surfaces_a_small_but_located_family(tmp_path: Path):
     # Acceptance criterion for the by-home-module shape: a 2-member family in
     # its own module must be visible with NO flags, even alongside a family
