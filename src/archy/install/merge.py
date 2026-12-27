@@ -121,14 +121,18 @@ def hold_continue_yaml(existing: str, uninstalling: bool) -> str | None:
     return f"this file differs from what archy writes, {_left(uninstalling)}"
 
 
-def hold_json_mcp(existing: str, uninstalling: bool) -> str | None:
+def hold_json_mcp(existing: str, uninstalling: bool, *, jsonc: bool = False) -> str | None:
     """:func:`_custom_entry_reason` for a `mcpServers` config."""
-    return _custom_entry_reason(_load_json_obj(existing), "mcpServers", uninstalling)
+    obj = _load_json_obj(
+        existing, jsonc_key="mcpServers" if jsonc else None, uninstalling=uninstalling
+    )
+    return _custom_entry_reason(obj, "mcpServers", uninstalling)
 
 
 def hold_opencode_mcp(existing: str, uninstalling: bool) -> str | None:
     """:func:`_custom_entry_reason` for `opencode.json`."""
-    return _custom_entry_reason(_load_json_obj(existing), "mcp", uninstalling)
+    obj = _load_json_obj(existing, jsonc_key="mcp", uninstalling=uninstalling)
+    return _custom_entry_reason(obj, "mcp", uninstalling)
 
 
 def hold_toml_mcp(existing: str, uninstalling: bool) -> str | None:
@@ -144,12 +148,52 @@ def _dump_json(obj: JsonObj) -> str:
     return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
 
 
-def _load_json_obj(existing: str | None) -> JsonObj:
+# Consume strings whole so a URL or an escaped quote cannot start a comment.
+_JSON_STRING = r'"(?:\\.|[^"\\])*"'
+_STRING_OR_COMMENT = re.compile(_JSON_STRING + r"|//[^\r\n]*|/\*.*?\*/", re.DOTALL)
+_STRING_OR_TRAILING_COMMA = re.compile(_JSON_STRING + r'|(?<=[0-9"el}\]])\s*,(?=\s*[}\]])')
+
+
+def _commented_object(text: str) -> bool:
+    """Recognise JSONC for a refusal only. Never write the stripped version."""
+    stripped = _STRING_OR_COMMENT.sub(lambda m: " " if m[0].startswith("/") else m[0], text)
+    if stripped == text:
+        return False
+    # Only a value can precede a trailing comma. An empty object with a comma is malformed.
+    stripped = _STRING_OR_TRAILING_COMMA.sub(
+        lambda m: m[0] if m[0].startswith('"') else "", stripped
+    )
+    try:
+        return isinstance(json.loads(stripped), dict)
+    except (ValueError, RecursionError):
+        return False
+
+
+def _comment_refusal(key: str, uninstalling: bool) -> InstallError:
+    reason = "this file has comments and archy will not rewrite it. "
+    if uninstalling:
+        instructions = "AGENTS.md" if key == "mcp" else "GEMINI.md"
+        return InstallError(
+            reason
+            + f"To uninstall, remove {key}.{SERVER_KEY} by hand if present. "
+            + f"Check {instructions} for an archy instruction block left behind."
+        )
+    entry = _opencode_entry() if key == "mcp" else _mcp_entry()
+    snippet = _dump_json({key: {SERVER_KEY: entry}}).rstrip()
+    advice = f"Merge this by hand (paste only the {SERVER_KEY} entry if {key} exists)."
+    return InstallError(f"{reason}{advice}\n{snippet}")
+
+
+def _load_json_obj(
+    existing: str | None, *, jsonc_key: str | None = None, uninstalling: bool = False
+) -> JsonObj:
     if not existing or not existing.strip():
         return {}
     try:
         loaded = json.loads(existing)
     except (ValueError, RecursionError) as exc:
+        if jsonc_key and _commented_object(existing):
+            raise _comment_refusal(jsonc_key, uninstalling) from exc
         raise InstallError(f"JSON decode error: {exc}") from exc
     if not isinstance(loaded, dict):
         raise InstallError("expected a JSON object at the top level")
@@ -188,14 +232,16 @@ def _ensure_dict(obj: JsonObj, key: str) -> JsonObj:
     return cast(JsonObj, sub)
 
 
-def render_json_mcp(existing: str | None, *, servers_key: str = "mcpServers") -> str:
+def render_json_mcp(
+    existing: str | None, *, servers_key: str = "mcpServers", jsonc: bool = False
+) -> str:
     """Merge `<servers_key>.archy = {command, args}` into a JSON config.
 
     Covers Claude (`~/.claude.json`), Cursor (`mcp.json`), opencode
     (`opencode.json`), and Continue, which all key MCP servers off the same
     object shape (`mcpServers` for most; opencode overrides via ``servers_key``).
     """
-    obj = _load_json_obj(existing)
+    obj = _load_json_obj(existing, jsonc_key=servers_key if jsonc else None)
     _ensure_dict(obj, servers_key)[SERVER_KEY] = _mcp_entry()
     return _dump_json(obj)
 
@@ -216,7 +262,7 @@ def render_opencode_mcp(existing: str | None) -> str:
     opencode does not use the `mcpServers` shape; its schema is
     ``mcp.<name> = {type: "local", command: [...], enabled: true}``.
     """
-    obj = _load_json_obj(existing)
+    obj = _load_json_obj(existing, jsonc_key="mcp")
     _ensure_dict(obj, "mcp")[SERVER_KEY] = _opencode_entry()
     return _dump_json(obj)
 

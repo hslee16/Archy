@@ -72,6 +72,7 @@ class InstallResult(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     results: tuple[AdapterResult, ...] = ()
+    skipped: tuple[str, ...] = ()
 
     def all_paths(self) -> list[Path]:
         """Each file touched, once, in order.
@@ -227,13 +228,12 @@ def _render_uninstall(
 # One adapter's changes and notes, rendered over what earlier adapters will write.
 # A refusal goes into the error list instead of being raised.
 _Prepare = Callable[
-    [AgentAdapter, list[FileAction], WriteSystem, list[str]],
+    [list[FileAction], WriteSystem, list[str]],
     tuple[list[tuple[Path, str | None]], tuple[str, ...]],
 ]
 
 
 def _prepare_uninstall(
-    adapter: AgentAdapter,
     plan: list[FileAction],
     write_system: WriteSystem,
     errors: list[str],
@@ -244,7 +244,6 @@ def _prepare_uninstall(
 
 
 def _prepare_install(
-    adapter: AgentAdapter,
     plan: list[FileAction],
     write_system: WriteSystem,
     errors: list[str],
@@ -254,7 +253,7 @@ def _prepare_install(
         pairs = render_plan(plan, write_system)
         return pairs, (*notes, *_held_notes(plan, write_system), *_warnings(plan))
     except InstallError as exc:
-        errors.append(f"{adapter.id}: {exc}")
+        errors.append(str(exc))
         return [], ()
 
 
@@ -297,12 +296,14 @@ def _run_for_adapters(
     project_root: Path | None,
     seed_permissions: bool,
     write_system: WriteSystem | None,
+    skip_refused: bool,
     for_uninstall: bool = False,
 ) -> InstallResult:
     """Plan each adapter and prepare its changes before writing.
 
     Install (#591) and uninstall (#964) are two-phase: prepare every adapter's
-    changes first, collect every ``InstallError``, and write nothing if any failed.
+    changes first. Explicit targets stand or fall together. In auto mode a
+    refused adapter contributes nothing, even to a later adapter's shared file.
     """
     ws = write_system if write_system is not None else RealWriteSystem()
     pending = PendingWrites(ws)
@@ -317,14 +318,19 @@ def _run_for_adapters(
             seed_permissions=seed_permissions,
             for_uninstall=for_uninstall,
         )
-        pairs, notes = prepare(adapter, plan, pending, errors)
+        refusals: list[str] = []
+        pairs, notes = prepare(plan, pending, refusals)
+        if refusals:
+            errors.append(f"{adapter.id}: {'; '.join(refusals)}")
+            continue
         write_rendered(pairs, pending)
         prepared.append((adapter.id, notes, pairs))
 
-    if errors:
+    if errors and not skip_refused:
         raise InstallError("; ".join(errors))
 
     return InstallResult(
+        skipped=tuple(errors),
         results=tuple(
             AdapterResult(
                 adapter_id=adapter_id,
@@ -332,7 +338,7 @@ def _run_for_adapters(
                 notes=notes,
             )
             for adapter_id, notes, pairs in prepared
-        )
+        ),
     )
 
 
@@ -343,6 +349,7 @@ def run_install(
     project_root: Path | None = None,
     seed_permissions: bool = True,
     write_system: WriteSystem | None = None,
+    skip_refused: bool = False,
 ) -> InstallResult:
     """Apply each adapter's plan through ``write_system`` (real by default)."""
     return _run_for_adapters(
@@ -351,6 +358,7 @@ def run_install(
         project_root=project_root,
         seed_permissions=seed_permissions,
         write_system=write_system,
+        skip_refused=skip_refused,
     )
 
 
@@ -361,6 +369,7 @@ def run_uninstall(
     project_root: Path | None = None,
     seed_permissions: bool = True,
     write_system: WriteSystem | None = None,
+    skip_refused: bool = False,
 ) -> InstallResult:
     """Reverse each adapter's plan: strip archy from configs, delete owned files.
 
@@ -374,6 +383,7 @@ def run_uninstall(
         project_root=project_root,
         seed_permissions=seed_permissions,
         write_system=write_system,
+        skip_refused=skip_refused,
         for_uninstall=True,
     )
 
