@@ -43,10 +43,10 @@ import configparser
 import contextlib
 import os
 import re
-import sys
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator
 from functools import partial
+from importlib.machinery import PathFinder
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,6 +54,7 @@ import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_imports import ProjectImports
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_spellings import forbidden_contracts
@@ -210,9 +211,12 @@ def run_contracts(
         UserWarning,
         stacklevel=2,
     )
-    with _ProjectOnSysPath(project_dir):
+    with ProjectImports(project_dir) as imports:
         result = _drive_import_linter(
-            vet_dir=project_dir, user_options=user_options, derived_from=str(archy_yaml_path)
+            vet_dir=project_dir,
+            imports=imports,
+            user_options=user_options,
+            derived_from=str(archy_yaml_path),
         )
     return _with_notes(result, notes)
 
@@ -286,9 +290,10 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 
 
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
-    with _ProjectOnSysPath(project_dir):
+    with ProjectImports(project_dir) as imports:
         return _drive_import_linter(
             vet_dir=project_dir,
+            imports=imports,
             config_path=config_path,
             vet_roots=partial(_reject_other_copies, project_dir),
         )
@@ -303,27 +308,34 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     that is not there at all.
     """
     for root in _root_packages(user_options):
-        _reject_submodule_root(root, project_dir)
+        _reject_submodule_root(root)
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
     _reject_unread_sources(project_dir, _root_packages(user_options))
 
 
-def _reject_submodule_root(root: str, project_dir: Path) -> None:
-    """Refuse `pkg.sub` when `pkg` is a regular package of this project.
+def _reject_submodule_root(root: str) -> None:
+    """Refuse `pkg.sub` when `pkg` holds code.
 
-    Looking such a name up imports `pkg`, which runs its code, and grimp refuses the
-    name afterwards anyway. A namespace parent holds no code and is left alone.
+    Looking such a name up imports `pkg`, which runs it, and grimp refuses the
+    name afterwards anyway. Each parent is located without being imported, in
+    whatever form it takes (source, bytecode, extension, plain module).
     """
     parts = root.split(".")
+    if len(parts) == 1:
+        return
+    spec = find_spec(parts[0])
     for depth in range(1, len(parts)):
-        for base in (project_dir, project_dir / "src"):
-            if base.joinpath(*parts[:depth], "__init__.py").exists():
-                from grimp.exceptions import NotATopLevelModule
+        if spec is None:
+            return
+        if spec.has_location or spec.submodule_search_locations is None:
+            from grimp.exceptions import NotATopLevelModule
 
-                # The class grimp itself raises, so the refusal reads as it always has.
-                raise NotATopLevelModule()
+            # The class grimp itself raises, so the refusal reads as it always has.
+            raise NotATopLevelModule()
+        name = ".".join(parts[: depth + 1])
+        spec = PathFinder.find_spec(name, list(spec.submodule_search_locations))
 
 
 def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
@@ -378,6 +390,7 @@ def _silenced_consoles() -> Iterator[None]:
 def _drive_import_linter(
     *,
     vet_dir: Path,
+    imports: ProjectImports | None = None,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
@@ -408,6 +421,8 @@ def _drive_import_linter(
             os.chdir(config_path.parent)
             user_options = read_checked_options(config_path)
         _register_contract_types(user_options)
+        if imports is not None:
+            imports.serve(_root_packages(user_options))
         if vet_roots is not None:
             vet_roots(user_options)
         report = _silenced_consoles()(create_report)(user_options, cache_dir=None)
@@ -826,7 +841,8 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
     sees what it will see, `sys.modules` included. A root it cannot resolve at
     all is left to import-linter, which says so.
     """
-    with _ProjectOnSysPath(project_dir):
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
         for root in roots:
             scanned = _scanned_dirs(graph, root)
             for location in import_locations(root):
@@ -868,30 +884,8 @@ def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
     # This is the first place grimp opens the sources.
     _reject_unread_sources(project_dir, roots)
     try:
-        with _ProjectOnSysPath(project_dir):
+        with ProjectImports(project_dir) as imports:
+            imports.serve(roots)
             return grimp.build_graph(*roots, cache_dir=None).modules
     except (GrimpException, OSError, SyntaxError, ValueError):
         return ()
-
-
-class _ProjectOnSysPath:
-    """Context manager that prepends `project_dir` and `project_dir/src` to
-    sys.path so import-linter's importlib lookup resolves the project
-    correctly when the user hasn't installed the package."""
-
-    def __init__(self, project_dir: Path) -> None:
-        self._project_dir = project_dir
-        self._added: list[str] = []
-
-    def __enter__(self) -> None:
-        for candidate in (self._project_dir, self._project_dir / "src"):
-            entry = str(candidate)
-            if candidate.is_dir() and entry not in sys.path:
-                sys.path.insert(0, entry)
-                self._added.append(entry)
-
-    def __exit__(self, *exc: object) -> None:
-        for entry in self._added:
-            with contextlib.suppress(ValueError):
-                sys.path.remove(entry)
-        self._added.clear()

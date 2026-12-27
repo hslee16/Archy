@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import py_compile
 import sys
 from pathlib import Path
 
@@ -10,6 +13,7 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.contracts import ContractsConfigError, run_contracts
+from archy.contracts_imports import ProjectImports
 
 pytest.importorskip("importlinter")
 
@@ -84,3 +88,85 @@ def test_a_submodule_root_is_refused_without_importing_its_parent(tmp_path: Path
         run_contracts(tmp_path)
 
     assert not (package / "MARKER").exists()
+
+
+@pytest.mark.parametrize(
+    "parent",
+    ["dotted.py", "src/dotted.py", "dotted/__init__.pyc"],
+)
+def test_a_submodule_root_is_refused_for_every_form_of_parent(tmp_path: Path, parent: str) -> None:
+    _project(tmp_path, "dotted.sub")
+    source = tmp_path / "parent_source.py"
+    source.write_text(
+        f"import pathlib\npathlib.Path({str(tmp_path / 'MARKER')!r}).write_text('ran')\n"
+    )
+    target = tmp_path / parent
+    target.parent.mkdir(exist_ok=True)
+    if target.suffix == ".pyc":
+        py_compile.compile(str(source), cfile=str(target), doraise=True)
+    else:
+        target.write_text(source.read_text())
+
+    with pytest.raises(ContractsConfigError, match="NotATopLevelModule"):
+        run_contracts(tmp_path)
+
+    assert not (tmp_path / "MARKER").exists()
+
+
+def test_a_submodule_root_under_a_namespace_package_is_still_analysed(tmp_path: Path) -> None:
+    package = tmp_path / "untrusted_ns" / "pkg"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text(_MARK)
+    (package / "a.py").write_text("from untrusted_ns.pkg import b\n")
+    (package / "b.py").write_text("")
+    (tmp_path / ".importlinter").write_text(
+        "[importlinter]\nroot_package = untrusted_ns.pkg\n"
+        "[importlinter:contract:x]\nname = x\ntype = forbidden\n"
+        "source_modules = untrusted_ns.pkg.a\nforbidden_modules = untrusted_ns.pkg.b\n"
+    )
+
+    result = run_contracts(tmp_path)
+
+    assert (result.kept, result.broken) == (0, 1)
+    assert not (package / "MARKER").exists()
+
+
+def test_the_project_cannot_stand_in_for_a_module_imported_during_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module the engine imports late must not be found in the project.
+
+    `wave` stands for any such module; the run is made to import it, as the engine
+    does with `mmap` and parts of `rich` on some Python builds.
+    """
+    from importlinter.application import use_cases
+
+    _project(tmp_path, "untrusted_pkg")
+    (tmp_path / "wave.py").write_text(_MARK)
+    monkeypatch.delitem(sys.modules, "wave", raising=False)
+    real = use_cases.create_report
+
+    def importing(*args: object, **kwargs: object) -> object:
+        importlib.import_module("wave")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(use_cases, "create_report", importing)
+
+    result = run_contracts(tmp_path)
+
+    assert (result.kept, result.broken) == (1, 0)
+    assert not (tmp_path / "MARKER").exists()
+
+
+def test_a_root_package_is_located_but_cannot_be_imported(tmp_path: Path) -> None:
+    package = _project(tmp_path, "untrusted_pkg")
+    (package / "__init__.py").write_text(_MARK)
+
+    with ProjectImports(tmp_path) as imports:
+        imports.serve(["untrusted_pkg"])
+        assert importlib.util.find_spec("untrusted_pkg") is not None
+        with pytest.raises(ImportError, match="does not run"):
+            importlib.import_module("untrusted_pkg")
+
+    assert not (package / "MARKER").exists()
+    assert importlib.util.find_spec("untrusted_pkg") is None
