@@ -96,6 +96,9 @@ projects:
     sha: "7dfe67e"
     src_dir: numpy
     why: namespace package, mostly C with Python orchestration
+    # `_build_utils/tempita` is both a package and a module here and archy refuses
+    # the tree (#2085). This drops the package, which is the one CPython imports.
+    exclude: [tempita]
 
   - name: pytorch
     repo: pytorch/pytorch

@@ -243,3 +243,30 @@ def test_an_empty_cache_override_means_the_default(monkeypatch):
     fresh = runpy.run_path(str(Path(_common.__file__)))
 
     assert fresh["WORKDIR"] == fresh["DEFAULT_WORKDIR"]
+
+
+def test_a_manifest_exclude_is_written_where_the_scan_finds_it(upstream):
+    """#2085: numpy cannot be scanned with its shadowed package in place."""
+    _, first, _ = upstream
+
+    target = checkout_pin({"name": "proj", "sha": first, "src_dir": ".", "exclude": ["tempita"]})
+
+    assert isinstance(target, Path)
+    assert (target / "archy.yaml").read_text() == "exclude:\n- tempita\n"
+
+
+def test_an_exclude_does_not_overwrite_a_config_the_project_ships(upstream):
+    _, first, _ = upstream
+
+    result = checkout_pin({"name": "proj", "sha": first, "src_dir": ".", "exclude": ["x"]})
+    assert isinstance(result, Path)
+    with pytest.raises(OSError, match="already exists"):
+        _common.write_excludes({"src_dir": ".", "exclude": ["x"]}, result)
+
+
+def test_a_fresh_cache_stops_config_discovery_at_itself(upstream):
+    _, first, _ = upstream
+
+    checkout_pin({"name": "proj", "sha": first})
+
+    assert (_common.WORKDIR / "archy.yaml").read_text() == "exclude: []\n"

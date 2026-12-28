@@ -34,6 +34,7 @@ from _common import (
     git,
     is_usable_clone,
     prepare_cache,
+    write_excludes,
 )
 from run_report import axis_correlations, moderate_pairs, pearson, redundant_pairs, render_report
 
@@ -115,6 +116,7 @@ def clone_or_update(proj: dict) -> Path:
             raise ValueError(why) from None
         _clone(proj["repo"], target)
         _checkout_clean(target, sha)
+    write_excludes(proj, target)
     return target
 
 

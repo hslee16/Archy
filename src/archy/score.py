@@ -42,9 +42,9 @@ archy:mirrored-by ScoreInputs -> archy.diff, archy.mcp_payloads,
                   compute_acyclicity -> bench.call_weighted_modularity, bench.dsm,
                   compute_complexity -> archy.diff, bench.call_weighted_modularity,
                   bench.dsm, compute_depth -> bench.call_weighted_modularity,
-                  bench.dsm, compute_equality -> bench.call_weighted_modularity,
-                  bench.dsm, compute_modularity -> bench.call_weighted_modularity,
-                  bench.dsm
+                  bench.depth_cycles_candidates, bench.dsm,
+                  compute_equality -> bench.call_weighted_modularity, bench.dsm,
+                  compute_modularity -> bench.call_weighted_modularity, bench.dsm
 """
 
 from __future__ import annotations
