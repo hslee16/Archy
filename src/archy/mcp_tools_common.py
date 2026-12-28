@@ -1,4 +1,4 @@
-"""What the MCP tool functions share: the tool annotations and the project-path check.
+"""What the MCP surface shares: annotations for `archy.mcp`, path checks for tools.
 
 archy:mirrored-by _inside_project -> archy.mcp_runs_check, archy.mcp_runs_graph
 """

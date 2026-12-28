@@ -21,8 +21,10 @@ See docs/LEARNINGS.md for the v0.36/v0.41 consolidations. The removed
 `archy_status` freshness check now lives in the CLI as
 `archy index status` (#267).
 
-Each tool's function sits in an `archy.mcp_runs_*` module beside the work it
-does; `_TOOLS` below is the one table that names, describes and registers them.
+Each tool's function sits in an `archy.mcp_runs_*` module, usually beside the
+work it does (`archy_diff` is in `mcp_runs_check`, its work in `mcp_runs_diff`).
+`_TOOLS` below is the one table that names and describes them, and
+`_register_tools` registers from it.
 
 The server runs over stdio (the MCP convention for local tools); start
 it from the CLI via `archy mcp`.
@@ -103,10 +105,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from functools import wraps
-from typing import NamedTuple
 
 from mcp.types import ToolAnnotations
-from pydantic import ConfigDict, TypeAdapter, create_model
+from pydantic import BaseModel, ConfigDict, TypeAdapter, create_model
 
 from archy import __version__
 from archy.gitlog import argument_message
@@ -227,7 +228,9 @@ def _with_expected_refusal_as_tool_error(fn):
     return wrapped
 
 
-class _Tool(NamedTuple):
+class _Tool(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     function: Callable[..., object]
     name: str
     title: str
@@ -238,109 +241,109 @@ class _Tool(NamedTuple):
 # The order here is the order `tools/list` advertises.
 _TOOLS = (
     _Tool(
-        archy_score,
-        "archy_score",
-        "Score project structure",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_SCORE_DESCRIPTION,
+        function=archy_score,
+        name="archy_score",
+        title="Score project structure",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_SCORE_DESCRIPTION,
     ),
     _Tool(
-        archy_cycles,
-        "archy_cycles",
-        "Find import cycles",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_CYCLES_DESCRIPTION,
+        function=archy_cycles,
+        name="archy_cycles",
+        title="Find import cycles",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_CYCLES_DESCRIPTION,
     ),
     _Tool(
-        archy_check,
-        "archy_check",
-        "Check layer boundaries",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_CHECK_DESCRIPTION,
+        function=archy_check,
+        name="archy_check",
+        title="Check layer boundaries",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_CHECK_DESCRIPTION,
     ),
     _Tool(
-        archy_impact,
-        "archy_impact",
-        "Compute change blast radius",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_IMPACT_DESCRIPTION,
+        function=archy_impact,
+        name="archy_impact",
+        title="Compute change blast radius",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_IMPACT_DESCRIPTION,
     ),
     _Tool(
-        archy_snapshot,
-        "archy_snapshot",
-        "Snapshot baseline",
-        _SNAPSHOT_ANNOTATIONS,
-        ARCHY_SNAPSHOT_DESCRIPTION,
+        function=archy_snapshot,
+        name="archy_snapshot",
+        title="Snapshot baseline",
+        annotations=_SNAPSHOT_ANNOTATIONS,
+        description=ARCHY_SNAPSHOT_DESCRIPTION,
     ),
     _Tool(
-        archy_diff,
-        "archy_diff",
-        "Diff against baseline",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_DIFF_DESCRIPTION,
+        function=archy_diff,
+        name="archy_diff",
+        title="Diff against baseline",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_DIFF_DESCRIPTION,
     ),
     _Tool(
-        archy_simulate,
-        "archy_simulate",
-        "Simulate import-edge change or module move",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_SIMULATE_DESCRIPTION,
+        function=archy_simulate,
+        name="archy_simulate",
+        title="Simulate import-edge change or module move",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_SIMULATE_DESCRIPTION,
     ),
     _Tool(
-        archy_graph,
-        "archy_graph",
-        "Inspect dependency graph",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_GRAPH_DESCRIPTION,
+        function=archy_graph,
+        name="archy_graph",
+        title="Inspect dependency graph",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_GRAPH_DESCRIPTION,
     ),
     _Tool(
-        archy_what_to_refactor_next,
-        "archy_what_to_refactor_next",
-        "Rank refactor priorities",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
+        function=archy_what_to_refactor_next,
+        name="archy_what_to_refactor_next",
+        title="Rank refactor priorities",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
     ),
     _Tool(
-        archy_dsm,
-        "archy_dsm",
-        "Design Structure Matrix",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_DSM_DESCRIPTION,
+        function=archy_dsm,
+        name="archy_dsm",
+        title="Design Structure Matrix",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_DSM_DESCRIPTION,
     ),
     _Tool(
-        archy_duplicates,
-        "archy_duplicates",
-        "Duplicate-function clusters",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_DUPLICATES_DESCRIPTION,
+        function=archy_duplicates,
+        name="archy_duplicates",
+        title="Duplicate-function clusters",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_DUPLICATES_DESCRIPTION,
     ),
     _Tool(
-        archy_conventions,
-        "archy_conventions",
-        "Report the project's house style",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_CONVENTIONS_DESCRIPTION,
+        function=archy_conventions,
+        name="archy_conventions",
+        title="Report the project's house style",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_CONVENTIONS_DESCRIPTION,
     ),
     _Tool(
-        archy_module_view,
-        "archy_module_view",
-        "Everything known about ONE module, complete and unranked",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_MODULE_VIEW_DESCRIPTION,
+        function=archy_module_view,
+        name="archy_module_view",
+        title="Everything known about ONE module, complete and unranked",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_MODULE_VIEW_DESCRIPTION,
     ),
     _Tool(
-        archy_brief,
-        "archy_brief",
-        "One bounded briefing before touching an unfamiliar repository",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_BRIEF_DESCRIPTION,
+        function=archy_brief,
+        name="archy_brief",
+        title="One bounded briefing before touching an unfamiliar repository",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_BRIEF_DESCRIPTION,
     ),
     _Tool(
-        archy_health,
-        "archy_health",
-        "Per-function smells",
-        _READ_ONLY_ANNOTATIONS,
-        ARCHY_HEALTH_DESCRIPTION,
+        function=archy_health,
+        name="archy_health",
+        title="Per-function smells",
+        annotations=_READ_ONLY_ANNOTATIONS,
+        description=ARCHY_HEALTH_DESCRIPTION,
     ),
 )
 
