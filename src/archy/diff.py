@@ -532,7 +532,7 @@ def strict_verdict(
     )
     if required:
         verdict = verdict.model_copy(update={"findings": (*verdict.findings, *required)})
-    # A ref with no config had no rule to weaken, and no file to regenerate.
+    # A ref whose rules are unknown (`baseline_at_ref`) has no file to regenerate.
     if target is None and baseline.rules is None:
         return verdict
     return apply_rules_fingerprint(

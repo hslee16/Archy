@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -198,3 +200,122 @@ def test_a_wider_required_rule_carries_the_failures_the_ref_had(tmp_path: Path, 
     added = run_diff(root, since="HEAD").model_dump()["required_violations"]["added"]
 
     assert [v for v in added if v["module"] == "app.ui.view"] == []
+
+
+def _legacy_cycle(root: Path, config_at_ref: str | None) -> Path:
+    """A committed tree whose only cycle is under `pkg/legacy/`."""
+    (root / "pkg" / "legacy").mkdir(parents=True)
+    for rel, text in {
+        "__init__.py": "",
+        "a.py": "x = 1\n",
+        "legacy/__init__.py": "",
+        "legacy/m.py": "from pkg.legacy import n\n",
+        "legacy/n.py": "from pkg.legacy import m\n",
+    }.items():
+        (root / "pkg" / rel).write_text(text)
+    if config_at_ref is not None:
+        (root / "archy.yaml").write_text(config_at_ref)
+    init_git_repo(root)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    return root
+
+
+def _strict_surfaces(root: Path):
+    """The CLI text run, and `strict` from the CLI JSON and the MCP payload."""
+    raw = CliRunner().invoke(
+        main, ["diff", str(root), "--since", "HEAD", "--strict", "--format", "json"]
+    )
+    mcp = run_diff(root, since="HEAD", strict=True).model_dump()["strict"]
+    return _strict(root), json.loads(raw.output)["strict"], mcp
+
+
+@pytest.mark.parametrize("config_at_ref", [None, "exclude: []\n"], ids=["no-config", "empty"])
+@pytest.mark.parametrize("folder", [".", "pkg"], ids=["at-path", "above-path"])
+def test_an_exclude_added_since_the_ref_fails(
+    tmp_path: Path, config_at_ref: str | None, folder: str
+):
+    """A ref with no archy.yaml excluded nothing, as `exclude: []` says it did (#1920)."""
+    root = _legacy_cycle(tmp_path, config_at_ref)
+    assert "1 cycle(s)" in _strict(root / folder).output, "the cycle is there until it is excluded"
+    (root / "archy.yaml").write_text("exclude: [legacy]\n")
+
+    text, cli, mcp = _strict_surfaces(root / folder)
+
+    assert text.exit_code == 1, text.output
+    assert "exclude legacy added since HEAD" in text.output
+    for strict in (cli, mcp):
+        assert strict["passed"] is False
+        assert [f["detail"] for f in strict["findings"]] == ["exclude legacy added since HEAD"]
+
+
+def test_a_first_config_that_excludes_nothing_passes(tmp_path: Path):
+    root = _legacy_cycle(tmp_path, None)
+    (root / "archy.yaml").write_text(
+        "layers:\n  a: {modules: [pkg.a]}\n  old: {modules: [pkg.legacy.**]}\n"
+        "forbid:\n  - {from: a, to: old}\nroots: [pkg/legacy]\n"
+    )
+
+    text, cli, mcp = _strict_surfaces(root)
+
+    assert text.exit_code == 0, text.output
+    assert cli["passed"] is mcp["passed"] is True
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+@pytest.mark.parametrize("folder", [".", "pkg"], ids=["at-path", "above-path"])
+@pytest.mark.parametrize("missing", ["gitignored", "export-ignore", "submodule"])
+def test_a_linked_config_whose_target_the_ref_lacks_is_not_new(
+    tmp_path: Path, missing: str, folder: str
+):
+    """The ref's checkout holds the link alone: what it excluded is unknown, not nothing."""
+    root = _legacy_cycle(tmp_path, None)
+    target = root / "conf" / "base.yaml"
+    target.parent.mkdir()
+    target.write_text("exclude: [legacy]\n")
+    if missing == "gitignored":
+        (root / ".gitignore").write_text("conf/\n")
+    elif missing == "export-ignore":
+        (root / ".gitattributes").write_text("conf export-ignore\n")
+    else:
+        init_git_repo(target.parent)
+        git(target.parent, "add", "-A")
+        git(target.parent, "commit", "-qm", "conf")
+    (root / "archy.yaml").symlink_to("conf/base.yaml")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "link")
+    clean = _strict(root / folder)
+    target.write_text("# edited\nexclude: [legacy]\n")
+    edited = _strict(root / folder)
+
+    assert clean.exit_code == 0, clean.output
+    assert edited.exit_code == 0, edited.output
+
+
+def test_a_config_only_the_checkout_lacks_is_not_new(tmp_path: Path):
+    """An ignored archy.yaml is copied beside the ref's files, but not one under `build/`."""
+    root = _legacy_cycle(tmp_path, None)
+    (root / "build").mkdir()
+    git(root, "mv", "pkg", "build/pkg")
+    (root / ".gitignore").write_text("archy.yaml\n")
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "move")
+    (root / "build" / "archy.yaml").write_text("exclude: [legacy]\n")
+
+    result = _strict(root / "build")
+
+    assert result.exit_code == 0, result.output
+
+
+def test_a_config_above_the_repository_is_not_new_since_the_ref(tmp_path: Path):
+    """git never had that file, so the ref cannot show whether its `exclude:` is new."""
+    (tmp_path / "repo").mkdir()
+    root = _legacy_cycle(tmp_path / "repo", None)
+    (tmp_path / "archy.yaml").write_text("exclude: [legacy]\n")
+
+    text, cli, mcp = _strict_surfaces(root)
+
+    assert text.exit_code == 0, text.output
+    for strict in (cli, mcp):
+        assert strict["passed"] is True
+        assert strict["rules_hint"] is None
