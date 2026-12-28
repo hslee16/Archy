@@ -109,7 +109,9 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
     """
     require_commit(path, ref, option=surface.option)
     graph, full = surface.load_pair(path)
-    current = take_snapshot(graph, config_path=discover_config(path), reach_graph=full)
+    current = take_snapshot(
+        graph, config_path=discover_config(path), scan_root=path, reach_graph=full
+    )
     assert current.score is not None
     base: _Base | None = None
     if current.score.inputs.module_count == 0:
@@ -208,7 +210,7 @@ def _history_notes(path: Path, ref: str) -> list[str]:
 def _sdp_settings(folder: Path) -> object:
     """The stable-dependencies settings, which the rules fingerprint leaves out."""
     config = discover_config(folder)
-    return None if config is None else load_config(config).sdp
+    return None if config is None else load_config(config, scan_root=folder).sdp
 
 
 def _rule_notes(base: _Base, current: CapturedSnapshot, path: Path) -> list[str]:

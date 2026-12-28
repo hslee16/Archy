@@ -435,7 +435,7 @@ def _stored_snapshot_or_exit(snap: CapturedSnapshot, path: Path, *, findings_onl
 def _capture_current(path: Path) -> CapturedSnapshot:
     """The tree at `path` as a snapshot, under the rules `archy.yaml` there declares."""
     g, full = _load_graph_pair(path)
-    return take_snapshot(g, config_path=discover_config(path), reach_graph=full)
+    return take_snapshot(g, config_path=discover_config(path), scan_root=path, reach_graph=full)
 
 
 def _measured_or_exit(baseline, current, path: Path, *, since: str | None):
@@ -650,7 +650,7 @@ def diff(
     baseline = req.read_baseline()
     g, full = _load_graph_pair(path)
     config_path = discover_config(path)
-    current = take_snapshot(g, config_path=config_path, reach_graph=full)
+    current = take_snapshot(g, config_path=config_path, scan_root=path, reach_graph=full)
     current = _measured_or_exit(baseline, current, path, since=since)
     result = compute_diff(baseline, current)
     update: dict[str, object] = {

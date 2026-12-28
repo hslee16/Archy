@@ -1,6 +1,7 @@
 """Reading and validating `archy.yaml`: layers, forbid and required rules, scan options.
 
-archy:owns        discover_config, health_rules, load_config, refuse_unsafe_config
+archy:owns        discover_config, health_rules, load_config, load_health_config,
+                  refuse_unsafe_config
 archy:mirrored-by health_rules -> archy.cli_history, archy.diff_since, archy.health,
                   archy.mcp_runs_diff, archy.smell_diff
 """
@@ -151,7 +152,6 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
     required = _parse_required(raw.get("required", []), path)
     exclude = _parse_exclude(raw.get("exclude", []), path)
     roots = _parse_str_list(raw.get("roots", []), "roots", path)
-    validate_extra_roots(scan_root or path.parent, roots, config_path=path)
     sdp = _parse_sdp(raw.get("sdp"), path)
     max_modules = _parse_max_modules(raw.get("max_modules"), path)
     min_layers_present = _parse_min_layers_present(raw.get("min_layers_present"), len(layers), path)
@@ -160,6 +160,8 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
     )
     run_all_when_changed = _parse_run_all_when_changed(raw.get("affected"), path)
     health = _parse_health(raw.get("health"), path)
+    # Last, so a refused root never hides a mistake elsewhere from `load_health_config`.
+    validate_extra_roots(scan_root or path.parent, roots, config_path=path)
     return LayerConfig(
         layers=tuple(layers),
         forbid=tuple(forbid),
@@ -173,6 +175,21 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
         run_all_when_changed=run_all_when_changed,
         health=health,
     )
+
+
+def load_health_config(path: Path, scan_root: Path) -> LayerConfig:
+    """`load_config` for `health`, which reads files and names no module by its root.
+
+    A part of a project need not hold the project's roots, so they may instead all be
+    in the config's own directory.
+    """
+    try:
+        return load_config(path, scan_root=scan_root)
+    except LayerConfigError as under_scan_root:
+        try:
+            return load_config(path)
+        except LayerConfigError:
+            raise under_scan_root from None
 
 
 def _read_config_mapping(path: Path) -> dict:
@@ -420,7 +437,9 @@ def health_rules(start: Path) -> HealthRules:
     propagates, as for every other reader here.
     """
     config_path = discover_config(start)
-    return load_config(config_path).health if config_path is not None else HealthRules()
+    if config_path is None:
+        return HealthRules()
+    return load_health_config(config_path, start).health
 
 
 def _parse_layers(raw: object, path: Path) -> list[LayerSpec]:

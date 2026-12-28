@@ -83,7 +83,7 @@ _BRIEF_LOAD_BEARING_N = 5
 
 
 def _build_invariant_brief(
-    graph, config_path: Path | None, score: Score, cycles: tuple[Cycle, ...]
+    graph, config_path: Path | None, scan_root: Path, score: Score, cycles: tuple[Cycle, ...]
 ) -> InvariantBrief:
     """Recombine the snapshot's own data into the session-start brief.
 
@@ -96,7 +96,7 @@ def _build_invariant_brief(
     forbidden: tuple[ForbiddenEdge, ...] = ()
     required: tuple[RequiredReach, ...] = ()
     if config_path is not None:
-        config = load_config(config_path)
+        config = load_config(config_path, scan_root=scan_root)
         layers = tuple(
             BriefLayer(name=layer.name, patterns=layer.patterns) for layer in config.layers
         )
@@ -134,7 +134,9 @@ def _build_invariant_brief(
 def run_snapshot(path: Path) -> SnapshotPayload:
     graph, full, score = _load_scored_pair(path)
     config_path = discover_config(path)
-    snap = take_snapshot(graph, config_path=config_path, reach_graph=full, score=score)
+    snap = take_snapshot(
+        graph, config_path=config_path, scan_root=path, reach_graph=full, score=score
+    )
     snap = with_smells(snap, path, graph_kwargs(path))
     target = default_baseline_path(path)
     write_snapshot(snap, target)
@@ -146,7 +148,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
         required_violations=snap.required_violations,
         baseline_path=str(target),
         unparsed_files=snap.unparsed_files,
-        invariant_brief=_build_invariant_brief(graph, config_path, snap.score, snap.cycles),
+        invariant_brief=_build_invariant_brief(graph, config_path, path, snap.score, snap.cycles),
     )
 
 
@@ -173,7 +175,9 @@ def _compare(
     """
     graph, full, score = _load_scored_pair(path)
     config_path = discover_config(path)
-    current = take_snapshot(graph, config_path=config_path, reach_graph=full, score=score)
+    current = take_snapshot(
+        graph, config_path=config_path, scan_root=path, reach_graph=full, score=score
+    )
     current = measured_for(
         baseline.smells,
         current,

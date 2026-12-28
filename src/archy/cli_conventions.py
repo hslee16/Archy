@@ -303,7 +303,7 @@ def _collect_briefing(path: Path, *, with_contracts: bool, include_tests: bool) 
     layers = _LayerRead()
     if config_path is not None:
         layers = _read_layers(
-            config_path, partial(build_graph, path, **kw, max_modules=max_modules)
+            config_path, path, partial(build_graph, path, **kw, max_modules=max_modules)
         )
     contracts = _run_check_contracts(path, None, config_path) if with_contracts else None
     return _Briefing(
@@ -315,9 +315,9 @@ def _collect_briefing(path: Path, *, with_contracts: bool, include_tests: bool) 
     )
 
 
-def _read_layers(config_path: Path, scan: Callable[[], nx.DiGraph]) -> _LayerRead:
+def _read_layers(config_path: Path, scan_root: Path, scan: Callable[[], nx.DiGraph]) -> _LayerRead:
     try:
-        config = load_config(config_path)
+        config = load_config(config_path, scan_root=scan_root)
         return _LayerRead(config=config, coverage=compute_coverage(scan(), config))
     except ScanTooLargeError as exc:
         raise Refusal(str(exc)) from exc

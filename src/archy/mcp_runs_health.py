@@ -10,7 +10,7 @@ from pathlib import Path
 from archy.health import compute_health
 from archy.mcp_payloads import HealthPayload
 from archy.mcp_tools_common import _project_dir
-from archy.scan_config import graph_kwargs
+from archy.scan_config import health_kwargs
 
 
 def run_health(
@@ -33,7 +33,7 @@ def run_health(
         include_tests=include_tests,
         since=since,
         churn=churn,
-        **graph_kwargs(path),
+        **health_kwargs(path),
     )
     return HealthPayload(
         files=report.files,

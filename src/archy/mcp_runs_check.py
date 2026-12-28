@@ -90,7 +90,6 @@ def run_cycles(
 
 
 def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckErrorPayload:
-    scan_root = None if config_path is None else path
     if config_path is None:
         discovered = discover_config(path)
         if discovered is None:
@@ -101,7 +100,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
                 error=f"no archy.yaml found near {path}; pass config_path or create one."
             )
         config_path = discovered
-    config = load_config(config_path, scan_root=scan_root)
+    config = load_config(config_path, scan_root=path)
     scan = scan_kwargs(config)
     graph = _build_graph(path, **scan)
     violations = find_violations(graph, config)
@@ -319,14 +318,8 @@ def archy_cycles(
     )
 
 
-def _with_contracts(
-    result: CheckPayload, root: Path, contracts_file: Path | None, *, scan_root: Path | None
-) -> CheckPayload:
-    """`result` with the transitive contracts run, and what that run could settle.
-
-    `scan_root` is the directory `run_check` checked the config's `roots:` against:
-    the project for an explicit config, None for a discovered one (#1587).
-    """
+def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
+    """`result` with the transitive contracts run, and what that run could settle."""
     # `run_check` already judged whether the config it scanned declares any
     # rule, so that answer is taken from its result, not from a second read.
     # Which `forbid` rules exist is not in the payload, so that is read again
@@ -371,7 +364,7 @@ def _with_contracts(
             f"produced no transitive verdict ({payload.error})."
         )
     checked, reason = with_forbid_not_run(
-        (checked, reason), load_config(Path(result.config_path), scan_root=scan_root), payload
+        (checked, reason), load_config(Path(result.config_path), scan_root=root), payload
     )
     return result.model_copy(
         update={
@@ -393,6 +386,5 @@ def archy_check(
     result = run_check(root, config_path=config_file)
     if contracts and isinstance(result, CheckPayload):
         contracts_file = _resolve_optional(root, contracts_config_path, "contracts_config_path")
-        scan_root = None if config_file is None else root
-        result = _with_contracts(result, root, contracts_file, scan_root=scan_root)
+        result = _with_contracts(result, root, contracts_file)
     return result

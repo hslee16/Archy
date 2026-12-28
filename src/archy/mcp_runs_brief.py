@@ -139,7 +139,7 @@ def _brief_coverage(
         config_path = discover_config(path)
         if config_path is None:
             return None, None, None
-        config = load_config(config_path)
+        config = load_config(config_path, scan_root=path)
         return config, compute_coverage(_build_graph(path, **scan_kwargs(config)), config), None
     except LayerConfigError as exc:
         # Preserve the rest of the briefing, with the reason coverage is absent.
