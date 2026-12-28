@@ -10,9 +10,8 @@ on:
 permissions:
   contents: write # to write the history branch, nothing else
 
-concurrency:
-  group: archy-history # one writer at a time; never cancel a run mid-write
-  cancel-in-progress: false
+# No concurrency group: GitHub keeps one pending run per group and cancels the rest,
+# which lost rows when merges came close together. Both writers compare and retry.
 
 jobs:
   history:
@@ -26,3 +25,11 @@ jobs:
         with:
           command: history
           record: "true"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Publish the chart and badge to the history branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --python 3.12 python scripts/publish_score.py
