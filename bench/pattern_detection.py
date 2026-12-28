@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -72,12 +73,13 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import REPO_ROOT, clone_or_update, load_manifest
+from _common import REPO_ROOT, clone_or_update, is_usable_clone, load_manifest
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 from archy.graph import DEFAULT_IGNORED_DIRS, assemble_graph, parse_project
 
-WORKDIR = Path("/tmp/archy_pattern_bench")
+# Full-history clones, apart from the pinned ones the other sweeps reset.
+WORKDIR = REPO_ROOT / "bench" / "repo_cache" / "pattern"
 
 # --- corpora ---------------------------------------------------------------
 
@@ -394,6 +396,8 @@ def _prepare(name: str, repo: str, *, shallow: bool = True) -> Path | None:
     """Clone `repo` to WORKDIR/name if absent. Corpus A needs full history
     (the bench checks out one branch per chapter); the controls do not."""
     target = WORKDIR / name
+    if target.exists() and not is_usable_clone(target):
+        shutil.rmtree(target)
     if not target.exists():
         WORKDIR.mkdir(parents=True, exist_ok=True)
         depth = ["--depth", "1"] if shallow else []

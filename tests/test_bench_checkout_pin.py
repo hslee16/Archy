@@ -7,6 +7,8 @@ GitHub. The bare repository's `file://` URL lets a test take a shallow clone of 
 
 from __future__ import annotations
 
+import runpy
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -134,3 +136,52 @@ def test_reason_is_the_step_and_gits_last_line():
     failure = CloneFailure(step="fetch", stderr="fatal: one\n\nfatal: could not read from remote\n")
     assert failure.reason == "fetch failed: fatal: could not read from remote"
     assert CloneFailure(step="checkout", stderr="").reason == "checkout failed"
+
+
+def test_a_cache_emptied_of_its_git_directory_is_cloned_again(upstream):
+    """#2080: macOS removed the files and left the directories."""
+    _, first, _ = upstream
+    (_common.WORKDIR / "proj" / "src").mkdir(parents=True)
+
+    target = checkout_pin({"name": "proj", "sha": first})
+
+    assert target == _common.WORKDIR / "proj"
+    assert (target / ".git" / "HEAD").is_file()
+
+
+def test_a_cache_that_lost_its_objects_is_cloned_again(upstream):
+    url, first, _ = upstream
+    target = cached_clone(url)
+    shutil.rmtree(target / ".git" / "objects")
+    (target / ".git" / "objects").mkdir()
+
+    assert checkout_pin({"name": "proj", "sha": first}) == target
+
+
+def test_an_emptied_cache_inside_another_repository_is_not_taken_for_it(tmp_path):
+    """The cache sits inside archy's checkout, which `git -C` would resolve to."""
+    outer = tmp_path / "outer"
+    git("init", "--quiet", str(outer))
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    git(*identity, "commit", "--quiet", "--allow-empty", "-m", "x", cwd=outer)
+    (outer / "cache").mkdir()
+
+    assert not _common.is_usable_clone(outer / "cache")
+
+
+def test_a_git_command_past_the_time_limit_is_a_failure(monkeypatch, upstream):
+    _, first, _ = upstream
+    monkeypatch.setattr(_common, "GIT_TIMEOUT_SECONDS", 0.0)
+
+    result = checkout_pin({"name": "proj", "sha": first})
+
+    assert isinstance(result, CloneFailure)
+    assert "did not finish" in result.stderr
+
+
+def test_the_cache_is_inside_the_repository_not_under_tmp(monkeypatch):
+    monkeypatch.delenv("ARCHY_BENCH_CACHE", raising=False)
+
+    fresh = runpy.run_path(str(Path(_common.__file__)))
+
+    assert fresh["WORKDIR"] == _common.REPO_ROOT / "bench" / "repo_cache"

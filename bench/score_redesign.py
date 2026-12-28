@@ -47,12 +47,12 @@ from pathlib import Path
 
 import networkx as nx  # type: ignore[import-untyped]
 import yaml  # type: ignore[import-untyped]
+from _common import CloneFailure, checkout_pin
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
 CACHE = REPO_ROOT / "bench" / "cache"
 RESULTS = REPO_ROOT / "bench" / "score_redesign_results.md"
-WORKDIR = Path("/tmp/archy_bench")
 
 AXIS_ORDER: tuple[str, ...] = (
     "modularity",
@@ -82,23 +82,9 @@ def resolve_root(proj: dict) -> Path:
         return Path(proj["local_path"])
     if proj["name"] == "archy" and proj["sha"] == "HEAD":
         return REPO_ROOT
-    target = WORKDIR / proj["name"]
-    if not target.exists():
-        WORKDIR.mkdir(parents=True, exist_ok=True)
-        subprocess.run(
-            ["git", "clone", "--quiet", f"https://github.com/{proj['repo']}.git", str(target)],
-            check=True,
-        )
-    res = subprocess.run(
-        ["git", "-C", str(target), "cat-file", "-e", proj["sha"]], capture_output=True
-    )
-    if res.returncode != 0:
-        subprocess.run(["git", "-C", str(target), "fetch", "--quiet", "origin"], check=False)
-    subprocess.run(["git", "-C", str(target), "checkout", "--quiet", proj["sha"]], check=True)
-    subprocess.run(
-        ["git", "-C", str(target), "reset", "--hard", "--quiet", proj["sha"]], check=True
-    )
-    subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=True)
+    target = checkout_pin(proj)
+    if isinstance(target, CloneFailure):
+        raise RuntimeError(f"{proj['name']}: {target.reason}")
     return target
 
 

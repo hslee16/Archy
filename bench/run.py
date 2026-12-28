@@ -28,6 +28,7 @@ import sys
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
+from _common import git, is_usable_clone
 from run_report import axis_correlations, moderate_pairs, pearson, redundant_pairs, render_report
 
 __all__ = [
@@ -56,27 +57,10 @@ def load_manifest() -> list[dict]:
     return yaml.safe_load(MANIFEST.read_text())["projects"]
 
 
-def _is_git_repo(path: Path) -> bool:
-    """True only for a usable clone. An interrupted clone leaves a directory
-    that exists but has no valid .git, which would fail every checkout; treat
-    that as a cache miss so it gets wiped and re-cloned."""
-    if not path.exists():
-        return False
-    return (
-        subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--git-dir"],
-            capture_output=True,
-        ).returncode
-        == 0
-    )
-
-
 def _clone(repo: str, target: Path) -> None:
     WORKDIR.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "--quiet", f"https://github.com/{repo}.git", str(target)],
-        check=True,
-    )
+    res = git("clone", "--quiet", f"https://github.com/{repo}.git", str(target))
+    res.check_returncode()
 
 
 def _checkout_clean(target: Path, sha: str) -> None:
@@ -87,7 +71,7 @@ def _checkout_clean(target: Path, sha: str) -> None:
         capture_output=True,
     )
     if present.returncode != 0:
-        subprocess.run(["git", "-C", str(target), "fetch", "--quiet", "origin"], check=False)
+        git("-C", str(target), "fetch", "--quiet", "origin")
     subprocess.run(["git", "-C", str(target), "checkout", "--quiet", sha], check=True)
     # Force a clean tree at the pinned SHA. Untracked .py files left over
     # from a previous checkout at a different ref would otherwise be parsed
@@ -109,7 +93,7 @@ def clone_or_update(proj: dict) -> Path:
     # Drop a corrupt/partial cache entry so it gets re-cloned instead of
     # failing checkout on every future run (the bug that motivated the move
     # off /tmp: an interrupted run left non-git dirs that poisoned the cache).
-    if target.exists() and not _is_git_repo(target):
+    if target.exists() and not is_usable_clone(target):
         shutil.rmtree(target, ignore_errors=True)
     if not target.exists():
         _clone(proj["repo"], target)

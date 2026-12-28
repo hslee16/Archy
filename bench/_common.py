@@ -5,20 +5,16 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        CloneFailure, checkout_pin, clone_or_update, git_env, load_manifest,
-                  worktree_at
-archy:mirrored-by CloneFailure -> bench.coupling_sweep,
-                  bench.duplicates_cochange_sweep, bench.health_parity,
-                  bench.health_repro, bench.near_duplicates_sweep,
-                  checkout_pin -> bench.coupling_sweep,
-                  bench.duplicates_cochange_sweep, bench.health_parity,
-                  bench.health_repro, bench.near_duplicates_sweep
+archy:owns        CloneFailure, checkout_pin, clone_or_update, git, git_env,
+                  is_usable_clone, load_manifest, worktree_at
+archy:mirrored-by is_usable_clone -> bench.pattern_detection, bench.run
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 from collections.abc import Iterator
@@ -30,7 +26,13 @@ from pydantic import BaseModel, ConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
-WORKDIR = Path("/tmp/archy_bench")
+# Inside the repository (gitignored), not under /tmp: macOS removes files there that
+# have not been used for a few days and leaves the directories (#2080).
+WORKDIR = Path(os.environ.get("ARCHY_BENCH_CACHE", REPO_ROOT / "bench" / "repo_cache"))
+
+# Long enough for a full clone of the largest pinned history, short enough that a
+# stalled one does not hold a sweep for good.
+GIT_TIMEOUT_SECONDS = 1800
 
 
 def load_manifest() -> list[dict]:
@@ -68,23 +70,57 @@ def _clone_url(proj: dict) -> str:
     return f"https://github.com/{proj['repo']}.git"
 
 
-def _git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    """Run git, killing its whole process group if it outlasts `GIT_TIMEOUT_SECONDS`.
+
+    A clone does its work in child processes (`index-pack`), which killing git alone
+    would leave running.
+    """
+    command = ["git", *args]
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    ) as process:
+        try:
+            out, err = process.communicate(timeout=GIT_TIMEOUT_SECONDS)
+        except BaseException as error:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            if not isinstance(error, subprocess.TimeoutExpired):
+                raise
+            err = f"git did not finish within {GIT_TIMEOUT_SECONDS} seconds"
+            return subprocess.CompletedProcess(command, 124, "", err)
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
+def is_usable_clone(target: Path) -> bool:
+    """Whether `target` is itself a repository whose HEAD commit can be read.
+
+    `--git-dir` names it outright: with `-C`, a directory that lost its `.git`
+    resolves to the repository enclosing the cache, which is archy's own.
+    """
+    probe = git("--git-dir", str(target / ".git"), "cat-file", "-e", "HEAD^{commit}")
+    return probe.returncode == 0
 
 
 def _is_shallow(target: Path) -> bool:
-    return _git("-C", str(target), "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+    return git("-C", str(target), "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
 
 
 def _step(step: str, *args: str) -> CloneFailure | None:
     """Run one git step; the CloneFailure naming it if git exits non-zero."""
-    res = _git(*args)
+    res = git(*args)
     return None if res.returncode == 0 else CloneFailure(step=step, stderr=res.stderr)
 
 
 def _clone(proj: dict, target: Path) -> CloneFailure | None:
     if target.exists():
-        return None
+        if is_usable_clone(target):
+            return None
+        shutil.rmtree(target)
     WORKDIR.mkdir(parents=True, exist_ok=True)
     return _step("clone", "clone", "--quiet", _clone_url(proj), str(target))
 
