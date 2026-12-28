@@ -28,7 +28,7 @@ def expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[str
     `Layer` objects rather than a flat expression collection, and it needs no
     coverage here because import-linter already validates it. A required layer
     whose module is absent aborts the run (`Missing layer in container 'x'`),
-    which `_drive_import_linter` turns into a `ContractsConfigError`; an
+    which `archy.contracts._drive_import_linter` turns into a `ContractsConfigError`; an
     OPTIONAL layer, written `(name)`, is absent by design and flagging it would
     be wrong. `containers` is a flat expression field and is covered normally.
     """

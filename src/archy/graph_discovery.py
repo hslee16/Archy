@@ -427,13 +427,7 @@ def _package_modules(
             outside.append(py_file)
             continue
         modules.append(
-            Module(
-                qualname=qualname,
-                path=_in_tree(py_file),
-                is_package=py_file.name == "__init__.py",
-                linked=_is_link(py_file),
-                skipped=refusal(py_file, inside=root),
-            )
+            _module_at(qualname, py_file, root, is_package=py_file.name == "__init__.py")
         )
     return modules, outside
 
@@ -441,15 +435,7 @@ def _package_modules(
 def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     named = ((py_file, _scan_root_qualname(py_file, root)) for py_file in outside)
     return [
-        Module(
-            qualname=qualname,
-            path=_in_tree(py_file),
-            is_package=False,
-            linked=_is_link(py_file),
-            skipped=refusal(py_file, inside=root),
-        )
-        for py_file, qualname in named
-        if qualname is not None
+        _module_at(qualname, py_file, root) for py_file, qualname in named if qualname is not None
     ]
 
 
@@ -472,13 +458,7 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
         qualname = _qualname_for_stem(leaf_path, stem, package_roots)
         if qualname is None or qualname in seen:
             continue
-        leaf = Module(
-            qualname=qualname,
-            path=_in_tree(leaf_path),
-            is_package=False,
-            linked=_is_link(leaf_path),
-            skipped=refusal(leaf_path, inside=scan.root),
-        )
+        leaf = _module_at(qualname, leaf_path, scan.root)
         leaves.append(leaf)
         seen.add(qualname)
     return leaves
@@ -520,6 +500,17 @@ def _warn_skipped(modules: list[Module], resolved_root: Path) -> None:
                 SkippedFileWarning,
                 stacklevel=3,
             )
+
+
+def _module_at(qualname: str, path: Path, root: Path, *, is_package: bool = False) -> Module:
+    """The module at `path`, marked when it is a link or must not be read."""
+    return Module(
+        qualname=qualname,
+        path=_in_tree(path),
+        is_package=is_package,
+        linked=_is_link(path),
+        skipped=refusal(path, inside=root),
+    )
 
 
 def _is_link(path: Path) -> bool:

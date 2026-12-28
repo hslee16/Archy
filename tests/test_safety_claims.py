@@ -94,17 +94,20 @@ GIT_DIFF_ARGS = frozenset(
     {"--name-status", "-z", "-M", "HEAD", "--", "--no-ext-diff", "--no-textconv"}
     | {"--ignore-submodules=dirty"}
 )
-# Only ever reads the names of the configured filters.
+# Lists the filter and hook keys the repository configures, without reading their
+# command values, so each can be switched off.
 GIT_CONFIG_ARGS = frozenset(
     {"--show-scope", "--name-only", "-z", "--get-regexp", r"^(filter|hook)\."}
 )
-# What goes before the subcommand on every call. Each one switches off a command the
-# repository's config could name; anything else there must fail.
+# Only on the subcommands that convert file contents: empties the lfs filter, so the
+# repository's config cannot name a command for it.
 GIT_NO_LFS_ARGS = [
     part
     for setting in ("clean=", "smudge=", "process=", "required=false")
     for part in ("-c", f"filter.lfs.{setting}")
 ]
+# On every call, before anything else. These switch off commands the repository's
+# config could name; any other global option must fail the audit.
 GIT_GLOBAL_ARGS = [
     "--no-pager",
     "-c",

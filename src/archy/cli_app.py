@@ -91,10 +91,10 @@ _UNUSABLE_PATH_ERRORS = tuple(_PATH_ERROR_LABELS)
 
 
 class _ArchyGroup(click.Group):
-    """Render a module-name collision as the usual one-line `Error:` (#531).
+    """Render an expected refusal from any command as the usual one-line `Error:`.
 
-    Every command that scans reaches `_discover`, so catching the error
-    once here beats a handler at each of the ~10 call sites that would drift.
+    Module-name collisions (#531), config errors and unsafe paths can surface from
+    many commands, so catching them once here beats a handler per call site.
     """
 
     def main(self, *args, **kwargs):
@@ -205,9 +205,9 @@ def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
     `match_layer` raises while the graph is being read, not while the config is
     parsed, so the parse-time guards from #524 never see it: `check` reaches it
     through `compute_coverage`, `snapshot`, `simulate` and `diff` through their
-    snapshot helpers. Wrapping a command keeps a new match-time call site inside
-    it from reintroducing the traceback; a command that can reach `match_layer`
-    has to carry this decorator or catch `LayerConfigError` itself, as `brief` does.
+    snapshot helpers. `_ArchyGroup` also catches it, for a command run through the
+    group; a command that can reach `match_layer` still carries this decorator or
+    catches `LayerConfigError` itself, as `brief` does, so it refuses on its own.
     `tests/test_cli_layer_config_guard.py` enforces that for every command whose
     calls reach `take_snapshot`, `compute_coverage`, `find_violations` or
     `find_reach_violations` (#822). For `check` it also covers `load_config`'s

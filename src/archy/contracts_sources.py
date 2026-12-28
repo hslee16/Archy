@@ -71,8 +71,8 @@ def _candidate_sources(project_dir: Path, roots: Iterable[str]) -> Iterator[Path
             )
         )
         for package in packages:
-            # A tuple, so the whole package is walked before its first file is judged.
-            yield from (package.with_name(f"{package.name}.py"), *_python_files(package))
+            yield package.with_name(f"{package.name}.py")
+            yield from _python_files(package)
 
 
 def _unread_reason(path: Path) -> str | None:

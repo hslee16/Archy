@@ -401,6 +401,7 @@ def _drive_import_linter(
     from importlinter.domain.contract import NoSuchContractType
     from importlinter.domain.helpers import MissingImport
 
+    # The imports above stay outside: inside, the project could shadow what they load.
     with ProjectImports(vet_dir) as imports:
         configuration.configure()
         prior_cwd = Path.cwd()

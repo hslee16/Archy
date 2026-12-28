@@ -31,6 +31,7 @@ _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
 # Caches this process has already thrown away and now owns.
 _rebuilt: set[Path] = set()
+
 _Payload = TypeVar("_Payload")
 
 

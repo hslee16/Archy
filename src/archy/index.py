@@ -352,7 +352,10 @@ def sync(
 ) -> tuple[dict[str, ParseResult], SyncStats]:
     """Bring the cache in line with `modules` and return parse results by qualname.
 
-    For each module: compare nanosecond mtime and ctime, inode and size. Reuse a
+    A skipped source file is never opened: it gets the unread parse, has no cache
+    row, and counts as neither reparsed nor unchanged.
+
+    For each other module: compare nanosecond mtime and ctime, inode and size. Reuse a
     matching row only when its mtime is more than RACY_MARGIN_NS older than the
     row's parse start time; otherwise hash to guard against racily clean stat matches. Reuse the
     row if the hash matches, refreshing its stat key and parse time. Re-parse when neither does,

@@ -24,6 +24,7 @@ def unpack_unfiltered(archive: tarfile.TarFile, members: list[tarfile.TarInfo], 
         _make_link(archive, link, into)
     inside = into.resolve()
     for link in links:
+        # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
         if not Path(os.path.realpath(into / link.name)).is_relative_to(inside):
             raise tarfile.TarError(f"{link.name!r} would link outside the destination")
 
@@ -52,7 +53,10 @@ def _unpack_all_but_links(
 
 
 def _refuse_outside_name(member: tarfile.TarInfo) -> None:
-    """Refuse a member whose own name, or whose link target, leaves the destination by text."""
+    """Refuse, by text alone, a `..` or absolute member name, or an absolute link target.
+
+    A relative link target is only judged once every link exists, by `unpack_unfiltered`.
+    """
     if os.path.isabs(member.name) or ".." in member.name.split("/"):
         raise tarfile.TarError(f"{member.name!r} is outside the destination")
     if member.issym() and os.path.isabs(member.linkname):
