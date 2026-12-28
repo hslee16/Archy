@@ -18,14 +18,15 @@ from fractions import Fraction
 import networkx as nx
 
 from archy.graph_hints import suggest_modules
+from archy.graph_models import LayerConfigError
 from archy.instability import instability_ratios
-from archy.layers_match import _qualname_matches_any, is_floating_pattern, match_layer
+from archy.layer_spec import is_floating_pattern
+from archy.layers_match import _qualname_matches_any, match_layer
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
     EmptyLayerHint,
     ExactPatternHint,
     LayerConfig,
-    LayerConfigError,
     LayerCoverage,
     ReachViolation,
     RequiredRule,

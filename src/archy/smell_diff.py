@@ -38,10 +38,10 @@ from archy.health import (
     python_files,
     refuse_dead_sections,
 )
-from archy.health_models import MODULE_SCOPE, Finding, SkippedFile, Thresholds
+from archy.health_models import MODULE_SCOPE, Finding, SkippedFile
 from archy.layers_config import health_rules
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
-from archy.smell_thresholds import HealthRules, as_rules
+from archy.smell_thresholds import HealthRules, Thresholds, as_rules
 from archy.source_files import read_source_text
 
 _CACHED_FILES = 8192

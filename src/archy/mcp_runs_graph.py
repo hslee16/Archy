@@ -25,28 +25,16 @@ from archy.coupling import (
     git_cochange,
     internal_module_paths,
 )
-from archy.dsm import (
-    DEFAULT_MAX_DSM_CELLS,
-    DSM,
-    DSMDiff,
-    DSMSummary,
-    GroupBy,
-    Weight,
-    build_dsm,
-    diff_dsm,
-    read_dsm,
-    summarize_dsm,
-)
+from archy.dsm import DEFAULT_MAX_DSM_CELLS, build_dsm, summarize_dsm
+from archy.dsm_diff import diff_dsm
+from archy.dsm_io import read_dsm
+from archy.dsm_models import DSM, DSMDiff, DSMSummary, GroupBy, Weight
 from archy.gitlog import (
     resolve_changed_paths,
 )
-from archy.graph import (
-    UnresolvedHint,
-    graph_to_dict,
-    hint_unresolved,
-    resolve_modules,
-    suggest_modules,
-)
+from archy.graph_assemble import graph_to_dict
+from archy.graph_hints import hint_unresolved, resolve_modules, suggest_modules
+from archy.graph_models import UnresolvedHint
 from archy.impact import DEFAULT_MAX_CHAINS, Impact, find_impact
 from archy.instability import compute_instability, without_self_imports
 from archy.mcp_payloads import (

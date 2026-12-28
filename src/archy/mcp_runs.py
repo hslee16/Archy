@@ -11,6 +11,7 @@ as tools and maps expected refusals onto ``ToolError``.
 
 from __future__ import annotations
 
+from archy.dsm import DEFAULT_MAX_DSM_CELLS
 from archy.mcp_runs_brief import run_brief, run_conventions, run_module_view
 from archy.mcp_runs_check import run_check, run_cycles, run_score, run_score_comparison
 from archy.mcp_runs_contracts import contracts_verdict, run_contracts
@@ -36,7 +37,6 @@ from archy.mcp_runs_git import (
     run_what_to_refactor_next,
 )
 from archy.mcp_runs_graph import (
-    DEFAULT_MAX_DSM_CELLS,
     _pagerank,
     require_since_alone,
     run_affected,

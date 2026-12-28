@@ -19,18 +19,10 @@ from archy.conventions_models import (
     RankedConventions,
     ranked,
 )
-from archy.graph import (
-    DEFAULT_MAX_MODULES,
-)
-from archy.layers import (
-    LayerConfig,
-    LayerConfigError,
-    LayerCoverage,
-    compute_coverage,
-    contracts_unverified,
-    discover_config,
-    load_config,
-)
+from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
+from archy.layers_check import compute_coverage, contracts_unverified
+from archy.layers_config import discover_config, load_config
+from archy.layers_models import LayerConfig, LayerCoverage
 from archy.mcp_payloads import (
     BriefPayload,
     ContractsPayload,

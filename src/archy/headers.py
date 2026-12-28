@@ -47,7 +47,7 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.conventions_collect import censused_modules
 from archy.conventions_models import ConventionsReport, Gate, SurfaceFamily
-from archy.graph import Module
+from archy.graph_models import Module
 from archy.source_files import read_source
 
 MARKER = "archy:"

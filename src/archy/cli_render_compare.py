@@ -13,8 +13,8 @@ from collections.abc import Callable
 from archy.cycles import Cycle
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
-from archy.score_compare import REGRESSION, ScoreComparison
-from archy.score_compare_models import within_noise
+from archy.score_compare import REGRESSION
+from archy.score_compare_models import ScoreComparison, within_noise
 
 _Code = Callable[[str], str]
 

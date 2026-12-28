@@ -42,14 +42,8 @@ from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
 
-from archy.health_models import (
-    COMPLEX_METHOD_NOTE,
-    MODULE_SCOPE,
-    Finding,
-    SkippedFile,
-    Thresholds,
-)
-from archy.smell_thresholds import HealthRules, PathLimits, as_rules
+from archy.health_models import COMPLEX_METHOD_NOTE, MODULE_SCOPE, Finding, SkippedFile
+from archy.smell_thresholds import HealthRules, PathLimits, Thresholds, as_rules
 
 NO_SMELL_DATA = (
     "the baseline records no smell data (an older archy wrote it); re-run `archy snapshot`, "

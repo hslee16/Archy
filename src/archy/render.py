@@ -25,7 +25,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from html import escape
 
-from archy.dsm import DSM, DSMCell, summarize_dsm
+from archy.dsm import summarize_dsm
+from archy.dsm_models import DSM, DSMCell
 from archy.history import HistoryRow, has_mixed_scopes
 
 # HTML rendering stays useful far past the point ASCII does (a browser scrolls,

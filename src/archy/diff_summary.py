@@ -50,7 +50,7 @@ from archy.diff_models import (
     SdpViolationSetDiff,
     ViolationSetDiff,
 )
-from archy.layers import ReachViolation, SdpViolation, Violation
+from archy.layers_models import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
 from archy.score_compare_models import fell, rose, within_noise
 from archy.smell_compare import SmellDiff

@@ -34,21 +34,21 @@ from typing import Literal
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.diff import (
+from archy.diff import DiffReport, compute_diff, score_delta, take_snapshot
+from archy.diff_models import (
     CycleSetDiff,
-    DiffReport,
+    DiffSummary,
     ReachViolationSetDiff,
     ScoreDelta,
     SdpViolationSetDiff,
     ViolationSetDiff,
-    compute_diff,
-    score_delta,
-    take_snapshot,
 )
-from archy.diff_models import DiffSummary
 from archy.diff_summary import summarize_diff
-from archy.dsm import build_dsm, diff_dsm
-from archy.graph import UnresolvedHint, hint_unresolved, internal_subgraph, resolve_modules
+from archy.dsm import build_dsm
+from archy.dsm_diff import diff_dsm
+from archy.graph_assemble import internal_subgraph
+from archy.graph_hints import hint_unresolved, resolve_modules
+from archy.graph_models import UnresolvedHint
 from archy.reach import compute_propagation_cost
 from archy.score import Score
 from archy.simulate_move import AppliedMove, move_graph

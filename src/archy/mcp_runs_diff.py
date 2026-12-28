@@ -43,11 +43,7 @@ from archy.diff_summary import (
 )
 from archy.gitlog import argument_message
 from archy.history import read_with_skipped
-from archy.layers import (
-    discover_config,
-    load_config,
-)
-from archy.layers_config import health_rules
+from archy.layers_config import discover_config, health_rules, load_config
 from archy.mcp_payloads import (
     BriefLayer,
     DiffErrorPayload,

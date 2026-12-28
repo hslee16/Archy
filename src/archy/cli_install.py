@@ -16,15 +16,14 @@ import click
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import _graph_kwargs_or_exit, _scan_args_or_exit, main, path_argument
-from archy.graph import (
-    ScanTooLargeError,
-    discover_modules,
-)
+from archy.graph_discovery import discover_modules
+from archy.graph_models import ScanTooLargeError
 from archy.state_paths import guard_state_dir
 
 if TYPE_CHECKING:
     # Type-only: archy.install is imported lazily inside `install` to keep startup cheap.
-    from archy.install import ConfigPreview, Scope
+    from archy.install.base import Scope
+    from archy.install.runner import ConfigPreview
     from archy.install.writer import DryRunWriteSystem
 
 
@@ -107,7 +106,7 @@ def index_status(path: Path) -> None:
     `watching` is an MCP-server-only concept and does not apply to a one-shot CLI call.
     """
     from archy.index import default_db_path
-    from archy.install import all_adapters
+    from archy.install.registry import all_adapters
 
     _echo_stale_blocks(all_adapters(), path)
     db = default_db_path(path)
@@ -276,7 +275,7 @@ class _TargetArgs(BaseModel):
 
 def _scope_of(location: str) -> Scope:
     """Translate the CLI location choice without importing the installer at startup."""
-    from archy.install import Scope
+    from archy.install.base import Scope
 
     return Scope.LOCAL if location == "local" else Scope.GLOBAL
 
@@ -324,7 +323,7 @@ def install(print_id: str | None, full: bool, force: bool, **shared: _SharedOpti
     Continue, Copilot CLI, Gemini CLI), writes each one's MCP config and rules
     file, and seeds Claude's permission allowlist. Re-running is idempotent.
     """
-    from archy.install import InstallError
+    from archy.install.writer import InstallError
 
     args = _TargetArgs.model_validate(shared)
     if full and print_id is None:
@@ -407,8 +406,7 @@ def _echo_print_config(request: _PrintRequest, args: _TargetArgs) -> None:
 
 def _run_install_confirmed(args: _TargetArgs, *, force: bool):
     """Run the install, or return None when the user declines the prompt."""
-    from archy.install import resolve_targets, run_install
-    from archy.install.runner import forced
+    from archy.install.runner import forced, resolve_targets, run_install
 
     _require_project_root(args)
     adapters = resolve_targets(args.target)
@@ -442,7 +440,7 @@ def uninstall(dry_run: bool, **shared: _SharedOption) -> None:
     entries, and instruction block from each client's config (leaving the rest
     untouched) and deletes the files archy owns outright. Idempotent.
     """
-    from archy.install import InstallError
+    from archy.install.writer import InstallError
 
     args = _TargetArgs.model_validate(shared)
     try:
@@ -457,7 +455,7 @@ def uninstall(dry_run: bool, **shared: _SharedOption) -> None:
 
 def _uninstall_dry_run(args: _TargetArgs) -> None:
     """Echo what `uninstall` would do; always returns None (nothing was removed)."""
-    from archy.install import resolve_targets, run_uninstall
+    from archy.install.runner import resolve_targets, run_uninstall
     from archy.install.writer import DryRunWriteSystem
 
     adapters = resolve_targets(args.target)
@@ -476,7 +474,7 @@ def _uninstall_dry_run(args: _TargetArgs) -> None:
 
 def _run_uninstall_confirmed(args: _TargetArgs):
     """Run the uninstall, or return None when the user declines the prompt."""
-    from archy.install import resolve_targets, run_uninstall
+    from archy.install.runner import resolve_targets, run_uninstall
 
     _require_project_root(args)
     adapters = resolve_targets(args.target)
@@ -510,7 +508,7 @@ def _confirm_targets(adapters, location: str, action: str) -> bool:
     verb phrase spliced into "archy will {action} ({location}):" -- "configure"
     for install, "be removed from" for uninstall.
     """
-    from archy.install import detect_all
+    from archy.install.runner import detect_all
 
     detected = {d.adapter.id for d in detect_all() if d.detected}
     click.echo(f"archy will {action} ({location}):")

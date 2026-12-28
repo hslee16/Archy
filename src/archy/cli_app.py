@@ -28,16 +28,10 @@ import click
 import networkx as nx
 
 from archy import __version__
-from archy.graph import (
-    QualnameCollisionError,
-    ScanTooLargeError,
-    ScanWarning,
-    build_graph,
-    internal_subgraph,
-)
-from archy.layers import (
-    LayerConfigError,
-)
+from archy.graph import build_graph
+from archy.graph_assemble import internal_subgraph
+from archy.graph_discovery import ScanWarning
+from archy.graph_models import LayerConfigError, QualnameCollisionError, ScanTooLargeError
 from archy.scan_config import (
     graph_kwargs,
     scan_args,

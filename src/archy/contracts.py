@@ -60,15 +60,11 @@ from archy.contracts_sources import reject_submodule_root, unread_source
 from archy.contracts_spellings import forbidden_contracts
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
-from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.layers import (
-    LayerConfig,
-    LayerConfigError,
-    check_external_patterns,
-    is_floating_pattern,
-    load_config,
-)
-from archy.layers_config import MAX_CONFIG_BYTES, refuse_unsafe_config
+from archy.graph_models import DEFAULT_IGNORED_DIRS, LayerConfigError
+from archy.layer_spec import is_floating_pattern
+from archy.layers_check import check_external_patterns
+from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
+from archy.layers_models import LayerConfig
 from archy.source_files import refusal
 
 if TYPE_CHECKING:
