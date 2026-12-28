@@ -21,6 +21,9 @@ See docs/LEARNINGS.md for the v0.36/v0.41 consolidations. The removed
 `archy_status` freshness check now lives in the CLI as
 `archy index status` (#267).
 
+Each tool's function sits in an `archy.mcp_runs_*` module beside the work it
+does; `_TOOLS` below is the one table that names, describes and registers them.
+
 The server runs over stdio (the MCP convention for local tools); start
 it from the CLI via `archy mcp`.
 
@@ -98,8 +101,11 @@ archy:owns        create_server
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import wraps
+from typing import NamedTuple
 
+from mcp.types import ToolAnnotations
 from pydantic import ConfigDict, TypeAdapter, create_model
 
 from archy import __version__
@@ -118,19 +124,30 @@ from archy.mcp_payloads import (
     GraphTooLargePayload,
 )
 from archy.mcp_prompts import _register_prompts
-from archy.mcp_tools_check import (
-    register_archy_brief,
-    register_archy_check,
-    register_archy_cycles,
-    register_archy_diff,
-    register_archy_score,
-    register_archy_simulate,
-    register_archy_snapshot,
+from archy.mcp_runs_brief import archy_brief, archy_conventions, archy_module_view
+from archy.mcp_runs_check import archy_check, archy_cycles, archy_diff, archy_score
+from archy.mcp_runs_diff import archy_simulate, archy_snapshot
+from archy.mcp_runs_git import archy_duplicates, archy_what_to_refactor_next
+from archy.mcp_runs_graph import archy_dsm, archy_graph, archy_impact
+from archy.mcp_runs_health import archy_health
+from archy.mcp_tool_descriptions import (
+    ARCHY_BRIEF_DESCRIPTION,
+    ARCHY_CHECK_DESCRIPTION,
+    ARCHY_CONVENTIONS_DESCRIPTION,
+    ARCHY_CYCLES_DESCRIPTION,
+    ARCHY_DIFF_DESCRIPTION,
+    ARCHY_DSM_DESCRIPTION,
+    ARCHY_DUPLICATES_DESCRIPTION,
+    ARCHY_GRAPH_DESCRIPTION,
+    ARCHY_HEALTH_DESCRIPTION,
+    ARCHY_IMPACT_DESCRIPTION,
+    ARCHY_MODULE_VIEW_DESCRIPTION,
+    ARCHY_SCORE_DESCRIPTION,
+    ARCHY_SIMULATE_DESCRIPTION,
+    ARCHY_SNAPSHOT_DESCRIPTION,
+    ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
 )
-from archy.mcp_tools_conventions import register_archy_conventions, register_archy_module_view
-from archy.mcp_tools_git import register_archy_duplicates, register_archy_what_to_refactor_next
-from archy.mcp_tools_graph import register_archy_dsm, register_archy_graph, register_archy_impact
-from archy.mcp_tools_health import register_archy_health
+from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _SNAPSHOT_ANNOTATIONS
 
 
 def _forbid_unknown_tool_arguments(server: Server) -> None:
@@ -210,38 +227,133 @@ def _with_expected_refusal_as_tool_error(fn):
     return wrapped
 
 
+class _Tool(NamedTuple):
+    function: Callable[..., object]
+    name: str
+    title: str
+    annotations: ToolAnnotations
+    description: str
+
+
+# The order here is the order `tools/list` advertises.
+_TOOLS = (
+    _Tool(
+        archy_score,
+        "archy_score",
+        "Score project structure",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_SCORE_DESCRIPTION,
+    ),
+    _Tool(
+        archy_cycles,
+        "archy_cycles",
+        "Find import cycles",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_CYCLES_DESCRIPTION,
+    ),
+    _Tool(
+        archy_check,
+        "archy_check",
+        "Check layer boundaries",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_CHECK_DESCRIPTION,
+    ),
+    _Tool(
+        archy_impact,
+        "archy_impact",
+        "Compute change blast radius",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_IMPACT_DESCRIPTION,
+    ),
+    _Tool(
+        archy_snapshot,
+        "archy_snapshot",
+        "Snapshot baseline",
+        _SNAPSHOT_ANNOTATIONS,
+        ARCHY_SNAPSHOT_DESCRIPTION,
+    ),
+    _Tool(
+        archy_diff,
+        "archy_diff",
+        "Diff against baseline",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_DIFF_DESCRIPTION,
+    ),
+    _Tool(
+        archy_simulate,
+        "archy_simulate",
+        "Simulate import-edge change or module move",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_SIMULATE_DESCRIPTION,
+    ),
+    _Tool(
+        archy_graph,
+        "archy_graph",
+        "Inspect dependency graph",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_GRAPH_DESCRIPTION,
+    ),
+    _Tool(
+        archy_what_to_refactor_next,
+        "archy_what_to_refactor_next",
+        "Rank refactor priorities",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
+    ),
+    _Tool(
+        archy_dsm,
+        "archy_dsm",
+        "Design Structure Matrix",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_DSM_DESCRIPTION,
+    ),
+    _Tool(
+        archy_duplicates,
+        "archy_duplicates",
+        "Duplicate-function clusters",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_DUPLICATES_DESCRIPTION,
+    ),
+    _Tool(
+        archy_conventions,
+        "archy_conventions",
+        "Report the project's house style",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_CONVENTIONS_DESCRIPTION,
+    ),
+    _Tool(
+        archy_module_view,
+        "archy_module_view",
+        "Everything known about ONE module, complete and unranked",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_MODULE_VIEW_DESCRIPTION,
+    ),
+    _Tool(
+        archy_brief,
+        "archy_brief",
+        "One bounded briefing before touching an unfamiliar repository",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_BRIEF_DESCRIPTION,
+    ),
+    _Tool(
+        archy_health,
+        "archy_health",
+        "Per-function smells",
+        _READ_ONLY_ANNOTATIONS,
+        ARCHY_HEALTH_DESCRIPTION,
+    ),
+)
+
+
 def _register_tools(server: Server) -> None:
-    # One registration wrapper so every tool converts expected ValueError /
-    # LookupError refusals to ToolError without editing each body (#636).
-    _decorate_tool = server.tool
-
-    def tool(**kwargs):
-        register = _decorate_tool(**kwargs)
-
-        def decorate(fn):
-            return register(_with_expected_refusal_as_tool_error(fn))
-
-        return decorate
-
-    # Replaced on this instance, so each `register_archy_*` call below goes through
-    # the wrapper without knowing it exists.
-    server.tool = tool  # ty: ignore[invalid-assignment]
-
-    register_archy_score(server)
-    register_archy_cycles(server)
-    register_archy_check(server)
-    register_archy_impact(server)
-    register_archy_snapshot(server)
-    register_archy_diff(server)
-    register_archy_simulate(server)
-    register_archy_graph(server)
-    register_archy_what_to_refactor_next(server)
-    register_archy_dsm(server)
-    register_archy_duplicates(server)
-    register_archy_conventions(server)
-    register_archy_module_view(server)
-    register_archy_brief(server)
-    register_archy_health(server)
+    for row in _TOOLS:
+        register = server.tool(
+            name=row.name,
+            title=row.title,
+            annotations=row.annotations,
+            description=row.description,
+        )
+        register(_with_expected_refusal_as_tool_error(row.function))
 
     # removed v0.41 (#267): archy_status demoted off the agent surface. Index
     # freshness is diagnostic plumbing, not a mid-task decision (every tool

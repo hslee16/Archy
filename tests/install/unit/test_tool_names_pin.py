@@ -1,27 +1,21 @@
 """Pin the installer's tool list and permission patterns against the server.
 
 The Claude permission seed is only correct if `base.TOOL_NAMES` matches the
-tools the MCP server actually registers. This test parses the names straight
-out of the `src/archy/mcp_tools_*.py` registration modules so the two cannot
-drift: add a tool to the server without updating the installer and this fails.
+tools the MCP server actually registers. This test asks a built server for them
+so the two cannot drift: add a tool to the server without updating the installer
+and this fails.
 """
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
+import asyncio
 
 from archy.install.base import TOOL_NAMES, permission_patterns
-
-MCP_TOOL_SOURCES = sorted(
-    (Path(__file__).resolve().parents[3] / "src" / "archy").glob("mcp_tools_*.py")
-)
+from archy.mcp import create_server
 
 
 def _server_tool_names() -> set[str]:
-    assert MCP_TOOL_SOURCES, "no mcp_tools_*.py registration module found"
-    text = "".join(p.read_text(encoding="utf-8") for p in MCP_TOOL_SOURCES)
-    return set(re.findall(r'name="(archy_[a-z_]+)"', text))
+    return {tool.name for tool in asyncio.run(create_server().list_tools())}
 
 
 def test_tool_names_match_server():

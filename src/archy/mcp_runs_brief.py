@@ -1,9 +1,7 @@
-"""The work behind the brief and conventions tools.
+"""The brief and conventions tool functions and the work behind them.
 
-archy:owns        run_brief, run_conventions, run_module_view
-archy:mirrored-by run_brief -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_conventions -> archy.mcp_runs, archy.mcp_tools_conventions,
-                  run_module_view -> archy.mcp_runs, archy.mcp_tools_conventions
+archy:owns        archy_brief, archy_conventions, archy_module_view, run_brief,
+                  run_conventions, run_module_view
 """
 
 from __future__ import annotations
@@ -41,6 +39,7 @@ from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forb
 from archy.mcp_runs_core import (
     _build_graph,
 )
+from archy.mcp_tools_common import _project_dir
 from archy.scan_config import (
     graph_kwargs,
     resolve_max_modules,
@@ -171,3 +170,26 @@ def _unverified_forbid_reason(
         "govern too little of the graph to verify them; "
         "archy_brief(contracts=True) evaluates them transitively via import-linter."
     )
+
+
+def archy_brief(
+    path: str,
+    top_n: int = 8,
+    contracts: bool = False,
+    include_tests: bool = False,
+) -> BriefPayload:
+    return run_brief(
+        _project_dir(path), top_n=top_n, with_contracts=contracts, include_tests=include_tests
+    )
+
+
+def archy_conventions(
+    path: str, min_family: int = 2, include_tests: bool = False, top_n: int = 12
+) -> RankedConventions:
+    return run_conventions(
+        _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
+    )
+
+
+def archy_module_view(path: str, module: str, include_tests: bool = False) -> ModuleView:
+    return run_module_view(_project_dir(path), module, include_tests=include_tests)

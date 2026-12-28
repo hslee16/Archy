@@ -89,8 +89,9 @@ Fetch the job's failing *step*, then its log.
   `cli.py`).
 - **CLI JSON:** the `_<cmd>_to_dict` payload, in the same `cli_render_*.py` files.
 - **MCP payload:** the tool's return model in `src/archy/mcp_payloads.py`. The
-  tool wiring stays in `src/archy/mcp.py` and the work behind each tool in
-  the `src/archy/mcp_runs_*.py` modules.
+  tool's function sits beside its work in the `src/archy/mcp_runs_*.py`
+  modules, and the `_TOOLS` table in `src/archy/mcp.py` names, describes and
+  registers it.
 
 Confirm that is still current by picking an existing gate and grepping for
 every site that renders it. A fourth surface would show up as a site that none

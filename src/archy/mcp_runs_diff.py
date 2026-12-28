@@ -1,11 +1,10 @@
-"""The work behind the snapshot, diff, simulate and trend tools.
+"""The snapshot and simulate tool functions, and the work behind them, diff and trend.
 
-archy:owns        apply_strict_smells, run_diff, run_simulate, run_snapshot, run_trend
-archy:mirrored-by apply_strict_smells -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_diff -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_simulate -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_snapshot -> archy.mcp_runs, archy.mcp_tools_check,
-                  run_trend -> archy.mcp_runs, archy.mcp_tools_check
+archy:owns        apply_strict_smells, archy_simulate, archy_snapshot, run_diff,
+                  run_simulate, run_snapshot, run_trend
+archy:mirrored-by apply_strict_smells -> archy.mcp_runs, archy.mcp_runs_check,
+                  run_diff -> archy.mcp_runs, archy.mcp_runs_check,
+                  run_trend -> archy.mcp_runs, archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -68,6 +67,7 @@ from archy.mcp_runs_core import (
     _rank_desc,
     score_components,
 )
+from archy.mcp_tools_common import _project_dir
 from archy.risk import (
     compute_edit_risk,
 )
@@ -364,3 +364,16 @@ def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
         )
         for r in window
     ]
+
+
+def archy_snapshot(path: str) -> SnapshotPayload:
+    return run_snapshot(_project_dir(path))
+
+
+def archy_simulate(
+    path: str,
+    add: list[EdgeSpec] | None = None,
+    remove: list[EdgeSpec] | None = None,
+    move: list[EdgeSpec] | None = None,
+) -> SimulateReport:
+    return run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)

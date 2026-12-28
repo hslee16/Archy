@@ -10,7 +10,7 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, score_components -> archy.mcp_runs_check,
                   archy.mcp_runs_diff, validate_impact_mode -> archy.mcp_runs,
-                  archy.mcp_tools_graph
+                  archy.mcp_runs_graph
 """
 
 from __future__ import annotations

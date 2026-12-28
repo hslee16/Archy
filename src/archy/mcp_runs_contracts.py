@@ -2,9 +2,9 @@
 
 archy:owns        contracts_verdict, run_contracts, with_forbid_not_run
 archy:mirrored-by contracts_verdict -> archy.mcp_runs, archy.mcp_runs_brief,
-                  archy.mcp_tools_check, run_contracts -> archy.mcp_runs,
-                  archy.mcp_runs_brief, archy.mcp_tools_check,
-                  with_forbid_not_run -> archy.mcp_runs_brief, archy.mcp_tools_check
+                  archy.mcp_runs_check, run_contracts -> archy.mcp_runs,
+                  archy.mcp_runs_brief, archy.mcp_runs_check,
+                  with_forbid_not_run -> archy.mcp_runs_brief, archy.mcp_runs_check
 """
 
 from __future__ import annotations
