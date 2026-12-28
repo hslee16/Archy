@@ -224,7 +224,39 @@ def test_match_subject_flag_is_named_under_a_guard(tmp_path: Path):
     assert _gate_controls(tmp_path, source) == [("gate", "flag:--mode")]
 
 
-def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path):
+def test_typer_and_click_exit_report_the_status_instead_of_a_user_error(tmp_path: Path):
+    project = _project(
+        tmp_path,
+        {
+            "cli.py": (
+                "import click\n"
+                "import typer\n"
+                "def version_callback():\n"
+                "    raise typer.Exit()\n"
+                "def success():\n"
+                "    raise typer.Exit(code=0)\n"
+                "def check(bad):\n"
+                "    if bad:\n"
+                "        raise typer.Exit(code=1)\n"
+                "def lint():\n"
+                "    raise typer.Exit(2)\n"
+                "def computed(status):\n"
+                "    raise click.exceptions.Exit(code=status)\n"
+            )
+        },
+    )
+    report = compute_conventions(project)
+    assert [(g.function, g.kind, g.code) for g in report.gates] == [
+        ("check", "Exit", 1),
+        ("computed", "Exit", None),
+        ("lint", "Exit", 2),
+    ]
+    assert report.errors == ()
+    assert report.gate_codes == (1, 2)
+    assert report.gate_modules == ("pkg.cli",)
+
+
+def test_success_exits_are_not_gates_even_with_a_keyword_code(tmp_path: Path):
     project = _project(
         tmp_path,
         {
@@ -240,6 +272,8 @@ def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path)
                 "    raise SystemExit(0)\n"
                 "def ctx_default(ctx):\n"
                 "    ctx.exit()\n"
+                "def ctx_zero(ctx):\n"
+                "    ctx.exit(code=0)\n"
                 "def ctx_keyword(ctx):\n"
                 "    ctx.exit(code=2)\n"
                 "def float_zero():\n"
@@ -260,6 +294,7 @@ def test_success_exits_are_not_gates_and_keyword_codes_still_are(tmp_path: Path)
         "two_args",
     ]
     by_fn = {g.function: g for g in report.gates}
+    assert by_fn["ctx_keyword"].code == 2
     assert by_fn["two_args"].code is None
     assert 0 not in report.gate_codes
 

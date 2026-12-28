@@ -16,7 +16,7 @@ from archy.conventions_namespace import _dotted
 _EXIT_CALLS = frozenset({"sys.exit", "os._exit", "exit"})
 
 
-_EXIT_RAISES = frozenset({"SystemExit", "ClickException", "Refusal", "UsageError", "Abort", "Exit"})
+_ERROR_RAISES = frozenset({"ClickException", "Refusal", "UsageError", "Abort"})
 
 
 # `--name`, `--on/--no-on` (click allows spaces round the slash) or `--name/-n`,
@@ -67,39 +67,22 @@ def _is_command(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     )
 
 
-def _literal_code(call: ast.expr | None) -> int | None:
-    """The literal exit status of an exit call, or None when it is computed.
+def _status_argument(kind: str, call: ast.Call) -> ast.expr | None:
+    """Read a single status, including Click's and Typer's `code=` spelling.
 
-    `sys.exit(0 if ok else 1)` deliberately returns None: two codes are
-    possible and reporting either one would be a lie. Multiple arguments
-    (`SystemExit(0, "x")`) become a tuple and exit 1, never `args[0]`.
+    Multiple arguments to `SystemExit(0, "x")` become a tuple, so the first
+    argument alone cannot tell us whether the exit succeeded.
     """
-    if not isinstance(call, ast.Call) or len(call.args) != 1:
+    if len(call.args) == 1 and not call.keywords:
+        return call.args[0]
+    if kind == "SystemExit" or kind in _EXIT_CALLS:
         return None
-    first = call.args[0]
-    if isinstance(first, ast.Constant) and isinstance(first.value, int):
-        return first.value
+    if not call.args and len(call.keywords) == 1 and call.keywords[0].arg == "code":
+        return call.keywords[0].value
     return None
 
 
-def _is_success_exit(call: ast.expr | None) -> bool:
-    """True when the exit states status 0: `sys.exit(0)`, `sys.exit()`, a bare `raise SystemExit`.
-
-    A success exit (a `--version` command's) says nothing failed, so it is
-    not a gate. A keyword argument (`ctx.exit(code=2)`) is not read here and
-    counts as not-success.
-    """
-    if call is None:
-        return True
-    if not isinstance(call, ast.Call) or call.keywords:
-        return False
-    if not call.args:
-        return True
-    # `SystemExit(0, "x")` carries a tuple, which exits 1.
-    return len(call.args) == 1 and _is_zero_status(call.args[0])
-
-
-def _is_zero_status(arg: ast.expr) -> bool:
+def _is_zero_status(arg: ast.expr | None) -> bool:
     if not isinstance(arg, ast.Constant):
         return False
     # Only an int (bool included) sets the status: `sys.exit(0.0)` prints the
@@ -110,9 +93,9 @@ def _is_zero_status(arg: ast.expr) -> bool:
 def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
     """`(category, kind, code)` for an exiting statement, else None.
 
-    A raised framework exception is the ERROR channel (the framework picks
-    the code); an explicit exit call or `SystemExit` is the GATE channel
-    (the code is the result). See `Gate` for why the split matters.
+    Framework errors delegate the status to the framework. Explicit exits
+    (including Click's `Exit`, re-exported by Typer) carry the result instead.
+    See `Gate` for why the split matters.
     """
     if isinstance(node, ast.Raise) and node.exc is not None:
         return _raise_site(node.exc)
@@ -125,9 +108,9 @@ def _raise_site(exc: ast.expr) -> tuple[str, str, int | None] | None:
     """`_exit_site` for what a `raise` raises, called or bare."""
     call = exc if isinstance(exc, ast.Call) else None
     name = _dotted(exc.func if isinstance(exc, ast.Call) else exc).rsplit(".", 1)[-1]
-    if name == "SystemExit":
+    if name in {"SystemExit", "Exit"}:
         return _gate_site(name, call)
-    return ("error", name, None) if name in _EXIT_RAISES else None
+    return ("error", name, None) if name in _ERROR_RAISES else None
 
 
 def _call_site(call: ast.Call) -> tuple[str, str, int | None] | None:
@@ -138,8 +121,17 @@ def _call_site(call: ast.Call) -> tuple[str, str, int | None] | None:
     return None
 
 
-def _gate_site(kind: str, call: ast.expr | None) -> tuple[str, str, int | None] | None:
-    return None if _is_success_exit(call) else ("gate", kind, _literal_code(call))
+def _gate_site(kind: str, call: ast.Call | None) -> tuple[str, str, int | None] | None:
+    # Raising the class itself (e.g. `raise SystemExit`) also uses the default status.
+    if call is None or not (call.args or call.keywords):
+        return None
+    status = _status_argument(kind, call)
+    if _is_zero_status(status):
+        return None
+    code = (
+        status.value if isinstance(status, ast.Constant) and isinstance(status.value, int) else None
+    )
+    return "gate", kind, code
 
 
 def _control_for(condition: ast.expr | None, params: set[str], flags: dict[str, str]) -> str:

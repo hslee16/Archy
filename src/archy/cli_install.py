@@ -1,6 +1,7 @@
 """Commands that manage archy itself: `install`, `uninstall` and `index`.
 
 archy:owns        index, index_clear, index_status, index_sync, install, uninstall
+archy:gates       exit 1 (param:skipped)
 """
 
 from __future__ import annotations
