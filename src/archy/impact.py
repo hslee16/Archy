@@ -15,9 +15,8 @@ dropped, so callers can tell why a file produced no impact.
 archy:owns        CausalChain, CausalHop, Impact, OpaqueSite, find_impact,
                   opaque_sites_in
 archy:mirrored-by Impact -> archy.cli_render_graph, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, OpaqueSite -> archy.affected,
-                  archy.cli_render_graph, find_impact -> archy.cli_graph,
-                  archy.mcp_runs_graph
+                  OpaqueSite -> archy.affected, archy.cli_render_graph,
+                  find_impact -> archy.cli_graph, archy.mcp_runs_graph
 """
 
 from __future__ import annotations

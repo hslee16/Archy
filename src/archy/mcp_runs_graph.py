@@ -1,15 +1,10 @@
-"""The work behind the graph, dsm, impact and affected tools.
+"""The graph, dsm and impact tool functions and the work behind them and affected.
 
-archy:owns        require_mode_arguments, require_since_alone, run_affected,
-                  run_affected_since, run_dsm, run_graph, run_graph_dump,
-                  run_graph_focus, run_graph_summary, run_impact
-archy:mirrored-by require_since_alone -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_affected -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_affected_since -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_dsm -> archy.mcp_runs, archy.mcp_tools_graph,
-                  run_graph -> archy.mcp_runs, archy.mcp_tools_graph,
-                  bench.edge_names_budget, run_impact -> archy.mcp_runs,
-                  archy.mcp_tools_graph
+archy:owns        archy_dsm, archy_graph, archy_impact, require_mode_arguments,
+                  require_since_alone, run_affected, run_affected_since, run_dsm,
+                  run_graph, run_graph_dump, run_graph_focus, run_graph_summary,
+                  run_impact
+archy:mirrored-by run_graph -> archy.mcp_runs, bench.edge_names_budget
 """
 
 from __future__ import annotations
@@ -71,7 +66,9 @@ from archy.mcp_runs_core import (
     _validate_response_format,
     _validate_weight,
     resolve_against,
+    validate_impact_mode,
 )
+from archy.mcp_tools_common import _inside_project, _project_dir
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
@@ -551,4 +548,88 @@ def _graph_payload_from(
         edges=edges,
         unresolved=unresolved,
         unresolved_hints=unresolved_hints,
+    )
+
+
+def archy_impact(
+    path: str,
+    files: list[str] | None = None,
+    mode: str = "blast",
+    max_chains: int = DEFAULT_MAX_CHAINS,
+    depth: int | None = None,
+    test_filter: str | None = None,
+    co_change: bool = False,
+    since: str | None = None,
+) -> Impact | Affected:
+    root = _project_dir(path)
+    validate_impact_mode(mode)
+    require_mode_arguments(
+        mode,
+        {
+            "max_chains": max_chains != DEFAULT_MAX_CHAINS,
+            "co_change": co_change,
+            "depth": depth is not None,
+            "test_filter": test_filter is not None,
+        },
+    )
+    if since is not None:
+        require_since_alone(mode, files)
+        return run_affected_since(root, since=since, depth=depth, test_filter=test_filter)
+    resolved = [Path(f) for f in files or []]
+    if mode == "affected":
+        return run_affected(
+            root,
+            files=resolved,
+            depth=depth,
+            test_filter=test_filter,
+        )
+    return run_impact(root, files=resolved, max_chains=max_chains, co_change=co_change)
+
+
+def archy_graph(
+    path: str,
+    response_format: str = "summary",
+    focus: list[str] | None = None,
+    depth: int = 2,
+    direction: str = "both",
+    internal_only: bool = True,
+    max_nodes: int = 500,
+    top_n: int = 20,
+    include_names: bool = False,
+) -> GraphSummaryPayload | GraphPayload | GraphTooLargePayload:
+    return run_graph(
+        _project_dir(path),
+        response_format=response_format,
+        focus=focus,
+        depth=depth,
+        direction=direction,
+        internal_only=internal_only,
+        max_nodes=max_nodes,
+        top_n=top_n,
+        include_names=include_names,
+    )
+
+
+def archy_dsm(
+    path: str,
+    response_format: str = "summary",
+    group_by: str = "community",
+    weight: str = "imports",
+    focus: str | None = None,
+    focus_depth: int = 1,
+    package: str | None = None,
+    baseline_path: str | None = None,
+) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
+    root = _project_dir(path)
+    if baseline_path is not None:
+        _inside_project(root, baseline_path, "baseline_path")
+    return run_dsm(
+        root,
+        response_format=response_format,
+        group_by=group_by,
+        weight=weight,
+        focus=focus,
+        focus_depth=focus_depth,
+        package=package,
+        baseline_path=baseline_path,
     )

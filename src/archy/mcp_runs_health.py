@@ -1,7 +1,6 @@
-"""The work behind the health tool.
+"""The health tool function and the work behind it.
 
-archy:owns        run_health
-archy:mirrored-by run_health -> archy.mcp_runs, archy.mcp_tools_health
+archy:owns        archy_health, run_health
 """
 
 from __future__ import annotations
@@ -10,6 +9,7 @@ from pathlib import Path
 
 from archy.health import compute_health
 from archy.mcp_payloads import HealthPayload
+from archy.mcp_tools_common import _project_dir
 from archy.scan_config import graph_kwargs
 
 
@@ -45,4 +45,20 @@ def run_health(
         since_removed=report.since_removed,
         unreadable_dirs=report.unreadable_dirs,
         loosened=report.loosened,
+    )
+
+
+def archy_health(
+    path: str,
+    files: list[str] | None = None,
+    include_tests: bool = False,
+    since: str | None = None,
+    churn: bool = False,
+) -> HealthPayload:
+    return run_health(
+        _project_dir(path),
+        files=tuple(files or ()),
+        include_tests=include_tests,
+        since=since,
+        churn=churn,
     )

@@ -1,9 +1,7 @@
-"""The work behind the duplicates and what-to-refactor-next tools.
+"""The duplicates and what-to-refactor-next tool functions and the work behind them.
 
-archy:owns        run_duplicates, run_function_hotspots, run_what_to_refactor_next
-archy:mirrored-by run_duplicates -> archy.mcp_runs, archy.mcp_tools_git,
-                  run_function_hotspots -> archy.mcp_runs, archy.mcp_tools_git,
-                  run_what_to_refactor_next -> archy.mcp_runs, archy.mcp_tools_git
+archy:owns        archy_duplicates, archy_what_to_refactor_next, run_duplicates,
+                  run_function_hotspots, run_what_to_refactor_next
 """
 
 from __future__ import annotations
@@ -14,6 +12,7 @@ from archy.coupling import (
     git_cochange,
 )
 from archy.duplicates import (
+    DEFAULT_MIN_SIZE,
     DuplicateGroup,
     NearDuplicates,
     classify_variants,
@@ -40,7 +39,8 @@ from archy.mcp_runs_core import (
     _validate_refactor_lens,
     _validate_response_format,
 )
-from archy.refactor import compute_refactor_priorities
+from archy.mcp_tools_common import _project_dir
+from archy.refactor import DEFAULT_MIN_RISK, compute_refactor_priorities
 from archy.refactor_lens import (
     RefactorNoteInputs,
     git_reason_for,
@@ -285,4 +285,41 @@ def run_what_to_refactor_next(
         priorities=entries,
         note=note,
         shallow_history=shallow,
+    )
+
+
+def archy_what_to_refactor_next(
+    path: str,
+    lens: str = "fused",
+    top_n: int = 10,
+    since: str | None = None,
+    min_risk: float = DEFAULT_MIN_RISK,
+    function_file: str | None = None,
+) -> WhatToRefactorPayload:
+    if function_file is not None:
+        return run_function_hotspots(
+            _project_dir(path), function_file, top_n=top_n, since=since, min_risk=min_risk
+        )
+    return run_what_to_refactor_next(
+        _project_dir(path), lens=lens, top_n=top_n, since=since, min_risk=min_risk
+    )
+
+
+def archy_duplicates(
+    path: str,
+    response_format: str = "summary",
+    min_nodes: int = DEFAULT_MIN_SIZE,
+    top_n: int = 20,
+    members: int = 2,
+    co_change: bool = True,
+    near_miss: bool = False,
+) -> DuplicatesPayload:
+    return run_duplicates(
+        _project_dir(path),
+        response_format=response_format,
+        min_nodes=min_nodes,
+        top_n=top_n,
+        members=members,
+        co_change=co_change,
+        near_miss=near_miss,
     )

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-import archy.mcp_tools_check as tools_check
+import archy.mcp_runs_check as runs_check
 from archy.cli import main
 from archy.mcp import create_server
 from archy.mcp_payloads import CheckPayload
@@ -154,7 +154,7 @@ def test_check_tool_judges_the_config_it_scanned(
 ) -> None:
     """An edit to archy.yaml after the scan must not change the verdict on it."""
     project = _project(tmp_path, "")
-    real = tools_check.run_check
+    real = runs_check.run_check
 
     def run_then_edit(*args, **kwargs):
         out = real(*args, **kwargs)
@@ -162,7 +162,7 @@ def test_check_tool_judges_the_config_it_scanned(
         config.write_text(config.read_text() + "forbid:\n  - {from: b, to: c}\n")
         return out
 
-    monkeypatch.setattr(tools_check, "run_check", run_then_edit)
+    monkeypatch.setattr(runs_check, "run_check", run_then_edit)
     _, structured = call_tool(
         create_server(), "archy_check", {"path": str(project), "contracts": True}
     )

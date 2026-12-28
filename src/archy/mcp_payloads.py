@@ -13,26 +13,16 @@ archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
                   RequiredReach, ScoreComponents, ScoreGate, ScorePayload,
                   SnapshotPayload, TrendRow, TrendRowInputs, TrendRowScore,
                   WhatToRefactorPayload
-archy:mirrored-by BriefPayload -> archy.mcp_runs_brief, archy.mcp_tools_check,
-                  CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
-                  archy.mcp_tools_check, CheckPayload -> archy.mcp,
-                  archy.mcp_runs_check, archy.mcp_tools_check,
+archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
+                  CheckPayload -> archy.mcp, archy.mcp_runs_check,
                   ContractsPayload -> archy.mcp_runs_brief, archy.mcp_runs_contracts,
                   DSMErrorPayload -> archy.mcp, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, DSMTooLargePayload -> archy.mcp,
-                  archy.mcp_runs_graph, archy.mcp_tools_graph,
-                  DiffErrorPayload -> archy.mcp, archy.mcp_runs_diff,
-                  archy.mcp_tools_check, DuplicatesPayload -> archy.mcp_runs_git,
-                  archy.mcp_tools_git, GraphPayload -> archy.mcp, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, GraphSummaryPayload -> archy.mcp,
-                  archy.mcp_runs_graph, archy.mcp_tools_graph,
+                  DSMTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
+                  DiffErrorPayload -> archy.mcp, archy.mcp_runs_check,
+                  archy.mcp_runs_diff, GraphPayload -> archy.mcp, archy.mcp_runs_graph,
+                  GraphSummaryPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
-                  archy.mcp_tools_graph, HealthPayload -> archy.mcp_runs_health,
-                  archy.mcp_tools_health, ScorePayload -> archy.mcp_runs_check,
-                  archy.mcp_tools_check, SnapshotPayload -> archy.mcp_runs_diff,
-                  archy.mcp_tools_check, TrendRow -> archy.mcp_runs_diff,
-                  archy.mcp_tools_check, WhatToRefactorPayload -> archy.mcp_runs_git,
-                  archy.mcp_tools_git
+                  TrendRow -> archy.mcp_runs_check, archy.mcp_runs_diff
 """
 
 from __future__ import annotations

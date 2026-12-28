@@ -4,10 +4,9 @@ archy:owns        DSM, DSMCell, DSMDiff, DSMEdgeName, DSMGroup, DSMGroupSummary,
                   DSMSummary
 archy:mirrored-by DSMCell -> archy.dsm, archy.dsm_diff, archy.dsm_io, archy.dsm_render,
                   archy.render, DSMDiff -> archy.dsm, archy.dsm_diff, archy.dsm_render,
-                  archy.mcp_runs_graph, archy.mcp_tools_graph,
-                  DSMEdgeName -> archy.dsm, archy.dsm_diff, DSMGroup -> archy.dsm,
-                  archy.dsm_grouping, archy.dsm_io, DSMSummary -> archy.dsm,
-                  archy.mcp_runs_graph, archy.mcp_tools_graph
+                  archy.mcp_runs_graph, DSMEdgeName -> archy.dsm, archy.dsm_diff,
+                  DSMGroup -> archy.dsm, archy.dsm_grouping, archy.dsm_io,
+                  DSMSummary -> archy.dsm, archy.mcp_runs_graph
 """
 
 from __future__ import annotations

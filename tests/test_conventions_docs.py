@@ -22,7 +22,7 @@ def test_nested_model_names_do_not_form_naming_or_mirrored_surfaces(tmp_path: Pa
 
 
 def test_helper_surfaces_still_count_nested_definitions(tmp_path: Path):
-    # Tools registered as nested defs (as archy.mcp_tools_check does) stay a family.
+    # Functions nested in a registering function stay a family.
     root = _project(
         tmp_path,
         {

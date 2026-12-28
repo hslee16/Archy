@@ -53,7 +53,7 @@ MCP_ARGS: tuple[str, ...] = ("archy", "mcp")
 
 # The tools the server exposes. Kept as a flat tuple so the Claude permission
 # seed and any future allowlist stay in lockstep with the server. tests/install
-# pins this against the src/archy/mcp_tools_*.py registrations so it cannot drift.
+# pins this against the server's registered tools so it cannot drift.
 TOOL_NAMES: tuple[str, ...] = (
     "archy_score",
     "archy_cycles",
