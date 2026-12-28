@@ -1,8 +1,7 @@
 """The `archy` command group and the helpers every command shares.
 
 archy:owns        Refusal, format_option, main, path_argument, since_option
-archy:mirrored-by _graph_kwargs_or_exit -> archy.cli_health, archy.cli_install,
-                  _layer_config_errors -> archy.cli_check, archy.cli_graph,
+archy:mirrored-by _layer_config_errors -> archy.cli_check, archy.cli_graph,
                   archy.cli_history, _load_graph -> archy.cli_git, archy.cli_graph,
                   archy.cli_history, _require -> archy.cli_conventions, archy.cli_git,
                   archy.cli_graph, archy.cli_history,

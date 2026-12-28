@@ -15,9 +15,9 @@ from archy.scan_config import graph_kwargs, resolve_max_modules, scan_args
 def _count_loads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
     seen: list[Path] = []
 
-    def counting(path: Path):
+    def counting(path: Path, *, scan_root: Path):
         seen.append(path)
-        return load_config(path)
+        return load_config(path, scan_root=scan_root)
 
     monkeypatch.setattr(scan_config, "load_config", counting)
     return seen

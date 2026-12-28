@@ -183,6 +183,7 @@ def take_snapshot(
     graph,
     config_path: Path | None = None,
     *,
+    scan_root: Path | None = None,
     reach_graph=None,
     call_weighted: bool = True,
     score: Score | None = None,
@@ -191,6 +192,8 @@ def take_snapshot(
 
     `graph` is expected to be internal-only: that is what `compute_score` and
     `find_cycles` want, and every caller strips external nodes before calling.
+
+    `scan_root` is the directory the config's `roots:` apply to, which may not be the graph's root.
 
     `reach_graph` exists because required-reach rules, and `forbid` rules into an
     external layer, need those external nodes. `must_reach: sqlalchemy` is a legitimate rule,
@@ -215,7 +218,7 @@ def take_snapshot(
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()
     reach_violations: tuple[ReachViolation, ...] = ()
-    config = _load_config_if_present(config_path)
+    config = _load_config_if_present(config_path, scan_root)
     rules = None
     if config is not None:
         # The graph with externals, as `check` judges it: a `forbid` into an external
@@ -490,7 +493,7 @@ def strict_verdict(
     no file to write, that is "pick another ref", not the command that writes one.
     """
     regenerate = ref_remedy(root) if target is None else create_baseline_command(root, target)
-    config = _load_config_if_present(config_path)
+    config = _load_config_if_present(config_path, root)
     if target is None and not baseline.modules:
         refusal = refuse_empty_ref(label, regenerate)
         return refusal.model_copy(update=scope_fields(graph, config))
@@ -566,14 +569,12 @@ def _rule_dropped(v: Violation, forbidden: set[tuple[str, str]], config: LayerCo
 # --- internals ----------------------------------------------------------------
 
 
-def _load_config_if_present(config_path: Path | None) -> LayerConfig | None:
+def _load_config_if_present(config_path: Path | None, scan_root: Path | None) -> LayerConfig | None:
     # `take_snapshot` is called against a graph the caller already built with
     # whatever config they want. Re-discovering the config here is purely for
     # finding violations; if there's no archy.yaml, just skip the violations
     # section rather than failing the whole snapshot.
-    if config_path is None:
-        return None
-    return load_config(config_path)
+    return load_config(config_path, scan_root=scan_root) if config_path is not None else None
 
 
 def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:

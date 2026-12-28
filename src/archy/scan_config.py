@@ -12,9 +12,10 @@ It lives in its own module, beside the two boundaries, rather than in
 policy layer import the graph layer lengthened archy's longest import chain
 from 7 to 9 for the sake of two small functions.
 
-archy:owns        graph_kwargs, resolve_exclude_type_checking, resolve_max_modules,
-                  resolve_run_all, scan_args, scan_kwargs
-archy:mirrored-by resolve_exclude_type_checking -> archy.cli_history,
+archy:owns        graph_kwargs, health_kwargs, resolve_exclude_type_checking,
+                  resolve_max_modules, resolve_run_all, scan_args, scan_kwargs
+archy:mirrored-by health_kwargs -> archy.cli_health, archy.mcp_runs_health,
+                  resolve_exclude_type_checking -> archy.cli_history,
                   archy.mcp_runs_check, resolve_run_all -> archy.cli_graph,
                   archy.mcp_runs_graph, scan_kwargs -> archy.cli_check,
                   archy.mcp_runs_brief, archy.mcp_runs_check
@@ -25,9 +26,15 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.graph_models import DEFAULT_IGNORED_DIRS, effective_max_modules
-from archy.layers_config import discover_config, load_config
+from archy.layers_config import discover_config, load_config, load_health_config
 from archy.layers_models import LayerConfig
 from archy.run_all import RunAllRule
+
+
+def _config_for(path: Path) -> LayerConfig | None:
+    # `roots:` name directories under PATH, also when the config sits above it (#1832).
+    config_path = discover_config(path)
+    return load_config(config_path, scan_root=path) if config_path is not None else None
 
 
 def graph_kwargs(path: Path) -> dict:
@@ -36,10 +43,14 @@ def graph_kwargs(path: Path) -> dict:
     Missing config means `{}`; malformed config is a real bug the user wants to
     see, so `LayerConfigError` propagates.
     """
+    config = _config_for(path)
+    return _dir_kwargs(config) if config is not None else {}
+
+
+def health_kwargs(path: Path) -> dict:
+    """`graph_kwargs` for `health`, which also reads a part of a project without its roots."""
     config_path = discover_config(path)
-    if config_path is None:
-        return {}
-    return _dir_kwargs(load_config(config_path))
+    return _dir_kwargs(load_health_config(config_path, path)) if config_path is not None else {}
 
 
 def scan_args(path: Path) -> dict:
@@ -49,10 +60,10 @@ def scan_args(path: Path) -> dict:
     back to back loaded and validated the config twice (#669). Malformed config
     still raises `LayerConfigError`.
     """
-    config_path = discover_config(path)
-    if config_path is None:
+    config = _config_for(path)
+    if config is None:
         return {"max_modules": effective_max_modules(None)}
-    return scan_kwargs(load_config(config_path))
+    return scan_kwargs(config)
 
 
 def scan_kwargs(config: LayerConfig) -> dict:
@@ -74,9 +85,8 @@ def _dir_kwargs(config: LayerConfig) -> dict:
 
 def resolve_max_modules(path: Path) -> int | None:
     """The scan-size guard for `path`: archy.yaml's `max_modules`, else the default."""
-    config_path = discover_config(path)
-    configured = load_config(config_path).max_modules if config_path is not None else None
-    return effective_max_modules(configured)
+    config = _config_for(path)
+    return effective_max_modules(config.max_modules if config is not None else None)
 
 
 def resolve_run_all(path: Path) -> RunAllRule | None:
@@ -84,7 +94,7 @@ def resolve_run_all(path: Path) -> RunAllRule | None:
     config_path = discover_config(path)
     if config_path is None:
         return None
-    patterns = load_config(config_path).run_all_when_changed
+    patterns = load_config(config_path, scan_root=path).run_all_when_changed
     return RunAllRule(base=config_path.parent, patterns=patterns) if patterns else None
 
 
@@ -96,8 +106,5 @@ def resolve_exclude_type_checking(path: Path, override: bool | None) -> bool:
     """
     if override is not None:
         return override
-    config_path = discover_config(path)
-    configured = (
-        load_config(config_path).exclude_type_checking_imports if config_path is not None else None
-    )
-    return bool(configured)
+    config = _config_for(path)
+    return config is not None and bool(config.exclude_type_checking_imports)

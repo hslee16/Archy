@@ -66,11 +66,14 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
         never = _never_in_a_ref(path, scan)
         with _ref_errors(ref, base):
             graph, full = load_pair(base)
-            then = take_snapshot(graph, config_path=discover_config(base), reach_graph=full)
+            then = take_snapshot(
+                graph, config_path=discover_config(base), scan_root=base, reach_graph=full
+            )
             today = partial(
                 take_snapshot,
                 graph,
                 config_path=discover_config(path),
+                scan_root=path,
                 reach_graph=full,
                 score=then.score,
             )

@@ -183,12 +183,17 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     before = take_snapshot(
         graph,
         config_path=config_path,
+        scan_root=delta.project_root,
         reach_graph=reach_graph,
         call_weighted=False,
         score=before_score,
     )
     after = take_snapshot(
-        hypo, config_path=config_path, reach_graph=hypo_reach, call_weighted=False
+        hypo,
+        config_path=config_path,
+        scan_root=delta.project_root,
+        reach_graph=hypo_reach,
+        call_weighted=False,
     )
     report = compute_diff(before, after)
     summary = _simulation_summary(report, hypo, applied)

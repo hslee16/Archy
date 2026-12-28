@@ -473,7 +473,11 @@ def _config_project(root: Path, known: dict[str, Path], scan_kwargs: dict) -> di
     """The files `health.paths` sections are validated against: the whole project at the
     config's directory, even when the scan starts in a subdirectory."""
     base = _config_base(root)
-    return known if base == root.resolve() else python_files(base, scan_kwargs)
+    if base == root.resolve():
+        return known
+    # `roots:` are relative to the scan, so the wider walk skips a hidden one under it.
+    scanned = {_config_relative(root, rel, base): file for rel, file in known.items()}
+    return {**python_files(base, scan_kwargs), **scanned}
 
 
 def limits_for(rules: HealthRules, rel: str) -> Thresholds:

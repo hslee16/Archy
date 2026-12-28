@@ -10,9 +10,10 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import Refusal, _graph_kwargs_or_exit, format_option, main, path_argument
+from archy.cli_app import Refusal, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health
+from archy.scan_config import health_kwargs
 
 
 @main.command()
@@ -73,7 +74,7 @@ def health(
             include_tests=include_tests,
             since=since,
             churn=churn,
-            **_graph_kwargs_or_exit(path),
+            **health_kwargs(path),
         )
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
