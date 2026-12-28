@@ -16,15 +16,9 @@ import yaml
 from yaml.constructor import ConstructorError
 
 from archy.graph_discovery import validate_extra_roots
-from archy.layers_models import (
-    ENTRYPOINTS_SOURCE,
-    ForbidRule,
-    LayerConfig,
-    LayerConfigError,
-    LayerSpec,
-    RequiredRule,
-    SdpConfig,
-)
+from archy.graph_models import LayerConfigError
+from archy.layer_spec import LayerSpec
+from archy.layers_models import ENTRYPOINTS_SOURCE, ForbidRule, LayerConfig, RequiredRule, SdpConfig
 from archy.layers_patterns import file_glob_problem, validate_layer_pattern, validate_pattern
 from archy.smell_thresholds import SMELL_FIELD, SMELLS, HealthRules, PathLimits, Thresholds
 from archy.source_files import read_capped, refusal

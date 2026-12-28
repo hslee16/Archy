@@ -24,16 +24,12 @@ from typing import TypeVar
 import networkx as nx
 
 from archy.entrypoints import repo_root
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    ScanTooLargeError,
-    build_graph,
-    discover_modules,
-    internal_subgraph,
-    is_scanning_ref,
-    parse_project,
-)
-from archy.layers import discover_config
+from archy.graph import build_graph, parse_project
+from archy.graph_assemble import internal_subgraph
+from archy.graph_discovery import discover_modules
+from archy.graph_models import DEFAULT_IGNORED_DIRS, ScanTooLargeError
+from archy.graph_ref_scan import is_scanning_ref
+from archy.layers_config import discover_config
 from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,

@@ -18,17 +18,11 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.entrypoints import declared_targets
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    Module,
-    is_ignored_path,
-    parse_project,
-    resolve_modules,
-    suggest_modules,
-)
+from archy.graph import parse_project
 from archy.graph_assemble import assemble_from_inputs, assembly_inputs
-from archy.graph_discovery import _extension_module_stem
-from archy.graph_models import SOFT_IGNORED_DIRS
+from archy.graph_discovery import _extension_module_stem, is_ignored_path
+from archy.graph_hints import resolve_modules, suggest_modules
+from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
 from archy.parse_models import ParseResult
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (

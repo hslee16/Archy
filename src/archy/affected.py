@@ -29,7 +29,8 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.graph import UnresolvedHint, hint_unresolved, suggest_modules
+from archy.graph_hints import hint_unresolved, suggest_modules
+from archy.graph_models import UnresolvedHint
 from archy.impact import (
     RUNTIME_EDGES_CAVEAT,
     STATIC_ONLY_CAVEAT,

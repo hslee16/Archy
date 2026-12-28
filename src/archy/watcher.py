@@ -42,15 +42,9 @@ from typing import Protocol
 
 import networkx as nx
 
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    Module,
-    assemble_from_inputs,
-    assembly_inputs,
-    discover_with_unreadable,
-    is_ignored_path,
-)
-from archy.graph_models import ScanTooLargeError
+from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_discovery import discover_with_unreadable, is_ignored_path
+from archy.graph_models import DEFAULT_IGNORED_DIRS, Module, ScanTooLargeError
 from archy.index import SyncStats, default_db_path, open_index, sync
 from archy.parse_models import ParseResult
 

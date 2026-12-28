@@ -56,11 +56,8 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
-from archy.graph import (
-    internal_module_count,
-    unmatched_excludes,
-    zero_modules_reason,
-)
+from archy.graph_assemble import internal_module_count, zero_modules_reason
+from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import (
     git_metadata,
@@ -70,16 +67,14 @@ from archy.history import (
     row_to_dict,
     score_gate,
 )
-from archy.layers import (
-    discover_config,
-)
-from archy.layers_config import health_rules
+from archy.layers_config import discover_config, health_rules
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
 )
 from archy.score import compute_score
-from archy.score_compare import TOLERANCE, Surface, compare_to_ref
+from archy.score_compare import Surface, compare_to_ref
+from archy.score_thresholds import TOLERANCE
 from archy.simulate import SimulateOptions, SimulateReport, find_simulate_with_moves
 from archy.simulate_move import MoveRefused
 from archy.since_change import since_change

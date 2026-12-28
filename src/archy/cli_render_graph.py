@@ -8,7 +8,7 @@ import networkx as nx
 
 from archy.affected import DELETED_OR_RENAMED_REASON, Affected
 from archy.cli_render_common import _did_you_mean_suffix, _format_lines, _hint_map
-from archy.graph import UnresolvedHint
+from archy.graph_models import UnresolvedHint
 from archy.impact import CausalHop, Impact, OpaqueSite
 from archy.parse_models import format_names
 

@@ -40,12 +40,9 @@ from archy.cli_render_conventions import (
 )
 from archy.conventions import compute_conventions, compute_module_view
 from archy.conventions_models import ConventionsReport
-from archy.graph import (
-    DEFAULT_MAX_MODULES,
-    ScanTooLargeError,
-    build_graph,
-    discover_modules,
-)
+from archy.graph import build_graph
+from archy.graph_discovery import discover_modules
+from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError, ScanTooLargeError
 from archy.header_files import (
     SourceFile,
     header_is_current,
@@ -58,14 +55,9 @@ from archy.headers import (
     compute_headers,
     render_header,
 )
-from archy.layers import (
-    LayerConfig,
-    LayerConfigError,
-    LayerCoverage,
-    compute_coverage,
-    discover_config,
-    load_config,
-)
+from archy.layers_check import compute_coverage
+from archy.layers_config import discover_config, load_config
+from archy.layers_models import LayerConfig, LayerCoverage
 from archy.scan_config import graph_kwargs, resolve_max_modules
 
 

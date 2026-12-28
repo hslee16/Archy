@@ -65,10 +65,8 @@ from archy.gitlog import (
     resolve_since_log_args,
     since_window_empty,
 )
-from archy.graph import (
-    ScanTooLargeError,
-    parse_project,
-)
+from archy.graph import parse_project
+from archy.graph_models import ScanTooLargeError
 from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (

@@ -23,11 +23,10 @@ from archy.diff import Snapshot, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
 from archy.gitcheckout import RefScanError, checkout_at, without_checkout
 from archy.gitlog import git_visible_python
-from archy.graph import scanning_ref
-from archy.graph_models import ScanTooLargeError
+from archy.graph_models import LayerConfigError, ScanTooLargeError
+from archy.graph_ref_scan import scanning_ref
 from archy.health import python_files
-from archy.layers import discover_config
-from archy.layers_config import LayerConfigError, health_rules
+from archy.layers_config import discover_config, health_rules
 from archy.smell_diff import collect_smells_at_ref
 
 _Row = TypeVar("_Row")

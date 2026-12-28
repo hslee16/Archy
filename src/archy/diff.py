@@ -50,18 +50,16 @@ from archy.diff_models import (
     ViolationSetDiff,
 )
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
-from archy.layers import (
+from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
+from archy.layers_config import load_config
+from archy.layers_match import match_layer
+from archy.layers_models import (
     ForbidRule,
     LayerConfig,
     ReachViolation,
     RequiredRule,
     SdpViolation,
     Violation,
-    find_reach_violations,
-    find_sdp_violations,
-    find_violations,
-    load_config,
-    match_layer,
 )
 from archy.ratchet import (
     RulesFingerprint,

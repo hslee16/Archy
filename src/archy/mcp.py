@@ -111,8 +111,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter, create_model
 
 from archy import __version__
 from archy.gitlog import argument_message
-from archy.graph import ScanTooLargeError
-from archy.layers import LayerConfigError
+from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.mcp_compat import Server, ToolError, make_server
 from archy.mcp_payloads import (
     CheckErrorPayload,

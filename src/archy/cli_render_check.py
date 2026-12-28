@@ -28,7 +28,8 @@ from archy.contracts import (
     ContractsResult,
 )
 from archy.conventions_models import ConventionsReport
-from archy.layers import (
+from archy.layers_check import contracts_unverified
+from archy.layers_models import (
     ForbidRule,
     LayerConfig,
     LayerCoverage,
@@ -36,7 +37,6 @@ from archy.layers import (
     RequiredRule,
     SdpViolation,
     Violation,
-    contracts_unverified,
 )
 from archy.parse_models import format_names
 

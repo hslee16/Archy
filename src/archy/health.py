@@ -68,33 +68,31 @@ from archy.health_directives import (
     directives_in,
     stray_directives,
 )
-from archy.health_models import (
-    COMPLEX_METHOD_NOTE,
-    MODULE_SCOPE,
-    SMELL_ARGUMENTS,
-    SMELL_BUMPY,
-    SMELL_COMPLEX_METHOD,
-    SMELL_CONDITIONAL,
-    SMELL_LARGE,
-    SMELL_NESTING,
-    SMELL_OVERALL,
-    SMELLS,
-    Finding,
-    SkippedFile,
-    Thresholds,
-)
-
-# Released as names of this module, so they stay importable from it.
-from archy.health_models import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
-from archy.health_models import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
-from archy.health_models import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
-from archy.health_models import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
-from archy.health_models import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.health_models import COMPLEX_METHOD_NOTE, MODULE_SCOPE, Finding, SkippedFile
 from archy.health_walk import Function, module_functions
 from archy.layers_config import discover_config, health_rules
 from archy.path_kinds import is_test_path
 from archy.run_all import compile_glob
-from archy.smell_thresholds import SMELL_FIELD, HealthRules
+
+# Released as names of this module, so they stay importable from it.
+from archy.smell_thresholds import DEFAULT_MIN_ARGUMENTS as DEFAULT_MIN_ARGUMENTS
+from archy.smell_thresholds import DEFAULT_MIN_BOOL_OPS as DEFAULT_MIN_BOOL_OPS
+from archy.smell_thresholds import DEFAULT_MIN_CODE_LINES as DEFAULT_MIN_CODE_LINES
+from archy.smell_thresholds import DEFAULT_MIN_CYCLOMATIC as DEFAULT_MIN_CYCLOMATIC
+from archy.smell_thresholds import DEFAULT_MIN_NESTING as DEFAULT_MIN_NESTING
+from archy.smell_thresholds import (
+    SMELL_ARGUMENTS,
+    SMELL_BUMPY,
+    SMELL_COMPLEX_METHOD,
+    SMELL_CONDITIONAL,
+    SMELL_FIELD,
+    SMELL_LARGE,
+    SMELL_NESTING,
+    SMELL_OVERALL,
+    SMELLS,
+    HealthRules,
+    Thresholds,
+)
 from archy.source_files import read_source_text
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."

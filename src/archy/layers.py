@@ -7,6 +7,8 @@ graph and returns every edge that crosses a forbidden boundary.
 
 from __future__ import annotations
 
+from archy.graph_models import LayerConfigError
+from archy.layer_spec import LayerSpec, is_floating_pattern
 from archy.layers_check import (
     check_external_patterns,
     compute_coverage,
@@ -17,15 +19,13 @@ from archy.layers_check import (
     governed_roots,
 )
 from archy.layers_config import discover_config, load_config
-from archy.layers_match import _compile_pattern, is_floating_pattern, match_layer
+from archy.layers_match import _compile_pattern, match_layer
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
     ExactPatternHint,
     ForbidRule,
     LayerConfig,
-    LayerConfigError,
     LayerCoverage,
-    LayerSpec,
     ReachViolation,
     RequiredRule,
     SdpViolation,

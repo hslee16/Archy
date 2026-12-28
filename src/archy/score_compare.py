@@ -28,20 +28,14 @@ from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, tak
 from archy.diff_models import LoadPair, ScanOptions
 from archy.gitcheckout import RefScanError
 from archy.gitlog import is_ancestor_of_head, require_commit
-from archy.graph import ScanTooLargeError, zero_modules_reason
+from archy.graph_assemble import zero_modules_reason
+from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.graph_namespace import namespace_gap_reason
-from archy.layers import LayerConfigError, discover_config, load_config
+from archy.layers_config import discover_config, load_config
 from archy.score import VACUOUS_SCORE_NOTE, Score
-from archy.score_compare_models import (
-    TOLERANCE as TOLERANCE,  # re-exported for the CLI and MCP
-)
-from archy.score_compare_models import (
-    AxisScores,
-    ScoreComparison,
-    fell,
-    is_regression,
-    rose,
-)
+from archy.score_compare_models import AxisScores, ScoreComparison, fell, rose
+from archy.score_thresholds import TOLERANCE as TOLERANCE  # re-exported for the CLI and MCP
+from archy.score_thresholds import is_regression
 from archy.smell_diff import with_smells
 
 IMPROVED = "improved"

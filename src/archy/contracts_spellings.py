@@ -18,7 +18,8 @@ from collections.abc import Collection, Iterable
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.layers import ForbidRule, LayerConfig, LayerConfigError
+from archy.graph_models import LayerConfigError
+from archy.layers_models import ForbidRule, LayerConfig
 
 
 class Translation(BaseModel):

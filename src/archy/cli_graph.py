@@ -40,10 +40,8 @@ from archy.cli_render_graph import (
 from archy.gitlog import (
     resolve_changed_paths,
 )
-from archy.graph import (
-    graph_to_dict,
-    suggest_modules,
-)
+from archy.graph_assemble import graph_to_dict
+from archy.graph_hints import suggest_modules
 from archy.history import read_with_skipped as read_history_with_skipped
 from archy.impact import DEFAULT_MAX_CHAINS, find_impact
 from archy.render import DEFAULT_MAX_NODES as RENDER_MAX_NODES
@@ -470,7 +468,8 @@ def dsm(
     consume the structured view.
     """
     _require_dsm_bounds(focus_depth, max_nodes)
-    from archy.dsm import render_ascii, render_json
+    from archy.dsm_io import render_json
+    from archy.dsm_render import render_ascii
 
     current = _dsm_from_path(path, _DsmQuery.from_command())
 
@@ -488,7 +487,9 @@ def dsm(
 
 def _dsm_diff_output(diff_path: Path, current, fmt: str) -> str:
     """Render the diff of the snapshot at `diff_path` against `current`."""
-    from archy.dsm import diff_dsm, read_dsm, render_diff_text
+    from archy.dsm_diff import diff_dsm
+    from archy.dsm_io import read_dsm
+    from archy.dsm_render import render_diff_text
 
     try:
         before = read_dsm(diff_path)
@@ -634,7 +635,8 @@ def _dsm_from_path(path: Path, query: _DsmQuery):
     The `archy.dsm` import stays deferred here: it pulls the matrix machinery in
     only for the two commands that need it.
     """
-    from archy.dsm import GroupBy, Weight, build_dsm
+    from archy.dsm import build_dsm
+    from archy.dsm_models import GroupBy, Weight
 
     try:
         return build_dsm(

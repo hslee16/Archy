@@ -19,27 +19,19 @@ from archy.cycles import (
 from archy.depth_chain import find_depth_chain
 from archy.diff import DiffReport
 from archy.diff_since import baseline_at_ref
-from archy.graph import (
-    internal_module_count,
-    unmatched_excludes,
-    zero_modules_reason,
-)
+from archy.graph_assemble import internal_module_count, zero_modules_reason
+from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import git_metadata, record_warning, row_from_score, score_gate
-from archy.layers import (
-    LayerConfig,
-    LayerCoverage,
-    SdpViolation,
-    Violation,
+from archy.layers_check import (
     compute_coverage,
     contracts_unverified,
-    discover_config,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
-    load_config,
 )
-from archy.layers_models import NO_RULES_REASON
+from archy.layers_config import discover_config, load_config
+from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, SdpViolation, Violation
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
@@ -63,7 +55,8 @@ from archy.scan_config import (
     resolve_exclude_type_checking,
     scan_kwargs,
 )
-from archy.score_compare import TOLERANCE, Surface, compare_to_ref
+from archy.score_compare import Surface, compare_to_ref
+from archy.score_thresholds import TOLERANCE
 
 
 def run_cycles(

@@ -40,16 +40,11 @@ from archy.conventions_models import RankedConventions
 from archy.cycles import Cycle
 from archy.depth_chain import DepthChain
 from archy.duplicates import DuplicateGroup
-from archy.graph import UnresolvedHint
+from archy.graph_models import UnresolvedHint
 from archy.graph_namespace import NamespaceGap
 from archy.health import HealthReport
 from archy.hotspots import FunctionHotspot
-from archy.layers import (
-    LayerCoverage,
-    ReachViolation,
-    SdpViolation,
-    Violation,
-)
+from archy.layers_models import LayerCoverage, ReachViolation, SdpViolation, Violation
 from archy.parse_models import OpaqueImport
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
 from archy.score_compare_models import ScoreComparison

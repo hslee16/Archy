@@ -44,26 +44,18 @@ from archy.contracts import (
     ContractsNotAvailable,
     run_contracts,
 )
-from archy.graph import (
-    ScanTooLargeError,
-    build_graph,
-    unmatched_excludes,
-)
+from archy.graph import build_graph
+from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.graph_namespace import NamespaceGap
-from archy.layers import (
-    LayerConfig,
-    LayerConfigError,
-    LayerCoverage,
-    ReachViolation,
-    SdpViolation,
-    Violation,
+from archy.layers_check import (
     compute_coverage,
-    discover_config,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
-    load_config,
 )
+from archy.layers_config import discover_config, load_config
+from archy.layers_models import LayerConfig, LayerCoverage, ReachViolation, SdpViolation, Violation
 from archy.scan_config import (
     scan_kwargs,
 )

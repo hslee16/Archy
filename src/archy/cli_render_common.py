@@ -23,13 +23,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from pydantic import BaseModel
 
 from archy.conventions_models import BaseFamily, Gate, SharedConstant
-from archy.diff import (
-    ScoreDelta,
-)
 from archy.diff_models import (
     DiffSummary,
+    ScoreDelta,
 )
-from archy.graph import UnresolvedHint
+from archy.graph_models import UnresolvedHint
 from archy.layers_models import Violation
 from archy.state_paths import printable
 

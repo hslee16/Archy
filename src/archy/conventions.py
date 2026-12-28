@@ -91,14 +91,9 @@ from archy.conventions_models import (
     UnparsedModule,
     camel_suffix,
 )
-from archy.graph import (
-    DEFAULT_IGNORED_DIRS,
-    Module,
-    discover_modules,
-    discover_with_unreadable,
-    suggest_files,
-    suggest_modules,
-)
+from archy.graph_discovery import discover_modules, discover_with_unreadable
+from archy.graph_hints import suggest_files, suggest_modules
+from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
 
 __all__ = ["compute_conventions", "compute_module_view"]
 
