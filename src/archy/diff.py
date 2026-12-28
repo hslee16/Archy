@@ -193,8 +193,7 @@ def take_snapshot(
     `graph` is expected to be internal-only: that is what `compute_score` and
     `find_cycles` want, and every caller strips external nodes before calling.
 
-    `scan_root` is the directory the config's `roots:` apply to. It can differ
-    from the graph's root when judging a git revision with today's rules.
+    `scan_root` is the directory the config's `roots:` apply to, which may not be the graph's root.
 
     `reach_graph` exists because required-reach rules, and `forbid` rules into an
     external layer, need those external nodes. `must_reach: sqlalchemy` is a legitimate rule,
@@ -575,9 +574,7 @@ def _load_config_if_present(config_path: Path | None, scan_root: Path | None) ->
     # whatever config they want. Re-discovering the config here is purely for
     # finding violations; if there's no archy.yaml, just skip the violations
     # section rather than failing the whole snapshot.
-    if config_path is None:
-        return None
-    return load_config(config_path, scan_root=scan_root)
+    return load_config(config_path, scan_root=scan_root) if config_path is not None else None
 
 
 def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
