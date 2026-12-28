@@ -4,7 +4,7 @@ The project is parsed again, each move is applied to the parsed modules in the
 order given (`archy.simulate_rewrite` renames the imports), and the result is
 assembled by the same code as any scan. Nothing is written to disk.
 
-archy:owns        AppliedMove, MoveRefused, move_graph
+archy:owns        MoveRefused, move_graph
 archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
                   move_graph -> archy.simulate, bench.simulate_moves
 """
@@ -26,6 +26,7 @@ from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
 from archy.parse_models import ParseResult
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
+    AppliedMove,
     Rename,
     UnrewritableSite,
     build_scope,
@@ -40,18 +41,6 @@ NO_INIT = "new directory given no __init__.py; adding one changes the graph"
 
 class MoveRefused(ValueError):
     """A move that names nothing, or would not leave a loadable project."""
-
-
-class AppliedMove(BaseModel):
-    """One move as simulated: what it renamed and what is left to rewrite by hand."""
-
-    model_config = ConfigDict(frozen=True)
-
-    source: str
-    target: str
-    modules: tuple[str, ...]
-    new_packages: tuple[str, ...] = ()
-    unresolved: tuple[UnrewritableSite, ...] = ()
 
 
 class _Project(BaseModel):

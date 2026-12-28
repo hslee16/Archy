@@ -1,6 +1,7 @@
 """The path checks the MCP tool functions share. Keep the SDK out: `mcp_runs` imports this.
 
-archy:mirrored-by _inside_project -> archy.mcp_runs_check, archy.mcp_runs_graph
+archy:mirrored-by _inside_project -> archy.mcp_runs_check, archy.mcp_runs_diff,
+                  archy.mcp_runs_graph
 """
 
 from __future__ import annotations

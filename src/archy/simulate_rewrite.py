@@ -6,9 +6,10 @@ same rules as any scan. A statement that cannot be carried over as written
 (relative, in a package `__init__`, or a string) is still renamed, and listed as
 an `UnrewritableSite` so the reader knows what is left to do by hand.
 
-archy:owns        Rename, Rewritten, Scope, UnrewritableSite, build_scope,
+archy:owns        AppliedMove, Rename, Rewritten, Scope, UnrewritableSite, build_scope,
                   rewrite_module
-archy:mirrored-by Scope also in archy.install.base
+archy:mirrored-by AppliedMove -> archy.simulate, archy.simulate_models,
+                  archy.simulate_move, Scope also in archy.install.base
 """
 
 from __future__ import annotations
@@ -264,3 +265,15 @@ def _rewrite_call(call: CallRef, prefixes: list[tuple[str, str]]) -> CallRef:
             full = [*new.split("."), *parts[len(head) :]]
             return call.model_copy(update={"head": full[0], "chain": tuple(full[1:])})
     return call
+
+
+class AppliedMove(BaseModel):
+    """One move as simulated: what it renamed and what is left to rewrite by hand."""
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    modules: tuple[str, ...]
+    new_packages: tuple[str, ...] = ()
+    unresolved: tuple[UnrewritableSite, ...] = ()

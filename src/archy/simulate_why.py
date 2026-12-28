@@ -5,6 +5,7 @@ establishes none, the axis gets no entry: a guessed reason is worse than a bare
 `+0.000`.
 
 archy:owns        Change, UnmovedAxis, explain_unmoved
+archy:mirrored-by UnmovedAxis -> archy.simulate, archy.simulate_models
 """
 
 from __future__ import annotations

@@ -123,6 +123,7 @@ layers:
       - "archy.render"
       - "archy.scan_config"
       - "archy.simulate"
+      - "archy.simulate_models"
       - "archy.simulate_move"
       - "archy.simulate_rewrite"
       - "archy.simulate_why"
@@ -165,6 +166,7 @@ layers:
       - "archy.mcp_runs_git"
       - "archy.mcp_runs_graph"
       - "archy.mcp_runs_health"
+      - "archy.mcp_runs_history"
   entry:
     modules:
       - "archy.cli"

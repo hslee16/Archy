@@ -2,7 +2,8 @@
 
 This module is a facade. The ``run_*`` functions live in ``archy.mcp_runs_brief``,
 ``archy.mcp_runs_check``, ``archy.mcp_runs_contracts``, ``archy.mcp_runs_diff``,
-``archy.mcp_runs_git``, ``archy.mcp_runs_graph`` and ``archy.mcp_runs_health``, and the
+``archy.mcp_runs_git``, ``archy.mcp_runs_graph``, ``archy.mcp_runs_health`` and
+``archy.mcp_runs_history``, and the
 warm-index plumbing (``_manager_for`` and friends) in
 ``archy.mcp_runs_core``; importing from here keeps working. Every ``run_*`` function takes plain
 arguments and returns a payload from ``archy.mcp_payloads``; ``archy.mcp`` only registers them
@@ -28,7 +29,6 @@ from archy.mcp_runs_diff import (
     run_diff,
     run_simulate,
     run_snapshot,
-    run_trend,
 )
 from archy.mcp_runs_git import (
     _duplicates_note,
@@ -49,6 +49,7 @@ from archy.mcp_runs_graph import (
     run_impact,
 )
 from archy.mcp_runs_health import run_health
+from archy.mcp_runs_history import run_trend
 
 __all__ = [
     "DEFAULT_MAX_DSM_CELLS",

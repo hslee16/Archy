@@ -22,8 +22,7 @@ See docs/LEARNINGS.md for the v0.36/v0.41 consolidations. The removed
 `archy index status` (#267).
 
 Each tool's function sits in an `archy.mcp_runs_*` module, usually beside the
-work it does (`archy_diff` is in `mcp_runs_check`, its work in `mcp_runs_diff`).
-`_TOOLS` below is the one table that names and describes them, and
+work it does. `_TOOLS` below is the one table that names and describes them, and
 `_register_tools` registers from it.
 
 The server runs over stdio (the MCP convention for local tools); start
@@ -125,8 +124,8 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_prompts import _register_prompts
 from archy.mcp_runs_brief import archy_brief, archy_conventions, archy_module_view
-from archy.mcp_runs_check import archy_check, archy_cycles, archy_diff, archy_score
-from archy.mcp_runs_diff import archy_simulate, archy_snapshot
+from archy.mcp_runs_check import archy_check, archy_cycles, archy_score
+from archy.mcp_runs_diff import archy_diff, archy_simulate, archy_snapshot
 from archy.mcp_runs_git import archy_duplicates, archy_what_to_refactor_next
 from archy.mcp_runs_graph import archy_dsm, archy_graph, archy_impact
 from archy.mcp_runs_health import archy_health
