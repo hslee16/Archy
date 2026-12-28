@@ -7,7 +7,7 @@ copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 
 archy:owns        CloneFailure, cache_refusal, checkout_pin, clone_or_update,
                   discard_unusable, git, git_env, is_usable_clone, load_manifest,
-                  prepare_cache, worktree_at
+                  prepare_cache, worktree_at, write_excludes
 archy:mirrored-by cache_refusal -> bench.pattern_detection, bench.run,
                   discard_unusable -> bench.pattern_detection, bench.run,
                   is_usable_clone -> bench.pattern_detection, bench.run,
@@ -109,6 +109,24 @@ def prepare_cache(root: Path) -> None:
     root.mkdir(parents=True, exist_ok=True)
     if root == DEFAULT_WORKDIR or not any(root.iterdir()):
         (root / CACHE_MARKER).touch()
+        # A scan looks upwards for its config, and the default cache is inside
+        # archy, whose own `exclude:` would otherwise apply to every clone.
+        if not (root / "archy.yaml").exists():
+            (root / "archy.yaml").write_text("exclude: []\n")
+
+
+def write_excludes(proj: dict, target: Path) -> None:
+    """Give a checkout the `exclude:` its manifest entry asks for.
+
+    Written where a scan of `src_dir` finds it first; `git clean` removes it at the
+    next checkout.
+    """
+    if not proj.get("exclude"):
+        return
+    config = target / proj["src_dir"] / "archy.yaml"
+    if config.exists() or config.is_symlink():
+        raise OSError(f"{config} already exists, so the manifest's exclude cannot be applied")
+    config.write_text(yaml.safe_dump({"exclude": list(proj["exclude"])}))
 
 
 def cache_refusal(target: Path, root: Path) -> str | None:
@@ -208,6 +226,10 @@ def checkout_pin(proj: dict) -> Path | CloneFailure:
         return failure
     subprocess.run(["git", "-C", str(target), "reset", "--hard", "--quiet", sha], check=False)
     subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=False)
+    try:
+        write_excludes(proj, target)
+    except OSError as error:
+        return CloneFailure(step="exclude", stderr=str(error))
     return target
 
 
