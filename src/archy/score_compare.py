@@ -34,7 +34,7 @@ from archy.graph_namespace import namespace_gap_reason
 from archy.layers_config import discover_config, load_config
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.score_compare_models import AxisScores, ScoreComparison, fell, rose
-from archy.score_thresholds import TOLERANCE as TOLERANCE  # re-exported for the CLI and MCP
+from archy.score_thresholds import TOLERANCE as TOLERANCE  # kept importable from here
 from archy.score_thresholds import is_regression
 from archy.smell_diff import with_smells
 
