@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Callable
+from itertools import count
 
 import networkx as nx  # type: ignore[import-untyped]
 from pydantic import BaseModel, ConfigDict
@@ -132,8 +133,10 @@ def _components(graph: nx.DiGraph) -> tuple[list[str], list[list[int]], list[lis
     return names, successors, [sorted(c) for c in nx.strongly_connected_components(plain)]
 
 
-def size_weighted(graph: nx.DiGraph) -> Weighted:
-    names, successors, components = _components(graph)
+def _heaviest(
+    successors: list[list[int]], components: list[list[int]]
+) -> tuple[list[int], list[int | None]]:
+    """For each component, the heaviest path from it and the component it goes to next."""
     home = {node: c for c, members in enumerate(components) for node in members}
     best: list[int] = []
     then: list[int | None] = []
@@ -142,8 +145,14 @@ def size_weighted(graph: nx.DiGraph) -> Weighted:
         nxt = max(below, key=lambda d: best[d], default=None)
         best.append(len(members) + (best[nxt] if nxt is not None else 0))
         then.append(nxt)
+    return best, then
+
+
+def size_weighted(graph: nx.DiGraph) -> Weighted:
+    names, successors, components = _components(graph)
     if not components:
         return Weighted(value=0, components=())
+    best, then = _heaviest(successors, components)
     at: int | None = max(range(len(components)), key=lambda c: best[c])
     value = best[at] - 1
     path = []
@@ -151,6 +160,14 @@ def size_weighted(graph: nx.DiGraph) -> Weighted:
         path.append(tuple(names[n] for n in components[at]))
         at = then[at]
     return Weighted(value=value, components=tuple(path))
+
+
+def _by_worth(worth: list[int]) -> list[tuple[int, int]]:
+    """`(worth, bits of the modules worth that much)`, the highest first."""
+    masks: dict[int, int] = {}
+    for i, value in enumerate(worth):
+        masks[value] = masks.get(value, 0) | (1 << i)
+    return sorted(masks.items(), reverse=True)
 
 
 def _farthest(
@@ -163,30 +180,31 @@ def _farthest(
     """
     local = {node: i for i, node in enumerate(members)}
     inner = [[local[s] for s in successors[node] if s in local] for node in members]
-    by_worth: dict[int, int] = {}
-    for i, value in enumerate(worth):
-        by_worth[value] = by_worth.get(value, 0) | (1 << i)
-    levels = sorted(by_worth.items(), reverse=True)
+    levels = _by_worth(worth)
     best = list(worth)
     target = list(range(len(members)))
     reach = [1 << i for i in range(len(members))]
-    distance = 0
-    changed = True
-    while changed:
-        distance += 1
-        changed = False
-        following = reach.copy()
-        for i, row in enumerate(inner):
-            seen = _reached(reach, i, row)
-            new = seen & ~reach[i]
-            if not new:
-                continue
-            changed = True
-            following[i] = seen
-            if better := _worthier(new, distance, levels, best[i]):
-                best[i], target[i] = better
+    for distance in count(1):
+        following = [_reached(reach, i, row) for i, row in enumerate(inner)]
+        if following == reach:
+            break
+        arrived = [seen & ~old for seen, old in zip(following, reach, strict=True)]
+        _improve(best, target, arrived, distance, levels)
         reach = following
     return best, target
+
+
+def _improve(
+    best: list[int],
+    target: list[int],
+    arrived: list[int],
+    distance: int,
+    levels: list[tuple[int, int]],
+) -> None:
+    """Update `best` and `target` from the modules first reached at `distance`."""
+    for i, new in enumerate(arrived):
+        if better := _worthier(new, distance, levels, best[i]):
+            best[i], target[i] = better
 
 
 def _reached(reach: list[int], start: int, row: list[int]) -> int:
@@ -200,6 +218,8 @@ def _worthier(
     new: int, distance: int, levels: list[tuple[int, int]], beat: int
 ) -> tuple[int, int] | None:
     """The best `(distance + worth, module)` in `new` over `beat`; levels high first."""
+    if not new:
+        return None
     for value, mask in levels:
         if distance + value <= beat:
             return None

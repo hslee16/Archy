@@ -9,7 +9,7 @@ from __future__ import annotations
 import random
 import statistics
 import sys
-from itertools import pairwise, product
+from itertools import pairwise, permutations, product
 from pathlib import Path
 
 import networkx as nx
@@ -33,35 +33,46 @@ def random_graph(seed: int) -> nx.DiGraph:
     return graph
 
 
+def condensation_paths(condensed: nx.DiGraph) -> list[list[int]]:
+    paths = [[c] for c in condensed]
+    for source, target in permutations(condensed, 2):
+        paths.extend(nx.all_simple_paths(condensed, source, target))
+    return paths
+
+
+def longest_crossing(inside: nx.DiGraph, start: str | None, end: str | None) -> int:
+    """The longest of the shortest routes inside one component; None means any module."""
+    lengths = dict(nx.all_pairs_shortest_path_length(inside))
+    starts = [start] if start else inside
+    ends = [end] if end else inside
+    return max(lengths[u][v] for u in starts for v in ends)
+
+
+def longest_along(graph: nx.DiGraph, members: list[set[str]]) -> int:
+    """The longest chain through these components in turn, over every choice of imports."""
+    crossings = [
+        [(u, v) for u in a for v in graph.successors(u) if v in b] for a, b in pairwise(members)
+    ]
+    inside = [graph.subgraph(m) for m in members]
+    best = 0
+    for chosen in product(*crossings):
+        starts = [None, *[v for _, v in chosen]]
+        ends = [*[u for u, _ in chosen], None]
+        total = len(members) - 1 + sum(map(longest_crossing, inside, starts, ends))
+        best = max(best, total)
+    return best
+
+
 def as_defined(graph: nx.DiGraph) -> int:
     """B read off the pre-registration: every condensation path, every crossing."""
     condensed = nx.condensation(graph)
-    members = {c: condensed.nodes[c]["members"] for c in condensed}
-    inside = {c: graph.subgraph(members[c]) for c in condensed}
-    paths = [[c] for c in condensed]
-    for source in condensed:
-        for target in condensed:
-            if source != target:
-                paths.extend(nx.all_simple_paths(condensed, source, target))
-    best = 0
-    for path in paths:
-        crossings = [
-            [(u, v) for u in members[a] for v in graph.successors(u) if v in members[b]]
-            for a, b in pairwise(path)
-        ]
-        for chosen in product(*crossings):
-            starts = [None, *[v for _, v in chosen]]
-            ends = [*[u for u, _ in chosen], None]
-            total = len(path) - 1
-            for c, start, end in zip(path, starts, ends, strict=True):
-                lengths = dict(nx.all_pairs_shortest_path_length(inside[c]))
-                total += max(
-                    lengths[u][v]
-                    for u in ([start] if start else members[c])
-                    for v in ([end] if end else members[c])
-                )
-            best = max(best, total)
-    return best
+    return max(
+        (
+            longest_along(graph, [condensed.nodes[c]["members"] for c in path])
+            for path in condensation_paths(condensed)
+        ),
+        default=0,
+    )
 
 
 def longest_simple_path(graph: nx.DiGraph) -> int:

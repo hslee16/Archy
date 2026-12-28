@@ -83,6 +83,25 @@ def _checkout_clean(target: Path, sha: str) -> None:
     subprocess.run(["git", "-C", str(target), "clean", "-fdx", "--quiet"], check=True)
 
 
+def _discard(target: Path) -> None:
+    if why := discard_unusable(target, WORKDIR):
+        raise ValueError(why) from None
+
+
+def _ready_cache_entry(target: Path) -> None:
+    """Refuse an unsafe cache entry, and drop a corrupt or partial one.
+
+    A dropped entry gets re-cloned instead of failing checkout on every future run
+    (the bug that motivated the move off /tmp: an interrupted run left non-git dirs
+    that poisoned the cache).
+    """
+    prepare_cache(WORKDIR)
+    if refusal := cache_refusal(target, WORKDIR):
+        raise ValueError(refusal)
+    if target.exists() and not is_usable_clone(target):
+        _discard(target)
+
+
 def clone_or_update(proj: dict) -> Path:
     name = proj["name"]
     sha = proj["sha"]
@@ -93,18 +112,7 @@ def clone_or_update(proj: dict) -> Path:
         # the normal clone+checkout path so the result is reproducible.
         return REPO_ROOT
     target = WORKDIR / name
-    # Drop a corrupt/partial cache entry so it gets re-cloned instead of
-    # failing checkout on every future run (the bug that motivated the move
-    # off /tmp: an interrupted run left non-git dirs that poisoned the cache).
-    prepare_cache(WORKDIR)
-    if refusal := cache_refusal(target, WORKDIR):
-        raise ValueError(refusal)
-    if (
-        target.exists()
-        and not is_usable_clone(target)
-        and (why := discard_unusable(target, WORKDIR))
-    ):
-        raise ValueError(why)
+    _ready_cache_entry(target)
     if not target.exists():
         _clone(proj["repo"], target)
     try:
@@ -112,8 +120,7 @@ def clone_or_update(proj: dict) -> Path:
     except subprocess.CalledProcessError:
         # Cached repo too damaged to check out (e.g. truncated packfile):
         # wipe and re-clone once, then retry.
-        if why := discard_unusable(target, WORKDIR):
-            raise ValueError(why) from None
+        _discard(target)
         _clone(proj["repo"], target)
         _checkout_clean(target, sha)
     write_excludes(proj, target)

@@ -90,14 +90,21 @@ def _mark(ok: bool | None) -> str:
     return "not measured" if ok is None else ("pass" if ok else "**FAIL**")
 
 
+def _seeded_runs(state: Path) -> list[dict] | None:
+    """The G1 run under each hash seed, or None while any is still missing."""
+    read = (_read(state, f"g1.{seed}.json") for seed in (1, 2, 3))
+    runs = [run for run in read if run]
+    return runs if len(runs) == 3 else None
+
+
 def _deterministic(state: Path, scans: dict, value: str) -> bool | None:
-    runs = [_read(state, f"g1.{seed}.json") for seed in (1, 2, 3)]
-    if not all(runs):
+    runs = _seeded_runs(state)
+    if runs is None:
         return None
     # A run made before a project could be scanned lacks it: unknown, not a failure.
-    if any(r and n not in r for r in runs for n in scans):
+    if any(n not in r for r in runs for n in scans):
         return None
-    return all(len({r[n][value] for r in runs if r} | {s[value]}) == 1 for n, s in scans.items())
+    return all(len({r[n][value] for r in runs} | {s[value]}) == 1 for n, s in scans.items())
 
 
 def _edits(state: Path, scans: dict, value: str) -> dict:
@@ -133,14 +140,17 @@ def _overall(axes: dict, depth: float) -> float:
     return (product * axes["complexity"]) ** 0.2
 
 
+def _correlations(scans: dict, chosen: dict[str, float]) -> dict[str, float]:
+    """Pearson's r of the depth score with each other axis."""
+    depth = [chosen[n] for n in scans]
+    return {axis: pearson(depth, [s["axes"][axis] for s in scans.values()]) for axis in OTHER_AXES}
+
+
 def _on_the_corpus(scans: dict, chosen: dict[str, float]) -> tuple[dict, dict]:
     """G5 to G7 for a candidate whose depth scores are `chosen`."""
     overall = {n: _overall(s["axes"], chosen[n]) for n, s in scans.items()}
     rho = spearman([s["overall"] for s in scans.values()], [overall[n] for n in scans])
-    depth = [chosen[n] for n in scans]
-    correlations = {
-        axis: pearson(depth, [s["axes"][axis] for s in scans.values()]) for axis in OTHER_AXES
-    }
+    correlations = _correlations(scans, chosen)
     low = sorted(n for n in scans if chosen[n] < 0.05)
     detail = {"g5": rho, "g6": correlations, "g7": low, "overall": overall}
     gates = {
@@ -175,16 +185,21 @@ def _candidate(
     return gates, detail
 
 
-def judge(state: Path, names: list[str]) -> dict:
-    scans = {n: s for n in names if (s := _read(state, f"{n}.scan.json"))}
+def _depth_scores(scans: dict) -> tuple[float, dict[str, dict[str, float]]]:
+    """A2's midpoint, and each scoring candidate's depth score per project."""
     midpoint = recalibrated_midpoint(
         [s["max_depth"] for s in scans.values()], [s["A"] for s in scans.values()]
     )
-    scores = {
+    return midpoint, {
         "A": {n: depth_score(s["A"]) for n, s in scans.items()},
         "A2": {n: depth_score(s["A"], midpoint) for n, s in scans.items()},
         "B": {n: depth_score(s["B"]) for n, s in scans.items()},
     }
+
+
+def judge(state: Path, names: list[str]) -> dict:
+    scans = {n: s for n in names if (s := _read(state, f"{n}.scan.json"))}
+    midpoint, scores = _depth_scores(scans)
     judged = {c: _candidate(state, scans, c, scores.get(c)) for c in ("A", "A2", "B", "C")}
     return {
         "scans": scans,
