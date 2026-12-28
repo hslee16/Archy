@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
@@ -94,13 +95,19 @@ def _harvest_docs(root: Path, ignored_dirs: frozenset[str]) -> tuple[dict[str, s
 
 def _doc_files(root: Path, ignored_dirs: frozenset[str]) -> Iterator[tuple[Path, Path]]:
     """Documentation files under `root` as (path, path relative to root), skipping ignored dirs."""
-    for path in sorted(root.rglob("*")):
-        if path.suffix not in _DOC_SUFFIXES or not path.is_file():
-            continue
-        rel = path.relative_to(root)
-        if any(part in ignored_dirs or part.startswith(".") for part in rel.parts[:-1]):
-            continue
-        yield path, rel
+    found: list[Path] = []
+    for folder, subfolders, files in os.walk(root):
+        # Cut the whole subtree before listing it; the filter applies at every depth.
+        subfolders[:] = [
+            name for name in subfolders if name not in ignored_dirs and not name.startswith(".")
+        ]
+        for name in files:
+            path = Path(folder, name)
+            if path.suffix in _DOC_SUFFIXES and path.is_file():
+                found.append(path)
+    # As with rglob, directory symlinks are not followed. Preserve its sorted order.
+    for path in sorted(found):
+        yield path, path.relative_to(root)
 
 
 def _read_doc(path: Path) -> str | None:

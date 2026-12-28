@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
+import pytest
+
 from archy.conventions import compute_conventions
+from archy.conventions_docs import _doc_files
 from tests.conventions_helpers import (
     _documented_project,
     _families,
@@ -226,3 +231,59 @@ def test_consumer_family_ignores_a_widely_used_utility(tmp_path: Path):
     )
     report = compute_conventions(root)
     assert not [s for s in report.surfaces if s.kind == "consumer" and s.stem == "build_graph"]
+
+
+def _write_doc(root: Path, rel: str) -> None:
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("`Documented`", encoding="utf-8")
+
+
+def test_doc_scan_prunes_ignored_and_hidden_dirs(tmp_path: Path, monkeypatch):
+    for rel in (
+        "README.md",
+        ".hidden.md",  # The filter applies only to directory names.
+        "docs/intro.rst",
+        "docs/mdname.md/nested.md",
+        "docs/.hidden/private.md",
+        "cache/deep/unseen.md",
+        "docs/cache/unseen.rst",
+        "docs/.md",  # No suffix, despite its name ending with .md.
+        "docs/UPPER.MD",
+        "docs/notes.txt",
+    ):
+        _write_doc(tmp_path, rel)
+
+    real_scandir = os.scandir
+    entered: set[Path] = set()
+
+    def recording(path):
+        entered.add(Path(path).relative_to(tmp_path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", recording)
+
+    result = list(_doc_files(tmp_path, frozenset({"cache"})))
+    expected = [
+        Path(".hidden.md"),
+        Path("README.md"),
+        Path("docs/intro.rst"),
+        Path("docs/mdname.md/nested.md"),
+    ]
+    assert result == [(tmp_path / rel, rel) for rel in expected]
+    assert entered == {Path("."), Path("docs"), Path("docs/mdname.md")}
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_doc_scan_does_not_follow_directory_symlinks_but_keeps_file_symlinks(tmp_path: Path):
+    root = tmp_path / "project"
+    target = tmp_path / "outside"
+    _write_doc(target, "external.md")
+    _write_doc(root, "docs/intro.rst")
+    (root / "linked").symlink_to(target, target_is_directory=True)
+    (root / "linked.md").symlink_to(target, target_is_directory=True)
+    (root / "file.md").symlink_to(target / "external.md")
+    (root / "broken.md").symlink_to(target / "missing.md")
+
+    expected = [Path("docs/intro.rst"), Path("file.md")]
+    assert list(_doc_files(root, frozenset())) == [(root / rel, rel) for rel in expected]
