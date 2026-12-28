@@ -40,6 +40,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 
 Open questions, not promises. Each needs its thresholds committed before it runs, and a null is a normal outcome.
 
+- Can `depth` see a chain that runs through a cycle ([#2086](https://github.com/hslee16/archy/issues/2086))? Today a whole cycle counts as one step.
 - How often does `affected` miss a test? ([#1177](https://github.com/hslee16/archy/issues/1177))
 - Does a nominated cycle cut name the edge maintainers removed ([#1192](https://github.com/hslee16/archy/issues/1192)), and how often does `cycles` report a circular-import bug before its fix ([#1262](https://github.com/hslee16/archy/issues/1262))?
 - Does `check` agree with human-labelled dependency rules? ([#1265](https://github.com/hslee16/archy/issues/1265))
