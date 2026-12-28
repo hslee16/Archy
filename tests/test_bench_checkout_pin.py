@@ -7,8 +7,11 @@ GitHub. The bare repository's `file://` URL lets a test take a shallow clone of 
 
 from __future__ import annotations
 
+import runpy
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -134,3 +137,109 @@ def test_reason_is_the_step_and_gits_last_line():
     failure = CloneFailure(step="fetch", stderr="fatal: one\n\nfatal: could not read from remote\n")
     assert failure.reason == "fetch failed: fatal: could not read from remote"
     assert CloneFailure(step="checkout", stderr="").reason == "checkout failed"
+
+
+def test_a_cache_emptied_of_its_git_directory_is_cloned_again(upstream):
+    """#2080: macOS removed the files and left the directories."""
+    _, first, _ = upstream
+    _common.prepare_cache(_common.WORKDIR)
+    (_common.WORKDIR / "proj" / "src").mkdir(parents=True)
+
+    target = checkout_pin({"name": "proj", "sha": first})
+
+    assert target == _common.WORKDIR / "proj"
+    assert (target / ".git" / "HEAD").is_file()
+
+
+def test_a_cache_that_lost_its_objects_is_cloned_again(upstream):
+    url, first, _ = upstream
+    _common.prepare_cache(_common.WORKDIR)
+    target = cached_clone(url)
+    shutil.rmtree(target / ".git" / "objects")
+    (target / ".git" / "objects").mkdir()
+
+    assert checkout_pin({"name": "proj", "sha": first}) == target
+
+
+def test_an_emptied_cache_inside_another_repository_is_not_taken_for_it(tmp_path):
+    """The cache sits inside archy's checkout, which `git -C` would resolve to."""
+    outer = tmp_path / "outer"
+    git("init", "--quiet", str(outer))
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+    git(*identity, "commit", "--quiet", "--allow-empty", "-m", "x", cwd=outer)
+    (outer / "cache").mkdir()
+
+    assert not _common.is_usable_clone(outer / "cache")
+
+
+def test_a_git_command_past_the_time_limit_is_a_failure(monkeypatch, upstream):
+    _, first, _ = upstream
+    monkeypatch.setattr(_common, "GIT_TIMEOUT_SECONDS", 0.0)
+
+    result = checkout_pin({"name": "proj", "sha": first})
+
+    assert isinstance(result, CloneFailure)
+    assert "did not finish" in result.stderr
+
+
+def test_the_cache_is_inside_the_repository_not_under_tmp(monkeypatch):
+    monkeypatch.delenv("ARCHY_BENCH_CACHE", raising=False)
+
+    fresh = runpy.run_path(str(Path(_common.__file__)))
+
+    assert fresh["WORKDIR"] == _common.REPO_ROOT / "bench" / "repo_cache"
+
+
+def test_a_directory_in_an_unmarked_cache_is_left_alone(upstream):
+    _, first, _ = upstream
+    mine = _common.WORKDIR / "proj" / "notes.txt"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("keep")
+
+    result = checkout_pin({"name": "proj", "sha": first})
+
+    assert isinstance(result, CloneFailure)
+    assert "not marked" in result.stderr
+    assert mine.read_text() == "keep"
+
+
+@pytest.mark.parametrize("name", [".", "..", "linked"])
+def test_a_target_that_is_not_an_entry_of_the_cache_is_refused(upstream, tmp_path, name):
+    _, first, _ = upstream
+    _common.prepare_cache(_common.WORKDIR)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "notes.txt").write_text("keep")
+    (_common.WORKDIR / "linked").symlink_to(outside)
+
+    result = checkout_pin({"name": name, "sha": first})
+
+    assert isinstance(result, CloneFailure)
+    assert result.step == "cache"
+    assert (outside / "notes.txt").read_text() == "keep"
+    assert (_common.WORKDIR / _common.CACHE_MARKER).is_file()
+
+
+def test_a_git_that_fails_for_its_own_reasons_does_not_condemn_a_clone(monkeypatch, tmp_path):
+    broken = subprocess.CompletedProcess(["git"], 69, "", "no licence")
+    monkeypatch.setattr(_common, "git", lambda *args: broken)
+
+    assert _common.is_usable_clone(tmp_path)
+
+
+def test_the_time_limit_ends_the_children_of_git_too(monkeypatch):
+    monkeypatch.setattr(_common, "GIT_TIMEOUT_SECONDS", 1)
+    began = time.monotonic()
+
+    result = _common.git("-c", "alias.wait=!sleep 30", "wait")
+
+    assert result.returncode == 124
+    assert time.monotonic() - began < 10
+
+
+def test_an_empty_cache_override_means_the_default(monkeypatch):
+    monkeypatch.setenv("ARCHY_BENCH_CACHE", "")
+
+    fresh = runpy.run_path(str(Path(_common.__file__)))
+
+    assert fresh["WORKDIR"] == fresh["DEFAULT_WORKDIR"]
