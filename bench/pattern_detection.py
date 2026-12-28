@@ -64,7 +64,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -73,12 +72,20 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _common import REPO_ROOT, clone_or_update, is_usable_clone, load_manifest
+from _common import (
+    REPO_ROOT,
+    cache_refusal,
+    clone_or_update,
+    discard_unusable,
+    is_usable_clone,
+    load_manifest,
+    prepare_cache,
+)
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 from archy.graph import DEFAULT_IGNORED_DIRS, assemble_graph, parse_project
 
-# Full-history clones, apart from the pinned ones the other sweeps reset.
+# Apart from the pinned clones, which the other sweeps reset.
 WORKDIR = REPO_ROOT / "bench" / "repo_cache" / "pattern"
 
 # --- corpora ---------------------------------------------------------------
@@ -393,11 +400,14 @@ def _git(args: list[str], cwd: Path | None = None) -> int:
 
 
 def _prepare(name: str, repo: str, *, shallow: bool = True) -> Path | None:
-    """Clone `repo` to WORKDIR/name if absent. Corpus A needs full history
+    """Clone `repo` to WORKDIR/name if absent or unusable. Corpus A needs full history
     (the bench checks out one branch per chapter); the controls do not."""
     target = WORKDIR / name
-    if target.exists() and not is_usable_clone(target):
-        shutil.rmtree(target)
+    prepare_cache(WORKDIR)
+    if cache_refusal(target, WORKDIR):
+        return None
+    if target.exists() and not is_usable_clone(target) and discard_unusable(target, WORKDIR):
+        return None
     if not target.exists():
         WORKDIR.mkdir(parents=True, exist_ok=True)
         depth = ["--depth", "1"] if shallow else []

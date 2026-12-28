@@ -82,7 +82,9 @@ def resolve_root(proj: dict) -> Path:
         return Path(proj["local_path"])
     if proj["name"] == "archy" and proj["sha"] == "HEAD":
         return REPO_ROOT
-    target = checkout_pin(proj)
+    # `checkout_pin` reads an entry named archy from the working tree, not its pin.
+    name = "archy-pinned" if proj["name"] == "archy" else proj["name"]
+    target = checkout_pin({**proj, "name": name})
     if isinstance(target, CloneFailure):
         raise RuntimeError(f"{proj['name']}: {target.reason}")
     return target

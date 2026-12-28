@@ -5,9 +5,13 @@ sweep) share one manifest loader and one clone/checkout routine instead of
 copy-pasting them. Sweep scripts are run as `python bench/<name>.py`, so
 `bench/` is on `sys.path[0]` and this module imports as `from _common import ...`.
 
-archy:owns        CloneFailure, checkout_pin, clone_or_update, git, git_env,
-                  is_usable_clone, load_manifest, worktree_at
-archy:mirrored-by is_usable_clone -> bench.pattern_detection, bench.run
+archy:owns        CloneFailure, cache_refusal, checkout_pin, clone_or_update,
+                  discard_unusable, git, git_env, is_usable_clone, load_manifest,
+                  prepare_cache, worktree_at
+archy:mirrored-by cache_refusal -> bench.pattern_detection, bench.run,
+                  discard_unusable -> bench.pattern_detection, bench.run,
+                  is_usable_clone -> bench.pattern_detection, bench.run,
+                  prepare_cache -> bench.pattern_detection, bench.run
 """
 
 from __future__ import annotations
@@ -28,7 +32,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
 # Inside the repository (gitignored), not under /tmp: macOS removes files there that
 # have not been used for a few days and leaves the directories (#2080).
-WORKDIR = Path(os.environ.get("ARCHY_BENCH_CACHE", REPO_ROOT / "bench" / "repo_cache"))
+DEFAULT_WORKDIR = REPO_ROOT / "bench" / "repo_cache"
+# `or`, not a `get` default: an empty value would make the current directory the cache.
+WORKDIR = Path(os.environ.get("ARCHY_BENCH_CACHE") or DEFAULT_WORKDIR)
+# Says this harness made the directory, so it may remove what is in it.
+CACHE_MARKER = ".archy-bench-cache"
 
 # Long enough for a full clone of the largest pinned history, short enough that a
 # stalled one does not hold a sweep for good.
@@ -96,14 +104,44 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.CompletedProcess(command, process.returncode, out, err)
 
 
+def prepare_cache(root: Path) -> None:
+    """Create the cache, marking it as ours if it is the default or starts empty."""
+    root.mkdir(parents=True, exist_ok=True)
+    if root == DEFAULT_WORKDIR or not any(root.iterdir()):
+        (root / CACHE_MARKER).touch()
+
+
+def cache_refusal(target: Path, root: Path) -> str | None:
+    """Why `target` must not be reset, cleaned or removed as a cache entry, if so."""
+    if target.is_symlink():
+        return f"{target} is a symlink"
+    if target.resolve().parent != root.resolve():
+        return f"{target} is not directly inside the cache {root}"
+    if REPO_ROOT.is_relative_to(target.resolve()):
+        return f"{target} holds this checkout"
+    return None
+
+
+def discard_unusable(target: Path, root: Path) -> str | None:
+    """Remove a damaged cache entry, or say why it was left alone."""
+    if not (root / CACHE_MARKER).is_file():
+        return f"{target} is not a usable clone, and {root} is not marked as a bench cache"
+    shutil.rmtree(target)
+    return None
+
+
 def is_usable_clone(target: Path) -> bool:
-    """Whether `target` is itself a repository whose HEAD commit can be read.
+    """Whether `target` is itself a repository whose HEAD tree can be read.
+
+    Only git's own "fatal" (128) says it is not. Any other failure says nothing about
+    the clone, and a caller must not remove one over it.
+
 
     `--git-dir` names it outright: with `-C`, a directory that lost its `.git`
     resolves to the repository enclosing the cache, which is archy's own.
     """
-    probe = git("--git-dir", str(target / ".git"), "cat-file", "-e", "HEAD^{commit}")
-    return probe.returncode == 0
+    probe = git("--git-dir", str(target / ".git"), "cat-file", "-e", "HEAD^{tree}")
+    return probe.returncode != 128
 
 
 def _is_shallow(target: Path) -> bool:
@@ -117,11 +155,14 @@ def _step(step: str, *args: str) -> CloneFailure | None:
 
 
 def _clone(proj: dict, target: Path) -> CloneFailure | None:
+    prepare_cache(WORKDIR)
+    if refusal := cache_refusal(target, WORKDIR):
+        return CloneFailure(step="cache", stderr=refusal)
     if target.exists():
         if is_usable_clone(target):
             return None
-        shutil.rmtree(target)
-    WORKDIR.mkdir(parents=True, exist_ok=True)
+        if refusal := discard_unusable(target, WORKDIR):
+            return CloneFailure(step="cache", stderr=refusal)
     return _step("clone", "clone", "--quiet", _clone_url(proj), str(target))
 
 
@@ -155,11 +196,14 @@ def checkout_pin(proj: dict) -> Path | CloneFailure:
         return REPO_ROOT
     target = WORKDIR / proj["name"]
     sha = proj["sha"]
-    failure = (
-        _clone(proj, target)
-        or _fetch_pin(target, sha)
-        or _step("checkout", "-C", str(target), "checkout", "--quiet", sha)
-    )
+    try:
+        failure = (
+            _clone(proj, target)
+            or _fetch_pin(target, sha)
+            or _step("checkout", "-C", str(target), "checkout", "--quiet", sha)
+        )
+    except OSError as error:
+        return CloneFailure(step="cache", stderr=str(error))
     if failure is not None:
         return failure
     subprocess.run(["git", "-C", str(target), "reset", "--hard", "--quiet", sha], check=False)
