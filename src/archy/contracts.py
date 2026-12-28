@@ -68,7 +68,7 @@ from archy.layers import (
     is_floating_pattern,
     load_config,
 )
-from archy.layers_config import MAX_CONFIG_BYTES
+from archy.layers_config import MAX_CONFIG_BYTES, refuse_unsafe_config
 from archy.source_files import refusal
 
 if TYPE_CHECKING:
@@ -220,6 +220,9 @@ def run_contracts(
             "transitive Forbidden contracts). See "
             f"{_CONTRACT_TYPES_URL}"
         )
+    # A config the caller named may be anywhere; one found here may not.
+    if archy_config is None:
+        refuse_unsafe_config(archy_yaml_path)
     notes: dict[str, tuple[str, ...]] = {}
     user_options = _derive_user_options(archy_yaml_path, project_dir, notes)
     warnings.warn(
