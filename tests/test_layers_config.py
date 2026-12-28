@@ -285,6 +285,26 @@ def test_discover_finds_config_in_parent(tmp_path: Path):
     assert discover_config(nested) == (tmp_path / "archy.yaml")
 
 
+@pytest.mark.parametrize("marker", [".git", ".hg", ".jj", ".svn", ".sl"])
+def test_discover_accepts_a_config_linked_within_any_repository(tmp_path: Path, marker: str):
+    (tmp_path / marker).mkdir()
+    (tmp_path / "archy.yaml").write_text("layers: {}\n")
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    (nested / "archy.yaml").symlink_to("../archy.yaml")
+    assert discover_config(nested) == nested / "archy.yaml"
+
+
+@pytest.mark.parametrize("marker", [".git", ".hg", ".jj", ".svn", ".sl"])
+def test_discover_refuses_a_config_linked_out_of_the_repository(tmp_path: Path, marker: str):
+    (tmp_path / "archy.yaml").write_text("layers: {}\n")
+    project = tmp_path / "project"
+    (project / marker).mkdir(parents=True)
+    (project / "archy.yaml").symlink_to("../archy.yaml")
+    with pytest.raises(LayerConfigError, match="symlink to a file outside"):
+        discover_config(project)
+
+
 def test_discover_returns_none_when_absent(tmp_path: Path):
     assert discover_config(tmp_path) is None
 

@@ -15,6 +15,7 @@ from typing import TypeGuard, cast
 import yaml
 from yaml.constructor import ConstructorError
 
+from archy.entrypoints import repo_root
 from archy.graph_discovery import validate_extra_roots
 from archy.layers_models import (
     ENTRYPOINTS_SOURCE,
@@ -413,7 +414,7 @@ def refuse_unsafe_config(path: Path) -> None:
 
     The project is the repository holding it, or its own directory outside one.
     """
-    project = next((d for d in path.parents if (d / ".git").exists()), path.parent)
+    project = repo_root(path.parent) or path.parent
     reason = refusal(path, inside=project, limit=MAX_CONFIG_BYTES)
     if reason is not None:
         raise LayerConfigError(f"refusing to read {path}: {reason.replace('scanned', 'project')}")
