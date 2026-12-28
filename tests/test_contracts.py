@@ -264,6 +264,26 @@ def _write_two_module_fixture(root: Path) -> None:
     (pkg / "store.py").write_text("from top import api  # noqa: F401\n")
 
 
+def _write_store_to_api_rule(root: Path, *, store_pattern: str) -> None:
+    """An `archy.yaml` forbidding store -> api, over the two-module fixture."""
+    (root / "archy.yaml").write_text(
+        textwrap.dedent(
+            f"""
+            layers:
+              api:
+                modules:
+                  - "top.api.**"
+              store:
+                modules:
+                  - "{store_pattern}"
+            forbid:
+              - {{from: store, to: api}}
+            """
+        ).strip()
+        + "\n"
+    )
+
+
 def test_a_glob_layer_pattern_still_catches_the_transitive_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -323,22 +343,7 @@ def test_a_layer_pattern_matching_no_module_is_not_reported_as_kept(
     that `kept` at exit 0 is indistinguishable from real protection (#435)."""
     _purge_top(monkeypatch)
     _write_two_module_fixture(tmp_path)
-    (tmp_path / "archy.yaml").write_text(
-        textwrap.dedent(
-            """
-            layers:
-              api:
-                modules:
-                  - "top.api.**"
-              store:
-                modules:
-                  - "top.*.handlers"
-            forbid:
-              - {from: store, to: api}
-            """
-        ).strip()
-        + "\n"
-    )
+    _write_store_to_api_rule(tmp_path, store_pattern="top.*.handlers")
     with pytest.warns(UserWarning, match="best-effort fallback"):
         result = run_contracts(tmp_path)
 
@@ -359,22 +364,7 @@ def test_a_contract_naming_an_absent_module_is_a_config_error(
     being broken rather than the config."""
     _purge_top(monkeypatch)
     _write_two_module_fixture(tmp_path)
-    (tmp_path / "archy.yaml").write_text(
-        textwrap.dedent(
-            """
-            layers:
-              api:
-                modules:
-                  - "top.api.**"
-              store:
-                modules:
-                  - "top.stoer.**"
-            forbid:
-              - {from: store, to: api}
-            """
-        ).strip()
-        + "\n"
-    )
+    _write_store_to_api_rule(tmp_path, store_pattern="top.stoer.**")
     with (
         pytest.warns(UserWarning, match="best-effort fallback"),
         pytest.raises(ContractsConfigError, match="not in the import graph"),
@@ -466,7 +456,6 @@ def test_run_contracts_prefers_importlinter_over_archy_yaml(
     # archy.yaml below would generate a *differently named* contract if the
     # fallback were taken, which is what makes the assertion below load-bearing.
     _write_fixture(tmp_path, with_violation=False)
-    # Add an archy.yaml that would generate a different contract if used.
     (tmp_path / "archy.yaml").write_text(
         textwrap.dedent(
             """
