@@ -15,6 +15,7 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.contracts import ContractsConfigError, run_contracts
 from archy.contracts_imports import ProjectImports
+from archy.layers import LayerConfigError
 
 pytest.importorskip("importlinter")
 
@@ -186,6 +187,16 @@ def test_a_discovered_config_linked_outside_is_not_quoted(tmp_path: Path, name: 
         run_contracts(project)
 
     assert "token-4f1a9" not in str(refused.value)
+
+
+def test_the_fallback_archy_yaml_linked_outside_is_refused(tmp_path: Path) -> None:
+    project = tmp_path / "proj"
+    project.mkdir()
+    (tmp_path / "other.yaml").write_text("layers: {}\n")
+    (project / "archy.yaml").symlink_to(tmp_path / "other.yaml")
+
+    with pytest.raises(LayerConfigError, match="symlink to a file outside"):
+        run_contracts(project)
 
 
 def test_a_pipe_behind_a_linked_directory_is_refused(tmp_path: Path) -> None:

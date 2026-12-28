@@ -1,6 +1,6 @@
 """Reading and validating `archy.yaml`: layers, forbid and required rules, scan options.
 
-archy:owns        discover_config, health_rules, load_config
+archy:owns        discover_config, health_rules, load_config, refuse_unsafe_config
 archy:mirrored-by health_rules -> archy.cli_history, archy.diff_since, archy.health,
                   archy.mcp_runs_diff, archy.smell_diff
 """
@@ -403,12 +403,12 @@ def discover_config(start: Path) -> Path | None:
     for directory in (current, *current.parents):
         candidate = directory / "archy.yaml"
         if candidate.exists():
-            _refuse_unsafe_config(candidate)
+            refuse_unsafe_config(candidate)
             return candidate
     return None
 
 
-def _refuse_unsafe_config(path: Path) -> None:
+def refuse_unsafe_config(path: Path) -> None:
     """Refuse a found config that is not an ordinary file of this project.
 
     The project is the repository holding it, or its own directory outside one.
