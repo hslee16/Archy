@@ -50,9 +50,7 @@ def _visit(
     return [], children
 
 
-def _child_entries(
-    child: ast.AST, prefix: str, in_class: bool
-) -> list[tuple[ast.AST, str, bool]]:
+def _child_entries(child: ast.AST, prefix: str, in_class: bool) -> list[tuple[ast.AST, str, bool]]:
     """Return zero or one pending entries for a child node."""
     if isinstance(child, Function):
         return [(child, prefix, in_class)]
