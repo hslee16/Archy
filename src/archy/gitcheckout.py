@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import IO
 
 from archy.gitcheckout_overlay import overlay_unarchived, through_link
+from archy.gitcheckout_unfiltered import unpack_unfiltered
 from archy.gitcmd import git_command, git_env
 from archy.gitlog import require_commit
 
@@ -131,6 +132,18 @@ def _drop_absent_sparse_paths(repo: Path, extracted: Path) -> None:
     resolved every cycle whose member was left out (#1623). A skip-worktree path
     that is still on disk stays, because the current scan can still read it.
     """
+    for name in _skip_worktree_paths(repo):
+        if (repo / name).exists() or through_link(extracted, name):
+            continue
+        target = extracted / name
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink(missing_ok=True)
+
+
+def _skip_worktree_paths(repo: Path) -> Iterator[str]:
+    """The paths marked skip-worktree in `repo`; none when git cannot list them."""
     proc = subprocess.run(
         git_command(repo, "ls-files", "-v", "-z"),
         capture_output=True,
@@ -140,16 +153,8 @@ def _drop_absent_sparse_paths(repo: Path, extracted: Path) -> None:
         return
     for entry in proc.stdout.split(b"\0"):
         tag, _, raw = entry.partition(b" ")
-        if tag != b"S" or not raw:
-            continue
-        name = raw.decode("utf-8", "surrogateescape")
-        if (repo / name).exists() or through_link(extracted, name):
-            continue
-        target = extracted / name
-        if target.is_dir() and not target.is_symlink():
-            shutil.rmtree(target)
-        else:
-            target.unlink(missing_ok=True)
+        if tag == b"S" and raw:
+            yield raw.decode("utf-8", "surrogateescape")
 
 
 @contextmanager
@@ -248,39 +253,7 @@ def _unpack(tarball: IO[bytes], into: Path) -> None:
         if hasattr(tarfile, "data_filter"):
             archive.extractall(into, members=members, filter="data")
         else:
-            _unpack_unfiltered(archive, members, into)
-
-
-def _unpack_unfiltered(
-    archive: tarfile.TarFile, members: list[tarfile.TarInfo], into: Path
-) -> None:
-    """Extract `members` without letting any of them write outside `into`.
-
-    Files and directories go first, so none is written through a link. Each link is
-    then made under real directories only, and all are resolved once all exist,
-    since one link can change where another leads.
-    """
-    links: list[tarfile.TarInfo] = []
-    for member in members:
-        parts = member.name.split("/")
-        if os.path.isabs(member.name) or ".." in parts:
-            raise tarfile.TarError(f"{member.name!r} is outside the destination")
-        if member.issym():
-            if os.path.isabs(member.linkname):
-                raise tarfile.TarError(f"{member.name!r} is a link to an absolute path")
-            links.append(member)
-        elif member.isreg() or member.isdir():
-            archive.extract(member, into)
-        else:
-            raise tarfile.TarError(f"{member.name!r} is a special file")
-    for link in links:
-        if through_link(into, link.name):
-            raise tarfile.TarError(f"{link.name!r} is inside a linked directory")
-        archive.extract(link, into)
-    inside = into.resolve()
-    for link in links:
-        if not Path(os.path.realpath(into / link.name)).is_relative_to(inside):
-            raise tarfile.TarError(f"{link.name!r} would link outside the destination")
+            unpack_unfiltered(archive, members, into)
 
 
 def _find_case_collision(members: list[tarfile.TarInfo]) -> tuple[str, str] | None:

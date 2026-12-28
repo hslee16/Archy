@@ -74,18 +74,23 @@ def _check_id(contract_id: object, label: object) -> None:
         raise ValueError(f"the `id` of contract {label!r} must be a string")
 
 
-def _check_contract_types(entries: list[str]) -> None:
-    if not isinstance(entries, list):
-        raise ValueError(
-            "`contract_types` must be a list of `name: module.Class` entries "
-            "(in an INI file, each on its own line below the key)"
-        )
+def _refuse_unless_allowed(entries: list[str]) -> None:
+    """Custom contract types are the project's own code, so they need an opt-in."""
     if entries and os.environ.get(ALLOW_CUSTOM_TYPES_ENV) != "1":
         raise ValueError(
             "`contract_types` names Python classes that import-linter would import and run, "
             "so archy refuses it by default. If you trust this project's code, set "
             f"{ALLOW_CUSTOM_TYPES_ENV}=1 in the environment that runs archy"
         )
+
+
+def _check_contract_types(entries: list[str]) -> None:
+    if not isinstance(entries, list):
+        raise ValueError(
+            "`contract_types` must be a list of `name: module.Class` entries "
+            "(in an INI file, each on its own line below the key)"
+        )
+    _refuse_unless_allowed(entries)
     for entry in entries:
         _check_contract_type(entry)
 

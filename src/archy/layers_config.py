@@ -216,13 +216,17 @@ def _load_yaml(path: Path) -> object:
 def _yaml_problem(exc: Exception) -> str:
     """What is wrong and where, without the lines of the file that PyYAML quotes."""
     if isinstance(exc, yaml.MarkedYAMLError):
-        mark = exc.problem_mark or exc.context_mark
-        where = "" if mark is None else f"line {mark.line + 1}, column {mark.column + 1}"
-        said = ": ".join(part for part in (exc.context, exc.problem) if part)
-        return ", ".join(part for part in (said, where) if part)
+        return _marked_problem(exc)
     if isinstance(exc, (yaml.YAMLError, ValueError, RecursionError)):
         return str(exc)
     return f"a value could not be built ({type(exc).__name__})"
+
+
+def _marked_problem(exc: yaml.MarkedYAMLError) -> str:
+    mark = exc.problem_mark or exc.context_mark
+    where = "" if mark is None else f"line {mark.line + 1}, column {mark.column + 1}"
+    said = ": ".join(part for part in (exc.context, exc.problem) if part)
+    return ", ".join(part for part in (said, where) if part)
 
 
 def _parse_exclude(raw: object, path: Path) -> list[str]:

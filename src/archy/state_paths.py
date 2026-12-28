@@ -5,10 +5,10 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file, printable, read_saved,
-                  reject_forging_strings
+                  guard_state_dir, guard_state_file, guard_state_output, printable,
+                  read_saved, reject_forging_strings
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
-                  guard_state_file -> archy.cli_history, archy.diff, archy.history,
+                  guard_state_file -> archy.cli_history, archy.history,
                   printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
                   reject_forging_strings -> archy.diff, archy.dsm_io
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import subprocess
 from pathlib import Path
+from typing import TypeVar
 
 from archy.gitcmd import git_command, git_env
 from archy.source_files import RefusedFileError, read_capped, read_source
@@ -30,6 +31,8 @@ _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 
 # Caches this process has already thrown away and now owns.
 _rebuilt: set[Path] = set()
+
+_Payload = TypeVar("_Payload")
 
 
 class UnsafeStatePathError(ValueError):
@@ -54,12 +57,12 @@ def printable(value: str) -> str:
     return repr(value).replace("##[", "## [") if _forges_output(value) else value
 
 
-def reject_forging_strings(path: Path, payload: object) -> None:
-    """Refuse a saved file holding a string that would start its own output line.
+def reject_forging_strings(path: Path, payload: _Payload) -> _Payload:
+    """`payload`, refused when a string in it would start its own output line.
 
     Snapshots are committed, and their names are printed as they are.
     """
-    pending = [payload]
+    pending: list[object] = [payload]
     while pending:
         item = pending.pop()
         if isinstance(item, dict):
@@ -70,6 +73,7 @@ def reject_forging_strings(path: Path, payload: object) -> None:
             raise UnsafeStatePathError(
                 f"{path} holds a line break or log command inside a value, so it was not used"
             )
+    return payload
 
 
 def guard_state_dir(path: Path) -> None:
@@ -129,6 +133,12 @@ def guard_output_link(path: Path) -> None:
     )
 
 
+def guard_state_output(path: Path) -> None:
+    """Both refusals for a write to a path the caller may have named."""
+    guard_state_file(path)
+    guard_output_link(path)
+
+
 def guard_cache_file(path: Path) -> None:
     """`guard_state_file` for the parse cache and its SQLite sidecars.
 
@@ -145,17 +155,23 @@ def guard_cache_file(path: Path) -> None:
         return
     tracked = _tracked_by_git(path)
     if tracked is None:
-        # Once per process: after that the files are the ones this process wrote.
-        if path.resolve() not in _rebuilt:
-            for stale in files:
-                stale.unlink(missing_ok=True)
-            # Only now: a delete that failed must be tried again.
-            _rebuilt.add(path.resolve())
+        _delete_once(path, files)
     elif tracked:
         raise UnsafeStatePathError(
             f"{path} is tracked by git, and archy will not read a parse cache that came with "
             f"the repository. Remove it with `git rm -rf {STATE_DIR}/{path.name}`."
         )
+
+
+def _delete_once(path: Path, files: tuple[Path, ...]) -> None:
+    """Delete the cache at `path` and its sidecars, once per process."""
+    # After that the files are the ones this process wrote.
+    if path.resolve() in _rebuilt:
+        return
+    for stale in files:
+        stale.unlink(missing_ok=True)
+    # Only now: a delete that failed must be tried again.
+    _rebuilt.add(path.resolve())
 
 
 def _tracked_by_git(path: Path) -> bool | None:

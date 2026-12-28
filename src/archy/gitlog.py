@@ -566,7 +566,7 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     for path, old in _gitlinks(repo, ref).items():
         # git is told not to look inside submodules, so a checked-out one is asked
         # here even when the diff did not name it.
-        if path in present or path in removed or (repo / path / ".git").exists():
+        if path in present | removed or (repo / path / ".git").exists():
             expanded, gone = _submodule_changes(repo, path, old)
             present.update(expanded)
             removed.update(gone)
@@ -615,16 +615,14 @@ def _submodule_changes(repo: Path, path: str, old: str) -> tuple[set[str], set[s
     present: set[str] = set()
     removed: set[str] = set()
     new = head.stdout.strip()
-    if new != old:
-        changed = _git_z_optional(sub, "diff", "--name-status", "-z", "-M", old, new)
-        moved, gone = _status_paths(iter(changed))
-        present.update(f"{path}/{name}" for name in moved)
-        removed.update(f"{path}/{name}" for name in gone)
+    # Committed since the recorded gitlink, then in the working tree, then staged.
+    committed = [("--name-status", "-z", "-M", old, new)] if new != old else []
     for args in (
-        ("diff", "--name-status", "-z", "-M", "HEAD"),
-        ("diff", "--cached", "--name-status", "-z", "-M", "HEAD"),
+        *committed,
+        ("--name-status", "-z", "-M", "HEAD"),
+        ("--cached", "--name-status", "-z", "-M", "HEAD"),
     ):
-        moved, gone = _status_paths(iter(_git_z_optional(sub, *args)))
+        moved, gone = _status_paths(iter(_git_z_optional(sub, "diff", *args)))
         present.update(f"{path}/{name}" for name in moved)
         removed.update(f"{path}/{name}" for name in gone)
     present.update(

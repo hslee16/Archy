@@ -1,8 +1,9 @@
 """Reading files a scanned repository controls, without blocking or over-reading.
 
 A committed symlink can point at a pipe, a device or a file anywhere on the
-machine, so nothing is opened before it is known to be an ordinary file of a
-bounded size.
+machine, so `read_source` opens nothing before it is known to be an ordinary file
+of a bounded size. `read_capped` only bounds how much is read, for callers that
+vouch for the file type or accept a pipe.
 
 archy:owns        RefusedFileError, read_capped, read_source, read_source_text, refusal
 archy:mirrored-by RefusedFileError -> archy.conventions_collect,
@@ -10,7 +11,8 @@ archy:mirrored-by RefusedFileError -> archy.conventions_collect,
                   read_capped -> archy.layers_config, archy.state_paths,
                   read_source_text -> archy.affected_workspace, archy.entrypoints,
                   archy.health, archy.hotspots, archy.smell_diff,
-                  refusal -> archy.contracts, archy.graph_discovery, archy.layers_config
+                  refusal -> archy.contracts, archy.contracts_sources,
+                  archy.graph_discovery, archy.layers_config
 """
 
 from __future__ import annotations

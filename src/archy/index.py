@@ -340,12 +340,22 @@ def _prune(conn: sqlite3.Connection, paths: list[str]) -> None:
         conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in paths])
 
 
+def _skipped_source_parse(module: Module) -> ParseResult | None:
+    """The fixed parse of a skipped file, else None; a leaf is left to the cache."""
+    if not module.skipped or leaf_parse(module.path) is not None:
+        return None
+    return unread_parse(module)
+
+
 def sync(
     conn: sqlite3.Connection, modules: list[Module]
 ) -> tuple[dict[str, ParseResult], SyncStats]:
     """Bring the cache in line with `modules` and return parse results by qualname.
 
-    For each module: compare nanosecond mtime and ctime, inode and size. Reuse a
+    A skipped source file is never opened: it gets the unread parse, has no cache
+    row, and counts as neither reparsed nor unchanged.
+
+    For each other module: compare nanosecond mtime and ctime, inode and size. Reuse a
     matching row only when its mtime is more than RACY_MARGIN_NS older than the
     row's parse start time; otherwise hash to guard against racily clean stat matches. Reuse the
     row if the hash matches, refreshing its stat key and parse time. Re-parse when neither does,
@@ -362,8 +372,8 @@ def sync(
     reparsed = unchanged = 0
 
     for module in modules:
-        unread = unread_parse(module) if module.skipped else None
-        if unread is not None and leaf_parse(module.path) is None:
+        unread = _skipped_source_parse(module)
+        if unread is not None:
             # Never opened, and no cache row: its stale one is pruned below.
             results[module.qualname] = unread
             continue

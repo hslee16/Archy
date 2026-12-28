@@ -129,13 +129,7 @@ def check(
     tool has nested contracts under `archy_check(contracts=True)` since v0.41;
     this is the same capability on the command line, where it was missing.
     """
-    try:
-        config_path, config = _check_config(path, config_path)
-    except LayerConfigError as exc:
-        if fmt != "github":
-            raise
-        # The message can quote the config, which the runner would read.
-        raise LayerConfigError(inert_text(str(exc))) from exc
+    config_path, config = _check_config_for(fmt, path, config_path)
     run = _check_scan(path, config_path, config)
     if with_contracts:
         outcome = _run_check_contracts(path, contracts_config, config_path)
@@ -143,32 +137,47 @@ def check(
 
     if fmt == "json":
         click.echo(json.dumps(_check_payload(run), indent=2, sort_keys=True))
+    elif fmt == "github":
+        _echo_check_github(run, path, show_unlayered=show_unlayered)
     else:
-        if fmt == "github":
-            presence_failure = (
-                f"FAIL: {run.coverage.layers_present} layer(s) present, "
-                f"min_layers_present is {run.config.min_layers_present}"
-                if run.presence_fails
-                else None
-            )
-            for line in github_lines(
-                check_annotations(
-                    run.violations,
-                    run.reach_violations,
-                    root=path,
-                    sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
-                    presence_failure=presence_failure,
-                    unparsed_files=run.unparsed_files,
-                )
-            ):
-                click.echo(line)
-            with contextlib.redirect_stdout(io.StringIO()) as report:
-                _echo_check_text(run, show_unlayered=show_unlayered)
-            click.echo(inert_text(report.getvalue()), nl=False)
-        else:
-            _echo_check_text(run, show_unlayered=show_unlayered)
+        _echo_check_text(run, show_unlayered=show_unlayered)
     if _check_fails(run):
         sys.exit(1)
+
+
+def _check_config_for(fmt: str, path: Path, config_path: Path | None) -> tuple[Path, LayerConfig]:
+    """`_check_config`, with a refusal made inert for the format that a runner reads."""
+    try:
+        return _check_config(path, config_path)
+    except LayerConfigError as exc:
+        if fmt != "github":
+            raise
+        # The message can quote the config, which the runner would read.
+        raise LayerConfigError(inert_text(str(exc))) from exc
+
+
+def _echo_check_github(run: _CheckRun, path: Path, *, show_unlayered: bool) -> None:
+    """The annotations, then the text report with its workflow commands disarmed."""
+    presence_failure = (
+        f"FAIL: {run.coverage.layers_present} layer(s) present, "
+        f"min_layers_present is {run.config.min_layers_present}"
+        if run.presence_fails
+        else None
+    )
+    for line in github_lines(
+        check_annotations(
+            run.violations,
+            run.reach_violations,
+            root=path,
+            sdp_violations=run.sdp_violations if run.config.sdp.mode == "error" else (),
+            presence_failure=presence_failure,
+            unparsed_files=run.unparsed_files,
+        )
+    ):
+        click.echo(line)
+    with contextlib.redirect_stdout(io.StringIO()) as report:
+        _echo_check_text(run, show_unlayered=show_unlayered)
+    click.echo(inert_text(report.getvalue()), nl=False)
 
 
 class _CheckRun(BaseModel):

@@ -82,12 +82,7 @@ from archy.scan_receipt import (
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.state_paths import (
-    guard_output_link,
-    guard_state_file,
-    read_saved,
-    reject_forging_strings,
-)
+from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
 from archy.strict_coverage import scope_fields
 
 
@@ -311,8 +306,7 @@ def _sorted_smells(smells: SmellInventory) -> dict[str, object]:
 def write_snapshot(
     snap: Snapshot, path: Path, *, findings_only: bool = False, with_smells: bool = False
 ) -> None:
-    guard_state_file(path)
-    guard_output_link(path)
+    guard_state_output(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = snapshot_to_dict(snap, findings_only=findings_only, with_smells=with_smells)
     path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
@@ -335,9 +329,7 @@ def read_snapshot(path: Path) -> Snapshot | None:
 
 def _read_payload(path: Path) -> dict[str, object]:
     """The JSON object in `path`, or the ValueError that says why it is not one."""
-    payload = _json_object(path, _read_text(path))
-    reject_forging_strings(path, payload)
-    return payload
+    return reject_forging_strings(path, _json_object(path, _read_text(path)))
 
 
 def _read_text(path: Path) -> str:

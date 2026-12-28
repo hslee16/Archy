@@ -407,7 +407,7 @@ def _write_layers_config(root: Path, *, layers: tuple[str, ...]) -> None:
 def test_a_layers_contract_with_an_absent_required_layer_is_a_config_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Why `_expression_coverage` does not descend into `LayersContract.layers`.
+    """Why `expression_coverage` does not descend into `LayersContract.layers`.
 
     import-linter refuses to run at all when a required layer's module is
     absent, so the vacuity flag has nothing to add: there is no silent pass to

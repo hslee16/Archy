@@ -13,6 +13,7 @@ its content there even when it has since been untracked and ignored. The scan re
 Python and `archy.yaml` only, so nothing else is copied.
 
 archy:owns        overlay_unarchived, through_link
+archy:mirrored-by through_link -> archy.gitcheckout, archy.gitcheckout_unfiltered
 """
 
 from __future__ import annotations

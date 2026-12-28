@@ -103,17 +103,19 @@ def read_dsm(path: Path) -> DSM | None:
         )
     saved = read_saved(path)
     try:
-        payload = json.loads(saved)
-        reject_forging_strings(path, payload)
-        return dsm_from_dict(payload)
+        return dsm_from_dict(reject_forging_strings(path, json.loads(saved)))
     except UnsafeStatePathError:
         raise  # already says why
     except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:
-        if isinstance(exc, KeyError):
-            missing = exc.args[0] if exc.args else exc
-            reason = f"missing {missing!r}"
-        else:
-            reason = str(exc)
-        raise ValueError(
-            f"{path} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
-        ) from exc
+        raise _not_a_snapshot(path, exc) from exc
+
+
+def _not_a_snapshot(path: Path, exc: Exception) -> ValueError:
+    if isinstance(exc, KeyError):
+        missing = exc.args[0] if exc.args else exc
+        reason = f"missing {missing!r}"
+    else:
+        reason = str(exc)
+    return ValueError(
+        f"{path} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
+    )
