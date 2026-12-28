@@ -20,9 +20,10 @@ def test_it_holds_the_one_write_permission_it_needs_and_no_other():
     assert DOC["permissions"] == {"contents": "write"}
 
 
-def test_two_merges_queue_instead_of_cancelling_a_write_in_flight():
-    assert DOC["concurrency"]["group"] == "archy-history"
-    assert DOC["concurrency"]["cancel-in-progress"] is False
+def test_no_concurrency_group_can_cancel_a_merges_run():
+    """A group keeps one pending run and cancels the others, which lost rows."""
+    assert "concurrency" not in DOC
+    assert "concurrency" not in DOC["jobs"]["history"]
 
 
 def test_it_records_with_the_local_action():
@@ -31,3 +32,10 @@ def test_it_records_with_the_local_action():
 
     assert len(action) == 1
     assert action[0]["with"] == {"command": "history", "record": "true"}
+
+
+def test_it_publishes_the_chart_after_recording():
+    steps = DOC["jobs"]["history"]["steps"]
+    order = [s.get("uses") or s.get("run") for s in steps]
+
+    assert order.index("./") < order.index("uv run --python 3.12 python scripts/publish_score.py")

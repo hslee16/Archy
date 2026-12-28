@@ -9,6 +9,7 @@
 [![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 [![License](https://img.shields.io/pypi/l/archy.svg)](https://github.com/hslee16/archy/blob/main/LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hslee16/archy/badges/score.svg)](https://glama.ai/mcp/servers/hslee16/archy)
+[![archy score](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/hslee16/archy/archy-history/chart/score.json)](https://github.com/hslee16/archy/tree/archy-history)
 
 **archy checks that a Python project's imports still match the architecture you intended.**
 
@@ -165,7 +166,7 @@ This registers the archy MCP server with the agents it detects, after asking. De
 
 ## archy on itself
 
-![Line chart of the overall score of the archy repository, one value per day since May 2026.](https://raw.githubusercontent.com/hslee16/archy/main/docs/assets/score-history.png)
+![Line chart of the overall score of the archy repository, one value per day since May 2026.](https://raw.githubusercontent.com/hslee16/archy/archy-history/chart/score-history.png)
 
 Every merge records a row on the [`archy-history` branch](https://github.com/hslee16/archy/tree/archy-history). Earlier days were scored afterwards with one version and one config.
 
