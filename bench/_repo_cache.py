@@ -48,8 +48,10 @@ def has_commit(target: Path, rev: str) -> bool:
 
 def clone(url: str, target: Path) -> None:
     """Leave an interrupted clone out of the cache. Only check out blobs at the requested pin."""
-    if target.is_symlink() or (target.exists() and not target.is_dir()):
-        raise OSError(f"Expected a cache directory at {target}")
+    if target.is_symlink():
+        raise OSError(f"Refusing to replace a cache symlink at {target}")
+    if target.exists() and not target.is_dir():
+        raise NotADirectoryError(f"Expected a cache directory at {target}")
     with tempfile.TemporaryDirectory(dir=target.parent) as staging:
         fresh = Path(staging) / "fresh"
         # Keep history for abbreviated pins and co-change, but skip the default branch's files.
