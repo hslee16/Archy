@@ -57,17 +57,22 @@ def _entry(path: str, sha: str) -> dict[str, str]:
     return {"path": path, "mode": "100644", "type": "blob", "sha": sha}
 
 
-def publish(client: Client, main_sha: str, pictures: dict[str, bytes], head: str) -> bool:
-    """Commit the history rows and `pictures` on top of `head`; False if the branch moved."""
+def _history_entries(client: Client, head: str) -> list[dict[str, str]]:
+    """The history files at `head`, reused as they are. Nothing else is carried over."""
     tree = _call(client, "GET", f"git/commits/{head}")["tree"]["sha"]
     listed = _call(client, "GET", f"git/trees/{tree}?recursive=1")
     if listed.get("truncated"):
         raise HistoryError("the history branch is too large to list; not rewriting its tree")
-    entries = [
+    return [
         _entry(item["path"], item["sha"])
         for item in listed["tree"]
         if item["type"] == "blob" and item["path"].startswith(f"{HISTORY_DIR}/")
     ]
+
+
+def publish(client: Client, main_sha: str, pictures: dict[str, bytes], head: str) -> bool:
+    """Commit the history rows and `pictures` on top of `head`; False if the branch moved."""
+    entries = _history_entries(client, head)
     entries += [
         _entry(f"{CHART_DIR}/{name}", _blob(client, content)) for name, content in pictures.items()
     ]
