@@ -10,11 +10,16 @@ archy:owns        read_checked_options
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from importlinter.application.user_options import UserOptions
+
+# Read from the environment only: a setting the analysed project could write would
+# let that project opt itself in.
+ALLOW_CUSTOM_TYPES_ENV = "ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES"
 
 
 def read_checked_options(config_path: Path) -> UserOptions:
@@ -74,6 +79,12 @@ def _check_contract_types(entries: list[str]) -> None:
         raise ValueError(
             "`contract_types` must be a list of `name: module.Class` entries "
             "(in an INI file, each on its own line below the key)"
+        )
+    if entries and os.environ.get(ALLOW_CUSTOM_TYPES_ENV) != "1":
+        raise ValueError(
+            "`contract_types` names Python classes that import-linter would import and run, "
+            "so archy refuses it by default. If you trust this project's code, set "
+            f"{ALLOW_CUSTOM_TYPES_ENV}=1 in the environment that runs archy"
         )
     for entry in entries:
         _check_contract_type(entry)

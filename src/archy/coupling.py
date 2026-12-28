@@ -59,10 +59,10 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.disk_names import DiskNames
+from archy.gitcmd import git_command, git_env
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
-    git_env,
     normalize_py_path,
     parse_name_status_z,
     resolve_repo_root,
@@ -205,17 +205,15 @@ def _log_command(repo_root: Path, since: str | None) -> list[str]:
     # so the `R` records the rename-folding relies on are always present. `-z`
     # keeps quotes, tabs, backslashes and newlines in paths raw; without it git
     # C-quotes them and they never join to a graph node (#1628).
-    cmd = [
-        "git",
-        "-C",
-        str(repo_root),
+    cmd = git_command(
+        repo_root,
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",
-    ]
+    )
     if since:
         cmd.extend(resolve_since_log_args(repo_root, since))
     return cmd

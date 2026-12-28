@@ -2,8 +2,9 @@
 
 Shared by the cold build and the cached index, below both.
 
-archy:owns        leaf_parse, unreadable_parse
+archy:owns        leaf_parse, unread_parse, unreadable_parse
 archy:mirrored-by leaf_parse -> archy.graph, archy.index,
+                  unread_parse -> archy.conventions_collect, archy.graph, archy.index,
                   unreadable_parse -> archy.graph, archy.index
 """
 
@@ -12,6 +13,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.graph_discovery import _is_extension_or_stub_leaf
+from archy.graph_models import Module
 from archy.parse_models import ParseResult
 
 _EMPTY_PARSE = ParseResult(imports=(), has_errors=False)
@@ -28,6 +30,18 @@ def leaf_parse(path: Path) -> ParseResult | None:
 
 
 _UNREADABLE_PARSE = ParseResult(imports=(), has_errors=True)
+
+
+def unread_parse(module: Module) -> ParseResult | None:
+    """The fixed parse for a module that is never opened (a leaf or a skipped file), else None.
+
+    A skipped file is flagged like one that did not parse, so every surface that
+    lists unparsed files names it.
+    """
+    leaf = leaf_parse(module.path)
+    if leaf is not None or module.skipped is None:
+        return leaf
+    return _UNREADABLE_PARSE
 
 
 def unreadable_parse(path: Path) -> ParseResult | None:

@@ -159,6 +159,14 @@ def render(base: dict[str, object] | None, head: dict[str, object] | None, base_
 Finding = tuple[str, str, str]  # (path, function, smell): a finding's identity
 
 
+def _prose(value: object) -> str:
+    """`_text` for a value placed outside a code span, where markdown would act on it."""
+    # Brackets cover links and images; parentheses alone do nothing and are common.
+    escaped = re.sub(r"([\\\[\]<>*_~|&])", r"\\\1", _text(value))
+    # A word joiner keeps `@name` and `://` readable without notifying or linking.
+    return escaped.replace("@", "@\u2060").replace("://", ":\u2060//")
+
+
 def _text(value: object) -> str:
     """Untrusted text made safe to put in a comment: one line, no backticks, capped."""
     cleaned = re.sub(r"[`\r\n\t]+", " ", str(value)).strip()
@@ -249,8 +257,8 @@ def _identity(f: dict[str, object]) -> Finding:
 
 def _finding_line(f: dict[str, object]) -> str:
     return (
-        f"- `{f['path']}:{f['line']}` `{f['function']}`: {f['smell']} "
-        f"({f['value']} {f['unit']}, flagged at {f['threshold']} or more)"
+        f"- `{f['path']}:{f['line']}` `{f['function']}`: {_prose(f['smell'])} "
+        f"({f['value']} {_prose(f['unit'])}, flagged at {f['threshold']} or more)"
     )
 
 
@@ -274,7 +282,11 @@ def _listed_loosenings(rules: list[str]) -> list[str]:
     if not rules:
         return []
     shown = rules[:MAX_LISTED]
-    lines = ["", f"**Loosened thresholds ({len(rules)}):**", *(f"- {rule}" for rule in shown)]
+    lines = [
+        "",
+        f"**Loosened thresholds ({len(rules)}):**",
+        *(f"- {_prose(rule)}" for rule in shown),
+    ]
     if len(rules) > len(shown):
         lines.append(f"- ... and {len(rules) - len(shown)} more not shown")
     return lines

@@ -27,6 +27,7 @@ from archy.mcp import create_server
 from archy.mcp_compat import ToolError
 from archy.mcp_runs import run_health
 from archy.mcp_tool_descriptions import ARCHY_HEALTH_DESCRIPTION
+from archy.source_files import read_source_text
 from tests.mcp_helpers import call_tool
 
 
@@ -419,7 +420,7 @@ def test_unreadable_file_is_skipped_and_the_scan_continues(
 ):
     root = sibling_packages
     blocked = root / "app" / "core.py"
-    read = Path.read_text
+    read = read_source_text
 
     # chmod cannot reliably deny a read on Windows or when running as root.
     def refuse(self: Path, *args, **kwargs):
@@ -427,7 +428,7 @@ def test_unreadable_file_is_skipped_and_the_scan_continues(
             raise PermissionError("denied")
         return read(self, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_text", refuse)
+    monkeypatch.setattr("archy.health.read_source_text", refuse)
     runner = CliRunner()
     text = runner.invoke(main, ["health", str(root)])
     assert text.exit_code == 0, text.output

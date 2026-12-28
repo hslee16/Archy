@@ -19,6 +19,8 @@ why the rule applied to a module the author never named.
 
 archy:owns        Pyproject, declared_targets, derive_entrypoints, read_pyprojects,
                   repo_root
+archy:mirrored-by repo_root -> archy.contracts, archy.mcp_runs_core,
+                  archy.mcp_tools_common
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from typing import cast
 
 import tomli
 from pydantic import BaseModel, ConfigDict
+
+from archy.source_files import read_source_text
 
 MAIN_GUARD = 'top-level `if __name__ == "__main__":` guard'
 MAIN_MODULE = "`__main__.py` module"
@@ -135,7 +139,7 @@ def read_pyprojects(root: Path, paths: Iterable[Path]) -> tuple[Pyproject, ...]:
 
 def _read_pyproject(path: Path) -> Pyproject:
     try:
-        return Pyproject(path=path, text=path.read_text(encoding="utf-8"))
+        return Pyproject(path=path, text=read_source_text(path))
     except (OSError, UnicodeDecodeError) as exc:
         return Pyproject(path=path, error=str(exc))
 

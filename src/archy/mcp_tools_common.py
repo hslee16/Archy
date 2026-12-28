@@ -1,6 +1,7 @@
 """What every MCP tool registration shares: the tool annotations and the project-path check.
 
-archy:mirrored-by _project_dir -> archy.mcp_tools_check, archy.mcp_tools_conventions,
+archy:mirrored-by _inside_project -> archy.mcp_tools_check, archy.mcp_tools_graph,
+                  _project_dir -> archy.mcp_tools_check, archy.mcp_tools_conventions,
                   archy.mcp_tools_git, archy.mcp_tools_graph, archy.mcp_tools_health
 """
 
@@ -9,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from mcp.types import ToolAnnotations
+
+from archy.entrypoints import repo_root
 
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
@@ -37,6 +40,28 @@ true once a baseline could gate (`diff --strict`, #521): an auto-approved
 re-snapshot is exactly how a new cycle gets grandfathered. The strict gate
 refuses that file for the same reason; this annotation stops a client from
 running the overwrite without asking."""
+
+
+def _inside_project(root: Path, value: str, name: str) -> Path:
+    """`value`, anchored on `root`, refused when it leaves the project (links followed).
+
+    The project is the repository holding `root`, so a subdirectory of a monorepo can
+    still name a config at the top; outside a repository it is `root` itself.
+
+    Only the MCP surface does this: its caller may be allowed to reach nothing
+    but the project, where the CLI runs in the user's own shell. Judged before
+    anything is opened or probed, so the answer says nothing about the target.
+    """
+    target = root / value
+    try:
+        inside = target.resolve().is_relative_to(repo_root(root) or root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        inside = False
+    if not inside:
+        raise ValueError(f"{name} must be a path inside `path` or its repository; got {value!r}.")
+    if target.exists() and not (target.is_file() or target.is_dir()):
+        raise ValueError(f"{name} is not a regular file: {value!r}.")
+    return target
 
 
 def _project_dir(path: str) -> Path:

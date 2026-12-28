@@ -32,10 +32,14 @@ layers:
       - "archy.dsm_scope"
       - "archy.disk_names"
       - "archy.entrypoints"
+      - "archy.gitcmd"
       - "archy.gitlog"
       - "archy.instability"
       - "archy.reach"
       - "archy.risk"
+      - "archy.state_paths"
+      - "archy.source_files"
+      - "archy.glob_match"
   parser:
     modules:
       - "archy.parse_models"

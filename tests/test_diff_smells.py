@@ -30,6 +30,7 @@ from archy.smell_compare import (
     smells_from_raw,
 )
 from archy.smell_diff import collect_smells
+from archy.source_files import read_source_text
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 from tests.smell_diff_helpers import (
@@ -549,7 +550,7 @@ def test_without_a_fingerprint_a_move_is_not_assumed(tmp_path: Path):
 
 
 def test_a_file_that_cannot_be_read_is_skipped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    read = Path.read_text
+    read = read_source_text
 
     def refuse(self: Path, *args, **kwargs):
         if self.name == "locked.py":
@@ -558,7 +559,7 @@ def test_a_file_that_cannot_be_read_is_skipped(tmp_path: Path, monkeypatch: pyte
 
     (tmp_path / "locked.py").write_text(wide("f"))
     (tmp_path / "open.py").write_text(wide("g"))
-    monkeypatch.setattr(Path, "read_text", refuse)
+    monkeypatch.setattr("archy.smell_diff.read_source_text", refuse)
     inventory = collect_smells(tmp_path)
     assert [(s.path, s.reason) for s in inventory.skipped] == [("locked.py", "PermissionError: no")]
     assert [r.finding.path for r in inventory.records] == ["open.py"]

@@ -60,7 +60,7 @@ from archy.graph_models import (
     UnresolvedHint,
     effective_max_modules,
 )
-from archy.graph_parse import leaf_parse, unreadable_parse
+from archy.graph_parse import leaf_parse, unread_parse, unreadable_parse
 from archy.graph_reexports import _follow_reexport_chains
 from archy.graph_ref_scan import is_scanning_ref, scanning_ref
 from archy.graph_resolve import (
@@ -155,7 +155,7 @@ def _parse_modules(modules: list[Module]) -> dict[str, ParseResult]:
     parse_results: dict[str, ParseResult] = {}
     for m in modules:
         try:
-            parse_results[m.qualname] = leaf_parse(m.path) or parse_file(m.path)
+            parse_results[m.qualname] = unread_parse(m) or parse_file(m.path)
         except OSError:
             unreadable = unreadable_parse(m.path)
             if unreadable is not None:

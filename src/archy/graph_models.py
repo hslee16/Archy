@@ -132,6 +132,8 @@ class Module(BaseModel):
     linked: bool = False
     # Other dotted names of this file: symlinks to it that are not modules (#1576).
     aliases: tuple[str, ...] = ()
+    # Why its source is never read (not a regular file, outside the scan, too large), else None.
+    skipped: str | None = None
 
 
 def effective_max_modules(configured: int | None) -> int | None:

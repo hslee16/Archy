@@ -33,6 +33,7 @@ from archy.index import (
     sync,
 )
 from archy.parser import ParseResult
+from archy.source_files import read_source
 
 
 def _write(root: Path, rel: str, body: str) -> Path:
@@ -582,15 +583,15 @@ def test_build_graph_cached_survives_vanished_file(project: Path, tmp_path: Path
     """If a file vanishes after the stat but before it is read, sync drops it; the
     cached build must keep assemble_graph's module list aligned with the parse
     results so it does not KeyError on the dropped module."""
-    real_read_bytes = Path.read_bytes
+    real_read = read_source
 
-    def flaky_read_bytes(self: Path) -> bytes:
+    def flaky_read(self: Path) -> bytes:
         if self.name == "b.py":
             self.unlink()  # really gone: a file that still exists is reported (#800)
             raise FileNotFoundError(self)
-        return real_read_bytes(self)
+        return real_read(self)
 
-    monkeypatch.setattr(Path, "read_bytes", flaky_read_bytes)
+    monkeypatch.setattr("archy.index.read_source", flaky_read)
 
     g = build_graph_cached(project, db_path=tmp_path / "index.db")  # must not raise
 

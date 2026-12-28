@@ -197,8 +197,11 @@ def test_acyclic_contract_nested_sets_cli_json(layers_project: tuple[Path, bool]
         ]
 
 
-def test_custom_contract_top_level_frozenset_is_sorted(tmp_path: Path) -> None:
+def test_custom_contract_top_level_frozenset_is_sorted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Built-ins only nest frozensets; custom types can return them at the top level."""
+    monkeypatch.setenv("ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES", "1")
     root = _make_two_module_project(tmp_path, cyclic=False)
     (root / ".importlinter").write_text(
         "[importlinter]\nroot_package = pkg\ncontract_types =\n"

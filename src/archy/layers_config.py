@@ -27,6 +27,7 @@ from archy.layers_models import (
 )
 from archy.layers_patterns import file_glob_problem, validate_layer_pattern, validate_pattern
 from archy.smell_thresholds import SMELL_FIELD, SMELLS, HealthRules, PathLimits, Thresholds
+from archy.source_files import read_capped, refusal
 
 # The keys `load_config` reads at each level, spelled out so a key it does NOT read
 # is an error rather than a silent no-op (#525). `forbidden:` for `forbid:` used to
@@ -61,6 +62,8 @@ _SDP_KEYS = ("enabled", "tolerance", "mode")
 
 
 _AFFECTED_KEYS = ("run_all_when_changed",)
+
+MAX_CONFIG_BYTES = 1024 * 1024
 
 _HEALTH_KEYS = ("smells", "paths")
 
@@ -191,7 +194,10 @@ def _load_yaml(path: Path) -> object:
     if not path.exists():
         raise LayerConfigError(f"config file not found: {path}")
     try:
-        return yaml.load(path.read_text(encoding="utf-8"), Loader=_StrictSafeLoader)
+        # Only the size is bounded here: a path the user names may be a pipe
+        # (`--config <(...)`). One the scan finds is checked by `discover_config`.
+        text = read_capped(path, MAX_CONFIG_BYTES).decode("utf-8")
+        return yaml.load(text, Loader=_StrictSafeLoader)
     except (OSError, UnicodeError) as exc:
         raise LayerConfigError(f"could not read config at {path}: {exc}") from exc
     # PyYAML's constructors leak these for a value they cannot build, such as
@@ -204,7 +210,19 @@ def _load_yaml(path: Path) -> object:
         AttributeError,
         RecursionError,
     ) as exc:
-        raise LayerConfigError(f"could not parse YAML at {path}: {exc!s}") from exc
+        raise LayerConfigError(f"could not parse YAML at {path}: {_yaml_problem(exc)}") from exc
+
+
+def _yaml_problem(exc: Exception) -> str:
+    """What is wrong and where, without the lines of the file that PyYAML quotes."""
+    if isinstance(exc, yaml.MarkedYAMLError):
+        mark = exc.problem_mark or exc.context_mark
+        where = "" if mark is None else f"line {mark.line + 1}, column {mark.column + 1}"
+        said = ": ".join(part for part in (exc.context, exc.problem) if part)
+        return ", ".join(part for part in (said, where) if part)
+    if isinstance(exc, (yaml.YAMLError, ValueError, RecursionError)):
+        return str(exc)
+    return f"a value could not be built ({type(exc).__name__})"
 
 
 def _parse_exclude(raw: object, path: Path) -> list[str]:
@@ -381,8 +399,20 @@ def discover_config(start: Path) -> Path | None:
     for directory in (current, *current.parents):
         candidate = directory / "archy.yaml"
         if candidate.exists():
+            _refuse_unsafe_config(candidate)
             return candidate
     return None
+
+
+def _refuse_unsafe_config(path: Path) -> None:
+    """Refuse a found config that is not an ordinary file of this project.
+
+    The project is the repository holding it, or its own directory outside one.
+    """
+    project = next((d for d in path.parents if (d / ".git").exists()), path.parent)
+    reason = refusal(path, inside=project, limit=MAX_CONFIG_BYTES)
+    if reason is not None:
+        raise LayerConfigError(f"refusing to read {path}: {reason.replace('scanned', 'project')}")
 
 
 def health_rules(start: Path) -> HealthRules:

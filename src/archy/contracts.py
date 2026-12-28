@@ -43,10 +43,10 @@ import configparser
 import contextlib
 import os
 import re
-import sys
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator
 from functools import partial
+from importlib.machinery import PathFinder
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,10 +54,13 @@ import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_imports import ProjectImports
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_spellings import forbidden_contracts
+from archy.entrypoints import repo_root
 from archy.graph import build_graph
+from archy.graph_discovery import is_unprintable_name
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
     LayerConfig,
@@ -66,6 +69,8 @@ from archy.layers import (
     is_floating_pattern,
     load_config,
 )
+from archy.layers_config import MAX_CONFIG_BYTES
+from archy.source_files import refusal
 
 if TYPE_CHECKING:
     import networkx as nx
@@ -229,8 +234,13 @@ def run_contracts(
         UserWarning,
         stacklevel=2,
     )
-    with _ProjectOnSysPath(project_dir):
-        result = _drive_import_linter(user_options=user_options, derived_from=str(archy_yaml_path))
+    with ProjectImports(project_dir) as imports:
+        result = _drive_import_linter(
+            vet_dir=project_dir,
+            imports=imports,
+            user_options=user_options,
+            derived_from=str(archy_yaml_path),
+        )
     return _with_notes(result, notes)
 
 
@@ -251,15 +261,28 @@ def _discovered_config(project_dir: Path) -> Path | None:
     section, since most projects have those files for other tools (#1227).
     """
     setup_cfg = project_dir / "setup.cfg"
-    if setup_cfg.is_file() and _cfg_has_section(setup_cfg):
+    if _is_config_file(setup_cfg, project_dir) and _cfg_has_section(setup_cfg):
         return setup_cfg
     candidate = project_dir / ".importlinter"
-    if candidate.is_file():
+    if _is_config_file(candidate, project_dir):
         return candidate
     pyproject = project_dir / "pyproject.toml"
-    if pyproject.is_file() and _toml_has_section(pyproject):
+    if _is_config_file(pyproject, project_dir) and _toml_has_section(pyproject):
         return pyproject
     return None
+
+
+def _is_config_file(path: Path, project_dir: Path) -> bool:
+    """Whether `path` is there to read; refused when archy will not read it.
+
+    It is found, not named by the caller, and a parse error quotes its lines.
+    """
+    if not path.is_file():
+        return False
+    reason = refusal(path, inside=repo_root(project_dir) or project_dir, limit=MAX_CONFIG_BYTES)
+    if reason is not None:
+        raise ContractsConfigError(f"contracts not run: {path}: {reason}")
+    return True
 
 
 def _cfg_has_section(path: Path) -> bool:
@@ -303,22 +326,94 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 
 
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
-    with _ProjectOnSysPath(project_dir):
+    with ProjectImports(project_dir) as imports:
         return _drive_import_linter(
-            config_path=config_path, vet_roots=partial(_reject_other_copies, project_dir)
+            vet_dir=project_dir,
+            imports=imports,
+            config_path=config_path,
+            vet_roots=partial(_reject_other_copies, project_dir),
         )
 
 
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     """The derived run's other-copy refusal, for a config read from a file (#1278).
 
+    Submodule roots and sources that would never finish reading are refused here too.
+
     A root `project_dir` does not hold is left alone: a config may name a package
     that is not there at all.
     """
     for root in _root_packages(user_options):
+        _reject_submodule_root(root)
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
+    _reject_unread_sources(project_dir, _root_packages(user_options))
+
+
+def _reject_submodule_root(root: str) -> None:
+    """Refuse `pkg.sub` when `pkg` holds code.
+
+    Looking such a name up imports `pkg`, which runs it, and grimp refuses the
+    name afterwards anyway. Each parent is located without being imported, in
+    whatever form it takes (source, bytecode, extension, plain module).
+    """
+    parts = root.split(".")
+    if len(parts) == 1:
+        return
+    spec = find_spec(parts[0])
+    for depth in range(1, len(parts)):
+        if spec is None:
+            return
+        if spec.has_location or spec.submodule_search_locations is None:
+            from grimp.exceptions import NotATopLevelModule
+
+            # The class grimp itself raises, so the refusal reads as it always has.
+            raise NotATopLevelModule()
+        # The leaf name alone: a dotted one needs the parent in `sys.modules`.
+        spec = PathFinder.find_spec(parts[depth], list(spec.submodule_search_locations))
+
+
+def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
+    """Refuse a run over a source that would hang it, or whose name could forge output.
+
+    grimp opens the files itself and offers no way to skip one, hence a refusal. A
+    link to an ordinary file outside the project is left alone, because projects
+    share packages that way. Runs inside `ProjectImports`, with the roots served,
+    so a package in `lib/` or anywhere else is checked where it is found.
+    """
+    for root in roots:
+        parts = root.split(".")
+        packages = dict.fromkeys(
+            (
+                project_dir.joinpath(*parts),
+                project_dir.joinpath("src", *parts),
+                *map(Path, import_locations(root)),
+            )
+        )
+        for package in packages:
+            for path in (package.with_name(f"{package.name}.py"), *_python_files(package)):
+                if is_unprintable_name(path.name):
+                    reason = "its name holds a line break or reads as a log command; rename it"
+                else:
+                    reason = None if path.is_dir() else refusal(path)
+                if reason is not None:
+                    # A name that could forge a line is shown escaped.
+                    shown = repr(str(path)) if is_unprintable_name(path.name) else path
+                    raise ContractsConfigError(f"contracts not run: {shown}: {reason}")
+
+
+def _python_files(package: Path) -> Iterator[Path]:
+    """Every `.py` file and every directory under `package`, linked ones included."""
+    seen: set[str] = set()
+    for folder, subfolders, files in os.walk(package, followlinks=True):
+        real = str(Path(folder).resolve())
+        if real in seen:
+            subfolders.clear()
+            continue
+        seen.add(real)
+        yield from (Path(folder, name) for name in files if name.endswith(".py"))
+        yield from (Path(folder, name) for name in subfolders)
 
 
 def _derive_user_options(
@@ -356,6 +451,8 @@ def _silenced_consoles() -> Iterator[None]:
 
 def _drive_import_linter(
     *,
+    vet_dir: Path,
+    imports: ProjectImports | None = None,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
@@ -386,6 +483,8 @@ def _drive_import_linter(
             os.chdir(config_path.parent)
             user_options = read_checked_options(config_path)
         _register_contract_types(user_options)
+        if imports is not None:
+            imports.serve(_root_packages(user_options))
         if vet_roots is not None:
             vet_roots(user_options)
         with _scanning_sources(), _silenced_consoles():
@@ -399,6 +498,7 @@ def _drive_import_linter(
         InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
         ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
     ) as exc:
+        _withhold_outside_source(exc, vet_dir)
         message = _refusal_message(exc, config_path, user_options, derived_from)
         raise ContractsConfigError(message) from exc
     finally:
@@ -473,6 +573,19 @@ def _register_contract_types(user_options: UserOptions) -> None:
         use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
 
 
+def _withhold_outside_source(exc: Exception, project_dir: Path) -> None:
+    """Drop the quoted line from a syntax error in a file outside the project.
+
+    A link can point at any file, and a file that is not Python fails to parse.
+    """
+    from grimp.exceptions import SourceSyntaxError
+
+    if isinstance(exc, SourceSyntaxError) and not (
+        Path(exc.filename).resolve().is_relative_to(project_dir)
+    ):
+        exc.text = None
+
+
 def _refusal_message(
     exc: Exception,
     config_path: Path | None,
@@ -542,8 +655,8 @@ def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
 
     Only a directory whose subtree holds a `.py` file is reported, so a data or
     docs directory stays quiet. A root with no `__init__.py` is a namespace
-    package and is left to import-linter. Must run while the project is on
-    `sys.path`, since the root is located the way import-linter locates it.
+    package and is left to import-linter. Must run inside `ProjectImports`,
+    with the roots served, so the root is located as import-linter locates it.
     """
     found: list[str] = []
     for root in root_packages:
@@ -787,11 +900,12 @@ def _reject_unscanned_copies(graph: nx.DiGraph, roots: list[str], project_dir: P
     case when PATH is the package itself, so its parent is not on `sys.path`).
     A "kept" verdict would then describe code nobody checked (#1222).
 
-    `find_spec` under the same `sys.path` is how grimp resolves a root, so this
+    `find_spec` under the same `ProjectImports` is how grimp resolves a root, so this
     sees what it will see, `sys.modules` included. A root it cannot resolve at
     all is left to import-linter, which says so.
     """
-    with _ProjectOnSysPath(project_dir):
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
         for root in roots:
             scanned = _scanned_dirs(graph, root)
             for location in import_locations(root):
@@ -826,36 +940,18 @@ def _engine_modules(roots: list[str], project_dir: Path) -> Collection[str]:
     """The modules import-linter will check.
 
     Leave invalid package names and syntax to the report. A failed source
-    read cannot give a verdict, so refuse before the second scan.
+    read cannot give a verdict, so refuse before the second scan. A source
+    archy refuses to read raises `ContractsConfigError` here.
     """
     import grimp
     from grimp.exceptions import GrimpException
 
-    try:
-        with _ProjectOnSysPath(project_dir), _scanning_sources():
-            return grimp.build_graph(*roots, cache_dir=None).modules
-    except (GrimpException, SyntaxError, ValueError):
-        return ()
-
-
-class _ProjectOnSysPath:
-    """Context manager that prepends `project_dir` and `project_dir/src` to
-    sys.path so import-linter's importlib lookup resolves the project
-    correctly when the user hasn't installed the package."""
-
-    def __init__(self, project_dir: Path) -> None:
-        self._project_dir = project_dir
-        self._added: list[str] = []
-
-    def __enter__(self) -> None:
-        for candidate in (self._project_dir, self._project_dir / "src"):
-            entry = str(candidate)
-            if candidate.is_dir() and entry not in sys.path:
-                sys.path.insert(0, entry)
-                self._added.append(entry)
-
-    def __exit__(self, *exc: object) -> None:
-        for entry in self._added:
-            with contextlib.suppress(ValueError):
-                sys.path.remove(entry)
-        self._added.clear()
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
+        # This is the first place grimp opens the sources.
+        _reject_unread_sources(project_dir, roots)
+        try:
+            with _scanning_sources():
+                return grimp.build_graph(*roots, cache_dir=None).modules
+        except (GrimpException, SyntaxError, ValueError):
+            return ()

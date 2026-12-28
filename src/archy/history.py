@@ -29,9 +29,11 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from archy import __version__
-from archy.gitlog import git_env, head_failure
+from archy.gitcmd import git_command, git_env
+from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
+from archy.state_paths import guard_state_file, read_saved
 
 
 class HistoryRow(BaseModel):
@@ -69,6 +71,7 @@ class HistoryRow(BaseModel):
 
 
 def append(history_path: Path, row: HistoryRow) -> None:
+    guard_state_file(history_path)
     history_path.parent.mkdir(parents=True, exist_ok=True)
     record = (json.dumps(row_to_dict(row), sort_keys=True) + "\n").encode("utf-8")
 
@@ -93,7 +96,7 @@ def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
     rows: list[HistoryRow] = []
     skipped = 0
 
-    for raw_line in history_path.read_bytes().splitlines():
+    for raw_line in read_saved(history_path).splitlines():
         line = raw_line.strip()
         if not line:
             continue
@@ -257,7 +260,7 @@ def record_warning(path: Path, commit: str | None) -> str | None:
 def _git(path: Path, *args: str) -> str | None:
     try:
         result = subprocess.run(
-            ["git", "-C", str(path), *args],
+            git_command(path, *args),
             capture_output=True,
             text=True,
             check=False,

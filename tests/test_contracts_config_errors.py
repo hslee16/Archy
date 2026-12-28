@@ -320,6 +320,8 @@ def test_a_config_of_the_wrong_shape_is_refused_on_every_surface(
     if case == "toml-int-id" and _VERSION < (2, 17):
         pytest.skip("ids are only validated from 2.17")
 
+    # Past the opt-in, so the shape of each entry is what gets judged.
+    monkeypatch.setenv("ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES", "1")
     _purge_top(monkeypatch)
     _write_fixture(tmp_path, with_violation=False)
     (tmp_path / ".importlinter").unlink()
@@ -403,5 +405,6 @@ def test_derived_contracts_empty_grimp_error_names_its_type(
     with pytest.raises(
         ContractsConfigError, match=r"contracts derived from archy\.yaml: GrimpException"
     ) as caught:
-        _drive_import_linter(user_options=UserOptions(session_options={}, contracts_options=[]))
+        options = UserOptions(session_options={}, contracts_options=[])
+        _drive_import_linter(vet_dir=Path.cwd(), user_options=options)
     assert isinstance(caught.value.__cause__, GrimpException)

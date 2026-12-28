@@ -197,6 +197,9 @@ in an untrusted folder, so a global install can show the same way. The first
 launch can also read "Disconnected" while `uvx` fetches archy for the first
 time; it connects once that finishes.
 
+With `--location local`, a file or folder that a link takes outside the project is refused, on
+install and uninstall alike: see [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
+
 ## Uninstalling
 
 `archy uninstall` is the inverse, and takes the same target and location flags:

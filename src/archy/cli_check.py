@@ -6,6 +6,8 @@ archy:gates       exit 1 (hardcoded), exit 2 (hardcoded), non-zero exit (hardcod
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 from collections.abc import Iterable
@@ -35,7 +37,7 @@ from archy.cli_render_check import (
     _violations_to_json,
     _violations_to_text,
 )
-from archy.cli_render_github import check_annotations, github_lines
+from archy.cli_render_github import check_annotations, github_lines, inert_text
 from archy.cli_render_history import _namespace_gap_lines, _namespace_gaps_to_json
 from archy.contracts import (
     ContractsConfigError,
@@ -50,6 +52,7 @@ from archy.graph import (
 from archy.graph_namespace import NamespaceGap
 from archy.layers import (
     LayerConfig,
+    LayerConfigError,
     LayerCoverage,
     ReachViolation,
     SdpViolation,
@@ -126,7 +129,13 @@ def check(
     tool has nested contracts under `archy_check(contracts=True)` since v0.41;
     this is the same capability on the command line, where it was missing.
     """
-    config_path, config = _check_config(path, config_path)
+    try:
+        config_path, config = _check_config(path, config_path)
+    except LayerConfigError as exc:
+        if fmt != "github":
+            raise
+        # The message can quote the config, which the runner would read.
+        raise LayerConfigError(inert_text(str(exc))) from exc
     run = _check_scan(path, config_path, config)
     if with_contracts:
         outcome = _run_check_contracts(path, contracts_config, config_path)
@@ -153,7 +162,11 @@ def check(
                 )
             ):
                 click.echo(line)
-        _echo_check_text(run, show_unlayered=show_unlayered)
+            with contextlib.redirect_stdout(io.StringIO()) as report:
+                _echo_check_text(run, show_unlayered=show_unlayered)
+            click.echo(inert_text(report.getvalue()), nl=False)
+        else:
+            _echo_check_text(run, show_unlayered=show_unlayered)
     if _check_fails(run):
         sys.exit(1)
 

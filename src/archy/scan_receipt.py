@@ -29,7 +29,9 @@ from pydantic import BaseModel, ConfigDict
 # 4: a `.py` file symlink is one module named for its place in the tree (#1575, #1576).
 # 5: a call on a parameter or local that shares an imported name is no edge (#1578).
 # 6: the modularity axis numbers modules by structure, not name (#1592).
-GRAPH_SEMANTICS = 6
+# 7: a `.py` link leading outside the scan, or a file that is not an ordinary one, is
+# a module whose source is not read.
+GRAPH_SEMANTICS = 7
 
 
 class ScanReceipt(BaseModel):

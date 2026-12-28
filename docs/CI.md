@@ -6,6 +6,13 @@ Running archy as a gate: the GitHub Action, the pre-commit hooks and the ratchet
 
 Every gate command uses the same three: `0` nothing to report, `1` a finding (a violation, a new cycle, a score drop), `2` archy could not check (a config error, an unresolvable `--since` ref, a missing or malformed baseline, a scan over `max_modules`, a root that cannot be read). Before the release that carries #1189, several of the `2` cases exited 1, so a script that tested for exactly `1` to mean "findings" should now treat `2` as a separate "could not check". CI that fails on any non-zero code, including the GitHub Action and the pre-commit hooks, is unaffected.
 
+## Checkouts and custom contracts
+
+archy never fetches, so check out with the history `--since` needs rather than a blobless or
+partial clone. A contracts config with `contract_types` needs
+`ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` in the job environment; set it only if the job does not
+run on untrusted pull requests. Details: [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
+
 ## Annotations on the pull request diff
 
 `--format github` (also on `archy diff`) prints one GitHub workflow command per finding before the usual text report, so a PR shows each new violation, cycle and required-reach failure (on `archy check`, also each SDP violation when `sdp.mode` is `error`, and a `min_layers_present` shortfall as an error with no file; on `archy diff`, each new SDP violation as a warning) at its import line from a read-only job. A file that did not parse cleanly gets a warning annotation on both, which fails nothing. Paths are anchored to the git top-level (or `GITHUB_WORKSPACE` when there is no git repo, else the working directory) so annotations match the repository files even when running from a subdirectory. GitHub shows 10 annotations per level per step; past that the last annotation says how many were not shown and the rest are printed as plain lines. On `archy diff` the annotations are errors under `--strict` and warnings otherwise; a refused strict verdict is annotated as an error too, so a red check never has no annotation. Under `--strict` four kinds stay warnings, because they do not fail the run: a cycle the ratchet carries (it sits inside one baseline cycle), a new SDP violation, a smell without `--strict-smells`, and a file that did not parse cleanly. The Action's `check` and `diff` commands use it.
@@ -15,7 +22,7 @@ Every gate command uses the same three: `0` nothing to report, `1` a finding (a 
 archy ships a composite action you can drop into any workflow:
 
 ```yaml
-- uses: hslee16/archy@v0.71.0
+- uses: hslee16/archy@v0.72.0
   with:
     command: score      # score | check | cycles | diff | history
     path: .
@@ -49,7 +56,7 @@ Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/hslee16/archy
-    rev: v0.71.0
+    rev: v0.72.0
     hooks:
       - id: archy-check          # layer rules from archy.yaml
       - id: archy-score-strict   # regression gate against last same-scope score

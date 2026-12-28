@@ -416,3 +416,22 @@ def test_main_reports_a_suppression_from_health_json_in_the_summary(
     assert "**Newly suppressed by `# archy: disable` (1):**" in block
     assert "`m.py:2` `f`" in block
     assert "Fixed" not in block
+
+
+def test_values_outside_code_spans_cannot_link_or_mention() -> None:
+    line = asd._finding_line(
+        {
+            "path": "a.py",
+            "line": 1,
+            "function": "f",
+            "smell": "@octocat [click](https://evil.example)",
+            "value": 9,
+            "unit": "![x](https://evil.example/p.png) <b>",
+            "threshold": 1,
+        }
+    )
+
+    assert "[click]" not in line and "![x]" not in line
+    assert "://" not in line
+    assert "<b>" not in line
+    assert "@octocat" not in line

@@ -37,7 +37,7 @@ from archy.mcp_tool_descriptions import (
     ARCHY_GRAPH_DESCRIPTION,
     ARCHY_IMPACT_DESCRIPTION,
 )
-from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _project_dir
+from archy.mcp_tools_common import _READ_ONLY_ANNOTATIONS, _inside_project, _project_dir
 
 
 def register_archy_impact(server: Server) -> None:
@@ -130,8 +130,11 @@ def register_archy_dsm(server: Server) -> None:
         package: str | None = None,
         baseline_path: str | None = None,
     ) -> DSMSummary | DSM | DSMDiff | DSMTooLargePayload | DSMErrorPayload:
+        root = _project_dir(path)
+        if baseline_path is not None:
+            _inside_project(root, baseline_path, "baseline_path")
         return run_dsm(
-            _project_dir(path),
+            root,
             response_format=response_format,
             group_by=group_by,
             weight=weight,

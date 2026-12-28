@@ -11,6 +11,12 @@ archy check path/to/project --config custom.yaml
 archy check path/to/project --format github   # in CI: annotate each violation on the PR diff
 ```
 
+## Limits
+
+Unreadable or oversized sources are skipped and listed as unparsed, a discovered `archy.yaml`
+must be a regular file of at most 1 MiB inside its repository, and globs are limited to 512
+characters: see [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:
@@ -260,7 +266,7 @@ Two configs, one concern each:
 
 When an import-linter config is present, `check --contracts` and `brief --contracts` run its contracts, not the `forbid:` rules in `archy.yaml`. The output names the file the contracts came from (`contracts.source`, with `contracts.derived_from_archy_yaml`), and if `archy.yaml` declares `forbid:` rules, `transitive_checked` is `false` with a reason saying those rules were not evaluated transitively.
 
-Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types/) for the full grammar.
+Reach for `.importlinter` as soon as you need transitive enforcement at all; the archy.yaml fallback is a zero-config onramp, not a feature target. See the [Flask `.importlinter` example](../bench/fixtures/flask_realworld.importlinter), and the [import-linter contract types reference](https://import-linter.readthedocs.io/en/stable/contract_types/) for the full grammar. Custom `contract_types` are refused unless `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` is set, because loading them runs code ([SAFETY.md](SAFETY.md#custom-contract-types)).
 
 Common case: forbid services from reaching `psycopg` but allow the sanctioned db library to do so:
 

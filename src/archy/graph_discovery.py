@@ -1,10 +1,10 @@
 """Finding a project's Python files and naming each one: package roots, qualnames, ignore rules.
 
-archy:owns        ScanWarning, UnmatchedExcludeWarning, UnparsedFileWarning,
-                  UnreadableDirectoryWarning, UnreadableSymlinkWarning,
-                  discover_modules, discover_with_unreadable, is_ignored_path,
-                  unmatched_excludes, unreadable_directories, validate_extra_roots,
-                  warn_unparsed
+archy:owns        ScanWarning, SkippedFileWarning, UnmatchedExcludeWarning,
+                  UnparsedFileWarning, UnreadableDirectoryWarning,
+                  UnreadableSymlinkWarning, discover_modules, discover_with_unreadable,
+                  is_ignored_path, is_unprintable_name, unmatched_excludes,
+                  unreadable_directories, validate_extra_roots, warn_unparsed
 archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
@@ -12,6 +12,7 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
                   archy.health, archy.simulate_move, archy.watcher,
+                  is_unprintable_name -> archy.contracts, archy.health,
                   unmatched_excludes -> archy.cli_check, archy.cli_history,
                   archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
@@ -41,6 +42,7 @@ from archy.graph_models import (
     ScanTooLargeError,
 )
 from archy.graph_ref_scan import current_ref
+from archy.source_files import refusal
 
 
 def validate_extra_roots(
@@ -175,6 +177,10 @@ class UnreadableSymlinkWarning(ScanWarning):
     """A symlink the scan could not follow, so the file behind it is missing."""
 
 
+class SkippedFileWarning(ScanWarning):
+    """A file or directory left unread, or out of the scan altogether."""
+
+
 class UnmatchedExcludeWarning(ScanWarning):
     """An `exclude:` entry that left nothing out (#1577)."""
 
@@ -184,6 +190,26 @@ class UnparsedFileWarning(ScanWarning):
 
 
 _UNPARSED_NAMED = 10
+
+
+UNPRINTABLE_MESSAGE = (
+    "did not scan {name!r}: its name holds a line break or other control character, "
+    "or reads as a log command, so it cannot be reported safely; rename it"
+)
+
+
+def is_unprintable_name(name: str) -> bool:
+    """Whether a file or directory name could forge lines in archy's output.
+
+    Names reach reports and CI logs as they are, and a GitHub Actions runner reads
+    a line starting `::`, or holding `##[`, as a command. No import can name such a
+    file, so leaving it out loses no edge.
+    """
+    return (
+        any(ord(c) < 32 or 127 <= ord(c) < 160 or c in "\u2028\u2029" for c in name)
+        or name.lstrip().startswith("::")
+        or "##[" in name
+    )
 
 
 def warn_unparsed(files: tuple[str, ...]) -> None:
@@ -211,16 +237,23 @@ def unreadable_directories(
     verdict would otherwise cover a smaller project than the one asked about.
     Directories the scan ignores are not entered, let alone reported.
     """
-    return _walk_directories(root, ignored, extra_roots)[0]
+    return _walk_directories(root, ignored, extra_roots).unreadable
 
 
-def _walk_directories(
-    root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]
-) -> tuple[tuple[str, ...], frozenset[str]]:
-    """`unreadable_directories`, and the name of every directory listed on the way."""
+class _Walk(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    unreadable: tuple[str, ...]
+    names: frozenset[str]  # of every directory listed on the way
+    unprintable: tuple[str, ...]  # paths left out for their name
+
+
+def _walk_directories(root: Path, ignored: frozenset[str], extra_roots: tuple[str, ...]) -> _Walk:
+    """What the scan's walk could not list or will not name."""
     root = root.resolve()
     unreadable: set[str] = set()
     names: set[str] = set()
+    unprintable: list[str] = []
 
     def refused(folder: str) -> None:
         unreadable.add(Path(folder).relative_to(root).as_posix())
@@ -237,14 +270,24 @@ def _walk_directories(
             subfolders.clear()
             continue
         names.update(subfolders)
+        unprintable.extend(
+            Path(folder, name).relative_to(root).as_posix()
+            for name in (*subfolders, *files)
+            if is_unprintable_name(name) and (name.endswith((".py", ".pyi")) or name in subfolders)
+        )
         subfolders[:] = [
             name
             for name in subfolders
-            if not is_ignored_path(
+            if not is_unprintable_name(name)
+            and not is_ignored_path(
                 Path(folder, name, "_.py"), ignored, root, extra_roots=extra_roots
             )
         ]
-    return tuple(sorted(unreadable)), frozenset(names)
+    return _Walk(
+        unreadable=tuple(sorted(unreadable)),
+        names=frozenset(names),
+        unprintable=tuple(sorted(unprintable)),
+    )
 
 
 def unmatched_excludes(
@@ -260,7 +303,7 @@ def unmatched_excludes(
     ignored = frozenset(ignored_dirs)
     if not ignored - DEFAULT_IGNORED_DIRS:
         return ()
-    names = _walk_directories(root, ignored, tuple(extra_roots))[1]
+    names = _walk_directories(root, ignored, tuple(extra_roots)).names
     return _unmatched_messages(root, ignored, names)
 
 
@@ -331,8 +374,11 @@ def _discover(
     resolve to the leaf rather than collapsing onto the package (#665).
     """
     validate_extra_roots(root, extra_roots)
-    unreadable, names = _walk_directories(root, ignored, extra_roots)
-    for message in _unmatched_messages(root, ignored, names):
+    walk = _walk_directories(root, ignored, extra_roots)
+    unreadable = walk.unreadable
+    for name in walk.unprintable:
+        warnings.warn(UNPRINTABLE_MESSAGE.format(name=name), SkippedFileWarning, stacklevel=2)
+    for message in _unmatched_messages(root, ignored, walk.names):
         warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
     for name in unreadable:
         warnings.warn(
@@ -360,6 +406,7 @@ def _discover(
     modules.extend(_leaf_modules(scan, package_roots, seen))
 
     modules.sort(key=lambda m: m.qualname)
+    _warn_skipped(modules, root.resolve())
     return modules, unreadable
 
 
@@ -380,6 +427,7 @@ def _package_modules(
                 path=_in_tree(py_file),
                 is_package=py_file.name == "__init__.py",
                 linked=_is_link(py_file),
+                skipped=refusal(py_file, inside=root),
             )
         )
     return modules, outside
@@ -393,6 +441,7 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
             path=_in_tree(py_file),
             is_package=False,
             linked=_is_link(py_file),
+            skipped=refusal(py_file, inside=root),
         )
         for py_file, qualname in named
         if qualname is not None
@@ -423,6 +472,7 @@ def _leaf_modules(scan: _ScanSpec, package_roots: list[Path], seen: set[str]) ->
             path=_in_tree(leaf_path),
             is_package=False,
             linked=_is_link(leaf_path),
+            skipped=refusal(leaf_path, inside=scan.root),
         )
         leaves.append(leaf)
         seen.add(qualname)
@@ -453,6 +503,18 @@ def _fold_group(group: list[Module]) -> list[Module]:
     if not aliases:
         return kept
     return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _warn_skipped(modules: list[Module], resolved_root: Path) -> None:
+    """Name each source file that is left unread; a compiled extension never is read."""
+    for module in modules:
+        if module.skipped and module.path.suffix in (".py", ".pyi"):
+            name = _display_path(module.path, resolved_root)
+            warnings.warn(
+                f"did not read {name!r} because {module.skipped}, so its imports are missing",
+                SkippedFileWarning,
+                stacklevel=3,
+            )
 
 
 def _is_link(path: Path) -> bool:
@@ -688,7 +750,8 @@ def _pruned_rglob(
     50,000 excluded files. Only a directory that bars EVERY path below it is cut,
     by the same per-part rule `is_ignored_path` applies, so callers keep their own
     `is_ignored_path` filter and an answer that differs from `rglob`'s plus that
-    filter cannot come from here. A hidden directory is kept when a declared root
+    filter cannot come from here, apart from unprintable names, which are always left
+    out. A hidden directory is kept when a declared root
     lies in it, and a soft-skipped one when it is a package (#518, #743).
 
     Like `rglob`, this does not follow a symlinked directory, and it also yields a
@@ -701,9 +764,15 @@ def _pruned_rglob(
     found: list[Path] = []
     for folder, subfolders, files in os.walk(root):
         # Matched before cutting: `rglob` yields a cut directory's own name too.
-        found.extend(Path(folder, name) for name in (*subfolders, *files) if fnmatch(name, pattern))
+        found.extend(
+            Path(folder, name)
+            for name in (*subfolders, *files)
+            if fnmatch(name, pattern) and not is_unprintable_name(name)
+        )
         subfolders[:] = [
-            name for name in subfolders if not _bars_every_path(walk, folder, name, declared)
+            name
+            for name in subfolders
+            if not is_unprintable_name(name) and not _bars_every_path(walk, folder, name, declared)
         ]
     return found
 

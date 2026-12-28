@@ -48,6 +48,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.conventions_collect import censused_modules
 from archy.conventions_models import ConventionsReport, Gate, SurfaceFamily
 from archy.graph import Module
+from archy.source_files import read_source
 
 MARKER = "archy:"
 
@@ -108,7 +109,7 @@ def _public_top_level(source: str) -> tuple[str, ...]:
 def _read_for_census(path: Path) -> str | None:
     """The module's text as far as it can be decoded, or None if it cannot be opened."""
     try:
-        raw = path.read_bytes()
+        raw = read_source(path)
     except OSError:
         # Gone, not a file, or not openable: nothing to derive a header from.
         return None

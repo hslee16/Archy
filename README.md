@@ -21,7 +21,7 @@ uvx archy cycles .    # import cycles
 
 ## What archy is
 
-archy reads your source code (it never runs it), builds a graph of which module imports and calls which, and answers questions a file tree cannot:
+archy reads your source code (it never runs it, unless you opt in to custom contract types), builds a graph of which module imports and calls which, and answers questions a file tree cannot:
 
 - Does any import go in a direction you have forbidden, directly or through other modules?
 - Are there import cycles?
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: hslee16/archy@v0.71.0
+      - uses: hslee16/archy@v0.72.0
         with:
           command: diff
 ```

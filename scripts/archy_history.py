@@ -278,7 +278,8 @@ def head_commit(project: Path) -> str | None:
     for HEAD and writes a fresh one on every run (#1627). It stays as a fallback
     for a checkout where git cannot answer.
     """
-    out = run("git", "-C", str(project), "rev-parse", "HEAD")
+    quiet = ("-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}")
+    out = run("git", "-C", str(project), *quiet, "rev-parse", "HEAD")
     if out.returncode == 0 and out.stdout.strip():
         return out.stdout.strip()
     return os.environ.get("GITHUB_SHA") or None

@@ -16,6 +16,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
+from archy import source_files
 from archy.cli_app import Refusal, _require, _scan_args_or_exit, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
@@ -470,7 +471,7 @@ def _unreadable(report: ConventionsReport, root: Path) -> dict[str, str]:
     found: dict[str, str] = {}
     for skipped in report.unparsed_modules:
         try:
-            (root / skipped.path).open("rb").close()
+            source_files.read_source(root / skipped.path, inside=root)
         except OSError as exc:
             found[skipped.module] = str(exc)
     return found

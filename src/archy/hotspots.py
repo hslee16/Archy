@@ -53,15 +53,16 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
+from archy.gitcmd import git_command, git_env
 from archy.gitlog import (
     fatal_line,
-    git_env,
     no_history_phrase,
     resolve_repo_root,
     tracked_links,
 )
 from archy.graph_hints import suggest_modules
 from archy.health_walk import module_functions
+from archy.source_files import read_source_text
 
 
 class Hotspot(BaseModel):
@@ -155,7 +156,7 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
     """The commit behind each line of `file` (1-based line number to sha)."""
     try:
         out = subprocess.run(
-            ["git", "-C", str(root), "blame", "-w", "-p", "--", file],
+            git_command(root, "blame", "-w", "-p", "--", file),
             capture_output=True,
             text=True,
             errors="surrogateescape",
@@ -199,7 +200,7 @@ def _blame_path(root: Path, file: str) -> str:
 
 def _tracked_python_files(root: Path) -> list[str]:
     out = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--", "*.py"],
+        git_command(root, "ls-files", "--", "*.py"),
         capture_output=True,
         text=True,
         check=False,
@@ -227,7 +228,7 @@ def _read_spans(root: Path, file: str) -> tuple[str, list[tuple[str, int, int]]]
         raise ValueError(f"{no_history_phrase(root, plain)}; function hotspots need git history.")
     target = _checked_target(root, file)
     try:
-        source = target.read_text(encoding="utf-8")
+        source = read_source_text(target)
     except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"{file} cannot be read as UTF-8 text: {exc}") from exc
     try:

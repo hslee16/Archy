@@ -6,6 +6,7 @@ archy:owns        render_text, sparkline
 from __future__ import annotations
 
 from archy.history import HistoryRow, has_mixed_scopes
+from archy.state_paths import printable
 
 # Eight glyphs is enough vertical resolution to read drift in a single
 # terminal line without overwhelming the eye, and the standard Unicode
@@ -38,8 +39,8 @@ def render_text(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str
         f"{'-' * 5} {'-' * 5} {'-' * 5} {'-' * 5} {'-' * 5}",
     ]
     for row in window:
-        when = row.timestamp[:16].replace("T", " ")
-        commit = (row.commit or "?")[:7]
+        when = printable(row.timestamp)[:16].replace("T", " ")
+        commit = printable(row.commit or "?")[:7]
         # complexity is None on rows written before v0.20; render "-" so the
         # column still aligns rather than swallowing the row.
         cpx = f"{row.complexity:5.3f}" if row.complexity is not None else f"{'-':>5}"

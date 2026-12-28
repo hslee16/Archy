@@ -57,10 +57,10 @@ def test_load_config_read_error_names_path_and_reason(
     cfg.write_text("layers: {}\n", encoding="utf-8")
     error = PermissionError("permission denied")
 
-    def unreadable(self: Path, *args: object, **kwargs: object) -> str:
+    def unreadable(path: Path, limit: int) -> bytes:
         raise error
 
-    monkeypatch.setattr(Path, "read_text", unreadable)
+    monkeypatch.setattr("archy.layers_config.read_capped", unreadable)
     with pytest.raises(LayerConfigError) as caught:
         load_config(cfg)
     assert str(cfg) in str(caught.value)

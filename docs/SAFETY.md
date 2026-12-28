@@ -13,8 +13,8 @@ For vulnerability reporting and scope, see [`SECURITY.md`](../SECURITY.md).
 | | |
 |---|---|
 | Network | None. archy's own code imports no networking module, and the test suite makes `connect()` fatal while every read-only command and every MCP tool runs. |
-| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show` or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
-| Your analysed code | Parsed with tree-sitter, never imported or executed. |
+| Subprocesses | `git` only, and only `git -C <project>` with `rev-parse`, `log`, `blame`, `diff`, `ls-files`, `ls-tree`, `show`, `config` (to list filter and hook names) or `archive --format=tar`. Each reads history or lists files; none changes your repository. |
+| Your analysed code | Parsed with tree-sitter, never imported or executed, unless you opt in to custom contract types (below). |
 | Most commands | Write nothing at all (list below). |
 | The commands that write | Each writes a fixed, named set of files (table below). |
 
@@ -51,15 +51,20 @@ the install path to stay off the network.
 ## Subprocesses
 
 Only these modules run a subprocess: `coupling.py`, `gitcheckout.py`,
-`gitlog.py`, `hotspots.py` and `history.py`. None uses a shell, `os.system`,
+`gitcmd.py`, `gitlog.py`, `hotspots.py`, `history.py` and `state_paths.py`. None uses a shell, `os.system`,
 `os.popen` or `Popen`.
 (`test_only_git_modules_use_subprocess`)
+
+Before it reads an existing parse cache, archy also runs
+`git -C <project> ... ls-files -z -- :(icase).archy`.
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
 `diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
-`ls-files -v -z` or `archive --format=tar <ref>`, with the arguments the test allows for each, and
-all eight subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
+`ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
+with the arguments the test allows for each, after the global settings that stop git running a
+program the repository names (`-c core.fsmonitor=false` among them). All nine
+subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
 `archy diff --since REF` can leave paths a sparse checkout never reads out of the baseline. `log -z` only changes how the name-status records are delimited: NUL-delimited records keep quotes, tabs and newlines in paths raw, so their churn joins the graph node. `ls-tree` and `show` read the files `git archive` leaves out of the `archy diff --since REF` baseline (`export-ignore` paths). `blame` is what
 `archy hotspots --functions FILE` reads; `diff` and `ls-files` find the files
 that differ from a ref (`archy health --since REF`), and `ls-files --cached` the files
@@ -68,6 +73,13 @@ a ref could hold (`archy diff --since REF`). `archive` is what
 directory, which is removed afterwards, and never touches your working tree,
 index or `.git`.
 (`test_runtime_subprocesses_are_read_only_git`)
+
+Every call also turns off the settings in a repository's own git config that would
+start another program: the file system monitor, hooks, signature checks, filters,
+text conversion and external diff drivers. Filters from your global or system
+config still run. A partial clone is not allowed to fetch missing objects, so a
+command that needs one reports git's error instead.
+(`tests/test_git_config_commands.py`)
 
 A run that is killed can leave that directory behind. A later `--since` or
 `--compare-to` run using the same temp directory deletes your own abandoned
@@ -149,6 +161,10 @@ files, another server already in the file is kept through install and uninstall
 `archy install` only configures the agents it detects; `--target all` is what the test uses. The
 Windows locations (`%APPDATA%`, `%LOCALAPPDATA%`) are not covered by a test.
 
+A local install or uninstall refuses a path that a link takes outside the
+project, names where it leads, and changes nothing for any client. A global
+install follows your own links, as a dotfile manager needs.
+
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
 in place; the same holds for an edited Continue `archy.yaml`.
@@ -174,6 +190,11 @@ with a ref runs `git diff`, which may refresh the cached file times in
 ([#1803](https://github.com/hslee16/archy/issues/1803)). Apart from those, no tool writes anywhere in the
 project or your home directory. Deleting `.archy/` is always safe.
 
+`.archy/` arrives with the repository, so archy refuses one that is a link, will
+not write history or a baseline through a link inside it, and will not open a parse
+cache that is a link or that git tracks. It says which. A committed
+`history.jsonl` or `baseline.json` that is a regular file is used as usual.
+
 ## What this page does not claim
 
 Known gap in the tests behind the claims above, tracked: the git check does
@@ -195,3 +216,52 @@ Other limits:
   paths it exercises; it does not audit their code.
 - **Release checksums.** PyPI publishes a SHA-256 for the wheel and the sdist on
   each file's page. archy publishes no separate checksum file.
+
+## Custom contract types
+
+`archy contracts`, `--contracts` and the matching MCP tools hand the work to
+import-linter. A `contract_types` entry in its config names Python classes that
+import-linter imports and runs, so archy refuses such a config by default. To use
+your own contract types in a project whose code you trust, set
+`ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` in the environment that runs archy. Only the
+environment is read, so the analysed project cannot switch this on.
+
+A contracts run also reads source files itself. It is refused over a pipe, a device
+or an oversized file. A link to an ordinary file outside the project is followed
+there, unlike in a scan, so its module name and imports can appear in the result.
+
+The MCP tools take `config_path`, `contracts_config_path`, `baseline` and
+`baseline_path` only inside `path` or the repository that holds it. The CLI takes
+them from anywhere.
+
+## Repositories you do not trust
+
+archy assumes the repository it analyses may be hostile. It refuses or skips the
+following, and says why:
+
+- **Source files** that are pipes or devices, larger than 32 MiB, or links leading
+  outside the scanned directory are not read. They stay in the graph as modules and
+  are listed as unparsed.
+- **`archy.yaml`** found by discovery must be a regular file of at most 1 MiB inside
+  its repository. A `--config` you name yourself may live anywhere. Layer and file
+  globs are limited to 512 characters.
+- **git** runs with fsmonitor, hooks, external diff, textconv, signature checks and
+  git-lfs, configured hooks and the repository's own filters switched off, and never fetches. A partial clone that
+  is missing an object gets an error, and files that rely on a repository filter
+  (git-crypt, git-lfs) are read as stored. An untouched git-lfs file whose
+  timestamp changed can be listed as changed.
+- **Contracts** locate your root packages without importing them, and nothing else
+  in the repository is importable during the run. **Custom contract types** are
+  your code, so they need `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1`, which puts the
+  repository on the Python path.
+- **File names** holding a line break or other control character, or reading as a
+  CI log command, are left out of the scan with a warning.
+- **Contracts config files** found by discovery follow the `archy.yaml` rule above.
+- **`.archy/`** and **local install** targets that a link takes elsewhere are refused,
+  as is `snapshot --out` through a link leaving its directory.
+- **MCP path arguments** must stay inside `path` or its repository.
+
+Two things archy cannot cover. A `.archy/index.db` that arrives in a tree with no
+`.git` (an archive you unpacked) is indistinguishable from archy's own, so delete
+it before scanning. And `python -m archy` run from inside a repository lets Python
+import that repository's files; use the `archy` command.

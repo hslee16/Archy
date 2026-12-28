@@ -19,6 +19,7 @@ import networkx as nx
 import tomli
 
 from archy.affected import Affected
+from archy.source_files import read_source_text
 
 
 def uv_workspace_members(root: Path) -> dict[str, Path]:
@@ -46,7 +47,7 @@ def _workspace_table(root: Path) -> dict | None:
     if not pyproject.is_file():
         return None
     try:
-        data = tomli.loads(pyproject.read_text(encoding="utf-8"))
+        data = tomli.loads(read_source_text(pyproject))
     except (OSError, ValueError, RecursionError):
         return None
     table = data.get("tool", {}).get("uv", {}).get("workspace")
@@ -55,7 +56,7 @@ def _workspace_table(root: Path) -> dict | None:
 
 def _project_name(directory: Path) -> str:
     try:
-        data = tomli.loads((directory / "pyproject.toml").read_text(encoding="utf-8"))
+        data = tomli.loads(read_source_text(directory / "pyproject.toml"))
     except (OSError, ValueError, RecursionError):
         return directory.name
     name = data.get("project", {}).get("name")

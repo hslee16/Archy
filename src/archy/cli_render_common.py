@@ -31,6 +31,7 @@ from archy.diff_models import (
 )
 from archy.graph import UnresolvedHint
 from archy.layers_models import Violation
+from archy.state_paths import printable
 
 
 def _format_lines(lines: tuple[int, ...]) -> str:
@@ -105,7 +106,7 @@ def _gate_to_text(gate: dict, tolerance: float) -> str:
         return f"# strict: {verdict}  {gate['reason']}"
     delta = gate["delta"]
     direction = "improved" if delta >= 0 else "dropped"
-    prev_label = (gate.get("previous_commit") or "?")[:7]
+    prev_label = printable(gate.get("previous_commit") or "?")[:7]
     return (
         f"# strict: {verdict}  "
         f"{gate['previous']:.3f} ({prev_label}) -> {gate['current']:.3f}  "

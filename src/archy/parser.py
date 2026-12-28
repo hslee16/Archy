@@ -30,6 +30,7 @@ from archy.parse_models import (
     ParseResult,
 )
 from archy.parse_shadowing import Shadowing
+from archy.source_files import read_source
 
 # We capture each import statement as a whole, then walk its fields. This is
 # clearer than juggling many top-level captures whose grouping back into a
@@ -112,7 +113,7 @@ _SKIP_CALL_HEADS = frozenset(
 
 
 def parse_file(path: Path) -> ParseResult:
-    return parse_file_bytes(path.read_bytes())
+    return parse_file_bytes(read_source(path))
 
 
 def parse_file_bytes(source: bytes) -> ParseResult:

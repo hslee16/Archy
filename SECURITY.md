@@ -32,7 +32,9 @@ targets, not contractual SLAs.
 
 - archy **statically parses** Python source with tree-sitter. It does **not
   import or execute** the code it analyzes, so pointing archy at an untrusted
-  repository does not run that repository's code.
+  repository does not run that repository's code. The one exception is opt-in:
+  setting `ARCHY_ALLOW_CUSTOM_CONTRACT_TYPES=1` lets import-linter load the
+  custom contract types a project's config names.
 - The MCP server (`archy mcp`) runs **locally over stdio**; it opens no network
   listener and makes no outbound network calls.
 - `archy install` / `archy uninstall` write agent config files under the user's
@@ -41,7 +43,9 @@ targets, not contractual SLAs.
   tests, and archy itself never phones home. The entry they write runs
   `uvx archy mcp`, so your agent's launcher may download archy from PyPI.
 - The persistent cache (`.archy/index.db`) and history (`.archy/`) are local
-  files; deleting them is always safe.
+  files; deleting them is always safe. archy does not use a `.archy/` that is a
+  link, write through a link inside it, or open a parse cache that git tracks or
+  that is a link.
 
 For the full list of what archy reads, writes and runs, each claim backed by a
 test, see [`docs/SAFETY.md`](docs/SAFETY.md).

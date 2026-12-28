@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from archy.glob_match import GlobBuilder, GlobMatcher
 from archy.graph_models import LayerConfigError
 from archy.layer_spec import _FLOATING_PREFIX, LayerSpec, is_floating_pattern
 
@@ -35,49 +36,47 @@ def _qualname_matches_any(qualname: str, patterns: tuple[str, ...]) -> bool:
     return any(_compile_pattern(p).fullmatch(qualname) for p in patterns)
 
 
-_PATTERN_CACHE: dict[str, re.Pattern[str]] = {}
+_PATTERN_CACHE: dict[str, GlobMatcher] = {}
 
 
-def _compile_pattern(pattern: str) -> re.Pattern[str]:
+def _compile_pattern(pattern: str) -> GlobMatcher:
     cached = _PATTERN_CACHE.get(pattern)
-    if cached is not None:
-        return cached
-    compiled = re.compile(_translate_pattern(pattern))
-    _PATTERN_CACHE[pattern] = compiled
-    return compiled
+    if cached is None:
+        cached = _PATTERN_CACHE[pattern] = _translate_pattern(pattern)
+    return cached
 
 
 # A glob is read left to right as `**`, `*`, or one literal character.
 _TOKEN = re.compile(r"\*\*|\*|[^*]")
 
 
-def _append_token(parts: list[str], token: str) -> None:
-    """Add the regex for one glob token to `parts`."""
+def _append_token(glob: GlobBuilder, token: str) -> None:
+    """Add the states for one glob token to `glob`."""
     if token == "*":
-        parts.append(r"[^.]*")
+        glob.repeat(".")
     elif token != "**":
-        parts.append(re.escape(token))
-    elif parts and parts[-1] == r"\.":
+        glob.literal(token)
+    elif glob.ends_with_dot:
         # Trailing `**` after a `.`: collapse the literal dot so the bare
         # parent matches too.
-        parts[-1] = r"(?:\..*)?"
+        glob.optional_tail()
     else:
-        parts.append(r".*")
+        glob.repeat("\n")
 
 
-def _translate_pattern(pattern: str) -> str:
+def _translate_pattern(pattern: str) -> GlobMatcher:
     # Each pattern is a dotted-name glob:
     #   `**` matches zero or more dotted segments
     #   `*`  matches a single segment (no dots)
     #   bare `pkg.foo` matches that exact qualname
-    # `pkg.**` is canonical for "the package and all descendants"; we expand
-    # the trailing `**` into "(\..*)?$" so the package itself is covered.
-    parts: list[str] = []
+    # `pkg.**` is canonical for "the package and all descendants"; the trailing
+    # `**` covers the package itself too.
+    glob = GlobBuilder()
     if is_floating_pattern(pattern):
         # Leading `**.` is zero or more WHOLE segments: `**.services.**` matches
         # `services` and `app.services.x` but not `myservices.x`.
-        parts.append(r"(?:.*\.)?")
+        glob.optional_prefix(".")
         pattern = pattern[len(_FLOATING_PREFIX) :]
     for token in _TOKEN.findall(pattern):
-        _append_token(parts, token)
-    return "^" + "".join(parts) + "$"
+        _append_token(glob, token)
+    return glob.matcher()
