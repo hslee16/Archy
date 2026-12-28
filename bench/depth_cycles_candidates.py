@@ -10,7 +10,7 @@ archy:mirrored-by realisable -> bench.depth_cycles, bench.depth_cycles_report,
 from __future__ import annotations
 
 import statistics
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import count
 
 import networkx as nx  # type: ignore[import-untyped]
@@ -170,41 +170,39 @@ def _by_worth(worth: list[int]) -> list[tuple[int, int]]:
     return sorted(masks.items(), reverse=True)
 
 
-def _farthest(
-    members: list[int], successors: list[list[int]], worth: list[int]
-) -> tuple[list[int], list[int]]:
-    """For each module of one cycle, the largest `distance + worth` and where it is.
+def _arrivals(inner: list[list[int]]) -> Iterator[tuple[int, list[int]]]:
+    """Each distance, with the bits of the modules first reached at it from each module.
 
     Breadth-first from every module at once, one bit per destination, so a distance
     is the round in which the bit first arrives.
     """
-    local = {node: i for i, node in enumerate(members)}
-    inner = [[local[s] for s in successors[node] if s in local] for node in members]
-    levels = _by_worth(worth)
-    best = list(worth)
-    target = list(range(len(members)))
-    reach = [1 << i for i in range(len(members))]
+    reach = [1 << i for i in range(len(inner))]
     for distance in count(1):
         following = [_reached(reach, i, row) for i, row in enumerate(inner)]
         if following == reach:
-            break
-        arrived = [seen & ~old for seen, old in zip(following, reach, strict=True)]
-        _improve(best, target, arrived, distance, levels)
+            return
+        yield distance, [seen & ~old for seen, old in zip(following, reach, strict=True)]
         reach = following
+
+
+def _within(members: list[int], successors: list[list[int]]) -> list[list[int]]:
+    """Each member's successors inside the cycle, numbered by place in `members`."""
+    local = {node: i for i, node in enumerate(members)}
+    return [[local[s] for s in successors[node] if s in local] for node in members]
+
+
+def _farthest(
+    members: list[int], successors: list[list[int]], worth: list[int]
+) -> tuple[list[int], list[int]]:
+    """For each module of one cycle, the largest `distance + worth` and where it is."""
+    levels = _by_worth(worth)
+    best = list(worth)
+    target = list(range(len(members)))
+    for distance, arrived in _arrivals(_within(members, successors)):
+        for i, new in enumerate(arrived):
+            if better := _worthier(new, distance, levels, best[i]):
+                best[i], target[i] = better
     return best, target
-
-
-def _improve(
-    best: list[int],
-    target: list[int],
-    arrived: list[int],
-    distance: int,
-    levels: list[tuple[int, int]],
-) -> None:
-    """Update `best` and `target` from the modules first reached at `distance`."""
-    for i, new in enumerate(arrived):
-        if better := _worthier(new, distance, levels, best[i]):
-            best[i], target[i] = better
 
 
 def _reached(reach: list[int], start: int, row: list[int]) -> int:
