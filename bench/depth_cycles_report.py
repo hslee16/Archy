@@ -94,6 +94,9 @@ def _deterministic(state: Path, scans: dict, value: str) -> bool | None:
     runs = [_read(state, f"g1.{seed}.json") for seed in (1, 2, 3)]
     if not all(runs):
         return None
+    # A run made before a project could be scanned lacks it: unknown, not a failure.
+    if any(r and n not in r for r in runs for n in scans):
+        return None
     return all(len({r[n][value] for r in runs if r} | {s[value]}) == 1 for n, s in scans.items())
 
 

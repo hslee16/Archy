@@ -6,8 +6,8 @@ Run every stage, resuming whatever is already on disk:
 
 State is in bench/cache/depth_cycles/ (gitignored); delete it to start over. Each
 clone, scan and measurement is one unit with its own time limit. The stages are
-clone, scan, g1, g2, g4 and report; the report writes
-docs/research/DEPTH_CYCLES_RESULT.md from the files the others left.
+clone, scan, g1, g2 and g4; `run` then writes
+docs/research/DEPTH_CYCLES_RESULT.md from the files they left.
 
 archy:owns        back_imports, clone, corpus, g1_run, g2, g4, generated_graph, label,
                   machine, main, random_imports, rises, run, scan
@@ -52,7 +52,8 @@ ARCHY_PIN = "64dba540"
 def random_imports(names: list[str], graph: nx.DiGraph, count: int, rng: random.Random) -> list:
     """Up to `count` distinct imports between `names` that `graph` does not have."""
     size = len(names)
-    free = size * (size - 1) - sum(1 for u, v in graph.edges(names) if v in set(names) and u != v)
+    members = set(names)
+    free = size * (size - 1) - sum(1 for u, v in graph.edges(names) if v in members and u != v)
     chosen: dict[tuple[str, str], None] = {}
     while len(chosen) < min(count, free):
         u, v = rng.sample(names, 2)
@@ -91,8 +92,8 @@ def generated_graph() -> nx.DiGraph:
     """G4's graph: 10,000 modules, 50,000 imports, one 5,000-module cycle, seed 0.
 
     The cycle is a ring through 5,000 modules. The other 45,000 imports are drawn
-    uniformly, and one that leaves the ring is pointed along a random order, so
-    nothing else can close a cycle.
+    uniformly, and each one not wholly inside the ring is pointed along a random
+    order, so nothing else can close a cycle.
     """
     rng = random.Random(0)
     modules = list(range(10_000))
