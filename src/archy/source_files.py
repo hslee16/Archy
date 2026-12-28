@@ -10,7 +10,8 @@ archy:mirrored-by RefusedFileError -> archy.conventions_collect,
                   read_capped -> archy.layers_config, archy.state_paths,
                   read_source_text -> archy.affected_workspace, archy.entrypoints,
                   archy.health, archy.hotspots, archy.smell_diff,
-                  refusal -> archy.contracts, archy.graph_discovery, archy.layers_config
+                  refusal -> archy.contracts, archy.contracts_sources,
+                  archy.graph_discovery, archy.layers_config
 """
 
 from __future__ import annotations

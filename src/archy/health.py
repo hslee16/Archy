@@ -528,6 +528,16 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
     def skipped(path: Path) -> bool:
         return is_ignored_path(path, ignored, root, extra_roots=extra_roots)
 
+    found = _walk_py_files(root, declared, skipped)
+    for message in unmatched_excludes(root, ignored_dirs=ignored, extra_roots=extra_roots):
+        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
+    return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
+
+
+def _walk_py_files(
+    root: Path, declared: tuple[Path, ...], skipped: Callable[[Path], bool]
+) -> list[Path]:
+    """The `.py` files of the directories the scan enters, before the per-file check."""
     found: list[Path] = []
     for folder, subfolders, files in os.walk(root):
         # A directory above a declared root is entered even when it is hidden:
@@ -545,9 +555,7 @@ def python_files(root: Path, scan_kwargs: dict) -> dict[str, Path]:
             for name in files
             if name.endswith(".py") and not is_unprintable_name(name)
         )
-    for message in unmatched_excludes(root, ignored_dirs=ignored, extra_roots=extra_roots):
-        warnings.warn(message, UnmatchedExcludeWarning, stacklevel=2)
-    return {_relative(path, root): path for path in sorted(found) if not skipped(path)}
+    return found
 
 
 def _holds_any(directory: Path, declared: tuple[Path, ...]) -> bool:
@@ -587,14 +595,14 @@ def _scan_files(
     known: dict[str, Path],
     limits: Callable[[str], Thresholds],
     commits: dict[str, int],
-    notes: list[str],
     root: Path,
-) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile]]:
-    """Read and measure each file in path order; its notes are appended to `notes`."""
+) -> tuple[list[FileHealth], list[Finding], list[Finding], list[SkippedFile], list[str]]:
+    """Read and measure each file in path order, with the notes their reading raised."""
     scanned: list[FileHealth] = []
     findings: list[Finding] = []
     suppressed: list[Finding] = []
     skipped: list[SkippedFile] = []
+    notes: list[str] = []
     for rel in sorted(known):
         try:
             source = read_source_text(known[rel], inside=root)
@@ -615,7 +623,7 @@ def _scan_files(
                 commits=commits.get(rel),
             )
         )
-    return scanned, findings, suppressed, skipped
+    return scanned, findings, suppressed, skipped, notes
 
 
 def compute_health(
@@ -663,13 +671,13 @@ def compute_health(
         # the note must say so rather than describe files that were then dropped.
         notes.insert(1, _since_note(since, found=len(known)))
     commits = commits_per_file(root, known) if churn else {}
-    scanned, findings, suppressed, skipped = _scan_files(
+    scanned, findings, suppressed, skipped, file_notes = _scan_files(
         known,
         lambda rel: limits_for(rules, _config_relative(root, rel, base)),
         commits,
-        notes,
         root,
     )
+    notes.extend(file_notes)
     return HealthReport(
         files=tuple(scanned),
         findings=tuple(findings),

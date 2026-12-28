@@ -28,11 +28,12 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-@pytest.mark.parametrize(("tool", "argument", "extra"), _ARGUMENTS)
+@pytest.mark.parametrize("target", _ARGUMENTS, ids=[f"{t}-{a}" for t, a, _ in _ARGUMENTS])
 @pytest.mark.parametrize("how", ["absolute", "dotdot", "missing", "link"])
 def test_a_path_argument_outside_the_project_is_refused(
-    project: Path, tool: str, argument: str, extra: dict, how: str
+    project: Path, target: tuple[str, str, dict], how: str
 ) -> None:
+    tool, argument, extra = target
     if how == "link" and sys.platform == "win32":
         pytest.skip("symlinks need privileges on Windows")
     value = {

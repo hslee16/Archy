@@ -53,15 +53,26 @@ def _inside_project(root: Path, value: str, name: str) -> Path:
     anything is opened or probed, so the answer says nothing about the target.
     """
     target = root / value
-    try:
-        inside = target.resolve().is_relative_to(repo_root(root) or root.resolve())
-    except (OSError, RuntimeError, ValueError):
-        inside = False
-    if not inside:
+    if not _leads_inside(root, target):
         raise ValueError(f"{name} must be a path inside `path` or its repository; got {value!r}.")
-    if target.exists() and not (target.is_file() or target.is_dir()):
+    if _is_special_file(target):
         raise ValueError(f"{name} is not a regular file: {value!r}.")
     return target
+
+
+def _leads_inside(root: Path, target: Path) -> bool:
+    """Whether `target` resolves into the project; a path that cannot resolve does not."""
+    try:
+        return target.resolve().is_relative_to(repo_root(root) or root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _is_special_file(path: Path) -> bool:
+    """Something that exists and is neither a file nor a directory, such as a pipe."""
+    if not path.exists():
+        return False
+    return not (path.is_file() or path.is_dir())
 
 
 def _project_dir(path: str) -> Path:

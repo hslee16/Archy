@@ -12,7 +12,7 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   discover_with_unreadable -> archy.conventions, archy.graph,
                   archy.index, archy.watcher, is_ignored_path -> archy.graph,
                   archy.health, archy.simulate_move, archy.watcher,
-                  is_unprintable_name -> archy.contracts, archy.health,
+                  is_unprintable_name -> archy.contracts_sources, archy.health,
                   unmatched_excludes -> archy.cli_check, archy.cli_history,
                   archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
@@ -25,7 +25,7 @@ import errno
 import os
 import stat
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from fnmatch import fnmatch
 from pathlib import Path
 
@@ -270,11 +270,7 @@ def _walk_directories(root: Path, ignored: frozenset[str], extra_roots: tuple[st
             subfolders.clear()
             continue
         names.update(subfolders)
-        unprintable.extend(
-            Path(folder, name).relative_to(root).as_posix()
-            for name in (*subfolders, *files)
-            if is_unprintable_name(name) and (name.endswith((".py", ".pyi")) or name in subfolders)
-        )
+        unprintable.extend(_unnameable(root, folder, subfolders, files))
         subfolders[:] = [
             name
             for name in subfolders
@@ -288,6 +284,15 @@ def _walk_directories(root: Path, ignored: frozenset[str], extra_roots: tuple[st
         names=frozenset(names),
         unprintable=tuple(sorted(unprintable)),
     )
+
+
+def _unnameable(root: Path, folder: str, subfolders: list[str], files: list[str]) -> Iterator[str]:
+    """The entries of `folder` the scan will not name, relative to `root`."""
+    for name in (*subfolders, *files):
+        if not is_unprintable_name(name):
+            continue
+        if name.endswith((".py", ".pyi")) or name in subfolders:
+            yield Path(folder, name).relative_to(root).as_posix()
 
 
 def unmatched_excludes(

@@ -80,7 +80,8 @@ class GlobMatcher:
         # Plain leading characters are compared at once, which rejects most names.
         prefix: list[str] = []
         for state in states:
-            if state.take is None or state.loop_not is not None or state.skip:
+            varies = state.loop_not is not None or state.skip
+            if state.take is None or varies:
                 break
             prefix.append(state.take)
         self._prefix = "".join(prefix)
@@ -101,7 +102,8 @@ class GlobMatcher:
             if index == len(self._states):
                 continue
             take, take_not, loop_not, _ = self._states[index]
-            if take == char or (take_not is not None and take_not != char):
+            other_than_excluded = take_not is not None and take_not != char
+            if take == char or other_than_excluded:
                 reached.append(index + 1)
             if loop_not is not None and loop_not != char:
                 reached.append(index)

@@ -44,9 +44,7 @@ import contextlib
 import os
 import re
 import warnings
-from collections.abc import Callable, Collection, Iterable, Iterator
-from functools import partial
-from importlib.machinery import PathFinder
+from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -54,13 +52,14 @@ import tomli
 from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_coverage import expression_coverage
 from archy.contracts_imports import ProjectImports
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
+from archy.contracts_sources import reject_submodule_root, unread_source
 from archy.contracts_spellings import forbidden_contracts
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
-from archy.graph_discovery import is_unprintable_name
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.layers import (
     LayerConfig,
@@ -74,10 +73,8 @@ from archy.source_files import refusal
 
 if TYPE_CHECKING:
     import networkx as nx
-    from grimp import ImportGraph
     from importlinter.application.ports.reporting import Report
     from importlinter.application.user_options import UserOptions
-    from importlinter.domain.imports import ModuleExpression
 
 # The index of contract types in import-linter's docs, named in the no-config error
 # and the archy.yaml fallback warning (#1900).
@@ -234,13 +231,11 @@ def run_contracts(
         UserWarning,
         stacklevel=2,
     )
-    with ProjectImports(project_dir) as imports:
-        result = _drive_import_linter(
-            vet_dir=project_dir,
-            imports=imports,
-            user_options=user_options,
-            derived_from=str(archy_yaml_path),
-        )
+    result = _drive_import_linter(
+        vet_dir=project_dir,
+        user_options=user_options,
+        derived_from=str(archy_yaml_path),
+    )
     return _with_notes(result, notes)
 
 
@@ -326,13 +321,7 @@ def _checked_config_path(config_filename: str | Path) -> Path:
 
 
 def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
-    with ProjectImports(project_dir) as imports:
-        return _drive_import_linter(
-            vet_dir=project_dir,
-            imports=imports,
-            config_path=config_path,
-            vet_roots=partial(_reject_other_copies, project_dir),
-        )
+    return _drive_import_linter(vet_dir=project_dir, config_path=config_path)
 
 
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
@@ -344,76 +333,18 @@ def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
     that is not there at all.
     """
     for root in _root_packages(user_options):
-        _reject_submodule_root(root)
+        reject_submodule_root(root)
         location = foreign_location(root, project_dir)
         if location is not None:
             raise ContractsConfigError(other_copy_message(root, location, project_dir))
     _reject_unread_sources(project_dir, _root_packages(user_options))
 
 
-def _reject_submodule_root(root: str) -> None:
-    """Refuse `pkg.sub` when `pkg` holds code.
-
-    Looking such a name up imports `pkg`, which runs it, and grimp refuses the
-    name afterwards anyway. Each parent is located without being imported, in
-    whatever form it takes (source, bytecode, extension, plain module).
-    """
-    parts = root.split(".")
-    if len(parts) == 1:
-        return
-    spec = find_spec(parts[0])
-    for depth in range(1, len(parts)):
-        if spec is None:
-            return
-        if spec.has_location or spec.submodule_search_locations is None:
-            from grimp.exceptions import NotATopLevelModule
-
-            # The class grimp itself raises, so the refusal reads as it always has.
-            raise NotATopLevelModule()
-        # The leaf name alone: a dotted one needs the parent in `sys.modules`.
-        spec = PathFinder.find_spec(parts[depth], list(spec.submodule_search_locations))
-
-
 def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
-    """Refuse a run over a source that would hang it, or whose name could forge output.
-
-    grimp opens the files itself and offers no way to skip one, hence a refusal. A
-    link to an ordinary file outside the project is left alone, because projects
-    share packages that way. Runs inside `ProjectImports`, with the roots served,
-    so a package in `lib/` or anywhere else is checked where it is found.
-    """
-    for root in roots:
-        parts = root.split(".")
-        packages = dict.fromkeys(
-            (
-                project_dir.joinpath(*parts),
-                project_dir.joinpath("src", *parts),
-                *map(Path, import_locations(root)),
-            )
-        )
-        for package in packages:
-            for path in (package.with_name(f"{package.name}.py"), *_python_files(package)):
-                if is_unprintable_name(path.name):
-                    reason = "its name holds a line break or reads as a log command; rename it"
-                else:
-                    reason = None if path.is_dir() else refusal(path)
-                if reason is not None:
-                    # A name that could forge a line is shown escaped.
-                    shown = repr(str(path)) if is_unprintable_name(path.name) else path
-                    raise ContractsConfigError(f"contracts not run: {shown}: {reason}")
-
-
-def _python_files(package: Path) -> Iterator[Path]:
-    """Every `.py` file and every directory under `package`, linked ones included."""
-    seen: set[str] = set()
-    for folder, subfolders, files in os.walk(package, followlinks=True):
-        real = str(Path(folder).resolve())
-        if real in seen:
-            subfolders.clear()
-            continue
-        seen.add(real)
-        yield from (Path(folder, name) for name in files if name.endswith(".py"))
-        yield from (Path(folder, name) for name in subfolders)
+    """Refuse a run over a source archy will not have grimp open (`unread_source`)."""
+    message = unread_source(project_dir, roots)
+    if message is not None:
+        raise ContractsConfigError(message)
 
 
 def _derive_user_options(
@@ -452,11 +383,9 @@ def _silenced_consoles() -> Iterator[None]:
 def _drive_import_linter(
     *,
     vet_dir: Path,
-    imports: ProjectImports | None = None,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
-    vet_roots: Callable[[UserOptions], None] | None = None,
 ) -> ContractsResult:
     """The narrow surface we depend on inside import-linter.
 
@@ -472,50 +401,52 @@ def _drive_import_linter(
     from importlinter.domain.contract import NoSuchContractType
     from importlinter.domain.helpers import MissingImport
 
-    configuration.configure()
-    prior_cwd = Path.cwd()
-    try:
-        if user_options is None:
-            assert config_path is not None
-            # import-linter's INI reader resolves config_filename relative to
-            # cwd; chdir into the config's directory for the duration of
-            # read+report, then restore.
-            os.chdir(config_path.parent)
-            user_options = read_checked_options(config_path)
-        _register_contract_types(user_options)
-        if imports is not None:
+    with ProjectImports(vet_dir) as imports:
+        configuration.configure()
+        prior_cwd = Path.cwd()
+        try:
+            if user_options is None:
+                assert config_path is not None
+                # import-linter's INI reader resolves config_filename relative to
+                # cwd; chdir into the config's directory for the duration of
+                # read+report, then restore.
+                os.chdir(config_path.parent)
+                user_options = read_checked_options(config_path)
+            _register_contract_types(user_options)
             imports.serve(_root_packages(user_options))
-        if vet_roots is not None:
-            vet_roots(user_options)
-        with _scanning_sources(), _silenced_consoles():
-            report = create_report(user_options, cache_dir=None)
-    except (
-        configparser.Error,
-        FileNotFoundError,
-        MissingImport,
-        NoSuchContractType,
-        GrimpException,
-        InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
-        ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
-    ) as exc:
-        _withhold_outside_source(exc, vet_dir)
-        message = _refusal_message(exc, config_path, user_options, derived_from)
-        raise ContractsConfigError(message) from exc
-    finally:
-        os.chdir(prior_cwd)
+            # A config read from a file names its own roots; derived ones were vetted
+            # while they were derived.
+            if config_path is not None:
+                _reject_other_copies(vet_dir, user_options)
+            with _scanning_sources(), _silenced_consoles():
+                report = create_report(user_options, cache_dir=None)
+        except (
+            configparser.Error,
+            FileNotFoundError,
+            MissingImport,
+            NoSuchContractType,
+            GrimpException,
+            InvalidUserOptions,  # from 2.17, e.g. two contracts sharing an id
+            ValueError,  # `read_checked_options`, and TOMLDecodeError from either TOML parser
+        ) as exc:
+            _withhold_outside_source(exc, vet_dir)
+            message = _refusal_message(exc, config_path, user_options, derived_from)
+            raise ContractsConfigError(message) from exc
+        finally:
+            os.chdir(prior_cwd)
 
-    source = str(config_path) if config_path is not None else derived_from
-    _reject_unreadable_contracts(report, source)
-    return ContractsResult(
-        source=str(config_path) if config_path is not None else derived_from,
-        derived_from_archy_yaml=config_path is None and derived_from is not None,
-        unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-        kept=int(report.kept_count),
-        broken=int(report.broken_count),
-        module_count=int(report.module_count),
-        import_count=int(report.import_count),
-        contracts=_contract_checks(report),
-    )
+        source = str(config_path) if config_path is not None else derived_from
+        _reject_unreadable_contracts(report, source)
+        return ContractsResult(
+            source=str(config_path) if config_path is not None else derived_from,
+            derived_from_archy_yaml=config_path is None and derived_from is not None,
+            unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
+            kept=int(report.kept_count),
+            broken=int(report.broken_count),
+            module_count=int(report.module_count),
+            import_count=int(report.import_count),
+            contracts=_contract_checks(report),
+        )
 
 
 def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
@@ -537,7 +468,7 @@ def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
 def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
     for contract, check in report.get_contracts_and_checks():
-        unmatched, matched_nothing = _expression_coverage(contract, report.graph)
+        unmatched, matched_nothing = expression_coverage(contract, report.graph)
         contracts.append(
             ContractCheck(
                 name=str(contract.name),
@@ -687,93 +618,6 @@ def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
         elif any(child.rglob("*.py")):
             found.append(name)
     return found
-
-
-def _expression_coverage(contract: object, graph: ImportGraph) -> tuple[tuple[str, ...], bool]:
-    """`(expressions matching no module, whether the contract could not fail)`.
-
-    A contract whose `source_modules` (or any other populated module-expression
-    field) resolves to nothing holds no matter what the code does, and
-    import-linter reports it as kept. That is #435: the verdict is
-    indistinguishable from a contract that was evaluated and held.
-
-    Fields are read off the contract class's declared `*Field` descriptors, so
-    every contract type that names modules is covered without this function
-    knowing any of them.
-
-    `LayersContract.layers` is deliberately not reached: its names sit inside
-    `Layer` objects rather than a flat expression collection, and it needs no
-    coverage here because import-linter already validates it. A required layer
-    whose module is absent aborts the run (`Missing layer in container 'x'`),
-    which `_drive_import_linter` turns into a `ContractsConfigError`; an
-    OPTIONAL layer, written `(name)`, is absent by design and flagging it would
-    be wrong. `containers` is a flat expression field and is covered normally.
-    """
-    from importlinter.domain.imports import ModuleExpression
-
-    unmatched: list[str] = []
-    matched_nothing = False
-    for name in _module_expression_fields(type(contract)):
-        value = getattr(contract, name, None)
-        expressions = [e for e in _as_iterable(value) if isinstance(e, ModuleExpression)]
-        if not expressions:
-            # An optional field the config never populated governs nothing and
-            # claims nothing. A REQUIRED field that is empty (a derived rule
-            # naming a layer with `modules: []`, #1223) is the opposite: the
-            # contract has nothing to check, so it cannot fail.
-            matched_nothing = matched_nothing or _is_required(type(contract), name)
-            continue
-        counts = _match_counts(graph, expressions)
-        unmatched.extend(str(expression) for expression, count in counts if count == 0)
-        if not any(count for _, count in counts):
-            matched_nothing = True
-    return tuple(dict.fromkeys(unmatched)), matched_nothing
-
-
-def _is_required(contract_type: type, field_name: str) -> bool:
-    """True when the contract class declares `field_name` as a required field."""
-    return bool(getattr(getattr(contract_type, field_name, None), "required", False))
-
-
-def _match_counts(
-    graph: ImportGraph, expressions: list[ModuleExpression]
-) -> list[tuple[ModuleExpression, int]]:
-    """Each expression with its module count, leaving out any that cannot be resolved."""
-    from importlinter.domain.helpers import module_expression_to_modules
-
-    counts: list[tuple[ModuleExpression, int]] = []
-    for expression in expressions:
-        try:
-            count = len(module_expression_to_modules(graph, expression))
-        except Exception:  # not listed as unmatched; if all fail, the field matched nothing
-            continue
-        counts.append((expression, count))
-    return counts
-
-
-def _module_expression_fields(contract_type: type) -> tuple[str, ...]:
-    """Names of the contract's fields that hold module expressions.
-
-    Read from the class's `*Field` descriptors rather than a hardcoded list, so
-    a new contract type in import-linter is covered the day it lands.
-    """
-    from importlinter.domain.fields import ModuleExpressionField
-
-    names: list[str] = []
-    for klass in contract_type.__mro__:
-        for name, field in vars(klass).items():
-            subfield = getattr(field, "subfield", None)
-            if isinstance(field, ModuleExpressionField) or isinstance(
-                subfield, ModuleExpressionField
-            ):
-                names.append(name)
-    return tuple(dict.fromkeys(names))
-
-
-def _as_iterable(value: object) -> tuple[object, ...]:
-    if isinstance(value, (set, frozenset, list, tuple)):
-        return tuple(value)
-    return (value,) if value is not None else ()
 
 
 def _archy_yaml_to_user_options(

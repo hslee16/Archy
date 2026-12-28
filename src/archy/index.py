@@ -340,6 +340,13 @@ def _prune(conn: sqlite3.Connection, paths: list[str]) -> None:
         conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in paths])
 
 
+def _skipped_source_parse(module: Module) -> ParseResult | None:
+    """The fixed parse of a skipped file, else None; a leaf is left to the cache."""
+    if not module.skipped or leaf_parse(module.path) is not None:
+        return None
+    return unread_parse(module)
+
+
 def sync(
     conn: sqlite3.Connection, modules: list[Module]
 ) -> tuple[dict[str, ParseResult], SyncStats]:
@@ -362,8 +369,8 @@ def sync(
     reparsed = unchanged = 0
 
     for module in modules:
-        unread = unread_parse(module) if module.skipped else None
-        if unread is not None and leaf_parse(module.path) is None:
+        unread = _skipped_source_parse(module)
+        if unread is not None:
             # Never opened, and no cache row: its stale one is pruned below.
             results[module.qualname] = unread
             continue

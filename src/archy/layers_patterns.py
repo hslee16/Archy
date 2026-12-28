@@ -82,10 +82,7 @@ def validate_pattern(
     derive, so that fallback refuses it with its own message when a `forbid`
     rule names its layer, and otherwise leaves it out of root inference.
     """
-    if len(pattern) > MAX_PATTERN_LENGTH:
-        raise LayerConfigError(
-            f"{prefix} in {path}: a pattern is longer than {MAX_PATTERN_LENGTH} characters."
-        )
+    _check_length(pattern, prefix, path)
     segments = pattern.split(".")
     where = f"{prefix} {pattern!r} in {path}: "
     if "" in segments:
@@ -100,6 +97,14 @@ def validate_pattern(
         rest = segments[1:]
     for segment in rest:
         _check_later_segment(segment, where)
+
+
+def _check_length(pattern: str, prefix: str, path: Path) -> None:
+    """Refuse an over-long pattern first, so no message has to quote it."""
+    if len(pattern) > MAX_PATTERN_LENGTH:
+        raise LayerConfigError(
+            f"{prefix} in {path}: a pattern is longer than {MAX_PATTERN_LENGTH} characters."
+        )
 
 
 def _check_floating_anchor(segments: list[str], where: str) -> None:

@@ -546,7 +546,12 @@ def _is_read_only_git_arg(subcommand: str, arg: str) -> bool:
     }
     if subcommand in exact:
         return arg in exact[subcommand]
-    # What is left is `log`, which also takes a date floor and a revision range.
+    # What is left is `log`.
+    return _is_read_only_log_arg(arg)
+
+
+def _is_read_only_log_arg(arg: str) -> bool:
+    """`log` also takes a date floor and a revision range."""
     if arg.startswith("-"):
         flags = GIT_LOG_ARGS | {"--root", "--no-ext-diff", "--no-textconv"}
         return arg in flags or arg.startswith("--since=")
