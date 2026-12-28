@@ -21,13 +21,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
+from _repo_cache import GIT_TIMEOUT, WORKDIR, clone, has_commit, prepare_cache, usable_clone
 from run_report import axis_correlations, moderate_pairs, pearson, redundant_pairs, render_report
 
 __all__ = [
@@ -46,49 +46,24 @@ __all__ = [
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
 RESULTS = REPO_ROOT / "bench" / "results.md"
-# Clones are cached in-repo (gitignored) and reused across runs: a healthy
-# checkout is just fetched + re-pinned, not re-cloned. Override with
-# ARCHY_BENCH_CACHE for a throwaway location.
-WORKDIR = Path(os.environ.get("ARCHY_BENCH_CACHE", REPO_ROOT / "bench" / "repo_cache"))
 
 
 def load_manifest() -> list[dict]:
     return yaml.safe_load(MANIFEST.read_text())["projects"]
 
 
-def _is_git_repo(path: Path) -> bool:
-    """True only for a usable clone. An interrupted clone leaves a directory
-    that exists but has no valid .git, which would fail every checkout; treat
-    that as a cache miss so it gets wiped and re-cloned."""
-    if not path.exists():
-        return False
-    return (
-        subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--git-dir"],
-            capture_output=True,
-        ).returncode
-        == 0
-    )
-
-
-def _clone(repo: str, target: Path) -> None:
-    WORKDIR.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["git", "clone", "--quiet", f"https://github.com/{repo}.git", str(target)],
-        check=True,
-    )
-
-
 def _checkout_clean(target: Path, sha: str) -> None:
     # Ensure the pinned commit is present; GitHub rejects fetches of short
     # SHAs as a refspec, so fetch all refs and let checkout resolve it.
-    present = subprocess.run(
-        ["git", "-C", str(target), "cat-file", "-e", sha],
-        capture_output=True,
+    if not has_commit(target, sha):
+        subprocess.run(
+            ["git", "-C", str(target), "fetch", "--quiet", "origin"],
+            check=False,
+            timeout=GIT_TIMEOUT,
+        )
+    subprocess.run(
+        ["git", "-C", str(target), "checkout", "--quiet", sha], check=True, timeout=GIT_TIMEOUT
     )
-    if present.returncode != 0:
-        subprocess.run(["git", "-C", str(target), "fetch", "--quiet", "origin"], check=False)
-    subprocess.run(["git", "-C", str(target), "checkout", "--quiet", sha], check=True)
     # Force a clean tree at the pinned SHA. Untracked .py files left over
     # from a previous checkout at a different ref would otherwise be parsed
     # as phantom modules, inflating module and edge counts.
@@ -106,20 +81,15 @@ def clone_or_update(proj: dict) -> Path:
         # the normal clone+checkout path so the result is reproducible.
         return REPO_ROOT
     target = WORKDIR / name
-    # Drop a corrupt/partial cache entry so it gets re-cloned instead of
-    # failing checkout on every future run (the bug that motivated the move
-    # off /tmp: an interrupted run left non-git dirs that poisoned the cache).
-    if target.exists() and not _is_git_repo(target):
-        shutil.rmtree(target, ignore_errors=True)
-    if not target.exists():
-        _clone(proj["repo"], target)
+    prepare_cache(WORKDIR)
+    url = f"https://github.com/{proj['repo']}.git"
+    if not usable_clone(target):
+        clone(url, target)
     try:
         _checkout_clean(target, sha)
     except subprocess.CalledProcessError:
-        # Cached repo too damaged to check out (e.g. truncated packfile):
-        # wipe and re-clone once, then retry.
-        shutil.rmtree(target, ignore_errors=True)
-        _clone(proj["repo"], target)
+        # A readable HEAD can still have a damaged tree. Retry once from a fresh clone.
+        clone(url, target)
         _checkout_clean(target, sha)
     return target
 
@@ -228,26 +198,17 @@ def _parse_args() -> argparse.Namespace:
     return args
 
 
-def _neutralize_parent_config() -> None:
-    # archy's OWN archy.yaml (repo root) excludes `repo_cache` (#213), so that a
-    # self-score does not descend into the vendored clones. But `archy score`
-    # discovers config by walking UP from the target, and the clones carry no
-    # archy.yaml of their own, so scoring `repo_cache/<proj>/src/...` would climb
-    # into archy's repo root, inherit that exclude, and score every corpus project
-    # as 0 modules. Drop a neutral (empty-exclude) archy.yaml at the cache root so
-    # discovery stops there. Skipped when the cache lives outside the repo
-    # (ARCHY_BENCH_CACHE), where archy's config is never on the path anyway.
-    if WORKDIR == REPO_ROOT / "bench" / "repo_cache":
-        WORKDIR.mkdir(parents=True, exist_ok=True)
-        (WORKDIR / "archy.yaml").write_text("exclude: []\n")
-
-
 def _score_project(proj: dict) -> tuple[Path, dict] | None:
     """Clone, pin and score one project; None (after saying why) if any step fails."""
     try:
         root = clone_or_update(proj)
-    except subprocess.CalledProcessError as exc:
-        print(f"  CLONE/CHECKOUT FAILED: {exc}", file=sys.stderr)
+    except (subprocess.SubprocessError, OSError) as exc:
+        detail = (
+            exc.stderr.strip()
+            if isinstance(exc, subprocess.CalledProcessError) and exc.stderr
+            else exc
+        )
+        print(f"  CLONE/CHECKOUT FAILED: {detail}", file=sys.stderr)
         return None
     src = root / proj["src_dir"]
     if not src.exists():
@@ -300,7 +261,6 @@ def _score_row(proj: dict, src: Path, score: dict) -> dict:
 
 def _collect_rows(vulture: bool) -> list[dict]:
     manifest = load_manifest()
-    _neutralize_parent_config()
     rows: list[dict] = []
     print(f"# benchmark over {len(manifest)} projects", file=sys.stderr)
     for proj in manifest:

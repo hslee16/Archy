@@ -7,6 +7,7 @@ GitHub. The bare repository's `file://` URL lets a test take a shallow clone of 
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +19,7 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
 import _common  # ty: ignore[unresolved-import]  (added to sys.path above)
+import run  # ty: ignore[unresolved-import]
 from _common import CloneFailure, checkout_pin, clone_or_update  # ty: ignore[unresolved-import]
 
 
@@ -69,6 +71,76 @@ def test_a_reachable_pin_is_checked_out(upstream):
     target = checkout_pin({"name": "proj", "sha": first})
     assert isinstance(target, Path)
     assert git("rev-parse", "HEAD", cwd=target) == first
+
+
+@pytest.mark.parametrize("damage", ["directories", "objects"])
+def test_a_damaged_clone_is_replaced_at_the_pin(upstream, damage):
+    url, first, _second = upstream
+    target = cached_clone(url)
+    if damage == "directories":
+        for path in target.rglob("*"):
+            if path.is_file():
+                path.unlink()
+    else:
+        objects = target / ".git" / "objects"
+        shutil.rmtree(objects)
+        objects.mkdir()
+        # A fetch could repair this clone if its cached origin still existed.
+        git("remote", "remove", "origin", cwd=target)
+    # Inside bench/repo_cache, Git could otherwise find archy's own checkout.
+    git("init", "--quiet", cwd=target.parent)
+    assert checkout_pin({"name": "proj", "sha": first}) == target
+    assert git("rev-parse", "HEAD", cwd=target) == first
+    assert (target / "a.py").read_text() == "x = 1\n"
+
+
+def test_new_clone_requests_blobs_only_for_the_pin(upstream, tmp_path):
+    _url, first, _second = upstream
+    git("config", "uploadpack.allowFilter", "true", cwd=tmp_path / "upstream.git")
+    target = checkout_pin({"name": "proj", "sha": first[:8]})
+    assert isinstance(target, Path)
+    assert git("config", "--get", "remote.origin.partialclonefilter", cwd=target) == "blob:none"
+    assert (target / "a.py").read_text() == "x = 1\n"
+
+
+def test_report_and_sweep_share_a_clone_without_using_the_parent_repo(upstream, monkeypatch):
+    url, first, second = upstream
+    cache = _common.WORKDIR
+    git("clone", "--quiet", url, str(cache))
+    target = cache / "proj"
+    target.mkdir()
+    monkeypatch.setattr(run, "WORKDIR", cache)
+    clone = run.clone
+    monkeypatch.setattr(run, "clone", lambda _url, dest: clone(url, dest))
+    assert run.clone_or_update({"repo": "example/proj", "name": "proj", "sha": first}) == target
+    assert (target / "a.py").read_text() == "x = 1\n"
+    assert git("rev-parse", "HEAD", cwd=cache) == second
+    assert checkout_pin({"name": "proj", "sha": second}) == target
+    assert (target / "a.py").read_text() == "x = 2\n"
+
+
+@pytest.mark.parametrize("step", ["clone", "checkout"])
+def test_a_timeout_is_reported_and_can_be_retried(upstream, monkeypatch, step):
+    _url, first, _second = upstream
+    real_run = subprocess.run
+
+    def timeout(cmd, **kwargs):
+        if cmd[0] == "git" and step in cmd:
+            if step == "clone":
+                Path(cmd[-1]).mkdir(exist_ok=True)
+            assert kwargs.get("timeout", 0) > 0
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return real_run(cmd, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(subprocess, "run", timeout)
+        result = checkout_pin({"name": "proj", "sha": first})
+    assert isinstance(result, CloneFailure)
+    assert result.step == step
+    assert "timed out" in result.reason
+    if step == "clone":
+        assert not (_common.WORKDIR / "proj").exists()
+    assert checkout_pin({"name": "proj", "sha": first}) == _common.WORKDIR / "proj"
 
 
 def test_a_shallow_cached_clone_is_deepened_to_reach_an_older_pin(upstream):

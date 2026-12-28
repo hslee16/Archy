@@ -26,22 +26,15 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
+from _repo_cache import GIT_TIMEOUT, WORKDIR, clone, has_commit, prepare_cache, usable_clone
 from pydantic import BaseModel, ConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = REPO_ROOT / "bench" / "projects.yaml"
-WORKDIR = Path("/tmp/archy_bench")
 
 
 def load_manifest() -> list[dict]:
     return yaml.safe_load(MANIFEST.read_text())["projects"]
-
-
-def _has_commit(target: Path, sha: str) -> bool:
-    probe = subprocess.run(
-        ["git", "-C", str(target), "cat-file", "-e", sha], capture_output=True, check=False
-    )
-    return probe.returncode == 0
 
 
 class CloneFailure(BaseModel):
@@ -68,25 +61,38 @@ def _clone_url(proj: dict) -> str:
     return f"https://github.com/{proj['repo']}.git"
 
 
-def _git(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
-
-
 def _is_shallow(target: Path) -> bool:
-    return _git("-C", str(target), "rev-parse", "--is-shallow-repository").stdout.strip() == "true"
+    probe = subprocess.run(
+        ["git", "-C", str(target), "rev-parse", "--is-shallow-repository"],
+        capture_output=True,
+        check=False,
+    )
+    return probe.stdout.strip() == b"true"
 
 
 def _step(step: str, *args: str) -> CloneFailure | None:
     """Run one git step; the CloneFailure naming it if git exits non-zero."""
-    res = _git(*args)
+    try:
+        res = subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=False, timeout=GIT_TIMEOUT
+        )
+    except subprocess.TimeoutExpired as exc:
+        return CloneFailure(step=step, stderr=f"timed out after {exc.timeout}s")
     return None if res.returncode == 0 else CloneFailure(step=step, stderr=res.stderr)
 
 
 def _clone(proj: dict, target: Path) -> CloneFailure | None:
-    if target.exists():
-        return None
-    WORKDIR.mkdir(parents=True, exist_ok=True)
-    return _step("clone", "clone", "--quiet", _clone_url(proj), str(target))
+    try:
+        prepare_cache(WORKDIR)
+        if not usable_clone(target):
+            clone(_clone_url(proj), target)
+    except subprocess.TimeoutExpired as exc:
+        return CloneFailure(step="clone", stderr=f"timed out after {exc.timeout}s")
+    except subprocess.CalledProcessError as exc:
+        return CloneFailure(step="clone", stderr=exc.stderr)
+    except OSError as exc:
+        return CloneFailure(step="clone", stderr=str(exc))
+    return None
 
 
 def _fetch_pin(target: Path, sha: str) -> CloneFailure | None:
@@ -98,13 +104,13 @@ def _fetch_pin(target: Path, sha: str) -> CloneFailure | None:
     against clones cached shallow). Only a shallow clone is deepened: on a complete
     one --unshallow is itself an error and would hide the fetch's real cause.
     """
-    if _has_commit(target, sha):
+    if has_commit(target, sha):
         return None
     failure = _step("fetch", "-C", str(target), "fetch", "--quiet", "origin")
-    if not _has_commit(target, sha) and _is_shallow(target):
+    if not has_commit(target, sha) and _is_shallow(target):
         unshallow = ["-C", str(target), "fetch", "--quiet", "--unshallow", "origin"]
         failure = _step("unshallow", *unshallow) or failure
-    return None if _has_commit(target, sha) else failure
+    return None if has_commit(target, sha) else failure
 
 
 def checkout_pin(proj: dict) -> Path | CloneFailure:
