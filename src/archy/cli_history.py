@@ -75,7 +75,8 @@ from archy.scan_config import (
 from archy.score import compute_score
 from archy.score_compare import Surface, compare_to_ref
 from archy.score_thresholds import TOLERANCE
-from archy.simulate import SimulateOptions, SimulateReport, find_simulate_with_moves
+from archy.simulate import SimulateOptions, find_simulate_with_moves
+from archy.simulate_models import SimulateReport
 from archy.simulate_move import MoveRefused
 from archy.since_change import since_change
 from archy.smell_diff import measured_for, with_smells

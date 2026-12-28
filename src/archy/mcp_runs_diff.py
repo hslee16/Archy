@@ -1,15 +1,11 @@
-"""The snapshot and simulate tool functions, and the work behind them, diff and trend.
+"""The snapshot, diff and simulate tool functions, and the work behind them.
 
-archy:owns        apply_strict_smells, archy_simulate, archy_snapshot, run_diff,
-                  run_simulate, run_snapshot, run_trend
-archy:mirrored-by apply_strict_smells -> archy.mcp_runs, archy.mcp_runs_check,
-                  run_diff -> archy.mcp_runs, archy.mcp_runs_check,
-                  run_trend -> archy.mcp_runs, archy.mcp_runs_check
+archy:owns        apply_strict_smells, archy_diff, archy_simulate, archy_snapshot,
+                  run_diff, run_simulate, run_snapshot
 """
 
 from __future__ import annotations
 
-import warnings
 from pathlib import (
     Path,
 )
@@ -42,7 +38,6 @@ from archy.diff_summary import (
     summarize_diff,
 )
 from archy.gitlog import argument_message
-from archy.history import read_with_skipped
 from archy.layers_config import discover_config, health_rules, load_config
 from archy.mcp_payloads import (
     BriefLayer,
@@ -52,9 +47,6 @@ from archy.mcp_payloads import (
     LoadBearingModule,
     RequiredReach,
     SnapshotPayload,
-    TrendRow,
-    TrendRowInputs,
-    TrendRowScore,
 )
 from archy.mcp_runs_core import (
     _load_graph_pair,
@@ -63,7 +55,7 @@ from archy.mcp_runs_core import (
     _rank_desc,
     score_components,
 )
-from archy.mcp_tools_common import _project_dir
+from archy.mcp_tools_common import _inside_project, _project_dir
 from archy.risk import (
     compute_edit_risk,
 )
@@ -76,9 +68,9 @@ from archy.score import (
 from archy.simulate import (
     EdgeSpec,
     SimulateOptions,
-    SimulateReport,
     find_simulate_with_moves,
 )
+from archy.simulate_models import SimulateReport
 from archy.since_change import since_change
 from archy.smell_diff import (
     measured_for,
@@ -322,44 +314,18 @@ def run_simulate(
     return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
 
-def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
-    if last_n < 1:
-        raise ValueError(f"last_n must be >= 1; got {last_n}")
-    history_path = path / ".archy" / "history.jsonl"
-    rows, skipped = read_with_skipped(history_path)
-    if skipped:
-        warnings.warn(
-            f"{skipped} unreadable record(s) skipped in {history_path}",
-            UserWarning,
-            stacklevel=2,
-        )
-    window = rows[-last_n:]
-    return [
-        TrendRow(
-            timestamp=r.timestamp,
-            commit=r.commit,
-            branch=r.branch,
-            internal_only=r.internal_only,
-            archy_version=r.archy_version,
-            score=TrendRowScore(
-                overall=r.overall,
-                modularity=r.modularity,
-                acyclicity=r.acyclicity,
-                depth=r.depth,
-                equality=r.equality,
-                complexity=r.complexity,
-            ),
-            inputs=TrendRowInputs(
-                module_count=r.module_count,
-                edge_count=r.edge_count,
-                cycle_count=r.cycle_count,
-                tangle_ratio=r.tangle_ratio,
-                max_depth=r.max_depth,
-                community_count=r.community_count,
-            ),
-        )
-        for r in window
-    ]
+def archy_diff(
+    path: str,
+    baseline: str | None = None,
+    strict: bool = False,
+    since: str | None = None,
+    strict_smells: bool = False,
+) -> DiffReport | DiffErrorPayload:
+    root = _project_dir(path)
+    if baseline is not None:
+        _inside_project(root, baseline, "baseline")
+    report = run_diff(root, baseline=baseline, strict=strict, since=since)
+    return apply_strict_smells(report, strict=strict) if strict_smells else report
 
 
 def archy_snapshot(path: str) -> SnapshotPayload:

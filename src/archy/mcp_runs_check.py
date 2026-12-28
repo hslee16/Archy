@@ -1,7 +1,7 @@
-"""The check, cycles, score and diff tool functions, and the work behind the first three.
+"""The check, cycles and score tool functions, and the work behind them.
 
-archy:owns        archy_check, archy_cycles, archy_diff, archy_score, run_check,
-                  run_cycles, run_score, run_score_comparison
+archy:owns        archy_check, archy_cycles, archy_score, run_check, run_cycles,
+                  run_score, run_score_comparison
 """
 
 from __future__ import annotations
@@ -17,12 +17,16 @@ from archy.cycles import (
     scan_cycles,
 )
 from archy.depth_chain import find_depth_chain
-from archy.diff import DiffReport
 from archy.diff_since import baseline_at_ref
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
-from archy.history import git_metadata, record_warning, row_from_score, score_gate
+from archy.history import (
+    git_metadata,
+    record_warning,
+    row_from_score,
+    score_gate,
+)
 from archy.layers_check import (
     compute_coverage,
     contracts_unverified,
@@ -35,7 +39,6 @@ from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, Sdp
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
-    DiffErrorPayload,
     ScoreGate,
     ScorePayload,
     TrendRow,
@@ -48,7 +51,7 @@ from archy.mcp_runs_core import (
     _load_scored,
     score_components,
 )
-from archy.mcp_runs_diff import apply_strict_smells, run_diff, run_trend
+from archy.mcp_runs_history import run_trend
 from archy.mcp_tools_common import _inside_project, _project_dir
 from archy.scan_config import (
     graph_kwargs,
@@ -393,17 +396,3 @@ def archy_check(
         scan_root = None if config_file is None else root
         result = _with_contracts(result, root, contracts_file, scan_root=scan_root)
     return result
-
-
-def archy_diff(
-    path: str,
-    baseline: str | None = None,
-    strict: bool = False,
-    since: str | None = None,
-    strict_smells: bool = False,
-) -> DiffReport | DiffErrorPayload:
-    root = _project_dir(path)
-    if baseline is not None:
-        _inside_project(root, baseline, "baseline")
-    report = run_diff(root, baseline=baseline, strict=strict, since=since)
-    return apply_strict_smells(report, strict=strict) if strict_smells else report
