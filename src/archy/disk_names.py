@@ -3,7 +3,8 @@
 With `core.precomposeunicode`, the macOS default, git reports the composed (NFC) form
 of a name that is decomposed (NFD) on disk, so it matches no scanned file. Only what
 lies below the scanned directory is respelled: that directory keeps the caller's
-spelling, which the scanned paths share.
+spelling, which the scanned paths share. The same applies when git reports the
+on-disk case of a directory the caller typed in another case (#1950).
 
 archy:owns        DiskNames
 archy:mirrored-by DiskNames -> archy.coupling, archy.gitlog
@@ -26,6 +27,7 @@ class DiskNames:
 
     def __init__(self, base: Path) -> None:
         self._base = base
+        self._prefixes: dict[tuple[str, ...], Path | None] = {}
         self._folders: dict[Path, dict[str, str]] = {}
 
     def _entry(self, folder: Path, name: str) -> str:
@@ -53,10 +55,27 @@ class DiskNames:
             parts.append(self._entry(self._base.joinpath(*parts), part))
         return "/".join(parts)
 
+    def prefix_of(self, target: Path) -> Path | None:
+        """The base in target's spelling, if target lies under it."""
+        depth = len(self._base.parts)
+        prefix = target.parts[:depth]
+        if prefix == self._base.parts:
+            return self._base
+        if len(prefix) < depth:
+            return None
+        # Check each spelling once, on the directory: the file may have been deleted.
+        if prefix not in self._prefixes:
+            candidate = Path(*prefix)
+            try:
+                self._prefixes[prefix] = candidate if candidate.samefile(self._base) else None
+            except OSError:
+                self._prefixes[prefix] = None
+        return self._prefixes[prefix]
+
     def locate(self, target: Path) -> Path:
         """`target` under the base as the base and the disk spell it; else unchanged."""
-        depth = len(self._base.parts)
-        if str(target).isascii() or _composed(target.parts[:depth]) != _composed(self._base.parts):
+        prefix = self.prefix_of(target)
+        if prefix is None or (prefix.parts == self._base.parts and str(target).isascii()):
             return target
-        below = "/".join(target.parts[depth:])
+        below = "/".join(target.parts[len(prefix.parts) :])
         return self._base / self.spell(below) if below else self._base

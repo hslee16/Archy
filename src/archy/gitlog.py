@@ -166,7 +166,9 @@ def resolve_repo_root(root: Path) -> Path | None:
         proc = _run_git(root, "rev-parse", "--show-toplevel")
     except (FileNotFoundError, subprocess.CalledProcessError):
         return None
-    return Path(proc.stdout.removesuffix("\n"))
+    repo = Path(proc.stdout.removesuffix("\n"))
+    # Keep the scan's spelling for paths relative to the checkout, including diff --since.
+    return DiskNames(repo).prefix_of(root.resolve()) or repo
 
 
 def git_failure(repo: Path, *args: str) -> str | None:
