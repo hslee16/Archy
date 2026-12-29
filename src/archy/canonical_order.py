@@ -1,6 +1,6 @@
 """Number a graph's nodes by their edges, so module names rarely decide the order (#1592).
 
-`greedy_modularity_communities` breaks ties by node order, so an order taken
+`greedy_communities` breaks ties by node order, so an order taken
 from module names lets a rename move the score. Cells of nodes are split by
 their edges into other cells until no split is left; where nodes still tie, one
 is set apart (or all of them at once, when they are twins) and the splitting

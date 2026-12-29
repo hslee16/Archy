@@ -1,15 +1,17 @@
-"""A faster stand-in for `networkx`'s greedy modularity merge loop.
+"""Greedy modularity communities, the partition `networkx` finds, sooner (#2104).
 
-`networkx` keeps one priority queue per community and another of each queue's
-best entry. The merge it takes is the smallest `(-dq, u, v)` over every
-connected pair, so one `heapq` of all pairs picks the same one. The pair is
-symmetric and `(u, v)` sorts before `(v, u)`, so only `u < v` is queued. An
-entry is current only while the pair still has that `dq`.
+`nx.community.greedy_modularity_communities` keeps one priority queue per
+community and another of each queue's best entry. The merge it takes is the
+smallest `(-dq, u, v)` over every connected pair, so one `heapq` of all pairs
+picks the same one. The pair is symmetric and `(u, v)` sorts before `(v, u)`, so
+only `u < v` is queued, and nodes must therefore be orderable. An entry is
+current only while the pair still has that `dq`.
 
-The arithmetic, the order of the communities and the wrapper that decides when
-to stop are `networkx`'s own, so the partition is identical, not approximate.
+The arithmetic, the order of the communities and the point where merging stops
+follow `networkx`, so the partition is the same one, not an approximation.
 
-archy:owns        communities_generator, install
+archy:owns        greedy_communities
+archy:mirrored-by greedy_communities -> archy.dsm_grouping, archy.score
 """
 
 from __future__ import annotations
@@ -18,15 +20,14 @@ from collections import defaultdict
 from heapq import heapify, heappop, heappush
 
 import networkx as nx
-from networkx.algorithms.community import modularity_max
 
-Pairs = dict[int, dict[int, float]]
+Pairs = dict[object, dict[object, float]]  # keyed by nodes, which must be orderable
 
 
 def _shares(graph: nx.Graph, weight: str | None) -> tuple[float, dict, dict]:
     """One edge's share of the total, and each node's out and in degree share."""
     q0 = 1 / graph.size(weight)
-    if graph.is_directed():
+    if isinstance(graph, nx.DiGraph):
         out = {node: degree * q0 for node, degree in graph.out_degree(weight=weight)}
         return q0, out, {node: degree * q0 for node, degree in graph.in_degree(weight=weight)}
     half = {node: degree * q0 * 0.5 for node, degree in graph.degree(weight=weight)}
@@ -43,23 +44,27 @@ def _edge_counts(graph: nx.Graph, weight: str | None) -> Pairs:
     return counts
 
 
-class _Communities:
+class _Merging:
     """The `dq` of merging each connected pair of communities, and their degree shares."""
 
-    def __init__(self, graph: nx.Graph, weight: str | None, resolution: float) -> None:
+    def __init__(self, graph: nx.Graph, weight: str | None) -> None:
         q0, self.a, self.b = _shares(graph, weight)
-        self.resolution = resolution
         self.pairs = _edge_counts(graph, weight)
         for u, row in self.pairs.items():
             for v, count in row.items():
                 row[v] = q0 * count - self._expected(u, v)
 
-    def _expected(self, u: int, v: int) -> float:
+    def _expected(self, u, v) -> float:
         a, b = self.a, self.b
-        return self.resolution * (a[u] * b[v] + b[u] * a[v])
+        return a[u] * b[v] + b[u] * a[v]
 
     def queue(self) -> list[tuple]:
-        queue = [(-dq, u, v) for u, row in self.pairs.items() for v, dq in row.items() if u < v]
+        queue = [
+            (-dq, u, v)
+            for u, row in self.pairs.items()
+            for v, dq in row.items()
+            if u < v  # ty: ignore[unsupported-operator]  (orderable, see the module docstring)
+        ]
         heapify(queue)
         return queue
 
@@ -70,7 +75,7 @@ class _Communities:
                 return -negdq, u, v
         return None
 
-    def merge(self, u: int, v: int, queue: list[tuple]) -> None:
+    def merge(self, u, v, queue: list[tuple]) -> None:
         """Fold community `u` into `v`, queueing every pair whose `dq` changed."""
         pairs = self.pairs
         u_nbrs, v_nbrs = set(pairs[u]), set(pairs[v])
@@ -86,7 +91,7 @@ class _Communities:
             heappush(queue, (-dq, v, w) if v < w else (-dq, w, v))
         self._drop(u, v)
 
-    def _drop(self, u: int, v: int) -> None:
+    def _drop(self, u, v) -> None:
         for w in self.pairs[u]:
             del self.pairs[w][u]
         del self.pairs[u]
@@ -97,24 +102,19 @@ class _Communities:
             self.b[u] = 0
 
 
-def communities_generator(graph: nx.Graph, weight: str | None = None, resolution: float = 1):
-    """Yield what `_greedy_modularity_communities_generator` yields, in its order."""
-    merging = _Communities(graph, weight, resolution)
-    communities = {node: frozenset([node]) for node in graph}
-    yield communities.values()
-    queue = merging.queue()
-    limit = 2 * len(queue) + 16
-    while best := merging.pop_best(queue):
-        dq, u, v = best
-        yield dq
-        merging.merge(u, v, queue)
-        communities[v] = frozenset(communities[u] | communities[v])
-        del communities[u]
-        if len(queue) > limit:
-            queue = merging.queue()
-        yield communities.values()
-
-
-def install() -> None:
-    """Make `networkx`'s greedy modularity use this loop in this process."""
-    modularity_max._greedy_modularity_communities_generator = communities_generator
+def greedy_communities(graph: nx.Graph, weight: str | None = None) -> list[frozenset]:
+    """Merge the pair that gains most modularity until no merge gains any; largest first."""
+    communities: dict[object, frozenset] = {node: frozenset([node]) for node in graph}
+    if graph.size():
+        merging = _Merging(graph, weight)
+        queue = merging.queue()
+        limit = 2 * len(queue) + 16
+        while (best := merging.pop_best(queue)) and best[0] >= 0:
+            _, u, v = best
+            merging.merge(u, v, queue)
+            communities[v] |= communities.pop(u)
+            if len(queue) > limit:
+                queue = merging.queue()
+    found: list[frozenset] = list(communities.values())
+    found.sort(key=len, reverse=True)
+    return found

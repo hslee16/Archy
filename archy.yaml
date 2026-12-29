@@ -22,6 +22,7 @@
 layers:
   metrics:
     modules:
+      - "archy.communities"
       - "archy.dsm"
       - "archy.dsm_diff"
       - "archy.dsm_fas"

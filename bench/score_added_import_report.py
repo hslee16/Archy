@@ -146,7 +146,7 @@ RUN_NOTES = (
     "The script changed after the first start, before any score was read: review",
     "made G3 count self-importing modules as cycles and made the ledger survive a",
     "torn row, and the run was restarted. It was restarted again with a faster",
-    "merge loop (`bench/fast_greedy.py`) and one read of the graph's size in",
+    "merge loop (since moved to `archy.communities`) and one read of the graph's size in",
     "`renumbered`. Neither changes a value: 227 saved rows recomputed with the",
     "faster loop matched exactly. Rows already measured were kept.",
 )
