@@ -122,7 +122,7 @@ each exits 0 (a usage error would "write nothing" for free):
 | `archy install --target all` (global, the default) | the 9 files listed below, in your home directory | `test_global_install_writes_exactly_the_listed_files_in_home` |
 | `archy install --target all --location local` | the 15 files listed below, in the project | `test_local_install_writes_exactly_the_listed_files_in_the_project` |
 | `archy uninstall` | removes what install added to those files | `test_uninstall_removes_what_install_added` |
-| `archy mcp` | see next section | `test_mcp_tools_write_only_cache_and_baseline` |
+| `archy mcp` | `.archy/index.db` and `.archy/.gitignore` for the cache, plus the opt-in writes below | `test_mcp_tools_write_only_cache_and_baseline` |
 
 Install, global (paths relative to your home directory):
 
@@ -175,10 +175,17 @@ link, or not a record, is never written or deleted.
 
 ## The MCP server
 
-Every MCP tool except `archy_snapshot` is annotated read-only. While serving, in
-your project and home directory they write at most one thing, `.archy/index.db`,
-the same derived cache as above: the server keeps it warm and refreshes it when
-your files change. A comparison with a git ref also writes a temporary checkout in
+Every MCP tool except `archy_snapshot` is annotated read-only. The server keeps
+`.archy/index.db` warm and refreshes it when your files change. It starts no
+cache or watcher where discovery finds no modules. Before opening the cache it
+creates `.archy/.gitignore` if absent. This file ignores itself and `index.db*`
+(including SQLite sidecars), leaving history and snapshots available to git.
+If you have your own `.archy/.gitignore`, the server leaves it alone and scans
+without a cache. (`test_read_only_tool_keeps_the_cache_out_of_git`,
+`test_read_only_tool_preserves_custom_ignore_rules`,
+`test_no_cache_or_watcher_when_discovery_finds_no_modules`)
+
+A comparison with a git ref also writes a temporary checkout in
 the system temp directory and deletes abandoned ones, as described above.
 `archy_score` is annotated read-only although `record=true`, which is off unless a
 call asks for it, appends one row to `.archy/history.jsonl`. A client that

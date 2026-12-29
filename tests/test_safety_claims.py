@@ -781,15 +781,16 @@ def test_mcp_tools_write_only_cache_and_baseline(sandbox):
         time.sleep(0.3)
         assert _changed(before_h, _snapshot(home)) == [], name
         changed = _changed(before_p, _snapshot(proj))
-        allowed = {".archy/index.db"} | (
+        allowed = {".archy/index.db", ".archy/.gitignore"} | (
             {".archy/baseline.json"} if name == "archy_snapshot" else set()
         )
         assert set(changed) <= allowed, (name, changed)
         written.update(changed)
 
-    # The two writes the page names really happen (a test that never sees them proves nothing).
+    # The writes the page names really happen (a test that never sees them proves nothing).
     assert ".archy/baseline.json" in written
     assert ".archy/index.db" in written
+    assert ".archy/.gitignore" in written
 
 
 GLOBAL_INSTALL_WRITES = [

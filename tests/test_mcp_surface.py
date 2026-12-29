@@ -115,6 +115,9 @@ def test_manager_cache_key_distinguishes_config(tmp_path: Path):
 def test_manager_for_reuses_or_evicts_by_config(tmp_path: Path):
     from archy.mcp_runs import _MANAGERS, _manager_for
 
+    (tmp_path / "src").mkdir()
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "__init__.py").touch()
     created = []
 
     def make(**kwargs):
@@ -151,6 +154,7 @@ def test_a_cache_failure_retires_the_manager_for_recreation(tmp_path: Path):
     from archy.mcp_runs import _MANAGERS, _manager_for
     from archy.mcp_runs_core import _warm_or_cold
 
+    (tmp_path / "__init__.py").touch()
     manager = _manager_for(tmp_path)
     assert manager is not None
 
@@ -175,7 +179,7 @@ def test_a_subtree_that_loses_ownership_retires_its_manager(tmp_path: Path):
     root = tmp_path / "repo"
     child = root / "pkg"
     child.mkdir(parents=True)
-    (child / "m.py").write_text("x = 1\n")
+    (child / "__init__.py").touch()
     manager = _manager_for(child)
     assert manager is not None
     assert len(_MANAGERS) == 1
@@ -194,7 +198,7 @@ def test_a_parent_manager_retires_a_child_manager(tmp_path: Path):
     base = tmp_path / "g4"
     child = base / "sub" / "child"
     child.mkdir(parents=True)
-    (child / "m.py").write_text("x = 1\n")
+    (child / "__init__.py").touch()
     child_manager = _manager_for(child)
     parent_manager = _manager_for(base)
     assert child_manager is not None and parent_manager is not None
@@ -236,6 +240,55 @@ def _git_status(root: Path) -> str:
         capture_output=True,
         text=True,
     ).stdout
+
+
+def test_read_only_tool_keeps_the_cache_out_of_git(tmp_path: Path):
+    _init_git_repo(tmp_path)
+    (tmp_path / "__init__.py").touch()
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-qm", "init")
+    _, result = _call_tool(create_server(), "archy_cycles", {"path": str(tmp_path)})
+    assert result is not None
+    state = tmp_path / ".archy"
+    assert (state / "index.db").is_file()
+    assert _git_status(tmp_path) == ""
+
+    (state / "index.db-wal").touch()
+    (state / "history.jsonl").touch()
+    (state / "baseline.json").touch()
+    _git(tmp_path, "add", "-A")
+    assert _git_status(tmp_path).splitlines() == [
+        "A  .archy/baseline.json",
+        "A  .archy/history.jsonl",
+    ]
+
+
+def test_read_only_tool_preserves_custom_ignore_rules(tmp_path: Path):
+    _init_git_repo(tmp_path)
+    (tmp_path / "__init__.py").touch()
+    ignore = tmp_path / ".archy" / ".gitignore"
+    ignore.parent.mkdir()
+    ignore.write_bytes(b"/private.txt\r\n")
+    before = _git_status(tmp_path)
+    _, result = _call_tool(create_server(), "archy_graph", {"path": str(tmp_path)})
+    assert result is not None and result["result"]["module_count"] == 1
+    assert ignore.read_bytes() == b"/private.txt\r\n"
+    assert _git_status(tmp_path) == before
+
+
+@pytest.mark.parametrize("config", ["", "layers: {}\nmax_modules: 0\nexclude: [pkg]\n"])
+def test_no_cache_or_watcher_when_discovery_finds_no_modules(tmp_path: Path, config: str):
+    from archy.mcp_runs import _MANAGERS
+
+    (tmp_path / "notes.txt").touch()
+    if config:
+        (tmp_path / "archy.yaml").write_text(config)
+        (tmp_path / "pkg").mkdir()
+        (tmp_path / "pkg" / "__init__.py").touch()
+    _, result = _call_tool(create_server(), "archy_graph", {"path": str(tmp_path)})
+    assert result is not None and result["result"]["module_count"] == 0
+    assert not (tmp_path / ".archy").exists()
+    assert not _MANAGERS
 
 
 def test_subpath_tool_call_reuses_the_project_roots_index(tmp_path: Path):
