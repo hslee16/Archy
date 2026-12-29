@@ -253,7 +253,7 @@ def snapshot_to_dict(
         "cycles": [_cycle_to_dict(c) for c in snap.cycles],
         "violations": [_violation_to_dict(v) for v in snap.violations],
         "sdp_violations": [_sdp_violation_to_dict(v) for v in snap.sdp_violations],
-        "required_violations": [_reach_violation_to_dict(v) for v in snap.required_violations],
+        "required_violations": [v.model_dump(mode="json") for v in snap.required_violations],
         "modules": list(snap.modules),
     }
     if findings_only:
@@ -593,19 +593,6 @@ def _violation_to_dict(v: Violation) -> dict[str, object]:
         "target": v.target,
         "lines": list(v.lines),
         "path": v.path,
-    }
-
-
-def _reach_violation_to_dict(v: ReachViolation) -> dict[str, object]:
-    return {
-        "rule": {
-            "source": v.rule.source,
-            "must_reach": v.rule.must_reach,
-            "reason": v.rule.reason,
-            "within": v.rule.within,
-        },
-        "module": v.module,
-        "detail": v.detail,
     }
 
 

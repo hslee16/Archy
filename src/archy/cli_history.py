@@ -211,11 +211,18 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
-        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to", baseline_at_ref)
+        surface = Surface(
+            load_pair=_ref_graph_pair,
+            scan=graph_kwargs,
+            option="--compare-to",
+            load_baseline=baseline_at_ref,
+        )
         compared = compare_to_ref(path, ref, surface)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
-    comparison, current, graph = compared
+    comparison = compared.comparison
+    current = compared.current
+    graph = compared.graph
     if fmt == "json":
         payload = _score_to_dict(
             current.score,

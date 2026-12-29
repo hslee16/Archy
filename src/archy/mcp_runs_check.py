@@ -233,9 +233,16 @@ def run_score_comparison(
         raise ValueError(
             f"compare_to only reports a change, so it cannot be combined with {', '.join(used)}."
         )
-    comparison, current, graph = compare_to_ref(
-        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to", baseline_at_ref)
+    surface = Surface(
+        load_pair=_load_graph_pair,
+        scan=graph_kwargs,
+        option="compare_to",
+        load_baseline=baseline_at_ref,
     )
+    compared = compare_to_ref(path, ref, surface)
+    comparison = compared.comparison
+    current = compared.current
+    graph = compared.graph
     return ScorePayload(
         overall=current.score.overall,
         components=score_components(current.score),

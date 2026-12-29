@@ -14,9 +14,9 @@ import warnings
 from pathlib import (
     Path,
 )
-from typing import NamedTuple
 
 import networkx as nx
+from pydantic import BaseModel, ConfigDict
 
 from archy.cycles import (
     Cycle,
@@ -162,8 +162,10 @@ def run_snapshot(path: Path) -> SnapshotPayload:
     )
 
 
-class _Comparison(NamedTuple):
+class _Comparison(BaseModel):
     """What `_compare` measured, and what the `--strict` verdict needs again."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     report: DiffReport
     baseline: Snapshot
@@ -202,7 +204,14 @@ def _compare(
         }
     )
     report = with_stale_baseline(report, baseline, root=path, target=target)
-    return _Comparison(report, baseline, current, full, config_path, path)
+    return _Comparison(
+        report=report,
+        baseline=baseline,
+        current=current,
+        graph=full,
+        config_path=config_path,
+        root=path,
+    )
 
 
 def _with_strict(compared: _Comparison, *, target: Path | None, label: str) -> DiffReport:
@@ -234,7 +243,7 @@ def _diff_at_ref(
     except ValueError as exc:
         return DiffErrorPayload(error=argument_message(exc))
     report = compared.report.model_copy(update={"since_change": since_change(path, since)})
-    compared = compared._replace(report=report)
+    compared = compared.model_copy(update={"report": report})
     if not strict:
         return compared.report
     return _with_strict(compared, target=None, label=since)
