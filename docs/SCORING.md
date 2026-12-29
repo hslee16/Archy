@@ -466,10 +466,13 @@ mean.[^non-compensatory] If any sub-metric is 0, the overall is 0; a
 sub-metric at 0.2 caps the overall around 0.72 even if the other four
 are perfect.
 
-This is the property that makes the score hard to game. Improving
-`overall` requires improving every axis, and adding cosmetic edges to
-boost one sub-metric will tend to degrade another (e.g., bridging
-communities to flatten depth lowers modularity).
+This stops one strong axis from hiding a weak one. **It does not stop
+`overall` from rising when an import is added that nothing needs.** On the
+29 bench projects, 1,893 of 10,330 single added imports (18.33%) raised
+`overall` by more than 0.0005. Do not read a rise whose only cause is a new
+import as an improvement. Two candidate fixes were measured and neither
+passed ([result](research/SCORE_ADDED_IMPORT_RESULT.md),
+[#2105](https://github.com/hslee16/archy/issues/2105)).
 
 ### Score-shape versioning
 

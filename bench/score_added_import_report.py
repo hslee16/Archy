@@ -140,6 +140,24 @@ def _gate_line(gate: str, verdicts: dict[str, dict[str, tuple[str, bool]]]) -> s
     return f"| {gate} | {_cell(verdicts['C'].get(gate))} | {_cell(verdicts['E'].get(gate))} |"
 
 
+RUN_NOTES = (
+    "## How the run went",
+    "",
+    "The script changed after the first start, before any score was read: review",
+    "made G3 count self-importing modules as cycles and made the ledger survive a",
+    "torn row, and the run was restarted. It was restarted again with a faster",
+    "merge loop (`bench/fast_greedy.py`) and one read of the graph's size in",
+    "`renumbered`. Neither changes a value: 227 saved rows recomputed with the",
+    "faster loop matched exactly. Rows already measured were kept.",
+)
+
+
+def _today_rate(projects: dict[str, dict]) -> str:
+    rises = sum(p["today"]["g1"] for p in projects.values())
+    total = sum(p["edits"] for p in projects.values())
+    return f"Today's score rises on {rises:,} of them ({rises / total:.2%})."
+
+
 def render(projects: dict[str, dict]) -> str:
     verdicts = verdicts_of(projects)
     lines = [
@@ -150,6 +168,7 @@ def render(projects: dict[str, dict]) -> str:
         "",
         f"**Ships: {ships(verdicts)}.** {len(projects)} projects,"
         f" {sum(p['edits'] for p in projects.values()):,} added imports.",
+        _today_rate(projects),
         "",
         "G0 passes for C by construction (the fixture has no functions) and does not",
         "apply to E. A is disqualified by G5. G3 is pooled over projects, as G1 is.",
@@ -162,6 +181,8 @@ def render(projects: dict[str, dict]) -> str:
         "| Gate | C | E |",
         "|---|---|---|",
         *(_gate_line(gate, verdicts) for gate in GATES),
+        "",
+        *RUN_NOTES,
         "",
         "## Per project",
         "",
