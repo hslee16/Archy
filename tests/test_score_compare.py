@@ -873,7 +873,9 @@ def test_the_base_comes_from_the_loader_the_caller_passes(repo: Path):
         asked.append((path, ref, load_pair(path), scan_options))
         raise ValueError("the injected loader was asked")
 
-    surface = Surface(_load_graph_pair, scan, "--compare-to", loader)
+    surface = Surface(
+        load_pair=_load_graph_pair, scan=scan, option="--compare-to", load_baseline=loader
+    )
     comparison = compare_to_ref(repo, "HEAD", surface).comparison
 
     [(path, ref, (graph, _full), scan_options)] = asked

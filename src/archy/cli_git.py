@@ -53,7 +53,7 @@ from archy.duplicates import (
     classify_variants,
     compute_duplicates,
     compute_near_duplicates,
-    demote_independent,
+    demote_with_git,
 )
 from archy.gitlog import (
     InvalidSinceError,
@@ -464,7 +464,7 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         root=path,
     )
     if opts.co_change:
-        rows = _demote_without_cochange(rows, path, modules)
+        rows = demote_with_git(rows, path, modules)
     near_truncated = False
     if opts.near_miss:
         # Type-3 recall layer (#246): opt-in token-overlap pass between shapes
@@ -496,17 +496,6 @@ def _parse_or_exit(path: Path):
         return parse_project(path, **_scan_args_or_exit(path))
     except ScanTooLargeError as exc:
         raise Refusal(str(exc)) from exc
-
-
-def _demote_without_cochange(rows: list, path: Path, modules: list) -> list:
-    """Git-backed precision layer (#242): demote clusters whose copies never co-change.
-
-    Best-effort: a non-git tree simply leaves the tiers as-is.
-    """
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
-    if cochange is None:
-        return rows
-    return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
 
 
 @main.command(name="what-to-refactor-next")

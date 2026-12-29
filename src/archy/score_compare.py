@@ -20,9 +20,9 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
 
 import networkx as nx
+from pydantic import BaseModel, ConfigDict
 
 from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
 from archy.diff_models import LoadPair, ScanOptions
@@ -65,8 +65,10 @@ NOT_ANCESTOR_NOTE = (
 LoadBaseline = Callable[[Path, str, LoadPair, ScanOptions], Snapshot]
 
 
-class Surface(NamedTuple):
+class Surface(BaseModel):
     """How the caller scans and loads the base, and what it called the ref."""
+
+    model_config = ConfigDict(frozen=True)
 
     load_pair: LoadPair
     scan: ScanOptions
@@ -74,16 +76,20 @@ class Surface(NamedTuple):
     load_baseline: LoadBaseline
 
 
-class Compared(NamedTuple):
+class Compared(BaseModel):
     """The comparison, with the current side's snapshot and internal graph."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     comparison: ScoreComparison
     current: CapturedSnapshot
     graph: nx.DiGraph
 
 
-class _Base(NamedTuple):
+class _Base(BaseModel):
     """What the base's scan saw that its snapshot does not carry."""
+
+    model_config = ConfigDict(frozen=True)
 
     snapshot: Snapshot
     graph_attrs: dict
@@ -135,7 +141,7 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         ),
     )
     if base is None:
-        return Compared(one_sided, current, graph)
+        return Compared(comparison=one_sided, current=current, graph=graph)
     current = with_smells(current, path, surface.scan(path), git_visible=True)
     report = compute_diff(base.snapshot, current)
     notes = [
@@ -145,7 +151,7 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         *_smell_notes(report),
     ]
     two_sided = {**_two_sided(base, report), "notes": tuple(notes)}
-    return Compared(one_sided.model_copy(update=two_sided), current, graph)
+    return Compared(comparison=one_sided.model_copy(update=two_sided), current=current, graph=graph)
 
 
 def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str | None]:
@@ -169,7 +175,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
             f"no Python module was found in the project folder at {ref!r} (it may not "
             "have existed there), so the base has no score"
         )
-    return _Base(snapshot, seen["attrs"], seen["sdp"]), None
+    return _Base(snapshot=snapshot, graph_attrs=seen["attrs"], sdp=seen["sdp"]), None
 
 
 def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:

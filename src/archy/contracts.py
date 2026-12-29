@@ -773,9 +773,9 @@ def _scanned_dirs(graph: nx.DiGraph, root: str) -> set[Path]:
 
 
 def _same_file(location: str, scanned: Path) -> bool:
-    """`os.path.samefile`, so a symlink or a case-folding filesystem still matches."""
+    """`Path.samefile`, so a symlink or a case-folding filesystem still matches."""
     try:
-        return os.path.samefile(location, scanned)
+        return Path(location).samefile(scanned)
     except OSError:
         return False
 

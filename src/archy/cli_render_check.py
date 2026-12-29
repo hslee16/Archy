@@ -66,22 +66,6 @@ def _violations_to_json(violations: list[Violation]) -> list[dict]:
     ]
 
 
-def _reach_violations_to_json(violations: list[ReachViolation]) -> list[dict]:
-    return [
-        {
-            "rule": {
-                "source": v.rule.source,
-                "must_reach": v.rule.must_reach,
-                "reason": v.rule.reason,
-                "within": v.rule.within,
-            },
-            "module": v.module,
-            "detail": v.detail,
-        }
-        for v in violations
-    ]
-
-
 def _reach_violations_to_text(
     violations: list[ReachViolation], rules: tuple[RequiredRule, ...]
 ) -> str:
