@@ -9,8 +9,8 @@ archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
                   read_saved, reject_forging_strings
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
-                  printable -> archy.cli_render_common, archy.trend,
-                  read_saved -> archy.diff, archy.dsm_io, archy.history,
+                  archy.mcp_runs_core, printable -> archy.cli_render_common,
+                  archy.trend, read_saved -> archy.diff, archy.dsm_io, archy.history,
                   reject_forging_strings -> archy.diff, archy.dsm_io
 """
 

@@ -27,7 +27,7 @@ from archy.entrypoints import repo_root
 from archy.graph import build_graph, parse_project
 from archy.graph_assemble import internal_subgraph
 from archy.graph_discovery import discover_modules
-from archy.graph_models import DEFAULT_IGNORED_DIRS, ScanTooLargeError
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.graph_ref_scan import is_scanning_ref
 from archy.layers_config import discover_config
 from archy.mcp_payloads import ScoreComponents
@@ -36,6 +36,8 @@ from archy.scan_config import (
     resolve_max_modules,
 )
 from archy.score import Score, compute_score
+from archy.source_files import read_source
+from archy.state_paths import STATE_DIR, guard_state_file
 from archy.watcher import IndexManager
 
 
@@ -164,7 +166,8 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
     in another, or a path inside the root of a live manager.
     A manager there would put a second `.archy/index.db` and a second recursive
     watcher inside the source tree, below the root's `/.archy/` ignore (#753), so
-    the caller builds that subtree cold instead.
+    the caller builds that subtree cold instead. A root with no discovered
+    modules or with its own cache ignore rules also gets a cold scan.
 
     Managers live for the server's lifetime: one persistent cache connection
     and one debounced watcher per project, so repeated tool calls reuse a warm,
@@ -189,12 +192,7 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
             return None
         manager = _MANAGERS.get(key)
         if manager is None:
-            # Creation only: this walk exists to refuse a huge tree BEFORE the
-            # recursive watcher is scheduled. A warm call must not walk again - it
-            # checks the limit inside its own sync instead (IndexManager._check_limit,
-            # #1252), which is the one discovery walk that call already makes.
-            _refuse_oversized_tree(root, max_modules, kwargs)
-            manager = _start_manager(key, root, kwargs)
+            manager = _start_manager(key, root, kwargs, max_modules)
         else:
             # Restart a watcher whose observer thread died (for example after
             # the project directory was moved away and back).
@@ -208,21 +206,24 @@ def _inside_live_root(root: Path) -> bool:
     return any(root != live and root.is_relative_to(live) for live in live_roots)
 
 
-def _refuse_oversized_tree(root: Path, max_modules: int | None, kwargs: dict) -> None:
-    if not max_modules or max_modules <= 0:
-        return
-    count = len(
-        discover_modules(
-            root,
-            ignored_dirs=kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS),
-            extra_roots=kwargs.get("extra_roots", ()),
-        )
-    )
-    if count > max_modules:
-        raise ScanTooLargeError(count, root, max_modules)
+def _ignore_cache(root: Path) -> bool:
+    """Keep the index and its SQLite sidecars out of git, leaving saved history visible."""
+    ignore = root / STATE_DIR / ".gitignore"
+    guard_state_file(ignore)
+    ignore.parent.mkdir(exist_ok=True)
+    rules = b"/.gitignore\n/index.db*\n"
+    try:
+        with ignore.open("xb") as handle:
+            handle.write(rules)
+    except FileExistsError:
+        # A project with its own rules gets a cold scan rather than a new untracked file.
+        return read_source(ignore, limit=len(rules)) == rules
+    return True
 
 
-def _start_manager(key: _ManagerKey, root: Path, kwargs: dict) -> IndexManager:
+def _start_manager(
+    key: _ManagerKey, root: Path, kwargs: dict, max_modules: int | None
+) -> IndexManager | None:
     """Create, watch and register the manager for `key`, under `_MANAGERS_LOCK`."""
     # The config for this root changed (different key, same path): retire
     # any manager built with the superseded config so we don't leak its
@@ -230,6 +231,10 @@ def _start_manager(key: _ManagerKey, root: Path, kwargs: dict) -> IndexManager:
     # exactly one live config at a time, so at most one manager per root.
     for stale_key in [k for k in _MANAGERS if k[0] == key[0]]:
         _MANAGERS.pop(stale_key).stop()
+    # Discovery enforces the size limit before we schedule a recursive watcher.
+    # Warm calls already check it in their own sync (#1252).
+    if not discover_modules(root, max_modules=max_modules, **kwargs) or not _ignore_cache(root):
+        return None
     manager = IndexManager(root, **kwargs)
     manager.start_watching()  # best-effort; on-demand sync works regardless
     _MANAGERS[key] = manager
