@@ -1,0 +1,190 @@
+"""Judge the ledgers of `bench/score_added_import.py` and write the result.
+
+uv run python bench/score_added_import_report.py
+
+archy:owns        axis_gates, concentration_passes, edit_gates, main, project_summary,
+                  render, ships, summarise, verdicts_of, with_trivial_functions
+"""
+
+from __future__ import annotations
+
+import json
+import pickle
+import statistics
+import sys
+from pathlib import Path
+
+import score_added_import as study  # ty: ignore[unresolved-import]  (a sibling script)
+
+from archy.score import compute_complexity
+
+RESULT = (
+    Path(__file__).resolve().parent.parent / "docs" / "research" / "SCORE_ADDED_IMPORT_RESULT.md"
+)
+RISE = 0.0005
+ANY_RISE = 1e-9
+TRIVIAL_FUNCTIONS = 10
+CANDIDATES = ("today", "C", "E")
+GATES = ("G1", "G1b", "G2", "G3", "G4", "G5", "G6")
+
+
+def with_trivial_functions(modules: dict[str, list[int]]) -> list[int]:
+    """Every complexity, after adding trivial functions to the first module by name."""
+    values = [v for name in sorted(modules) for v in modules[name]]
+    return values + [1] * TRIVIAL_FUNCTIONS if modules else values
+
+
+def project_summary(rows: list[dict], modules: dict[str, list[int]]) -> dict:
+    """Everything the gates need from one project."""
+    by_gate: dict[str, list[dict]] = {"base": [], "g1": [], "g2": [], "g3": []}
+    for row in rows:
+        by_gate[row["gate"]].append(row)
+    base = by_gate["base"][0]
+    values = [v for name in sorted(modules) for v in modules[name]]
+    padded = with_trivial_functions(modules)
+    eq_c = study.function_equality(values)
+    after = dict(base, cpx=compute_complexity(sum(padded) / max(len(padded), 1), len(padded)))
+    summary: dict = {"eq_c": eq_c, "base": base, "edits": len(by_gate["g1"])}
+    for c in CANDIDATES:
+        start = study.overall(base, c, eq_c)
+        summary[c] = {
+            "overall": start,
+            "g1": sum(study.overall(r, c, eq_c) - start > RISE for r in by_gate["g1"]),
+            "g1b": study.overall(after, c, study.function_equality(padded)) - start,
+            "g2": study.overall(by_gate["g2"][0], c, eq_c) - start,
+            "g3": sum(study.overall(r, c, eq_c) - start > ANY_RISE for r in by_gate["g3"]),
+            "removals": len(by_gate["g3"]),
+        }
+    return summary
+
+
+def concentration_passes() -> bool:
+    """G5 for C: 20 functions, total complexity 40, spread against concentrated."""
+    return study.function_equality([21] + [1] * 19) < study.function_equality([2] * 20)
+
+
+def _removal_share(rows: list[dict]) -> float:
+    return sum(r["g3"] for r in rows) / max(sum(r["removals"] for r in rows), 1)
+
+
+def edit_gates(projects: dict[str, dict], candidate: str) -> dict[str, tuple[str, bool]]:
+    """`gate -> (measured value, passed)` for the gates both candidates face."""
+    rows = [p[candidate] for p in projects.values()]
+    today = [p["today"] for p in projects.values()]
+    rate = sum(r["g1"] for r in rows) / sum(p["edits"] for p in projects.values())
+    padding = statistics.median(r["g1b"] for r in rows)
+    padding_today = statistics.median(r["g1b"] for r in today)
+    lowest = min(r["g2"] for r in rows)
+    real, real_today = _removal_share(rows), _removal_share(today)
+    return {
+        "G1": (f"{rate:.2%}", rate <= 0.05),
+        "G1b": (f"{padding:+.4f} (today {padding_today:+.4f})", padding <= padding_today + 0.001),
+        "G2": (f"lowest {lowest:+.4f}", lowest >= -0.001),
+        "G3": (f"{real:.1%} (today {real_today:.1%})", real >= real_today - 0.05),
+    }
+
+
+def axis_gates(projects: dict[str, dict]) -> dict[str, tuple[str, bool]]:
+    """The gates on C's new axis."""
+    new = [p["eq_c"] for p in projects.values()]
+    pearson = {
+        axis: statistics.correlation(new, [p["base"][axis] for p in projects.values()])
+        for axis in study.AXES
+    }
+    worst = max(pearson, key=lambda axis: abs(pearson[axis]))
+    spread = max(new) - min(new)
+    return {
+        "G4": (f"r = {pearson[worst]:+.2f} with {worst}", abs(pearson[worst]) < 0.7),
+        "G5": ("fixture", concentration_passes()),
+        "G6": (f"range {spread:.3f}", spread >= 0.2),
+    }
+
+
+def _cell(result: tuple[str, bool] | None) -> str:
+    if result is None:
+        return "n/a"
+    value, passed = result
+    return f"{value}: {'pass' if passed else '**FAIL**'}"
+
+
+def _project_line(name: str, project: dict) -> str:
+    rises = " / ".join(str(project[c]["g1"]) for c in CANDIDATES)
+    scores = " / ".join(f"{project[c]['overall']:.3f}" for c in CANDIDATES)
+    return f"| {name} | {project['edits']} | {rises} | {scores} |"
+
+
+def verdicts_of(projects: dict[str, dict]) -> dict[str, dict[str, tuple[str, bool]]]:
+    c = edit_gates(projects, "C") | axis_gates(projects)
+    return {"C": c, "E": edit_gates(projects, "E")}
+
+
+def ships(verdicts: dict[str, dict[str, tuple[str, bool]]]) -> str:
+    """The first candidate, C before E, that passes every gate applying to it."""
+    for candidate, gates in verdicts.items():
+        if all(passed for _, passed in gates.values()):
+            return candidate
+    return "nothing"
+
+
+def _gate_line(gate: str, verdicts: dict[str, dict[str, tuple[str, bool]]]) -> str:
+    return f"| {gate} | {_cell(verdicts['C'].get(gate))} | {_cell(verdicts['E'].get(gate))} |"
+
+
+def render(projects: dict[str, dict]) -> str:
+    verdicts = verdicts_of(projects)
+    lines = [
+        "# Result: a score that an unneeded import does not improve (#2092)",
+        "",
+        "Generated by `bench/score_added_import_report.py`, judged against",
+        "[the pre-registration](SCORE_ADDED_IMPORT_PREREG.md).",
+        "",
+        f"**Ships: {ships(verdicts)}.** {len(projects)} projects,"
+        f" {sum(p['edits'] for p in projects.values()):,} added imports.",
+        "",
+        "G0 passes for C by construction (the fixture has no functions) and does not",
+        "apply to E. A is disqualified by G5. G3 is pooled over projects, as G1 is.",
+        "",
+        "| Gate | C | E |",
+        "|---|---|---|",
+        *(
+            f"| {g} | {_cell(verdicts['C'].get(g))} | {_cell(verdicts['E'].get(g))} |"
+            for g in GATES
+        ),
+        "",
+        "## Per project",
+        "",
+        "Added imports that raise `overall`, and the base score, under each.",
+        "",
+        "| Project | imports | rises today / C / E | overall today / C / E |",
+        "|---|---|---|---|",
+        *(_project_line(name, project) for name, project in sorted(projects.items())),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def summarise(graph_path: Path) -> dict | None:
+    """One project's summary, or None while its run is unfinished."""
+    name = graph_path.stem
+    rows = list(study.ledger_rows(study.LEDGERS / f"{name}.jsonl"))
+    planned = study.planned_edits(pickle.loads(graph_path.read_bytes()))
+    if {e[0] for e in planned} - {r["key"] for r in rows}:
+        return None
+    modules = json.loads((study.LEDGERS / f"{name}.meta.json").read_text())
+    return project_summary(rows, modules)
+
+
+def main() -> int:
+    projects = {}
+    for graph_path in sorted(study.GRAPHS.glob("*.pkl")):
+        summary = summarise(graph_path)
+        if summary is None:
+            print(f"{graph_path.stem} is not finished; run it first", file=sys.stderr)
+            return 1
+        projects[graph_path.stem] = summary
+    RESULT.write_text(render(projects))
+    print(RESULT)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

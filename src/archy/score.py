@@ -40,11 +40,15 @@ archy:owns        Score, ScoreInputs, compute_acyclicity, compute_complexity,
                   compute_modularity_weighted, compute_score
 archy:mirrored-by ScoreInputs -> archy.diff, archy.mcp_payloads,
                   compute_acyclicity -> bench.call_weighted_modularity, bench.dsm,
-                  compute_complexity -> archy.diff, bench.call_weighted_modularity,
-                  bench.dsm, compute_depth -> bench.call_weighted_modularity,
-                  bench.depth_cycles_candidates, bench.dsm,
+                  bench.score_added_import, compute_complexity -> archy.diff,
+                  bench.call_weighted_modularity, bench.dsm, bench.score_added_import,
+                  bench.score_added_import_report,
+                  compute_depth -> bench.call_weighted_modularity,
+                  bench.depth_cycles_candidates, bench.dsm, bench.score_added_import,
                   compute_equality -> bench.call_weighted_modularity, bench.dsm,
-                  compute_modularity -> bench.call_weighted_modularity, bench.dsm
+                  bench.score_added_import,
+                  compute_modularity -> bench.call_weighted_modularity, bench.dsm,
+                  bench.score_added_import
 """
 
 from __future__ import annotations
