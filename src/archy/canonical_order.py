@@ -114,7 +114,7 @@ def renumbered(graph: nx.DiGraph, weight: str | None = None) -> nx.DiGraph:
             start += 1
     number = partition.color
     out = nx.DiGraph()
-    out.add_nodes_from(range(len(graph)))
+    out.add_nodes_from(range(size))
     edges = sorted(
         (number[a], number[b], data.get(weight, 1) if weight else 1)
         for a, b, data in graph.edges(data=True)
