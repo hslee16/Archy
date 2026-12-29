@@ -81,6 +81,13 @@ def test_run_resumes_and_reports_a_project(tmp_path: Path, monkeypatch: pytest.M
     assert summary["today"]["removals"] == 0
 
 
+def test_self_imports_count_as_cycles() -> None:
+    """Acyclicity counts a self-importer, so removing that import frees a module."""
+    graph = _graph_of(("a", "a"), ("a", "b"))
+    assert study.tangled(graph) == 1
+    assert study.cycle_removals(graph, random.Random(1)) == [("a", "a")]
+
+
 def test_the_report_judges_each_gate_and_names_what_ships() -> None:
     """Two projects, one rise in ten edits for today and none for C or E: G1 is 0% for both."""
 

@@ -31,6 +31,7 @@ import networkx as nx
 from _supervise import Ledger  # ty: ignore[unresolved-import]  (a sibling script)
 
 from archy.complexity import compute_function_complexity
+from archy.cycles import find_cycles
 from archy.score import (
     _gini,
     compute_acyclicity,
@@ -112,8 +113,8 @@ def reversed_imports(graph: nx.DiGraph, rng: random.Random) -> list[tuple[str, s
 
 
 def tangled(graph: nx.DiGraph) -> int:
-    """How many modules sit in a cycle of two or more."""
-    return sum(len(c) for c in nx.strongly_connected_components(graph) if len(c) > 1)
+    """Modules in a cycle as the acyclicity axis counts them, self-importers included."""
+    return sum(len(cycle.modules) for cycle in find_cycles(graph, min_size=2))
 
 
 def _frees_a_module(graph: nx.DiGraph, members: set[str], edge: tuple[str, str]) -> bool:
@@ -127,7 +128,7 @@ def cycle_removals(graph: nx.DiGraph, rng: random.Random) -> list[tuple[str, str
     component = {
         name: members for members in nx.strongly_connected_components(graph) for name in members
     }
-    inside = sorted((u, v) for u, v in graph.edges if u != v and v in component[u])
+    inside = sorted((u, v) for u, v in graph.edges if v in component[u])
     rng.shuffle(inside)
     freeing = (e for e in inside if _frees_a_module(graph, component[e[0]], e))
     return list(islice(freeing, SAMPLE))
@@ -178,7 +179,9 @@ def run_project(name: str, workers: int) -> None:
     meta_path = LEDGERS / f"{name}.meta.json"
     if not meta_path.exists():
         modules = module_cyclomatic(graph)
-        meta_path.write_text(json.dumps(modules))
+        partial = meta_path.with_suffix(".tmp")
+        partial.write_text(json.dumps(modules))
+        partial.replace(meta_path)
     values = [v for module in json.loads(meta_path.read_text()).values() for v in module]
     mean = sum(values) / len(values) if values else 0.0
     edits = planned_edits(graph)

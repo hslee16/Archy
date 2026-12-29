@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 import score_added_import as study  # ty: ignore[unresolved-import]  (a sibling script)
+from _common import load_manifest  # ty: ignore[unresolved-import]
 
 from archy.score import compute_complexity
 
@@ -88,6 +89,11 @@ def edit_gates(projects: dict[str, dict], candidate: str) -> dict[str, tuple[str
     }
 
 
+def _g2_rises(projects: dict[str, dict], candidate: str) -> str:
+    rises = [p[candidate]["g2"] for p in projects.values() if p[candidate]["g2"] > ANY_RISE]
+    return f"{candidate}: {len(rises)} projects, largest {max(rises, default=0.0):+.4f}"
+
+
 def axis_gates(projects: dict[str, dict]) -> dict[str, tuple[str, bool]]:
     """The gates on C's new axis."""
     new = [p["eq_c"] for p in projects.values()]
@@ -147,6 +153,11 @@ def render(projects: dict[str, dict]) -> str:
         "",
         "G0 passes for C by construction (the fixture has no functions) and does not",
         "apply to E. A is disqualified by G5. G3 is pooled over projects, as G1 is.",
+        "C reads the functions archy's scan counts, so `.pyi` stubs are left out, as",
+        "they are from the complexity axis.",
+        "",
+        "G2 does not gate rises. An added empty module raised `overall` under "
+        f"{_g2_rises(projects, 'C')}; {_g2_rises(projects, 'E')}.",
         "",
         "| Gate | C | E |",
         "|---|---|---|",
@@ -177,12 +188,13 @@ def summarise(graph_path: Path) -> dict | None:
 
 def main() -> int:
     projects = {}
-    for graph_path in sorted(study.GRAPHS.glob("*.pkl")):
-        summary = summarise(graph_path)
+    for name in (project["name"] for project in load_manifest()):
+        graph_path = study.GRAPHS / f"{name}.pkl"
+        summary = summarise(graph_path) if graph_path.exists() else None
         if summary is None:
-            print(f"{graph_path.stem} is not finished; run it first", file=sys.stderr)
+            print(f"{name} is not finished; run it first", file=sys.stderr)
             return 1
-        projects[graph_path.stem] = summary
+        projects[name] = summary
     RESULT.write_text(render(projects))
     print(RESULT)
     return 0

@@ -3,8 +3,6 @@
 archy:owns        Cycle, CycleEdge, CycleScan, find_cycles, scan_cycles
 archy:mirrored-by CycleEdge -> archy.cli_render_history, archy.diff,
                   CycleScan -> archy.cli_render_history, archy.mcp_runs_check,
-                  find_cycles -> archy.diff, archy.score, archy.simulate_why,
-                  bench.acyclicity_dilution, bench.delta_direction,
                   scan_cycles -> archy.cli_history, archy.mcp_runs_check
 """
 
