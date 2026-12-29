@@ -39,6 +39,8 @@ from archy.dsm import build_dsm
 from archy.dsm_diff import diff_dsm
 from archy.graph_assemble import internal_subgraph
 from archy.graph_hints import hint_unresolved, resolve_modules
+from archy.graph_models import Module
+from archy.parse_models import ParseResult
 from archy.reach import compute_propagation_cost
 from archy.score import Score
 from archy.simulate_models import AppliedDelta, EdgeRef, PropagationDelta, SimulateReport
@@ -73,10 +75,10 @@ class _Start(BaseModel):
     moves: tuple[AppliedMove, ...] = ()
 
 
-def _after_moves(before: _Start, moves: list[tuple[str, str]], project_root: Path | None) -> _Start:
-    if project_root is None:
+def _after_moves(before: _Start, moves: list[tuple[str, str]], options: SimulateOptions) -> _Start:
+    if options.project_root is None:
         raise ValueError("a move needs the project root")
-    full, applied = move_graph(before.graph, moves, project_root)
+    full, applied = move_graph(before.graph, moves, options.project_root, parsed=options.parsed)
     reach = None if before.reach is None else full
     return _Start(graph=internal_subgraph(full), reach=reach, moves=applied)
 
@@ -144,6 +146,9 @@ class SimulateOptions(BaseModel):
     project_root: Path | None = None
     reach_graph: nx.DiGraph | None = None
     before_score: Score | None = None
+    parsed: tuple[tuple[Module, ...], dict[str, ParseResult]] | None = Field(
+        default=None, exclude=True, repr=False
+    )
 
 
 def find_simulate_with_moves(
@@ -152,14 +157,16 @@ def find_simulate_with_moves(
     """`find_simulate` after moving modules.
 
     `moves` are `(source module or path, new module name)` pairs, applied first
-    and in order. They need `options.project_root`, whose files are parsed again;
+    and in order. They need `options.project_root`, and reuse its scan when supplied;
     nothing is written. `add` / `remove` then name modules as they are after the
     moves. A move that matches nothing or cannot exist raises `MoveRefused`.
     """
     before = _Start(graph=graph, reach=options.reach_graph)
     delta = _Delta(add=options.add, remove=options.remove, project_root=options.project_root)
-    start = _after_moves(before, moves, options.project_root) if moves else before
+    start = _after_moves(before, moves, options) if moves else before
     inputs = _Inputs(config_path=options.config_path, before_score=options.before_score)
+    # Release the CLI's per-file parses before computing the two snapshots.
+    del options
     return _report(before, start, delta, inputs)
 
 

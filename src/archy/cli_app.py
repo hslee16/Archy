@@ -6,7 +6,7 @@ archy:mirrored-by _layer_config_errors -> archy.cli_check, archy.cli_graph,
                   archy.cli_history, _require -> archy.cli_conventions, archy.cli_git,
                   archy.cli_graph, archy.cli_history,
                   _scan_args_or_exit -> archy.cli_conventions, archy.cli_git,
-                  archy.cli_install
+                  archy.cli_history, archy.cli_install
 archy:gates       exit 141 (hardcoded)
 """
 
