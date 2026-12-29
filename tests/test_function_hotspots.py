@@ -167,6 +167,15 @@ def test_refusals_say_why(tmp_path: Path):
         compute_function_hotspots(repo, "bad.py")
 
 
+def test_a_missing_file_suggests_a_non_ascii_name(tmp_path: Path):
+    """git quotes `café.py` as `"caf\\303\\251.py"` unless asked for NUL-separated names."""
+    init_git_repo(tmp_path)
+    (tmp_path / "café.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    _commit(tmp_path, "one")
+    with pytest.raises(ValueError, match=r"No file 'cafe\.py'.*Did you mean: café\.py\?"):
+        compute_function_hotspots(tmp_path, "cafe.py")
+
+
 def test_cli_text_lists_score_commits_cyclomatic_and_lines(busy_vs_stable: Path):
     result = CliRunner().invoke(main, ["hotspots", str(busy_vs_stable), "--functions", "m.py"])
     assert result.exit_code == 0, result.output
