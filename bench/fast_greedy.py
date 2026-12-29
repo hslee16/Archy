@@ -8,6 +8,8 @@ entry is current only while the pair still has that `dq`.
 
 The arithmetic, the order of the communities and the wrapper that decides when
 to stop are `networkx`'s own, so the partition is identical, not approximate.
+
+archy:owns        communities_generator, install
 """
 
 from __future__ import annotations
