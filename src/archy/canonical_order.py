@@ -103,8 +103,10 @@ def renumbered(graph: nx.DiGraph, weight: str | None = None) -> nx.DiGraph:
     Only the edges and, when `weight` names one, that edge attribute survive.
     """
     partition = _Partition(graph, weight)
+    # Read once: a filtered view, which the score passes, counts its nodes on every `len`.
+    size = len(graph)
     start = 0
-    while start < len(graph):
+    while start < size:
         partition.refine()
         if len(partition.cells[start]) > 1:
             partition.break_tie(start)
