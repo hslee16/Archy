@@ -200,13 +200,14 @@ def _blame_path(root: Path, file: str) -> str:
 
 def _tracked_python_files(root: Path) -> list[str]:
     out = subprocess.run(
-        git_command(root, "ls-files", "--", "*.py"),
+        git_command(root, "ls-files", "-z", "--", "*.py"),
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="surrogateescape",
         check=False,
         env=git_env(),
     )
-    return out.stdout.split("\n") if out.returncode == 0 else []
+    return out.stdout.split("\0") if out.returncode == 0 else []
 
 
 def _checked_target(root: Path, file: str) -> Path:
