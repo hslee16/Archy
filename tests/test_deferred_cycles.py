@@ -54,6 +54,22 @@ def test_a_pep810_lazy_import_is_deferred():
     assert _deferred("import b\nlazy import a\n") == [False, True]
 
 
+def test_main_guard_body_is_deferred_but_alternatives_are_not():
+    assert _deferred('if __name__ == "__main__":\n    import a\nelse:\n    import b\n') == [
+        True,
+        False,
+    ]
+    assert _deferred("if '__main__' == __name__:\n    if x:\n        import a\n") == [True]
+    assert _deferred('if __name__ == "__main__" or x:\n    import a\n') == [False]
+
+
+def test_main_guard_cycle_is_deferred(tmp_path: Path):
+    root = _project(tmp_path, "import pkg.n\n", 'if __name__ == "__main__":\n    import pkg.m\n')
+    (cycle,) = find_cycles(build_graph(root))
+    assert cycle.import_time is False
+    assert cycle.deferred_edges == 1
+
+
 def test_the_ticket_fixture_is_a_deferred_cycle(tmp_path: Path):
     root = _project(tmp_path, "import pkg.n\n", "def g():\n    import pkg.m\n")
     (cycle,) = find_cycles(build_graph(root))

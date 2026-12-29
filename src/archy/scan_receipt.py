@@ -31,7 +31,8 @@ from pydantic import BaseModel, ConfigDict
 # 6: the modularity axis numbers modules by structure, not name (#1592).
 # 7: a `.py` link leading outside the scan, or a file that is not an ordinary one, is
 # a module whose source is not read.
-GRAPH_SEMANTICS = 7
+# 8: script-only imports defer the corresponding cycle edge (#1941).
+GRAPH_SEMANTICS = 8
 
 
 class ScanReceipt(BaseModel):

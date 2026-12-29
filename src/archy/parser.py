@@ -443,22 +443,28 @@ def _has_real_errors(root) -> bool:
 def _mark_import(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
     """`_mark_guarded`, then flag the refs `deferred` when `node` runs only on call or lazily."""
     refs = _mark_guarded(refs, node, source)
-    if not refs or not _is_deferred(node):
+    if not refs or not _is_deferred(node, source):
         return refs
     return [ref.model_copy(update={"deferred": True}) for ref in refs]
 
 
-def _is_deferred(node) -> bool:
-    """True if `node` is inside a function or lambda body, or is a PEP 810 `lazy import`.
+def _is_deferred(node, source: bytes) -> bool:
+    """True for function bodies, script-only guards and PEP 810 lazy imports.
 
+    A script-only guard runs when the module is __main__, not on import.
     A class body runs at import time, so it does not defer. Unsure answers False,
     so a doubtful import still counts as an import-time edge (#1191).
     """
+    child = node
     parent = node.parent
     while parent is not None:
         if parent.type in ("function_definition", "lambda"):
             return True
-        parent = parent.parent
+        if parent.type == "if_statement" and child == parent.child_by_field_name("consequence"):
+            condition = parent.child_by_field_name("condition")
+            if condition is not None and _tests_for_main(condition, source):
+                return True
+        child, parent = parent, parent.parent
     return _follows_lazy_marker(node)
 
 
