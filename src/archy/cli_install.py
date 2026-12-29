@@ -101,10 +101,11 @@ def index_status(path: Path) -> None:
     the row is unusable, such as one that is corrupt or written by another archy
     or tree-sitter version, so the next sync does not reuse it as is),
     `missing` (cached, but no longer on disk, so the next sync prunes it) and
-    `unindexed` (on disk, not cached yet). The counts compare paths exactly as
-    `archy index sync PATH` does. Nothing is parsed, but opening the cache may
-    initialize an empty database or rebuild one from an older schema version.
-    `watching` is an MCP-server-only concept and does not apply to a one-shot CLI call.
+    `unindexed` (on disk, not cached yet), plus the cache file's size in bytes.
+    The counts compare paths exactly as `archy index sync PATH` does. Nothing is
+    parsed, but opening the cache may initialize an empty database or rebuild one
+    from an older schema version. `watching` is an MCP-server-only concept and
+    does not apply to a one-shot CLI call.
     """
     from archy.index import default_db_path
     from archy.install.registry import all_adapters
@@ -122,7 +123,8 @@ def index_status(path: Path) -> None:
     stale, missing, unindexed = _cache_drift(modules, cached, _unusable_paths(rows))
     click.echo(
         f"cache: {db}\ncached_files: {len(cached)}\n"
-        f"stale: {stale}\nmissing: {missing}\nunindexed: {unindexed}"
+        f"stale: {stale}\nmissing: {missing}\nunindexed: {unindexed}\n"
+        f"size_bytes: {db.stat().st_size}"
     )
 
 
