@@ -14,6 +14,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 import click
+import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import Refusal, _layer_config_errors, format_option, main, path_argument
@@ -121,10 +122,7 @@ def check(
     this is the same capability on the command line, where it was missing.
     """
     config_path, config = _check_config_for(fmt, path, config_path)
-    run = _check_scan(path, config_path, config)
-    if with_contracts:
-        outcome = _run_check_contracts(path, contracts_config, config_path)
-        run = run.model_copy(update={"contracts": outcome})
+    run = _check_scan(path, config_path, config, with_contracts, contracts_config)
 
     if fmt == "json":
         click.echo(json.dumps(_check_payload(run), indent=2, sort_keys=True))
@@ -203,7 +201,13 @@ def _check_config(path: Path, config_path: Path | None) -> tuple[Path, LayerConf
     return config_path, load_config(config_path, scan_root=path)
 
 
-def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun:
+def _check_scan(
+    path: Path,
+    config_path: Path,
+    config: LayerConfig,
+    with_contracts: bool,
+    contracts_config: Path | None,
+) -> _CheckRun:
     try:
         scan = scan_kwargs(config)
         g = build_graph(path, **scan)
@@ -236,6 +240,9 @@ def _check_scan(path: Path, config_path: Path, config: LayerConfig) -> _CheckRun
         unmatched_excludes=unmatched_excludes(
             path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
         ),
+        contracts=_run_check_contracts(path, contracts_config, config_path, graph=g)
+        if with_contracts
+        else None,
     )
 
 
@@ -389,7 +396,11 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
 
 
 def _run_check_contracts(
-    path: Path, config_filename: Path | None, archy_config: Path | None
+    path: Path,
+    config_filename: Path | None,
+    archy_config: Path | None,
+    *,
+    graph: nx.DiGraph | None = None,
 ) -> ContractsOutcome:
     """Run contracts for `check --contracts`, and never let it fail the check.
 
@@ -411,7 +422,9 @@ def _run_check_contracts(
     from archy.contracts import run_contracts
 
     try:
-        result = run_contracts(path, config_filename=config_filename, archy_config=archy_config)
+        result = run_contracts(
+            path, config_filename=config_filename, archy_config=archy_config, graph=graph
+        )
         return ContractsOutcome(result=result)
     except ContractsNotAvailable as exc:
         click.echo(f"# --contracts unavailable: {exc}", err=True)
