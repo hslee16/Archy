@@ -17,7 +17,15 @@ from archy.conventions_namespace import _dotted
 
 # Matched on the last dotted segment, so `pydantic.BaseModel` and a re-exported
 # `BaseModel` are the same family.
-_VALUE_BASES = frozenset({"BaseModel", "TypedDict", "NamedTuple"})
+_VALUE_BASES = frozenset(
+    {"BaseModel", "BaseSettings", "NamedTuple", "RootModel", "SQLModel", "TypedDict"}
+)
+# `Optional[X]` and the rest say something about a field of type X.
+_FIELD_WRAPPERS = frozenset({"Annotated", "ClassVar", "Final", "Optional"})
+
+
+def _last_segment(node: ast.expr) -> str:
+    return _dotted(node).rsplit(".", 1)[-1]
 
 
 def _model_config_value(stmt: ast.stmt) -> ast.expr | None:
@@ -54,7 +62,7 @@ def _is_true(value: ast.expr) -> bool:
 def _dataclass_decorator(cls: ast.ClassDef) -> ast.expr | None:
     for decorator in cls.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        if _dotted(target).rsplit(".", 1)[-1] == "dataclass":
+        if _last_segment(target) == "dataclass":
             return decorator
     return None
 
@@ -79,20 +87,42 @@ def _own_frozen(cls: ast.ClassDef) -> bool | None:
     return _is_true(said[-1]) if said else None
 
 
-def _annotation_heads(cls: ast.ClassDef) -> list[str]:
-    """Each annotated field's type without its parameters."""
-    return [
-        ast.unparse(stmt.annotation).split("[", 1)[0].strip()
-        for stmt in cls.body
-        if isinstance(stmt, ast.AnnAssign)
-    ]
+def _parsed(text: str) -> ast.expr | None:
+    try:
+        return ast.parse(text, mode="eval").body
+    except (SyntaxError, ValueError):
+        return None
+
+
+def _unwrapped_once(node: ast.expr) -> ast.expr | None:
+    """The type inside a string, a wrapper or `X | None`, else None."""
+    match node:
+        case ast.Constant(value=str(text)):
+            return _parsed(text)
+        case ast.Subscript(value=head, slice=ast.Tuple(elts=[inner, *_]) | inner) if (
+            _last_segment(head) in _FIELD_WRAPPERS
+        ):
+            return inner
+        case (
+            ast.BinOp(left=inner, op=ast.BitOr(), right=ast.Constant(value=None))
+            | ast.BinOp(left=ast.Constant(value=None), op=ast.BitOr(), right=inner)
+        ):
+            return inner
+    return None
+
+
+def _field_type(annotation: ast.expr) -> str:
+    """The last dotted segment of a field's type, without its parameters."""
+    while (inner := _unwrapped_once(annotation)) is not None:
+        annotation = inner
+    return _last_segment(_unsubscripted(annotation))
 
 
 def _collection_fields(cls: ast.ClassDef) -> tuple[int, int]:
     """How many annotated fields of `cls` are tuples and how many are lists."""
-    heads = _annotation_heads(cls)
-    tuples = sum(head.endswith(("tuple", "Tuple")) for head in heads)
-    return tuples, sum(head.endswith(("list", "List")) for head in heads)
+    types = [_field_type(stmt.annotation) for stmt in cls.body if isinstance(stmt, ast.AnnAssign)]
+    tuples = sum(name in ("tuple", "Tuple") for name in types)
+    return tuples, sum(name in ("list", "List") for name in types)
 
 
 def _declared_bases(cls: ast.ClassDef) -> list[str]:
@@ -101,7 +131,7 @@ def _declared_bases(cls: ast.ClassDef) -> list[str]:
     A list, so a base named twice is counted twice by the census. Which class a
     base means is a different question: see `conventions_classes`.
     """
-    return [name for b in cls.bases if (name := _dotted(b).rsplit(".", 1)[-1])]
+    return [name for b in cls.bases if (name := _last_segment(b))]
 
 
 def _unsubscripted(base: ast.expr) -> ast.expr:
@@ -136,7 +166,8 @@ class _Lineage:
 
 def _is_value_class(lineage: list[ast.ClassDef]) -> bool:
     return any(
-        _dataclass_decorator(cls) is not None or _VALUE_BASES.intersection(_declared_bases(cls))
+        _dataclass_decorator(cls) is not None
+        or any(_last_segment(_unsubscripted(base)) in _VALUE_BASES for base in cls.bases)
         for cls in lineage
     )
 
