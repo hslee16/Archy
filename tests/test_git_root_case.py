@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
+from archy import gitlog
 from archy.cli import main
-from archy.gitlog import changed_python_since, git_churn
+from archy.disk_names import DiskNames
+from archy.gitlog import changed_python_since, git_churn, resolve_repo_root
 from archy.mcp import create_server
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
@@ -73,3 +76,32 @@ def test_distinct_sibling_stays_outside(tmp_path: Path):
     git(tmp_path, "commit", "-qm", "one")
     (upper / "core.py").write_text("x = 2\n")
     assert changed_python_since(lower, "HEAD").present == ()
+
+
+@pytest.fixture
+def ignores_case(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compare directories as a case-insensitive disk does, so these run on Linux too."""
+
+    def samefile(self: Path, other: Path) -> bool:
+        return str(self).casefold() == str(other).casefold()
+
+    monkeypatch.setattr(Path, "samefile", samefile)
+
+
+@pytest.mark.usefixtures("ignores_case")
+def test_only_the_scanned_directory_is_respelled(tmp_path: Path):
+    names = DiskNames(tmp_path / "BASE" / "PKG")
+    git_root = tmp_path / "base"
+
+    assert str(names.locate(git_root / "pkg/gone.py")) == str(tmp_path / "BASE/PKG/gone.py")
+    assert str(names.locate(git_root / "other/m.py")) == str(git_root / "other/m.py")
+
+
+@pytest.mark.usefixtures("ignores_case")
+def test_the_repo_root_takes_the_callers_spelling(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    scanned = tmp_path.resolve() / "BASE" / "pkg"
+    scanned.mkdir(parents=True)
+    reported = subprocess.CompletedProcess([], 0, stdout=f"{scanned.parent.parent / 'base'}\n")
+    monkeypatch.setattr(gitlog, "_run_git", lambda *_args, **_kwargs: reported)
+
+    assert str(resolve_repo_root(scanned)) == str(scanned.parent)
