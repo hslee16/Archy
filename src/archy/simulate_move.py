@@ -1,8 +1,8 @@
 """The graph a project would have after moving or renaming modules (#1550).
 
-The project is parsed again, each move is applied to the parsed modules in the
-order given (`archy.simulate_rewrite` renames the imports), and the result is
-assembled by the same code as any scan. Nothing is written to disk.
+Moves apply in order to the parsed modules. `archy.simulate_rewrite` renames
+the imports, and the same code as any scan assembles the result. Nothing is
+written to disk.
 
 archy:owns        MoveRefused, move_graph
 archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
@@ -66,12 +66,17 @@ class _Scan(BaseModel):
 
 
 def move_graph(
-    graph: nx.DiGraph, moves: list[tuple[str, str]], root: Path
+    graph: nx.DiGraph,
+    moves: list[tuple[str, str]],
+    root: Path,
+    *,
+    parsed: tuple[tuple[Module, ...], dict[str, ParseResult]] | None = None,
 ) -> tuple[nx.DiGraph, tuple[AppliedMove, ...]]:
     """The full graph (externals included) after `moves`, and what each one did.
 
     `graph` is the unmoved project graph. Sources are module names or file paths;
-    targets are module names. Raises `MoveRefused`.
+    targets are module names. Supply the modules and parse results from the
+    original scan to avoid reading the tree again. Raises `MoveRefused`.
     """
     kwargs = graph_kwargs(root)
     scan = _Scan(
@@ -79,8 +84,8 @@ def move_graph(
         ignored=frozenset(kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS)),
         extra_roots=tuple(kwargs.get("extra_roots", ())),
     )
-    parsed, parses = parse_project(root, **kwargs)
-    modules = tuple(m for m in parsed if m.qualname in parses)
+    discovered, parses = parsed if parsed is not None else parse_project(root, **kwargs)
+    modules = tuple(m for m in discovered if m.qualname in parses)
     inputs = assembly_inputs(
         root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
     )

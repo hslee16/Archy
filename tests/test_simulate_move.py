@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from archy import graph
 from archy.cli import main
 from archy.graph import build_graph, internal_subgraph
 from archy.mcp_runs import run_simulate
@@ -222,6 +223,23 @@ def test_edges_given_with_a_move_name_the_moved_module(tmp_path: Path):
 
     assert report.applied.unresolved == ()
     assert [c.modules for c in report.cycles.added] == [("pkg.core.helpers", "pkg.infra.utils")]
+
+
+def test_cli_move_parses_each_module_once(tmp_path: Path, monkeypatch):
+    root = _project(tmp_path, {"pkg/__init__.py": "", "pkg/a.py": "import pkg.b", "pkg/b.py": ""})
+    parsed = []
+    parse_file = graph.parse_file
+
+    def counted(path):
+        parsed.append(path.name)
+        return parse_file(path)
+
+    monkeypatch.setattr(graph, "parse_file", counted)
+    result = CliRunner().invoke(main, ["simulate", str(root), "--move", "pkg.b:pkg.c"])
+
+    assert result.exit_code == 0, result.output
+    assert "moved pkg.b -> pkg.c (1 module)" in result.output
+    assert sorted(parsed) == ["__init__.py", "a.py", "b.py"]
 
 
 def test_all_three_surfaces_carry_the_unresolved_site(tmp_path: Path):

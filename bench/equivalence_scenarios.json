@@ -1491,6 +1491,18 @@
     ]
   },
   {
+    "name": "simulate a module move",
+    "corpus": "bench/fixtures/diff_summary",
+    "args": [
+      "simulate",
+      "{corpus}/before",
+      "--move",
+      "app.core.api:app.core.renamed",
+      "--format",
+      "json"
+    ]
+  },
+  {
     "name": "simulate summary closes a cycle",
     "corpus": "bench/fixtures/diff_summary",
     "args": [
