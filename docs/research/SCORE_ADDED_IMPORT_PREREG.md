@@ -1,6 +1,7 @@
 # Pre-registration: a score that an unneeded import does not improve (#2092)
 
-Approved by the owner on 2026-12-28. No candidate has been implemented or run on
+The owner approved the candidates, the 5% bar, the narrower G0 and the
+disqualification of A on 2026-12-28; the other gates were tightened after review. No candidate has been implemented or run on
 the bench.
 
 ## What is already known
