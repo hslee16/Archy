@@ -48,8 +48,9 @@ from collections.abc import Collection, Iterable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import networkx as nx
 import tomli
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, InstanceOf, computed_field
 
 from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
 from archy.contracts_coverage import expression_coverage
@@ -68,7 +69,6 @@ from archy.layers_models import LayerConfig
 from archy.source_files import refusal
 
 if TYPE_CHECKING:
-    import networkx as nx
     from importlinter.application.ports.reporting import Report
     from importlinter.application.user_options import UserOptions
 
@@ -177,6 +177,7 @@ def run_contracts(
     config_filename: str | Path | None = None,
     *,
     archy_config: Path | None = None,
+    graph: InstanceOf[nx.DiGraph] | None = None,
 ) -> ContractsResult:
     """Run import-linter against `project_dir` and return a structured result.
 
@@ -191,8 +192,9 @@ def run_contracts(
     otherwise falls back to translating
     `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
     A caller that ran a layer check passes the config it used, so the
-    transitive verdict is about the same rules (#1222). Raises
-    `ContractsConfigError` if none are present.
+    transitive verdict is about the same rules (#1222). It can also pass its
+    full graph (including external nodes) to avoid scanning the same tree again.
+    Raises `ContractsConfigError` if no config is present.
     """
     _require_import_linter()
     project_dir = project_dir.resolve()
@@ -220,7 +222,7 @@ def run_contracts(
     if archy_config is None:
         refuse_unsafe_config(archy_yaml_path)
     notes: dict[str, tuple[str, ...]] = {}
-    user_options = _derive_user_options(archy_yaml_path, project_dir, notes)
+    user_options = _derive_user_options(archy_yaml_path, project_dir, notes, graph)
     warnings.warn(
         "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
         "fallback and cannot express ignore_imports / whitelisted edges. For any "
@@ -347,10 +349,13 @@ def _reject_unread_sources(project_dir: Path, roots: Iterable[str]) -> None:
 
 
 def _derive_user_options(
-    archy_yaml_path: Path, project_dir: Path, notes: dict[str, tuple[str, ...]]
+    archy_yaml_path: Path,
+    project_dir: Path,
+    notes: dict[str, tuple[str, ...]],
+    graph: nx.DiGraph | None,
 ) -> UserOptions:
     try:
-        return _archy_yaml_to_user_options(archy_yaml_path, project_dir, notes)
+        return _archy_yaml_to_user_options(archy_yaml_path, project_dir, notes, graph=graph)
     except LayerConfigError as exc:
         raise ContractsConfigError(
             f"could not derive contracts from {archy_yaml_path}: {exc}"
@@ -624,6 +629,8 @@ def _archy_yaml_to_user_options(
     archy_yaml_path: Path,
     project_dir: Path,
     notes: dict[str, tuple[str, ...]] | None = None,
+    *,
+    graph: nx.DiGraph | None = None,
 ) -> UserOptions:
     """Translate archy.yaml's `forbid` rules into import-linter UserOptions.
 
@@ -644,7 +651,7 @@ def _archy_yaml_to_user_options(
     config: LayerConfig = load_config(archy_yaml_path, scan_root=project_dir)
     _reject_floating_forbidden_layers(config)
     pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
-    internal_roots, external_graph = _scanned_roots(project_dir, config)
+    internal_roots, external_graph = _scanned_roots(project_dir, config, graph)
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
     # cannot take a package it cannot import as a root, which is what turned
@@ -721,18 +728,21 @@ def _forbids_external_package(config: LayerConfig, external_roots: set[str]) -> 
     )
 
 
-def _scanned_roots(project_dir: Path, config: LayerConfig) -> tuple[set[str], nx.DiGraph]:
+def _scanned_roots(
+    project_dir: Path, config: LayerConfig, graph: nx.DiGraph | None
+) -> tuple[set[str], nx.DiGraph]:
     """Top-level packages of the scanned tree's own modules, and the graph read.
 
     Scoped by the config's `exclude:` and `roots:` exactly as `archy check` scopes
     its scan, and without the module-count guard: import-linter walks the tree
     itself, so the guard would only refuse a contracts run it does not protect.
     """
-    graph = build_graph(
-        project_dir,
-        ignored_dirs=DEFAULT_IGNORED_DIRS | frozenset(config.exclude),
-        extra_roots=config.roots,
-    )
+    if graph is None:
+        graph = build_graph(
+            project_dir,
+            ignored_dirs=DEFAULT_IGNORED_DIRS | frozenset(config.exclude),
+            extra_roots=config.roots,
+        )
     return {n.split(".", 1)[0] for n, d in graph.nodes(data=True) if not d.get("external")}, graph
 
 
@@ -773,9 +783,9 @@ def _scanned_dirs(graph: nx.DiGraph, root: str) -> set[Path]:
 
 
 def _same_file(location: str, scanned: Path) -> bool:
-    """`os.path.samefile`, so a symlink or a case-folding filesystem still matches."""
+    """`Path.samefile`, so a symlink or a case-folding filesystem still matches."""
     try:
-        return os.path.samefile(location, scanned)
+        return Path(location).samefile(scanned)
     except OSError:
         return False
 

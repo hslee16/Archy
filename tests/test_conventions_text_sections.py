@@ -145,6 +145,15 @@ def test_registries_count_who_passes_an_argument():
     ]
 
 
+def test_models_say_which_classes_are_not_counted():
+    text = _conventions_to_text(_report(), top_n=8)
+
+    assert _section(text, "models")[2] == (
+        "  not counted: a class whose only value base is defined outside the project, "
+        "unless archy knows the name (BaseModel, BaseSettings, ...)"
+    )
+
+
 def test_empty_kinds_and_registries_say_none():
     text = _conventions_to_text(_report(), top_n=8)
 

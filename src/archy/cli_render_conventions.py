@@ -279,6 +279,8 @@ def _model_lines(report: ConventionsReport) -> list[str]:
         "## models",
         f"  {m.value_classes} value class(es) of {m.total_classes} class(es); "
         f"{m.frozen_classes} frozen ({m.frozen_ratio:.0%})",
+        "  not counted: a class whose only value base is defined outside the project, "
+        "unless archy knows the name (BaseModel, BaseSettings, ...)",
         f"  dominant base: {m.dominant_base or '(none)'}" + (f"  bases: {bases}" if bases else ""),
         f"  config: {', '.join(f'{k}={n}' for k, n in m.config_flags) or '(none)'}",
         f"  collection fields: {m.tuple_fields} tuple / {m.list_fields} list "

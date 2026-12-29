@@ -469,6 +469,23 @@ def test_check_names_the_absence_of_all_rules(tmp_path: Path):
     assert "no rule is declared" in payload.model_dump()["transitive_unverified_reason"]
 
 
+def test_check_contracts_reuses_the_tool_scan(tmp_path: Path, monkeypatch):
+    """The tool already has the full graph, even when it came from the index."""
+
+    def unexpected_scan(*args, **kwargs):
+        pytest.fail("contracts rebuilt the graph after the layer check")
+
+    monkeypatch.setattr(archy.contracts, "build_graph", unexpected_scan)
+    _, out = _call_tool(
+        create_server(),
+        "archy_check",
+        {"path": str(_transitive_project(tmp_path)), "contracts": True},
+    )
+
+    assert isinstance(out, dict)
+    assert out["result"]["contracts"]["broken"] == 1
+
+
 def test_check_transitive_checked_needs_a_verdict_not_a_request(tmp_path: Path, monkeypatch):
     """Asking for contracts and having import-linter turn out to be missing
     leaves the rules exactly as unverified as not asking, so

@@ -11,12 +11,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import networkx as nx
+from pydantic import InstanceOf
+
 from archy.layers_models import LayerConfig
 from archy.mcp_payloads import ContractsPayload
 
 
 def run_contracts(
-    path: Path, *, config_filename: Path | None, archy_config: Path | None = None
+    path: Path,
+    *,
+    config_filename: Path | None,
+    archy_config: Path | None = None,
+    graph: InstanceOf[nx.DiGraph] | None = None,
 ) -> ContractsPayload:
     from archy.contracts import (
         ContractsConfigError,
@@ -26,7 +33,9 @@ def run_contracts(
     )
 
     try:
-        result = run_contracts(path, config_filename=config_filename, archy_config=archy_config)
+        result = run_contracts(
+            path, config_filename=config_filename, archy_config=archy_config, graph=graph
+        )
     except ContractsNotAvailable as exc:
         return ContractsPayload(available=False, error=str(exc))
     except ContractsSourceError as exc:

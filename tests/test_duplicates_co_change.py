@@ -4,17 +4,43 @@ from __future__ import annotations
 
 import pytest
 
+from archy.coupling import CoChangeData
 from archy.duplicates import (
     DuplicateGroup,
     _any_pair_co_changes,
     demote_independent,
+    demote_with_git,
 )
+from archy.graph_models import Module
 from tests.duplicates_helpers import path_group
 
 
 def _primary(*paths: str) -> DuplicateGroup:
     """A primary-tier cluster with members at the given paths (co-change input)."""
     return path_group(*paths).model_copy(update={"category": "duplicate"})
+
+
+@pytest.mark.parametrize("history", [False, True])
+def test_git_demotion_limits_history_to_the_scan_and_abstains_outside_git(
+    tmp_path, monkeypatch, history
+):
+    modules = [
+        Module(qualname=name, path=tmp_path / f"{name}.py", is_package=False) for name in ("a", "b")
+    ]
+    paths = [str(m.path.resolve()) for m in modules]
+    group = _primary(*paths)
+
+    def cochange(root, *, keep_paths):
+        assert root == tmp_path
+        assert keep_paths == frozenset(paths)
+        return CoChangeData(dict.fromkeys(paths, 20), {}) if history else None
+
+    monkeypatch.setattr("archy.duplicates.git_cochange", cochange)
+    [result] = demote_with_git([group], tmp_path, modules)
+    if history:
+        assert result.variant_reason == "independent"
+    else:
+        assert result == group
 
 
 def test_independent_cluster_demotes_when_files_never_co_change():

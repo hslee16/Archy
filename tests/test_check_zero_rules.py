@@ -154,7 +154,7 @@ def test_check_tool_judges_the_config_it_scanned(
 ) -> None:
     """An edit to archy.yaml after the scan must not change the verdict on it."""
     project = _project(tmp_path, "")
-    real = runs_check.run_check
+    real = runs_check._build_graph
 
     def run_then_edit(*args, **kwargs):
         out = real(*args, **kwargs)
@@ -162,7 +162,7 @@ def test_check_tool_judges_the_config_it_scanned(
         config.write_text(config.read_text() + "forbid:\n  - {from: b, to: c}\n")
         return out
 
-    monkeypatch.setattr(runs_check, "run_check", run_then_edit)
+    monkeypatch.setattr(runs_check, "_build_graph", run_then_edit)
     _, structured = call_tool(
         create_server(), "archy_check", {"path": str(project), "contracts": True}
     )

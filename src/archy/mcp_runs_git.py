@@ -8,9 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.coupling import (
-    git_cochange,
-)
 from archy.duplicates import (
     DEFAULT_MIN_SIZE,
     DuplicateGroup,
@@ -18,7 +15,7 @@ from archy.duplicates import (
     classify_variants,
     compute_duplicates,
     compute_near_duplicates,
-    demote_independent,
+    demote_with_git,
     with_truncation,
 )
 from archy.gitlog import (
@@ -105,7 +102,7 @@ def run_duplicates(
         root=path,
     )
     if co_change:
-        rows = _demote_never_cochanged(rows, path, modules)
+        rows = demote_with_git(rows, path, modules)
     found = (
         compute_near_duplicates(modules, results, min_size=min_nodes)
         if near_miss
@@ -133,14 +130,6 @@ def run_duplicates(
             found.truncated,
         ),
     )
-
-
-def _demote_never_cochanged(rows: list, path: Path, modules: list) -> list:
-    """Demote clusters whose copies never co-change; unchanged without git (#242)."""
-    cochange = git_cochange(path, keep_paths=frozenset(str(m.path.resolve()) for m in modules))
-    if cochange is None:
-        return rows
-    return demote_independent(rows, counts=cochange.counts, pair_support=cochange.pair_support)
 
 
 def _shape_tier(groups: list[DuplicateGroup], top_n: int, response_format: str) -> tuple:

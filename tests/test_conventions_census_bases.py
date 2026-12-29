@@ -127,3 +127,21 @@ def test_frozen_follows_python_and_pydantic(tmp_path: Path, source: str, value: 
     census = _census(tmp_path, m=source)
 
     assert (census.value_classes, census.frozen_classes) == (value, frozen)
+
+
+@pytest.mark.parametrize(
+    ("base", "value"),
+    [
+        ("BaseSettings", 1),
+        ("pydantic_settings.BaseSettings", 1),
+        ("SQLModel", 1),
+        ("RootModel", 1),
+        ("RootModel[list[int]]", 1),
+        # The stated limit: a model from outside the project under any other name.
+        ("VendorModel", 0),
+    ],
+)
+def test_a_base_from_outside_the_project_counts_by_name(tmp_path: Path, base: str, value: int):
+    census = _census(tmp_path, m=f"class A({base}):\n    x: list[int]\n")
+
+    assert (census.value_classes, census.list_fields) == (value, value)

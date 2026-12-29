@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 from click.testing import CliRunner
 
@@ -11,6 +12,7 @@ from archy.cli import (
     main,
 )
 from archy.contracts import ContractsConfigError, ContractsNotAvailable
+from archy.graph import build_graph
 from tests.cli_helpers import (
     _SHIPPING_LAYERS_NO_FORBID,
     _invoke_json,
@@ -106,6 +108,20 @@ def test_check_contracts_still_claims_the_check_when_every_contract_was_real(tmp
     assert payload["contracts"]["unverifiable"] == 0
     assert payload["transitive_checked"] is True
     assert payload["transitive_unverified_reason"] is None
+
+
+def test_check_contracts_scans_once(tmp_path: Path, monkeypatch):
+    """The transitive verdict must still catch a violation with just one scan."""
+    root = _write_transitive_violation_project(tmp_path, store_pattern="top.store.**")
+    scan = Mock(wraps=build_graph)
+    monkeypatch.setattr("archy.cli_check.build_graph", scan)
+    monkeypatch.setattr("archy.contracts.build_graph", scan)
+
+    result = CliRunner().invoke(main, ["check", str(root), "--contracts"])
+
+    assert result.exit_code == 0, result.output
+    assert "top.store -> top.service -> top.api" in result.output
+    assert scan.call_count == 1
 
 
 def test_contracts_missing_config_exits_one(tmp_path: Path):

@@ -89,7 +89,13 @@ def run_cycles(
     return scan if exclude or scan.has_scan_notes else list(scan.cycles)
 
 
-def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckErrorPayload:
+def run_check(
+    path: Path,
+    *,
+    config_path: Path | None,
+    contracts: bool = False,
+    contracts_config_path: str | None = None,
+) -> CheckPayload | CheckErrorPayload:
     if config_path is None:
         discovered = discover_config(path)
         if discovered is None:
@@ -114,7 +120,7 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
     # single-module solution the check exists to catch: the case an agent in a
     # course-correction loop most needs to be told about.
     presence_fails = _below_presence_floor(config, coverage)
-    return CheckPayload(
+    result = CheckPayload(
         config_path=str(config_path),
         violations=tuple(violations),
         sdp_violations=tuple(sdp_violations),
@@ -136,6 +142,10 @@ def run_check(path: Path, *, config_path: Path | None) -> CheckPayload | CheckEr
         transitive_checked=False,
         transitive_unverified_reason=_direct_check_reason(config, coverage, violations),
     )
+    if contracts:
+        contracts_file = _resolve_optional(path, contracts_config_path, "contracts_config_path")
+        return _with_contracts(result, path, contracts_file, graph)
+    return result
 
 
 def _sdp_violations(graph: nx.DiGraph, config: LayerConfig) -> list[SdpViolation]:
@@ -230,9 +240,16 @@ def run_score_comparison(
         raise ValueError(
             f"compare_to only reports a change, so it cannot be combined with {', '.join(used)}."
         )
-    comparison, current, graph = compare_to_ref(
-        path, ref, Surface(_load_graph_pair, graph_kwargs, "compare_to", baseline_at_ref)
+    surface = Surface(
+        load_pair=_load_graph_pair,
+        scan=graph_kwargs,
+        option="compare_to",
+        load_baseline=baseline_at_ref,
     )
+    compared = compare_to_ref(path, ref, surface)
+    comparison = compared.comparison
+    current = compared.current
+    graph = compared.graph
     return ScorePayload(
         overall=current.score.overall,
         components=score_components(current.score),
@@ -318,7 +335,9 @@ def archy_cycles(
     )
 
 
-def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | None) -> CheckPayload:
+def _with_contracts(
+    result: CheckPayload, root: Path, contracts_file: Path | None, graph: nx.DiGraph
+) -> CheckPayload:
     """`result` with the transitive contracts run, and what that run could settle."""
     # `run_check` already judged whether the config it scanned declares any
     # rule, so that answer is taken from its result, not from a second read.
@@ -326,7 +345,7 @@ def _with_contracts(result: CheckPayload, root: Path, contracts_file: Path | Non
     # below, as the derived contracts run does.
     no_rules = result.transitive_unverified_reason == f"{NO_RULES_REASON}."
     payload = run_contracts(
-        root, config_filename=contracts_file, archy_config=Path(result.config_path)
+        root, config_filename=contracts_file, archy_config=Path(result.config_path), graph=graph
     )
     # Only a verdict counts as "checked". Requesting contracts and having
     # import-linter turn out to be missing leaves the rules exactly as
@@ -383,8 +402,9 @@ def archy_check(
 ) -> CheckPayload | CheckErrorPayload:
     root = _project_dir(path)
     config_file = _resolve_optional(root, config_path, "config_path")
-    result = run_check(root, config_path=config_file)
-    if contracts and isinstance(result, CheckPayload):
-        contracts_file = _resolve_optional(root, contracts_config_path, "contracts_config_path")
-        result = _with_contracts(result, root, contracts_file)
-    return result
+    return run_check(
+        root,
+        config_path=config_file,
+        contracts=contracts,
+        contracts_config_path=contracts_config_path,
+    )

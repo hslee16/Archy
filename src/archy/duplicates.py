@@ -52,7 +52,7 @@ from `archy.graph.parse_project` instead.
 
 archy:owns        DuplicateGroup, DuplicateMember, NearDuplicates, classify_variants,
                   compute_duplicates, compute_near_duplicates, demote_independent,
-                  with_truncation
+                  demote_with_git, with_truncation
 archy:mirrored-by DuplicateGroup -> archy.cli_render_git, archy.mcp_payloads,
                   archy.mcp_runs_git, bench.diff_duplicates_precision,
                   classify_variants -> archy.cli_git, archy.mcp_runs_git,
@@ -61,9 +61,10 @@ archy:mirrored-by DuplicateGroup -> archy.cli_render_git, archy.mcp_payloads,
                   bench.diff_duplicates_precision, bench.duplicates_cochange_sweep,
                   compute_near_duplicates -> archy.cli_git, archy.mcp_runs_git,
                   bench.diff_duplicates_precision, bench.near_duplicates_sweep,
-                  demote_independent -> archy.cli_git, archy.mcp_runs_git,
-                  bench.diff_duplicates_precision, bench.duplicates_cochange_sweep,
-                  with_truncation -> archy.cli_render_git, archy.mcp_runs_git
+                  demote_independent -> bench.diff_duplicates_precision,
+                  bench.duplicates_cochange_sweep, demote_with_git -> archy.cli_git,
+                  archy.mcp_runs_git, with_truncation -> archy.cli_render_git,
+                  archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -82,6 +83,7 @@ from archy.complexity import (
     extract_function_features,
     extract_token_bags,
 )
+from archy.coupling import git_cochange
 from archy.graph_models import Module
 from archy.parse_models import FunctionComplexity, ParseResult
 from archy.path_kinds import is_test_path, project_relative_path
@@ -581,6 +583,17 @@ def classify_variants(
             )
         )
     return classified
+
+
+def demote_with_git(
+    groups: list[DuplicateGroup], path: Path, modules: list[Module]
+) -> list[DuplicateGroup]:
+    """Use only the scanned files' co-change history. Outside git, keep the tiers as-is."""
+    keep = frozenset(str(m.path.resolve()) for m in modules)
+    cochange = git_cochange(path, keep_paths=keep)
+    if cochange is None:
+        return groups
+    return demote_independent(groups, counts=cochange.counts, pair_support=cochange.pair_support)
 
 
 def demote_independent(

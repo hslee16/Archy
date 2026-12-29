@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import click
+import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
@@ -20,6 +21,7 @@ from archy.cli_app import (
     _load_graph,
     _load_graph_pair,
     _require,
+    _scan_args_or_exit,
     format_option,
     main,
     path_argument,
@@ -56,8 +58,15 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
-from archy.graph_assemble import internal_module_count, zero_modules_reason
+from archy.graph import _parse_project
+from archy.graph_assemble import (
+    assemble_graph,
+    internal_module_count,
+    internal_subgraph,
+    zero_modules_reason,
+)
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import ScanTooLargeError
 from archy.history import append as append_history
 from archy.history import (
     git_metadata,
@@ -211,11 +220,18 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
-        surface = Surface(_ref_graph_pair, graph_kwargs, "--compare-to", baseline_at_ref)
+        surface = Surface(
+            load_pair=_ref_graph_pair,
+            scan=graph_kwargs,
+            option="--compare-to",
+            load_baseline=baseline_at_ref,
+        )
         compared = compare_to_ref(path, ref, surface)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
-    comparison, current, graph = compared
+    comparison = compared.comparison
+    current = compared.current
+    graph = compared.graph
     if fmt == "json":
         payload = _score_to_dict(
             current.score,
@@ -823,8 +839,25 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
 
 
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
+    try:
+        return find_simulate_with_moves(*_simulation_inputs(path, specs))
+    except (MoveRefused, ScanTooLargeError) as err:
+        raise Refusal(str(err)) from err
+
+
+def _simulation_inputs(
+    path: Path, specs: dict[str, tuple[str, ...]]
+) -> tuple[nx.DiGraph, list[tuple[str, str]], SimulateOptions]:
     # Loaded first, so a broken archy.yaml is what an empty request reports.
-    g, full = _load_graph_pair(path)
+    parsed = None
+    if specs["move_specs"]:
+        # A move rewrites imports in the parse results, which the graph alone loses.
+        modules, results, unreadable = _parse_project(path, **_scan_args_or_exit(path))
+        full = assemble_graph(path, modules, results, unreadable_dirs=unreadable)
+        g = internal_subgraph(full)
+        parsed = (tuple(modules), results)
+    else:
+        g, full = _load_graph_pair(path)
     if not any(specs.values()):
         # An empty delta used to report coverage "complete" / +0.000 (#661).
         raise click.UsageError("pass at least one --add or --remove (or --move)")
@@ -835,11 +868,9 @@ def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
         config_path=discover_config(path),
         project_root=path,
         reach_graph=full,
+        parsed=parsed,
     )
-    try:
-        return find_simulate_with_moves(g, pairs["move_specs"], options)
-    except MoveRefused as err:
-        raise Refusal(str(err)) from err
+    return g, pairs["move_specs"], options
 
 
 def _parse_edge_spec(spec: str) -> tuple[str, str]:

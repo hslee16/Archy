@@ -171,7 +171,13 @@ class Gate(BaseModel):
 
 
 class ModelCensus(BaseModel):
-    """Base-class and field-style census over every class in the project."""
+    """Base-class and field-style census over every class in the project.
+
+    archy reads project source only, so a class whose only value base is defined
+    outside the project is counted in `value_classes` when that base is named
+    `BaseModel`, `BaseSettings`, `NamedTuple`, `RootModel`, `SQLModel` or
+    `TypedDict`, and not under any other name.
+    """
 
     model_config = ConfigDict(frozen=True)
 
