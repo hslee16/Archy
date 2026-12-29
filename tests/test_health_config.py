@@ -8,6 +8,7 @@ is two boolean operators, so one Complex Conditional finding at the default of 2
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -318,6 +319,33 @@ def test_a_section_is_named_in_loosened_with_its_glob(tmp_path: Path):
         "(default: flagged from 5 parameters)",
         f"tests/**: {SMELL_CONDITIONAL}: switched off (default: flagged from 2 boolean operators)",
     )
+
+
+@pytest.mark.parametrize("scan", ["health", "diff"])
+@pytest.mark.parametrize(
+    ("health", "walk_project"), [("", False), (SECTIONS, True)], ids=["defaults", "sibling-glob"]
+)
+def test_only_path_sections_need_a_walk_above_the_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: str, health: str, walk_project: bool
+):
+    """#2108: only a walk above pkg can find the file matching tests/**."""
+    root = _two_trees(tmp_path, health)
+    pkg = root / "pkg"
+    walked: set[Path] = set()
+    walk = os.walk
+
+    def spy(top, *args, **kwargs):
+        walked.add(Path(top).resolve())
+        return walk(top, *args, **kwargs)
+
+    monkeypatch.setattr(os, "walk", spy)
+    if scan == "health":
+        assert [f.path for f in compute_health(pkg).findings] == ["m.py"]
+    else:
+        inventory = collect_smells(pkg, thresholds=health_rules(pkg))
+        assert [r.finding.path for r in inventory.records] == ["m.py"]
+    assert pkg in walked
+    assert (root in walked) is walk_project
 
 
 def test_a_section_glob_is_relative_to_the_config_directory(tmp_path: Path):
