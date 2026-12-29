@@ -113,8 +113,9 @@ Both modularity calculations exclude self-imports before partitioning
 and computing Q. A self-import connects no distinct modules. It still
 counts as a cycle for acyclicity.
 
-archy partitions the graph using NetworkX's
-[`greedy_modularity_communities`][nx-greedy], which implements the
+archy partitions the graph with its own implementation of NetworkX's
+[`greedy_modularity_communities`][nx-greedy] (same partition, less
+bookkeeping), which is the
 [Clauset–Newman–Moore][cnm-paper] greedy agglomeration: start with each
 node in its own community and repeatedly merge the pair whose merger
 most increases Newman's Q. archy then evaluates Newman's Q on that

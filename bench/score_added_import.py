@@ -27,9 +27,8 @@ from itertools import islice
 from multiprocessing import Pool
 from pathlib import Path
 
-import fast_greedy  # ty: ignore[unresolved-import]  (a sibling script)
 import networkx as nx
-from _supervise import Ledger  # ty: ignore[unresolved-import]
+from _supervise import Ledger  # ty: ignore[unresolved-import]  (a sibling script)
 
 from archy.complexity import compute_function_complexity
 from archy.cycles import find_cycles
@@ -150,7 +149,6 @@ _WORKER: dict[str, object] = {}
 
 
 def _load(graph_path: str, complexity: float) -> None:
-    fast_greedy.install()  # identical partitions, about ten times sooner on large graphs
     _WORKER["graph"] = pickle.loads(Path(graph_path).read_bytes())
     _WORKER["complexity"] = complexity
 

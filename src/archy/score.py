@@ -57,6 +57,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.canonical_order import renumbered
+from archy.communities import greedy_communities
 from archy.cycles import find_cycles
 from archy.instability import without_self_imports
 from archy.reach import compute_propagation_cost
@@ -243,7 +244,7 @@ def compute_modularity(graph: nx.DiGraph) -> tuple[float, int, float]:
     if (trivial := _trivial_modularity(graph)) is not None:
         return trivial
     graph = renumbered(graph)
-    communities = list(nx.community.greedy_modularity_communities(graph))
+    communities = greedy_communities(graph)
     raw_q = float(nx.community.modularity(graph, communities))
     return _normalize_q(raw_q), len(communities), raw_q
 
@@ -279,7 +280,7 @@ def compute_modularity_weighted(graph: nx.DiGraph) -> tuple[float, int, float]:
         cc = data.get("call_count", 0)
         data["_w"] = cc if cc > 0 else 1
     weighted = renumbered(weighted, weight="_w")
-    communities = list(nx.community.greedy_modularity_communities(weighted, weight="_w"))
+    communities = greedy_communities(weighted, weight="_w")
     raw_q = float(nx.community.modularity(weighted, communities, weight="_w"))
     return _normalize_q(raw_q), len(communities), raw_q
 

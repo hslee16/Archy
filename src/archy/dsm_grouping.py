@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import networkx as nx
 
+from archy.communities import greedy_communities
 from archy.dsm_fas import back_edge_order
 from archy.dsm_models import DSMGroup
 
@@ -49,7 +50,7 @@ def _group_by_community(graph: nx.DiGraph) -> list[DSMGroup]:
             if graph.number_of_nodes()
             else []
         )
-    communities = list(nx.community.greedy_modularity_communities(graph))
+    communities = greedy_communities(graph)
     # Sort communities by size (largest first) for a stable visual layout.
     communities.sort(key=lambda c: -len(c))
     return [
