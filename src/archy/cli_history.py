@@ -834,7 +834,7 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
     try:
         return find_simulate_with_moves(*_simulation_inputs(path, specs))
-    except MoveRefused as err:
+    except (MoveRefused, ScanTooLargeError) as err:
         raise Refusal(str(err)) from err
 
 
@@ -845,10 +845,7 @@ def _simulation_inputs(
     parsed = None
     if specs["move_specs"]:
         # A move rewrites imports in the parse results, which the graph alone loses.
-        try:
-            modules, results, unreadable = _parse_project(path, **_scan_args_or_exit(path))
-        except ScanTooLargeError as exc:
-            raise Refusal(str(exc)) from exc
+        modules, results, unreadable = _parse_project(path, **_scan_args_or_exit(path))
         full = assemble_graph(path, modules, results, unreadable_dirs=unreadable)
         g = internal_subgraph(full)
         parsed = (tuple(modules), results)
