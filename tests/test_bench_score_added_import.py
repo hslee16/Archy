@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import random
 import sys
 from pathlib import Path
@@ -18,12 +17,12 @@ import score_added_import as study  # ty: ignore[unresolved-import]  (added to s
 import score_added_import_report as report  # ty: ignore[unresolved-import]
 
 
-def graph_of(*edges: tuple[str, str]) -> nx.DiGraph:
+def _graph_of(*edges: tuple[str, str]) -> nx.DiGraph:
     return nx.DiGraph(edges)
 
 
 def test_today_matches_the_score_archy_reports() -> None:
-    graph = graph_of(("a", "b"), ("b", "c"), ("c", "a"), ("a", "d"))
+    graph = _graph_of(("a", "b"), ("b", "c"), ("c", "a"), ("a", "d"))
     score = compute_score(graph, call_weighted=False)
     row = study.axes_of(graph, score.complexity)
     assert study.overall(row, "today", 0.0) == pytest.approx(score.overall)
@@ -46,7 +45,7 @@ def test_function_equality() -> None:
 
 
 def test_added_imports_are_new_and_reversals_reverse() -> None:
-    graph = graph_of(("a", "b"), ("b", "c"), ("c", "b"), ("c", "d"))
+    graph = _graph_of(("a", "b"), ("b", "c"), ("c", "b"), ("c", "d"))
     added = study.absent_imports(graph, random.Random(1))
     # 4 modules give 12 ordered pairs and 4 are taken.
     assert len(set(added)) == 8
@@ -56,21 +55,15 @@ def test_added_imports_are_new_and_reversals_reverse() -> None:
 
 def test_cycle_removals_are_those_that_free_a_module() -> None:
     """In a <-> b -> c -> a the chord b -> a frees nothing; the other three do."""
-    graph = graph_of(("a", "b"), ("b", "a"), ("b", "c"), ("c", "a"), ("a", "d"))
+    graph = _graph_of(("a", "b"), ("b", "a"), ("b", "c"), ("c", "a"), ("a", "d"))
     found = study.cycle_removals(graph, random.Random(1))
     assert sorted(found) == [("a", "b"), ("b", "c"), ("c", "a")]
-
-
-def test_a_torn_ledger_row_is_not_read(tmp_path: Path) -> None:
-    ledger = tmp_path / "p.jsonl"
-    ledger.write_text(json.dumps({"key": "a"}) + "\n" + '{"key": "b"')
-    assert [row["key"] for row in study.ledger_rows(ledger)] == ["a"]
 
 
 def test_run_resumes_and_reports_a_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source = tmp_path / "m.py"
     source.write_text("def f(x):\n    if x:\n        return 1\n    return 2\n")
-    graph = graph_of(("a", "b"), ("b", "c"))
+    graph = _graph_of(("a", "b"), ("b", "c"))
     graph.nodes["a"].update(path=str(source), function_count=1, cc_sum=2)
     graphs, ledgers = tmp_path / "graphs", tmp_path / "ledgers"
     graphs.mkdir()
@@ -78,9 +71,10 @@ def test_run_resumes_and_reports_a_project(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(study, "GRAPHS", graphs)
     monkeypatch.setattr(study, "LEDGERS", ledgers)
     assert study.run(None, 1) == 0
-    rows = list(study.ledger_rows(ledgers / "p.jsonl"))
+    written = (ledgers / "p.jsonl").read_text()
     assert study.run(None, 1) == 0
-    assert list(study.ledger_rows(ledgers / "p.jsonl")) == rows
+    assert (ledgers / "p.jsonl").read_text() == written
+    rows = [study.json.loads(line) for line in written.splitlines()]
     summary = report.project_summary(rows, {"a": [2]})
     # 3 modules give 6 ordered pairs, 2 are taken, and both imports can be reversed.
     assert summary["edits"] == 6

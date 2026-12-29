@@ -2,8 +2,9 @@
 
 uv run python bench/score_added_import_report.py
 
-archy:owns        axis_gates, concentration_passes, edit_gates, main, project_summary,
-                  render, ships, summarise, verdicts_of, with_trivial_functions
+archy:owns        axis_gates, concentration_passes, edit_gates, flatten, main,
+                  project_summary, render, ships, summarise, verdicts_of,
+                  with_trivial_functions
 """
 
 from __future__ import annotations
@@ -28,10 +29,13 @@ CANDIDATES = ("today", "C", "E")
 GATES = ("G1", "G1b", "G2", "G3", "G4", "G5", "G6")
 
 
-def with_trivial_functions(modules: dict[str, list[int]]) -> list[int]:
-    """Every complexity, after adding trivial functions to the first module by name."""
-    values = [v for name in sorted(modules) for v in modules[name]]
-    return values + [1] * TRIVIAL_FUNCTIONS if modules else values
+def flatten(modules: dict[str, list[int]]) -> list[int]:
+    return [v for name in sorted(modules) for v in modules[name]]
+
+
+def with_trivial_functions(values: list[int]) -> list[int]:
+    """G1b's padding. Only the pooled values are scored, so which module does not matter."""
+    return values + [1] * TRIVIAL_FUNCTIONS if values else values
 
 
 def project_summary(rows: list[dict], modules: dict[str, list[int]]) -> dict:
@@ -40,8 +44,8 @@ def project_summary(rows: list[dict], modules: dict[str, list[int]]) -> dict:
     for row in rows:
         by_gate[row["gate"]].append(row)
     base = by_gate["base"][0]
-    values = [v for name in sorted(modules) for v in modules[name]]
-    padded = with_trivial_functions(modules)
+    values = flatten(modules)
+    padded = with_trivial_functions(values)
     eq_c = study.function_equality(values)
     after = dict(base, cpx=compute_complexity(sum(padded) / max(len(padded), 1), len(padded)))
     summary: dict = {"eq_c": eq_c, "base": base, "edits": len(by_gate["g1"])}
@@ -146,10 +150,7 @@ def render(projects: dict[str, dict]) -> str:
         "",
         "| Gate | C | E |",
         "|---|---|---|",
-        *(
-            f"| {g} | {_cell(verdicts['C'].get(g))} | {_cell(verdicts['E'].get(g))} |"
-            for g in GATES
-        ),
+        *(_gate_line(gate, verdicts) for gate in GATES),
         "",
         "## Per project",
         "",
@@ -165,9 +166,10 @@ def render(projects: dict[str, dict]) -> str:
 def summarise(graph_path: Path) -> dict | None:
     """One project's summary, or None while its run is unfinished."""
     name = graph_path.stem
-    rows = list(study.ledger_rows(study.LEDGERS / f"{name}.jsonl"))
+    ledger = study.ledger_of(name)
     planned = study.planned_edits(pickle.loads(graph_path.read_bytes()))
-    if {e[0] for e in planned} - {r["key"] for r in rows}:
+    rows = [ledger.get(edit[0]) for edit in planned]
+    if None in rows:
         return None
     modules = json.loads((study.LEDGERS / f"{name}.meta.json").read_text())
     return project_summary(rows, modules)

@@ -11,7 +11,7 @@ candidates, and today's score, are derived from the row at report time.
 ledger row per finished edit and resumes from the ledger.
 
 archy:owns        absent_imports, axes_of, cycle_removals, function_equality,
-                  ledger_rows, main, module_cyclomatic, overall, planned_edits,
+                  ledger_of, main, module_cyclomatic, overall, planned_edits,
                   reversed_imports, run, run_project, tangled
 """
 
@@ -23,12 +23,12 @@ import math
 import pickle
 import random
 import sys
-from collections.abc import Iterator
 from itertools import islice
 from multiprocessing import Pool
 from pathlib import Path
 
 import networkx as nx
+from _supervise import Ledger  # ty: ignore[unresolved-import]  (a sibling script)
 
 from archy.complexity import compute_function_complexity
 from archy.score import (
@@ -163,43 +163,33 @@ def _measure(edit: Edit) -> dict[str, object]:
         graph.remove_edge(source, target)
     elif gate == "g2":
         graph.add_node("added_empty_module", external=False)
-    row: dict[str, object] = {"key": key, "gate": gate, "status": "ok"}
+    row: dict[str, object] = {"key": key, "gate": gate}
     return row | axes_of(graph, float(_WORKER["complexity"]))  # type: ignore[arg-type]
 
 
-def ledger_rows(path: Path) -> Iterator[dict]:
-    """Finished rows; a torn last line is not one."""
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines(keepends=True):
-        if line.endswith("\n"):
-            yield json.loads(line)
-
-
-def _append(path: Path, row: dict) -> None:
-    with path.open("a") as handle:
-        handle.write(json.dumps(row) + "\n")
+def ledger_of(name: str) -> Ledger:
+    return Ledger(LEDGERS / f"{name}.jsonl")
 
 
 def run_project(name: str, workers: int) -> None:
     graph_path = GRAPHS / f"{name}.pkl"
     graph = pickle.loads(graph_path.read_bytes())
-    ledger = LEDGERS / f"{name}.jsonl"
-    done = {row["key"] for row in ledger_rows(ledger) if row["status"] == "ok"}
+    ledger = ledger_of(name)
     meta_path = LEDGERS / f"{name}.meta.json"
     if not meta_path.exists():
         modules = module_cyclomatic(graph)
         meta_path.write_text(json.dumps(modules))
     values = [v for module in json.loads(meta_path.read_text()).values() for v in module]
     mean = sum(values) / len(values) if values else 0.0
-    todo = [e for e in planned_edits(graph) if e[0] not in done]
-    print(f"{name}: {len(todo)} to measure, {len(done)} done", flush=True)
+    edits = planned_edits(graph)
+    todo = [e for e in edits if not ledger.is_done(e[0])]
+    print(f"{name}: {len(todo)} to measure, {len(edits) - len(todo)} done", flush=True)
     if not todo:
         return
     setup = (str(graph_path), compute_complexity(mean, len(values)))
     with Pool(workers, initializer=_load, initargs=setup) as pool:
         for row in pool.imap_unordered(_measure, todo):
-            _append(ledger, row)
+            ledger.record(str(row["key"]), row)
 
 
 def run(only: str | None, workers: int) -> int:
