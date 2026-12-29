@@ -26,17 +26,19 @@ archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusE
                   resolve_since_log_args, since_window_empty, tracked_links
 archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, argument_message -> archy.mcp,
-                  archy.mcp_runs_diff, changed_python_since -> archy.health,
+                  archy.mcp_runs_diff, changed_files_since -> archy.affected_since,
+                  archy.since_change, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, git_visible_python -> archy.diff_since,
                   archy.smell_diff, is_shallow_history -> archy.cli_git,
                   archy.mcp_runs_git, no_history_phrase -> archy.cli_git,
                   archy.health_churn, archy.hotspots, archy.refactor_lens,
                   require_commit -> archy.gitcheckout, archy.score_compare,
-                  resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
-                  archy.run_all, resolve_since_log_args -> archy.cli_git,
-                  archy.coupling, archy.refactor_lens,
-                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
+                  archy.since_change, resolve_changed_paths -> archy.cli_graph,
+                  archy.mcp_runs_graph, archy.run_all,
+                  resolve_since_log_args -> archy.cli_git, archy.coupling,
+                  archy.refactor_lens, since_window_empty -> archy.cli_git,
+                  archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -667,7 +669,9 @@ def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> t
         if not rel.endswith(suffix):
             continue
         try:
-            kept.add(names.locate((repo / rel).resolve()).relative_to(base).as_posix())
+            # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+            real = Path(os.path.realpath(repo / rel))
+            kept.add(names.locate(real).relative_to(base).as_posix())
         except ValueError:
             continue
     return tuple(sorted(kept))

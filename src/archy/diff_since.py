@@ -27,6 +27,8 @@ from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.graph_ref_scan import scanning_ref
 from archy.health import python_files
 from archy.layers_config import discover_config, health_rules
+from archy.ratchet import RulesFingerprint
+from archy.since_change import config_changed
 from archy.smell_diff import collect_smells_at_ref
 
 _Row = TypeVar("_Row")
@@ -58,7 +60,7 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
     already had from reading as new when a layer, forbid, required or sdp rule is
     added or tightened (#1236), though not when the scan itself is widened. The
     ref's keep the findings of a removed rule visible, which the report and the
-    weakened-rule check need. The rules fingerprint is the ref's.
+    weakened-rule check need. The rules fingerprint is the ref's (`_rules_at_ref`).
     Today's rules that cannot be applied to that tree are skipped, with a warning.
     """
     with checkout_at(path, ref) as base, scanning_ref(ref):
@@ -82,7 +84,26 @@ def baseline_at_ref(path: Path, ref: str, load_pair: LoadPair, scan: ScanOptions
             smells = collect_smells_at_ref(
                 base, only=only, thresholds=health_rules(base), **scan(base)
             )
-            return findings.model_copy(update={"smells": smells})
+            return findings.model_copy(
+                update={"smells": smells, "rules": _rules_at_ref(then.rules, path, ref, base)}
+            )
+
+
+def _rules_at_ref(
+    own: RulesFingerprint | None, path: Path, ref: str, base: Path
+) -> RulesFingerprint | None:
+    """The `own` rules of `ref`, or an empty set where today's archy.yaml is new since then.
+
+    A ref with no archy.yaml excluded nothing. That is known, not missing, so an `exclude:`
+    in a first archy.yaml is an added one (#1920). Its rules are unknown (None) when git sees
+    no change to today's archy.yaml, which then only `base` lacks (one above the repository),
+    or when the ref's is a link and its target is not in `base` (an ignored file, a submodule).
+    """
+    if own is not None:
+        return own
+    # `own` would hold the rules of one that can be read, so a link found here dangles.
+    linked = any((folder / "archy.yaml").is_symlink() for folder in (base, *base.parents))
+    return None if linked or not config_changed(path, ref) else RulesFingerprint()
 
 
 def _with_todays_findings(then: Snapshot, today: Callable[[], Snapshot], ref: str) -> Snapshot:

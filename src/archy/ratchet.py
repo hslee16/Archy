@@ -38,9 +38,10 @@ package that imports across it makes a violation disappear. A findings-only
 baseline records a `rules` fingerprint. `strict_verdict` fails when a forbid,
 layer, required contract, or root from that fingerprint is gone or weaker,
 or when an `exclude` entry was added. A new rule, or a wider layer or
-source pattern, does not fail. A baseline written before `rules` existed
-skips this comparison and says how to regenerate one. The cycle and
-violation checks still run.
+source pattern, does not fail. A git ref with no archy.yaml is compared as
+one with no rules, so an `exclude` in the first archy.yaml fails too (#1920).
+A baseline written before `rules` existed skips this comparison and says how
+to regenerate one. The cycle and violation checks still run.
 
 **What a PASS says it checked (#1186).** See `strict_scope`: the reason names
 only the rules that could have fired.
@@ -48,7 +49,8 @@ only the rules that could have fired.
 archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
                   apply_rules_fingerprint, evaluate_strict, module_paths_for,
                   refuse_empty_ref, weakened_rules
-archy:mirrored-by StrictFinding -> archy.diff, archy.strict_smells,
+archy:mirrored-by RulesFingerprint -> archy.diff, archy.diff_since,
+                  StrictFinding -> archy.diff, archy.strict_smells,
                   StrictVerdict -> archy.cli_render_github, archy.diff,
                   archy.strict_smells
 """
