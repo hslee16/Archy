@@ -103,7 +103,7 @@ class _Merging:
 
 
 def greedy_communities(graph: nx.Graph, weight: str | None = None) -> list[frozenset]:
-    """Merge the pair that gains most modularity until no merge gains any; largest first."""
+    """Merge the best pair until every merge left would lose modularity; largest first."""
     communities: dict[object, frozenset] = {node: frozenset([node]) for node in graph}
     if graph.size():
         merging = _Merging(graph, weight)
