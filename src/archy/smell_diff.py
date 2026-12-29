@@ -103,7 +103,8 @@ def collect_smells(
     """
     rules = as_rules(thresholds)
     known = python_files(root, scan_kwargs)
-    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
+    if rules.sections:
+        refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
     return _inventory(root, known if only is None else _only(known, only), rules)
 
 

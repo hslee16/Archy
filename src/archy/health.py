@@ -655,7 +655,8 @@ def compute_health(
     changed = changed_python_since(root, since) if since is not None else None
     known = python_files(root, scan_kwargs)
     base = _config_base(root)
-    refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
+    if rules.sections:
+        refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
     unreadable = _warn_unreadable(root, scan_kwargs)
     if files:
         known = _select(known, files)
