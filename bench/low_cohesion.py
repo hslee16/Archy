@@ -195,7 +195,10 @@ def adjusted_rand(a: dict[str, str], b: dict[str, str]) -> float:
     total = comb(len(a), 2)
     expected = rows * cols / total if total else 0.0
     maximum = (rows + cols) / 2
-    if maximum == expected:  # both labelings trivial: no pair to agree or disagree on
+    # 0/0: both labelings are all singletons, or both one group, or there are under two
+    # keys. Scored 0.0, not the 1.0 some libraries give, so that a grouping which says
+    # nothing earns nothing.
+    if maximum == expected:
         return 0.0
     return (index - expected) / (maximum - expected)
 
