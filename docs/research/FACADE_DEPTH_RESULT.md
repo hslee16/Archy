@@ -143,11 +143,17 @@ that could be split), still short of the 14 a majority needs, and by at most
 
 ## Modularity
 
-Judged independently, as pre-registered: **not a defect.** Arm A moved modularity
-down by more than 0.02 in 0 of 27 projects. The largest moves in either direction
-are +0.0187 (`click`, arm A) and -0.0181 (`rich`, arm B), both inside the
-tolerance, and the median of A minus B is +0.0004. The overall score moved by at
-most 0.0138 in any project and arm.
+Judged independently, as pre-registered: **not a defect.** With the primary
+split, arm A moved modularity down by more than 0.02 in 0 of 27 projects. The
+largest moves in either direction are +0.0187 (`click`, arm A) and -0.0181
+(`rich`, arm B), both inside the tolerance, and the median of A minus B is
++0.0004. The overall score moved by at most 0.0138 in any project and arm.
+
+In the secondary cells neither arm lowered modularity by more than 0.02 in any
+project either. It rose past the tolerance in a few: by +0.0204 at most with the
+second-largest module (`fastapi`, arm A) and by +0.0569 at most with three splits
+(`click`, arm A). The overall score moved by at most 0.0252 with three splits
+(`httpx`, arm B).
 
 ## What this does and does not show
 

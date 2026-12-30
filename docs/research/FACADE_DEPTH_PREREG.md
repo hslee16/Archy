@@ -1,7 +1,8 @@
 # Re-export facades and the depth and modularity axes: pre-registration (#1164)
 
-**Status: PRE-REGISTERED, NOT YET RUN.** Written before any harness exists and
-before any number for this question is known. Nothing here is changed to fit a
+**Status: PRE-REGISTERED, and since run: see
+[`FACADE_DEPTH_RESULT.md`](FACADE_DEPTH_RESULT.md).** Written before any harness
+existed and before any number for this question was known. Nothing here is changed to fit a
 result; an edit after the run is an amendment and says so.
 
 ## Why this file exists first

@@ -812,8 +812,8 @@ facade kept and once with it removed, and call it a metric defect only if the fa
 lowers depth by more than 0.02 in a majority of projects while the other arm does not.
 
 **It did not.** The facade lowered depth by more than the tolerance in **5 of 27**
-projects (by 0.023 to 0.082), and in 21 the change was exactly zero. Modularity moved by
-less than the tolerance in every project and both arms. Applying three splits per project
+projects (by 0.023 to 0.082), and in 21 the change was exactly zero. With that one split, modularity
+moved by less than the tolerance in every project and both arms. Applying three splits per project
 moved depth in 11 of 26, still short of a majority. So the drop on archy was the real cost
 of real extra hops, #916 stays closed, and the axis is not changed.
 
