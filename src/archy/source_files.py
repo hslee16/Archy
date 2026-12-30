@@ -17,8 +17,10 @@ archy:mirrored-by RefusedFileError -> archy.conventions_collect,
 
 from __future__ import annotations
 
+import io
 import os
 import stat
+import tokenize
 from pathlib import Path
 
 MAX_SOURCE_BYTES = 32 * 1024 * 1024
@@ -74,9 +76,16 @@ def read_source(path: Path, *, inside: Path | None = None, limit: int = MAX_SOUR
         return _within(handle.read(limit + 1), limit)
 
 
-def read_source_text(path: Path, *, inside: Path | None = None) -> str:
-    """`read_source` decoded as UTF-8 with universal newlines, as `Path.read_text` does."""
-    text = read_source(path, inside=inside).decode("utf-8")
+def read_source_text(path: Path, *, inside: Path | None = None, python_source: bool = False) -> str:
+    """Read UTF-8 with universal newlines, honoring a Python BOM or coding cookie if requested."""
+    raw = read_source(path, inside=inside)
+    encoding = "utf-8"
+    if python_source:
+        encoding, _ = tokenize.detect_encoding(io.BytesIO(raw).readline)
+    try:
+        text = raw.decode(encoding)
+    except LookupError as exc:
+        raise ValueError(f"cannot decode source as {encoding}: {exc}") from exc
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

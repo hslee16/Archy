@@ -607,7 +607,7 @@ def _scan_files(
     notes: list[str] = []
     for rel in sorted(known):
         try:
-            source = read_source_text(known[rel], inside=root)
+            source = read_source_text(known[rel], inside=root, python_source=True)
             found = file_findings(source, rel, limits(rel))
         except DirectiveError:
             raise
