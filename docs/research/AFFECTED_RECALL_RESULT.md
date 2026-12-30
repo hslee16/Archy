@@ -110,7 +110,7 @@ two.
 
 ## Per project
 
-The default arm. No project has a near-whole selection. pylint has no selection, so its row is empty.
+The default arm. No project has a near-whole selection. pylint has no selection, so its row is zeros.
 
 | Project | Selections | Safe | With a truth set | Safe among those | Whole suite | Narrow with a truth set (safe) | Skipped | EkstaP skipped |
 |---|---|---|---|---|---|---|---|---|
@@ -120,7 +120,7 @@ The default arm. No project has a near-whole selection. pylint has no selection,
 | pvlib | 50 | 50 | 43 | 43 | 45 | 0 (0) | 10.1% | 9.9% |
 | pylint | 0 | 0 | 0 | 0 | 0 | 0 (0) | none | none |
 | seaborn | 50 | 50 | 47 | 47 | 47 | 1 (1) | 5.9% | 26.6% |
-| sklearn | 50 | 50 | 42 | 42 | 38 | 7 (7) | 21.2% | 15.8% |
+| scikit-learn | 50 | 50 | 42 | 42 | 38 | 7 (7) | 21.2% | 15.8% |
 | sphinx | 50 | 50 | 47 | 47 | 48 | 2 (2) | 3.6% | 2.0% |
 | sympy | 50 | 50 | 49 | 49 | 49 | 0 (0) | 2.0% | 0.0% |
 | xarray | 50 | 50 | 48 | 48 | 48 | 1 (1) | 3.9% | 3.9% |
@@ -135,12 +135,14 @@ The `--depth 5` arm:
 | pvlib | 43 of 43 | 45 | 0 (0) | 0 (0) | 10.1% |
 | pylint | 0 of 0 | 0 | 0 (0) | 0 (0) | none |
 | seaborn | 47 of 47 | 42 | 5 (5) | 1 (1) | 9.1% |
-| sklearn | 42 of 42 | 32 | 1 (1) | 12 (12) | 29.4% |
+| scikit-learn | 42 of 42 | 32 | 1 (1) | 12 (12) | 29.4% |
 | sphinx | 46 of 47 | 47 | 1 (0) | 2 (2) | 4.6% |
 | sympy | 49 of 49 | 49 | 0 (0) | 0 (0) | 2.0% |
 | xarray | 48 of 48 | 48 | 0 (0) | 1 (1) | 3.9% |
 
-The same figures are in the report's JSON under `arms.<arm>.per_project`.
+Safe over all selections, with or without a truth set, is 50 of 50 in every
+project and arm except matplotlib (48 in both arms) and sphinx under `--depth 5`
+(49), and pylint, which has none. The same figures are in the report's JSON under `arms.<arm>.per_project`.
 
 ## The two unsafe selections: one cause
 
@@ -149,7 +151,8 @@ Both commits change `lib/matplotlib/backends/backend_pdf.py` (one also changes
 `lib/matplotlib/tests/test_axes.py`, `test_bbox_tight.py` and `test_image.py`.
 They are not two changes. `6ede069136` is a commit titled "fixup", and
 `9c184c100f` is the merge of the pull request it belongs to, whose range of three
-commits holds `6ede069136`. The second unit's diff contains the first's.
+commits holds `6ede069136`. The second unit's range contains the first commit,
+and both change the same file.
 
 **Cause: run-time loading that no static reading sees.** None of the three test
 files imports `backend_pdf`. They save figures as PDF, and matplotlib loads the
@@ -159,8 +162,10 @@ backend from a table of strings: `backend_bases.py` holds
 `import_module` call whose argument is a string literal and not one whose
 argument is a variable, so the graph has no edge from `backend_bases` to
 `backend_pdf`, and the tests that reach the backend through it are not selected.
-The only modules that import `backend_pdf` statically are `backend_pgf` and three
-test files, which is what archy selected.
+Within the package, `backend_pdf` is imported statically by `backend_pgf`,
+`test_backend_pdf.py` and `test_pickle.py`, and `backend_pgf` by
+`test_backend_pgf.py`. Those three test files are what archy selected (and
+`test_backend_tk.py` on the merge, for `_backend_tk.py`).
 
 The pre-registration says every file `affected` leaves out "is one a static
 import closure found", because EkstaP selected it. Here EkstaP selected all 102
@@ -239,8 +244,8 @@ Share of the dataset's test files skipped, on the 450 commits with a selection:
 | `affected --depth 5` | 7.9% | 7.5% |
 | EkstaP, same commits | 7.6% | 4.3% |
 
-The mean leaves pylint out, which is why EkstaP's is 7.6% here and 7.42% in the
-paper. Per project the two differ most on seaborn (5.9% skipped against EkstaP's 26.6%)
+Both leave pylint out, which is why EkstaP's mean is 7.6% here and 7.42% in the
+paper, and its pooled rate 4.3% here and 4.41% in the pre-registration. Per project the two differ most on seaborn (5.9% skipped against EkstaP's 26.6%)
 and scikit-learn (21.2% against 15.8%). An unsafe selector has no claim on its
 skip rate, and this one was unsafe twice.
 
@@ -248,8 +253,8 @@ skip rate, and this one was unsafe twice.
 
 - **A 100% rate on every project.** Not the case: matplotlib is at 42 of 44.
   Eight projects are at 100% of their selections with a truth set, and seven of
-  those have no narrow selection with a truth set or one or two, so their rate
-  is the whole-suite rate.
+  those have at most two narrow selections with a truth set, so their rate is
+  almost entirely the whole-suite rate.
 - **A rate near 0% on a project.** None. matplotlib, the one with its package
   under `lib/`, selected the whole suite on 48 of 50 commits with matching paths.
 - **Repeats.** The two unsafe commits are one cause; the effective count of
