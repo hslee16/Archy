@@ -48,6 +48,7 @@ TOLERANCE = 0.02
 MIN_DEFINITIONS = 8
 MIN_CODE_LINES = 300
 MIN_ELIGIBLE = 3
+TRIPLE = 3  # how many splits the three-split reading applies in turn
 MIN_PROJECTS = 20
 VALIDITY_LIMIT = 0.005
 
@@ -174,7 +175,7 @@ def _splits(graph: nx.DiGraph, candidates: list[tuple[str, int, int]], base: dic
                 "B": _change(base, axes(arm_b)),
             }
         )
-        if len(splits) == 3:
+        if len(splits) == TRIPLE:
             break
     return {"splits": splits, "refused": refused, "triple": (triple_a, triple_b)}
 
@@ -184,7 +185,7 @@ def _cells(found: dict, base: dict) -> dict:
     splits = found["splits"]
     padded = [*splits, None, None]
     triple = None
-    if len(splits) == 3:
+    if len(splits) == TRIPLE:
         triple = {
             "modules": [split["module"] for split in splits],
             "A": _change(base, axes(found["triple"][0])),
