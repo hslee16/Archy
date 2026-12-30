@@ -86,24 +86,25 @@ INSTRUCTIONS_BODY = """\
 ## archy (architectural sensor)
 
 archy is wired in as an MCP server. Using it while you work is optional. The
-step whose verdict can block a commit is the check after your edits.
+step that gives a verdict is the check after your edits.
 
-After edits, call `archy_diff` and read `summary.headline` first. It compares
-against a baseline: take one with `archy_snapshot` at the start of the task, or
-pass `since` with a git ref.
+After edits, call `archy_diff` with `strict=True` and `since` set to a git ref
+(or `baseline` set to a committed baseline file). Read `summary.headline`
+first, then `strict.passed` and `strict.reason`. Without `strict` it reports
+against the last `archy_snapshot` and gives no verdict.
 
 What each lookup answers:
 
-- `archy_impact`: what a change to a module reaches. With `mode='affected'`,
-  the tests a set of changed files reaches.
-- `archy_check(contracts=True)`: whether one part of the codebase can reach
-  another, including through intermediaries. Plain `archy_check` reports
+- `archy_impact`: the modules that import a changed file, directly or through
+  others. With `mode='affected'`, the tests a set of changed files reaches.
+- `archy_check(contracts=True)`: whether the rules in `archy.yaml` are met
+  through intermediaries too. Plain `archy_check` tests `forbid` rules on
   DIRECT edges only, so a clean pass from it does not answer a reachability
   question.
 - `archy_module_view`: what a module imports, what imports it, and whether it
-  was analysed at all. Every list it returns is complete for that module, so
-  an absence is an answer.
-- `archy_conventions`: what to call something, which module it goes in, and
+  was analysed at all. The import lists are complete for static imports, so
+  an absence there is an answer.
+- `archy_conventions`: what to name something, which module it goes in, and
   what has to be updated alongside it.
 
 Outputs are structured JSON meant for you to act on, not dashboards for humans.

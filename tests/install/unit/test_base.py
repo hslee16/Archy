@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
 
 from archy.install.base import (
     INSTRUCTIONS_BEGIN,
+    INSTRUCTIONS_BODY,
     INSTRUCTIONS_END,
     AgentAdapter,
     FileAction,
@@ -16,6 +18,7 @@ from archy.install.base import (
     apply_uninstall,
     delete_file,
     instructions_block,
+    is_current_block,
     remove_instructions,
     upsert_instructions,
 )
@@ -301,19 +304,86 @@ def test_remove_instructions_leaves_an_empty_file_alone():
     assert remove_instructions(None) is None
 
 
-def test_the_instruction_block_tells_no_one_to_call_archy_before_an_edit():
-    """#1258: the block is the one archy text a model reads as an instruction. Its
-    only directive is the check after edits; the lookups are listed by what they
-    answer, with no "before", "always" or "if you ..., call ..." around them."""
-    from archy.install.base import INSTRUCTIONS_BODY
+PROSE = [
+    "## archy (architectural sensor)",
+    "archy is wired in as an MCP server. Using it while you work is optional. The step that "
+    "gives a verdict is the check after your edits.",
+    "After edits, call `archy_diff` with `strict=True` and `since` set to a git ref (or "
+    "`baseline` set to a committed baseline file). Read `summary.headline` first, then "
+    "`strict.passed` and `strict.reason`. Without `strict` it reports against the last "
+    "`archy_snapshot` and gives no verdict.",
+    "What each lookup answers:",
+    "Outputs are structured JSON meant for you to act on, not dashboards for humans.",
+]
+LOOKUPS = ["archy_impact", "archy_check", "archy_module_view", "archy_conventions"]
+DIRECTS = re.compile(r"\b(call|run|use|take|must|should|first|before|prior|always|if)\b", re.I)
 
-    lowered = INSTRUCTIONS_BODY.lower()
-    for phrase in ("before editing", "before you", "always", "to settle", "cheaper"):
-        assert phrase not in lowered, phrase
-    assert "Using it while you work is optional." in INSTRUCTIONS_BODY
-    directives = [line for line in INSTRUCTIONS_BODY.splitlines() if ", call `" in line]
-    assert directives == [
-        "After edits, call `archy_diff` and read `summary.headline` first. It compares"
+
+def _block_parts() -> tuple[list[str], list[str]]:
+    """The block's paragraphs and its bullets, each with its line wraps joined."""
+    paragraphs = [" ".join(part.split()) for part in INSTRUCTIONS_BODY.split("\n\n")]
+    bullets: list[str] = [
+        "- " + " ".join(bullet.split())
+        for part in INSTRUCTIONS_BODY.split("\n\n")
+        if part.startswith("- ")
+        for bullet in part[2:].split("\n- ")
     ]
-    for tool in ("archy_impact", "archy_check", "archy_module_view", "archy_conventions"):
-        assert f"- `{tool}" in INSTRUCTIONS_BODY, tool
+    return [part for part in paragraphs if not part.startswith("- ")], bullets
+
+
+def test_the_instruction_block_has_one_directive_and_it_comes_after_the_edit():
+    """#1258: the block is the one archy text a model reads as an instruction.
+    Every sentence outside the lookup list is pinned word for word, so its only
+    directive is the strict check after edits and a new one cannot be added
+    unseen, however it is worded or wrapped."""
+    prose, _ = _block_parts()
+    assert prose == PROSE
+
+
+def test_each_lookup_is_named_and_described_without_telling_anyone_to_do_anything():
+    """One bullet per lookup, in order, opening with the tool and a colon. None
+    holds a word that directs ("call", "run", "before", "if", ...): a bullet says
+    what a tool answers and nothing about when."""
+    _, bullets = _block_parts()
+    assert [re.findall(r"^- `(archy_\w+)", bullet) for bullet in bullets] == [
+        [tool] for tool in LOOKUPS
+    ]
+    for bullet in bullets:
+        assert re.match(r"- `archy_\w+(\([^`]*\))?`: ", bullet), bullet
+        assert DIRECTS.findall(bullet) == [], bullet
+
+
+OLD_BODY = """\
+## archy (architectural sensor)
+
+archy is wired in as an MCP server. Ask it before you decide, not only after
+you edit: most of what it answers is cheaper to look up than to work out from
+file names, and a question you answer by reading is a question you may answer
+wrong.
+
+- Before editing, call `archy_impact` (or `archy_impact(mode='affected')` on a
+  set of changed files) to see what a module change reaches.
+- To settle whether one part of the codebase can reach another, including
+  through intermediaries, call `archy_check(contracts=True)`. Plain
+  `archy_check` reports DIRECT edges only, so a clean pass from it does not
+  answer a reachability question.
+- To settle "does this module import that one", "what imports this", or "was
+  this module even analysed", call `archy_module_view`. Every list it returns
+  is complete for that module, so an absence is an answer.
+- To settle "what do I call this, which module does it go in, what has to be
+  updated alongside it", call `archy_conventions` instead of inferring the
+  house style from whichever files you happen to have open.
+- Take a baseline with `archy_snapshot` at the start of a task; after edits,
+  call `archy_diff` and read `summary.headline` first.
+
+Outputs are structured JSON meant for you to act on, not dashboards for humans.
+"""
+
+
+def test_the_block_archy_wrote_before_1258_is_no_longer_current():
+    """The text every install up to v0.73.0 holds, stamped or not. It is not this
+    archy's block, so the stale-block check reports those installs as out of date."""
+    assert "Before editing, call `archy_impact`" in OLD_BODY
+    assert not is_current_block(OLD_BODY)
+    assert not is_current_block(f"<!-- archy:version 0.73.0 -->\n{OLD_BODY}")
+    assert is_current_block(f"<!-- archy:version 0.73.0 -->\n{INSTRUCTIONS_BODY}")
