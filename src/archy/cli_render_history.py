@@ -229,10 +229,10 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
 
 
 def _removed_suffix(removed: tuple[str, ...]) -> str:
-    """What a resolved row adds when modules of its are no longer in the tree (#1264)."""
+    """What a resolved row adds when the scan no longer holds modules of its (#1264)."""
     if not removed:
         return ""
-    return f"  [no longer in the tree: {', '.join(removed)}]"
+    return f"  [no longer scanned: {', '.join(removed)}]"
 
 
 def _diff_cycle_lines(result: DiffReport) -> list[str]:

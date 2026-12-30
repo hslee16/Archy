@@ -398,8 +398,13 @@ def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | N
     )
 
 
-def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
+def compute_diff(
+    baseline: Snapshot, current: Snapshot, *, hypothetical: bool = False
+) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
+
+    `hypothetical` is for a `current` nobody wrote (`simulate`): a module that a
+    planned move renames is not reported as gone from the scan.
 
     Cycle identity = the frozenset of member modules; violation identity =
     (rule.from_layer, rule.to_layer, source, target). A cycle that gains a module
@@ -411,7 +416,9 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
         if empty or baseline.score is None or current.score is None
         else score_delta(baseline.score, current.score)
     )
-    removed = frozenset(baseline.modules) - frozenset(current.modules)
+    removed = (
+        frozenset() if hypothetical else frozenset(baseline.modules) - frozenset(current.modules)
+    )
     return DiffReport(
         base_unparsed_files=baseline.unparsed_files,
         score_delta=delta,

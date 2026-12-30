@@ -19,8 +19,8 @@ archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_summary,
                   archy.simulate_models, ViolationSetDiff -> archy.diff,
                   archy.diff_summary, archy.score_compare_models,
                   archy.simulate_models, depth_moved -> archy.cli_history,
-                  archy.mcp_runs_diff, removed_of -> archy.cli_render_history,
-                  archy.diff_summary
+                  archy.mcp_runs_diff, removed_of -> archy.cli_render_compare,
+                  archy.cli_render_history, archy.diff_summary
 """
 
 from __future__ import annotations

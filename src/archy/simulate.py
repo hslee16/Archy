@@ -202,7 +202,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         reach_graph=hypo_reach,
         call_weighted=False,
     )
-    report = compute_diff(before, after)
+    report = compute_diff(before, after, hypothetical=True)
     summary = _simulation_summary(report, hypo, applied)
 
     prop_before = compute_propagation_cost(graph)[0]

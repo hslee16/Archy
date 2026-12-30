@@ -15,7 +15,8 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.diff import compute_diff, take_snapshot
 from archy.graph import build_graph
-from archy.mcp_runs import run_diff
+from archy.mcp_runs import run_diff, run_simulate
+from archy.simulate import EdgeSpec
 from tests.git_helpers import git, init_git_repo
 
 _CONFIG = (
@@ -24,7 +25,7 @@ _CONFIG = (
 )
 _VALIDATOR = "app.schema.validator"
 _CORE = "app.service.core"
-_NOTE = f"  [no longer in the tree: {_VALIDATOR}]"
+_NOTE = f"  [no longer scanned: {_VALIDATOR}]"
 
 
 def _write(root: Path, files: dict[str, str]) -> None:
@@ -95,7 +96,7 @@ def test_a_violation_resolved_by_deleting_its_module_says_so_on_every_surface(la
     assert row in text.splitlines()
     description = (
         f"layer violation resolved: {_VALIDATOR} -> {_CORE} (schema -> service); "
-        f"module {_VALIDATOR} is no longer in the tree"
+        f"module {_VALIDATOR} is no longer scanned"
     )
     assert f"  risk=0.00  {description}" in text.splitlines()
     for payload in (cli, mcp):
@@ -104,8 +105,10 @@ def test_a_violation_resolved_by_deleting_its_module_says_so_on_every_surface(la
         item = _improvement(payload, "violation_resolved")
         assert item["description"] == description
         assert item["prompt"] == (
-            f"The module {_VALIDATOR} is no longer in the tree. "
-            "Confirm what it did was meant to go, not only the finding."
+            f"{_VALIDATOR} -> {_CORE} no longer crosses schema -> service. "
+            "Confirm the dependency was meant to be removed. "
+            f"The module {_VALIDATOR} is no longer scanned. "
+            "If that was a deletion, confirm what the code did was meant to go."
         )
 
 
@@ -119,7 +122,7 @@ def test_a_violation_resolved_by_removing_the_import_names_no_module(layered: Pa
     text, cli, mcp = _surfaces(layered)
 
     assert f"  - {_VALIDATOR} -> {_CORE}  resolved (schema -> service)" in text.splitlines()
-    assert "no longer in the tree" not in text
+    assert "no longer scanned" not in text
     for payload in (cli, mcp):
         assert len(payload["violations"]["resolved"]) == 1
         assert list(payload["violations"]["removed_modules"]) == []
@@ -149,7 +152,8 @@ def test_only_the_violation_whose_module_went_is_marked(layered: Path):
         assert list(payload["violations"]["removed_modules"]) == [_VALIDATOR]
         items = payload["summary"]["top_improvements"]
         prompts = {i["modules"][0]: i["prompt"] for i in items if i["kind"] == "violation_resolved"}
-        assert prompts[_VALIDATOR].startswith(f"The module {_VALIDATOR} is no longer in the tree.")
+        assert f"The module {_VALIDATOR} is no longer scanned." in prompts[_VALIDATOR]
+        assert "no longer scanned" not in prompts[other]
         assert prompts[other].startswith(f"{other} -> {_CORE} no longer crosses")
 
 
@@ -160,9 +164,10 @@ def test_a_deleted_target_is_named_too(layered: Path):
 
     text, cli, mcp = _surfaces(layered)
 
-    assert f"  [no longer in the tree: {_CORE}]" in text
+    assert f"  [no longer scanned: {_CORE}]" in text
     assert list(cli["violations"]["removed_modules"]) == [_CORE]
     assert list(mcp["violations"]["removed_modules"]) == [_CORE]
+    assert f"(rule schema -> service) (no longer scanned: {_CORE})" in _compared(layered)
 
 
 def test_a_cycle_resolved_by_deleting_a_member_says_so_on_every_surface(cyclic: Path):
@@ -171,14 +176,18 @@ def test_a_cycle_resolved_by_deleting_a_member_says_so_on_every_surface(cyclic: 
 
     text, cli, mcp = _surfaces(cyclic)
 
-    assert "  - cycle (resolved): pkg.a, pkg.b  [no longer in the tree: pkg.b]" in text.splitlines()
+    assert "  - cycle (resolved): pkg.a, pkg.b  [no longer scanned: pkg.b]" in text.splitlines()
     for payload in (cli, mcp):
         resolved = [list(c["modules"]) for c in payload["cycles"]["resolved"]]
         assert resolved == [["pkg.a", "pkg.b"]]
         assert list(payload["cycles"]["removed_modules"]) == ["pkg.b"]
         item = _improvement(payload, "cycle_resolved")
-        assert item["description"].endswith("; module pkg.b is no longer in the tree")
-        assert item["prompt"].startswith("The module pkg.b is no longer in the tree. ")
+        assert item["description"].endswith("; module pkg.b is no longer scanned")
+        assert item["prompt"] == (
+            "Cycle pkg.a, pkg.b is gone. Confirm this was the intended decoupling. "
+            "The module pkg.b is no longer scanned. "
+            "If that was a deletion, confirm what the code did was meant to go."
+        )
 
 
 def test_a_cycle_resolved_by_removing_an_import_names_no_module(cyclic: Path):
@@ -190,13 +199,11 @@ def test_a_cycle_resolved_by_removing_an_import_names_no_module(cyclic: Path):
     text, cli, mcp = _surfaces(cyclic)
 
     assert "  - cycle (resolved): pkg.a, pkg.b" in text.splitlines()
-    assert "no longer in the tree" not in text
+    assert "no longer scanned" not in text
     for payload in (cli, mcp):
         assert list(payload["cycles"]["removed_modules"]) == []
-        assert (
-            "Confirm this was the intended decoupling."
-            in _improvement(payload, "cycle_resolved")["prompt"]
-        )
+        prompt = _improvement(payload, "cycle_resolved")["prompt"]
+        assert prompt.endswith("Confirm this was the intended decoupling.")
 
 
 def test_two_deleted_members_are_named_in_the_plural(cyclic: Path):
@@ -205,9 +212,9 @@ def test_two_deleted_members_are_named_in_the_plural(cyclic: Path):
 
     text, cli, _ = _surfaces(cyclic)
 
-    assert "  [no longer in the tree: pkg.a, pkg.b]" in text
+    assert "  [no longer scanned: pkg.a, pkg.b]" in text
     item = _improvement(cli, "cycle_resolved")
-    assert item["description"].endswith("; modules pkg.a, pkg.b are no longer in the tree")
+    assert item["description"].endswith("; modules pkg.a, pkg.b are no longer scanned")
 
 
 def test_a_baseline_without_a_module_list_names_nothing(layered: Path):
@@ -224,3 +231,70 @@ def test_a_baseline_without_a_module_list_names_nothing(layered: Path):
     assert known.violations.removed_modules == (_VALIDATOR,)
     assert len(unknown.violations.resolved) == 1
     assert unknown.violations.removed_modules == ()
+
+
+def _compared(root: Path, *extra: str) -> str:
+    done = CliRunner().invoke(main, ["score", str(root), "--compare-to", "HEAD", *extra])
+    assert done.exit_code == 0, done.output
+    return done.output
+
+
+def test_score_compare_to_marks_the_same_rows_in_text_and_in_markdown(cyclic: Path, layered: Path):
+    """`score --compare-to` renders the same report with its own rows. The cycle
+    whose import was removed in the second project is not marked."""
+    (cyclic / "pkg/b.py").unlink()
+    (cyclic / "pkg/a.py").write_text("A = 1\n")
+
+    assert "cycle: pkg.a, pkg.b (no longer scanned: pkg.b)" in _compared(cyclic)
+    markdown = _compared(cyclic, "--format", "markdown")
+    assert "cycle: `pkg.a`, `pkg.b` (no longer scanned: `pkg.b`)" in markdown
+
+
+def test_score_compare_to_marks_a_violation_whose_module_went_and_no_other(layered: Path):
+    other = "app.schema.other"
+    (layered / "app/schema/other.py").write_text("from app.service import core\n")
+    git(layered, "commit", "-qam", "a second violation")
+    (layered / "app/schema/validator.py").unlink()
+    (layered / "app/schema/other.py").write_text("X = 1\n")
+
+    rows = [line for line in _compared(layered).splitlines() if "layer violation: " in line]
+
+    assert len(rows) == 2
+    (gone,) = [row for row in rows if _VALIDATOR in row]
+    (kept,) = [row for row in rows if other in row]
+    assert gone.endswith(f"(rule schema -> service) (no longer scanned: {_VALIDATOR})")
+    assert kept.endswith("(rule schema -> service)")
+    assert "app/schema" not in kept + gone, "a resolved row names no line: the code is gone"
+
+
+def test_a_renamed_module_is_named_and_the_ordinary_question_is_still_asked(cyclic: Path):
+    """A rename is not told from a deletion: the old name is no longer scanned, the
+    cycle comes back under the new one, and the prompt asks without assuming."""
+    git(cyclic, "mv", "pkg/b.py", "pkg/b2.py")
+    (cyclic / "pkg/a.py").write_text("from pkg import b2\n")
+
+    text, cli, _ = _surfaces(cyclic)
+
+    assert "  - cycle (resolved): pkg.a, pkg.b  [no longer scanned: pkg.b]" in text.splitlines()
+    assert [list(c["modules"]) for c in cli["cycles"]["added"]] == [["pkg.a", "pkg.b2"]]
+    prompt = _improvement(cli, "cycle_resolved")["prompt"]
+    assert prompt.startswith("Cycle pkg.a, pkg.b is gone.")
+    assert prompt.endswith("If that was a deletion, confirm what the code did was meant to go.")
+
+
+def test_a_simulated_move_reports_no_module_as_gone(cyclic: Path):
+    """Nothing is written and nothing is deleted: `pkg.b` only changes its name in
+    the plan, so no surface of `simulate` says it is no longer scanned."""
+    args = ["simulate", str(cyclic), "--move", "pkg.b:pkg.sub.b"]
+    text = CliRunner().invoke(main, args)
+    raw = CliRunner().invoke(main, [*args, "--format", "json"])
+    assert (text.exit_code, raw.exit_code) == (0, 0), text.output + raw.output
+    cli = json.loads(raw.output)
+    move = EdgeSpec.model_validate({"from": "pkg.b", "to": "pkg.sub.b"})
+    mcp = run_simulate(cyclic, add=[], remove=[], move=[move]).model_dump()
+
+    assert "no longer scanned" not in text.output
+    for payload in (cli, mcp):
+        assert [list(c["modules"]) for c in payload["cycles"]["resolved"]] == [["pkg.a", "pkg.b"]]
+        assert list(payload["cycles"]["removed_modules"]) == []
+        assert "no longer scanned" not in json.dumps(payload, default=str)

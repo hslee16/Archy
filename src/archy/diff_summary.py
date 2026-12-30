@@ -206,17 +206,21 @@ def _score_drop_prompt(name: str, delta: float, hypothetical: bool) -> str:
 
 
 def _removed_note(removed: tuple[str, ...]) -> str:
-    """How a resolved finding names the modules of its that are no longer in the tree."""
+    """How a resolved finding names the modules of its that the scan no longer holds."""
     if not removed:
         return ""
     noun, verb = ("module", "is") if len(removed) == 1 else ("modules", "are")
-    return f"{noun} {', '.join(removed)} {verb} no longer in the tree"
+    return f"{noun} {', '.join(removed)} {verb} no longer scanned"
 
 
-def _removed_prompt(removed: tuple[str, ...]) -> str:
-    """The question a deletion raises: a finding also clears when its code is deleted."""
+def _with_removed(prompt: str, removed: tuple[str, ...]) -> str:
+    """`prompt`, and after it the question a deletion raises: a finding also clears
+    when its code is deleted. A rename and a new `exclude:` end here too, so it asks."""
+    if not removed:
+        return prompt
     return (
-        f"The {_removed_note(removed)}. Confirm what it did was meant to go, not only the finding."
+        f"{prompt} The {_removed_note(removed)}. "
+        "If that was a deletion, confirm what the code did was meant to go."
     )
 
 
@@ -373,16 +377,9 @@ def _collect_regressions(
 
 def _cycle_resolved(cycle: Cycle, hypothetical: bool, removed: tuple[str, ...]) -> _Finding:
     members = _format_modules(cycle.modules)
-    description = f"cycle resolved: {members}"
     gone = removed_of(cycle.modules, removed)
-    if gone:
-        return _Finding(
-            "cycle_resolved",
-            tuple(cycle.modules),
-            f"{description}; {_removed_note(gone)}",
-            _removed_prompt(gone),
-        )
-    prompt = _cycle_resolved_prompt(members, hypothetical)
+    description = f"cycle resolved: {members}" + (f"; {_removed_note(gone)}" if gone else "")
+    prompt = _with_removed(_cycle_resolved_prompt(members, hypothetical), gone)
     return _Finding("cycle_resolved", tuple(cycle.modules), description, prompt)
 
 
@@ -394,9 +391,9 @@ def _violation_resolved(v: Violation, hypothetical: bool, removed: tuple[str, ..
         kind="violation_resolved",
         modules=(v.source, v.target),
         description=f"{description}; {_removed_note(gone)}" if gone else description,
-        prompt=_removed_prompt(gone)
-        if gone
-        else _violation_resolved_prompt(v.source, v.target, boundary, hypothetical),
+        prompt=_with_removed(
+            _violation_resolved_prompt(v.source, v.target, boundary, hypothetical), gone
+        ),
     )
 
 
