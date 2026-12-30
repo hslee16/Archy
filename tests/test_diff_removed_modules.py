@@ -159,7 +159,7 @@ def test_only_the_violation_whose_module_went_is_marked(layered: Path):
 
 
 def test_a_deleted_target_is_named_too(layered: Path):
-    """Both ends go: the import and the module it named."""
+    """The import is removed and the module it named is deleted: the target alone is named."""
     (layered / "app/schema/validator.py").write_text("X = 2\n")
     (layered / "app/service/core.py").unlink()
 

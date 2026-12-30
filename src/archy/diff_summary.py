@@ -207,10 +207,13 @@ def _score_drop_prompt(name: str, delta: float, hypothetical: bool) -> str:
 
 def _removed_note(removed: tuple[str, ...]) -> str:
     """How a resolved finding names the modules of its that the scan no longer holds."""
-    if not removed:
-        return ""
     noun, verb = ("module", "is") if len(removed) == 1 else ("modules", "are")
     return f"{noun} {_format_modules(removed)} {verb} no longer scanned"
+
+
+def _described(description: str, removed: tuple[str, ...]) -> str:
+    """`description`, and after it which of the finding's modules are no longer scanned."""
+    return f"{description}; {_removed_note(removed)}" if removed else description
 
 
 def _with_removed(prompt: str, removed: tuple[str, ...]) -> str:
@@ -378,7 +381,7 @@ def _collect_regressions(
 def _cycle_resolved(cycle: Cycle, hypothetical: bool, removed: tuple[str, ...]) -> _Finding:
     members = _format_modules(cycle.modules)
     gone = removed_of(cycle.modules, removed)
-    description = f"cycle resolved: {members}" + (f"; {_removed_note(gone)}" if gone else "")
+    description = _described(f"cycle resolved: {members}", gone)
     prompt = _with_removed(_cycle_resolved_prompt(members, hypothetical), gone)
     return _Finding("cycle_resolved", tuple(cycle.modules), description, prompt)
 
@@ -390,7 +393,7 @@ def _violation_resolved(v: Violation, hypothetical: bool, removed: tuple[str, ..
     return _Finding(
         kind="violation_resolved",
         modules=(v.source, v.target),
-        description=f"{description}; {_removed_note(gone)}" if gone else description,
+        description=_described(description, gone),
         prompt=_with_removed(
             _violation_resolved_prompt(v.source, v.target, boundary, hypothetical), gone
         ),

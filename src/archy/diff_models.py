@@ -65,9 +65,10 @@ class CycleSetDiff(BaseModel):
     # Baseline cycles whose modules all sit in a larger `added` cycle. They got
     # worse, so they are not `resolved` (#1560).
     grown: tuple[Cycle, ...] = ()
-    # Members of the `resolved` cycles that the baseline had and the tree no
-    # longer has. Deleting a module also makes its cycle read as resolved; this
-    # says which did (#1264). Empty when the baseline recorded no module list.
+    # Members of the `resolved` cycles that the baseline scanned and the current
+    # scan does not (deleted, renamed, moved or newly excluded). Losing a module
+    # also makes its cycle read as resolved; this says which did (#1264). Empty
+    # when the baseline recorded no module list, and always for `simulate`.
     removed_modules: tuple[str, ...] = ()
 
 
@@ -76,8 +77,8 @@ class ViolationSetDiff(BaseModel):
 
     added: tuple[Violation, ...] = ()
     resolved: tuple[Violation, ...] = ()
-    # Sources and targets of the `resolved` violations that the baseline had
-    # and the tree no longer has (#1264), as `CycleSetDiff.removed_modules`.
+    # Sources and targets of the `resolved` violations that the baseline scanned
+    # and the current scan does not (#1264), as `CycleSetDiff.removed_modules`.
     removed_modules: tuple[str, ...] = ()
 
 
