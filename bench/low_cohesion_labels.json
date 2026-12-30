@@ -1,0 +1,977 @@
+{
+ "note": "CodeScene 'Low Cohesion' verdicts, recorded on 2026-12-30 with CodeScene's CLI 1.0.67 for each file at the commit given, before the detector in bench/low_cohesion.py was run on any file but layers.py. Recorded so the study re-runs without CodeScene.",
+ "files": [
+  {
+   "commit": "0c62647c",
+   "path": "src/archy/layers.py",
+   "role": "dev",
+   "low_cohesion": true
+  },
+  {
+   "commit": "adc3ad52",
+   "path": "src/archy/cli.py",
+   "role": "reported",
+   "low_cohesion": false
+  },
+  {
+   "commit": "a063839c",
+   "path": "src/archy/conventions.py",
+   "role": "reported",
+   "low_cohesion": false
+  },
+  {
+   "commit": "c8ae7a50",
+   "path": "src/archy/cli_render.py",
+   "role": "test",
+   "low_cohesion": true
+  },
+  {
+   "commit": "d6df6ef1",
+   "path": "src/archy/mcp_runs.py",
+   "role": "test",
+   "low_cohesion": true
+  },
+  {
+   "commit": "3e286390",
+   "path": "src/archy/mcp_runs_check.py",
+   "role": "test",
+   "low_cohesion": true
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/__init__.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/__main__.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/affected.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/affected_since.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/affected_workspace.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/canonical_order.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_app.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_check.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_conventions.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_git.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_graph.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_health.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_history.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_install.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_check.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_common.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_compare.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_contracts.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_conventions.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_depth.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_git.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_github.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_graph.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_health.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cli_render_history.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/communities.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/complexity.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_copies.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_coverage.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_imports.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_options.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_sources.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/contracts_spellings.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_census.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_classes.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_collect.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_docs.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_exports.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_exports_uses.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_families.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_gates.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_namespace.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/conventions_shadows.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/coupling.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/cycles.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/depth_chain.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/diff.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/diff_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/diff_since.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/diff_summary.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/diff_wire.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/disk_names.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_diff.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_fas.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_grouping.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_io.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_render.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/dsm_scope.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/duplicates.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/entrypoints.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/gitcheckout.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/gitcheckout_overlay.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/gitcheckout_unfiltered.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/gitcmd.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/gitlog.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/glob_match.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_assemble.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_bindings.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_discovery.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_hints.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_namespace.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_parse.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_reexports.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_ref_scan.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/graph_resolve.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/header_files.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/headers.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_bumps.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_cc.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_churn.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_directives.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/health_walk.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/history.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/hotspots.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/impact.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/index.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/instability.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layer_spec.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers_check.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers_config.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers_match.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/layers_patterns.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_compat.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_payloads.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_prompts.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_brief.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_check.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_contracts.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_core.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_diff.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_git.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_graph.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_health.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_runs_history.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_tool_descriptions.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/mcp_tools_common.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/parse_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/parse_shadowing.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/parser.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/path_kinds.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/ratchet.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/reach.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/refactor.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/refactor_lens.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/refactor_notes.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/render.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/risk.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/run_all.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/scan_config.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/scan_receipt.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/score.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/score_compare.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/score_compare_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/score_thresholds.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/simulate.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/simulate_models.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/simulate_move.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/simulate_rewrite.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/simulate_why.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/since_change.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/smell_compare.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/smell_diff.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/smell_thresholds.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/source_files.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/stale_baseline.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/state_paths.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/strict_coverage.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/strict_scope.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/strict_smells.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/trend.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/watcher.py",
+   "role": "head",
+   "low_cohesion": false
+  }
+ ]
+}
