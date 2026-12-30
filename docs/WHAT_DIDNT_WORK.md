@@ -852,7 +852,8 @@ PDFs were not selected when the backend changed. archy said nothing about it
 Hold next to it: `affected` **refused all 50 pylint commits**, because pylint's example and
 fixture trees hold files whose invented module names collide
 ([#1932](https://github.com/hslee16/archy/issues/1932)). On one project in ten, as cloned,
-an agent gets no list. And where the reference tool narrowed (17 commits), `affected`
+an agent gets no list. And where the reference tool narrowed on a commit with a truth
+set (17 commits), `affected`
 selected the whole suite on 14, so on this sample it is mostly a safe way to run
 everything. The three files the paper names as missed by another import-graph selector
 were all selected.

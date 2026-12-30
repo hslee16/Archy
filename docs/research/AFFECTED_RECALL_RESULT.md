@@ -12,9 +12,10 @@ report's full output is
 "graph defects" row applies.** On the commits where `affected` gave a selection
 and the dataset has a truth set, the selection held every test file that
 executes a modified function on **405 of 407 (99.5%)**, which reads "agrees with
-the reference". The narrow reading does not: of the **13** selections that were
-under half the suite, **2 left tests out**. Both come from one cause in one
-project, and three distinct test files were left out in all.
+the reference". The narrow reading does not: of the **13** narrow selections
+(under half the suite) that have a truth set, **2 left tests out**; 31 selections
+were narrow in all. Both come from one cause in one project, one commit lies
+inside the other's range, and three distinct test files were left out in all.
 
 Beside that verdict, as the rule requires wherever it is stated: **`affected`
 refused all 50 pylint commits** (exit 2), so on one of the ten projects as
@@ -42,11 +43,15 @@ one archy measured every row. The harness's reading check passed before each run
 and before the report (EkstaP's row of the paper's Table 2, and the three canary
 counts).
 
-The run was interrupted and resumed several times, and for its second half one
-project ran at a time at low priority. Every restart continued from the
-per-commit ledgers on the same archy commit, and no ledger was emptied. The
-harness is the one merged with the pre-registration, unchanged: it ran from that
-clean checkout.
+The run was interrupted and resumed several times. At first several projects ran
+side by side, each by one process with its own ledger; later they ran one after
+another at low priority, to spare the machine. The pre-registration's "one
+process runs a project at a time" held throughout in the sense that no project
+ever had two processes. No figure here depends on timing: a call that outlasts
+its limit is a failure, failures are tried again, and no commit was left
+unanswered. Every restart continued from the per-commit ledgers on the same
+archy commit, and no ledger was emptied. The harness is the one merged with the
+pre-registration, unchanged: it ran from that clean checkout.
 
 ## The main reading
 
@@ -72,7 +77,10 @@ file or under 40% of them.
 | Share of the suite selected | Selections | With a truth set | Safe among those |
 |---|---|---|---|
 | under 10% | 26 | 8 | 6 |
-| 10% to under 40% | 5 | 5 | 5 |
+| 10% to under 20% | 1 | 1 | 1 |
+| 20% to under 30% | 2 | 2 | 2 |
+| 30% to under 40% | 2 | 2 | 2 |
+| 40% to under 100% | 0 | 0 | 0 |
 | all of it | 419 | 394 | 394 |
 
 Thirteen narrow selections have a truth set, under the floor of 30, and two of
@@ -100,12 +108,48 @@ On ten of the thirteen, EkstaP selected the whole suite. So where `affected`
 narrowed and the reference did not, it was right on eight commits and wrong on
 two.
 
+## Per project
+
+The default arm. No project has a near-whole selection. pylint has no selection, so its row is empty.
+
+| Project | Selections | Safe | With a truth set | Safe among those | Whole suite | Narrow with a truth set (safe) | Skipped | EkstaP skipped |
+|---|---|---|---|---|---|---|---|---|
+| dask | 50 | 50 | 47 | 47 | 50 | 0 (0) | 0.0% | 0.0% |
+| loguru | 50 | 50 | 40 | 40 | 46 | 0 (0) | 8.0% | 10.0% |
+| matplotlib | 50 | 48 | 44 | 42 | 48 | 2 (0) | 3.9% | 0.0% |
+| pvlib | 50 | 50 | 43 | 43 | 45 | 0 (0) | 10.1% | 9.9% |
+| pylint | 0 | 0 | 0 | 0 | 0 | 0 (0) | none | none |
+| seaborn | 50 | 50 | 47 | 47 | 47 | 1 (1) | 5.9% | 26.6% |
+| sklearn | 50 | 50 | 42 | 42 | 38 | 7 (7) | 21.2% | 15.8% |
+| sphinx | 50 | 50 | 47 | 47 | 48 | 2 (2) | 3.6% | 2.0% |
+| sympy | 50 | 50 | 49 | 49 | 49 | 0 (0) | 2.0% | 0.0% |
+| xarray | 50 | 50 | 48 | 48 | 48 | 1 (1) | 3.9% | 3.9% |
+
+The `--depth 5` arm:
+
+| Project | Safe among those with a truth set | Whole suite | Near whole with a truth set (safe) | Narrow with a truth set (safe) | Skipped |
+|---|---|---|---|---|---|
+| dask | 47 of 47 | 50 | 0 (0) | 0 (0) | 0.0% |
+| loguru | 40 of 40 | 46 | 0 (0) | 0 (0) | 8.0% |
+| matplotlib | 42 of 44 | 47 | 1 (1) | 2 (0) | 4.3% |
+| pvlib | 43 of 43 | 45 | 0 (0) | 0 (0) | 10.1% |
+| pylint | 0 of 0 | 0 | 0 (0) | 0 (0) | none |
+| seaborn | 47 of 47 | 42 | 5 (5) | 1 (1) | 9.1% |
+| sklearn | 42 of 42 | 32 | 1 (1) | 12 (12) | 29.4% |
+| sphinx | 46 of 47 | 47 | 1 (0) | 2 (2) | 4.6% |
+| sympy | 49 of 49 | 49 | 0 (0) | 0 (0) | 2.0% |
+| xarray | 48 of 48 | 48 | 0 (0) | 1 (1) | 3.9% |
+
+The same figures are in the report's JSON under `arms.<arm>.per_project`.
+
 ## The two unsafe selections: one cause
 
 Both commits change `lib/matplotlib/backends/backend_pdf.py` (one also changes
 `_backend_tk.py`). Both leave out the same three files:
 `lib/matplotlib/tests/test_axes.py`, `test_bbox_tight.py` and `test_image.py`.
-The two commits are neighbours in history (the second is titled "fixup").
+They are not two changes. `6ede069136` is a commit titled "fixup", and
+`9c184c100f` is the merge of the pull request it belongs to, whose range of three
+commits holds `6ede069136`. The second unit's diff contains the first's.
 
 **Cause: run-time loading that no static reading sees.** None of the three test
 files imports `backend_pdf`. They save figures as PDF, and matplotlib loads the
@@ -115,6 +159,15 @@ backend from a table of strings: `backend_bases.py` holds
 `import_module` call whose argument is a string literal and not one whose
 argument is a variable, so the graph has no edge from `backend_bases` to
 `backend_pdf`, and the tests that reach the backend through it are not selected.
+The only modules that import `backend_pdf` statically are `backend_pgf` and three
+test files, which is what archy selected.
+
+The pre-registration says every file `affected` leaves out "is one a static
+import closure found", because EkstaP selected it. Here EkstaP selected all 102
+test files on both commits, and that cannot come from a static path to
+`backend_pdf`, since there is none from these tests; the pre-registration
+expected EkstaP to observe some `importlib` calls. Why it selected the whole
+suite was not looked into.
 
 One distinct cause, three distinct files, two commits. It is the case
 [#1911](https://github.com/hslee16/archy/issues/1911) already describes from a
@@ -125,9 +178,9 @@ that ticket as its instance from a real project. No new ticket is needed for
 the cause.
 
 On both commits archy also warned that `lib/matplotlib/axis.py` did not parse
-cleanly, so edges out of it may be missing. `axis.py` does not import
-`backend_pdf`, so no missing edge of that file could have selected the three
-tests, and the warning is not the cause.
+cleanly, so edges out of it may be missing. `axis.py` imports neither
+`backend_pdf` nor `backend_pgf`, so no missing edge of that file could have
+selected the three tests, and the warning is not the cause.
 
 ## Refusals
 
@@ -180,13 +233,14 @@ longer 5 (#1197). Distinct files left out in this arm: 19.
 
 Share of the dataset's test files skipped, on the 450 commits with a selection:
 
-| | Mean over projects | Pooled |
+| | Mean over the nine projects with a selection | Pooled |
 |---|---|---|
 | `affected` (unbounded) | 6.5% | 5.9% |
 | `affected --depth 5` | 7.9% | 7.5% |
 | EkstaP, same commits | 7.6% | 4.3% |
 
-Per project the two differ most on seaborn (5.9% skipped against EkstaP's 26.6%)
+The mean leaves pylint out, which is why EkstaP's is 7.6% here and 7.42% in the
+paper. Per project the two differ most on seaborn (5.9% skipped against EkstaP's 26.6%)
 and scikit-learn (21.2% against 15.8%). An unsafe selector has no claim on its
 skip rate, and this one was unsafe twice.
 
@@ -217,11 +271,14 @@ skip rate, and this one was unsafe twice.
 ## What follows, from the "graph defects" row
 
 - Each distinct cause gets a ticket: the one cause is #1911, already open, now
-  with this evidence.
-- Until it is fixed, the documentation of `affected --quiet` must not call the
-  list complete. [`docs/CLI.md`](../CLI.md) now says, beside the description of
-  the selection, that a module loaded by a computed `importlib.import_module`
-  call is not followed, with the count from this study.
+  with this evidence. What #1911 asks for is the caveat: that the output name a
+  computed import outside the selected set. Closing it ends the silence and not
+  the miss; the three tests would still not be selected.
+- The documentation of `affected --quiet` must not call the list complete.
+  [`docs/CLI.md`](../CLI.md) now says, beside the description of the selection,
+  that a module loaded by a computed `importlib.import_module` call is not
+  followed, with the counts from this study. That sentence stays after #1911;
+  only its "nothing in the output says so yet" goes.
 - The limits in the pre-registration's "What a result does not show" all stand:
   ten libraries, truth as "executes a modified function", no unit that changes
   only tests or only non-Python files.
