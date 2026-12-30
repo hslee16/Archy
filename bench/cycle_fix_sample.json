@@ -1,0 +1,2983 @@
+{
+ "message": "circular import|import cycle|cyclic import|circular dependenc",
+ "per_project": 20,
+ "pins": {
+  "aiohttp": "7b0b013",
+  "ansible": "b475463",
+  "anyio": "1dbc3b6",
+  "boto3": "447ab8f",
+  "botocore": "dbfa9d0",
+  "click": "8a1b1a3",
+  "dagster": "c8a8460",
+  "datasette": "dfd5b95",
+  "django": "189c2d2",
+  "fastapi": "c61384e",
+  "flask": "36e4a82",
+  "home-assistant": "ff87c54",
+  "httpx": "b5addb6",
+  "mkdocs": "2862536",
+  "msgspec": "54a7c2f",
+  "mypy": "74ecdd8",
+  "numpy": "7dfe67e",
+  "pydantic": "8dbb2a1",
+  "pygments": "74fdf56",
+  "pytest": "070e35b",
+  "pytorch": "4ece0fc",
+  "requests": "d64b9ad",
+  "rich": "46cebbb",
+  "scikit-learn": "8fac97f",
+  "scrapy": "fada8be",
+  "setuptools": "84ed591",
+  "sqlalchemy": "ddf3b65",
+  "starlette": "de970d7"
+ },
+ "units": [
+  {
+   "commit": "96876ef7c81999b0cdb8a1edf7599e754e14a78c",
+   "deleted": {
+    "_internal/_generate_schema.py": [
+     100
+    ],
+    "_internal/_validate_call.py": [
+     6,
+     7,
+     13
+    ],
+    "validate_call_decorator.py": [
+     9
+    ]
+   },
+   "project": "pydantic"
+  },
+  {
+   "commit": "7a06736eadc79dd743bb01ff9530792bdf2d03ad",
+   "deleted": {
+    "__init__.py": [
+     5
+    ],
+    "fields.py": [
+     8
+    ],
+    "schema.py": [
+     11,
+     12
+    ]
+   },
+   "project": "pydantic"
+  },
+  {
+   "commit": "8a1a222b60131e517ed8f6c0387d296d181490c3",
+   "control": true,
+   "deleted": {
+    "_internal/_typing_extra.py": [
+     503
+    ]
+   },
+   "project": "pydantic"
+  },
+  {
+   "commit": "1078a0516b1854708915c0157df5fab059cc453b",
+   "control": true,
+   "deleted": {
+    "json_schema.py": [
+     1637
+    ]
+   },
+   "project": "pydantic"
+  },
+  {
+   "commit": "9c6879284315d5119942355c340c3e48f6c65882",
+   "deleted": {
+    "utils/choices.py": [
+     3
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "8f4eee177785cba27d6181840206ff2f164f2960",
+   "deleted": {
+    "db/migrations/serializer.py": [
+     274
+    ],
+    "db/models/fields/related.py": [
+     593,
+     1460
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "99b3ab2781e8f8da2ce77a07627da862d3c450dd",
+   "deleted": {
+    "db/models/functions/comparison.py": [
+     2
+    ],
+    "db/models/functions/datetime.py": [
+     4
+    ],
+    "db/models/functions/math.py": [
+     4
+    ],
+    "db/models/functions/text.py": [
+     1
+    ],
+    "db/models/functions/window.py": [
+     1
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "b9e50e47742f67dcf3c37aad989b350e8255154e",
+   "deleted": {
+    "db/models/fields/__init__.py": [
+     23
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "b355e98a5091a76ad4b8657a6a971e7e0595aa26",
+   "deleted": {
+    "apps/base.py": [
+     4
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "0be14b0b9647b1662c41e7e408072ebe19f28929",
+   "deleted": {
+    "template/__init__.py": [
+     51,
+     52,
+     53,
+     55,
+     56,
+     57,
+     58,
+     59,
+     60,
+     61,
+     62,
+     63,
+     64,
+     65,
+     66,
+     181,
+     961
+    ],
+    "template/debug.py": [
+     2
+    ],
+    "template/defaultfilters.py": [
+     11
+    ],
+    "template/defaulttags.py": [
+     7,
+     8,
+     9
+    ],
+    "template/loader.py": [
+     29
+    ],
+    "template/loader_tags.py": [
+     1,
+     2
+    ],
+    "template/loaders/app_directories.py": [
+     11
+    ],
+    "template/loaders/cached.py": [
+     7
+    ],
+    "template/loaders/eggs.py": [
+     8
+    ],
+    "template/loaders/filesystem.py": [
+     6
+    ],
+    "templatetags/i18n.py": [
+     3
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "f6363bc62849f44df655bd9a7723fc30849ee915",
+   "deleted": {
+    "contrib/sessions/backends/db.py": [
+     3
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a",
+   "deleted": {
+    "db/models/sql/subqueries.py": [
+     5,
+     8
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "ca5746b8680a5e7e14014d365c0610f825df1dae",
+   "control": true,
+   "deleted": {
+    "db/models/query.py": [
+     40
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "526b1b414d8e215bf627b5722df12a09346dbf6b",
+   "control": true,
+   "deleted": {
+    "middleware/http.py": [
+     1,
+     3
+    ],
+    "utils/cache.py": [
+     25,
+     27
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "8c2d3dca633629effad17ccc98730234f740d03f",
+   "control": true,
+   "deleted": {
+    "conf/__init__.py": [
+     13
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "4bbc27c8686f10f9556cef02dbfa9f5157fbcf56",
+   "control": true,
+   "deleted": {
+    "db/backends/base/operations.py": [
+     11
+    ],
+    "db/backends/mysql/operations.py": [
+     6
+    ],
+    "db/backends/oracle/operations.py": [
+     9,
+     15,
+     16
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "804660d685a5abd49fc66ba20c98d1a523f28f9f",
+   "control": true,
+   "deleted": {
+    "contrib/admindocs/utils.py": [
+     9
+    ],
+    "contrib/admindocs/views.py": [
+     10
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "8f84f269353e242e72eea55aa58df92d87df0453",
+   "control": true,
+   "deleted": {
+    "contrib/auth/__init__.py": [
+     235,
+     255
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "0f581cd29d42d1b5ed1dafb67794c2f3ce6705c9",
+   "control": true,
+   "deleted": {
+    "core/mail/__init__.py": [
+     24
+    ],
+    "core/mail/message.py": [
+     22,
+     309
+    ],
+    "middleware/common.py": [
+     6
+    ],
+    "utils/log.py": [
+     7
+    ]
+   },
+   "project": "django"
+  },
+  {
+   "commit": "59141d360e70d1a762719206e3cb0220b4c53fef",
+   "deleted": {
+    "__init__.py": [
+     7,
+     8,
+     128
+    ],
+    "engine/interfaces.py": [
+     9
+    ],
+    "event/__init__.py": [
+     8,
+     9
+    ],
+    "events.py": [
+     9
+    ],
+    "ext/declarative/api.py": [
+     13
+    ],
+    "ext/declarative/base.py": [
+     12
+    ],
+    "ext/instrumentation.py": [
+     34
+    ],
+    "orm/__init__.py": [
+     42,
+     64,
+     66,
+     67,
+     69,
+     202,
+     204,
+     1119,
+     1120,
+     1174,
+     1272,
+     1273,
+     1274,
+     1275,
+     1276,
+     1785
+    ],
+    "orm/attributes.py": [
+     17,
+     20,
+     21
+    ],
+    "orm/descriptor_props.py": [
+     15
+    ],
+    "orm/instrumentation.py": [
+     32,
+     33
+    ],
+    "orm/interfaces.py": [
+     52
+    ],
+    "orm/mapper.py": [
+     25,
+     29
+    ],
+    "orm/persistence.py": [
+     20
+    ],
+    "orm/properties.py": [
+     14,
+     15,
+     16,
+     21,
+     24,
+     31
+    ],
+    "orm/query.py": [
+     32
+    ],
+    "orm/relationships.py": [
+     16,
+     23
+    ],
+    "orm/session.py": [
+     17,
+     23,
+     24
+    ],
+    "orm/state.py": [
+     16,
+     17
+    ],
+    "orm/util.py": [
+     10,
+     11,
+     12
+    ],
+    "pool.py": [
+     23
+    ],
+    "sql/__init__.py": [
+     78
+    ],
+    "sql/schema.py": [
+     34
+    ],
+    "sql/sqltypes.py": [
+     17,
+     19
+    ],
+    "util/langhelpers.py": [
+     715
+    ]
+   },
+   "project": "sqlalchemy"
+  },
+  {
+   "commit": "f6198d9abf453182f4b111e0579a7a4ef1614e79",
+   "deleted": {
+    "engine/__init__.py": [
+     86
+    ],
+    "engine/base.py": [
+     14,
+     15
+    ],
+    "engine/ddl.py": [
+     9,
+     10
+    ],
+    "engine/default.py": [
+     19
+    ],
+    "engine/reflection.py": [
+     28,
+     30
+    ],
+    "engine/result.py": [
+     12,
+     13
+    ],
+    "schema.py": [
+     31,
+     32,
+     33,
+     34,
+     35,
+     36,
+     3280,
+     3519,
+     3520,
+     3548,
+     3549
+    ],
+    "sql/compiler.py": [
+     26,
+     27,
+     28
+    ],
+    "sql/expression.py": [
+     29,
+     30,
+     31,
+     32,
+     34,
+     35,
+     36,
+     37,
+     38,
+     375,
+     893,
+     894,
+     971,
+     1022,
+     1225,
+     2671,
+     3541,
+     3990,
+     4034,
+     4499,
+     4510,
+     4519,
+     4670,
+     4900,
+     4939
+    ],
+    "sql/functions.py": [
+     7,
+     8
+    ],
+    "sql/util.py": [
+     7,
+     8,
+     9,
+     10,
+     11
+    ],
+    "types.py": [
+     23,
+     24,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     36,
+     239,
+     240,
+     422,
+     495,
+     1273,
+     1419,
+     1420
+    ]
+   },
+   "project": "sqlalchemy"
+  },
+  {
+   "commit": "5b00c6555f67d0837ae64a33077dd87571fc1e0e",
+   "deleted": {
+    "dialects/postgresql/base.py": [
+     198
+    ],
+    "dialects/postgresql/hstore.py": [
+     9
+    ]
+   },
+   "project": "sqlalchemy"
+  },
+  {
+   "commit": "e00937ec549ecc1d2cae49d4fe84fac3d758b6fb",
+   "control": true,
+   "deleted": {
+    "orm/scoping.py": [
+     46
+    ]
+   },
+   "project": "sqlalchemy"
+  },
+  {
+   "commit": "59e504a003b034b157c8ed8297b9992c79d62769",
+   "deleted": {
+    "link/__init__.py": [
+     29,
+     31
+    ]
+   },
+   "project": "scrapy"
+  },
+  {
+   "commit": "a593af5f530500040cbece93f2e0221ef885bd46",
+   "deleted": {
+    "trunk/scrapy/utils/db.py": [
+     7
+    ]
+   },
+   "project": "scrapy"
+  },
+  {
+   "commit": "0a4a92e84334770a3aca3a3c44985cb08692535c",
+   "control": true,
+   "deleted": {
+    "pipelines/images.py": [
+     14,
+     21
+    ]
+   },
+   "project": "scrapy"
+  },
+  {
+   "commit": "9893a7fac62a5aa29cf2bbf3282742fbfac3b7c5",
+   "control": true,
+   "deleted": {
+    "utils/ssl.py": [
+     12
+    ]
+   },
+   "project": "scrapy"
+  },
+  {
+   "commit": "10985dc3458acd9d3286988dec1a27ece5cac25d",
+   "deleted": {
+    "f2py/cb_rules.py": [
+     30
+    ],
+    "f2py/f90mod_rules.py": [
+     29
+    ]
+   },
+   "project": "numpy"
+  },
+  {
+   "commit": "026e0d2910ac89220ee7554debbf5fdaec5e621f",
+   "deleted": {
+    "core/arrayprint.py": [
+     16
+    ]
+   },
+   "project": "numpy"
+  },
+  {
+   "commit": "f898c600883d029dbad1da5529e4ea85abc3cc42",
+   "control": true,
+   "deleted": {
+    "_core/tests/test_multiarray.py": [
+     9299
+    ]
+   },
+   "project": "numpy"
+  },
+  {
+   "commit": "da62208cd64f98f4bf8bcf8f1935d8df27e941f8",
+   "control": true,
+   "deleted": {
+    "linalg/_linalg.py": [
+     21
+    ]
+   },
+   "project": "numpy"
+  },
+  {
+   "commit": "4090cf24808c16d7b1bc17c49197214206b57971",
+   "deleted": {
+    "_inductor/lowering.py": [
+     8755,
+     8760
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "48011be5b3a440077fa100b0bccbe0a56cd4f0e4",
+   "deleted": {
+    "_higher_order_ops/triton_kernel_wrap.py": [
+     24
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "2aee18e06e6b2e51e30a6967bdf24ed865648725",
+   "deleted": {
+    "_dynamo/variables/user_defined.py": [
+     505
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "08d254024f3c23448e7702f0bcec6ad6016c9658",
+   "deleted": {
+    "_dynamo/variables/torch.py": [
+     2446
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "bb0af84c16c79f24102636f59774afa398298f24",
+   "deleted": {
+    "_dynamo/exc.py": [
+     418
+    ],
+    "_dynamo/utils.py": [
+     2883
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "bfeb111c2a53a2d773be657e4f4b66b928fb39ea",
+   "deleted": {
+    "_dynamo/variables/lists.py": [
+     1305
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "f84f94741d9e50ea301c5d0b08670a4bd0241cf6",
+   "deleted": {
+    "_dynamo/variables/higher_order_ops.py": [
+     37,
+     376,
+     1004,
+     4514,
+     4981
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79",
+   "deleted": {
+    "distributed/tensor/_ops/_conv_ops.py": [
+     7
+    ],
+    "distributed/tensor/_ops/_embedding_ops.py": [
+     13
+    ],
+    "distributed/tensor/_ops/_random_ops.py": [
+     9
+    ],
+    "distributed/tensor/_ops/utils.py": [
+     7,
+     11
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c",
+   "deleted": {
+    "fx/experimental/_config.py": [
+     103
+    ],
+    "fx/graph_module.py": [
+     865
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "d144382dc96f109a6254c38734779e0a09fb7134",
+   "deleted": {
+    "fx/experimental/_config.py": [
+     103
+    ],
+    "fx/graph_module.py": [
+     865
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "a1df0b42ce72f69b19b97b0fbd0581164814372b",
+   "deleted": {
+    "utils/debug_mode.py": [
+     5,
+     7
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "efc810c7d02f492eed5f1393ffd8c0b35b52e46f",
+   "deleted": {
+    "_dynamo/variables/builtin.py": [
+     36,
+     37,
+     1046
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "0104ac0f6f32652d6299001709fd4aa2bff35a35",
+   "deleted": {
+    "csrc/jit/tensorexpr/scripts/bisect.py": [
+     5
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "cd021d048e4645d1bf9f193587ca0eda377a2721",
+   "deleted": {
+    "_dynamo/pgo.py": [
+     38
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "72755a4b7a3499f31b2959eeaa7beebd214e7a80",
+   "deleted": {
+    "_dynamo/variables/torch.py": [
+     37
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "8d1eaa3da663c2bdd626ff1aafa1c5d0ff6e1bf3",
+   "deleted": {
+    "_dynamo/__init__.py": [
+     36,
+     92,
+     124
+    ],
+    "_dynamo/config.py": [
+     13
+    ],
+    "_dynamo/convert_frame.py": [
+     96
+    ],
+    "_dynamo/pgo.py": [
+     3,
+     7,
+     9,
+     10,
+     16,
+     17,
+     18,
+     19,
+     20,
+     21,
+     22,
+     23,
+     30,
+     436,
+     455,
+     626
+    ],
+    "_inductor/config.py": [
+     8
+    ],
+    "_utils_internal.py": [
+     7
+    ],
+    "compiler/config.py": [
+     15,
+     16,
+     17,
+     59
+    ],
+    "utils/_config_module.py": [
+     6
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "e1c45484410c27cf18adf045aa0cb6158dacbd13",
+   "deleted": {
+    "_dynamo/symbolic_convert.py": [
+     74
+    ],
+    "_dynamo/variables/base.py": [
+     15
+    ],
+    "_dynamo/variables/builtin.py": [
+     704,
+     1364,
+     1634,
+     1885
+    ],
+    "_dynamo/variables/dicts.py": [
+     987,
+     1056,
+     1072
+    ],
+    "_dynamo/variables/functions.py": [
+     49,
+     243,
+     289,
+     307,
+     761,
+     765,
+     1002
+    ],
+    "_dynamo/variables/higher_order_ops.py": [
+     16,
+     1043,
+     2060
+    ],
+    "_dynamo/variables/iter.py": [
+     175
+    ],
+    "_dynamo/variables/lazy.py": [
+     23
+    ],
+    "_dynamo/variables/lists.py": [
+     138
+    ],
+    "_dynamo/variables/misc.py": [
+     210,
+     470,
+     912,
+     1121,
+     1165
+    ],
+    "_dynamo/variables/nn_module.py": [
+     247
+    ],
+    "_dynamo/variables/optimizer.py": [
+     30,
+     150,
+     217,
+     331,
+     370
+    ],
+    "_dynamo/variables/sdpa.py": [
+     23,
+     24,
+     73
+    ],
+    "_dynamo/variables/tensor.py": [
+     241,
+     280,
+     281,
+     698,
+     753,
+     860,
+     1158,
+     1365
+    ],
+    "_dynamo/variables/torch.py": [
+     400,
+     1146
+    ],
+    "_dynamo/variables/torch_function.py": [
+     477,
+     501,
+     518,
+     628,
+     683
+    ],
+    "_dynamo/variables/user_defined.py": [
+     161,
+     344,
+     468,
+     860,
+     1001,
+     1215,
+     1239,
+     1320,
+     1325
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "76b044d7cb987081aaaf5b381b74c93543023f7f",
+   "deleted": {
+    "_logging/_internal.py": [
+     16
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "58274e465535ce43008e8222cf662c2fa5ac7b3f",
+   "deleted": {
+    "_dynamo/variables/higher_order_ops.py": [
+     14
+    ],
+    "_dynamo/variables/torch.py": [
+     14
+    ],
+    "onnx/operators.py": [
+     12,
+     13
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "3406ac24d935e9bcbd7bf138435d0633d722baca",
+   "deleted": {
+    "distributed/utils.py": [
+     21,
+     22
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "3e85e5ab582d7ceef9d2b93c2e1943af1f7e49b9",
+   "control": true,
+   "deleted": {
+    "_functorch/_aot_autograd/functional_utils.py": [
+     12,
+     31
+    ],
+    "_functorch/_aot_autograd/schemas.py": [
+     26
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "228d8c8b6560ee3762990f89d042dc95facdd43f",
+   "control": true,
+   "deleted": {
+    "_functorch/partitioners.py": [
+     16,
+     20,
+     38,
+     43,
+     46
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "c852529e6c30858acd5eef92acc508519e5d1c90",
+   "control": true,
+   "deleted": {
+    "profiler/_cupti/monitor.py": [
+     14,
+     99,
+     133
+    ],
+    "profiler/_cupti/monitor_trace.py": [
+     15
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "09c6345d74e57c787f4706c49d7a5611c3ad8601",
+   "control": true,
+   "deleted": {
+    "testing/_internal/optests/aot_autograd.py": [
+     5,
+     8
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "f140f8fb0667e29fa25a6285b4f1e8d1a4b33f65",
+   "control": true,
+   "deleted": {
+    "_inductor/kernel/flex_gemm/runtime.py": [
+     194
+    ],
+    "_inductor/kernel/flex_gemm/template.py": [
+     4
+    ],
+    "_inductor/lowering.py": [
+     8908
+    ],
+    "_vendor/quack/__init__.py": [
+     27
+    ],
+    "_vendor/quack/cache/__init__.py": [
+     76
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "03d15e7f75d67906200de0096fe6e01b33f3174a",
+   "control": true,
+   "deleted": {
+    "_functorch/_aot_autograd/input_output_analysis.py": [
+     27
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "5c70a4e9809b56254142f6cb1390eb7b5a494540",
+   "control": true,
+   "deleted": {
+    "_dynamo/utils.py": [
+     1311,
+     1312,
+     1313
+    ],
+    "_dynamo/variables/sets.py": [
+     20,
+     25
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "92d9698c9792ea1a13b1c171d204bec6022ba5ca",
+   "control": true,
+   "deleted": {
+    "_dynamo/variables/constant.py": [
+     21,
+     174
+    ],
+    "_dynamo/variables/lists.py": [
+     156,
+     706
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "13f309165ad2eb1e8b6703d71ff1095e9da48a26",
+   "control": true,
+   "deleted": {
+    "_inductor/output_code.py": [
+     74
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "052f21f096bd93ef1ea383febbeae6ba74fd1d2b",
+   "control": true,
+   "deleted": {
+    "_higher_order_ops/flex_attention.py": [
+     1476
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "5c06c4225f120d4a1b0d5f88e9960147ae7e73e1",
+   "control": true,
+   "deleted": {
+    "_dynamo/side_effects.py": [
+     31
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "4b0ca472f3e7991ae9fafb629054c6dc00752a66",
+   "control": true,
+   "deleted": {
+    "_higher_order_ops/triton_kernel_wrap.py": [
+     21
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "63266b31200c08e9d19b8a2bd9684410235859d3",
+   "control": true,
+   "deleted": {
+    "_functorch/_aot_autograd/functional_utils.py": [
+     12
+    ],
+    "_functorch/_aot_autograd/schemas.py": [
+     26
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "703d775a75e4a788fa4df8b4fecb056f28b3a3bc",
+   "control": true,
+   "deleted": {
+    "_subclasses/fake_impls.py": [
+     1898
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "14cbf032a6744140c445157753528a8fdd1d6352",
+   "control": true,
+   "deleted": {
+    "_subclasses/fake_impls.py": [
+     1900
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "708c961841470315ecf24e0350c77ee79bbf8272",
+   "control": true,
+   "deleted": {
+    "_inductor/codegen/cutlass/python_evt.py": [
+     2
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "a38bba93193626e155fe0f13023f26173b6b007e",
+   "control": true,
+   "deleted": {
+    "_dynamo/variables/functions.py": [
+     646
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "c624200abeaf42536c9168947747b18fb56e34b4",
+   "control": true,
+   "deleted": {
+    "_inductor/cpp_builder.py": [
+     2654
+    ],
+    "_inductor/runtime/triton_heuristics.py": [
+     1847
+    ]
+   },
+   "project": "pytorch"
+  },
+  {
+   "commit": "5c537e0a3e8662bca7f28ab389b2375b14310cd7",
+   "deleted": {
+    "app.py": [
+     5,
+     120,
+     121,
+     1179,
+     1220,
+     1280
+    ],
+    "events.py": [
+     5
+    ],
+    "filters.py": [
+     6
+    ],
+    "permissions.py": [
+     3
+    ],
+    "utils/asgi.py": [
+     1
+    ],
+    "views/database.py": [
+     12,
+     74,
+     515
+    ],
+    "views/index.py": [
+     3
+    ]
+   },
+   "project": "datasette"
+  },
+  {
+   "commit": "21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd",
+   "deleted": {
+    "config/__init__.py": [
+     2
+    ],
+    "config/base.py": [
+     190
+    ]
+   },
+   "project": "mkdocs"
+  },
+  {
+   "commit": "e755aaed7ea47348a60495ab364d5483ab90a4a6",
+   "control": true,
+   "deleted": {
+    "tests/structure/page_tests.py": [
+     11
+    ]
+   },
+   "project": "mkdocs"
+  },
+  {
+   "commit": "ba6ce28d3c068be4a0c949e879f742603f2dd72b",
+   "deleted": {
+    "components/dhcp/__init__.py": [
+     7,
+     69
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "2a11c413c7678a8e4e6c8c7abe3f8deb14727e78",
+   "deleted": {
+    "components/weheat/__init__.py": [
+     21
+    ],
+    "components/weheat/binary_sensor.py": [
+     17
+    ],
+    "components/weheat/coordinator.py": [
+     24
+    ],
+    "components/weheat/entity.py": [
+     7
+    ],
+    "components/weheat/sensor.py": [
+     30
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "2e8bc56be430d19a12651cef75a5468e7136a105",
+   "deleted": {
+    "components/homeassistant_hardware/firmware_config_flow.py": [
+     28
+    ],
+    "components/homeassistant_hardware/util.py": [
+     10,
+     16
+    ],
+    "components/homeassistant_sky_connect/__init__.py": [
+     7
+    ],
+    "components/zha/__init__.py": [
+     28
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "1768daf98cbfddbab17a9c4ed8d49491c8bdeb5f",
+   "deleted": {
+    "components/point/__init__.py": [
+     6,
+     7,
+     11,
+     13,
+     21,
+     22,
+     23,
+     24,
+     35
+    ],
+    "components/point/config_flow.py": [
+     3,
+     4,
+     8,
+     9,
+     11,
+     12,
+     13,
+     14,
+     15
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "59ade9cf933cafabc030738d263a35f964233d20",
+   "deleted": {
+    "components/spotify/__init__.py": [
+     5
+    ],
+    "components/spotify/browse_media.py": [
+     8,
+     26
+    ],
+    "components/spotify/media_player.py": [
+     32
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "904b89df808d7a53cb5c70c67e0a43a905399a7d",
+   "deleted": {
+    "helpers/typing.py": [
+     8
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "bb667abd514c0246ca0bc40a7a7319f05494c566",
+   "deleted": {
+    "components/group/__init__.py": [
+     5,
+     7,
+     8,
+     10,
+     28,
+     37,
+     38,
+     40,
+     48,
+     55
+    ],
+    "components/group/binary_sensor.py": [
+     32
+    ],
+    "components/group/config_flow.py": [
+     7,
+     26
+    ],
+    "components/group/cover.py": [
+     46
+    ],
+    "components/group/event.py": [
+     37
+    ],
+    "components/group/fan.py": [
+     43
+    ],
+    "components/group/light.py": [
+     54
+    ],
+    "components/group/lock.py": [
+     37
+    ],
+    "components/group/sensor.py": [
+     55,
+     56
+    ],
+    "components/group/switch.py": [
+     28
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "3f9dbd3e25165121934f57c7a712306489197ed5",
+   "deleted": {
+    "components/config/__init__.py": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     11,
+     12,
+     15,
+     16,
+     18,
+     22,
+     23,
+     24
+    ],
+    "components/config/automation.py": [
+     17
+    ],
+    "components/config/scene.py": [
+     13
+    ],
+    "components/config/script.py": [
+     16
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "c1750f7c3a485714a4e2488cb4a58cb58e6ffa47",
+   "deleted": {
+    "components/http/__init__.py": [
+     44,
+     54,
+     57
+    ],
+    "components/http/auth.py": [
+     29
+    ],
+    "components/http/ban.py": [
+     18
+    ],
+    "components/http/view.py": [
+     4,
+     5,
+     6,
+     7,
+     8,
+     10,
+     11,
+     12,
+     17,
+     18,
+     20,
+     21,
+     22,
+     23,
+     28,
+     30
+    ],
+    "components/websocket_api/connection.py": [
+     12
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "1de83140ab8592d927c5bafd7ae2aefd5eafb99a",
+   "deleted": {
+    "helpers/storage.py": [
+     283
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "5c4e47c127d3d8c0b1a9a609233f93cc2bceed68",
+   "deleted": {
+    "components/bluetooth/update_coordinator.py": [
+     9
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "f73754ff582e9e65c8413ffde0921892dde26747",
+   "deleted": {
+    "components/insteon/binary_sensor.py": [
+     28
+    ],
+    "components/insteon/climate.py": [
+     26
+    ],
+    "components/insteon/cover.py": [
+     18
+    ],
+    "components/insteon/fan.py": [
+     20
+    ],
+    "components/insteon/light.py": [
+     15
+    ],
+    "components/insteon/lock.py": [
+     14
+    ],
+    "components/insteon/switch.py": [
+     13
+    ],
+    "components/insteon/utils.py": [
+     81
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "937ebb374c34b363d099913f253895cda14e7725",
+   "deleted": {
+    "components/alexa/state_report.py": [
+     8
+    ],
+    "components/cloud/__init__.py": [
+     6,
+     21,
+     34
+    ],
+    "components/cloud/alexa_config.py": [
+     7,
+     32
+    ],
+    "components/cloud/google_config.py": [
+     5
+    ],
+    "components/cloud/http_api.py": [
+     3,
+     9
+    ],
+    "components/cloud/prefs.py": [
+     9,
+     11
+    ],
+    "components/cloud/tts.py": [
+     17
+    ],
+    "components/google_assistant/helpers.py": [
+     24
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "eb469d6a2f834a7ecc90f738d911a6867428bf0b",
+   "deleted": {
+    "components/esphome/__init__.py": [
+     8
+    ],
+    "components/esphome/climate.py": [
+     57
+    ],
+    "components/esphome/fan.py": [
+     25
+    ],
+    "components/esphome/media_player.py": [
+     27
+    ],
+    "components/esphome/number.py": [
+     14
+    ],
+    "components/esphome/sensor.py": [
+     27
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "8ccb3b715199d690c9a11200a8aa7b3207296f4f",
+   "deleted": {
+    "helpers/entity.py": [
+     15,
+     43
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "e58531f118a0f49db747c2011341d8004ebae8d0",
+   "deleted": {
+    "components/mqtt/__init__.py": [
+     79
+    ],
+    "components/mqtt/client.py": [
+     64,
+     71,
+     105,
+     195
+    ],
+    "components/mqtt/config_flow.py": [
+     39,
+     40
+    ],
+    "components/mqtt/diagnostics.py": [
+     19
+    ],
+    "components/mqtt/discovery.py": [
+     10,
+     37
+    ],
+    "components/mqtt/mixins.py": [
+     7,
+     10,
+     32,
+     63,
+     94,
+     97
+    ],
+    "components/mqtt/models.py": [
+     7,
+     12,
+     16
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "a27d483009a969cedd6156071811674c1e19b62a",
+   "deleted": {
+    "components/unifi/config_flow.py": [
+     49
+    ],
+    "components/unifi/device_tracker.py": [
+     30
+    ],
+    "components/unifi/unifi_entity_base.py": [
+     3
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "126320529e2153c11c2b3897689180a103e25712",
+   "deleted": {
+    "components/zha/core/discovery.py": [
+     16
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "3dac6614807808efe2b8a5464232fe5350a11e99",
+   "deleted": {
+    "components/fronius/sensor.py": [
+     4,
+     5,
+     7,
+     9,
+     33,
+     34,
+     37
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "7516db3600af10c04954b19ffae836c80ac2208c",
+   "deleted": {
+    "components/network/__init__.py": [
+     7,
+     9,
+     10,
+     16
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "0d808063029cc46f936b9bf1a6eac03b151ab8a5",
+   "control": true,
+   "deleted": {
+    "components/kiosker/sensor.py": [
+     5,
+     7
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "c8933ada07431ee6522b55a288eab96838977719",
+   "control": true,
+   "deleted": {
+    "components/overkiz/executor.py": [
+     8
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "92accdd4d3d92a850a410a23dc3d6dfe3ad0d0b5",
+   "control": true,
+   "deleted": {
+    "components/overkiz/__init__.py": [
+     33
+    ],
+    "components/overkiz/config_flow.py": [
+     11,
+     28,
+     40
+    ],
+    "components/overkiz/coordinator.py": [
+     31
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "0b7a134fa66391884da9d72a62c3d4445add342b",
+   "control": true,
+   "deleted": {
+    "components/powerwall/sensor.py": [
+     36
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "0f1017d58072daf6c526c21ddd3151f576078540",
+   "control": true,
+   "deleted": {
+    "components/teslemetry/__init__.py": [
+     27,
+     37
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "b6d0525a7cd67fdd9d4422ed49b282f8cc992971",
+   "control": true,
+   "deleted": {
+    "components/weatherflow_cloud/entity.py": [
+     6
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "ca559c01c0c75e0ef3d807c33ea865423000f8c1",
+   "control": true,
+   "deleted": {
+    "components/teslemetry/services.py": [
+     8
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "0adc26cec8cea4f477878c62a6bb722ca74d544d",
+   "control": true,
+   "deleted": {
+    "components/duco/coordinator.py": [
+     12
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "7a1e91e47acf5b1642e0310e3a53168482941b57",
+   "control": true,
+   "deleted": {
+    "components/asuswrt/router.py": [
+     19
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "4d7a2358fa8ee5a470408c24b70889cefd3d0299",
+   "control": true,
+   "deleted": {
+    "components/radio_frequency/__init__.py": [
+     14,
+     16
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "ebe80afbb8c0cf0016cbdefcb7141912d03b9924",
+   "control": true,
+   "deleted": {
+    "components/homeassistant_yellow/update.py": [
+     24
+    ]
+   },
+   "project": "home-assistant"
+  },
+  {
+   "commit": "985dc7f5b03f384066d91e54065d21cfbc063edd",
+   "deleted": {
+    "build.py": [
+     42
+    ],
+    "dmypy/client.py": [
+     22,
+     23
+    ],
+    "ipc.py": [
+     17
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "a794ae3eebfb1c36efd1fa5207cf072a1725b8d0",
+   "deleted": {
+    "plugins/enums.py": [
+     20
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9",
+   "deleted": {
+    "checker.py": [
+     28
+    ],
+    "errors.py": [
+     7
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "39570250e35151e387e6e1daf08b4f4e4262726e",
+   "deleted": {
+    "plugin.py": [
+     122,
+     129,
+     141
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "4f284a3eb390d77f9d69a24c7c2a24095063ffc8",
+   "deleted": {
+    "checker.py": [
+     129
+    ],
+    "checkmember.py": [
+     6,
+     8,
+     77,
+     79
+    ],
+    "checkpattern.py": [
+     8
+    ],
+    "checkstrformat.py": [
+     17,
+     62,
+     63,
+     65,
+     66,
+     67,
+     68,
+     69,
+     70
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "3518f2499f5677792888bc97484cc53404472fca",
+   "deleted": {
+    "applytype.py": [
+     3,
+     8
+    ],
+    "checkexpr.py": [
+     118
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3",
+   "deleted": {
+    "expandtype.py": [
+     8
+    ],
+    "test/testtypes.py": [
+     8,
+     10
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "4471c7e76f27ee51eb8d47a4803097ec15c62128",
+   "deleted": {
+    "expandtype.py": [
+     410
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "13bd201586e837962239dbdca8eda1f9966ebfc2",
+   "deleted": {
+    "semanal.py": [
+     53
+    ],
+    "semanal_typeargs.py": [
+     15
+    ],
+    "typeanal.py": [
+     13
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "78706b6e19439349b9b50a631d3d3ccbfa6e551e",
+   "deleted": {
+    "maptype.py": [
+     3
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "5cd1dabf0c0eef3acee31acbb57b51fa3d7b6b9d",
+   "deleted": {
+    "build.py": [
+     34
+    ],
+    "checkexpr.py": [
+     62
+    ],
+    "checkmember.py": [
+     3,
+     18,
+     20,
+     21,
+     27
+    ],
+    "meet.py": [
+     16
+    ],
+    "sametypes.py": [
+     9
+    ],
+    "subtypes.py": [
+     612
+    ],
+    "typeops.py": [
+     10
+    ],
+    "types.py": [
+     1142,
+     1752
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "23dba19098857a72e0ad2284b164e2fceaee44ac",
+   "deleted": {
+    "binder.py": [
+     1,
+     7
+    ],
+    "build.py": [
+     30,
+     31
+    ],
+    "checker.py": [
+     73
+    ],
+    "checkexpr.py": [
+     10,
+     11
+    ],
+    "checkstrformat.py": [
+     19
+    ],
+    "config_parser.py": [
+     9,
+     10,
+     17
+    ],
+    "constraints.py": [
+     20
+    ],
+    "defaults.py": [
+     5
+    ],
+    "dmypy_server.py": [
+     39
+    ],
+    "dmypy_util.py": [
+     14
+    ],
+    "errors.py": [
+     14
+    ],
+    "fastparse.py": [
+     9,
+     10
+    ],
+    "fastparse2.py": [
+     22,
+     23
+    ],
+    "find_sources.py": [
+     13
+    ],
+    "ipc.py": [
+     17,
+     18
+    ],
+    "literals.py": [
+     16
+    ],
+    "main.py": [
+     27
+    ],
+    "message_registry.py": [
+     11
+    ],
+    "messages.py": [
+     37
+    ],
+    "modulefinder.py": [
+     17
+    ],
+    "moduleinfo.py": [
+     19
+    ],
+    "newsemanal/semanal.py": [
+     119
+    ],
+    "newsemanal/semanal_classprop.py": [
+     17
+    ],
+    "newsemanal/semanal_namedtuple.py": [
+     27
+    ],
+    "newsemanal/semanal_shared.py": [
+     18
+    ],
+    "newsemanal/semanal_typeddict.py": [
+     20
+    ],
+    "newsemanal/typeanal.py": [
+     3,
+     4,
+     10,
+     37
+    ],
+    "nodes.py": [
+     13,
+     14
+    ],
+    "options.py": [
+     9
+    ],
+    "plugins/attrs.py": [
+     28
+    ],
+    "plugins/dataclasses.py": [
+     18
+    ],
+    "plugins/enums.py": [
+     16
+    ],
+    "reachability.py": [
+     16
+    ],
+    "renaming.py": [
+     12
+    ],
+    "report.py": [
+     9,
+     10,
+     11,
+     12,
+     30
+    ],
+    "semanal.py": [
+     105
+    ],
+    "semanal_namedtuple.py": [
+     24
+    ],
+    "semanal_shared.py": [
+     16
+    ],
+    "semanal_typeddict.py": [
+     23
+    ],
+    "server/deps.py": [
+     86
+    ],
+    "server/mergecheck.py": [
+     10
+    ],
+    "server/objgraph.py": [
+     4,
+     10
+    ],
+    "server/trigger.py": [
+     5
+    ],
+    "server/update.py": [
+     150
+    ],
+    "sharedparse.py": [
+     5
+    ],
+    "stats.py": [
+     4,
+     23
+    ],
+    "stubdoc.py": [
+     18
+    ],
+    "stubgen.py": [
+     93
+    ],
+    "subtypes.py": [
+     1,
+     29
+    ],
+    "test/testdeps.py": [
+     4,
+     7
+    ],
+    "typeanal.py": [
+     3,
+     4,
+     10,
+     36
+    ],
+    "types.py": [
+     13,
+     14
+    ],
+    "typestate.py": [
+     10,
+     11
+    ],
+    "util.py": [
+     7,
+     11,
+     12
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "0b7597cebcfdbe038f02c1c123c164712ab47cd1",
+   "deleted": {
+    "semanal.py": [
+     87
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6",
+   "deleted": {
+    "server/astdiff.py": [
+     10,
+     12
+    ],
+    "server/update.py": [
+     59
+    ],
+    "test/testdiff.py": [
+     11
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "9a92899e7c8416d43196d8bf424e7e2d86f27f0d",
+   "deleted": {
+    "test/testgraph.py": [
+     7
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "7c820a5264c3660e7681be491d2cc43743e50a31",
+   "deleted": {
+    "types.py": [
+     3
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "0ce09a170e4b6a57e32080fabeb786c9a1e02003",
+   "control": true,
+   "deleted": {
+    "semanal_typeddict.py": [
+     6,
+     12
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "938dbe2fe79359e6d97ff5319a40b61f7af446fd",
+   "control": true,
+   "deleted": {
+    "typeops.py": [
+     331
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "37ee4323e574668c083c5b4d9d1f272591e3a3aa",
+   "control": true,
+   "deleted": {
+    "semanal_enum.py": [
+     8
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "6f0e77b85910f0c64b6a1d5f080c944243cf8947",
+   "control": true,
+   "deleted": {
+    "parse.py": [
+     35
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "9b96cbe2a81e2844be5fc329f28afaf863680810",
+   "control": true,
+   "deleted": {
+    "maptype.py": [
+     31
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "0ea16df0c86243e095b4aab1b45e0179dd4c3f14",
+   "control": true,
+   "deleted": {
+    "nativeparse.py": [
+     22,
+     27
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "dd851f559e4d77b4ab2e53c84fa43b5b383c4f39",
+   "control": true,
+   "deleted": {
+    "semanal.py": [
+     198
+    ],
+    "typeanal.py": [
+     52
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "1e96fb723793fd4c86fa8772d2e3516bd1668587",
+   "control": true,
+   "deleted": {
+    "checker.py": [
+     111
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "aa9b516d9139637fda5f1cb8392e0c5afaf599e6",
+   "control": true,
+   "deleted": {
+    "build.py": [
+     21,
+     47
+    ],
+    "build_worker/worker.py": [
+     23,
+     29,
+     51
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "3b2b1dda51ddc43d4f81be7877ba3b0e3908f0da",
+   "control": true,
+   "deleted": {
+    "modulefinder.py": [
+     18
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "ee9c9e1ac9a805952949173677b8695ef70856c4",
+   "control": true,
+   "deleted": {
+    "metastore.py": [
+     20
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "db2faa7a16153ae0e7100bd60206f89e3ee69a55",
+   "control": true,
+   "deleted": {
+    "build_worker/worker.py": [
+     51
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "e7f604418f9cb5dabd88e4d249769422219c767f",
+   "control": true,
+   "deleted": {
+    "build.py": [
+     175
+    ],
+    "test/teststubinfo.py": [
+     5
+    ]
+   },
+   "project": "mypy"
+  },
+  {
+   "commit": "4d409888762ca9ca0ae2d67153be5f21a77f5149",
+   "deleted": {
+    "utils/display.py": [
+     18
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "af3603f9eefc881f4cffb110fe26568c215d2866",
+   "deleted": {
+    "module_utils/network/common/network.py": [
+     35,
+     36
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "1c05ed795175d89ed17d24498f792f60a2321b66",
+   "deleted": {
+    "executor/task_executor.py": [
+     39,
+     232
+    ],
+    "parsing/yaml/constructor.py": [
+     29
+    ],
+    "parsing/yaml/dumper.py": [
+     28
+    ],
+    "plugins/action/__init__.py": [
+     42
+    ],
+    "template/__init__.py": [
+     52
+    ],
+    "vars/__init__.py": [
+     44
+    ],
+    "vars/unsafe_proxy.py": [
+     56,
+     57,
+     58
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "a5d6d3b9afe87542967c98a8ff5a54354ecf3de8",
+   "deleted": {
+    "utils/listify.py": [
+     25
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "58f387a6dd7f53770c50c788ff083184bd9ea682",
+   "deleted": {
+    "utils/display.py": [
+     38
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "79a1bca0108d74f421875d38678e5988630ffd9c",
+   "deleted": {
+    "template/__init__.py": [
+     38
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "49e17b8ff67ff4d645c4ad2d0e80500d20579f8c",
+   "deleted": {
+    "parsing/vault/__init__.py": [
+     52
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "10186793b31b9d2cfc6b3edbdc2e0a1fb6606101",
+   "control": true,
+   "deleted": {
+    "plugins/strategy/__init__.py": [
+     32
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "cef01730fb97b2a5897cffc02504c7dcaffcb0a2",
+   "control": true,
+   "deleted": {
+    "_internal/_ssh/_ssh_agent.py": [
+     7
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "ff6b7e404a79ec98ecf99d41e923b95ae9d4fa2d",
+   "control": true,
+   "deleted": {
+    "module_utils/common/collections.py": [
+     9
+    ],
+    "module_utils/urls.py": [
+     66
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "3adecacccf408960128d7cc122e8212a88ae4e9b",
+   "control": true,
+   "deleted": {
+    "modules/apt_key.py": [
+     182
+    ],
+    "modules/apt_repository.py": [
+     189
+    ],
+    "modules/get_url.py": [
+     381
+    ],
+    "modules/rpm_key.py": [
+     99
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "1071baca607be4c273a7e3dfefaf5e2fd7433b5e",
+   "control": true,
+   "deleted": {
+    "executor/module_common.py": [
+     60
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "a51536f311d937ee92f7185fac445ca39b2efefa",
+   "control": true,
+   "deleted": {
+    "galaxy/collection/concrete_artifact_manager.py": [
+     34
+    ]
+   },
+   "project": "ansible"
+  },
+  {
+   "commit": "bb3e44a4c11ef454bef6c3dda504d9d436dcb79b",
+   "deleted": {
+    "_api/snapshot_execution_plan.py": [
+     11
+    ],
+    "_api/snapshot_job.py": [
+     9
+    ],
+    "_api/snapshot_repository.py": [
+     17,
+     52
+    ],
+    "_cli/proxy_server_manager.py": [
+     17
+    ],
+    "_cli/workspace/cli_target.py": [
+     26,
+     27,
+     28
+    ],
+    "_core/definitions/instigation_logger.py": [
+     8,
+     12
+    ],
+    "_core/definitions/job_definition.py": [
+     56
+    ],
+    "_core/definitions/multi_asset_sensor_definition.py": [
+     42
+    ],
+    "_core/definitions/partitions/mapping/all.py": [
+     2,
+     16
+    ],
+    "_core/definitions/partitions/mapping/identity.py": [
+     2,
+     15
+    ],
+    "_core/definitions/partitions/mapping/last.py": [
+     2,
+     12
+    ],
+    "_core/definitions/partitions/mapping/multi/base.py": [
+     6,
+     21
+    ],
+    "_core/definitions/partitions/mapping/partition_mapping.py": [
+     5,
+     12
+    ],
+    "_core/definitions/partitions/mapping/specific_partitions.py": [
+     3,
+     13
+    ],
+    "_core/definitions/partitions/mapping/static.py": [
+     5,
+     18
+    ],
+    "_core/definitions/partitions/mapping/time_window.py": [
+     3,
+     21
+    ],
+    "_core/definitions/partitions/snap/snap.py": [
+     9,
+     14
+    ],
+    "_core/definitions/run_request.py": [
+     1,
+     4,
+     24,
+     31,
+     32,
+     33
+    ],
+    "_core/definitions/sensor_definition.py": [
+     75,
+     170
+    ],
+    "_core/execution/backfill.py": [
+     25
+    ],
+    "_core/execution/job_backfill.py": [
+     46
+    ],
+    "_core/execution/retries.py": [
+     13
+    ],
+    "_core/instance/runs/run_domain.py": [
+     62,
+     104
+    ],
+    "_core/instance/types.py": [
+     7
+    ],
+    "_core/remote_representation/__init__.py": [
+     43
+    ],
+    "_core/remote_representation/code_location.py": [
+     44
+    ],
+    "_core/remote_representation/external.py": [
+     12,
+     69
+    ],
+    "_core/remote_representation/grpc_server_registry.py": [
+     11
+    ],
+    "_core/remote_representation/handle.py": [
+     12
+    ],
+    "_core/remote_representation/origin.py": [
+     10
+    ],
+    "_core/scheduler/instigation.py": [
+     24
+    ],
+    "_core/storage/dagster_run.py": [
+     45,
+     378,
+     445
+    ],
+    "_core/storage/legacy_storage.py": [
+     52
+    ],
+    "_core/storage/runs/base.py": [
+     28
+    ],
+    "_core/storage/runs/sql_run_storage.py": [
+     31
+    ],
+    "_core/test_utils.py": [
+     70
+    ],
+    "_core/workspace/context.py": [
+     52
+    ],
+    "_core/workspace/load.py": [
+     11
+    ],
+    "_core/workspace/load_target.py": [
+     8
+    ],
+    "_core/workspace/workspace.py": [
+     11
+    ],
+    "_daemon/asset_daemon.py": [
+     55
+    ],
+    "_grpc/client.py": [
+     18
+    ],
+    "_grpc/impl.py": [
+     52
+    ],
+    "_grpc/proxy_server.py": [
+     11
+    ],
+    "_grpc/server.py": [
+     52
+    ],
+    "_grpc/types.py": [
+     20
+    ],
+    "_utils/test/schedule_storage.py": [
+     16
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "39be9e0b84cfa664774741189471d8e51da0aa44",
+   "deleted": {
+    "_annotations.py": [
+     1,
+     2,
+     3,
+     4,
+     6,
+     8,
+     9,
+     14
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "95d57364142065f860d478e85123d9ff130d79f5",
+   "deleted": {
+    "_core/definitions/declarative_automation/operators/dep_operators.py": [
+     2,
+     5,
+     7
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "f36a1517467ff912cfae74467ee5e3202befa135",
+   "deleted": {
+    "_core/definitions/asset_check_spec.py": [
+     6
+    ],
+    "_core/definitions/asset_key.py": [
+     2
+    ],
+    "_core/definitions/assets.py": [
+     27,
+     71,
+     85
+    ],
+    "_core/definitions/base_asset_graph.py": [
+     30
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "5f961bf949c9f78a2a67ae81346fe227defa7add",
+   "deleted": {
+    "_core/definitions/metadata/__init__.py": [
+     26
+    ],
+    "_core/definitions/metadata/table.py": [
+     5
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "0c5706ac3db2a918485de57d881e6d9048f6a78d",
+   "deleted": {
+    "_core/definitions/asset_check_spec.py": [
+     6
+    ],
+    "_core/definitions/asset_selection.py": [
+     26,
+     27,
+     28
+    ],
+    "_core/definitions/events.py": [
+     1,
+     20,
+     37,
+     38,
+     59,
+     182,
+     183
+    ],
+    "_core/definitions/load_asset_checks_from_modules.py": [
+     9
+    ],
+    "_core/definitions/load_assets_from_modules.py": [
+     25,
+     26,
+     27
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "7d6bc5a19c7ba708171841b5f798ce8937ce320f",
+   "deleted": {
+    "utils/__init__.py": [
+     30
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "c92f467c137adcce522073067f55bb5ed83b445b",
+   "deleted": {
+    "api/snapshot_repository.py": [
+     42
+    ],
+    "core/host_representation/handle.py": [
+     9
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "42a8f5f837307dd3edce2bc7f798438e3d2ba8b8",
+   "deleted": {
+    "core/types/loadable_target_origin.py": [
+     4,
+     5,
+     6
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "c6654f41418ccb489f68105094e38470bbc2e165",
+   "deleted": {
+    "core/definitions/decorators.py": [
+     34
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "7cf2056dee3ac6ad0b572a944006c5d883d4a6d0",
+   "deleted": {
+    "core/definitions/pipeline.py": [
+     94
+    ],
+    "core/execution.py": [
+     60
+    ],
+    "core/system_config/types.py": [
+     5,
+     20
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "a9c6daad40191eb3c0520c28d718be68d1a21be8",
+   "deleted": {
+    "core/definitions/decorators.py": [
+     9
+    ],
+    "core/definitions/solid.py": [
+     3
+    ],
+    "core/system_config/types.py": [
+     15,
+     17
+    ],
+    "core/types/__init__.py": [
+     3
+    ],
+    "core/types/builtin_config_schemas.py": [
+     5,
+     6,
+     7,
+     8
+    ],
+    "core/types/config.py": [
+     10
+    ],
+    "core/types/config_schema.py": [
+     3
+    ],
+    "core/types/evaluator.py": [
+     11
+    ],
+    "core/types/field.py": [
+     3,
+     14,
+     15
+    ],
+    "core/types/runtime.py": [
+     8,
+     9,
+     10,
+     11
+    ],
+    "core/types/type_printer.py": [
+     6
+    ],
+    "core/types/types_tests/test_new_config_types.py": [
+     2
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "61e20b405dc907f8b0f1dd3eea97a2ed269f97aa",
+   "control": true,
+   "deleted": {
+    "_core/definitions/input.py": [
+     4
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "cd63fc1642a174e0758f1be7dddf8ad4daed3609",
+   "control": true,
+   "deleted": {
+    "_core/definitions/instigation_logger.py": [
+     10
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "dfef674b854723e4d75c15449855cd88b2014344",
+   "control": true,
+   "deleted": {
+    "_core/execution/context/invocation.py": [
+     22
+    ],
+    "_core/execution/context/system.py": [
+     72
+    ],
+    "_core/workspace/context.py": [
+     109
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "c3137f11d7eae5169c0a96ab31b86c4e5d0562d4",
+   "control": true,
+   "deleted": {
+    "_core/execution/context/invocation.py": [
+     22
+    ],
+    "_core/execution/context/system.py": [
+     72
+    ],
+    "_core/workspace/context.py": [
+     109
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "416b1c612954dc080ca57d64a20b9fcf8e4112d6",
+   "control": true,
+   "deleted": {
+    "components/resolved/base.py": [
+     7
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "1c3b9c4fd83a4f5e8a70067d56e64839ac314538",
+   "control": true,
+   "deleted": {
+    "components/core/decl.py": [
+     12
+    ]
+   },
+   "project": "dagster"
+  },
+  {
+   "commit": "ed6570d737cbe6cfa25dfd561f43c2ea23a18c69",
+   "control": true,
+   "deleted": {
+    "components/core/component_tree.py": [
+     243
+    ],
+    "components/core/defs_module.py": [
+     221
+    ],
+    "components/testing/deprecated/utils.py": [
+     21
+    ]
+   },
+   "project": "dagster"
+  }
+ ]
+}
