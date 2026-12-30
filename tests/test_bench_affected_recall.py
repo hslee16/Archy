@@ -64,7 +64,8 @@ def test_reference_table_is_worked_from_the_files(dataset):
     the other four. Skipped: `one` chose 2 of 8 test files (0.75); `two` chose
     1 + 2 + 2 = 5 of 6 (1/6); the mean of the two projects is 0.4583, where pooling
     the commits would give 1 - 7/14 = 0.5. EkstaP chose every test file on d2 and d3:
-    2 whole-suite selections, 1 of them (d2) with a truth set."""
+    2 whole-suite selections, 1 of them (d2) with a truth set. None of the real
+    canaries' projects is in this dataset, so each counts 0."""
     assert ar.reference_table() == {
         "commits": 5,
         "empty": 2,
@@ -72,7 +73,17 @@ def test_reference_table_is_worked_from_the_files(dataset):
         "whole_suite": 2,
         "whole_suite_with_truth": 1,
         "mean_skipped": 0.4583,
+        "canaries": [0, 0, 0],
     }
+
+
+def test_the_reference_table_counts_the_commits_with_each_canary_in_their_truth(
+    dataset, monkeypatch
+):
+    """x is in the truth set of d1 and d2 of `two`; `a` of c1 only in `one`; a
+    project the dataset does not have counts 0."""
+    monkeypatch.setattr(ar, "CANARIES", (("two", "x"), ("one", "a"), ("absent", "a")))
+    assert ar.reference_table()["canaries"] == [2, 1, 0]
 
 
 def test_a_selection_is_safe_when_it_holds_the_whole_truth_set():
@@ -90,16 +101,18 @@ def test_universe_is_every_test_file_named_in_a_truth_set_or_a_reference_selecti
 def test_the_reference_skip_rate_is_the_mean_of_the_projects_and_not_the_median(monkeypatch):
     """Three projects of one commit with 4 test files each. EkstaP chose 1 on the
     first (skipped 0.75) and all 4 on the others (skipped 0). The mean is 0.25; the
-    median would be 0."""
+    median would be 0. The two whole-suite commits both have a truth set."""
     files = ["a", "b", "c", "d"]
     chosen = {"p1": ["a"], "p2": files, "p3": files}
     monkeypatch.setattr(ar, "PROJECTS", dict.fromkeys(chosen, ("", "", "")))
     monkeypatch.setattr(
         ar,
         "units",
-        lambda project: [{"truth": [], "total_tests": 4, "reference": chosen[project]}],
+        lambda project: [{"truth": ["a"], "total_tests": 4, "reference": chosen[project]}],
     )
-    assert ar.reference_table()["mean_skipped"] == 0.25
+    table = ar.reference_table()
+    assert table["mean_skipped"] == 0.25
+    assert (table["whole_suite"], table["whole_suite_with_truth"]) == (2, 2)
 
 
 def test_relative_paths_resolve_the_checkout_and_not_a_test_file_that_is_a_link(tmp_path):
@@ -158,7 +171,8 @@ def test_select_asks_quietly_since_the_parent_and_limits_depth_only_when_told(
 def test_select_marks_a_command_line_archy_did_not_accept(monkeypatch, tmp_path):
     usage = "[archy] note\nUsage: archy affected [OPTIONS]\n\nError: No such option: --quite\n"
     monkeypatch.setattr(ar, "_archy", lambda *args: answer(2, "", usage))
-    assert ar.select(tmp_path, "abc", None)["usage"] is True
+    asked = ar.select(tmp_path, "abc", None)
+    assert (asked["usage"], asked["exit"]) == (True, 2)
 
 
 def test_diagnose_asks_for_json_with_no_depth_and_keeps_the_named_fields(monkeypatch, tmp_path):
@@ -178,6 +192,61 @@ def test_diagnose_asks_for_json_with_no_depth_and_keeps_the_named_fields(monkeyp
     assert asked == [("affected", str(tmp_path), "--since", "abc", "--json")]
     monkeypatch.setattr(ar, "_archy", lambda *args: answer(2, "", "Error: no"))
     assert ar.diagnose(tmp_path, "abc") == {"exit": 2}
+
+
+def timed_out(*args: str) -> subprocess.CompletedProcess[str]:
+    raise subprocess.TimeoutExpired(["archy"], 1)
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [timed_out, lambda *args: answer(0, "not json"), lambda *args: answer(0, '{"changed": []}')],
+)
+def test_diagnose_records_that_the_json_form_could_not_be_had_and_does_not_raise(
+    monkeypatch, tmp_path, fake
+):
+    """A call that outlasts its time, output that is not JSON, and JSON without the
+    named fields: each is recorded, so the selection is still judged."""
+    monkeypatch.setattr(ar, "_archy", fake)
+    found = ar.diagnose(tmp_path, "abc")
+    assert found["exit"] is None
+    assert found["error"]
+
+
+def answers(monkeypatch, *given: dict) -> list:
+    """Make `select` give `given` in turn; the list of what it was asked."""
+    asked = []
+    left = iter(given)
+
+    def fake(tree: Path, since: str, depth: int | None) -> dict:
+        asked.append((since, depth))
+        return next(left)
+
+    monkeypatch.setattr(ar, "select", fake)
+    return asked
+
+
+def test_a_selection_or_a_refusal_is_asked_once(monkeypatch, tmp_path):
+    asked = answers(monkeypatch, REFUSED)
+    assert ar._settled(tmp_path, "abc", 5) == REFUSED
+    assert asked == [("abc", 5)]
+
+
+def test_a_crash_is_asked_again_and_is_archys_when_it_repeats(monkeypatch, tmp_path):
+    asked = answers(monkeypatch, CRASHED, dict(CRASHED))
+    assert ar._settled(tmp_path, "abc", None) == CRASHED
+    assert asked == [("abc", None), ("abc", None)]
+
+
+@pytest.mark.parametrize("again", [arm(["a"]), arm([], 1, "ImportError: gone"), arm([], 70, "")])
+def test_a_crash_that_does_not_repeat_raises_so_the_commit_is_tried_again(
+    monkeypatch, tmp_path, again
+):
+    """The second answer is a selection, a crash with another last line, or a crash
+    with another exit code: none is the same crash."""
+    answers(monkeypatch, arm([], 1, ""), again)
+    with pytest.raises(RuntimeError, match="did not repeat"):
+        ar._settled(tmp_path, "abc", None)
 
 
 def test_span_counts_the_commits_from_the_parent_and_raises_when_one_is_missing(tmp_path):
@@ -200,7 +269,7 @@ def test_measure_runs_every_arm_on_a_checkout_of_the_commit(monkeypatch, tmp_pat
 
     monkeypatch.setattr(ar, "worktree_at", fake_worktree)
     monkeypatch.setattr(ar, "_span", lambda clone, unit: 7)
-    monkeypatch.setattr(ar, "select", lambda tree, since, depth: {"since": since, "depth": depth})
+    monkeypatch.setattr(ar, "_settled", lambda tree, since, depth: {"since": since, "depth": depth})
     monkeypatch.setattr(ar, "diagnose", lambda tree, since: {"since": since})
     unit = {"project": "one", "current": "c1", "true_parent": "p1", "truth": []}
 
@@ -242,6 +311,21 @@ def test_the_fixed_numbers_are_the_pre_registrations():
     assert (ar.MIN_JUDGED, ar.MIN_NARROW, ar.NARROW_BELOW) == (300, 30, 0.5)
     assert (ar.CALL_SECONDS, ar.VERDICT_ARM) == (1800, "unbounded")
     assert ar.ARMS == {"unbounded": None, "depth5": 5}
+    assert ar.DATASET_PIN == "f1acdae0f2b2d1ed6e3e2956d510db49bb7c276f"
+    assert ar.REFERENCE == {
+        "commits": 500,
+        "empty": 51,
+        "safe": 500,
+        "mean_skipped": 0.0742,
+        "whole_suite": 462,
+        "whole_suite_with_truth": 432,
+        "canaries": [16, 18, 40],
+    }
+    assert ar.CANARIES == (
+        ("loguru", "tests/test_defaults.py"),
+        ("xarray", "test_duck_array_wrapping.py"),
+        ("sphinx", "test_templating.py"),
+    )
 
 
 def test_archy_is_run_as_a_child_and_its_answer_comes_back():
@@ -261,7 +345,7 @@ def test_archy_runs_with_a_fixed_hash_seed_and_without_inherited_git_variables(
     assert ar._archy("affected").stdout == "seed=0 git=\n"
 
 
-def alive(pid: int) -> bool:
+def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -287,9 +371,9 @@ def test_a_call_that_outlasts_its_time_is_killed_with_its_children_and_raises(
     assert time.monotonic() - started < 20
     grandchild = int(noted.read_text())
     deadline = time.monotonic() + 5
-    while alive(grandchild) and time.monotonic() < deadline:
+    while _alive(grandchild) and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert not alive(grandchild)
+    assert not _alive(grandchild)
 
 
 def test_the_identity_is_the_checkouts_commit_whether_it_is_on_main_and_whether_it_is_clean(

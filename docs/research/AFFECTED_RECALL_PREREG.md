@@ -89,20 +89,24 @@ truth set. A commit with an empty truth set is safe whatever is selected.
 
 **Four outcomes per commit, read on each arm alone.** The commit's outcome is
 the `unbounded` arm's; the `depth5` arm is judged on the commits it gave a
-selection for, so it cannot cost the verdict arm a commit.
+selection for, so a refusal or a crash there does not cost the verdict arm a
+commit.
 
 - **Selection:** `affected` exits 0. Only these commits are judged safe or
   unsafe.
 - **Refusal:** `affected` exits 2 and says why it will not answer (for example,
   two files that map to one module name). A refusal selects nothing and says so,
-  so it is neither safe nor unsafe. It is counted, listed with archy's own first
-  line as the reason, and reported per project. Exit 2 also covers archy's
+  so it is neither safe nor unsafe. It is counted, listed with archy's own reason
+  (its first line that starts `Error:`, or else its last line), and reported per
+  project. Exit 2 also covers archy's
   refusals about git and about the size of a scan, so each reason is read before
   it is called a property of the project.
 - **Crash:** `affected` exits with any other code of its own. That is archy's
   defect on a real project, not the harness's, so it is an answer: it is counted,
-  listed with archy's last line, never retried, and gets a ticket. Like a refusal
-  it is neither safe nor unsafe.
+  listed with the same line, and gets a ticket. Like a refusal it is neither safe
+  nor unsafe. A crash is asked once more on the spot: it is recorded as a crash
+  only if the exit code and the line repeat. One that does not repeat is
+  something passing in the environment, and the commit is a failure.
 - **Failure:** the harness's fault: a call that outlasts 30 minutes, a child
   ended by a signal, a command line archy did not accept, a checkout that cannot
   be made, a parent commit the clone does not hold. A failure in either arm is
@@ -111,8 +115,9 @@ selection for, so it cannot cost the verdict arm a commit.
   left out of every rate, never scored as safe or unsafe.
 
 The `--json` form is asked once per commit for archy's own account of the
-selection (its whole-suite reason). If it fails where `--quiet` answered, the
-selection is still judged and the account is missing.
+selection (its whole-suite reason). If it exits non-zero, outlasts its time or
+prints something else where `--quiet` answered, the selection is still judged and
+the account is missing.
 
 No configuration is written to turn a refusal into a selection. Doing that would
 mean choosing what to exclude per project, which is a choice this file cannot fix
@@ -122,13 +127,16 @@ rerun is a separate pre-registration.
 **Archy.** The version on `main` when the run starts. archy runs from its
 checkout, so the harness refuses to run unless that checkout is clean and at a
 commit on `origin/main`, and it stops, recording nothing for the commit in
-flight, if the checkout changes during the run. Every ledger row records the
-version and the commit. A row another archy measured does not count as done and
-is measured again. Rows measured with more than one archy are not read together:
-the report says inconclusive.
+flight, if the checkout changes during the run. Every row of an answered commit
+records the version and the commit. Rows measured with more than one archy are
+not read together: the report says inconclusive.
 
-**Which run is the result.** The first run that answers the whole sample on one
-archy. If a harness bug is found after any number from the sample has been seen,
+**Which run is the result.** The archy of the first row recorded is binding: the
+whole sample is finished on that commit, and the harness stops at a row another
+archy measured instead of measuring past it. Starting again from empty ledgers on
+another archy is allowed only with the reason and the earlier figures given in
+the result. One process runs a project at a time. If a harness bug is found after
+any number from the sample has been seen,
 the fix is applied to every project, and the result gives the figures from before
 and after it. If archy itself is fixed in response to a miss, the published
 result is still the run on the archy from before the fix; a rerun on the fixed
@@ -188,15 +196,26 @@ The same two bars are read on the narrow selections that have a truth set:
   the count. The floor gates only a claim of agreement, never the report of a
   miss.
 
-What the result may then say:
+What the result may then say (the report's `claim`):
 
-- **"Safe"** only if both readings say "agrees with the reference".
-- **"Safe on this sample by selecting nearly everything; its narrowing is
-  untested"** only if the main reading agrees, the narrow reading is
-  uninformative, and no selection with a truth set, in any class, left a test
-  out.
-- Otherwise neither. The consequence is the lower of the two readings' rows in
-  the table, and "left tests out" counts as the "graph defects" row at least.
+- **"Safe on this sample by both readings"** only if both readings say "agrees
+  with the reference". The sentence carries the number of selections that left a
+  test out, which the bars allow to be more than none.
+- **"Safe on this sample; its narrowing is untested"** only if the main reading
+  agrees, the narrow reading is uninformative, and no selection with a truth
+  set, in any class, left a test out.
+- Otherwise **neither claim may be made**. That is not the "not safe as a
+  selector" row; which row applies is the next rule.
+
+Which row of the table applies (the report's `consequence`): the lower of the two
+readings' rows. An uninformative narrow reading names no row, so the main
+reading's applies; "left tests out" is the "graph defects" row at least. Where a
+consequence carries a number, it is the main safe rate, and when the narrow
+reading is the lower of the two, the narrow rate and its count beside it.
+
+So that "narrow" and "near the whole suite" are seen and not only named, the
+report gives the selections by tenths of the suite they hold, each with its
+safety.
 
 The narrow count is reported per project, so thirty that all come from one
 project are seen to. EkstaP's own narrow commits with a truth set (17 if every
@@ -235,7 +254,8 @@ second look, and one that is unsafe has no claim on its skip rate at all.
   truth set and safe among those; the share of test files skipped, and EkstaP's
   share on the same commits, so the two are like for like when a project has no
   selections.
-- The `unbounded` safe rate for single commits and for ranges.
+- The `unbounded` safe rate for single commits and for ranges, and by tenths of
+  the suite selected.
 - Every file left out, as `project:file`, with the commits it was left out of, so
   one cause repeated over commits of one project reads as one cause. The sample
   has such repeats: the three canary files below are in the truth set of 16, 18
@@ -277,8 +297,8 @@ whatever the reading, and as a comment on #1177.
 - **Checkpointing.** One ledger row per commit, appended in a single write; only
   an "ok" row is done; an error is recorded and retried, and a run that leaves
   one exits 1; an interrupt loses only the commit in flight. The run and the
-  report both stop unless the dataset is at the pinned commit and gives the
-  paper's row. No agent time is spent.
+  report both stop unless the dataset is at the pinned commit, unedited, and
+  gives the paper's row and the three canary counts. No agent time is spent.
 
 ## What a result does not show
 

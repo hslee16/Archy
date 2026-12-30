@@ -68,7 +68,8 @@ MIN_JUDGED = 300
 MIN_NARROW = 30
 # A selection is narrow when it holds under this share of the commit's test files.
 NARROW_BELOW = 0.5
-# The files the paper's regex-based selector missed, as (project, end of the path).
+# Three of the files BabelRTS missed (the regex-based selector the paper compares
+# against), the ones the paper names, as (project, end of the path).
 CANARIES = (
     ("loguru", "tests/test_defaults.py"),
     ("xarray", "test_duck_array_wrapping.py"),
@@ -84,6 +85,7 @@ REFERENCE = {
     "mean_skipped": 0.0742,
     "whole_suite": 462,
     "whole_suite_with_truth": 432,
+    "canaries": [16, 18, 40],
 }
 
 # The time limit for one `archy affected` call: the pre-registration's 30 minutes.
@@ -125,28 +127,50 @@ def is_safe(truth: list[str], selected: list[str]) -> bool:
 
 
 def universe(project_units: list[dict]) -> set[str]:
-    """Every test file the dataset names for the project, in a truth set or in
-    EkstaP's selection. The dataset gives a commit's test files as a count only, so
+    """Every test file the given commits name, in a truth set or in EkstaP's
+    selection. The dataset gives a commit's test files as a count only, so
     the skip rate counts a file as selected only when it is one of these: a helper
     module under `tests/` that `affected` lists does not lower the rate."""
     return {path for unit in project_units for path in (*unit["truth"], *unit["reference"])}
 
 
+def _reference_counts(sample: list[dict]) -> dict:
+    """One project's part of the reference row."""
+    whole = [unit for unit in sample if len(unit["reference"]) >= unit["total_tests"]]
+    return {
+        "commits": len(sample),
+        "empty": sum(not unit["truth"] for unit in sample),
+        "safe": sum(is_safe(unit["truth"], unit["reference"]) for unit in sample),
+        "whole_suite": len(whole),
+        "whole_suite_with_truth": sum(bool(unit["truth"]) for unit in whole),
+    }
+
+
+def _reference_skipped(sample: list[dict]) -> float:
+    selected = sum(len(unit["reference"]) for unit in sample)
+    return 1 - selected / sum(unit["total_tests"] for unit in sample)
+
+
 def reference_table() -> dict:
-    """EkstaP's row of the paper's Table 2, recomputed from the dataset."""
-    rates = []
-    counts = {"commits": 0, "empty": 0, "safe": 0, "whole_suite": 0, "whole_suite_with_truth": 0}
-    for project in PROJECTS:
-        sample = units(project)
-        whole = [unit for unit in sample if len(unit["reference"]) >= unit["total_tests"]]
-        counts["commits"] += len(sample)
-        counts["empty"] += sum(not unit["truth"] for unit in sample)
-        counts["safe"] += sum(is_safe(unit["truth"], unit["reference"]) for unit in sample)
-        counts["whole_suite"] += len(whole)
-        counts["whole_suite_with_truth"] += sum(bool(unit["truth"]) for unit in whole)
-        selected = sum(len(unit["reference"]) for unit in sample)
-        rates.append(1 - selected / sum(unit["total_tests"] for unit in sample))
-    return {**counts, "mean_skipped": round(statistics.mean(rates), 4)}
+    """EkstaP's row of the paper's Table 2, recomputed from the dataset, with how
+    many of its selections are the whole suite and how many sampled commits hold
+    each canary file in their truth set."""
+    samples = [units(project) for project in PROJECTS]
+    counts = [_reference_counts(sample) for sample in samples]
+    rates = [_reference_skipped(sample) for sample in samples]
+    return {
+        **{name: sum(count[name] for count in counts) for name in counts[0]},
+        "mean_skipped": round(statistics.mean(rates), 4),
+        "canaries": [_canary_commits(project, name) for project, name in CANARIES],
+    }
+
+
+def _canary_commits(project: str, name: str) -> int:
+    """How many of the project's sampled commits have the canary file in their truth
+    set; 0 for a project the dataset in use does not have."""
+    if project not in PROJECTS:
+        return 0
+    return sum(any(path.endswith(name) for path in unit["truth"]) for unit in units(project))
 
 
 # --- one commit --------------------------------------------------------------------
@@ -234,14 +258,20 @@ DIAGNOSTICS = (
 
 
 def diagnose(tree: Path, since: str) -> dict:
-    """The fields of the JSON form that say why a selection is what it is."""
-    done = _archy("affected", str(tree), "--since", since, "--json")
-    if done.returncode != 0:
-        return {"exit": done.returncode}
-    payload = json.loads(done.stdout)
-    return {"exit": 0, "changed": len(payload["changed"])} | {
-        name: payload[name] for name in DIAGNOSTICS
-    }
+    """The fields of the JSON form that say why a selection is what it is. It only
+    describes the selection, so when it cannot be had (a non-zero exit, a call that
+    outlasts its time, output that is not the JSON expected) that is recorded here
+    and the selection is still judged."""
+    try:
+        done = _archy("affected", str(tree), "--since", since, "--json")
+        if done.returncode != 0:
+            return {"exit": done.returncode}
+        payload = json.loads(done.stdout)
+        return {"exit": 0, "changed": len(payload["changed"])} | {
+            name: payload[name] for name in DIAGNOSTICS
+        }
+    except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as failed:
+        return {"exit": None, "error": repr(failed)}
 
 
 def _span(clone: Path, unit: dict) -> int:
@@ -255,16 +285,6 @@ def _span(clone: Path, unit: dict) -> int:
     return int(counted.stdout)
 
 
-def measure(unit: dict, identity: dict) -> dict:
-    """Both arms and the diagnostics for one commit, on a checkout of it."""
-    clone = clone_of(unit["project"])
-    span = _span(clone, unit)
-    with worktree_at(clone, unit["current"]) as tree:
-        arms = {arm: select(tree, unit["true_parent"], depth) for arm, depth in ARMS.items()}
-        diagnostics = diagnose(tree, unit["true_parent"])
-    return {**unit, "span": span, "archy": identity, "arms": arms, "diagnostics": diagnostics}
-
-
 REFUSAL_EXIT = 2
 
 
@@ -272,6 +292,29 @@ def _arm_outcome(arm: dict) -> str:
     if arm["usage"] or arm["exit"] < 0:
         return "failure"
     return {0: "selection", REFUSAL_EXIT: "refusal"}.get(arm["exit"], "crash")
+
+
+def _settled(tree: Path, since: str, depth: int | None) -> dict:
+    """One arm's answer, asked again when it is a crash. A crash that repeats, with
+    the same exit code and last line, is archy's; one that does not is something
+    passing in the environment, and raises so the commit is tried again."""
+    first = select(tree, since, depth)
+    if _arm_outcome(first) != "crash":
+        return first
+    again = select(tree, since, depth)
+    if (again["exit"], again["said"]) != (first["exit"], first["said"]):
+        raise RuntimeError(f"a crash did not repeat: {first['said']} then {again['said']}")
+    return first
+
+
+def measure(unit: dict, identity: dict) -> dict:
+    """Both arms and the diagnostics for one commit, on a checkout of it."""
+    clone = clone_of(unit["project"])
+    span = _span(clone, unit)
+    with worktree_at(clone, unit["current"]) as tree:
+        arms = {arm: _settled(tree, unit["true_parent"], depth) for arm, depth in ARMS.items()}
+        diagnostics = diagnose(tree, unit["true_parent"])
+    return {**unit, "span": span, "archy": identity, "arms": arms, "diagnostics": diagnostics}
 
 
 def outcome(row: dict, arm: str = VERDICT_ARM) -> str:
@@ -289,14 +332,14 @@ def outcome(row: dict, arm: str = VERDICT_ARM) -> str:
 # --- the report --------------------------------------------------------------------
 
 AGREES = "agrees with the reference"
+DEFECTS = "graph defects: safe on fewer commits than the reference"
+NOT_SAFE = "not safe as a selector"
 
 
 def _bar(rate: float) -> str:
     if rate >= AGREES_AT:
         return AGREES
-    if rate >= NOT_SAFE_BELOW:
-        return "graph defects: safe on fewer commits than the reference"
-    return "not safe as a selector"
+    return DEFECTS if rate >= NOT_SAFE_BELOW else NOT_SAFE
 
 
 def _reading(rate: float, answered: float, judged: int) -> str:
@@ -317,16 +360,38 @@ def _narrow_reading(safe: int, judged: int) -> str:
     return f"uninformative: {judged} narrow selections with a truth set, under {MIN_NARROW}"
 
 
+NO_CLAIM = "neither claim may be made"
+ROWS = (AGREES, DEFECTS, NOT_SAFE)
+
+
 def _claim(reading: str, narrow: str, unsafe: int) -> str:
     """What the result may say about safety: from both readings, and from how many
     selections with a truth set left a test out."""
     if reading.startswith("inconclusive"):
         return "nothing: the run is inconclusive"
-    if reading == AGREES and narrow == AGREES:
-        return "safe on this sample"
-    if reading == AGREES and unsafe == 0:
-        return "safe on this sample by selecting nearly everything; its narrowing is untested"
-    return "not safe on this sample"
+    if reading != AGREES:
+        return NO_CLAIM
+    if narrow == AGREES:
+        return f"safe on this sample by both readings; {unsafe} selections left a test out"
+    if narrow.startswith("uninformative") and unsafe == 0:
+        return "safe on this sample; its narrowing is untested"
+    return NO_CLAIM
+
+
+def _row(reading: str) -> int:
+    """Where a reading sits among the verdict table's rows: its own row when it names
+    one, the "graph defects" row for "left tests out", and the first otherwise."""
+    if reading in ROWS:
+        return ROWS.index(reading)
+    return 1 if reading.startswith("left tests out") else 0
+
+
+def _consequence(reading: str, narrow: str) -> str:
+    """The verdict table's row whose consequences apply: the lower of the two
+    readings' rows."""
+    if reading.startswith("inconclusive"):
+        return "none: the run is inconclusive"
+    return ROWS[max(_row(reading), _row(narrow))]
 
 
 def _chosen(row: dict, arm: str, tests: set[str]) -> int:
@@ -489,6 +554,22 @@ def _canaries(rows: list[dict]) -> dict:
     return found
 
 
+def _by_share(rows: list[dict], tests: dict[str, set[str]]) -> dict[str, dict]:
+    """The verdict arm's selections by the tenth of the commit's test files they
+    hold ("0" is under a tenth, "10" the whole suite), each with its safety, so
+    "narrow" and "near the whole suite" can be seen and not only named."""
+    found: dict[str, list[dict]] = {str(tenth): [] for tenth in range(11)}
+    for row in rows:
+        chosen = _chosen(row, VERDICT_ARM, tests[row["project"]])
+        total = row["total_tests"]
+        tenth = 10 if chosen >= total else chosen * 10 // total
+        found[str(tenth)].append(row)
+    return {
+        tenth: {"commits": len(held), **_safe_of(held, VERDICT_ARM)}
+        for tenth, held in found.items()
+    }
+
+
 def _whole_suite_reasons(rows: list[dict]) -> dict[str, int]:
     """archy's own reason for selecting every test, counted over the selections."""
     counts: dict[str, int] = {}
@@ -529,6 +610,7 @@ def _verdict(total: dict, answered: float, identities: int) -> dict:
         "reading": reading,
         "narrow_reading": narrow,
         "claim": _claim(reading, narrow, judged - total["safe_with_truth"]),
+        "consequence": _consequence(reading, narrow),
     }
 
 
@@ -564,6 +646,7 @@ def report(rows_by_project: dict[str, list[dict]], sample: dict[str, list[dict]]
         "canaries": _canaries(selected),
         "whole_suite_reasons": _whole_suite_reasons(selected),
         "reference_narrow": _reference_narrow(selected, tests),
+        "by_share": _by_share(selected, tests),
         **_verdict(arms[VERDICT_ARM]["all"], share, len(identities)),
     }
 
@@ -621,9 +704,12 @@ def _ledger(project: str) -> Ledger:
 
 
 def _check_dataset() -> None:
-    """Stop unless the dataset is the pinned one and gives the paper's row."""
+    """Stop unless the dataset is the pinned commit, unedited, and gives the paper's
+    row."""
     head = _must(git("-C", str(DATASET), "rev-parse", "HEAD")).strip()
-    if head != DATASET_PIN or reference_table() != REFERENCE:
+    edited = _must(git("-C", str(DATASET), "status", "--porcelain")).strip()
+    wrong = (head != DATASET_PIN, bool(edited), reference_table() != REFERENCE)
+    if any(wrong):
         raise SystemExit("the dataset is not the pinned one, or does not give the paper's row")
 
 
@@ -635,14 +721,20 @@ def _measurable(identity: dict) -> dict:
 
 
 def _done(ledger: Ledger, unit: dict, identity: dict) -> bool:
-    """The commit has an "ok" row, and this archy measured it."""
+    """Whether the commit has an "ok" row. Stops the run if another archy measured
+    it: the archy of the first recorded row is the one the sample is finished on."""
     row = ledger.get(key(unit))
-    return row is not None and row["archy"] == identity
+    if row is not None and row["archy"] != identity:
+        raise SystemExit(
+            f"{key(unit)} was measured with another archy ({row['archy']}); run from that "
+            "commit, or start again from empty ledgers and say so in the result"
+        )
+    return row is not None
 
 
 def run(projects: list[str]) -> None:
-    """Measure every sampled commit of `projects` that this archy has no "ok" row
-    for. Exits 1 when any commit is left with an error."""
+    """Measure every sampled commit of `projects` that has no "ok" row. Exits 1
+    when any commit is left with an error."""
     _check_dataset()
     identity = _measurable(archy_identity())
     errors = 0

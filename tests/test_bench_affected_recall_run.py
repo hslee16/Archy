@@ -111,17 +111,15 @@ def test_a_run_with_nothing_left_in_error_returns_and_does_not_measure_twice(mon
     assert len(tried) == 2
 
 
-def test_a_row_another_archy_measured_is_measured_again(monkeypatch, state):
-    """c1 has an "ok" row from another commit of archy; c2 has one from this archy.
-    Only c1 is measured."""
-    ar._ledger("one").record("one@c1", {**answered({"current": "c1"}), "archy": {"commit": "old"}})
-    ar._ledger("one").record("one@c2", answered({"current": "c2"}))
-    tried = []
-    monkeypatch.setattr(
-        ar, "measure", lambda unit, identity: tried.append(unit["current"]) or answered(unit)
-    )
-    ar.run(["one"])
-    assert tried == ["c1"]
+def test_a_run_stops_at_a_row_another_archy_measured(monkeypatch, state):
+    """c1 has an "ok" row from this archy and c2 one from another commit of archy.
+    The archy of the rows already recorded is binding: the run stops, naming c2,
+    and measures nothing."""
+    ar._ledger("one").record("one@c1", answered({"current": "c1"}))
+    ar._ledger("one").record("one@c2", {**answered({"current": "c2"}), "archy": {"commit": "old"}})
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: pytest.fail("measured"))
+    stopped = str(run_exits(["one", "two"]))
+    assert "one@c2" in stopped and "another archy" in stopped
 
 
 def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch, state):
@@ -145,21 +143,26 @@ def test_a_run_refuses_an_archy_that_is_dirty_or_not_on_main(monkeypatch, state,
     assert "origin/main" in str(run_exits(["one"]))
 
 
-@pytest.mark.parametrize(
-    ("head", "table", "stops"),
-    [("pin", "same", False), ("other", "same", True), ("pin", "different", True)],
-)
-def test_the_dataset_check_needs_the_pinned_commit_and_the_papers_row(
-    monkeypatch, head, table, stops
-):
+def dataset_found(monkeypatch, head: str = "pin", edited: str = "", table: str = "same") -> None:
+    """Make the dataset look as given: its HEAD, its uncommitted edits and its row."""
+    said = {"rev-parse": head, "status": edited}
     monkeypatch.setattr(ar, "DATASET_PIN", "pin")
     monkeypatch.setattr(ar, "REFERENCE", "same")
-    monkeypatch.setattr(ar, "git", lambda *args: answer(0, f"{head}\n"))
+    monkeypatch.setattr(ar, "git", lambda *args: answer(0, f"{said[args[2]]}\n"))
     monkeypatch.setattr(ar, "reference_table", lambda: table)
-    if stops:
-        with pytest.raises(SystemExit):
-            ar._check_dataset()
-    else:
+
+
+def test_the_dataset_check_passes_the_pinned_commit_unedited_with_the_papers_row(monkeypatch):
+    dataset_found(monkeypatch)
+    ar._check_dataset()
+
+
+@pytest.mark.parametrize(
+    "wrong", [{"head": "other"}, {"edited": " M gt_one.json"}, {"table": "different"}]
+)
+def test_the_dataset_check_stops_on_another_commit_an_edit_or_another_row(monkeypatch, wrong):
+    dataset_found(monkeypatch, **wrong)
+    with pytest.raises(SystemExit):
         ar._check_dataset()
 
 
