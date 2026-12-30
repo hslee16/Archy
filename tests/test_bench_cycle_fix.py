@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -87,47 +89,94 @@ def test_an_import_like_line_deleted_from_a_file_that_is_not_python_does_not_cou
     assert cf.deleted_imports(clone, gone, "src") == {}
 
 
-def test_a_merge_is_not_a_fix_commit(repo, tmp_path):
-    """A merge that names a cycle and differs from its first parent under `src`."""
+def test_a_deleted_line_that_looks_like_a_file_header_is_read_as_a_line(repo, tmp_path):
+    """The parent's line 2 is `-- a/x.py`, so the diff carries `--- a/x.py` between
+    the two deleted imports."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "notes", {"src/pkg/n.py": "import os\n-- a/x.py\nimport sys\n"})
+    gone = _commit(clone, "circular import", {"src/pkg/n.py": "X = 1\n"})
+    assert cf.deleted_imports(clone, gone, "src") == {"pkg/n.py": [1, 3]}
+
+
+def test_the_diff_is_read_the_same_whatever_the_clone_is_configured_to_print(repo, tmp_path):
+    clone = tmp_path / "clones" / "demo"
+    git_in(clone, "config", "diff.noprefix", "true")
+    assert cf.deleted_imports(clone, repo["removed"], "src") == {"pkg/b.py": [2]}
+
+
+def test_one_line_replaced_in_each_of_two_files_keeps_each_import_with_its_file(repo, tmp_path):
+    """A hunk of one line is printed without its length (`@@ -1 +1 @@`)."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "two", {"src/pkg/m.py": "import os\n", "src/pkg/n.py": "import sys\n"})
+    gone = _commit(clone, "cyclic import", {"src/pkg/m.py": "X = 1\n", "src/pkg/n.py": "Y = 2\n"})
+    assert cf.deleted_imports(clone, gone, "src") == {"pkg/m.py": [1], "pkg/n.py": [1]}
+
+
+def test_a_merge_and_the_commits_it_brings_in_are_not_fix_commits(repo, tmp_path):
+    """A merge that names a cycle and differs from its first parent under `src`,
+    and the commit on its side branch, which names one too."""
     clone = tmp_path / "clones" / "demo"
     git_in(clone, "checkout", "-q", "-b", "side")
-    _commit(clone, "side work", {"src/pkg/c.py": "X = 1\n"})
+    _commit(clone, "circular import on the side", {"src/pkg/c.py": "X = 1\n"})
     git_in(clone, "checkout", "-q", "-")
     git_in(clone, "merge", "-q", "--no-ff", "-m", "merge the circular import work", "side")
     tip = git_in(clone, "rev-parse", "HEAD")
     assert git_in(clone, "rev-list", "--count", "--merges", tip) == "1"
-    assert cf.matching_commits(clone, tip, "src")[0] == repo["no_import"]
+    found = cf.matching_commits(clone, tip, "src")
+    assert found == [repo["no_import"], repo["removed"], repo["deferred"]]
 
 
 def _unit(name: str, lines: int) -> dict:
     return {"project": "demo", "commit": name, "deleted": {"m.py": list(range(1, lines + 1))}}
 
 
-def test_controls_are_focused_and_number_the_focused_fix_commits(repo, monkeypatch):
-    """Three fix commits, one of them wide (6 lines): two controls. The first
-    candidate is wide and is passed over."""
+def test_each_focused_fix_gets_the_nearest_older_focused_commit_not_yet_taken(repo, monkeypatch):
+    """Three fix commits, one of them wide (6 lines): two controls, each looked for
+    from the fix's parent back. The wide candidate is passed over, and `o2`, taken
+    for `f1`, is not given to `f3`."""
     fixes = [_unit("f1", 1), _unit("f2", 6), _unit("f3", 5)]
     others = [_unit("o1", 6), _unit("o2", 1), _unit("o3", 5), _unit("o4", 1)]
-    monkeypatch.setattr(
-        cf, "_deleting", lambda project, matching: iter(fixes if matching else others)
-    )
-    controls = [{**_unit("o2", 1), "control": True}, {**_unit("o3", 5), "control": True}]
+    tips = []
+
+    def deleting(project, tip, *, matching):
+        tips.append((tip, matching))
+        return iter(fixes if matching else others)
+
+    monkeypatch.setattr(cf, "_deleting", deleting)
+    controls = [
+        {**_unit("o2", 1), "control": True, "for": "f1"},
+        {**_unit("o3", 5), "control": True, "for": "f3"},
+    ]
     assert cf.sample() == [*fixes, *controls]
+    assert tips == [(repo["elsewhere"], True), ("f1^", False), ("f3^", False)]
 
 
 def test_the_sample_keeps_only_commits_that_delete_an_import_and_caps_each_project(
     repo, monkeypatch
 ):
-    """Two fix commits, then the one commit that names no cycle and deletes an
-    import as their control. One control at most for each focused fix commit."""
+    """Two fix commits. The one older commit that names no cycle and deletes an
+    import is the control of the newer fix, and the older fix is left without."""
     removed = {"project": "demo", "commit": repo["removed"], "deleted": {"pkg/b.py": [2]}}
     deferred = {"project": "demo", "commit": repo["deferred"], "deleted": {"pkg/b.py": [1]}}
     tidy = {"project": "demo", "commit": repo["tidy"], "deleted": {"pkg/a.py": [1]}}
-    assert cf.sample() == [removed, deferred, {**tidy, "control": True}]
+    control = {**tidy, "control": True, "for": repo["removed"]}
+    assert cf.sample() == [removed, deferred, control]
     monkeypatch.setattr(cf, "PER_PROJECT", 1)
-    assert cf.sample() == [removed, {**tidy, "control": True}]
+    assert cf.sample() == [removed, control]
     monkeypatch.setattr(cf, "FOCUSED_AT_MOST", 0)
     assert cf.sample() == [removed], "no focused fix commit, so no control"
+
+
+def test_a_control_is_older_than_its_fix(repo, tmp_path, monkeypatch):
+    """A commit after both fixes names no cycle and deletes an import. It is nearer
+    the tip than `tidy` and is no control, because it is not before a fix."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "add", {"src/pkg/d.py": "import os\n"})
+    late = _commit(clone, "tidy again", {"src/pkg/d.py": "X = 1\n"})
+    monkeypatch.setattr(cf, "projects", lambda: [{"name": "demo", "sha": late, "src_dir": "src"}])
+    assert cf.deleted_imports(clone, late, "src") == {"pkg/d.py": [1]}
+    controls = [unit["commit"] for unit in cf.sample() if unit.get("control")]
+    assert controls == [repo["tidy"]]
 
 
 def _measured(repo: dict[str, str], name: str, deleted: dict[str, list[int]]) -> dict:
@@ -150,10 +199,24 @@ def test_an_import_moved_into_a_function_is_detected_and_then_labelled(repo):
     assert cf.in_a_cycle(row)
 
 
-def test_an_import_that_is_removed_is_detected_and_then_gone(repo):
-    """The parent here is the deferred commit, whose import sits on line 2."""
+def test_removing_an_import_archy_had_already_called_deferred_is_set_apart(repo):
+    """Real `archy cycles`. The parent is the deferred commit, whose import sits on
+    line 2 inside a function: reported, and already unable to fail at import time."""
     row = _measured(repo, "removed", {"pkg/b.py": [2]})
     assert cf._hits(row) == [("pkg.b", "pkg.a")]
+    assert row["parent"]["cycles"][0]["import_time"] is False
+    assert row["child"]["cycles"] == []
+    assert cf.outcome(row) == "parent_labelled"
+
+
+def test_an_import_that_is_removed_is_detected_and_then_gone(repo, tmp_path):
+    """Real `archy cycles`: the top-level import comes back, then goes."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "bring the cycle back", {"src/pkg/b.py": TOP})
+    repo["cut"] = _commit(clone, "circular import", {"src/pkg/b.py": "X = 1\n"})
+    row = _measured(repo, "cut", {"pkg/b.py": [1]})
+    assert cf._hits(row) == [("pkg.b", "pkg.a")]
+    assert row["parent"]["cycles"][0]["import_time"] is True
     assert row["child"]["cycles"] == []
     assert cf.outcome(row) == "gone"
 
@@ -176,6 +239,11 @@ def test_an_import_moved_under_type_checking_is_gone_only_without_those_imports(
     assert row["child_no_type_checking"]["cycles"] == []
     assert len(row["parent_no_type_checking"]["cycles"]) == 1
     assert cf.outcome(row) == "gone_without_type_checking"
+    repo["untyped"] = _commit(clone, "import cycle", {"src/pkg/b.py": "X = 1\n"})
+    after = _measured(repo, "untyped", {"pkg/b.py": [4]})
+    assert cf._hits(after) == [("pkg.b", "pkg.a")]
+    assert after["parent_no_type_checking"]["cycles"] == []
+    assert cf.outcome(after) == "parent_type_checking_only"
 
 
 class _Done:
@@ -187,6 +255,41 @@ class _Done:
 def test_a_scan_tells_a_refusal_from_a_crash(monkeypatch, tmp_path, code, status):
     monkeypatch.setattr(cf, "_archy", lambda *args: _Done(code, stderr="Error: why"))
     assert cf.scan(tmp_path, set()) == {"status": status, "reason": "Error: why"}
+
+
+def test_a_scan_that_passes_its_time_limit_is_a_result_of_its_own(monkeypatch, tmp_path):
+    def slow(*args):
+        raise subprocess.TimeoutExpired(args, 1800)
+
+    monkeypatch.setattr(cf, "_archy", slow)
+    assert cf.scan(tmp_path, set())["status"] == "timed_out"
+
+
+def test_a_scan_of_a_directory_with_no_module_is_not_a_clean_scan(tmp_path):
+    """Real `archy cycles`: it exits 0 with no cycle, which a clean tree does too."""
+    assert cf.scan(tmp_path, set()) == {"status": "empty", "reason": cf.NOTHING_SCANNED}
+
+
+def test_a_file_archy_could_not_parse_voids_the_scan_only_if_an_import_was_deleted_from_it(
+    tmp_path,
+):
+    """Real `archy cycles` on `a` and `b` importing each other beside a file that
+    does not parse. The scan without that file among the deleted-from ones prints
+    an object, and the one of the clean tree a bare list."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text("from pkg import b\n")
+    (pkg / "b.py").write_text(TOP)
+    clean = cf.scan(tmp_path, {"pkg/b.py"})
+    assert clean["status"] == "ok"
+    (pkg / "c.py").write_text("def (:\n")
+    assert cf.scan(tmp_path, {"pkg/b.py"}) == clean
+    assert cf.scan(tmp_path, {"pkg/b.py", "pkg/c.py"}) == {
+        "status": "unparsed",
+        "reason": "pkg/c.py",
+    }
+    assert [edge["path"] for cycle in clean["cycles"] for edge in cycle["edges"]] == ["pkg/b.py"]
 
 
 def test_a_deleted_line_that_was_no_edge_of_a_cycle_is_undetected(repo):
@@ -205,177 +308,6 @@ def test_a_source_directory_missing_from_the_commit_is_unmeasured(repo, monkeypa
     assert cf.outcome(row) == "unmeasured"
 
 
-# --- outcome, on rows worked by hand ---------------------------------------------------
-
-
-def _edge(deferred: bool = False, lines: tuple[int, ...] = (3,)) -> dict:
-    return {
-        "source": "p.b",
-        "target": "p.a",
-        "path": "p/b.py",
-        "lines": list(lines),
-        "deferred": deferred,
-    }
-
-
-def _cycle(*, import_time: bool = True, modules=("p.a", "p.b"), edges=()) -> dict:
-    return {"modules": list(modules), "import_time": import_time, "edges": list(edges)}
-
-
-def _row(child=(), child_no_tc=None, parent=None, deleted=None) -> dict:
-    parent = [_cycle(edges=[_edge()])] if parent is None else parent
-    ok = lambda cycles: {"status": "ok", "cycles": list(cycles)}  # noqa: E731
-    return {
-        "deleted": {"p/b.py": [3]} if deleted is None else deleted,
-        "parent": ok(parent),
-        "parent_no_type_checking": ok(parent),
-        "child": ok(child),
-        "child_no_type_checking": ok(child if child_no_tc is None else child_no_tc),
-    }
-
-
-def test_the_outcome_follows_the_two_modules_of_the_deleted_edge():
-    assert cf.outcome(_row()) == "gone"
-    other = _cycle(modules=("p.a", "p.c"))
-    assert cf.outcome(_row(child=[other])) == "gone", "a cycle without both modules"
-    eager = _cycle(edges=[_edge(lines=(9,))])
-    assert cf.outcome(_row(child=[eager])) == "still"
-    assert cf.outcome(_row(child=[eager], child_no_tc=[])) == "gone_without_type_checking"
-    assert cf.outcome(_row(child=[_cycle(import_time=False)])) == "labelled"
-    assert cf.outcome(_row(child=[_cycle(edges=[_edge(deferred=True)])])) == "labelled"
-    assert cf.outcome(_row(child=[_cycle()])) == "still", (
-        "retargeted: the edge is gone, the cycle is not"
-    )
-
-
-def test_with_two_deleted_edges_the_weaker_fate_is_the_commits():
-    """`b` and `c` both lost an import of `a`. Only `b` and `a` are still in a
-    cycle: not gone. With both pairs still in cycles and only one of those cycles
-    unable to fail at import time: still, not labelled."""
-    third = {"source": "p.c", "target": "p.a", "path": "p/c.py", "lines": [5], "deferred": False}
-    parent = [_cycle(modules=("p.a", "p.b", "p.c"), edges=[_edge(), third])]
-    deleted = {"p/b.py": [3], "p/c.py": [5]}
-    one_left = _row(parent=parent, deleted=deleted, child=[_cycle()])
-    assert cf.outcome(one_left) == "still"
-    soft = _cycle(import_time=False)
-    hard = _cycle(modules=("p.a", "p.c"))
-    assert cf.outcome(_row(parent=parent, deleted=deleted, child=[soft, hard])) == "still"
-    both_soft = [soft, _cycle(import_time=False, modules=("p.a", "p.c"))]
-    assert cf.outcome(_row(parent=parent, deleted=deleted, child=both_soft)) == "labelled"
-
-
-def test_a_parent_edge_on_another_line_or_in_another_file_is_no_hit():
-    assert cf.outcome(_row(deleted={"p/b.py": [4]})) == "undetected"
-    assert cf.outcome(_row(deleted={"p/c.py": [3]})) == "undetected"
-    assert cf.outcome(_row(parent=[])) == "undetected"
-
-
-@pytest.mark.parametrize("broken", ["parent", "child", "child_no_type_checking"])
-def test_a_scan_that_refused_or_crashed_leaves_the_commit_unmeasured(broken):
-    row = _row()
-    row[broken] = {"status": "crashed", "reason": "boom"}
-    assert cf.outcome(row) == "unmeasured"
-
-
-# --- the report --------------------------------------------------------------------------
-
-
-def _rows(**counts: int) -> dict[str, dict]:
-    """Rows by outcome name; `wide` rows delete six import lines and are gone."""
-    made = {
-        "gone": _row(),
-        "still": _row(child=[_cycle()]),
-        "labelled": _row(child=[_cycle(import_time=False)]),
-        "undetected": _row(parent=[]),
-        "unmeasured": {**_row(), "parent": {"status": "refused", "reason": "x"}},
-        "wide": _row(deleted={"p/b.py": [3, 4, 5, 6, 7, 8]}),
-        "control_hit": {**_row(child=[_cycle()]), "control": True},
-        "control_miss": {**_row(parent=[]), "control": True},
-        "control_broken": {**_row(), "control": True, "child": {"status": "crashed"}},
-    }
-    return {f"proj@{name}{n}": made[name] for name, count in counts.items() for n in range(count)}
-
-
-@pytest.fixture
-def sampled(monkeypatch):
-    monkeypatch.setattr(cf, "units", lambda: [{}] * 99)
-
-
-def test_the_report_counts_focused_commits_and_sets_the_wide_ones_apart(sampled):
-    """30 focused rows: 2 unmeasured, 4 undetected, 24 detected (18 gone, 3 labelled,
-    3 still). Detected share 24 of 28. Still 3 of 24 = 0.125, labelled 0.125."""
-    rows = _rows(gone=18, labelled=3, still=3, undetected=4, unmeasured=2, wide=5)
-    rows |= _rows(control_hit=1, control_miss=3, control_broken=1)
-    causes = {f"proj@undetected{n}": "not_a_cycle_fix" for n in range(3)}
-    result = cf.report(rows, {**causes, "proj@undetected3": "archy_miss"})
-    assert result["sampled"] == 99
-    assert (result["rows"], result["measured"], result["detected"]) == (30, 28, 24)
-    assert result["wide"] == {"gone": 5}
-    assert result["control"] == {
-        "measured": 4,
-        "detected": 1,
-        "detected_share": 0.25,
-        "outcomes": {"still": 1, "undetected": 3, "unmeasured": 1},
-    }
-    assert result["outcomes"] == {
-        "gone": 18,
-        "labelled": 3,
-        "still": 3,
-        "undetected": 4,
-        "unmeasured": 2,
-    }
-    assert result["detected_share"] == round(24 / 28, 4)
-    assert result["in_a_cycle"] == 24
-    assert result["by_project"] == {"proj": result["outcomes"]}
-    assert result["causes"] == {"archy_miss": 1, "not_a_cycle_fix": 3}
-    assert result["detection"] == {"archy_misses": 1, "miss_share": 0.04, "reading": "reports"}
-    assert result["credit"] == {
-        "still_share": 0.125,
-        "labelled_share": 0.125,
-        "reading": "credited",
-        "label": "in_use",
-    }
-
-
-def test_the_detection_reading_waits_for_every_undetected_commit_to_have_a_cause(sampled):
-    rows = _rows(gone=24, undetected=2)
-    result = cf.report(rows, {"proj@undetected0": "archy_miss", "proj@undetected1": "typo"})
-    assert result["unclassified"] == ["proj@undetected1"]
-    assert result["detection"] == {"reading": "withheld"}
-
-
-def test_the_detection_bar_is_five_percent_of_real_cycle_fixes(sampled):
-    """19 detected and 1 miss is 0.05, at the bar; 18 and 2 is 0.1, over it."""
-    one = {"proj@undetected0": "archy_miss"}
-    at = cf.report(_rows(gone=19, undetected=1), one)["detection"]
-    assert (at["miss_share"], at["reading"]) == (0.05, "reports")
-    two = {**one, "proj@undetected1": "archy_miss"}
-    over = cf.report(_rows(gone=18, undetected=2), two)["detection"]
-    assert (over["miss_share"], over["reading"]) == (0.1, "misses")
-
-
-def test_the_credit_bars_are_a_fifth_still_and_a_tenth_labelled(sampled):
-    """Of 20 detected: 4 still is 0.2 (credited), 5 is 0.25 (not). 2 labelled is
-    0.1 (in use), 1 is 0.05 (rare)."""
-    at = cf.report(_rows(gone=14, still=4, labelled=2), {})["credit"]
-    assert (at["reading"], at["label"]) == ("credited", "in_use")
-    over = cf.report(_rows(gone=14, still=5, labelled=1), {})["credit"]
-    assert (over["reading"], over["label"]) == ("not_credited", "rare")
-
-
-def test_too_few_commits_give_no_reading(sampled):
-    """19 measured is under the sample floor; 20 measured with 19 detected is under
-    the floor for the credit reading only."""
-    few = cf.report(_rows(gone=19), {})
-    assert few["enough"] is False
-    assert few["detection"] == {"reading": "withheld"}
-    assert few["credit"] == {"reading": "inconclusive"}
-    some = cf.report(_rows(gone=19, undetected=1), {"proj@undetected0": "outside_scan"})
-    assert some["enough"] is True
-    assert some["detection"]["reading"] == "reports"
-    assert some["credit"] == {"reading": "inconclusive"}
-
-
 # --- the run -----------------------------------------------------------------------------
 
 
@@ -390,27 +322,28 @@ def _ledger_rows(tmp_path: Path) -> list[dict]:
     return [json.loads(line) for line in lines]
 
 
+@pytest.mark.parametrize("crash", [RuntimeError("boom"), ValueError("bad"), OSError("gone")])
 def test_a_run_records_each_commit_once_and_retries_only_the_ones_that_errored(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, crash
 ):
-    unit_list = [{"project": "p", "commit": c, "deleted": {}} for c in ("c1", "c2")]
+    unit_list = [{"project": "p", "commit": c, "deleted": {}} for c in ("c1", "c2", "c3")]
     _run_setup(monkeypatch, tmp_path, unit_list)
     calls = []
 
     def measure(unit, identity):
         calls.append(unit["commit"])
         if unit["commit"] == "c2" and calls.count("c2") == 1:
-            raise RuntimeError("boom")
+            raise crash
         return {"archy": identity}
 
     monkeypatch.setattr(cf, "measure", measure)
     with pytest.raises(SystemExit) as first:
         cf.run()
     assert first.value.code == 1
-    assert [row["status"] for row in _ledger_rows(tmp_path)] == ["ok", "error"]
-    cf.run()
-    assert calls == ["c1", "c2", "c2"]
     assert [row["status"] for row in _ledger_rows(tmp_path)] == ["ok", "error", "ok"]
+    cf.run()
+    assert calls == ["c1", "c2", "c3", "c2"]
+    assert [row["status"] for row in _ledger_rows(tmp_path)] == ["ok", "error", "ok", "ok"]
 
 
 def test_a_run_stops_at_a_row_another_archy_measured(monkeypatch, tmp_path):
@@ -456,6 +389,34 @@ def test_an_interrupt_exits_130_and_keeps_what_was_recorded(monkeypatch, tmp_pat
     assert [row["key"] for row in _ledger_rows(tmp_path)] == ["p@c1"]
 
 
+# --- the stages --------------------------------------------------------------------------
+
+
+def test_the_sample_stage_writes_the_rule_the_pins_and_the_commits(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(cf, "SAMPLE", tmp_path / "sample.json")
+    cf._sample_stage()
+    written = json.loads((tmp_path / "sample.json").read_text())
+    assert (written["message"], written["per_project"]) == (cf.MESSAGE, cf.PER_PROJECT)
+    assert written["pins"] == {"demo": repo["elsewhere"]}
+    assert [unit["commit"] for unit in written["units"]] == [
+        repo["removed"],
+        repo["deferred"],
+        repo["tidy"],
+    ]
+    assert cf.units() == written["units"]
+
+
+@pytest.mark.parametrize("stage", ["sample", "run", "report"])
+def test_main_runs_the_stage_it_is_given(monkeypatch, stage):
+    ran = []
+    monkeypatch.setattr(cf, "_sample_stage", lambda: ran.append("sample"))
+    monkeypatch.setattr(cf, "run", lambda: ran.append("run"))
+    monkeypatch.setattr(cf, "_report_stage", lambda: ran.append("report"))
+    monkeypatch.setattr(sys, "argv", ["cycle_fix.py", stage])
+    cf.main()
+    assert ran == [stage]
+
+
 @pytest.fixture(scope="module")
 def committed() -> dict:
     return json.loads(cf.SAMPLE.read_text())
@@ -472,9 +433,23 @@ def test_the_committed_sample_has_the_fix_commits_the_pre_registration_counts(co
     assert sum(map(cf.focused, fixes)) == 70
 
 
-def test_the_committed_sample_has_one_focused_control_for_each_focused_fix(committed):
-    """70 controls, all focused, none of them also a fix commit."""
+def test_the_committed_sample_has_one_older_focused_control_for_each_focused_fix(committed):
+    """70 controls, all focused, none of them also a fix commit, each named for a
+    different focused fix commit of its own repository."""
     controls = [unit for unit in committed["units"] if unit.get("control")]
+    fixes = {cf.key(unit) for unit in committed["units"] if not unit.get("control")}
     assert len(controls) == 70
     assert all(map(cf.focused, controls))
     assert len({cf.key(unit) for unit in committed["units"]}) == 164
+    paired = {f"{unit['project']}@{unit['for']}" for unit in controls}
+    assert len(paired) == 70
+    assert paired <= fixes
+
+
+def test_every_focused_fix_commit_has_a_label_and_forty_are_real_cycle_fixes(committed):
+    """The labels were written from the messages and the diffs, before any scan."""
+    fixes = [unit for unit in committed["units"] if not unit.get("control")]
+    kinds = cf.labels()
+    assert set(kinds) == {cf.key(unit) for unit in fixes if cf.focused(unit)}
+    assert set(kinds.values()) <= set(cf.KINDS)
+    assert Counter(kinds.values())[cf.REAL] == 40

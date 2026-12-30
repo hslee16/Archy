@@ -66,23 +66,28 @@
    "project": "pydantic"
   },
   {
-   "commit": "8a1a222b60131e517ed8f6c0387d296d181490c3",
+   "commit": "421c2fb67d30eea8529198ef3f892830d9f5e653",
    "control": true,
    "deleted": {
-    "_internal/_typing_extra.py": [
-     503
+    "_internal/_fields.py": [
+     9
     ]
    },
+   "for": "96876ef7c81999b0cdb8a1edf7599e754e14a78c",
    "project": "pydantic"
   },
   {
-   "commit": "1078a0516b1854708915c0157df5fab059cc453b",
+   "commit": "94706bc834b0e451708c45db598345a504915b21",
    "control": true,
    "deleted": {
-    "json_schema.py": [
-     1637
+    "fields.py": [
+     2
+    ],
+    "main.py": [
+     17
     ]
    },
+   "for": "7a06736eadc79dd743bb01ff9530792bdf2d03ad",
    "project": "pydantic"
   },
   {
@@ -224,100 +229,91 @@
    "project": "django"
   },
   {
-   "commit": "ca5746b8680a5e7e14014d365c0610f825df1dae",
+   "commit": "4c4536f7442a3ed1218f5b1dc791295d65c24f4c",
    "control": true,
    "deleted": {
-    "db/models/query.py": [
-     40
+    "contrib/staticfiles/apps.py": [
+     2
     ]
    },
+   "for": "9c6879284315d5119942355c340c3e48f6c65882",
    "project": "django"
   },
   {
-   "commit": "526b1b414d8e215bf627b5722df12a09346dbf6b",
+   "commit": "8c775391b78b2a4a2b57c5e89ed4888f36aada4b",
    "control": true,
    "deleted": {
-    "middleware/http.py": [
+    "test/testcases.py": [
+     20
+    ]
+   },
+   "for": "8f4eee177785cba27d6181840206ff2f164f2960",
+   "project": "django"
+  },
+  {
+   "commit": "83677faf860f1a25acd667131275307abaa23fc4",
+   "control": true,
+   "deleted": {
+    "db/backends/base/features.py": [
      1,
-     3
+     2
     ],
-    "utils/cache.py": [
-     25,
-     27
+    "db/backends/sqlite3/features.py": [
+     3,
+     5
     ]
    },
+   "for": "99b3ab2781e8f8da2ce77a07627da862d3c450dd",
    "project": "django"
   },
   {
-   "commit": "8c2d3dca633629effad17ccc98730234f740d03f",
+   "commit": "232181d1c5307d9af5fc292682661e91439a9289",
    "control": true,
    "deleted": {
-    "conf/__init__.py": [
-     13
+    "test/utils.py": [
+     21
     ]
    },
+   "for": "b9e50e47742f67dcf3c37aad989b350e8255154e",
    "project": "django"
   },
   {
-   "commit": "4bbc27c8686f10f9556cef02dbfa9f5157fbcf56",
+   "commit": "8f04f53dd847896f49a9bc367bb7269984ebdb6e",
    "control": true,
    "deleted": {
-    "db/backends/base/operations.py": [
-     11
+    "contrib/messages/storage/__init__.py": [
+     2
     ],
-    "db/backends/mysql/operations.py": [
-     6
-    ],
-    "db/backends/oracle/operations.py": [
-     9,
-     15,
-     16
+    "db/models/options.py": [
+     3,
+     4
     ]
    },
+   "for": "b355e98a5091a76ad4b8657a6a971e7e0595aa26",
    "project": "django"
   },
   {
-   "commit": "804660d685a5abd49fc66ba20c98d1a523f28f9f",
+   "commit": "0324151bece5ab413250ada14428e41b6b59bf0b",
    "control": true,
    "deleted": {
-    "contrib/admindocs/utils.py": [
-     9
-    ],
-    "contrib/admindocs/views.py": [
-     10
+    "contrib/sessions/models.py": [
+     6,
+     7,
+     60
     ]
    },
+   "for": "f6363bc62849f44df655bd9a7723fc30849ee915",
    "project": "django"
   },
   {
-   "commit": "8f84f269353e242e72eea55aa58df92d87df0453",
+   "commit": "3de70a10c0668ad7f2f1da335ab515faea90b5fb",
    "control": true,
    "deleted": {
-    "contrib/auth/__init__.py": [
-     235,
-     255
-    ]
-   },
-   "project": "django"
-  },
-  {
-   "commit": "0f581cd29d42d1b5ed1dafb67794c2f3ce6705c9",
-   "control": true,
-   "deleted": {
-    "core/mail/__init__.py": [
+    "core/management/commands/syncdb.py": [
      24
-    ],
-    "core/mail/message.py": [
-     22,
-     309
-    ],
-    "middleware/common.py": [
-     6
-    ],
-    "utils/log.py": [
-     7
     ]
    },
+   "for": "0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a",
    "project": "django"
   },
   {
@@ -550,13 +546,14 @@
    "project": "sqlalchemy"
   },
   {
-   "commit": "e00937ec549ecc1d2cae49d4fe84fac3d758b6fb",
+   "commit": "8550a4c38629373baad853b3c37ca3bd92a2fe54",
    "control": true,
    "deleted": {
-    "orm/scoping.py": [
-     46
+    "testing/suite/test_types.py": [
+     7
     ]
    },
+   "for": "5b00c6555f67d0837ae64a33077dd87571fc1e0e",
    "project": "sqlalchemy"
   },
   {
@@ -579,24 +576,29 @@
    "project": "scrapy"
   },
   {
-   "commit": "0a4a92e84334770a3aca3a3c44985cb08692535c",
+   "commit": "7b34e08392b264c9c373dfaae7c334157dab46ca",
    "control": true,
    "deleted": {
-    "pipelines/images.py": [
-     14,
-     21
+    "tests/run.py": [
+     6,
+     7
     ]
    },
+   "for": "59e504a003b034b157c8ed8297b9992c79d62769",
    "project": "scrapy"
   },
   {
-   "commit": "9893a7fac62a5aa29cf2bbf3282742fbfac3b7c5",
+   "commit": "f59f1c8bc07dc378e7898ee94079d1def964d2fd",
    "control": true,
    "deleted": {
-    "utils/ssl.py": [
-     12
+    "trunk/scrapy/tests/test_utils_misc.py": [
+     3
+    ],
+    "trunk/scrapy/utils/misc.py": [
+     13
     ]
    },
+   "for": "a593af5f530500040cbece93f2e0221ef885bd46",
    "project": "scrapy"
   },
   {
@@ -621,23 +623,26 @@
    "project": "numpy"
   },
   {
-   "commit": "f898c600883d029dbad1da5529e4ea85abc3cc42",
+   "commit": "77f8ea3de6190178e78669d235c90c91bfee5e61",
    "control": true,
    "deleted": {
-    "_core/tests/test_multiarray.py": [
-     9299
+    "core/tests/test_unicode.py": [
+     8
     ]
    },
+   "for": "10985dc3458acd9d3286988dec1a27ece5cac25d",
    "project": "numpy"
   },
   {
-   "commit": "da62208cd64f98f4bf8bcf8f1935d8df27e941f8",
+   "commit": "b69609b1e2d236bb03a4c6e616783a0a19be7f9b",
    "control": true,
    "deleted": {
-    "linalg/_linalg.py": [
-     21
+    "lib/_datasource.py": [
+     271,
+     415
     ]
    },
+   "for": "026e0d2910ac89220ee7554debbf5fdaec5e621f",
    "project": "numpy"
   },
   {
@@ -988,226 +993,241 @@
    "project": "pytorch"
   },
   {
-   "commit": "3e85e5ab582d7ceef9d2b93c2e1943af1f7e49b9",
+   "commit": "d4f6bea5b7558201161a42b00cd194a255e4b899",
    "control": true,
    "deleted": {
-    "_functorch/_aot_autograd/functional_utils.py": [
-     12,
-     31
-    ],
-    "_functorch/_aot_autograd/schemas.py": [
-     26
+    "_functorch/_aot_autograd/runtime_wrappers.py": [
+     38
     ]
    },
+   "for": "4090cf24808c16d7b1bc17c49197214206b57971",
    "project": "pytorch"
   },
   {
-   "commit": "228d8c8b6560ee3762990f89d042dc95facdd43f",
+   "commit": "7e0863f7938e17bc330c2d6f1e2f6dc8999768c7",
    "control": true,
    "deleted": {
-    "_functorch/partitioners.py": [
-     16,
-     20,
-     38,
-     43,
-     46
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "c852529e6c30858acd5eef92acc508519e5d1c90",
-   "control": true,
-   "deleted": {
-    "profiler/_cupti/monitor.py": [
-     14,
-     99,
-     133
-    ],
-    "profiler/_cupti/monitor_trace.py": [
-     15
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "09c6345d74e57c787f4706c49d7a5611c3ad8601",
-   "control": true,
-   "deleted": {
-    "testing/_internal/optests/aot_autograd.py": [
-     5,
-     8
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "f140f8fb0667e29fa25a6285b4f1e8d1a4b33f65",
-   "control": true,
-   "deleted": {
-    "_inductor/kernel/flex_gemm/runtime.py": [
-     194
-    ],
-    "_inductor/kernel/flex_gemm/template.py": [
-     4
-    ],
-    "_inductor/lowering.py": [
-     8908
-    ],
-    "_vendor/quack/__init__.py": [
-     27
-    ],
-    "_vendor/quack/cache/__init__.py": [
-     76
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "03d15e7f75d67906200de0096fe6e01b33f3174a",
-   "control": true,
-   "deleted": {
-    "_functorch/_aot_autograd/input_output_analysis.py": [
-     27
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "5c70a4e9809b56254142f6cb1390eb7b5a494540",
-   "control": true,
-   "deleted": {
-    "_dynamo/utils.py": [
-     1311,
-     1312,
-     1313
-    ],
-    "_dynamo/variables/sets.py": [
-     20,
+    "_inductor/sizevars.py": [
      25
     ]
    },
+   "for": "48011be5b3a440077fa100b0bccbe0a56cd4f0e4",
    "project": "pytorch"
   },
   {
-   "commit": "92d9698c9792ea1a13b1c171d204bec6022ba5ca",
+   "commit": "1199af79fdea02dde42c021ad5c37c0794dd4dc1",
    "control": true,
    "deleted": {
-    "_dynamo/variables/constant.py": [
-     21,
-     174
+    "testing/_internal/common_distributed.py": [
+     5
+    ]
+   },
+   "for": "2aee18e06e6b2e51e30a6967bdf24ed865648725",
+   "project": "pytorch"
+  },
+  {
+   "commit": "783f8998b7d09f8e63aa79da2e56c9388a2e4dbe",
+   "control": true,
+   "deleted": {
+    "distributed/tensor/_redistribute.py": [
+     7,
+     12
+    ]
+   },
+   "for": "08d254024f3c23448e7702f0bcec6ad6016c9658",
+   "project": "pytorch"
+  },
+  {
+   "commit": "63b4ebb4e5c2c07d961d4fd0b511a7701f43a263",
+   "control": true,
+   "deleted": {
+    "distributed/_functional_collectives.py": [
+     3
     ],
-    "_dynamo/variables/lists.py": [
-     156,
-     706
+    "utils/_debug_mode.py": [
+     935
     ]
    },
+   "for": "bb0af84c16c79f24102636f59774afa398298f24",
    "project": "pytorch"
   },
   {
-   "commit": "13f309165ad2eb1e8b6703d71ff1095e9da48a26",
+   "commit": "e97896a1ee43135b1580d0ab227f0de4d9bd7d28",
    "control": true,
    "deleted": {
-    "_inductor/output_code.py": [
-     74
+    "_dynamo/utils.py": [
+     4180
     ]
    },
+   "for": "bfeb111c2a53a2d773be657e4f4b66b928fb39ea",
    "project": "pytorch"
   },
   {
-   "commit": "052f21f096bd93ef1ea383febbeae6ba74fd1d2b",
+   "commit": "652243aabbd382e051e11664aae0339381876f54",
    "control": true,
    "deleted": {
-    "_higher_order_ops/flex_attention.py": [
-     1476
+    "_dynamo/symbolic_convert.py": [
+     55
     ]
    },
+   "for": "f84f94741d9e50ea301c5d0b08670a4bd0241cf6",
    "project": "pytorch"
   },
   {
-   "commit": "5c06c4225f120d4a1b0d5f88e9960147ae7e73e1",
+   "commit": "3f0d46c8b0035a9c17419601ed7412d294f2c56f",
    "control": true,
    "deleted": {
-    "_dynamo/side_effects.py": [
+    "_inductor/codecache.py": [
+     37
+    ],
+    "_inductor/codegen/cuda/gemm_template.py": [
+     22
+    ]
+   },
+   "for": "cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79",
+   "project": "pytorch"
+  },
+  {
+   "commit": "aded2ebb90fe8ed6835fec65bf3c122548abb66f",
+   "control": true,
+   "deleted": {
+    "utils/_sympy/reference.py": [
+     4
+    ],
+    "utils/data/dataloader.py": [
+     20
+    ],
+    "utils/data/datapipes/dataframe/dataframes.py": [
+     2
+    ],
+    "utils/data/datapipes/iter/grouping.py": [
+     4
+    ],
+    "utils/data/datapipes/utils/common.py": [
+     9
+    ]
+   },
+   "for": "694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c",
+   "project": "pytorch"
+  },
+  {
+   "commit": "78827c5e002581f8305f03759ff6aa8579b2062a",
+   "control": true,
+   "deleted": {
+    "_inductor/compile_fx.py": [
+     107
+    ],
+    "_inductor/kernel/mm.py": [
+     22
+    ]
+   },
+   "for": "d144382dc96f109a6254c38734779e0a09fb7134",
+   "project": "pytorch"
+  },
+  {
+   "commit": "2a308c7dee73fa248629201ac2245042190cac56",
+   "control": true,
+   "deleted": {
+    "_inductor/analysis/device_info.py": [
+     2,
+     3,
+     5
+    ],
+    "_inductor/analysis/profile_analysis.py": [
+     9
+    ],
+    "_inductor/utils.py": [
+     63
+    ]
+   },
+   "for": "a1df0b42ce72f69b19b97b0fbd0581164814372b",
+   "project": "pytorch"
+  },
+  {
+   "commit": "e20736bf1d41bbe6c262b71cd795f7a914fa89a6",
+   "control": true,
+   "deleted": {
+    "onnx/_internal/_lazy_import.py": [
      31
     ]
    },
+   "for": "efc810c7d02f492eed5f1393ffd8c0b35b52e46f",
    "project": "pytorch"
   },
   {
-   "commit": "4b0ca472f3e7991ae9fafb629054c6dc00752a66",
+   "commit": "1f5cf19f56734aa92f1757b1afdbdbbdb198b807",
    "control": true,
    "deleted": {
-    "_higher_order_ops/triton_kernel_wrap.py": [
-     21
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "63266b31200c08e9d19b8a2bd9684410235859d3",
-   "control": true,
-   "deleted": {
-    "_functorch/_aot_autograd/functional_utils.py": [
-     12
+    "_inductor/codegen/cuda/cuda_cpp_scheduling.py": [
+     23
     ],
-    "_functorch/_aot_autograd/schemas.py": [
-     26
+    "_inductor/codegen/cuda/gemm_template.py": [
+     27
     ]
    },
+   "for": "0104ac0f6f32652d6299001709fd4aa2bff35a35",
    "project": "pytorch"
   },
   {
-   "commit": "703d775a75e4a788fa4df8b4fecb056f28b3a3bc",
+   "commit": "13339ce08690547f3da76d89bf15325de2bd6d46",
    "control": true,
    "deleted": {
-    "_subclasses/fake_impls.py": [
-     1898
+    "fx/experimental/symbolic_shapes.py": [
+     4
     ]
    },
+   "for": "cd021d048e4645d1bf9f193587ca0eda377a2721",
    "project": "pytorch"
   },
   {
-   "commit": "14cbf032a6744140c445157753528a8fdd1d6352",
+   "commit": "1a56609e75a31f92c55f5f74c7af92b6f1531aa5",
    "control": true,
    "deleted": {
-    "_subclasses/fake_impls.py": [
-     1900
+    "onnx/_internal/exporter/_torchlib/ops/__init__.py": [
+     6
     ]
    },
+   "for": "72755a4b7a3499f31b2959eeaa7beebd214e7a80",
    "project": "pytorch"
   },
   {
-   "commit": "708c961841470315ecf24e0350c77ee79bbf8272",
+   "commit": "e3b89ca1242796666c522115dfb937d9ec528297",
    "control": true,
    "deleted": {
-    "_inductor/codegen/cutlass/python_evt.py": [
-     2
+    "functional.py": [
+     2,
+     13
     ]
    },
+   "for": "76b044d7cb987081aaaf5b381b74c93543023f7f",
    "project": "pytorch"
   },
   {
-   "commit": "a38bba93193626e155fe0f13023f26173b6b007e",
+   "commit": "9fc721d22b21aa547c522c3645417f848fa34ff8",
    "control": true,
    "deleted": {
-    "_dynamo/variables/functions.py": [
-     646
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
-   "commit": "c624200abeaf42536c9168947747b18fb56e34b4",
-   "control": true,
-   "deleted": {
-    "_inductor/cpp_builder.py": [
-     2654
+    "_inductor/codecache.py": [
+     1330,
+     1334
     ],
-    "_inductor/runtime/triton_heuristics.py": [
-     1847
+    "_inductor/runtime/autotune_cache.py": [
+     211,
+     216
     ]
    },
+   "for": "58274e465535ce43008e8222cf662c2fa5ac7b3f",
+   "project": "pytorch"
+  },
+  {
+   "commit": "3bc073d7280d36eec2af3b1969c165b336a8ecae",
+   "control": true,
+   "deleted": {
+    "_inductor/codegen/cpp_wrapper_gpu.py": [
+     9,
+     11
+    ]
+   },
+   "for": "3406ac24d935e9bcbd7bf138435d0633d722baca",
    "project": "pytorch"
   },
   {
@@ -1257,13 +1277,18 @@
    "project": "mkdocs"
   },
   {
-   "commit": "e755aaed7ea47348a60495ab364d5483ab90a4a6",
+   "commit": "269ec0857a7b613a66e0634b7b68606f21bbacca",
    "control": true,
    "deleted": {
-    "tests/structure/page_tests.py": [
-     11
+    "__main__.py": [
+     13,
+     14,
+     15,
+     16,
+     17
     ]
    },
+   "for": "21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd",
    "project": "mkdocs"
   },
   {
@@ -1693,124 +1718,134 @@
    "project": "home-assistant"
   },
   {
-   "commit": "0d808063029cc46f936b9bf1a6eac03b151ab8a5",
+   "commit": "bb73ecc1f4d7fe2d997b1d1a8424f0076ab61d61",
    "control": true,
    "deleted": {
-    "components/kiosker/sensor.py": [
-     5,
-     7
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "c8933ada07431ee6522b55a288eab96838977719",
-   "control": true,
-   "deleted": {
-    "components/overkiz/executor.py": [
-     8
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "92accdd4d3d92a850a410a23dc3d6dfe3ad0d0b5",
-   "control": true,
-   "deleted": {
-    "components/overkiz/__init__.py": [
-     33
-    ],
-    "components/overkiz/config_flow.py": [
-     11,
-     28,
-     40
-    ],
-    "components/overkiz/coordinator.py": [
-     31
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "0b7a134fa66391884da9d72a62c3d4445add342b",
-   "control": true,
-   "deleted": {
-    "components/powerwall/sensor.py": [
-     36
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "0f1017d58072daf6c526c21ddd3151f576078540",
-   "control": true,
-   "deleted": {
-    "components/teslemetry/__init__.py": [
-     27,
-     37
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "b6d0525a7cd67fdd9d4422ed49b282f8cc992971",
-   "control": true,
-   "deleted": {
-    "components/weatherflow_cloud/entity.py": [
-     6
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "ca559c01c0c75e0ef3d807c33ea865423000f8c1",
-   "control": true,
-   "deleted": {
-    "components/teslemetry/services.py": [
-     8
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "0adc26cec8cea4f477878c62a6bb722ca74d544d",
-   "control": true,
-   "deleted": {
-    "components/duco/coordinator.py": [
-     12
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "7a1e91e47acf5b1642e0310e3a53168482941b57",
-   "control": true,
-   "deleted": {
-    "components/asuswrt/router.py": [
-     19
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "4d7a2358fa8ee5a470408c24b70889cefd3d0299",
-   "control": true,
-   "deleted": {
-    "components/radio_frequency/__init__.py": [
-     14,
-     16
-    ]
-   },
-   "project": "home-assistant"
-  },
-  {
-   "commit": "ebe80afbb8c0cf0016cbdefcb7141912d03b9924",
-   "control": true,
-   "deleted": {
-    "components/homeassistant_yellow/update.py": [
+    "helpers/config_validation.py": [
      24
     ]
    },
+   "for": "ba6ce28d3c068be4a0c949e879f742603f2dd72b",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "13dfd27b7ee581dbe24294eec02486268b2de435",
+   "control": true,
+   "deleted": {
+    "components/home_connect/utils.py": [
+     5
+    ]
+   },
+   "for": "2a11c413c7678a8e4e6c8c7abe3f8deb14727e78",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "167fb37929122507d60bc128bd171de610d6889a",
+   "control": true,
+   "deleted": {
+    "components/smhi/config_flow.py": [
+     7
+    ],
+    "components/smhi/weather.py": [
+     12,
+     13,
+     62
+    ]
+   },
+   "for": "2e8bc56be430d19a12651cef75a5468e7136a105",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "410ef8ce1447f91c87fc0404b92d35cfebf60f6e",
+   "control": true,
+   "deleted": {
+    "components/efergy/sensor.py": [
+     18,
+     24,
+     25
+    ]
+   },
+   "for": "59ade9cf933cafabc030738d263a35f964233d20",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "fc915dc1bf341b27f90925df5749278789218822",
+   "control": true,
+   "deleted": {
+    "components/group/sensor.py": [
+     39
+    ]
+   },
+   "for": "904b89df808d7a53cb5c70c67e0a43a905399a7d",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "7bf0fb9e489c76086c16fa32eaf2efed0f88dac4",
+   "control": true,
+   "deleted": {
+    "helpers/device_registry.py": [
+     659
+    ]
+   },
+   "for": "1de83140ab8592d927c5bafd7ae2aefd5eafb99a",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "f52876c7f6120cac5ffc68e910376d561fc0f8fa",
+   "control": true,
+   "deleted": {
+    "components/ezviz/switch.py": [
+     6,
+     9,
+     11
+    ]
+   },
+   "for": "5c4e47c127d3d8c0b1a9a609233f93cc2bceed68",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "1a38b9f66597703c12eaf891f9db1749d367b965",
+   "control": true,
+   "deleted": {
+    "components/mqtt/device_trigger.py": [
+     24,
+     38
+    ]
+   },
+   "for": "8ccb3b715199d690c9a11200a8aa7b3207296f4f",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "ce35324e7391f0e06c415f414e7a52276ff4d1d9",
+   "control": true,
+   "deleted": {
+    "components/config/entity_registry.py": [
+     8
+    ]
+   },
+   "for": "a27d483009a969cedd6156071811674c1e19b62a",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "e0b577f8bd6def01d91227b4960b051636f465d9",
+   "control": true,
+   "deleted": {
+    "components/zwave_js/fan.py": [
+     34
+    ]
+   },
+   "for": "126320529e2153c11c2b3897689180a103e25712",
+   "project": "home-assistant"
+  },
+  {
+   "commit": "c6157d55208017a03cc209e950e51776ac146be8",
+   "control": true,
+   "deleted": {
+    "components/tuya/__init__.py": [
+     19
+    ]
+   },
+   "for": "7516db3600af10c04954b19ffae836c80ac2208c",
    "project": "home-assistant"
   },
   {
@@ -2223,147 +2258,158 @@
    "project": "mypy"
   },
   {
-   "commit": "0ce09a170e4b6a57e32080fabeb786c9a1e02003",
+   "commit": "ece4d41e2c1b8e67fd099291c54562020d24ae7e",
    "control": true,
    "deleted": {
-    "semanal_typeddict.py": [
-     6,
-     12
+    "fastparse.py": [
+     7
     ]
    },
+   "for": "985dc7f5b03f384066d91e54065d21cfbc063edd",
    "project": "mypy"
   },
   {
-   "commit": "938dbe2fe79359e6d97ff5319a40b61f7af446fd",
+   "commit": "5d59e4340446a5bd187ae9388bb1cb6c706bbb0a",
    "control": true,
    "deleted": {
-    "typeops.py": [
-     331
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "37ee4323e574668c083c5b4d9d1f272591e3a3aa",
-   "control": true,
-   "deleted": {
-    "semanal_enum.py": [
-     8
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "6f0e77b85910f0c64b6a1d5f080c944243cf8947",
-   "control": true,
-   "deleted": {
-    "parse.py": [
-     35
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "9b96cbe2a81e2844be5fc329f28afaf863680810",
-   "control": true,
-   "deleted": {
-    "maptype.py": [
-     31
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "0ea16df0c86243e095b4aab1b45e0179dd4c3f14",
-   "control": true,
-   "deleted": {
-    "nativeparse.py": [
-     22,
-     27
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "dd851f559e4d77b4ab2e53c84fa43b5b383c4f39",
-   "control": true,
-   "deleted": {
-    "semanal.py": [
-     198
-    ],
-    "typeanal.py": [
-     52
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "1e96fb723793fd4c86fa8772d2e3516bd1668587",
-   "control": true,
-   "deleted": {
-    "checker.py": [
-     111
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "aa9b516d9139637fda5f1cb8392e0c5afaf599e6",
-   "control": true,
-   "deleted": {
-    "build.py": [
-     21,
-     47
-    ],
-    "build_worker/worker.py": [
-     23,
-     29,
-     51
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "3b2b1dda51ddc43d4f81be7877ba3b0e3908f0da",
-   "control": true,
-   "deleted": {
-    "modulefinder.py": [
-     18
-    ]
-   },
-   "project": "mypy"
-  },
-  {
-   "commit": "ee9c9e1ac9a805952949173677b8695ef70856c4",
-   "control": true,
-   "deleted": {
-    "metastore.py": [
+    "plugins/enums.py": [
      20
     ]
    },
+   "for": "a794ae3eebfb1c36efd1fa5207cf072a1725b8d0",
    "project": "mypy"
   },
   {
-   "commit": "db2faa7a16153ae0e7100bd60206f89e3ee69a55",
+   "commit": "dc42e288cc8eb8ae409a6e678873353a84dabc59",
    "control": true,
    "deleted": {
-    "build_worker/worker.py": [
-     51
+    "checker.py": [
+     28
     ]
    },
+   "for": "4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9",
    "project": "mypy"
   },
   {
-   "commit": "e7f604418f9cb5dabd88e4d249769422219c767f",
+   "commit": "409d294dc1745d30f958631b2ddebdc9a7d262ff",
    "control": true,
    "deleted": {
-    "build.py": [
-     175
+    "test/testtypes.py": [
+     26
+    ]
+   },
+   "for": "39570250e35151e387e6e1daf08b4f4e4262726e",
+   "project": "mypy"
+  },
+  {
+   "commit": "668256364bc320a371e0a705436f1a700a724edc",
+   "control": true,
+   "deleted": {
+    "meet.py": [
+     1027
     ],
-    "test/teststubinfo.py": [
+    "plugins/functools.py": [
+     10
+    ]
+   },
+   "for": "3518f2499f5677792888bc97484cc53404472fca",
+   "project": "mypy"
+  },
+  {
+   "commit": "259c822938c4d3461ba80e8162faf082d487162a",
+   "control": true,
+   "deleted": {
+    "test/testsubtypes.py": [
      5
     ]
    },
+   "for": "2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3",
+   "project": "mypy"
+  },
+  {
+   "commit": "f656efc07c3d1e167d2d6873ffbfe254aa7225ff",
+   "control": true,
+   "deleted": {
+    "partially_defined.py": [
+     3
+    ]
+   },
+   "for": "4471c7e76f27ee51eb8d47a4803097ec15c62128",
+   "project": "mypy"
+  },
+  {
+   "commit": "885e361b1cf97260d80e9dfa4e494ff362f0edff",
+   "control": true,
+   "deleted": {
+    "applytype.py": [
+     7
+    ],
+    "expandtype.py": [
+     5,
+     39
+    ],
+    "typevartuples.py": [
+     7
+    ]
+   },
+   "for": "13bd201586e837962239dbdca8eda1f9966ebfc2",
+   "project": "mypy"
+  },
+  {
+   "commit": "ffd78df93d058962f9a2007f54412783bc760550",
+   "control": true,
+   "deleted": {
+    "api.py": [
+     50
+    ]
+   },
+   "for": "78706b6e19439349b9b50a631d3d3ccbfa6e551e",
+   "project": "mypy"
+  },
+  {
+   "commit": "34e63a1a73210715f96480117022d379f869a4a9",
+   "control": true,
+   "deleted": {
+    "test/testpythoneval.py": [
+     16,
+     20,
+     24
+    ]
+   },
+   "for": "0b7597cebcfdbe038f02c1c123c164712ab47cd1",
+   "project": "mypy"
+  },
+  {
+   "commit": "ae374af9c3f79c8f8c077687dde5ba30f742d8d8",
+   "control": true,
+   "deleted": {
+    "build.py": [
+     35
+    ]
+   },
+   "for": "8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6",
+   "project": "mypy"
+  },
+  {
+   "commit": "a702c401a6d1aa21b3575a18f7432328d52a9963",
+   "control": true,
+   "deleted": {
+    "checker.py": [
+     52
+    ]
+   },
+   "for": "9a92899e7c8416d43196d8bf424e7e2d86f27f0d",
+   "project": "mypy"
+  },
+  {
+   "commit": "127eb5a2e2bb4ece83e2c4eb1015018cb4117a80",
+   "control": true,
+   "deleted": {
+    "build.py": [
+     24
+    ]
+   },
+   "for": "7c820a5264c3660e7681be491d2cc43743e50a31",
    "project": "mypy"
   },
   {
@@ -2452,75 +2498,69 @@
    "project": "ansible"
   },
   {
-   "commit": "10186793b31b9d2cfc6b3edbdc2e0a1fb6606101",
+   "commit": "24aac5036934f65e2cb0b0e1a30f306c6b1f24e6",
    "control": true,
    "deleted": {
-    "plugins/strategy/__init__.py": [
-     32
-    ]
-   },
-   "project": "ansible"
-  },
-  {
-   "commit": "cef01730fb97b2a5897cffc02504c7dcaffcb0a2",
-   "control": true,
-   "deleted": {
-    "_internal/_ssh/_ssh_agent.py": [
+    "utils/encrypt.py": [
      7
     ]
    },
+   "for": "4d409888762ca9ca0ae2d67153be5f21a77f5149",
    "project": "ansible"
   },
   {
-   "commit": "ff6b7e404a79ec98ecf99d41e923b95ae9d4fa2d",
+   "commit": "a79ca57d228c7ae6871ce87075e63ffa50777e69",
    "control": true,
    "deleted": {
-    "module_utils/common/collections.py": [
-     9
-    ],
-    "module_utils/urls.py": [
-     66
+    "plugins/connection/aws_ssm.py": [
+     149
     ]
    },
+   "for": "af3603f9eefc881f4cffb110fe26568c215d2866",
    "project": "ansible"
   },
   {
-   "commit": "3adecacccf408960128d7cc122e8212a88ae4e9b",
+   "commit": "0d67a49d5a7a4f8c0ca90cb373ea4ef6b48067eb",
    "control": true,
    "deleted": {
-    "modules/apt_key.py": [
-     182
-    ],
-    "modules/apt_repository.py": [
-     189
-    ],
-    "modules/get_url.py": [
-     381
-    ],
-    "modules/rpm_key.py": [
-     99
+    "modules/network/nxos/nxos_bgp.py": [
+     366
     ]
    },
+   "for": "a5d6d3b9afe87542967c98a8ff5a54354ecf3de8",
    "project": "ansible"
   },
   {
-   "commit": "1071baca607be4c273a7e3dfefaf5e2fd7433b5e",
+   "commit": "8068f23bad4d0fb8891e5dc1855f8b39e8935e88",
    "control": true,
    "deleted": {
-    "executor/module_common.py": [
-     60
-    ]
-   },
-   "project": "ansible"
-  },
-  {
-   "commit": "a51536f311d937ee92f7185fac445ca39b2efefa",
-   "control": true,
-   "deleted": {
-    "galaxy/collection/concrete_artifact_manager.py": [
+    "executor/playbook_executor.py": [
      34
     ]
    },
+   "for": "58f387a6dd7f53770c50c788ff083184bd9ea682",
+   "project": "ansible"
+  },
+  {
+   "commit": "6e825e8c227c815d75804fad9f32739a7f3c9ebd",
+   "control": true,
+   "deleted": {
+    "template/__init__.py": [
+     254
+    ]
+   },
+   "for": "79a1bca0108d74f421875d38678e5988630ffd9c",
+   "project": "ansible"
+  },
+  {
+   "commit": "5b0b1f8da6d713410037584679ebe99a0ce099f7",
+   "control": true,
+   "deleted": {
+    "constants.py": [
+     27
+    ]
+   },
+   "for": "49e17b8ff67ff4d645c4ad2d0e80500d20579f8c",
    "project": "ansible"
   },
   {
@@ -2892,91 +2932,85 @@
    "project": "dagster"
   },
   {
-   "commit": "61e20b405dc907f8b0f1dd3eea97a2ed269f97aa",
+   "commit": "a3d98bfb8b626b1464cf7bbe2c132724e36d9f8b",
    "control": true,
    "deleted": {
-    "_core/definitions/input.py": [
-     4
+    "_serdes/serdes.py": [
+     51
     ]
    },
+   "for": "95d57364142065f860d478e85123d9ff130d79f5",
    "project": "dagster"
   },
   {
-   "commit": "cd63fc1642a174e0758f1be7dddf8ad4daed3609",
+   "commit": "559fd22e64fe77fdcd8cdfa4276af994c707cf82",
    "control": true,
    "deleted": {
-    "_core/definitions/instigation_logger.py": [
-     10
+    "_core/definitions/metadata/__init__.py": [
+     50,
+     113
     ]
    },
+   "for": "5f961bf949c9f78a2a67ae81346fe227defa7add",
    "project": "dagster"
   },
   {
-   "commit": "dfef674b854723e4d75c15449855cd88b2014344",
+   "commit": "7e727515db4e33c4c22bd529065037957db56cc2",
    "control": true,
    "deleted": {
-    "_core/execution/context/invocation.py": [
-     22
-    ],
-    "_core/execution/context/system.py": [
-     72
-    ],
-    "_core/workspace/context.py": [
-     109
+    "core/execution/plan/local_external_step_main.py": [
+     7,
+     8
     ]
    },
+   "for": "7d6bc5a19c7ba708171841b5f798ce8937ce320f",
    "project": "dagster"
   },
   {
-   "commit": "c3137f11d7eae5169c0a96ab31b86c4e5d0562d4",
+   "commit": "d8474c4ef84e999d61bd4894be111a3a3a8e4e72",
    "control": true,
    "deleted": {
-    "_core/execution/context/invocation.py": [
-     22
-    ],
-    "_core/execution/context/system.py": [
-     72
-    ],
-    "_core/workspace/context.py": [
-     109
-    ]
-   },
-   "project": "dagster"
-  },
-  {
-   "commit": "416b1c612954dc080ca57d64a20b9fcf8e4112d6",
-   "control": true,
-   "deleted": {
-    "components/resolved/base.py": [
-     7
-    ]
-   },
-   "project": "dagster"
-  },
-  {
-   "commit": "1c3b9c4fd83a4f5e8a70067d56e64839ac314538",
-   "control": true,
-   "deleted": {
-    "components/core/decl.py": [
+    "core/definitions/pipeline.py": [
      12
     ]
    },
+   "for": "c92f467c137adcce522073067f55bb5ed83b445b",
    "project": "dagster"
   },
   {
-   "commit": "ed6570d737cbe6cfa25dfd561f43c2ea23a18c69",
+   "commit": "067413d85e00ce61c0d18fc5290c5535368142c1",
    "control": true,
    "deleted": {
-    "components/core/component_tree.py": [
-     243
-    ],
-    "components/core/defs_module.py": [
-     221
-    ],
-    "components/testing/deprecated/utils.py": [
-     21
+    "core/storage/event_log/migration.py": [
+     1
     ]
    },
+   "for": "42a8f5f837307dd3edce2bc7f798438e3d2ba8b8",
+   "project": "dagster"
+  },
+  {
+   "commit": "9186c7e0a07af89c3d83c1a8108984e1d600bb97",
+   "control": true,
+   "deleted": {
+    "core/storage/intermediate_store.py": [
+     7
+    ],
+    "core/storage/system_storage.py": [
+     5
+    ]
+   },
+   "for": "c6654f41418ccb489f68105094e38470bbc2e165",
+   "project": "dagster"
+  },
+  {
+   "commit": "fdae88bce5465e69d89b09d5b0dcd8f73606b3bc",
+   "control": true,
+   "deleted": {
+    "__init__.py": [
+     64
+    ]
+   },
+   "for": "7cf2056dee3ac6ad0b572a944006c5d883d4a6d0",
    "project": "dagster"
   }
  ]

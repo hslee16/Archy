@@ -1,0 +1,282 @@
+{
+ "ansible@49e17b8ff67ff4d645c4ad2d0e80500d20579f8c": {
+  "label": "cycle_fix",
+  "why": "Message: unused import of ansible.constants removed 'so that we don't have circular imports'."
+ },
+ "ansible@4d409888762ca9ca0ae2d67153be5f21a77f5149": {
+  "label": "not_a_cycle_fix",
+  "why": "Circular import is avoided by a new TYPE_CHECKING import; the deleted line is the unrelated __future__ boilerplate import."
+ },
+ "ansible@58f387a6dd7f53770c50c788ff083184bd9ea682": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular import'; the encrypt import moves from module top into the function, with a comment naming the circle."
+ },
+ "ansible@79a1bca0108d74f421875d38678e5988630ffd9c": {
+  "label": "cycle_fix",
+  "why": "Message 'avoid circular import'; the utils.listify import is deferred from module top into the method."
+ },
+ "ansible@a5d6d3b9afe87542967c98a8ff5a54354ecf3de8": {
+  "label": "cycle_fix",
+  "why": "Message 'Remove unused+circular import'; deletes listify's import of ansible.template, which imports listify."
+ },
+ "ansible@af3603f9eefc881f4cffb110fe26568c215d2866": {
+  "label": "not_a_cycle_fix",
+  "why": "Revert whose stated circular dependency is between collections (netcommon and arista.eos) at install level, not an import circle in-tree."
+ },
+ "dagster@42a8f5f837307dd3edce2bc7f798438e3d2ba8b8": {
+  "label": "cycle_fix",
+  "why": "Message says the setup is prone to circular dependencies; loadable_target_origin drops its code_pointer import as code_pointer starts importing it."
+ },
+ "dagster@5f961bf949c9f78a2a67ae81346fe227defa7add": {
+  "label": "outside_scan",
+  "why": "Revert of a feature; the quoted ImportError names dagster_graphql.implementation.events as the partially initialized module, outside src_dir."
+ },
+ "dagster@7cf2056dee3ac6ad0b572a944006c5d883d4a6d0": {
+  "label": "cycle_fix",
+  "why": "Message 'Remove circular dependency'; the function-level import of system_config.types in pipeline.py is replaced by moving the module."
+ },
+ "dagster@7d6bc5a19c7ba708171841b5f798ce8937ce320f": {
+  "label": "cycle_fix",
+  "why": "Message: the alert import is moved out of dagster.utils because it is 'very likely to get circular dependencies'."
+ },
+ "dagster@95d57364142065f860d478e85123d9ff130d79f5": {
+  "label": "cycle_fix",
+  "why": "Message cites circular import errors; the AssetSelection import in dep_operators moves under TYPE_CHECKING with ImportFrom."
+ },
+ "dagster@c6654f41418ccb489f68105094e38470bbc2e165": {
+  "label": "cycle_fix",
+  "why": "Validation helpers and their funcsigs import move to decorator_utils 'to prevent circular imports'; deleted line is only the moved funcsigs import."
+ },
+ "dagster@c92f467c137adcce522073067f55bb5ed83b445b": {
+  "label": "not_a_cycle_fix",
+  "why": "'Circular dependency/memory leak' here is an object reference cycle between handle and repository, not an import circle."
+ },
+ "django@0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a": {
+  "label": "cycle_fix",
+  "why": "Message 'Fixed circular import problem'; the contenttypes.generic import is deferred into the function."
+ },
+ "django@8f4eee177785cba27d6181840206ff2f164f2960": {
+  "label": "cycle_fix",
+  "why": "SettingsReference moves to django.conf, removing the function-level imports of migrations.writer, to reduce circular imports."
+ },
+ "django@99b3ab2781e8f8da2ce77a07627da862d3c450dd": {
+  "label": "cycle_fix",
+  "why": "Functions stop importing the django.db.models package and use specific submodules 'to reduce the risk of circular imports'."
+ },
+ "django@9c6879284315d5119942355c340c3e48f6c65882": {
+  "label": "cycle_fix",
+  "why": "Message 'Avoided circular import between forms, models, and utils' choices'; the enums import is deferred into the function."
+ },
+ "django@b355e98a5091a76ad4b8657a6a971e7e0595aa26": {
+  "label": "not_a_cycle_fix",
+  "why": "Message only says the old error handling made circular imports harder to diagnose; deleted import is an unused helper."
+ },
+ "django@b9e50e47742f67dcf3c37aad989b350e8255154e": {
+  "label": "not_a_cycle_fix",
+  "why": "PostGIS circular import is fixed by making validators a cached_property; the deleted import line only gains cached_property."
+ },
+ "django@f6363bc62849f44df655bd9a7723fc30849ee915": {
+  "label": "cycle_fix",
+  "why": "Message 'Fixed potential circular import'; the Session import moves to the bottom of the module with a comment."
+ },
+ "home-assistant@126320529e2153c11c2b3897689180a103e25712": {
+  "label": "not_a_cycle_fix",
+  "why": "Typing refactor; the deleted line only drops the zha typing alias module, whose project imports are all under TYPE_CHECKING."
+ },
+ "home-assistant@1de83140ab8592d927c5bafd7ae2aefd5eafb99a": {
+  "label": "cycle_fix",
+  "why": "Message 'Avoid circular import'; the function-level import of helpers.event is deleted and call_later used directly."
+ },
+ "home-assistant@2a11c413c7678a8e4e6c8c7abe3f8deb14727e78": {
+  "label": "not_a_cycle_fix",
+  "why": "'Fixed circular import' is a squash bullet in a feature PR; every deleted import line is just rewritten to import more names."
+ },
+ "home-assistant@2e8bc56be430d19a12651cef75a5468e7136a105": {
+  "label": "not_a_cycle_fix",
+  "why": "'Fix circular imports' is a squash bullet in a feature PR; deleted lines are renames and unused typing/ConfigEntry imports."
+ },
+ "home-assistant@59ade9cf933cafabc030738d263a35f964233d20": {
+  "label": "cycle_fix",
+  "why": "HomeAssistantSpotifyData relocated to models 'to avoid circular import'; imports from the package __init__ are deleted."
+ },
+ "home-assistant@5c4e47c127d3d8c0b1a9a609233f93cc2bceed68": {
+  "label": "cycle_fix",
+  "why": "Message: imports from the bluetooth package __init__ replaced by submodule imports 'to avoid future circular imports'."
+ },
+ "home-assistant@7516db3600af10c04954b19ffae836c80ac2208c": {
+  "label": "cycle_fix",
+  "why": "websocket_api imports leave network/__init__ and are deferred; comment names the circle http->network->websocket_api->http."
+ },
+ "home-assistant@8ccb3b715199d690c9a11200a8aa7b3207296f4f": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular import loop'; the entity_platform import in helpers/entity.py moves under TYPE_CHECKING."
+ },
+ "home-assistant@904b89df808d7a53cb5c70c67e0a43a905399a7d": {
+  "label": "cycle_fix",
+  "why": "'Really fix the circular import'; helpers/typing.py defers its import of homeassistant.core into a function."
+ },
+ "home-assistant@a27d483009a969cedd6156071811674c1e19b62a": {
+  "label": "not_a_cycle_fix",
+  "why": "'Fix circular import' is a squash bullet in a typing PR; the deleted lines are imports rewritten with renamed or extra names."
+ },
+ "home-assistant@ba6ce28d3c068be4a0c949e879f742603f2dd72b": {
+  "label": "not_a_cycle_fix",
+  "why": "'fix circular import' is a squash bullet in a feature PR; deleted lines are a dataclass import and a const import rewritten."
+ },
+ "mkdocs@21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd": {
+  "label": "cycle_fix",
+  "why": "Message says not building the schema on import eliminates circular imports; config/__init__ drops its import of config.defaults."
+ },
+ "mypy@0b7597cebcfdbe038f02c1c123c164712ab47cd1": {
+  "label": "not_a_cycle_fix",
+  "why": "About how mypy analyses indirect imports within import cycles in user code, not a circle among mypy's own modules."
+ },
+ "mypy@13bd201586e837962239dbdca8eda1f9966ebfc2": {
+  "label": "not_a_cycle_fix",
+  "why": "Message only says logic was copied to avoid cyclic imports; the deleted imports are cleanup of names no longer used."
+ },
+ "mypy@2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3": {
+  "label": "cycle_fix",
+  "why": "Message 'Solve import cycles in expandtype and testtypes.py'; from-imports replaced by module imports with a comment."
+ },
+ "mypy@3518f2499f5677792888bc97484cc53404472fca": {
+  "label": "not_a_cycle_fix",
+  "why": "Pure refactor; message says it 'didn't add new import cycles' and the deleted imports follow the moved function."
+ },
+ "mypy@39570250e35151e387e6e1daf08b4f4e4262726e": {
+  "label": "cycle_fix",
+  "why": "Message says the typeops import cycle grows; plugin.py moves its messages and tvar_scope imports under TYPE_CHECKING."
+ },
+ "mypy@4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9": {
+  "label": "not_a_cycle_fix",
+  "why": "Message says a further move 'would result in import cycles' and was not done; deleted lines are imports rewritten."
+ },
+ "mypy@4471c7e76f27ee51eb8d47a4803097ec15c62128": {
+  "label": "cycle_fix",
+  "why": "Message: 'removes an ugly import and simplifies an import cycle in mypy'; the deferred typeops import in expandtype is deleted."
+ },
+ "mypy@78706b6e19439349b9b50a631d3d3ccbfa6e551e": {
+  "label": "cycle_fix",
+  "why": "Message 'Move an import to avoid cyclic imports'; import mypy.typeops is deferred into the function."
+ },
+ "mypy@7c820a5264c3660e7681be491d2cc43743e50a31": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular dependency issues'; types.py changes 'from mypy import nodes' to 'import mypy.nodes'."
+ },
+ "mypy@8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6": {
+  "label": "not_a_cycle_fix",
+  "why": "About fine-grained incremental support for import cycles in the code mypy analyses."
+ },
+ "mypy@985dc7f5b03f384066d91e54065d21cfbc063edd": {
+  "label": "not_a_cycle_fix",
+  "why": "Parallel type checking feature; the cycle mention is a crash on star imports in analysed import cycles."
+ },
+ "mypy@9a92899e7c8416d43196d8bf424e7e2d86f27f0d": {
+  "label": "not_a_cycle_fix",
+  "why": "About the order in which mypy processes modules of an import cycle in analysed code."
+ },
+ "mypy@a794ae3eebfb1c36efd1fa5207cf072a1725b8d0": {
+  "label": "cycle_fix",
+  "why": "Message 'to break import cycle'; plugins/enums.py stops importing mypy.checker and uses checker_shared."
+ },
+ "numpy@026e0d2910ac89220ee7554debbf5fdaec5e621f": {
+  "label": "python2_implicit",
+  "why": "'work around some cyclic imports'; the bare 'import numeric as _nc' inside numpy.core is moved into functions."
+ },
+ "numpy@10985dc3458acd9d3286988dec1a27ece5cac25d": {
+  "label": "python2_implicit",
+  "why": "'break cyclic imports'; bare sibling imports 'import capi_maps' and 'import rules' in f2py are moved into functions."
+ },
+ "pydantic@7a06736eadc79dd743bb01ff9530792bdf2d03ad": {
+  "label": "not_a_cycle_fix",
+  "why": "Squash bullet about placing the new Schema file so as to avoid circular imports; deleted import lines are only rewritten."
+ },
+ "pydantic@96876ef7c81999b0cdb8a1edf7599e754e14a78c": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular import with validate_call'; _generate_schema drops its import of _validate_call."
+ },
+ "pytorch@0104ac0f6f32652d6299001709fd4aa2bff35a35": {
+  "label": "not_a_cycle_fix",
+  "why": "Third-party click import deferred to stop an ImportError in a circular-import linter; no circle among torch modules."
+ },
+ "pytorch@08d254024f3c23448e7702f0bcec6ad6016c9658": {
+  "label": "not_a_cycle_fix",
+  "why": "Refactor that adds local imports; the deleted line is an existing local builder import rewritten with one more name."
+ },
+ "pytorch@2aee18e06e6b2e51e30a6967bdf24ed865648725": {
+  "label": "not_a_cycle_fix",
+  "why": "Refactor that adds local imports; the deleted line is an existing local builder import rewritten with one more name."
+ },
+ "pytorch@3406ac24d935e9bcbd7bf138435d0633d722baca": {
+  "label": "cycle_fix",
+  "why": "Message 'fix circular import in torch/distributed/utils.py'; the torch.nn.parallel imports are deferred into functions."
+ },
+ "pytorch@4090cf24808c16d7b1bc17c49197214206b57971": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular import in mkldnn_lowerings'; the registration call and its import in lowering.py are rearranged."
+ },
+ "pytorch@48011be5b3a440077fa100b0bccbe0a56cd4f0e4": {
+  "label": "cycle_fix",
+  "why": "Message 'Prevent circular imports in triton_kernel_wrap'; the torch._inductor.dependencies import is deferred."
+ },
+ "pytorch@58274e465535ce43008e8222cf662c2fa5ac7b3f": {
+  "label": "cycle_fix",
+  "why": "Message: dynamo's imports of torch.onnx.operators cause a circular dependency since ONNX depends on dynamo; they are deleted."
+ },
+ "pytorch@694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c": {
+  "label": "cycle_fix",
+  "why": "Config moved so graph_module can import it at top without a circular import; the deferred torch._dynamo import is deleted."
+ },
+ "pytorch@72755a4b7a3499f31b2959eeaa7beebd214e7a80": {
+  "label": "not_a_cycle_fix",
+  "why": "Circular import avoided by turning a mapping into a function; the deleted line is a typing import rewritten."
+ },
+ "pytorch@76b044d7cb987081aaaf5b381b74c93543023f7f": {
+  "label": "not_static",
+  "why": "The early import that caused the cycle situation was made by __import__ on a module name string; replaced by find_spec."
+ },
+ "pytorch@a1df0b42ce72f69b19b97b0fbd0581164814372b": {
+  "label": "cycle_fix",
+  "why": "Message 'Lazy import to avoid circular import issue'; torch.distributed.tensor imports deferred into functions."
+ },
+ "pytorch@bb0af84c16c79f24102636f59774afa398298f24": {
+  "label": "not_a_cycle_fix",
+  "why": "Refactor that swaps local imports; deleted local imports of BuiltinVariable are replaced, not deferred to break a circle."
+ },
+ "pytorch@bfeb111c2a53a2d773be657e4f4b66b928fb39ea": {
+  "label": "not_a_cycle_fix",
+  "why": "Refactor that adds local imports; the deleted line is a local BuiltinVariable import replaced by the builder import."
+ },
+ "pytorch@cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79": {
+  "label": "cycle_fix",
+  "why": "Registration helpers move out of _ops/utils.py 'to avoid circular import issues' with sharding_propagator."
+ },
+ "pytorch@cd021d048e4645d1bf9f193587ca0eda377a2721": {
+  "label": "cycle_fix",
+  "why": "Message 'Fix circular imports'; the torch.compiler._cache import in pgo.py is deferred."
+ },
+ "pytorch@d144382dc96f109a6254c38734779e0a09fb7134": {
+  "label": "cycle_fix",
+  "why": "Config moved so graph_module can import it at top without a circular import; the deferred torch._dynamo import is deleted."
+ },
+ "pytorch@efc810c7d02f492eed5f1393ffd8c0b35b52e46f": {
+  "label": "not_a_cycle_fix",
+  "why": "Fixed by populating a map lazily instead of at import time; the deleted lines are import lines rewritten, not deferred."
+ },
+ "pytorch@f84f94741d9e50ea301c5d0b08670a4bd0241cf6": {
+  "label": "not_a_cycle_fix",
+  "why": "Refactor that adds local builder imports; deleted lines are imports rewritten or no longer used."
+ },
+ "scrapy@59e504a003b034b157c8ed8297b9992c79d62769": {
+  "label": "cycle_fix",
+  "why": "Message: code removed from scrapy.link 'to avoid cyclic imports' from contrib.linkextractors.sgml; that import is deleted."
+ },
+ "scrapy@a593af5f530500040cbece93f2e0221ef885bd46": {
+  "label": "cycle_fix",
+  "why": "Message 'fixed cyclic import between scrapy.core.engine and scrapy.utils.db'; the engine import is deferred."
+ },
+ "sqlalchemy@5b00c6555f67d0837ae64a33077dd87571fc1e0e": {
+  "label": "cycle_fix",
+  "why": "Message 'Corrected silly circular import'; postgresql/base.py drops its import of .hstore, which imports .base."
+ }
+}
