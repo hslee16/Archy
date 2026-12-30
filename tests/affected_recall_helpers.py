@@ -16,7 +16,7 @@ import affected_recall as ar  # ty: ignore[unresolved-import]  (added to sys.pat
 __all__ = ["ar"]
 
 
-IDENTITY = {"version": "archy 1", "commit": "abc", "dirty": False}
+IDENTITY = {"version": "archy 1", "commit": "abc", "dirty": False, "on_main": True}
 
 
 def write(path: Path, rows: list[dict]) -> None:
@@ -84,20 +84,20 @@ GIT_ENV = {
 }
 
 
+def git_in(repo: Path, *args: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=GIT_ENV
+    )
+    return done.stdout.strip()
+
+
 def commits(repo: Path, count: int) -> list[str]:
     """A repository with `count` empty commits; their hashes, oldest first."""
-
-    def run(*args: str) -> str:
-        done = subprocess.run(
-            ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=GIT_ENV
-        )
-        return done.stdout.strip()
-
-    run("init", "-q")
+    git_in(repo, "init", "-q")
     made = []
     for number in range(count):
-        run("commit", "-q", "--allow-empty", "-m", str(number))
-        made.append(run("rev-parse", "HEAD"))
+        git_in(repo, "commit", "-q", "--allow-empty", "-m", str(number))
+        made.append(git_in(repo, "rev-parse", "HEAD"))
     return made
 
 

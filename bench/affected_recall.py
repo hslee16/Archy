@@ -16,11 +16,12 @@ Stages, run in this order (`docs/research/AFFECTED_RECALL_PREREG.md` fixes the r
 `run` keeps one ledger per project under `bench/cache/affected_recall/`, so several
 projects can run at once in separate processes, and running it again resumes.
 
-archy:owns        archy_identity, clone_of, diagnose, is_safe, is_whole, key, main,
+archy:owns        archy_identity, breadth, clone_of, diagnose, is_safe, key, main,
                   measure, misses, outcome, reference_table, report, run, select,
                   units, universe
-archy:gates       exit 130 (hardcoded), non-zero exit (config:done.returncode),
-                  non-zero exit (hardcoded)
+archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
+                  non-zero exit (config:done.returncode), non-zero exit (hardcoded),
+                  non-zero exit (param:identity)
 """
 
 from __future__ import annotations
@@ -65,6 +66,8 @@ NOT_SAFE_BELOW = 0.95
 MIN_ANSWERED = 0.95
 MIN_JUDGED = 300
 MIN_NARROW = 30
+# A selection is narrow when it holds under this share of the commit's test files.
+NARROW_BELOW = 0.5
 # The files the paper's regex-based selector missed, as (project, end of the path).
 CANARIES = (
     ("loguru", "tests/test_defaults.py"),
@@ -174,13 +177,16 @@ def _archy(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 def archy_identity() -> dict:
-    """Which archy is being measured: its version, the commit of this checkout, and
-    whether tracked files differ from that commit."""
+    """Which archy is being measured: its version, the commit of this checkout,
+    whether tracked files differ from that commit, and whether the commit is on
+    `origin/main`. archy runs from this checkout, so these are what it is."""
     here = ("-C", str(REPO_ROOT))
+    on_main = git(*here, "merge-base", "--is-ancestor", "HEAD", "origin/main")
     return {
         "version": _must(_archy("--version")).strip(),
         "commit": _must(git(*here, "rev-parse", "HEAD")).strip(),
         "dirty": bool(_must(git(*here, "status", "--porcelain", "--untracked-files=no")).strip()),
+        "on_main": on_main.returncode == 0,
     }
 
 
@@ -263,35 +269,31 @@ REFUSAL_EXIT = 2
 
 
 def _arm_outcome(arm: dict) -> str:
-    if arm["usage"]:
+    if arm["usage"] or arm["exit"] < 0:
         return "failure"
     return {0: "selection", REFUSAL_EXIT: "refusal"}.get(arm["exit"], "crash")
 
 
-def outcome(row: dict) -> str:
-    """What `affected` gave for the commit.
+def outcome(row: dict, arm: str = VERDICT_ARM) -> str:
+    """What `affected` gave for the commit in one arm.
 
-    - "selection": exit 0 in both arms, and the JSON form answered too.
-    - "refusal": exit 2 in both arms; archy says why it will not answer.
-    - "crash": any other exit code in both arms; archy's own defect.
-    - "failure": the harness's fault, or nothing to judge: a command line archy did
-      not accept, arms that disagree, a selection whose JSON form failed.
+    - "selection": exit 0.
+    - "refusal": exit 2; archy says why it will not answer.
+    - "crash": any other exit code of archy's own; its defect.
+    - "failure": the harness's fault: a command line archy did not accept, or a child
+      ended by a signal (a negative exit code).
     """
-    kinds = {_arm_outcome(arm) for arm in row["arms"].values()}
-    if len(kinds) != 1:
-        return "failure"
-    kind = kinds.pop()
-    if kind == "selection" and row["diagnostics"]["exit"] != 0:
-        return "failure"
-    return kind
+    return _arm_outcome(row["arms"][arm])
 
 
 # --- the report --------------------------------------------------------------------
 
+AGREES = "agrees with the reference"
+
 
 def _bar(rate: float) -> str:
     if rate >= AGREES_AT:
-        return "agrees with the reference"
+        return AGREES
     if rate >= NOT_SAFE_BELOW:
         return "graph defects: safe on fewer commits than the reference"
     return "not safe as a selector"
@@ -306,16 +308,43 @@ def _reading(rate: float, answered: float, judged: int) -> str:
 
 
 def _narrow_reading(safe: int, judged: int) -> str:
-    """The same bars on the selections narrower than the whole suite, which are the
-    only ones that could have left a test out."""
-    if judged < MIN_NARROW:
-        return f"uninformative: {judged} narrow selections with a truth set, under {MIN_NARROW}"
-    return _bar(safe / judged)
+    """The same bars on the narrow selections. Under the floor nothing is said for the
+    narrowing, but a narrow selection that left a test out is still said."""
+    if judged >= MIN_NARROW:
+        return _bar(safe / judged)
+    if safe < judged:
+        return f"left tests out: {judged - safe} of {judged} narrow selections with a truth set"
+    return f"uninformative: {judged} narrow selections with a truth set, under {MIN_NARROW}"
 
 
-def is_whole(row: dict, arm: str, tests: set[str]) -> bool:
-    """The selection holds as many of the dataset's test files as the commit has."""
-    return len(set(row["arms"][arm]["selected"]) & tests) >= row["total_tests"]
+def _claim(reading: str, narrow: str, unsafe: int) -> str:
+    """What the result may say about safety: from both readings, and from how many
+    selections with a truth set left a test out."""
+    if reading.startswith("inconclusive"):
+        return "nothing: the run is inconclusive"
+    if reading == AGREES and narrow == AGREES:
+        return "safe on this sample"
+    if reading == AGREES and unsafe == 0:
+        return "safe on this sample by selecting nearly everything; its narrowing is untested"
+    return "not safe on this sample"
+
+
+def _chosen(row: dict, arm: str, tests: set[str]) -> int:
+    """How many of the dataset's test files (`tests`) the arm selected."""
+    return len(set(row["arms"][arm]["selected"]) & tests)
+
+
+BREADTHS = ("whole", "near_whole", "narrow")
+
+
+def breadth(row: dict, arm: str, tests: set[str]) -> str:
+    """How much of the commit's test files a selection holds: "whole" (as many of the
+    dataset's test files as the commit has), "narrow" (under half of them) or
+    "near_whole" (the rest)."""
+    chosen, total = _chosen(row, arm, tests), row["total_tests"]
+    if chosen >= total:
+        return "whole"
+    return "narrow" if chosen < NARROW_BELOW * total else "near_whole"
 
 
 def _safe_of(rows: list[dict], arm: str) -> dict:
@@ -327,17 +356,23 @@ def _safe_of(rows: list[dict], arm: str) -> dict:
 
 def _arm_summary(rows: list[dict], arm: str, tests: set[str]) -> dict:
     """One project in one arm: safety on every commit with a selection, on the ones
-    with a truth set, and on the ones whose selection is narrower than the whole
-    suite; and how many of the dataset's test files (`tests`) were chosen."""
-    narrow = [row for row in rows if not is_whole(row, arm, tests)]
+    with a truth set, and on those by how much of the suite was selected; and how many
+    of the dataset's test files (`tests`) the arm and the reference chose."""
+    by_breadth = {
+        name: _safe_of([row for row in rows if breadth(row, arm, tests) == name], arm)
+        for name in BREADTHS
+    }
     return {
         "commits": len(rows),
         "safe": sum(is_safe(row["truth"], row["arms"][arm]["selected"]) for row in rows),
         **_safe_of(rows, arm),
-        "whole_suite": len(rows) - len(narrow),
-        "narrow_with_truth": _safe_of(narrow, arm)["with_truth"],
-        "narrow_safe_with_truth": _safe_of(narrow, arm)["safe_with_truth"],
-        "chosen": sum(len(set(row["arms"][arm]["selected"]) & tests) for row in rows),
+        "whole_suite": sum(breadth(row, arm, tests) == "whole" for row in rows),
+        "near_whole_with_truth": by_breadth["near_whole"]["with_truth"],
+        "near_whole_safe_with_truth": by_breadth["near_whole"]["safe_with_truth"],
+        "narrow_with_truth": by_breadth["narrow"]["with_truth"],
+        "narrow_safe_with_truth": by_breadth["narrow"]["safe_with_truth"],
+        "chosen": sum(_chosen(row, arm, tests) for row in rows),
+        "reference_chosen": sum(len(row["reference"]) for row in rows),
         "test_files": sum(row["total_tests"] for row in rows),
     }
 
@@ -348,27 +383,34 @@ COUNTS = (
     "with_truth",
     "safe_with_truth",
     "whole_suite",
+    "near_whole_with_truth",
+    "near_whole_safe_with_truth",
     "narrow_with_truth",
     "narrow_safe_with_truth",
     "chosen",
+    "reference_chosen",
     "test_files",
 )
+# skip rate -> the count it is made from: the arm's own, and the reference's on the
+# same commits, so the two are like for like when a project has no selections.
+SKIP_RATES = {"skipped": "chosen", "reference_skipped": "reference_chosen"}
 
 
-def _skipped(summary: dict) -> float | None:
+def _skipped(summary: dict, chosen: str = "chosen") -> float | None:
     """The share of test files a summary's selections left out; None with no test files."""
     if not summary["test_files"]:
         return None
-    return 1 - summary["chosen"] / summary["test_files"]
+    return 1 - summary[chosen] / summary["test_files"]
 
 
 def _pooled(per_project: dict[str, dict]) -> dict:
-    """The projects added up, with the skip rate both ways: over all the commits
+    """The projects added up, with each skip rate both ways: over all the commits
     together, and as the mean of the projects' rates, which is how the paper gives it."""
     total: dict = {name: sum(s[name] for s in per_project.values()) for name in COUNTS}
-    rates = [rate for s in per_project.values() if (rate := _skipped(s)) is not None]
-    total["skipped"] = _skipped(total)
-    total["mean_skipped"] = statistics.mean(rates) if rates else None
+    for name, chosen in SKIP_RATES.items():
+        rates = [rate for s in per_project.values() if (rate := _skipped(s, chosen)) is not None]
+        total[name] = _skipped(total, chosen)
+        total[f"mean_{name}"] = statistics.mean(rates) if rates else None
     return total
 
 
@@ -384,8 +426,8 @@ def misses(rows: list[dict], arm: str) -> dict[str, list[str]]:
 
 
 def _stopped(rows: list[dict], kind: str) -> dict[str, list[str]]:
-    """The commits with outcome `kind` ("refusal" or "crash"), under archy's own line
-    for why."""
+    """The commits whose verdict arm ended as `kind` ("refusal" or "crash"), under
+    archy's own line for why."""
     found: dict[str, list[str]] = {}
     for row in rows:
         if outcome(row) == kind:
@@ -394,16 +436,25 @@ def _stopped(rows: list[dict], kind: str) -> dict[str, list[str]]:
     return found
 
 
-def _arm_report(selections: dict[str, list[dict]], sample: dict[str, list[dict]], arm: str) -> dict:
-    """One arm, judged on the commits with a selection."""
+def _flat(by_project: dict[str, list[dict]]) -> list[dict]:
+    return [row for rows in by_project.values() for row in rows]
+
+
+def _arm_report(
+    rows_by_project: dict[str, list[dict]], tests: dict[str, set[str]], arm: str
+) -> dict:
+    """One arm, judged on the commits it gave a selection for."""
+    selections = {
+        project: [row for row in rows if outcome(row, arm) == "selection"]
+        for project, rows in rows_by_project.items()
+    }
     per_project = {
-        project: _arm_summary(rows, arm, universe(sample[project]))
-        for project, rows in selections.items()
+        project: _arm_summary(rows, arm, tests[project]) for project, rows in selections.items()
     }
     for summary in per_project.values():
-        summary["skipped"] = _skipped(summary)
-    everything = [row for rows in selections.values() for row in rows]
-    missed = misses(everything, arm)
+        for name, chosen in SKIP_RATES.items():
+            summary[name] = _skipped(summary, chosen)
+    missed = misses(_flat(selections), arm)
     return {
         "per_project": per_project,
         "all": _pooled(per_project),
@@ -413,33 +464,28 @@ def _arm_report(selections: dict[str, list[dict]], sample: dict[str, list[dict]]
 
 
 def _by_span(rows: list[dict]) -> dict:
-    """The verdict arm's safety where the dataset's parent is the direct parent and
-    where it is further back, since a range also holds the commits the dataset
-    stepped over (test-only and non-Python ones)."""
+    """The verdict arm's safety where the diff holds one commit and where it holds
+    more, since a range also holds the commits the dataset stepped over (test-only and
+    non-Python ones)."""
     single = [row for row in rows if row["span"] == 1]
     ranged = [row for row in rows if row["span"] != 1]
     return {"single": _safe_of(single, VERDICT_ARM), "range": _safe_of(ranged, VERDICT_ARM)}
 
 
 def _canaries(rows: list[dict]) -> dict:
-    """For each file BabelRTS missed in the paper: the commits whose truth set holds
-    it, and the ones among them where the verdict arm selected it."""
+    """For each canary file: the commits whose truth set holds it, and the ones among
+    them where the verdict arm selected it."""
     found = {}
     for project, name in CANARIES:
         holds = [
-            (row["current"], path)
+            (row, path)
             for row in rows
             if row["project"] == project
             for path in row["truth"]
             if path.endswith(name)
         ]
-        by_commit = {row["current"]: row for row in rows if row["project"] == project}
-        selected = [
-            commit
-            for commit, path in holds
-            if path in by_commit[commit]["arms"][VERDICT_ARM]["selected"]
-        ]
-        found[f"{project}:{name}"] = {"in_truth": len(holds), "selected": len(selected)}
+        selected = sum(path in row["arms"][VERDICT_ARM]["selected"] for row, path in holds)
+        found[f"{project}:{name}"] = {"in_truth": len(holds), "selected": selected}
     return found
 
 
@@ -453,29 +499,37 @@ def _whole_suite_reasons(rows: list[dict]) -> dict[str, int]:
     return counts
 
 
-def _verdict(arms: dict, answered: float, identities: int) -> dict:
-    total = arms[VERDICT_ARM]["all"]
-    judged, narrow = total["with_truth"], total["narrow_with_truth"]
+def _reference_narrow(rows: list[dict], tests: dict[str, set[str]]) -> dict[str, dict]:
+    """The commits with a truth set where the reference selected less than the whole
+    suite, which carry all the evidence that its narrowing is safe: each with how
+    many test files the reference and the verdict arm chose."""
+    found = {}
+    for row in rows:
+        if row["truth"] and len(row["reference"]) < row["total_tests"]:
+            found[key(row)] = {
+                "reference": len(row["reference"]),
+                "selected": _chosen(row, VERDICT_ARM, tests[row["project"]]),
+                "test_files": row["total_tests"],
+                "safe": is_safe(row["truth"], row["arms"][VERDICT_ARM]["selected"]),
+            }
+    return found
+
+
+def _verdict(total: dict, answered: float, identities: int) -> dict:
+    judged = total["with_truth"]
     rate = total["safe_with_truth"] / judged if judged else 0.0
     reading = _reading(rate, answered, judged)
     if identities > 1:
         reading = "inconclusive: rows from more than one archy"
+    narrow = _narrow_reading(total["narrow_safe_with_truth"], total["narrow_with_truth"])
+    if reading.startswith("inconclusive"):
+        narrow = "not read: the run is inconclusive"
     return {
         "safe_rate": rate,
         "reading": reading,
-        "narrow_reading": _narrow_reading(total["narrow_safe_with_truth"], narrow),
+        "narrow_reading": narrow,
+        "claim": _claim(reading, narrow, judged - total["safe_with_truth"]),
     }
-
-
-def _selections(rows_by_project: dict[str, list[dict]]) -> dict[str, list[dict]]:
-    return {
-        project: [row for row in rows if outcome(row) == "selection"]
-        for project, rows in rows_by_project.items()
-    }
-
-
-def _flat(by_project: dict[str, list[dict]]) -> list[dict]:
-    return [row for rows in by_project.values() for row in rows]
 
 
 def _identities(rows: list[dict]) -> list[dict]:
@@ -486,16 +540,18 @@ def _identities(rows: list[dict]) -> list[dict]:
 
 def report(rows_by_project: dict[str, list[dict]], sample: dict[str, list[dict]]) -> dict:
     """The numbers the pre-registration names. `sample` is every sampled commit by
-    project; `rows_by_project` holds the rows recorded as answered. Only a commit with
-    a selection is judged. Refusals and crashes are counted and listed, and so is
-    every sampled commit with no answer, whether it failed or was never reached."""
+    project; `rows_by_project` holds the rows recorded as answered. An arm is judged
+    on the commits it gave a selection for, and the verdict on the `unbounded` arm's.
+    Refusals and crashes are counted and listed, and so is every sampled commit with
+    no answer, whether it failed or was never reached."""
     recorded = _flat(rows_by_project)
-    selections = _selections(rows_by_project)
-    selected = _flat(selections)
+    selected = [row for row in recorded if outcome(row) == "selection"]
     answered = {key(row) for row in recorded if outcome(row) != "failure"}
     sampled = {key(unit) for unit in _flat(sample)}
     identities = _identities(recorded)
-    arms = {arm: _arm_report(selections, sample, arm) for arm in ARMS}
+    tests = {project: universe(project_units) for project, project_units in sample.items()}
+    arms = {arm: _arm_report(rows_by_project, tests, arm) for arm in ARMS}
+    share = len(answered) / max(len(sampled), 1)
     return {
         "sample": len(sampled),
         "selections": len(selected),
@@ -507,7 +563,8 @@ def report(rows_by_project: dict[str, list[dict]], sample: dict[str, list[dict]]
         "by_span": _by_span(selected),
         "canaries": _canaries(selected),
         "whole_suite_reasons": _whole_suite_reasons(selected),
-        **_verdict(arms, len(answered) / max(len(sampled), 1), len(identities)),
+        "reference_narrow": _reference_narrow(selected, tests),
+        **_verdict(arms[VERDICT_ARM]["all"], share, len(identities)),
     }
 
 
@@ -563,35 +620,67 @@ def _ledger(project: str) -> Ledger:
     return Ledger(STATE / f"ledger_{project}.jsonl")
 
 
+def _check_dataset() -> None:
+    """Stop unless the dataset is the pinned one and gives the paper's row."""
+    head = _must(git("-C", str(DATASET), "rev-parse", "HEAD")).strip()
+    if head != DATASET_PIN or reference_table() != REFERENCE:
+        raise SystemExit("the dataset is not the pinned one, or does not give the paper's row")
+
+
+def _measurable(identity: dict) -> dict:
+    """Stop unless archy is a clean checkout of a commit on `origin/main`."""
+    if identity["dirty"] or not identity["on_main"]:
+        raise SystemExit(f"archy must be a clean checkout of a commit on origin/main: {identity}")
+    return identity
+
+
+def _done(ledger: Ledger, unit: dict, identity: dict) -> bool:
+    """The commit has an "ok" row, and this archy measured it."""
+    row = ledger.get(key(unit))
+    return row is not None and row["archy"] == identity
+
+
 def run(projects: list[str]) -> None:
-    """Measure every sampled commit of `projects` that has no "ok" row yet."""
-    identity = archy_identity()
+    """Measure every sampled commit of `projects` that this archy has no "ok" row
+    for. Exits 1 when any commit is left with an error."""
+    _check_dataset()
+    identity = _measurable(archy_identity())
+    errors = 0
     try:
         for project in projects:
             ledger = _ledger(project)
             for unit in units(project):
-                if not ledger.is_done(key(unit)):
-                    _record(ledger, unit, identity)
+                if not _done(ledger, unit, identity):
+                    errors += _record(ledger, unit, identity) == "error"
     except KeyboardInterrupt:
         print("interrupted; run the same command again to resume", file=sys.stderr)
         raise SystemExit(130) from None
+    if errors:
+        print(f"{errors} commits left with an error; run again to retry them", file=sys.stderr)
+        raise SystemExit(1)
 
 
-def _record(ledger: Ledger, unit: dict, identity: dict) -> None:
-    """One ledger row for the commit. A selection, a refusal or a crash of archy is
-    "ok" and so done; a failure, returned or raised, is an "error" row and is tried
-    again."""
+def _record(ledger: Ledger, unit: dict, identity: dict) -> str:
+    """One ledger row for the commit, and its status. A selection, a refusal or a
+    crash of archy is "ok" and so done; a failure in either arm, returned or raised,
+    is an "error" row and is tried again. Stops the run, recording nothing, if the
+    checkout archy runs from changed while the commit was measured."""
     try:
         row = measure(unit, identity)
-        status = "error" if outcome(row) == "failure" else "ok"
+        failed = any(outcome(row, arm) == "failure" for arm in ARMS)
+        status = "error" if failed else "ok"
     except Exception as crash:  # one bad commit must not end the batch
         row = {"error": repr(crash)}
         status = "error"
+    if archy_identity() != identity:
+        raise SystemExit(f"archy changed under the run at {key(unit)}; it is not recorded")
     ledger.record(key(unit), row, status=status)
     print(f"{status} {key(unit)} {row.get('error', '')}".rstrip(), flush=True)
+    return status
 
 
 def _report_stage() -> None:
+    _check_dataset()
     sample = {project: units(project) for project in PROJECTS}
     rows = {}
     for project, project_units in sample.items():

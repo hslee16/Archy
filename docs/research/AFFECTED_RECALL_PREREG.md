@@ -70,8 +70,9 @@ The same check recomputes the 462 and 432 whole-suite counts quoted above.
 
 ## Design
 
-**Unit.** One commit. The project is checked out at the commit in a clean
-worktree and archy is asked what an agent would ask:
+**Unit.** One sampled commit and the change since its `true_parent` (a range of
+commits on 236 of the 500, see "Parent" above). The project is checked out at the
+commit in a clean worktree and archy is asked what an agent would ask:
 
     archy affected <checkout> --since <true_parent> --quiet
 
@@ -86,35 +87,52 @@ The test files it prints, made relative to the checkout, are the selection. No
 **Safe.** A commit is safe in an arm when the selection holds every file of its
 truth set. A commit with an empty truth set is safe whatever is selected.
 
-**Four outcomes per commit.**
+**Four outcomes per commit, read on each arm alone.** The commit's outcome is
+the `unbounded` arm's; the `depth5` arm is judged on the commits it gave a
+selection for, so it cannot cost the verdict arm a commit.
 
-- **Selection:** `affected` exits 0 in both arms. Only these commits are judged
-  safe or unsafe.
-- **Refusal:** `affected` exits 2 in both arms and says why it will not answer
-  (for example, two files that map to one module name). A refusal selects nothing
-  and says so, so it is neither safe nor unsafe. It is counted, listed with
-  archy's own first line as the reason, and reported per project.
-- **Crash:** `affected` exits with any other code in both arms. That is archy's
-  own defect on a real project, not the harness's, so it is an answer: it is
-  counted, listed with archy's last line, never retried, and gets a ticket. Like
-  a refusal it is neither safe nor unsafe.
-- **Failure:** the harness's fault, or nothing to judge: a call that outlasts 30
-  minutes, a command line archy did not accept, arms that disagree, a selection
-  whose `--json` form did not answer, a checkout that cannot be made, a parent
-  commit the clone does not hold. A failure is recorded as an error and tried
-  again on the next run. A commit that still has no answer when the report is
-  made is listed as unanswered and left out of every rate, never scored as safe
-  or unsafe.
+- **Selection:** `affected` exits 0. Only these commits are judged safe or
+  unsafe.
+- **Refusal:** `affected` exits 2 and says why it will not answer (for example,
+  two files that map to one module name). A refusal selects nothing and says so,
+  so it is neither safe nor unsafe. It is counted, listed with archy's own first
+  line as the reason, and reported per project. Exit 2 also covers archy's
+  refusals about git and about the size of a scan, so each reason is read before
+  it is called a property of the project.
+- **Crash:** `affected` exits with any other code of its own. That is archy's
+  defect on a real project, not the harness's, so it is an answer: it is counted,
+  listed with archy's last line, never retried, and gets a ticket. Like a refusal
+  it is neither safe nor unsafe.
+- **Failure:** the harness's fault: a call that outlasts 30 minutes, a child
+  ended by a signal, a command line archy did not accept, a checkout that cannot
+  be made, a parent commit the clone does not hold. A failure in either arm is
+  recorded as an error and the commit is tried again on the next run. A commit
+  that still has no answer when the report is made is listed as unanswered and
+  left out of every rate, never scored as safe or unsafe.
+
+The `--json` form is asked once per commit for archy's own account of the
+selection (its whole-suite reason). If it fails where `--quiet` answered, the
+selection is still judged and the account is missing.
 
 No configuration is written to turn a refusal into a selection. Doing that would
 mean choosing what to exclude per project, which is a choice this file cannot fix
 in advance without seeing the projects. If refusals are common, a configured
 rerun is a separate pre-registration.
 
-**Archy.** The version on `main` when the run starts. Every ledger row records
-the version, the commit and whether the checkout had uncommitted changes. Rows
-measured with more than one archy are not read together: the report says
-inconclusive until the stale rows are measured again.
+**Archy.** The version on `main` when the run starts. archy runs from its
+checkout, so the harness refuses to run unless that checkout is clean and at a
+commit on `origin/main`, and it stops, recording nothing for the commit in
+flight, if the checkout changes during the run. Every ledger row records the
+version and the commit. A row another archy measured does not count as done and
+is measured again. Rows measured with more than one archy are not read together:
+the report says inconclusive.
+
+**Which run is the result.** The first run that answers the whole sample on one
+archy. If a harness bug is found after any number from the sample has been seen,
+the fix is applied to every project, and the result gives the figures from before
+and after it. If archy itself is fixed in response to a miss, the published
+result is still the run on the archy from before the fix; a rerun on the fixed
+archy is reported beside it and labelled as that.
 
 ## Verdict rule (fixed now)
 
@@ -123,12 +141,13 @@ that have a truth set (449 if every commit gets a selection), because a commit
 with nothing to select cannot be got wrong. The safe rate on all commits with a
 selection is reported beside it.
 
-The run is **inconclusive**, and says so, if either holds:
+The run is **inconclusive**, and says so, if any of these holds:
 
 - fewer than 95% of the 500 commits were answered (a selection, a refusal or a
   crash), so failures of the harness could hide the result; or
 - fewer than 300 commits with a truth set got a selection, so refusals left too
-  little to judge.
+  little to judge; or
+- the rows were measured with more than one archy.
 
 Refusals and crashes do not lower the safe rate. Their count is a finding of its
 own, stated beside the verdict wherever the verdict is stated: it is how often an
@@ -142,22 +161,47 @@ agent that runs `affected` on a project as cloned gets no list at all.
 
 **The narrow reading.** A selection of every test file is safe by construction,
 so the rate above could be 100% without `affected` ever having narrowed
-correctly. The same two bars are therefore also read on the `unbounded`
-selections that are narrower than the whole suite (fewer of the dataset's test
-files than the commit has) and have a truth set:
+correctly. Each `unbounded` selection is therefore put in one of three classes
+by how many of the dataset's test files it holds, against the number the commit
+has:
 
-- With 30 or more such commits, the narrow reading is the bar its rate falls
-  under, from the table above.
-- With fewer than 30 it is **uninformative**, and the result says so with the
-  count.
+- **whole suite:** all of them;
+- **narrow:** under half of them;
+- **near the whole suite:** the rest.
 
-**"Safe" may be claimed only if both readings say "agrees with the reference".**
-If the narrow reading is uninformative, the most the result may say is that
-`affected` was safe on this sample because it selected nearly everything, and
-that its narrowing is untested. If the narrow reading is lower than the main one,
-the narrow reading's consequence applies. EkstaP's own 17 narrow commits with a
-truth set are listed by name in the result, with what `affected` selected on
-each.
+The cut at half is fixed here and not tuned: EkstaP's selections are either the
+whole suite or at most 9% of it, so any cut between 9% and 99% sorts the
+reference's 500 selections the same way. It exists because a project can have a
+test file that imports nothing from the package; a selector that leaves only that
+file out on every commit would otherwise count as narrowing on all of them, and
+be safe on all of them, from one fact. The near-whole class is reported with its
+own counts and is not part of the narrow reading.
+
+The same two bars are read on the narrow selections that have a truth set:
+
+- With 30 or more, the narrow reading is the bar their safe rate falls under,
+  from the table above. Thirty safe of thirty bounds the miss rate only under
+  about 10% (the rule of three), and the result says so beside "agrees".
+- With fewer than 30, none of them unsafe, it is **uninformative**, and the
+  result says so with the count.
+- With fewer than 30 and any of them unsafe, it reads **left tests out**, with
+  the count. The floor gates only a claim of agreement, never the report of a
+  miss.
+
+What the result may then say:
+
+- **"Safe"** only if both readings say "agrees with the reference".
+- **"Safe on this sample by selecting nearly everything; its narrowing is
+  untested"** only if the main reading agrees, the narrow reading is
+  uninformative, and no selection with a truth set, in any class, left a test
+  out.
+- Otherwise neither. The consequence is the lower of the two readings' rows in
+  the table, and "left tests out" counts as the "graph defects" row at least.
+
+The narrow count is reported per project, so thirty that all come from one
+project are seen to. EkstaP's own narrow commits with a truth set (17 if every
+commit gets a selection) are listed by name in the result, with how many test
+files `affected` selected on each and whether it was safe.
 
 The bars are set against the reference's 100%, not against 76.6%. EkstaP's
 selection is safe on every commit, so on this sample **every file `affected`
@@ -187,13 +231,15 @@ second look, and one that is unsafe has no claim on its skip rate at all.
 - Commits with a selection, refused (with each reason), crashed (with archy's
   last line) and unanswered; and the archy the rows were measured with.
 - Per arm and per project: commits with a selection, safe, with a truth set, safe
-  among those; whole-suite selections, and narrow ones with a truth set and safe
-  among those; the share of test files skipped.
+  among those; whole-suite selections, and near-whole and narrow ones with a
+  truth set and safe among those; the share of test files skipped, and EkstaP's
+  share on the same commits, so the two are like for like when a project has no
+  selections.
 - The `unbounded` safe rate for single commits and for ranges.
 - Every file left out, as `project:file`, with the commits it was left out of, so
-  one cause repeated over neighbouring commits reads as one cause. The paper's
-  sample has such runs (the same file missed in 8 to 17 consecutive commits by
-  BabelRTS, five matplotlib commits on one function). **The count of distinct
+  one cause repeated over commits of one project reads as one cause. The sample
+  has such repeats: the three canary files below are in the truth set of 16, 18
+  and 40 of their project's 50 commits. **The count of distinct
   files left out is reported beside every pooled percentage**, and the count of
   distinct causes once they are classified.
 - How many selections were the whole suite, and archy's own stated reason where
@@ -201,10 +247,12 @@ second look, and one that is unsafe has no claim on its skip rate at all.
   so no `run_all_when_changed` rule exists to fire; a whole-suite selection here
   comes from the import graph, or from archy's own rule for a change that
   reaches every test, which it names in `whole_suite_reason`.
-- The three files BabelRTS missed, as canaries, by name: loguru
-  `tests/test_defaults.py`, xarray `test_duck_array_wrapping.py`, sphinx
+- Three of the files BabelRTS missed, the ones the paper names, as canaries:
+  loguru `tests/test_defaults.py`, xarray `test_duck_array_wrapping.py`, sphinx
   `test_templating.py`. For each: the commits whose truth set holds it, and on
-  how many of those `affected` selected it.
+  how many of those `affected` selected it. The sphinx file is in the truth set
+  of 40 of sphinx's 50 commits, so this one file can move the main safe rate by
+  8.9 points. If it does, the result says the rate is one file.
 
 The result is published as `docs/research/AFFECTED_RECALL_RESULT.md` with the
 report's JSON beside the harness, as a study in `docs/WHAT_DIDNT_WORK.md`
@@ -227,8 +275,10 @@ whatever the reading, and as a comment on #1177.
   reduction numbers and not on the safe rate.
 - **The effective sample is smaller than 500.** Neighbouring commits share causes.
 - **Checkpointing.** One ledger row per commit, appended in a single write; only
-  an "ok" row is done; an error is recorded and retried; an interrupt loses only
-  the commit in flight. No agent time is spent.
+  an "ok" row is done; an error is recorded and retried, and a run that leaves
+  one exits 1; an interrupt loses only the commit in flight. The run and the
+  report both stop unless the dataset is at the pinned commit and gives the
+  paper's row. No agent time is spent.
 
 ## What a result does not show
 

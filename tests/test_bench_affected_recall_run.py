@@ -11,7 +11,6 @@ import pytest
 
 from tests.affected_recall_helpers import (
     IDENTITY,
-    USAGE,
     answer,
     answered,
     ar,
@@ -32,13 +31,22 @@ def dataset(monkeypatch, tmp_path):
 def state(monkeypatch, tmp_path, dataset):
     monkeypatch.setattr(ar, "STATE", tmp_path / "state")
     monkeypatch.setattr(ar, "archy_identity", lambda: IDENTITY)
+    monkeypatch.setattr(ar, "_check_dataset", lambda: None)
     return tmp_path / "state"
+
+
+def run_exits(projects: list[str]) -> str | int | None:
+    """The exit code of a run that is expected to end with one."""
+    with pytest.raises(SystemExit) as stopped:
+        ar.run(projects)
+    return stopped.value.code
 
 
 def test_run_skips_what_is_done_retries_what_failed_and_survives_a_crash(monkeypatch, state):
     """`one` has c1 and c2, `two` has d1, d2 and d3. Before: c1 ok. Measuring c2
     raises; the batch goes on through `two`. Each adds one whole line to its own
-    project's ledger, and a second run tries only c2 again."""
+    project's ledger, a run that leaves an error exits 1, and a second run tries
+    only c2 again."""
     ar._ledger("one").record("one@c1", answered({"current": "c1"}))
     tried = []
 
@@ -50,8 +58,8 @@ def test_run_skips_what_is_done_retries_what_failed_and_survives_a_crash(monkeyp
         return answered(unit)
 
     monkeypatch.setattr(ar, "measure", fake)
-    ar.run(["one", "two"])
-    ar.run(["one", "two"])
+    assert run_exits(["one", "two"]) == 1
+    assert run_exits(["one", "two"]) == 1
 
     assert tried == ["c2", "d1", "d2", "d3", "c2"]
     assert ledger_rows(state / "ledger_one.jsonl") == [
@@ -72,19 +80,19 @@ def test_run_skips_what_is_done_retries_what_failed_and_survives_a_crash(monkeyp
 def test_a_refusal_and_a_crash_are_done_and_a_returned_failure_is_tried_again(monkeypatch, state):
     """`two` has d1, d2 and d3. d1 is refused (exit 2 everywhere) and d2 crashes
     (exit 1 everywhere): both are answers and are not asked again. d3 comes back
-    with a command line archy did not accept: a failure, recorded as an error row
-    and asked again on the second run."""
+    with its depth 5 arm ended by a signal, though the unbounded arm selected: a
+    failure in either arm is an error row, asked again on the second run."""
     tried = []
 
     def fake(unit: dict, identity: dict) -> dict:
         tried.append(unit["current"])
         if unit["current"] == "d3":
-            return {**answered(unit, code=2), "arms": {"unbounded": USAGE, "depth5": USAGE}}
+            return {**answered(unit), "arms": {"unbounded": arm([]), "depth5": arm([], -9)}}
         return answered(unit, code=2 if unit["current"] == "d1" else 1)
 
     monkeypatch.setattr(ar, "measure", fake)
-    ar.run(["two"])
-    ar.run(["two"])
+    assert run_exits(["two"]) == 1
+    assert run_exits(["two"]) == 1
 
     assert tried == ["d1", "d2", "d3", "d3"]
     assert ledger_rows(state / "ledger_two.jsonl") == [
@@ -93,6 +101,77 @@ def test_a_refusal_and_a_crash_are_done_and_a_returned_failure_is_tried_again(mo
         ("two@d3", "error"),
         ("two@d3", "error"),
     ]
+
+
+def test_a_run_with_nothing_left_in_error_returns_and_does_not_measure_twice(monkeypatch, state):
+    tried = []
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: tried.append(1) or answered(unit))
+    ar.run(["one"])
+    ar.run(["one"])
+    assert len(tried) == 2
+
+
+def test_a_row_another_archy_measured_is_measured_again(monkeypatch, state):
+    """c1 has an "ok" row from another commit of archy; c2 has one from this archy.
+    Only c1 is measured."""
+    ar._ledger("one").record("one@c1", {**answered({"current": "c1"}), "archy": {"commit": "old"}})
+    ar._ledger("one").record("one@c2", answered({"current": "c2"}))
+    tried = []
+    monkeypatch.setattr(
+        ar, "measure", lambda unit, identity: tried.append(unit["current"]) or answered(unit)
+    )
+    ar.run(["one"])
+    assert tried == ["c1"]
+
+
+def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch, state):
+    """The checkout archy runs from is at IDENTITY when the run starts and at
+    another commit once c1 has been measured: c1 is not recorded and c2 not tried."""
+    seen = iter([IDENTITY, {**IDENTITY, "commit": "moved"}])
+    monkeypatch.setattr(ar, "archy_identity", lambda: next(seen))
+    tried = []
+    monkeypatch.setattr(
+        ar, "measure", lambda unit, identity: tried.append(unit["current"]) or answered(unit)
+    )
+    assert "archy changed" in str(run_exits(["one"]))
+    assert tried == ["c1"]
+    assert not (state / "ledger_one.jsonl").exists()
+
+
+@pytest.mark.parametrize("identity", [{**IDENTITY, "dirty": True}, {**IDENTITY, "on_main": False}])
+def test_a_run_refuses_an_archy_that_is_dirty_or_not_on_main(monkeypatch, state, identity):
+    monkeypatch.setattr(ar, "archy_identity", lambda: identity)
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: pytest.fail("measured"))
+    assert "origin/main" in str(run_exits(["one"]))
+
+
+@pytest.mark.parametrize(
+    ("head", "table", "stops"),
+    [("pin", "same", False), ("other", "same", True), ("pin", "different", True)],
+)
+def test_the_dataset_check_needs_the_pinned_commit_and_the_papers_row(
+    monkeypatch, head, table, stops
+):
+    monkeypatch.setattr(ar, "DATASET_PIN", "pin")
+    monkeypatch.setattr(ar, "REFERENCE", "same")
+    monkeypatch.setattr(ar, "git", lambda *args: answer(0, f"{head}\n"))
+    monkeypatch.setattr(ar, "reference_table", lambda: table)
+    if stops:
+        with pytest.raises(SystemExit):
+            ar._check_dataset()
+    else:
+        ar._check_dataset()
+
+
+@pytest.mark.parametrize("stage", ["run", "report"])
+def test_the_run_and_the_report_check_the_dataset_first(monkeypatch, state, stage):
+    def bad() -> None:
+        raise SystemExit("bad dataset")
+
+    monkeypatch.setattr(ar, "_check_dataset", bad)
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: pytest.fail("measured"))
+    with pytest.raises(SystemExit, match="bad dataset"):
+        ar.run(["one"]) if stage == "run" else ar._report_stage()
 
 
 def test_an_interrupt_exits_130_and_keeps_what_was_recorded(monkeypatch, state):

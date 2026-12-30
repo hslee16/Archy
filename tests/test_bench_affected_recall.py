@@ -8,6 +8,7 @@ dataset or runs `archy affected`.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import time
 from contextlib import contextmanager
@@ -25,6 +26,7 @@ from tests.affected_recall_helpers import (
     arm,
     build_dataset,
     commits,
+    git_in,
     row,
 )
 
@@ -154,7 +156,7 @@ def test_select_asks_quietly_since_the_parent_and_limits_depth_only_when_told(
 
 
 def test_select_marks_a_command_line_archy_did_not_accept(monkeypatch, tmp_path):
-    usage = "Usage: archy affected [OPTIONS]\nTry --help\n\nError: No such option: --quite\n"
+    usage = "[archy] note\nUsage: archy affected [OPTIONS]\n\nError: No such option: --quite\n"
     monkeypatch.setattr(ar, "_archy", lambda *args: answer(2, "", usage))
     assert ar.select(tmp_path, "abc", None)["usage"] is True
 
@@ -213,23 +215,33 @@ def test_measure_runs_every_arm_on_a_checkout_of_the_commit(monkeypatch, tmp_pat
     assert (row["current"], row["span"], row["archy"]) == ("c1", 7, IDENTITY)
 
 
+SIGNALLED = arm([], -9, "")
+
+
 @pytest.mark.parametrize(
-    ("unbounded", "depth5", "json_exit", "expected"),
+    ("unbounded", "depth5", "expected"),
     [
-        (arm(["a"]), arm([]), 0, "selection"),
-        (arm(["a"]), arm([]), 1, "failure"),
-        (REFUSED, REFUSED, 2, "refusal"),
-        (CRASHED, CRASHED, 1, "crash"),
-        (arm([], 70, "boom"), arm([], 1, "boom"), 1, "crash"),
-        (USAGE, USAGE, 2, "failure"),
-        (arm(["a"]), REFUSED, 0, "failure"),
-        (REFUSED, CRASHED, 2, "failure"),
+        (arm(["a"]), arm([]), ("selection", "selection")),
+        (arm(["a"]), REFUSED, ("selection", "refusal")),
+        (REFUSED, CRASHED, ("refusal", "crash")),
+        (arm([], 70, "boom"), arm([], 1, "boom"), ("crash", "crash")),
+        (USAGE, arm(["a"]), ("failure", "selection")),
+        (SIGNALLED, arm(["a"]), ("failure", "selection")),
     ],
 )
-def test_outcome_tells_a_selection_a_refusal_a_crash_and_a_failure_apart(
-    unbounded, depth5, json_exit, expected
-):
-    assert ar.outcome(row("c", [], unbounded, depth5, json_exit=json_exit)) == expected
+def test_outcome_reads_each_arm_alone(unbounded, depth5, expected):
+    """An arm's outcome is its own exit code: 0 a selection, 2 a refusal, anything
+    else archy's crash. A command line archy did not accept and a child ended by a
+    signal are the harness's failures. The JSON form failing changes nothing."""
+    judged = row("c", [], unbounded, depth5, json_exit=1)
+    assert (ar.outcome(judged), ar.outcome(judged, "depth5")) == expected
+
+
+def test_the_fixed_numbers_are_the_pre_registrations():
+    assert (ar.AGREES_AT, ar.NOT_SAFE_BELOW, ar.MIN_ANSWERED) == (0.99, 0.95, 0.95)
+    assert (ar.MIN_JUDGED, ar.MIN_NARROW, ar.NARROW_BELOW) == (300, 30, 0.5)
+    assert (ar.CALL_SECONDS, ar.VERDICT_ARM) == (1800, "unbounded")
+    assert ar.ARMS == {"unbounded": None, "depth5": 5}
 
 
 def test_archy_is_run_as_a_child_and_its_answer_comes_back():
@@ -249,25 +261,63 @@ def test_archy_runs_with_a_fixed_hash_seed_and_without_inherited_git_variables(
     assert ar._archy("affected").stdout == "seed=0 git=\n"
 
 
-def test_a_call_that_outlasts_its_time_is_killed_and_raises(monkeypatch, tmp_path):
-    """The child sleeps 20 seconds whatever it is asked. Left alive it would hold the
-    call for all 20, so raising inside 10 shows it was killed."""
+def alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_a_call_that_outlasts_its_time_is_killed_with_its_children_and_raises(
+    monkeypatch, tmp_path
+):
+    """The child starts a grandchild that sleeps 30 seconds, writes the grandchild's
+    pid and waits for it. At the time limit the call raises, and the grandchild is
+    gone too: killing the child alone would leave it running."""
+    noted = tmp_path / "pid"
     sleeper = tmp_path / "sleeper"
-    sleeper.write_text("#!/bin/sh\nexec sleep 20\n")
+    sleeper.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {noted}\nwait\n")
     sleeper.chmod(0o755)
     monkeypatch.setattr(ar.sys, "executable", str(sleeper))
-    monkeypatch.setattr(ar, "CALL_SECONDS", 0)
+    monkeypatch.setattr(ar, "CALL_SECONDS", 2)
     started = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
         ar._archy("affected")
-    assert time.monotonic() - started < 10
+    assert time.monotonic() - started < 20
+    grandchild = int(noted.read_text())
+    deadline = time.monotonic() + 5
+    while alive(grandchild) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not alive(grandchild)
 
 
-def test_the_identity_names_the_version_and_the_commit_of_this_checkout():
+def test_the_identity_is_the_checkouts_commit_whether_it_is_on_main_and_whether_it_is_clean(
+    monkeypatch, tmp_path
+):
+    """A repository standing in for archy's checkout, with one tracked file. Its
+    first commit is what `origin/main` points at: on main and clean. A second commit
+    is not on main. An edit to the tracked file makes it dirty; an untracked file
+    alone would not."""
+    git_in(tmp_path, "init", "-q")
+    (tmp_path / "tracked.py").write_text("one = 1\n")
+    git_in(tmp_path, "add", "tracked.py")
+    git_in(tmp_path, "commit", "-q", "-m", "first")
+    first = git_in(tmp_path, "rev-parse", "HEAD")
+    git_in(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (tmp_path / "untracked.py").write_text("")
+    monkeypatch.setattr(ar, "REPO_ROOT", tmp_path)
+
     identity = ar.archy_identity()
     assert "archy" in identity["version"]
-    assert len(identity["commit"]) == 40
-    assert isinstance(identity["dirty"], bool)
+    assert identity == {**identity, "commit": first, "dirty": False, "on_main": True}
+
+    git_in(tmp_path, "commit", "-q", "--allow-empty", "-m", "second")
+    second = git_in(tmp_path, "rev-parse", "HEAD")
+    assert ar.archy_identity() == {**identity, "commit": second, "on_main": False}
+
+    (tmp_path / "tracked.py").write_text("one = 2\n")
+    assert ar.archy_identity()["dirty"] is True
 
 
 def test_absent_lists_the_sampled_commits_and_parents_the_clone_does_not_hold(
