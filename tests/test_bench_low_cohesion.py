@@ -178,3 +178,110 @@ def test_source_order_baseline_cuts_near_equal_runs():
     """Five names into 2 runs: i * 2 // 5 is 0, 0, 0, 1, 1."""
     labels = lc.source_order_baseline(["a", "b", "c", "d", "e"], 2)
     assert labels == {"a": "run0", "b": "run0", "c": "run0", "d": "run1", "e": "run1"}
+
+
+TWO_GROUPS = (
+    "def a1(): return a2()\ndef a2(): return a3()\ndef a3(): return a4()\ndef a4(): pass\n"
+    "def b1(): return b2()\ndef b2(): return b3()\ndef b3(): return b4()\ndef b4(): pass\n"
+)
+ONE_CHAIN = TWO_GROUPS.replace("def a4(): pass", "def a4(): return b1()")
+SOURCES = {"two.py": TWO_GROUPS, "chain.py": ONE_CHAIN, "small.py": SOURCE}
+
+
+@pytest.mark.parametrize(
+    ("role", "low_cohesion", "eligible", "expected"),
+    [
+        ("test", True, True, "positive"),
+        ("test", True, False, "positive"),
+        ("test", False, True, "unused"),
+        ("head", False, True, "negative"),
+        ("head", False, False, "unused"),
+        ("dev", True, True, "reported"),
+        ("reported", False, True, "reported"),
+    ],
+)
+def test_which_side_of_bar_2_a_labelled_file_is_on(role, low_cohesion, eligible, expected):
+    assert lc._side(role, low_cohesion, eligible) == expected
+
+
+def test_flag_report_counts_positives_and_false_alarms(monkeypatch, tmp_path):
+    """Hand count. `two.py` is two chains of 4 that never name each other: 8
+    definitions, components [4, 4], flagged. `chain.py` joins them: one component of
+    8, not flagged. `small.py` has 6 definitions, below the 8 a negative needs.
+
+    Positives: two.py (flagged) and chain.py (not), so 1 of 2 flagged.
+    Negatives: two.py (a false alarm) and chain.py; small.py is not eligible.
+    False-alarm rate 1 / 2. The dev and reported rows count toward neither.
+    """
+    labels = [
+        ("two.py", "test", True),
+        ("chain.py", "test", True),
+        ("two.py", "test", False),
+        ("two.py", "head", False),
+        ("chain.py", "head", False),
+        ("small.py", "head", False),
+        ("two.py", "dev", True),
+        ("two.py", "reported", False),
+    ]
+    files = [
+        {"commit": "abc", "path": path, "role": role, "low_cohesion": low}
+        for path, role, low in labels
+    ]
+    labels_file = tmp_path / "labels.json"
+    labels_file.write_text(lc.json.dumps({"files": files}))
+    monkeypatch.setattr(lc, "LABELS", labels_file)
+    monkeypatch.setattr(lc, "_show", lambda commit, path: SOURCES[path])
+
+    report = lc.flag_report()
+
+    assert [r["file"] for r in report["positives"]] == ["abc:two.py", "abc:chain.py"]
+    assert report["positives_flagged"] == 1
+    assert report["negatives_eligible"] == 2
+    assert report["negatives_flagged"] == 1
+    assert report["false_alarm_rate"] == pytest.approx(0.5)
+    assert [r["file"] for r in report["false_alarms"]] == ["abc:two.py"]
+    assert len(report["reported_only"]) == 2
+    assert report["positives"][0]["component_sizes"] == [4, 4]
+    assert report["positives"][1]["component_sizes"] == [8]
+
+
+def test_truth_maps_a_name_with_one_home_and_counts_the_rest(monkeypatch):
+    """`keep` is defined in one changed file, `twice` in two, `gone` in none. The
+    deleted file (status D) and the file outside src/archy are not candidates, so
+    their copies of `gone` and `keep` do not count."""
+    status = (
+        "M\tsrc/archy/old.py\nA\tsrc/archy/new.py\nD\tsrc/archy/dead.py\n"
+        "A\tdocs/other.py\nA\tsrc/archy/notes.md\n"
+    )
+    after = {
+        "src/archy/old.py": "def twice(): pass\n",
+        "src/archy/new.py": "def keep(): pass\ndef twice(): pass\n",
+        "src/archy/dead.py": "def gone(): pass\n",
+        "docs/other.py": "def keep(): pass\ndef gone(): pass\n",
+        "src/archy/notes.md": "def gone(): pass\n",
+    }
+    before = "def keep(): pass\ndef twice(): pass\ndef gone(): pass\n"
+    monkeypatch.setattr(lc, "_git", lambda *args: status)
+    monkeypatch.setattr(
+        lc, "_show", lambda commit, path: before if commit.endswith("^") else after[path]
+    )
+
+    mapped, dropped = lc.truth("src/archy/old.py", "abc")
+
+    assert mapped == {"keep": "src/archy/new.py"}
+    assert dropped == {"gone": 1, "ambiguous": 1}
+
+
+def test_a_flag_row_lists_only_components_at_the_size_floor(monkeypatch):
+    """SOURCE splits into {a, b, c, d} and E alone once SHARED is set aside: the
+    component of 1 is below the floor of 4 and is left out of the sizes."""
+    monkeypatch.setattr(lc, "_show", lambda commit, path: SOURCE)
+    row = lc._flag_row({"commit": "abc", "path": "x.py", "role": "head", "low_cohesion": False})
+    assert row == {
+        "file": "abc:x.py",
+        "side": "unused",
+        "codescene_low_cohesion": False,
+        "definitions": 6,
+        "flagged": False,
+        "component_sizes": [4],
+    }

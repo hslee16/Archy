@@ -83,23 +83,32 @@ def _bound_names(node: ast.stmt) -> list[str]:
 def definitions(source: str) -> list[Definition]:
     """Top-level functions, classes and simple assignments, in source order.
 
-    Dunder names such as `__all__` are skipped. A definition's refs are every `ast.Name`
-    id inside its statement except its own name, decorators and annotations included.
+    An assignment to a dunder name such as `__all__` is skipped. A definition's refs are
+    every `ast.Name` id inside its statement except its own name, decorators and
+    annotations included.
     A name bound twice keeps its first position and the union of the refs.
     """
-    order: list[str] = []
-    refs: dict[str, set[str]] = {}
+    refs: dict[str, set[str]] = {}  # insertion order is source order
     for node in ast.parse(source).body:
-        names = _bound_names(node)
-        if not names:
-            continue
         used = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
-        for name in names:
-            if name not in refs:
-                order.append(name)
-                refs[name] = set()
-            refs[name] |= used
-    return [Definition(name=n, refs=frozenset(refs[n] - {n})) for n in order]
+        for name in _bound_names(node):
+            refs.setdefault(name, set()).update(used)
+    return [Definition(name=n, refs=frozenset(used - {n})) for n, used in refs.items()]
+
+
+def _hubs(defs: list[Definition], hub_k: int) -> list[str]:
+    """The definitions named by `hub_k` or more others, in source order."""
+    known = {d.name for d in defs}
+    named_by = Counter(ref for d in defs for ref in d.refs & known)
+    return [d.name for d in defs if named_by[d.name] >= hub_k]
+
+
+def _find(parent: dict[str, str], name: str) -> str:
+    """The root of `name`'s set, halving the path on the way up."""
+    while parent[name] != name:
+        parent[name] = parent[parent[name]]
+        name = parent[name]
+    return name
 
 
 def partition(defs: list[Definition], hub_k: int = HUB_K) -> tuple[list[list[str]], list[str]]:
@@ -109,32 +118,17 @@ def partition(defs: list[Definition], hub_k: int = HUB_K) -> tuple[list[list[str
     `hub_k` or more others is a hub and is set aside. Components are the connected
     components of what is left, largest first, members in source order.
     """
-    names = [d.name for d in defs]
-    known = set(names)
-    named_by: Counter[str] = Counter()
-    for d in defs:
-        for ref in d.refs & known:
-            named_by[ref] += 1
-    hubs = [n for n in names if named_by[n] >= hub_k]
-    kept = known - set(hubs)
-    parent = {n: n for n in kept}
-
-    def find(n: str) -> str:
-        while parent[n] != n:
-            parent[n] = parent[parent[n]]
-            n = parent[n]
-        return n
-
-    for d in defs:
-        if d.name not in kept:
-            continue
-        for ref in d.refs & kept:
-            parent[find(d.name)] = find(ref)
+    hubs = _hubs(defs, hub_k)
+    kept = [d for d in defs if d.name not in hubs]
+    position = {d.name: i for i, d in enumerate(kept)}
+    parent = {d.name: d.name for d in kept}
+    for d in kept:
+        for ref in d.refs & position.keys():
+            parent[_find(parent, d.name)] = _find(parent, ref)
     groups: dict[str, list[str]] = {}
-    for n in names:
-        if n in kept:
-            groups.setdefault(find(n), []).append(n)
-    components = sorted(groups.values(), key=lambda g: (-len(g), names.index(g[0])))
+    for d in kept:
+        groups.setdefault(_find(parent, d.name), []).append(d.name)
+    components = sorted(groups.values(), key=lambda g: (-len(g), position[g[0]]))
     return components, hubs
 
 
@@ -148,9 +142,21 @@ def predicted_labels(defs: list[Definition], hub_k: int = HUB_K) -> dict[str, st
     components, hubs = partition(defs, hub_k)
     labels = {h: f"hub:{h}" for h in hubs}
     for i, comp in enumerate(components):
-        for name in comp:
-            labels[name] = f"c{i}"
+        labels.update(dict.fromkeys(comp, f"c{i}"))
     return labels
+
+
+def _homes(commit: str) -> dict[str, list[str]]:
+    """For each top-level name, the `src/archy` files the commit added or modified
+    that define it at that commit."""
+    status = _git("diff-tree", "--no-commit-id", "--name-status", "-r", f"{commit}^", commit)
+    changed = [line.split("\t")[-1] for line in status.splitlines() if line[0] in "AM"]
+    homes: dict[str, list[str]] = {}
+    for path in changed:
+        if path.startswith("src/archy/") and path.endswith(".py"):
+            for d in definitions(_show(commit, path)):
+                homes.setdefault(d.name, []).append(path)
+    return homes
 
 
 def truth(pre_path: str, commit: str) -> tuple[dict[str, str], dict[str, int]]:
@@ -160,28 +166,19 @@ def truth(pre_path: str, commit: str) -> tuple[dict[str, str], dict[str, int]]:
     modified. A name found in exactly one of them is mapped; a name found in none
     (renamed or deleted) or in several is dropped and counted.
     """
-    changed = [
-        line.split("\t")[-1]
-        for line in _git(
-            "diff-tree", "--no-commit-id", "--name-status", "-r", f"{commit}^", commit
-        ).splitlines()
-        if line[0] in "AM"
-    ]
-    homes: dict[str, list[str]] = {}
-    for path in changed:
-        if not (path.startswith("src/archy/") and path.endswith(".py")):
-            continue
-        for d in definitions(_show(commit, path)):
-            homes.setdefault(d.name, []).append(path)
-    mapped: dict[str, str] = {}
-    dropped = {"gone": 0, "ambiguous": 0}
-    for d in definitions(_show(f"{commit}^", pre_path)):
-        where = homes.get(d.name, [])
-        if len(where) == 1:
-            mapped[d.name] = where[0]
-        else:
-            dropped["gone" if not where else "ambiguous"] += 1
+    homes = _homes(commit)
+    names = [d.name for d in definitions(_show(f"{commit}^", pre_path))]
+    mapped = {n: homes[n][0] for n in names if len(homes.get(n, [])) == 1}
+    dropped = {
+        "gone": sum(n not in homes for n in names),
+        "ambiguous": sum(len(homes.get(n, [])) > 1 for n in names),
+    }
     return mapped, dropped
+
+
+def _pairs_within(groups: Counter) -> int:
+    """How many pairs fall inside one group, given the group sizes."""
+    return sum(comb(n, 2) for n in groups.values())
 
 
 def adjusted_rand(a: dict[str, str], b: dict[str, str]) -> float:
@@ -192,17 +189,13 @@ def adjusted_rand(a: dict[str, str], b: dict[str, str]) -> float:
     pairs C(4,2) = 6. Expected = 2*3/6 = 1, max = (2+3)/2 = 2.5, so
     ARI = (1 - 1) / (2.5 - 1) = 0.0.
     """
-    keys = list(a)
-    cells = Counter((a[k], b[k]) for k in keys)
-    index = sum(comb(n, 2) for n in cells.values())
-    rows = sum(comb(n, 2) for n in Counter(a[k] for k in keys).values())
-    cols = sum(comb(n, 2) for n in Counter(b[k] for k in keys).values())
-    total = comb(len(keys), 2)
-    if total == 0:
-        return 0.0
-    expected = rows * cols / total
+    index = _pairs_within(Counter((a[k], b[k]) for k in a))
+    rows = _pairs_within(Counter(a.values()))
+    cols = _pairs_within(Counter(b[k] for k in a))
+    total = comb(len(a), 2)
+    expected = rows * cols / total if total else 0.0
     maximum = (rows + cols) / 2
-    if maximum == expected:
+    if maximum == expected:  # both labelings trivial: no pair to agree or disagree on
         return 0.0
     return (index - expected) / (maximum - expected)
 
@@ -278,35 +271,46 @@ def _named_components(defs: list[Definition], mapped: dict[str, str]) -> list[di
     ]
 
 
+def _side(role: str, low_cohesion: bool, eligible: bool) -> str:
+    """Which side of Bar 2 a labelled file is on, if either."""
+    if role == "test":
+        return "positive" if low_cohesion else "unused"
+    if role == "head":
+        return "negative" if eligible else "unused"
+    return "reported"
+
+
+def _flag_row(entry: dict) -> dict:
+    """One labelled file: CodeScene's verdict beside the detector's."""
+    defs = definitions(_show(entry["commit"], entry["path"]))
+    components, _ = partition(defs)
+    eligible = len(defs) >= 2 * SIZE_FLOOR
+    return {
+        "file": f"{entry['commit']}:{entry['path']}",
+        "side": _side(entry["role"], entry["low_cohesion"], eligible),
+        "codescene_low_cohesion": entry["low_cohesion"],
+        "definitions": len(defs),
+        "flagged": flagged(components),
+        "component_sizes": [len(c) for c in components if len(c) >= SIZE_FLOOR],
+    }
+
+
 def flag_report() -> dict:
     """Bar 2: does the flag agree with the recorded CodeScene labels?"""
-    labels = json.loads(LABELS.read_text())
-    rows = []
-    for entry in labels["files"]:
-        defs = definitions(_show(entry["commit"], entry["path"]))
-        components, _ = partition(defs)
-        rows.append(
-            {
-                "file": f"{entry['commit']}:{entry['path']}",
-                "role": entry["role"],
-                "codescene_low_cohesion": entry["low_cohesion"],
-                "definitions": len(defs),
-                "eligible": len(defs) >= 2 * SIZE_FLOOR,
-                "flagged": flagged(components),
-                "component_sizes": [len(c) for c in components if len(c) >= SIZE_FLOOR],
-            }
-        )
-    positives = [r for r in rows if r["role"] == "test" and r["codescene_low_cohesion"]]
-    negatives = [r for r in rows if r["role"] == "head" and r["eligible"]]
-    false_alarms = [r for r in negatives if r["flagged"]]
+    sides: dict[str, list[dict]] = {"positive": [], "negative": [], "reported": [], "unused": []}
+    for entry in json.loads(LABELS.read_text())["files"]:
+        row = _flag_row(entry)
+        sides[row["side"]].append(row)
+    negatives = sides["negative"]
+    false_alarms = list(filter(lambda r: r["flagged"], negatives))
     return {
-        "positives": positives,
-        "positives_flagged": sum(r["flagged"] for r in positives),
+        "positives": sides["positive"],
+        "positives_flagged": sum(r["flagged"] for r in sides["positive"]),
         "negatives_eligible": len(negatives),
         "negatives_flagged": len(false_alarms),
-        "false_alarm_rate": round(len(false_alarms) / len(negatives), 4) if negatives else None,
+        "false_alarm_rate": round(len(false_alarms) / max(len(negatives), 1), 4),
         "false_alarms": false_alarms,
-        "reported_only": [r for r in rows if r["role"] in ("dev", "reported")],
+        "reported_only": sides["reported"],
     }
 
 

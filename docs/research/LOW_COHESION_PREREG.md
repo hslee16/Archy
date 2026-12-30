@@ -118,5 +118,5 @@ plainly right.
 
 That a split along these components makes a module better, or that an agent or a
 person acts on the finding. Six modules from one repository, split by one
-maintainer in six weeks, are a small and related sample: a pass here licenses
+maintainer within four weeks, are a small and related sample: a pass here licenses
 building the advisory, not a claim about other codebases.
