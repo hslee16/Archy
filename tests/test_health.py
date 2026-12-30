@@ -327,6 +327,15 @@ def test_report_counts_agree_with_the_findings_on_a_real_project(tmp_path: Path)
     assert dumped["findings_per_kloc"] == 250.0
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "latin-1"])
+def test_health_respects_python_source_encoding(tmp_path: Path, encoding: str):
+    header = "# coding: latin-1\n" if encoding == "latin-1" else ""
+    source = header + "def café(a, b, c, d, e):\n    return a\n"
+    (tmp_path / "m.py").write_bytes(source.encode(encoding))
+    report = compute_health(tmp_path)
+    assert [(f.path, f.code_lines, f.findings) for f in report.files] == [("m.py", 2, 1)]
+
+
 def test_a_files_code_lines_leave_out_blank_and_comment_lines(tmp_path: Path):
     """The density denominator counts code only: 2 code lines of 6 physical lines."""
     (tmp_path / "m.py").write_text("# header\n\ndef f(a, b, c, d, e):\n    # why\n\n    return a\n")

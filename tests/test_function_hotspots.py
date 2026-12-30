@@ -370,6 +370,17 @@ def test_the_cli_refactor_json_and_the_mcp_payload_carry_the_same_keys(busy_vs_s
     assert {"function_file", "functions"} <= set(cli)
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "latin-1"])
+def test_function_hotspots_respects_python_source_encoding(tmp_path: Path, encoding: str):
+    init_git_repo(tmp_path)
+    header = "# coding: latin-1\n" if encoding == "latin-1" else ""
+    source = header + "def café(a, b, c, d, e):\n    return a\n"
+    (tmp_path / "m.py").write_bytes(source.encode(encoding))
+    _commit(tmp_path, "add encoded source")
+    rows = compute_function_hotspots(tmp_path, "m.py")
+    assert [(row.function, row.commits) for row in rows] == [("café", 1)]
+
+
 def test_a_non_utf8_file_is_refused_with_the_reason_not_a_bare_decode_error(
     busy_vs_stable: Path,
 ):
