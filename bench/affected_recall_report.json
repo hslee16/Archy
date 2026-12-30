@@ -1,0 +1,706 @@
+{
+  "archy": [
+    {
+      "commit": "14a50fc057da7902fa0ae26a62920aad299ddb8a",
+      "dirty": false,
+      "on_main": true,
+      "version": "archy, version 0.73.0"
+    }
+  ],
+  "arms": {
+    "depth5": {
+      "all": {
+        "chosen": 67736,
+        "commits": 450,
+        "mean_reference_skipped": 0.07574856755272648,
+        "mean_skipped": 0.07931617051678871,
+        "narrow_safe_with_truth": 16,
+        "narrow_with_truth": 18,
+        "near_whole_safe_with_truth": 7,
+        "near_whole_with_truth": 8,
+        "reference_chosen": 70059,
+        "reference_skipped": 0.043223533267781056,
+        "safe": 447,
+        "safe_with_truth": 404,
+        "skipped": 0.07494810444662947,
+        "test_files": 73224,
+        "whole_suite": 406,
+        "with_truth": 407
+      },
+      "missed_files": 19,
+      "misses": {
+        "matplotlib:lib/matplotlib/tests/test_axes.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ],
+        "matplotlib:lib/matplotlib/tests/test_bbox_tight.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ],
+        "matplotlib:lib/matplotlib/tests/test_image.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ],
+        "sphinx:tests/test_builders/test_build_all.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_builders/test_build_changes.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_builders/test_build_html_5_output.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_builders/test_build_html_download.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_builders/test_build_warnings.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_builders/test_incremental_reading.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_directives/test_directive_option.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_directives/test_directives_no_typesetting.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_domains/test_domain_py_canonical.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_domains/test_domain_py_fields.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_domains/test_domain_py_pyobject.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_extensions/test_ext_apidoc.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_extensions/test_ext_autodoc_configs.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_extensions/test_ext_autodoc_type_alias_nitpicky.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_extensions/test_ext_coverage.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ],
+        "sphinx:tests/test_theming/test_templating.py": [
+          "f578eedb106f696796d47ac2f1d14de269b97e08"
+        ]
+      },
+      "per_project": {
+        "dask": {
+          "chosen": 8150,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 8150,
+          "reference_skipped": 0.0,
+          "safe": 50,
+          "safe_with_truth": 47,
+          "skipped": 0.0,
+          "test_files": 8150,
+          "whole_suite": 50,
+          "with_truth": 47
+        },
+        "loguru": {
+          "chosen": 2216,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 2168,
+          "reference_skipped": 0.09966777408637872,
+          "safe": 50,
+          "safe_with_truth": 40,
+          "skipped": 0.07973421926910296,
+          "test_files": 2408,
+          "whole_suite": 46,
+          "with_truth": 40
+        },
+        "matplotlib": {
+          "chosen": 4883,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 2,
+          "near_whole_safe_with_truth": 1,
+          "near_whole_with_truth": 1,
+          "reference_chosen": 5100,
+          "reference_skipped": 0.0,
+          "safe": 48,
+          "safe_with_truth": 42,
+          "skipped": 0.042549019607843186,
+          "test_files": 5100,
+          "whole_suite": 47,
+          "with_truth": 44
+        },
+        "pvlib": {
+          "chosen": 2460,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 2465,
+          "reference_skipped": 0.09904970760233922,
+          "safe": 50,
+          "safe_with_truth": 43,
+          "skipped": 0.10087719298245612,
+          "test_files": 2736,
+          "whole_suite": 45,
+          "with_truth": 43
+        },
+        "pylint": {
+          "chosen": 0,
+          "commits": 0,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 0,
+          "reference_skipped": null,
+          "safe": 0,
+          "safe_with_truth": 0,
+          "skipped": null,
+          "test_files": 0,
+          "whole_suite": 0,
+          "with_truth": 0
+        },
+        "seaborn": {
+          "chosen": 1550,
+          "commits": 50,
+          "narrow_safe_with_truth": 1,
+          "narrow_with_truth": 1,
+          "near_whole_safe_with_truth": 5,
+          "near_whole_with_truth": 5,
+          "reference_chosen": 1253,
+          "reference_skipped": 0.2655334114888629,
+          "safe": 50,
+          "safe_with_truth": 47,
+          "skipped": 0.09144196951934347,
+          "test_files": 1706,
+          "whole_suite": 42,
+          "with_truth": 47
+        },
+        "sklearn": {
+          "chosen": 8601,
+          "commits": 50,
+          "narrow_safe_with_truth": 12,
+          "narrow_with_truth": 12,
+          "near_whole_safe_with_truth": 1,
+          "near_whole_with_truth": 1,
+          "reference_chosen": 10255,
+          "reference_skipped": 0.1582533037839613,
+          "safe": 50,
+          "safe_with_truth": 42,
+          "skipped": 0.29401625215464167,
+          "test_files": 12183,
+          "whole_suite": 32,
+          "with_truth": 42
+        },
+        "sphinx": {
+          "chosen": 6640,
+          "commits": 50,
+          "narrow_safe_with_truth": 2,
+          "narrow_with_truth": 2,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 1,
+          "reference_chosen": 6821,
+          "reference_skipped": 0.019971264367816044,
+          "safe": 49,
+          "safe_with_truth": 46,
+          "skipped": 0.04597701149425293,
+          "test_files": 6960,
+          "whole_suite": 47,
+          "with_truth": 47
+        },
+        "sympy": {
+          "chosen": 29957,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 30568,
+          "reference_skipped": 0.0,
+          "safe": 50,
+          "safe_with_truth": 49,
+          "skipped": 0.01998822297827796,
+          "test_files": 30568,
+          "whole_suite": 49,
+          "with_truth": 49
+        },
+        "xarray": {
+          "chosen": 3279,
+          "commits": 50,
+          "narrow_safe_with_truth": 1,
+          "narrow_with_truth": 1,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 3279,
+          "reference_skipped": 0.03926164664518017,
+          "safe": 50,
+          "safe_with_truth": 48,
+          "skipped": 0.03926164664518017,
+          "test_files": 3413,
+          "whole_suite": 48,
+          "with_truth": 48
+        }
+      }
+    },
+    "unbounded": {
+      "all": {
+        "chosen": 68872,
+        "commits": 450,
+        "mean_reference_skipped": 0.07574856755272648,
+        "mean_skipped": 0.06516325263964325,
+        "narrow_safe_with_truth": 11,
+        "narrow_with_truth": 13,
+        "near_whole_safe_with_truth": 0,
+        "near_whole_with_truth": 0,
+        "reference_chosen": 70059,
+        "reference_skipped": 0.043223533267781056,
+        "safe": 448,
+        "safe_with_truth": 405,
+        "skipped": 0.05943406533377038,
+        "test_files": 73224,
+        "whole_suite": 419,
+        "with_truth": 407
+      },
+      "missed_files": 3,
+      "misses": {
+        "matplotlib:lib/matplotlib/tests/test_axes.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ],
+        "matplotlib:lib/matplotlib/tests/test_bbox_tight.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ],
+        "matplotlib:lib/matplotlib/tests/test_image.py": [
+          "9c184c100f32d407ef4fd1d0576a6ffb75c5f667",
+          "6ede069136c6e9c7f1bceb9b1d4e264ba928aa55"
+        ]
+      },
+      "per_project": {
+        "dask": {
+          "chosen": 8150,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 8150,
+          "reference_skipped": 0.0,
+          "safe": 50,
+          "safe_with_truth": 47,
+          "skipped": 0.0,
+          "test_files": 8150,
+          "whole_suite": 50,
+          "with_truth": 47
+        },
+        "loguru": {
+          "chosen": 2216,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 2168,
+          "reference_skipped": 0.09966777408637872,
+          "safe": 50,
+          "safe_with_truth": 40,
+          "skipped": 0.07973421926910296,
+          "test_files": 2408,
+          "whole_suite": 46,
+          "with_truth": 40
+        },
+        "matplotlib": {
+          "chosen": 4903,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 2,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 5100,
+          "reference_skipped": 0.0,
+          "safe": 48,
+          "safe_with_truth": 42,
+          "skipped": 0.03862745098039211,
+          "test_files": 5100,
+          "whole_suite": 48,
+          "with_truth": 44
+        },
+        "pvlib": {
+          "chosen": 2460,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 2465,
+          "reference_skipped": 0.09904970760233922,
+          "safe": 50,
+          "safe_with_truth": 43,
+          "skipped": 0.10087719298245612,
+          "test_files": 2736,
+          "whole_suite": 45,
+          "with_truth": 43
+        },
+        "pylint": {
+          "chosen": 0,
+          "commits": 0,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 0,
+          "reference_skipped": null,
+          "safe": 0,
+          "safe_with_truth": 0,
+          "skipped": null,
+          "test_files": 0,
+          "whole_suite": 0,
+          "with_truth": 0
+        },
+        "seaborn": {
+          "chosen": 1605,
+          "commits": 50,
+          "narrow_safe_with_truth": 1,
+          "narrow_with_truth": 1,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 1253,
+          "reference_skipped": 0.2655334114888629,
+          "safe": 50,
+          "safe_with_truth": 47,
+          "skipped": 0.0592028135990621,
+          "test_files": 1706,
+          "whole_suite": 47,
+          "with_truth": 47
+        },
+        "sklearn": {
+          "chosen": 9595,
+          "commits": 50,
+          "narrow_safe_with_truth": 7,
+          "narrow_with_truth": 7,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 10255,
+          "reference_skipped": 0.1582533037839613,
+          "safe": 50,
+          "safe_with_truth": 42,
+          "skipped": 0.21242715258967415,
+          "test_files": 12183,
+          "whole_suite": 38,
+          "with_truth": 42
+        },
+        "sphinx": {
+          "chosen": 6707,
+          "commits": 50,
+          "narrow_safe_with_truth": 2,
+          "narrow_with_truth": 2,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 6821,
+          "reference_skipped": 0.019971264367816044,
+          "safe": 50,
+          "safe_with_truth": 47,
+          "skipped": 0.03635057471264369,
+          "test_files": 6960,
+          "whole_suite": 48,
+          "with_truth": 47
+        },
+        "sympy": {
+          "chosen": 29957,
+          "commits": 50,
+          "narrow_safe_with_truth": 0,
+          "narrow_with_truth": 0,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 30568,
+          "reference_skipped": 0.0,
+          "safe": 50,
+          "safe_with_truth": 49,
+          "skipped": 0.01998822297827796,
+          "test_files": 30568,
+          "whole_suite": 49,
+          "with_truth": 49
+        },
+        "xarray": {
+          "chosen": 3279,
+          "commits": 50,
+          "narrow_safe_with_truth": 1,
+          "narrow_with_truth": 1,
+          "near_whole_safe_with_truth": 0,
+          "near_whole_with_truth": 0,
+          "reference_chosen": 3279,
+          "reference_skipped": 0.03926164664518017,
+          "safe": 50,
+          "safe_with_truth": 48,
+          "skipped": 0.03926164664518017,
+          "test_files": 3413,
+          "whole_suite": 48,
+          "with_truth": 48
+        }
+      }
+    }
+  },
+  "by_share": {
+    "0": {
+      "commits": 26,
+      "safe_with_truth": 6,
+      "with_truth": 8
+    },
+    "1": {
+      "commits": 1,
+      "safe_with_truth": 1,
+      "with_truth": 1
+    },
+    "10": {
+      "commits": 419,
+      "safe_with_truth": 394,
+      "with_truth": 394
+    },
+    "2": {
+      "commits": 2,
+      "safe_with_truth": 2,
+      "with_truth": 2
+    },
+    "3": {
+      "commits": 2,
+      "safe_with_truth": 2,
+      "with_truth": 2
+    },
+    "4": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    },
+    "5": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    },
+    "6": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    },
+    "7": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    },
+    "8": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    },
+    "9": {
+      "commits": 0,
+      "safe_with_truth": 0,
+      "with_truth": 0
+    }
+  },
+  "by_span": {
+    "range": {
+      "safe_with_truth": 191,
+      "with_truth": 192
+    },
+    "single": {
+      "safe_with_truth": 214,
+      "with_truth": 215
+    }
+  },
+  "canaries": {
+    "loguru:tests/test_defaults.py": {
+      "in_truth": 16,
+      "selected": 16
+    },
+    "sphinx:test_templating.py": {
+      "in_truth": 40,
+      "selected": 40
+    },
+    "xarray:test_duck_array_wrapping.py": {
+      "in_truth": 18,
+      "selected": 18
+    }
+  },
+  "claim": "neither claim may be made",
+  "consequence": "graph defects: safe on fewer commits than the reference",
+  "crashes": {},
+  "narrow_reading": "left tests out: 2 of 13 narrow selections with a truth set",
+  "reading": "agrees with the reference",
+  "reference_narrow": {
+    "pvlib@665a076ca7a9e854aa519d5edf8e7d915dae44da": {
+      "reference": 4,
+      "safe": true,
+      "selected": 54,
+      "test_files": 54
+    },
+    "seaborn@20db4d4e14f962267dd1aab3f364cbf70b20d0c1": {
+      "reference": 1,
+      "safe": true,
+      "selected": 1,
+      "test_files": 34
+    },
+    "seaborn@2a469a2f5f3b7884536a7acca4c02a61e28628c3": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@2c115ed7626a236c772ee8a4eacdfa300c570e68": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@385e54676ca16d0132434bc9df6bc41ea8b2a0d4": {
+      "reference": 3,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@4888797c7aa9e77915474d72bfbbe1dcfe196d45": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@92c22bc69955536947a0f538ae9fb7360223db1c": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@9af5cfe3cf4bf936aaadfaf42732e78562a04173": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@aa3da42a006e11a858ffc841a02b183b588730dc": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@b3e6b8d62194577deabebaa595520a13d55cf269": {
+      "reference": 3,
+      "safe": true,
+      "selected": 35,
+      "test_files": 35
+    },
+    "seaborn@c8459c28da688d1817aaec8acdb564c7acd42a90": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@e71d95b661a069e85473ad347773d35317611486": {
+      "reference": 2,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "seaborn@eb0b5cc1c331d8ef7358caeb5c85df2781f69bb1": {
+      "reference": 1,
+      "safe": true,
+      "selected": 34,
+      "test_files": 34
+    },
+    "sklearn@46f5423c5751d970a59a04809ffdf912a9542601": {
+      "reference": 2,
+      "safe": true,
+      "selected": 244,
+      "test_files": 244
+    },
+    "sklearn@aa680bc461a52301ff718cab81ce2be01dac2d04": {
+      "reference": 18,
+      "safe": true,
+      "selected": 244,
+      "test_files": 244
+    },
+    "sklearn@c92330fee2f602802446a0c3c6023f1908004d13": {
+      "reference": 2,
+      "safe": true,
+      "selected": 2,
+      "test_files": 243
+    },
+    "xarray@5e4e18f15477d292d42080947d952c6218658696": {
+      "reference": 2,
+      "safe": true,
+      "selected": 2,
+      "test_files": 68
+    }
+  },
+  "refusals": {
+    "pylint: Error: 5 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:": [
+      "0a1044b1d06c4acb89b56c82587a101c19440959",
+      "38b63ac1d9c1c24e609be63c3e1fe91a1d814f94",
+      "c66868215665ec107b16a7a6a0b4bd52eaaaec16",
+      "1e0844804b8780864ce3a160c0866c7016c5b20d",
+      "2bb1a4494899647518ec180f3ec5cc44850c081c",
+      "553fd50d7c9bb3f29521d590f376535d9cb3fd22",
+      "5f26f32c8eac44570486c5619b6ff49035fdc790",
+      "512c8bee6cd237a8e56ab5527ee2876d8070c0d6",
+      "78666e488de130712c1084acaec6da39192a4edf",
+      "e6cbd41e932268e2a15e726b28a7ebd8ce82b0f5",
+      "bf9056e2274181323814ff8c7fb5d1bf3c889891",
+      "21cf77eb4e4cb7a8a761ce5b01eec5b6d4d265a1",
+      "9a6168d3041b1f155b4021fdfe79f1729d9f8ee6",
+      "f98805e130f5b7c6b9eee0d4439963c3351058b8",
+      "c23674554a7fac2fbb390cb6712a51bcc44451a6",
+      "cd7c012ea7261837de46b4cd7d03a97242606345",
+      "48473141e7bd133561660ec022d631051d9e6cf5",
+      "447124279d69fe6379188675d3822555be4176a8",
+      "7422cf32b1cfac4bb7be58e94d83b756c3a5f8ca",
+      "6faf5b4da54f8b9e7b125b20c4b2747693304ca8",
+      "7d6f3f230e038eabee2efc75628329fe74aa943e",
+      "77481a6e36fa7fa6b8530e9a300af840867e4df4",
+      "1812899d04b535e2099ea0f9b8814ff3b266d9a9",
+      "d396616db59977540ab32496e324c7aaca352ab2",
+      "a0c180dbb02be891000bf25a475d71432c45ef76",
+      "0e406c1fa7a97db5ba68e48bbb7a633449b2d7e1",
+      "3356e5eac6529d054b84c112bc7ade3f75439ea8",
+      "eb0cf8af6fbbda76cdc311a34f10267045fc0f8a",
+      "ad14b5bf9f2eaaf9b69a0daef09d1d944e1b11cf",
+      "ed5963235706741560b095bd7e5a8865e3be1009",
+      "d69d13a459d7947af33fe835bbe4a31a854b16c2",
+      "25a0f9e03dac32b9f2d2f0ff1c01ff70dfc0b100",
+      "b0c50ba7bc2e7fb639f569c58a82e4234eadae9f",
+      "cb3f1a456d062fbc01a6cd90d618b3a6c76a7ed3",
+      "58092f5273a8581ee39750ec10e4332dc14cb112",
+      "a964b20b3a5024e5e37574e7e523746537491fc6",
+      "eb1658e7efa68cb5898703022ddff1977f0cd187",
+      "8a041aa9574b5058c4f28e63b1309894df4e5547",
+      "7f5e9965f01a767490c2c9ae69e3150ba03999eb",
+      "31cf98e81f249e76893d62d7de21473bbc92e5a6",
+      "d4ef72cf2f904522dcc28bc5ae51f971bf58f660",
+      "52cad2e9189675112e05a96d7f6dadf80c12530c",
+      "d9927e4c1471c5a9f2fc5597b094ff4602388832",
+      "8d4c687fc411adecd6876130ae9cd1c653e6ace4",
+      "85c8f50f7803e237619b506811cb467b9e77ea93",
+      "ba26b715e1cfe9dc2d8b5b89c2713f8ed70a804c",
+      "44740e5e5cdd2b80321a4f0ed4254213d058b9f6",
+      "9e72867c1ac46cb0a2f88abf6f596530c2fa1708",
+      "d363fca110725ac58a009a01a2c505b867bed1d3",
+      "945880e00d0668b045fc62b4f914fe92dfee4c18"
+    ]
+  },
+  "safe_rate": 0.995085995085995,
+  "sample": 500,
+  "selections": 450,
+  "unanswered": [],
+  "whole_suite_reasons": {
+    "conftest.py changed and applies to every test file archy found, so the whole suite is selected": 1,
+    "tests/conftest.py changed and applies to every test file archy found, so the whole suite is selected": 19
+  }
+}

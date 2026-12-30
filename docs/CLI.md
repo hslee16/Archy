@@ -128,7 +128,7 @@ label these hops `implicit: package_init` instead of citing a source line.
 
 ## Affected tests (CI gating)
 
-`archy affected` is the CI-shaped cousin of `archy impact`: given changed files, it returns the impacted modules pre-classified into tests and other downstream code. It follows the full reverse closure. `-d N` / `--depth N` is an opt-in bound, and the output then says how many tests and modules lie beyond it (a `#` line in text and on stderr with `--quiet`; `tests_beyond_depth` and `modules_beyond_depth` in `--json` and MCP). Up to v0.62.0 the default was `--depth 5`. Pipes naturally from `git diff`:
+`archy affected` is the CI-shaped cousin of `archy impact`: given changed files, it returns the impacted modules pre-classified into tests and other downstream code. It follows the full reverse closure. The closure is of imports archy can read: a module loaded by a computed `importlib.import_module(name)` call is not followed, so the list can leave out a test that reaches the changed code only that way, and nothing in the output says so yet ([#1911](https://github.com/hslee16/archy/issues/1911)). On 500 real commits that happened on 2 of the 13 selections that were narrower than half the suite ([result](research/AFFECTED_RECALL_RESULT.md)). `-d N` / `--depth N` is an opt-in bound, and the output then says how many tests and modules lie beyond it (a `#` line in text and on stderr with `--quiet`; `tests_beyond_depth` and `modules_beyond_depth` in `--json` and MCP). Up to v0.62.0 the default was `--depth 5`. Pipes naturally from `git diff`:
 
 ```bash
 git diff --name-only HEAD | archy affected . --stdin
