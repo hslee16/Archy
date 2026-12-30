@@ -194,6 +194,8 @@ def _manager_for(path: Path, *, max_modules: int | None = None, **kwargs) -> Ind
         if manager is None:
             manager = _start_manager(key, root, kwargs, max_modules)
         else:
+            # The limit can change without changing the manager's cache key.
+            manager.watch_limit = max_modules
             # Restart a watcher whose observer thread died (for example after
             # the project directory was moved away and back).
             manager.start_watching()
@@ -235,7 +237,7 @@ def _start_manager(
     # Warm calls already check it in their own sync (#1252).
     if not discover_modules(root, max_modules=max_modules, **kwargs) or not _ignore_cache(root):
         return None
-    manager = IndexManager(root, **kwargs)
+    manager = IndexManager(root, max_modules=max_modules, **kwargs)
     manager.start_watching()  # best-effort; on-demand sync works regardless
     _MANAGERS[key] = manager
     return manager

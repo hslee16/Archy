@@ -98,6 +98,42 @@ def test_a_project_that_grows_past_the_limit_raises_on_the_warm_path(tmp_path: P
         _load_graph(tmp_path, internal_only=True)
 
 
+@pytest.mark.parametrize("route", ["graph", "parse", "watcher"])
+def test_warm_limit_prevents_parsing_and_cache_writes(tmp_path: Path, monkeypatch, route: str):
+    """#1990: refusing after sync still parses and stores the oversized tree."""
+    from unittest.mock import Mock
+
+    from archy import index
+    from archy.mcp_runs import _manager_for
+    from archy.watcher import IndexManager
+
+    # Drive the debounced sync ourselves, without a racing observer.
+    monkeypatch.setattr(IndexManager, "start_watching", lambda self: False)
+    (tmp_path / "__init__.py").touch()
+    manager = _manager_for(tmp_path, max_modules=1)
+    assert manager is not None
+    assert manager.sync_now().reparsed == 1
+    parse = Mock(wraps=index.parse_file_bytes)
+    monkeypatch.setattr(index, "parse_file_bytes", parse)
+    (tmp_path / "two.py").write_text("x = 2\n")
+
+    if route == "watcher":
+        assert manager.sync_now().total == 0
+    else:
+        call = manager.build_graph if route == "graph" else manager.parse_map
+        with pytest.raises(ScanTooLargeError) as caught:
+            call(max_modules=1)
+        assert (caught.value.count, caught.value.limit) == (2, 1)
+    parse.assert_not_called()
+    assert manager.cached_file_count() == 1
+
+    # Raising the limit on the same live manager resumes background indexing.
+    assert _manager_for(tmp_path, max_modules=2) is manager
+    assert manager.sync_now().reparsed == 1
+    parse.assert_called_once()
+    assert manager.cached_file_count() == 2
+
+
 def test_non_utf8_config_reaches_the_agent_with_its_reason(tmp_path: Path):
     cfg = tmp_path / "archy.yaml"
     cfg.write_bytes(b"layers: {}\n# \xff\n")
