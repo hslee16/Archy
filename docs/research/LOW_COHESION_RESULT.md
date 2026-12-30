@@ -32,8 +32,9 @@ How it fails differs by module:
   was not enough.
 - **`cli.py` and `cli_render.py`: right but in pieces.** What the detector
   groups mostly did end up together (precision 0.85 and 0.87), but 17 and 19
-  definitions are left alone and the rest sit in six components each, so most
-  of the real grouping is not found (recall 0.27 and 0.40).
+  definitions are left alone and the rest sit in seven and nine components (six
+  of each with four or more definitions), so most of the real grouping is not
+  found (recall 0.27 and 0.40).
 - **`mcp_runs.py` and `mcp_runs_check.py`: mixed components.** The largest
   component of `mcp_runs.py` sends 7 definitions to `mcp_runs_graph`, 5 to
   `mcp_runs_check` and 1 to `mcp_runs_core`.
