@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pytest
@@ -310,13 +309,23 @@ PROSE = [
     "gives a verdict is the check after your edits.",
     "After edits, call `archy_diff` with `strict=True` and `since` set to a git ref (or "
     "`baseline` set to a committed baseline file). Read `summary.headline` first, then "
-    "`strict.passed` and `strict.reason`. Without `strict` it reports against the last "
-    "`archy_snapshot` and gives no verdict.",
+    "`strict.passed` and `strict.reason`. Without `strict` there is no verdict, and without "
+    "`since` or `baseline` the comparison is against the last `archy_snapshot`.",
     "What each lookup answers:",
     "Outputs are structured JSON meant for you to act on, not dashboards for humans.",
 ]
-LOOKUPS = ["archy_impact", "archy_check", "archy_module_view", "archy_conventions"]
-DIRECTS = re.compile(r"\b(call|run|use|take|must|should|first|before|prior|always|if)\b", re.I)
+LOOKUPS = [
+    "- `archy_impact`: the modules that import a changed file by static imports, directly or "
+    "through others. With `mode='affected'`, the tests a set of changed files reaches.",
+    "- `archy_check(contracts=True)`: whether the project's import-linter contracts are met "
+    "through intermediaries too, or, where it has none, the `forbid` rules in `archy.yaml` "
+    "(`contracts.derived_from_archy_yaml` says which). Plain `archy_check` tests `forbid` rules "
+    "on DIRECT edges only, so a clean pass from it does not answer a reachability question.",
+    "- `archy_module_view`: what a module imports, what imports it, and whether it was analysed "
+    "at all. The import lists are complete for static imports, so an absence there is an answer.",
+    "- `archy_conventions`: what to name something, which module it goes in, and what has to be "
+    "updated alongside it.",
+]
 
 
 def _block_parts() -> tuple[list[str], list[str]]:
@@ -340,17 +349,12 @@ def test_the_instruction_block_has_one_directive_and_it_comes_after_the_edit():
     assert prose == PROSE
 
 
-def test_each_lookup_is_named_and_described_without_telling_anyone_to_do_anything():
-    """One bullet per lookup, in order, opening with the tool and a colon. None
-    holds a word that directs ("call", "run", "before", "if", ...): a bullet says
-    what a tool answers and nothing about when."""
+def test_each_lookup_says_what_it_answers_and_nothing_about_when():
+    """The four bullets are pinned word for word as well: a list of directing
+    words missed "Check it ahead of every edit", and a changed argument name or
+    a dropped caveat is as wrong as a new directive."""
     _, bullets = _block_parts()
-    assert [re.findall(r"^- `(archy_\w+)", bullet) for bullet in bullets] == [
-        [tool] for tool in LOOKUPS
-    ]
-    for bullet in bullets:
-        assert re.match(r"- `archy_\w+(\([^`]*\))?`: ", bullet), bullet
-        assert DIRECTS.findall(bullet) == [], bullet
+    assert bullets == LOOKUPS
 
 
 OLD_BODY = """\
@@ -381,7 +385,7 @@ Outputs are structured JSON meant for you to act on, not dashboards for humans.
 
 
 def test_the_block_archy_wrote_before_1258_is_no_longer_current():
-    """The text every install up to v0.73.0 holds, stamped or not. It is not this
+    """The text an install made by v0.73.0 holds, stamped or not. It is not this
     archy's block, so the stale-block check reports those installs as out of date."""
     assert "Before editing, call `archy_impact`" in OLD_BODY
     assert not is_current_block(OLD_BODY)

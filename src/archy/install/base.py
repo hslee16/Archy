@@ -90,17 +90,20 @@ step that gives a verdict is the check after your edits.
 
 After edits, call `archy_diff` with `strict=True` and `since` set to a git ref
 (or `baseline` set to a committed baseline file). Read `summary.headline`
-first, then `strict.passed` and `strict.reason`. Without `strict` it reports
-against the last `archy_snapshot` and gives no verdict.
+first, then `strict.passed` and `strict.reason`. Without `strict` there is no
+verdict, and without `since` or `baseline` the comparison is against the last
+`archy_snapshot`.
 
 What each lookup answers:
 
-- `archy_impact`: the modules that import a changed file, directly or through
-  others. With `mode='affected'`, the tests a set of changed files reaches.
-- `archy_check(contracts=True)`: whether the rules in `archy.yaml` are met
-  through intermediaries too. Plain `archy_check` tests `forbid` rules on
-  DIRECT edges only, so a clean pass from it does not answer a reachability
-  question.
+- `archy_impact`: the modules that import a changed file by static imports,
+  directly or through others. With `mode='affected'`, the tests a set of
+  changed files reaches.
+- `archy_check(contracts=True)`: whether the project's import-linter contracts
+  are met through intermediaries too, or, where it has none, the `forbid`
+  rules in `archy.yaml` (`contracts.derived_from_archy_yaml` says which). Plain
+  `archy_check` tests `forbid` rules on DIRECT edges only, so a clean pass
+  from it does not answer a reachability question.
 - `archy_module_view`: what a module imports, what imports it, and whether it
   was analysed at all. The import lists are complete for static imports, so
   an absence there is an answer.
