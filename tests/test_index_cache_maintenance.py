@@ -39,40 +39,38 @@ def _page_counts(db: Path) -> tuple[int, int]:
     return page_count, freelist_count
 
 
-def test_sync_vacuums_a_fragmented_cache(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("rows", "payload_size", "expect_vacuum"),
+    [
+        (1600, 3000, True),
+        (350, 2000, False),
+    ],
+    ids=["large cache", "small cache"],
+)
+def test_sync_vacuums_only_a_large_fragmented_cache(
+    tmp_path: Path, rows: int, payload_size: int, expect_vacuum: bool
+):
     db = tmp_path / "index.db"
     conn = open_index(db)
-    rows = 1600
-    _inflate_cache(conn, rows, 3000)
+    _inflate_cache(conn, rows, payload_size)
     conn.commit()
     before = db.stat().st_size
-    assert before >= 4 * 1024 * 1024, "the fixture must cross the vacuum size floor"
+    floor = 4 * 1024 * 1024
+    assert (before >= floor) is expect_vacuum, (
+        "the fixture must be on the expected side of the vacuum size floor"
+    )
 
     _, stats = sync(conn, [])
 
     after = db.stat().st_size
     page_count, freelist_count = _page_counts(db)
     assert stats.pruned == rows
-    assert after < before // 2
-    assert freelist_count * 10 < page_count
-    conn.close()
-
-
-def test_sync_leaves_a_small_fragmented_cache_alone(tmp_path: Path):
-    db = tmp_path / "index.db"
-    conn = open_index(db)
-    rows = 350
-    _inflate_cache(conn, rows, 2000)
-    conn.commit()
-    before = db.stat().st_size
-    assert before < 4 * 1024 * 1024, "the fixture must stay below the vacuum size floor"
-
-    _, stats = sync(conn, [])
-
-    page_count, freelist_count = _page_counts(db)
-    assert stats.pruned == rows
-    assert db.stat().st_size == before
-    assert 0 < freelist_count < page_count
+    if expect_vacuum:
+        assert after < before // 2
+        assert freelist_count * 10 < page_count
+    else:
+        assert after == before
+        assert 0 < freelist_count < page_count
     conn.close()
 
 
