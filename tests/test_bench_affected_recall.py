@@ -1,5 +1,5 @@
-"""The harness of the `affected` recall study (#1177): reading the dataset, judging a
-selection, the fixed verdict rule, the ledger.
+"""The harness of the `affected` recall study (#1177): reading the dataset, asking
+archy about one commit, and telling its four outcomes apart.
 
 Expected values are worked by hand. Nothing here clones a project, reads the real
 dataset or runs `archy affected`.
@@ -8,58 +8,34 @@ dataset or runs `archy affected`.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 
-sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
-
-import affected_recall as ar  # ty: ignore[unresolved-import]  (added to sys.path above)
-
-
-def write(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(rows))
+from tests.affected_recall_helpers import (
+    CRASHED,
+    IDENTITY,
+    REFUSED,
+    USAGE,
+    answer,
+    ar,
+    arm,
+    build_dataset,
+    commits,
+    row,
+)
 
 
 @pytest.fixture
 def dataset(monkeypatch, tmp_path):
-    """Two projects. `one` has three ground-truth commits, of which EkstaP sampled
-    two: c1 (truth a; EkstaP chose a and b of 4 test files) and c2 (no truth, nothing
-    chosen, 4 test files). `two` has one: d1 (truth x and y; EkstaP chose only x of 2)."""
-    monkeypatch.setattr(ar, "DATASET", tmp_path)
-    monkeypatch.setattr(
-        ar,
-        "PROJECTS",
-        {"one": ("o/one", "gt_one.json", "E_ONE.json"), "two": ("o/two", "gt_two.json", "E2.json")},
-    )
-
-    def truth(current: str, tests: list[str], total: int) -> dict:
-        return {
-            "current": current,
-            "true_parent": f"{current}-parent",
-            "tests_to_run": tests,
-            "total_tests": total,
-        }
-
-    def chosen(current: str, tests: list[str]) -> dict:
-        return {"current": current, "true_parent": f"{current}-parent", "tests_to_run": tests}
-
-    write(
-        tmp_path / "ground truth" / "gt_one.json",
-        [truth("c1", ["a"], 4), truth("c2", [], 4), truth("unsampled", ["a", "b"], 4)],
-    )
-    write(tmp_path / "results/rq1/ekstap/E_ONE.json", [chosen("c1", ["b", "a"]), chosen("c2", [])])
-    write(tmp_path / "ground truth" / "gt_two.json", [truth("d1", ["y", "x"], 2)])
-    write(tmp_path / "results/rq1/ekstap/E2.json", [chosen("d1", ["x"])])
+    """The two projects of `build_dataset`, as the harness's dataset."""
+    build_dataset(monkeypatch, tmp_path)
 
 
-def test_units_are_the_commits_ekstap_sampled_each_with_its_truth(dataset):
+def test_units_are_the_commits_ekstap_sampled_each_with_its_truth_and_true_parent(dataset):
     assert ar.units("one") == [
         {
             "project": "one",
@@ -82,10 +58,19 @@ def test_units_are_the_commits_ekstap_sampled_each_with_its_truth(dataset):
 
 
 def test_reference_table_is_worked_from_the_files(dataset):
-    """3 commits, 1 with no truth. EkstaP is safe on c1 and c2 and misses y on d1: 2.
-    Skipped: `one` chose 2 of 8 test files (0.75), `two` 1 of 2 (0.5); the mean of the
-    two projects is 0.625, where pooling the commits would give 1 - 3/10 = 0.7."""
-    assert ar.reference_table() == {"commits": 3, "empty": 1, "safe": 2, "mean_skipped": 0.625}
+    """5 commits; c2 and d3 have no truth: 2. EkstaP misses y on d1 and is safe on
+    the other four. Skipped: `one` chose 2 of 8 test files (0.75); `two` chose
+    1 + 2 + 2 = 5 of 6 (1/6); the mean of the two projects is 0.4583, where pooling
+    the commits would give 1 - 7/14 = 0.5. EkstaP chose every test file on d2 and d3:
+    2 whole-suite selections, 1 of them (d2) with a truth set."""
+    assert ar.reference_table() == {
+        "commits": 5,
+        "empty": 2,
+        "safe": 4,
+        "whole_suite": 2,
+        "whole_suite_with_truth": 1,
+        "mean_skipped": 0.4583,
+    }
 
 
 def test_a_selection_is_safe_when_it_holds_the_whole_truth_set():
@@ -94,23 +79,54 @@ def test_a_selection_is_safe_when_it_holds_the_whole_truth_set():
     assert ar.is_safe([], [])
 
 
-def test_skipped_counts_only_files_the_dataset_knows_as_tests():
-    """Selected: a and a helper. The dataset's tests: a, b, c, d. 1 of 4 chosen."""
-    assert ar.skipped(["a", "tests/helper.py"], {"a", "b", "c", "d"}, 4) == 0.75
-
-
 def test_universe_is_every_test_file_named_in_a_truth_set_or_a_reference_selection(dataset):
     assert ar.universe(ar.units("one")) == {"a", "b"}
     assert ar.universe(ar.units("two")) == {"x", "y"}
+    assert ar.universe([{"truth": ["t"], "reference": ["r"]}]) == {"t", "r"}
 
 
-def test_relative_paths_are_posix_sorted_and_under_the_checkout(tmp_path):
-    printed = f"{tmp_path}/tests/test_b.py\n\n{tmp_path}/pkg/tests/test_a.py\n"
-    assert ar._relative(printed, tmp_path) == ["pkg/tests/test_a.py", "tests/test_b.py"]
+def test_the_reference_skip_rate_is_the_mean_of_the_projects_and_not_the_median(monkeypatch):
+    """Three projects of one commit with 4 test files each. EkstaP chose 1 on the
+    first (skipped 0.75) and all 4 on the others (skipped 0). The mean is 0.25; the
+    median would be 0."""
+    files = ["a", "b", "c", "d"]
+    chosen = {"p1": ["a"], "p2": files, "p3": files}
+    monkeypatch.setattr(ar, "PROJECTS", dict.fromkeys(chosen, ("", "", "")))
+    monkeypatch.setattr(
+        ar,
+        "units",
+        lambda project: [{"truth": [], "total_tests": 4, "reference": chosen[project]}],
+    )
+    assert ar.reference_table()["mean_skipped"] == 0.25
 
 
-def answer(code: int, out: str = "", err: str = "") -> subprocess.CompletedProcess[str]:
-    return subprocess.CompletedProcess(["archy"], code, out, err)
+def test_relative_paths_resolve_the_checkout_and_not_a_test_file_that_is_a_link(tmp_path):
+    """The checkout is reached through a symlinked directory, as a temporary directory
+    is on macOS. One printed test file is itself a symlink to a file elsewhere in the
+    tree: it keeps its own name."""
+    real = tmp_path / "real"
+    (real / "tests").mkdir(parents=True)
+    (real / "pkg").mkdir()
+    (real / "pkg" / "target.py").write_text("")
+    (real / "tests" / "test_link.py").symlink_to(real / "pkg" / "target.py")
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+
+    printed = f"{link}/tests/test_link.py\n\n{real}/pkg/tests/test_a.py\n"
+
+    assert ar._relative(printed, link) == ["pkg/tests/test_a.py", "tests/test_link.py"]
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        (["[archy] warning: x", "Error: two files", "  bad: a, b"], ["Error: two files"]),
+        (["Traceback", "  File", "RuntimeError: boom"], ["RuntimeError: boom"]),
+        ([], []),
+    ],
+)
+def test_the_reason_is_archys_error_line_or_else_its_last_line(said, expected):
+    assert ar._reason(said) == expected
 
 
 def test_select_asks_quietly_since_the_parent_and_limits_depth_only_when_told(
@@ -131,21 +147,45 @@ def test_select_asks_quietly_since_the_parent_and_limits_depth_only_when_told(
     assert unbounded == {
         "exit": 0,
         "selected": ["tests/test_a.py"],
-        "said": ["one"],
+        "usage": False,
+        "said": ["six"],
         "notes": ["two", "three", "four", "five", "six"],
     }
 
 
-def test_diagnose_keeps_the_named_fields_and_only_the_exit_code_of_a_refusal(monkeypatch, tmp_path):
+def test_select_marks_a_command_line_archy_did_not_accept(monkeypatch, tmp_path):
+    usage = "Usage: archy affected [OPTIONS]\nTry --help\n\nError: No such option: --quite\n"
+    monkeypatch.setattr(ar, "_archy", lambda *args: answer(2, "", usage))
+    assert ar.select(tmp_path, "abc", None)["usage"] is True
+
+
+def test_diagnose_asks_for_json_with_no_depth_and_keeps_the_named_fields(monkeypatch, tmp_path):
+    asked = []
     payload = dict.fromkeys(ar.DIAGNOSTICS, False) | {"changed": ["a", "b"], "other": 1}
-    monkeypatch.setattr(ar, "_archy", lambda *args: answer(0, json.dumps(payload)))
+
+    def fake(*args: str) -> subprocess.CompletedProcess[str]:
+        asked.append(args)
+        return answer(0, json.dumps(payload))
+
+    monkeypatch.setattr(ar, "_archy", fake)
     assert ar.diagnose(tmp_path, "abc") == {
         "exit": 0,
         "changed": 2,
         **dict.fromkeys(ar.DIAGNOSTICS, False),
     }
+    assert asked == [("affected", str(tmp_path), "--since", "abc", "--json")]
     monkeypatch.setattr(ar, "_archy", lambda *args: answer(2, "", "Error: no"))
     assert ar.diagnose(tmp_path, "abc") == {"exit": 2}
+
+
+def test_span_counts_the_commits_from_the_parent_and_raises_when_one_is_missing(tmp_path):
+    """Three commits. From the first to the third is 2; from the second, 1. A parent
+    the clone does not hold is the harness's failure, never archy's refusal."""
+    first, second, third = commits(tmp_path, 3)
+    assert ar._span(tmp_path, {"true_parent": first, "current": third}) == 2
+    assert ar._span(tmp_path, {"true_parent": second, "current": third}) == 1
+    with pytest.raises(LookupError):
+        ar._span(tmp_path, {"true_parent": "0" * 39 + "1", "current": third})
 
 
 def test_measure_runs_every_arm_on_a_checkout_of_the_commit(monkeypatch, tmp_path):
@@ -157,236 +197,56 @@ def test_measure_runs_every_arm_on_a_checkout_of_the_commit(monkeypatch, tmp_pat
         yield tmp_path
 
     monkeypatch.setattr(ar, "worktree_at", fake_worktree)
+    monkeypatch.setattr(ar, "_span", lambda clone, unit: 7)
     monkeypatch.setattr(ar, "select", lambda tree, since, depth: {"since": since, "depth": depth})
     monkeypatch.setattr(ar, "diagnose", lambda tree, since: {"since": since})
     unit = {"project": "one", "current": "c1", "true_parent": "p1", "truth": []}
 
-    row = ar.measure(unit)
+    row = ar.measure(unit, IDENTITY)
 
     assert seen == [(ar.clone_of("one"), "c1")]
     assert row["arms"] == {
         "unbounded": {"since": "p1", "depth": None},
         "depth5": {"since": "p1", "depth": 5},
     }
-    assert row["diagnostics"] == {"since": "p1"} and row["current"] == "c1"
-
-
-def arm(selected: list[str], code: int = 0, said: str = "") -> dict:
-    return {"exit": code, "selected": selected, "said": [said] if said else [], "notes": []}
-
-
-def row(current: str, truth: list[str], *arms: dict, **extra) -> dict:
-    """A ledger row; `arms` are the unbounded arm and then the depth 5 arm."""
-    unbounded, depth5 = arms
-    return {
-        "project": extra.get("project", "one"),
-        "current": current,
-        "true_parent": f"{current}-parent",
-        "truth": truth,
-        "total_tests": extra.get("total", 4),
-        "reference": extra.get("reference", ["a", "b", "c", "d"]),
-        "arms": {"unbounded": unbounded, "depth5": depth5},
-        "diagnostics": {"run_all": extra.get("run_all", False)},
-    }
-
-
-REFUSED = arm([], 2, "Error: 5 module names map to more than one file")
+    assert row["diagnostics"] == {"since": "p1"}
+    assert (row["current"], row["span"], row["archy"]) == ("c1", 7, IDENTITY)
 
 
 @pytest.mark.parametrize(
-    ("unbounded", "depth5", "expected"),
+    ("unbounded", "depth5", "json_exit", "expected"),
     [
-        (arm(["a"]), arm([]), "selection"),
-        (REFUSED, REFUSED, "refusal"),
-        (arm([], 2, "Usage: archy affected [OPTIONS]"), REFUSED, "failure"),
-        (arm(["a"]), REFUSED, "failure"),
-        (arm([], 1, "Traceback"), arm([], 1, "Traceback"), "failure"),
+        (arm(["a"]), arm([]), 0, "selection"),
+        (arm(["a"]), arm([]), 1, "failure"),
+        (REFUSED, REFUSED, 2, "refusal"),
+        (CRASHED, CRASHED, 1, "crash"),
+        (arm([], 70, "boom"), arm([], 1, "boom"), 1, "crash"),
+        (USAGE, USAGE, 2, "failure"),
+        (arm(["a"]), REFUSED, 0, "failure"),
+        (REFUSED, CRASHED, 2, "failure"),
     ],
 )
-def test_outcome_tells_a_selection_from_a_refusal_from_a_failure(unbounded, depth5, expected):
-    assert ar.outcome(row("c", [], unbounded, depth5)) == expected
-
-
-@pytest.mark.parametrize(
-    ("rate", "answered", "judged", "expected"),
-    [
-        (1.0, 0.9499, 449, "inconclusive: too few commits answered"),
-        (1.0, 0.95, 299, "inconclusive: too few selections to judge"),
-        (0.99, 0.95, 300, "agrees with the reference"),
-        (0.9899, 1.0, 449, "graph defects: safe on fewer commits than the reference"),
-        (0.95, 1.0, 449, "graph defects: safe on fewer commits than the reference"),
-        (0.9499, 1.0, 449, "not safe as a selector"),
-    ],
-)
-def test_the_reading_follows_the_fixed_bars(rate, answered, judged, expected):
-    assert ar._reading(rate, answered, judged) == expected
-
-
-def test_report_judges_selections_and_counts_refusals_and_failures(monkeypatch):
-    """Project `one`, a sample of 6, 5 recorded:
-
-    - s1: truth a, b. Unbounded selects a, b, c and a helper that is no test: safe.
-      Depth 5 selects a: unsafe.
-    - s2: truth c. Both arms select d: unsafe in both. The same file c is missed.
-    - s3: truth c. Unbounded selects everything through a run-all rule: safe.
-      Depth 5 selects d: unsafe.
-    - s4: no truth. Unbounded selects e, depth 5 nothing: safe, and not among the
-      judged. e is a test file only the refused commit's reference names.
-    - r1: refused. f1: failed (exit 1).
-
-    Unbounded: 4 selections, 3 safe; 3 with a truth set, 2 safe: rate 2/3. It chose
-    3 + 1 + 4 + 1 = 9 of 16 test files: skipped 0.4375. Depth 5: 1 of 4 safe, 0 of 3
-    with truth; chose 1 + 1 + 1 + 0 = 3 of 16: skipped 0.8125. Answered: (4 + 1) / 6.
-    Without the run-all commit: 2 with truth, 1 safe.
-    """
-    monkeypatch.setattr(ar, "MIN_JUDGED", 3)
-    monkeypatch.setattr(ar, "MIN_ANSWERED", 0.8)
-    everything = arm(["a", "b", "c", "d"])
-    rows = [
-        row("s1", ["a", "b"], arm(["a", "b", "c", "tests/helper.py"]), arm(["a"])),
-        row("s2", ["c"], arm(["d"]), arm(["d"])),
-        row("s3", ["c"], everything, arm(["d"]), run_all=True),
-        row("s4", [], arm(["e"]), arm([])),
-        row("r1", ["a"], REFUSED, REFUSED, reference=["a", "e"]),
-        row("f1", ["a"], arm([], 1, "Traceback"), arm([], 1, "Traceback")),
-    ]
-
-    result = ar.report({"one": rows}, sample_size=6)
-
-    assert (result["sample"], result["selections"], result["refused"]) == (6, 4, 1)
-    assert result["refusals"] == {"one: Error: 5 module names map to more than one file": ["r1"]}
-    assert result["failures"] == ["one@f1"]
-    unbounded = result["arms"]["unbounded"]
-    assert unbounded["per_project"]["one"] == {
-        "commits": 4,
-        "safe": 3,
-        "with_truth": 3,
-        "safe_with_truth": 2,
-        "skipped": 0.4375,
-    }
-    assert unbounded["all"]["mean_skipped"] == 0.4375
-    assert unbounded["misses"] == {"one:c": ["s2"]}
-    depth5 = result["arms"]["depth5"]
-    assert (depth5["all"]["safe"], depth5["all"]["safe_with_truth"]) == (1, 0)
-    assert depth5["per_project"]["one"]["skipped"] == 0.8125
-    assert depth5["misses"] == {"one:b": ["s1"], "one:c": ["s2", "s3"]}
-    assert result["safe_rate"] == pytest.approx(2 / 3)
-    assert result["reading"] == "not safe as a selector"
-    assert result["whole_suite"] == {
-        "commits": ["one@s3"],
-        "with_truth_otherwise": 2,
-        "safe_otherwise": 1,
-    }
-
-
-def test_the_skip_rate_is_the_mean_over_projects_and_not_pooled():
-    """`one`: 1 of 4 chosen, skipped 0.75. `two` and `three`: 16 of 16 chosen, skipped
-    0. The mean is 0.25; the median would be 0, and pooled it would be 1 - 33/36."""
-    files = [f"t{i}" for i in range(16)]
-
-    def whole(project: str) -> list[dict]:
-        chosen = arm(files)
-        return [row("s", [], chosen, chosen, project=project, total=16, reference=files)]
-
-    rows = {
-        "one": [row("s1", ["a"], arm(["a"]), arm(["a"]))],
-        "two": whole("two"),
-        "three": whole("three"),
-    }
-    result = ar.report(rows, sample_size=3)
-    assert result["arms"]["unbounded"]["all"]["mean_skipped"] == 0.25
-
-
-def test_a_report_with_too_few_answers_is_inconclusive_whatever_the_rate():
-    rows = {"one": [row("s1", ["a"], arm(["a"]), arm(["a"]))]}
-    result = ar.report(rows, sample_size=500)
-    assert result["safe_rate"] == 1.0
-    assert result["reading"] == "inconclusive: too few commits answered"
-
-
-def test_an_empty_report_reads_as_inconclusive_and_does_not_divide_by_zero():
-    result = ar.report({"one": []}, sample_size=0)
-    assert result["safe_rate"] == 0.0
-    assert result["arms"]["unbounded"]["all"]["mean_skipped"] is None
-    assert result["reading"].startswith("inconclusive")
-
-
-@pytest.fixture
-def state(monkeypatch, tmp_path, dataset):
-    monkeypatch.setattr(ar, "STATE", tmp_path / "state")
-    return tmp_path / "state"
-
-
-def test_run_skips_what_is_done_retries_what_failed_and_survives_a_crash(monkeypatch, state):
-    """`one` has c1 and c2, `two` has d1. Before: c1 ok. c2 crashes; the batch goes
-    on to d1. Each adds one whole line to its own project's ledger, and a second run
-    tries only c2 again."""
-    ar._ledger("one").record("one@c1", {"arms": {}})
-    tried = []
-
-    def fake(unit: dict) -> dict:
-        tried.append(unit["current"])
-        if unit["current"] == "c2":
-            raise RuntimeError("worktree failed")
-        return {**unit, "arms": {}}
-
-    monkeypatch.setattr(ar, "measure", fake)
-    ar.run(["one", "two"])
-    ar.run(["one", "two"])
-
-    assert tried == ["c2", "d1", "c2"]
-    one = [json.loads(line) for line in (state / "ledger_one.jsonl").read_text().splitlines()]
-    assert [(r["key"], r["status"]) for r in one] == [
-        ("one@c1", "ok"),
-        ("one@c2", "error"),
-        ("one@c2", "error"),
-    ]
-    assert "worktree failed" in one[1]["error"]
-    two = (state / "ledger_two.jsonl").read_text()
-    assert two.endswith("\n") and json.loads(two)["current"] == "d1"
-
-
-def test_an_interrupt_exits_130_and_keeps_what_was_recorded(monkeypatch, state):
-    def fake(unit: dict) -> dict:
-        if unit["current"] == "c2":
-            raise KeyboardInterrupt
-        return {**unit, "arms": {}}
-
-    monkeypatch.setattr(ar, "measure", fake)
-    with pytest.raises(SystemExit) as stopped:
-        ar.run(["one", "two"])
-
-    assert stopped.value.code == 130
-    assert ar._ledger("one").is_done("one@c1")
-    assert not (state / "ledger_two.jsonl").exists()
-
-
-def test_the_report_stage_reads_each_projects_ledger_in_sample_order(monkeypatch, state, capsys):
-    done = row("d1", ["x"], arm(["x"]), arm(["x"]), project="two", total=2, reference=["x"])
-    ar._ledger("two").record("two@d1", done)
-
-    ar._report_stage()
-
-    shown = json.loads(capsys.readouterr().out)
-    assert (shown["sample"], shown["selections"]) == (3, 1)
-    assert shown["arms"]["unbounded"]["per_project"]["two"]["safe"] == 1
-    assert shown["arms"]["unbounded"]["per_project"]["one"]["commits"] == 0
-
-
-@pytest.mark.parametrize(("table", "code"), [("same", 0), ("different", 1)])
-def test_the_reference_stage_fails_when_the_dataset_does_not_give_the_papers_row(
-    monkeypatch, table, code
+def test_outcome_tells_a_selection_a_refusal_a_crash_and_a_failure_apart(
+    unbounded, depth5, json_exit, expected
 ):
-    monkeypatch.setattr(ar, "REFERENCE", {"commits": "same"})
-    monkeypatch.setattr(ar, "reference_table", lambda: {"commits": table})
-    with pytest.raises(SystemExit) as stopped:
-        ar._reference_stage()
-    assert stopped.value.code == code
+    assert ar.outcome(row("c", [], unbounded, depth5, json_exit=json_exit)) == expected
 
 
 def test_archy_is_run_as_a_child_and_its_answer_comes_back():
     done = ar._archy("--version")
     assert done.returncode == 0 and "archy" in done.stdout
+
+
+def test_archy_runs_with_a_fixed_hash_seed_and_without_inherited_git_variables(
+    monkeypatch, tmp_path
+):
+    printer = tmp_path / "printer"
+    printer.write_text('#!/bin/sh\necho "seed=$PYTHONHASHSEED git=$GIT_DIR"\n')
+    printer.chmod(0o755)
+    monkeypatch.setattr(ar.sys, "executable", str(printer))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path))
+    monkeypatch.setenv("PYTHONHASHSEED", "123")
+    assert ar._archy("affected").stdout == "seed=0 git=\n"
 
 
 def test_a_call_that_outlasts_its_time_is_killed_and_raises(monkeypatch, tmp_path):
@@ -403,26 +263,24 @@ def test_a_call_that_outlasts_its_time_is_killed_and_raises(monkeypatch, tmp_pat
     assert time.monotonic() - started < 10
 
 
-def test_absent_lists_the_sampled_commits_the_clone_does_not_hold(monkeypatch, tmp_path):
-    """A repository with one commit. The sample names it and a parent that does not
-    exist: only the parent is absent."""
-    env = {
-        "GIT_AUTHOR_NAME": "t",
-        "GIT_AUTHOR_EMAIL": "t@example.com",
-        "GIT_COMMITTER_NAME": "t",
-        "GIT_COMMITTER_EMAIL": "t@example.com",
-        "PATH": os.environ["PATH"],
-    }
-    for command in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"]):
-        subprocess.run(["git", "-C", str(tmp_path), *command], check=True, env=env)
-    head = subprocess.run(
-        ["git", "-C", str(tmp_path), "rev-parse", "HEAD"],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=env,
-    ).stdout.strip()
-    missing = "0" * 39 + "1"
+def test_the_identity_names_the_version_and_the_commit_of_this_checkout():
+    identity = ar.archy_identity()
+    assert "archy" in identity["version"]
+    assert len(identity["commit"]) == 40
+    assert isinstance(identity["dirty"], bool)
+
+
+def test_absent_lists_the_sampled_commits_and_parents_the_clone_does_not_hold(
+    monkeypatch, tmp_path
+):
+    """A repository with one commit. One unit names it with a parent that does not
+    exist; another names a commit that does not exist with it as the parent."""
+    (head,) = commits(tmp_path, 1)
+    no_parent, no_commit = "0" * 39 + "1", "0" * 39 + "2"
+    sample = [
+        {"current": head, "true_parent": no_parent},
+        {"current": no_commit, "true_parent": head},
+    ]
     monkeypatch.setattr(ar, "clone_of", lambda project: tmp_path)
-    monkeypatch.setattr(ar, "units", lambda project: [{"current": head, "true_parent": missing}])
-    assert ar._absent("one") == [missing]
+    monkeypatch.setattr(ar, "units", lambda project: sample)
+    assert ar._absent("one") == [no_parent, no_commit]
