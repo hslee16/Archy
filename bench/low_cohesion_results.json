@@ -1,0 +1,956 @@
+{
+  "hub_k": 3,
+  "size_floor": 4,
+  "splits": [
+    {
+      "role": "dev",
+      "module": "layers",
+      "definitions": 61,
+      "mapped": 61,
+      "dropped": {
+        "gone": 0,
+        "ambiguous": 0
+      },
+      "true_modules": {
+        "src/archy/layers_config.py": 28,
+        "src/archy/layers_check.py": 14,
+        "src/archy/layers_models.py": 12,
+        "src/archy/layers_match.py": 7
+      },
+      "baseline_ari": 0.2995,
+      "k2": {
+        "ari": 0.4549,
+        "pair_precision": 0.9952,
+        "pair_recall": 0.3759,
+        "hubs": 22,
+        "component_sizes": [
+          20,
+          5,
+          4,
+          3,
+          2
+        ],
+        "singletons": 5,
+        "flagged": true
+      },
+      "k3": {
+        "ari": 0.5462,
+        "pair_precision": 0.7778,
+        "pair_recall": 0.5791,
+        "hubs": 11,
+        "component_sizes": [
+          23,
+          18,
+          4,
+          2,
+          2
+        ],
+        "singletons": 1,
+        "flagged": true
+      },
+      "k4": {
+        "ari": 0.0498,
+        "pair_precision": 0.3245,
+        "pair_recall": 0.7446,
+        "hubs": 7,
+        "component_sizes": [
+          51,
+          2
+        ],
+        "singletons": 1,
+        "flagged": false
+      },
+      "components": [
+        {
+          "size": 23,
+          "went_to": {
+            "layers_models": 1,
+            "layers_config": 22
+          }
+        },
+        {
+          "size": 18,
+          "went_to": {
+            "layers_models": 4,
+            "layers_check": 13,
+            "layers_match": 1
+          }
+        },
+        {
+          "size": 4,
+          "went_to": {
+            "layers_match": 4
+          }
+        }
+      ]
+    },
+    {
+      "role": "test",
+      "module": "cli",
+      "definitions": 65,
+      "mapped": 65,
+      "dropped": {
+        "gone": 0,
+        "ambiguous": 0
+      },
+      "true_modules": {
+        "src/archy/cli_check.py": 13,
+        "src/archy/cli_install.py": 12,
+        "src/archy/cli_history.py": 10,
+        "src/archy/cli_conventions.py": 9,
+        "src/archy/cli_app.py": 8,
+        "src/archy/cli_graph.py": 8,
+        "src/archy/cli_git.py": 5
+      },
+      "baseline_ari": 0.2893,
+      "k2": {
+        "ari": 0.2084,
+        "pair_precision": 0.8889,
+        "pair_recall": 0.1375,
+        "hubs": 20,
+        "component_sizes": [
+          7,
+          5,
+          4,
+          4,
+          2,
+          2
+        ],
+        "singletons": 21,
+        "flagged": true
+      },
+      "k3": {
+        "ari": 0.3687,
+        "pair_precision": 0.8495,
+        "pair_recall": 0.2715,
+        "hubs": 11,
+        "component_sizes": [
+          8,
+          7,
+          7,
+          5,
+          4,
+          4,
+          2
+        ],
+        "singletons": 17,
+        "flagged": true
+      },
+      "k4": {
+        "ari": 0.4364,
+        "pair_precision": 0.7744,
+        "pair_recall": 0.354,
+        "hubs": 7,
+        "component_sizes": [
+          8,
+          8,
+          8,
+          7,
+          5,
+          4,
+          4,
+          4
+        ],
+        "singletons": 10,
+        "flagged": true
+      },
+      "components": [
+        {
+          "size": 8,
+          "went_to": {
+            "cli_check": 7,
+            "cli_conventions": 1
+          }
+        },
+        {
+          "size": 7,
+          "went_to": {
+            "cli_install": 7
+          }
+        },
+        {
+          "size": 7,
+          "went_to": {
+            "cli_conventions": 7
+          }
+        },
+        {
+          "size": 5,
+          "went_to": {
+            "cli_history": 4,
+            "cli_app": 1
+          }
+        },
+        {
+          "size": 4,
+          "went_to": {
+            "cli_graph": 4
+          }
+        },
+        {
+          "size": 4,
+          "went_to": {
+            "cli_history": 1,
+            "cli_graph": 3
+          }
+        }
+      ]
+    },
+    {
+      "role": "test",
+      "module": "conventions",
+      "definitions": 94,
+      "mapped": 94,
+      "dropped": {
+        "gone": 0,
+        "ambiguous": 0
+      },
+      "true_modules": {
+        "src/archy/conventions_families.py": 26,
+        "src/archy/conventions_collect.py": 25,
+        "src/archy/conventions_models.py": 16,
+        "src/archy/conventions_docs.py": 16,
+        "src/archy/conventions_gates.py": 9,
+        "src/archy/conventions.py": 2
+      },
+      "baseline_ari": 0.3222,
+      "k2": {
+        "ari": 0.3437,
+        "pair_precision": 0.4994,
+        "pair_recall": 0.4468,
+        "hubs": 24,
+        "component_sizes": [
+          39,
+          10,
+          5,
+          5,
+          2
+        ],
+        "singletons": 9,
+        "flagged": true
+      },
+      "k3": {
+        "ari": 0.0212,
+        "pair_precision": 0.2161,
+        "pair_recall": 0.6475,
+        "hubs": 13,
+        "component_sizes": [
+          74,
+          2
+        ],
+        "singletons": 5,
+        "flagged": false
+      },
+      "k4": {
+        "ari": 0.0229,
+        "pair_precision": 0.216,
+        "pair_recall": 0.8548,
+        "hubs": 8,
+        "component_sizes": [
+          85
+        ],
+        "singletons": 1,
+        "flagged": false
+      },
+      "components": [
+        {
+          "size": 74,
+          "went_to": {
+            "conventions_gates": 9,
+            "conventions_families": 25,
+            "conventions_models": 7,
+            "conventions_collect": 15,
+            "conventions_docs": 16,
+            "conventions": 2
+          }
+        }
+      ]
+    },
+    {
+      "role": "test",
+      "module": "cli_render",
+      "definitions": 88,
+      "mapped": 87,
+      "dropped": {
+        "gone": 0,
+        "ambiguous": 1
+      },
+      "true_modules": {
+        "src/archy/cli_render_check.py": 25,
+        "src/archy/cli_render_git.py": 18,
+        "src/archy/cli_render_history.py": 14,
+        "src/archy/cli_render_conventions.py": 13,
+        "src/archy/cli_render_common.py": 10,
+        "src/archy/cli_render_graph.py": 7
+      },
+      "baseline_ari": 0.33,
+      "k2": {
+        "ari": 0.3364,
+        "pair_precision": 0.9091,
+        "pair_recall": 0.2471,
+        "hubs": 14,
+        "component_sizes": [
+          15,
+          11,
+          5,
+          4,
+          4,
+          2,
+          2,
+          2,
+          2,
+          2
+        ],
+        "singletons": 25,
+        "flagged": true
+      },
+      "k3": {
+        "ari": 0.4856,
+        "pair_precision": 0.8694,
+        "pair_recall": 0.3968,
+        "hubs": 5,
+        "component_sizes": [
+          18,
+          11,
+          11,
+          7,
+          7,
+          4,
+          2,
+          2,
+          2
+        ],
+        "singletons": 19,
+        "flagged": true
+      },
+      "k4": {
+        "ari": 0.3432,
+        "pair_precision": 0.4991,
+        "pair_recall": 0.4142,
+        "hubs": 4,
+        "component_sizes": [
+          31,
+          11,
+          7,
+          7,
+          4,
+          2,
+          2,
+          2
+        ],
+        "singletons": 18,
+        "flagged": true
+      },
+      "components": [
+        {
+          "size": 18,
+          "went_to": {
+            "cli_render_check": 17,
+            "cli_render_common": 1
+          }
+        },
+        {
+          "size": 11,
+          "went_to": {
+            "cli_render_common": 3,
+            "cli_render_history": 8
+          }
+        },
+        {
+          "size": 11,
+          "went_to": {
+            "cli_render_conventions": 11
+          }
+        },
+        {
+          "size": 7,
+          "went_to": {
+            "cli_render_git": 7
+          }
+        },
+        {
+          "size": 7,
+          "went_to": {
+            "cli_render_git": 7
+          }
+        },
+        {
+          "size": 4,
+          "went_to": {
+            "cli_render_graph": 4
+          }
+        }
+      ]
+    },
+    {
+      "role": "test",
+      "module": "mcp_runs",
+      "definitions": 55,
+      "mapped": 52,
+      "dropped": {
+        "gone": 1,
+        "ambiguous": 2
+      },
+      "true_modules": {
+        "src/archy/mcp_runs_core.py": 17,
+        "src/archy/mcp_runs_check.py": 15,
+        "src/archy/mcp_runs_graph.py": 11,
+        "src/archy/mcp_runs_git.py": 9
+      },
+      "baseline_ari": 0.2988,
+      "k2": {
+        "ari": 0.1734,
+        "pair_precision": 0.7581,
+        "pair_recall": 0.1416,
+        "hubs": 9,
+        "component_sizes": [
+          7,
+          6,
+          5,
+          5,
+          4,
+          4,
+          3
+        ],
+        "singletons": 12,
+        "flagged": true
+      },
+      "k3": {
+        "ari": 0.1682,
+        "pair_precision": 0.4658,
+        "pair_recall": 0.2259,
+        "hubs": 4,
+        "component_sizes": [
+          13,
+          12,
+          7,
+          5,
+          4
+        ],
+        "singletons": 10,
+        "flagged": true
+      },
+      "k4": {
+        "ari": 0.0528,
+        "pair_precision": 0.2758,
+        "pair_recall": 0.5964,
+        "hubs": 1,
+        "component_sizes": [
+          40,
+          7
+        ],
+        "singletons": 7,
+        "flagged": true
+      },
+      "components": [
+        {
+          "size": 13,
+          "went_to": {
+            "mcp_runs_check": 5,
+            "mcp_runs_core": 1,
+            "mcp_runs_graph": 7
+          }
+        },
+        {
+          "size": 12,
+          "went_to": {
+            "mcp_runs_git": 4,
+            "mcp_runs_core": 7
+          }
+        },
+        {
+          "size": 7,
+          "went_to": {
+            "mcp_runs_core": 1,
+            "mcp_runs_git": 5
+          }
+        },
+        {
+          "size": 5,
+          "went_to": {
+            "mcp_runs_graph": 2,
+            "mcp_runs_core": 3
+          }
+        },
+        {
+          "size": 4,
+          "went_to": {
+            "mcp_runs_check": 3
+          }
+        }
+      ]
+    },
+    {
+      "role": "test",
+      "module": "mcp_runs_check",
+      "definitions": 23,
+      "mapped": 22,
+      "dropped": {
+        "gone": 0,
+        "ambiguous": 1
+      },
+      "true_modules": {
+        "src/archy/mcp_runs_diff.py": 10,
+        "src/archy/mcp_runs_brief.py": 6,
+        "src/archy/mcp_runs_check.py": 4,
+        "src/archy/mcp_runs_core.py": 1,
+        "src/archy/mcp_runs_contracts.py": 1
+      },
+      "baseline_ari": 0.2708,
+      "k2": {
+        "ari": 0.2222,
+        "pair_precision": 0.7647,
+        "pair_recall": 0.197,
+        "hubs": 3,
+        "component_sizes": [
+          6,
+          3,
+          3,
+          2
+        ],
+        "singletons": 6,
+        "flagged": false
+      },
+      "k3": {
+        "ari": 0.2469,
+        "pair_precision": 0.5714,
+        "pair_recall": 0.303,
+        "hubs": 0,
+        "component_sizes": [
+          6,
+          6,
+          5
+        ],
+        "singletons": 6,
+        "flagged": true
+      },
+      "k4": {
+        "ari": 0.2469,
+        "pair_precision": 0.5714,
+        "pair_recall": 0.303,
+        "hubs": 0,
+        "component_sizes": [
+          6,
+          6,
+          5
+        ],
+        "singletons": 6,
+        "flagged": true
+      },
+      "components": [
+        {
+          "size": 6,
+          "went_to": {
+            "mcp_runs_core": 1,
+            "mcp_runs_check": 2,
+            "mcp_runs_diff": 3
+          }
+        },
+        {
+          "size": 6,
+          "went_to": {
+            "mcp_runs_brief": 4,
+            "mcp_runs_contracts": 1
+          }
+        },
+        {
+          "size": 5,
+          "went_to": {
+            "mcp_runs_diff": 5
+          }
+        }
+      ]
+    }
+  ],
+  "flag": {
+    "positives": [
+      {
+        "file": "c8ae7a50:src/archy/cli_render.py",
+        "side": "positive",
+        "codescene_low_cohesion": true,
+        "definitions": 88,
+        "flagged": true,
+        "component_sizes": [
+          18,
+          11,
+          11,
+          7,
+          7,
+          4
+        ]
+      },
+      {
+        "file": "d6df6ef1:src/archy/mcp_runs.py",
+        "side": "positive",
+        "codescene_low_cohesion": true,
+        "definitions": 55,
+        "flagged": true,
+        "component_sizes": [
+          13,
+          12,
+          7,
+          5,
+          4
+        ]
+      },
+      {
+        "file": "3e286390:src/archy/mcp_runs_check.py",
+        "side": "positive",
+        "codescene_low_cohesion": true,
+        "definitions": 23,
+        "flagged": true,
+        "component_sizes": [
+          6,
+          6,
+          5
+        ]
+      }
+    ],
+    "positives_flagged": 3,
+    "negatives_eligible": 107,
+    "negatives_flagged": 27,
+    "false_alarm_rate": 0.2523,
+    "false_alarms": [
+      {
+        "file": "04a3d6a1:src/archy/cli_conventions.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 26,
+        "flagged": true,
+        "component_sizes": [
+          17,
+          7
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_git.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 25,
+        "flagged": true,
+        "component_sizes": [
+          13,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_graph.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 31,
+        "flagged": true,
+        "component_sizes": [
+          20,
+          9
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_history.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 36,
+        "flagged": true,
+        "component_sizes": [
+          27,
+          4,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_render_git.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 30,
+        "flagged": true,
+        "component_sizes": [
+          9,
+          8,
+          5
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_render_github.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 27,
+        "flagged": true,
+        "component_sizes": [
+          17,
+          6
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/cli_render_history.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 24,
+        "flagged": true,
+        "component_sizes": [
+          13,
+          6,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/conventions_collect.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 26,
+        "flagged": true,
+        "component_sizes": [
+          12,
+          8
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/conventions_docs.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 18,
+        "flagged": true,
+        "component_sizes": [
+          10,
+          8
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/conventions_exports_uses.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 44,
+        "flagged": true,
+        "component_sizes": [
+          9,
+          5
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/conventions_families.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 27,
+        "flagged": true,
+        "component_sizes": [
+          15,
+          8
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/conventions_namespace.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 24,
+        "flagged": true,
+        "component_sizes": [
+          4,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/coupling.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 16,
+        "flagged": true,
+        "component_sizes": [
+          8,
+          7
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/diff.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 57,
+        "flagged": true,
+        "component_sizes": [
+          34,
+          15
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/duplicates.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 52,
+        "flagged": true,
+        "component_sizes": [
+          38,
+          9
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/install/base.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 39,
+        "flagged": true,
+        "component_sizes": [
+          11,
+          6
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/install/merge.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 43,
+        "flagged": true,
+        "component_sizes": [
+          15,
+          6
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/layers_check.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 22,
+        "flagged": true,
+        "component_sizes": [
+          11,
+          9
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/mcp_runs_check.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 14,
+        "flagged": true,
+        "component_sizes": [
+          7,
+          5
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/mcp_runs_core.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 32,
+        "flagged": true,
+        "component_sizes": [
+          10,
+          7
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/mcp_runs_diff.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 14,
+        "flagged": true,
+        "component_sizes": [
+          8,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/mcp_runs_git.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 10,
+        "flagged": true,
+        "component_sizes": [
+          6,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/mcp_runs_graph.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 32,
+        "flagged": true,
+        "component_sizes": [
+          17,
+          10,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/ratchet.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 34,
+        "flagged": true,
+        "component_sizes": [
+          14,
+          10
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/render.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 29,
+        "flagged": true,
+        "component_sizes": [
+          17,
+          7
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/smell_thresholds.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 22,
+        "flagged": true,
+        "component_sizes": [
+          8,
+          4
+        ]
+      },
+      {
+        "file": "04a3d6a1:src/archy/state_paths.py",
+        "side": "negative",
+        "codescene_low_cohesion": false,
+        "definitions": 18,
+        "flagged": true,
+        "component_sizes": [
+          5,
+          4
+        ]
+      }
+    ],
+    "reported_only": [
+      {
+        "file": "0c62647c:src/archy/layers.py",
+        "side": "reported",
+        "codescene_low_cohesion": true,
+        "definitions": 61,
+        "flagged": true,
+        "component_sizes": [
+          23,
+          18,
+          4
+        ]
+      },
+      {
+        "file": "adc3ad52:src/archy/cli.py",
+        "side": "reported",
+        "codescene_low_cohesion": false,
+        "definitions": 65,
+        "flagged": true,
+        "component_sizes": [
+          8,
+          7,
+          7,
+          5,
+          4,
+          4
+        ]
+      },
+      {
+        "file": "a063839c:src/archy/conventions.py",
+        "side": "reported",
+        "codescene_low_cohesion": false,
+        "definitions": 94,
+        "flagged": false,
+        "component_sizes": [
+          74
+        ]
+      }
+    ]
+  }
+}

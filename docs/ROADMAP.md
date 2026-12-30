@@ -34,7 +34,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 - **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)).
 - **Keeping up with the ecosystem** ([#1193](https://github.com/hslee16/archy/issues/1193)): admit newer import-linter releases ([#1194](https://github.com/hslee16/archy/issues/1194)).
 - **The installed instruction block:** drop the pre-edit directive ([#1258](https://github.com/hslee16/archy/issues/1258)) and version the block ([#1259](https://github.com/hslee16/archy/issues/1259)).
-- **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)), and report low cohesion ([#923](https://github.com/hslee16/archy/issues/923)).
+- **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)). Reporting low cohesion ([#923](https://github.com/hslee16/archy/issues/923)) was measured and is not built: the candidate detector failed both pre-registered bars ([result](research/LOW_COHESION_RESULT.md)).
 
 ## Research
 

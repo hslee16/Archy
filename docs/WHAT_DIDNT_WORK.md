@@ -767,6 +767,38 @@ an amendment before labelling.
 Full results are in
 [`research/ORPHAN_MODULES_PRECISION.md`](research/ORPHAN_MODULES_PRECISION.md).
 
+## Study 13: would a module's own reference graph say where to split it?
+
+CodeScene reports Low Cohesion on a file and archy has nothing like it. The proposal
+([#923](https://github.com/hslee16/archy/issues/923)) was to take a module's top-level
+definitions, join two when one names the other, set aside the definitions that three or
+more others name, and report the connected components of the rest as the lines to split
+along. Six modules in this repository had been split by hand, so where each definition
+went is on record. The bars were fixed first
+([`research/LOW_COHESION_PREREG.md`](research/LOW_COHESION_PREREG.md)): an adjusted Rand
+index of 0.45 or more, and above a baseline that cuts the file into equal runs in source
+order, on at least 4 of 5 test modules; and at most 5% of the files CodeScene does not
+flag may be flagged.
+
+**Both bars failed.** **1 of 5** modules reached the agreement bar, and on three of the
+five the source-order baseline agreed with the real split better than the detector did.
+The flag fired on **27 of 107 unflagged files, 25.2%**, fifteen of which are modules
+those same splits had just created. The failures were not of one kind: one module came
+out as a single blob of 74 definitions, two came out right but in fragments (precision
+0.85 and 0.87, recall 0.27 and 0.40), two came out mixed. The cut-off that works best is
+4 for one file, 2 for another and 3 for a third.
+
+Hold next to it: the cut-off of three was chosen on the sixth module, `layers.py`, after
+an exploratory run tried three values and saw that only one gave sensible groups. That
+module was kept out of the bars for that reason, and scored 0.55, the best of the six. A threshold tuned
+on one file and then run on five others is what the gap between 0.55 and the rest
+measures. The sample is six modules from one repository, split by one person within four
+weeks, and the second bar measures agreement with CodeScene, not whether a file should be
+split.
+
+Full results are in
+[`research/LOW_COHESION_RESULT.md`](research/LOW_COHESION_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
