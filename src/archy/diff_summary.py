@@ -74,6 +74,8 @@ class _Findings(Protocol):
     @property
     def score_delta(self) -> ScoreDelta | None: ...
     @property
+    def added_imports_note(self) -> str | None: ...
+    @property
     def baseline_empty(self) -> bool: ...
     @property
     def cycles(self) -> CycleSetDiff: ...
@@ -405,6 +407,9 @@ def _collect_improvements(
         *(_sdp_resolved(v, hypothetical) for v in diff.sdp_violations.resolved),
         *(_reach_resolved(v, hypothetical) for v in diff.required_violations.resolved),
     ]
+    # Keep resolved findings even when a score rise cannot count as an improvement.
+    if diff.added_imports_note:
+        return _weighted(findings, risk)
     gains = [
         _score_gain_item(name, delta, diff, hypothetical)
         for name, delta in _component_deltas(diff)
@@ -499,4 +504,7 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
 
 
 def _headline_notes(diff: _Findings) -> list[str]:
-    return [f"depth: {_CYCLE_DEPTH_NOTE}"] if _may_be_the_new_cycle(diff) else []
+    notes = [f"depth: {_CYCLE_DEPTH_NOTE}"] if _may_be_the_new_cycle(diff) else []
+    if diff.added_imports_note:
+        notes.append(diff.added_imports_note)
+    return notes

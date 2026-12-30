@@ -268,11 +268,23 @@ def _summary_after(tmp_path: Path, before: dict[str, str], after: dict[str, str]
 
 
 _CHAIN = {"a": "from app import b\n", "b": "from app import c\n", "c": "from app import d\n"}
+_WITH_SHORTCUT = {**_CHAIN, "a": "from app import b, c\n", "d": ""}
+
+
+def test_adding_only_the_cycle_edge_keeps_the_warning_outside_the_gain_list(tmp_path: Path):
+    report, summary = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {"d": "from app import a\n"})
+    assert report.cycles.added and report.score_delta.depth > 0
+    assert f"depth: {_NOT_A_GAIN}" in summary.headline
+    assert "Even unused imports" in summary.headline
+    assert not any(i.kind == "score_component_gain" for i in summary.top_improvements)
 
 
 def test_a_depth_rise_beside_a_new_cycle_is_not_presented_as_a_gain(tmp_path: Path):
     """`d -> a` closes the chain into one cycle, so the longest path vanishes (#1057)."""
-    report, summary = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {"d": "from app import a\n"})
+    # Also remove a shortcut so the score items are ranked as usual.
+    report, summary = _summary_after(
+        tmp_path, _WITH_SHORTCUT, {"a": _CHAIN["a"], "d": "from app import a\n"}
+    )
     assert report.cycles.added and report.score_delta.depth > 0  # the fixture reaches the case
 
     assert f"depth: {_NOT_A_GAIN}" in summary.headline
@@ -303,11 +315,11 @@ def test_a_new_cycle_that_does_not_raise_depth_adds_no_note(tmp_path: Path):
 
 
 def test_simulating_such_an_edge_says_would(tmp_path: Path):
-    report, _ = _summary_after(tmp_path, {**_CHAIN, "d": ""}, {})
+    report, _ = _summary_after(tmp_path, _WITH_SHORTCUT, {})
     assert not report.cycles.added
     graph = build_graph(tmp_path)
 
-    simulated = find_simulate(graph, add=[("app.d", "app.a")], remove=[])
+    simulated = find_simulate(graph, add=[("app.d", "app.a")], remove=[("app.a", "app.c")])
 
     assert _NOT_A_GAIN in simulated.summary.headline
     [item] = [i for i in simulated.summary.top_improvements if i.description.startswith("depth")]

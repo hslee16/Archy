@@ -150,6 +150,8 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         *notes,
         *_smell_notes(report),
     ]
+    if report.added_imports_note:
+        notes.append(report.added_imports_note)
     two_sided = {**_two_sided(base, report), "notes": tuple(notes)}
     return Compared(comparison=one_sided.model_copy(update=two_sided), current=current, graph=graph)
 
@@ -183,6 +185,9 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
     before = base.snapshot.score
     delta = report.score_delta
     assert before is not None and delta is not None
+    verdict = score_verdict(delta.overall)
+    if verdict == IMPROVED and report.added_imports_note:
+        verdict = "rose"
     return {
         "cycles": report.cycles,
         "violations": report.violations,
@@ -191,7 +196,7 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
         "smells": report.smells,
         "base": _axes(before),
         "delta": delta,
-        "verdict": score_verdict(delta.overall),
+        "verdict": verdict,
         "base_modules": before.inputs.module_count,
         "base_unparsed_files": tuple(base.graph_attrs.get("unparsed_files", ())),
         "base_unreadable_dirs": tuple(base.graph_attrs.get("unreadable_dirs", ())),

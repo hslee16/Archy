@@ -38,9 +38,9 @@ docs/LEARNINGS.md for the comparison.
 archy:owns        Score, ScoreInputs, compute_acyclicity, compute_complexity,
                   compute_depth, compute_equality, compute_modularity,
                   compute_modularity_weighted, compute_score
-archy:mirrored-by ScoreInputs -> archy.diff, archy.mcp_payloads,
+archy:mirrored-by ScoreInputs -> archy.diff_score, archy.mcp_payloads,
                   compute_acyclicity -> bench.call_weighted_modularity, bench.dsm,
-                  bench.score_added_import, compute_complexity -> archy.diff,
+                  bench.score_added_import, compute_complexity -> archy.diff_score,
                   bench.call_weighted_modularity, bench.dsm, bench.score_added_import,
                   bench.score_added_import_report,
                   compute_depth -> bench.call_weighted_modularity,
