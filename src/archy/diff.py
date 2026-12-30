@@ -374,16 +374,21 @@ def _snapshot_reason(exc: BaseException) -> str:
     return str(exc)
 
 
-def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | None) -> str | None:
-    if delta is None or before.modules != after.modules:
-        return None
+def _only_added_imports(before: Snapshot, after: Snapshot) -> bool:
+    if before.modules != after.modules:
+        return False
     new = after.internal_edges
     if new is None or not new.only_added_imports(before.internal_edges):
-        return None
+        return False
     # Complexity is the one axis that also reads something besides the graph edges.
-    assert before.score is not None and after.score is not None
+    if before.score is None or after.score is None:
+        return False
     a, b = before.score.inputs, after.score.inputs
-    if (a.function_count, a.cc_total, a.cc_max) != (b.function_count, b.cc_total, b.cc_max):
+    return (a.function_count, a.cc_total, a.cc_max) == (b.function_count, b.cc_total, b.cc_max)
+
+
+def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | None) -> str | None:
+    if delta is None or not _only_added_imports(before, after):
         return None
     if not any(rose(value) for value in delta.model_dump().values()):
         return None
