@@ -356,11 +356,18 @@ co-change in git history but have **no import/call edge** in either direction -
 the behavioral coupling the structural graph misses. `src/archy/coupling.py`;
 git plumbing shared with `hotspots.git_churn` via `src/archy/gitlog.py`.
 
-**Strength metric.** `confidence = support / min(count_a, count_b)`, the
-CodeScene/Tornhill "degree of coupling": of the commits touching the *rarer* of
-the two modules, the fraction that also touched the other (the most actionable
-framing for "when I touch X, how often must I also touch Y"). Gated by a minimum
-`support` so a 2-of-2 accident cannot reach 100%.
+**Strength metric.** `confidence = support / min(count_a, count_b)` is
+association-rule confidence from the less frequently changed module to the
+other. It measures the fraction of the rarer module's focused commits that
+also touched its partner. A minimum `support` filters out pairs with too few
+shared commits.
+
+[Code Maat's degree of coupling](https://github.com/adamtornhill/code-maat/blob/50537abb8dffa1b1ba4e91a605ee5c558c01b224/src/code_maat/analysis/logical_coupling.clj)
+divides by the average of the two counts and reports a percentage. For
+example, if two modules changed in 7 and 55 commits and shared 5, archy
+reports a confidence of `5 / 7` (about 0.71). Code Maat uses `5 / 31`
+(about 16%). A high confidence tells you little about how often a change to
+the busier module involves its partner.
 
 **Two noise defenses, both required (the same FP discipline as §12).**
 1. *Commit-size normalization.* A commit touching more than `max_commit_files`
