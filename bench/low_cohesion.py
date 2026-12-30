@@ -17,6 +17,7 @@ without looking at the detector's answer on the test sample.
 archy:owns        Definition, adjusted_rand, definitions, flag_report, flagged, main,
                   pair_precision_recall, partition, predicted_labels,
                   source_order_baseline, split_report, truth
+archy:mirrored-by Definition also in bench.facade_split
 """
 
 from __future__ import annotations
