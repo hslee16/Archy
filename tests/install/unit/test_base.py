@@ -299,3 +299,21 @@ def test_remove_instructions_leaves_an_empty_file_alone():
     """Nothing of archy's is in it, so it is not archy's to delete (#1106)."""
     assert remove_instructions("") == ""
     assert remove_instructions(None) is None
+
+
+def test_the_instruction_block_tells_no_one_to_call_archy_before_an_edit():
+    """#1258: the block is the one archy text a model reads as an instruction. Its
+    only directive is the check after edits; the lookups are listed by what they
+    answer, with no "before", "always" or "if you ..., call ..." around them."""
+    from archy.install.base import INSTRUCTIONS_BODY
+
+    lowered = INSTRUCTIONS_BODY.lower()
+    for phrase in ("before editing", "before you", "always", "to settle", "cheaper"):
+        assert phrase not in lowered, phrase
+    assert "Using it while you work is optional." in INSTRUCTIONS_BODY
+    directives = [line for line in INSTRUCTIONS_BODY.splitlines() if ", call `" in line]
+    assert directives == [
+        "After edits, call `archy_diff` and read `summary.headline` first. It compares"
+    ]
+    for tool in ("archy_impact", "archy_check", "archy_module_view", "archy_conventions"):
+        assert f"- `{tool}" in INSTRUCTIONS_BODY, tool

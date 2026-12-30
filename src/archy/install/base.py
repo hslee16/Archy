@@ -85,25 +85,26 @@ INSTRUCTIONS_END = "<!-- archy:end -->"
 INSTRUCTIONS_BODY = """\
 ## archy (architectural sensor)
 
-archy is wired in as an MCP server. Ask it before you decide, not only after
-you edit: most of what it answers is cheaper to look up than to work out from
-file names, and a question you answer by reading is a question you may answer
-wrong.
+archy is wired in as an MCP server. Using it while you work is optional. The
+step whose verdict can block a commit is the check after your edits.
 
-- Before editing, call `archy_impact` (or `archy_impact(mode='affected')` on a
-  set of changed files) to see what a module change reaches.
-- To settle whether one part of the codebase can reach another, including
-  through intermediaries, call `archy_check(contracts=True)`. Plain
-  `archy_check` reports DIRECT edges only, so a clean pass from it does not
-  answer a reachability question.
-- To settle "does this module import that one", "what imports this", or "was
-  this module even analysed", call `archy_module_view`. Every list it returns
-  is complete for that module, so an absence is an answer.
-- To settle "what do I call this, which module does it go in, what has to be
-  updated alongside it", call `archy_conventions` instead of inferring the
-  house style from whichever files you happen to have open.
-- Take a baseline with `archy_snapshot` at the start of a task; after edits,
-  call `archy_diff` and read `summary.headline` first.
+After edits, call `archy_diff` and read `summary.headline` first. It compares
+against a baseline: take one with `archy_snapshot` at the start of the task, or
+pass `since` with a git ref.
+
+What each lookup answers:
+
+- `archy_impact`: what a change to a module reaches. With `mode='affected'`,
+  the tests a set of changed files reaches.
+- `archy_check(contracts=True)`: whether one part of the codebase can reach
+  another, including through intermediaries. Plain `archy_check` reports
+  DIRECT edges only, so a clean pass from it does not answer a reachability
+  question.
+- `archy_module_view`: what a module imports, what imports it, and whether it
+  was analysed at all. Every list it returns is complete for that module, so
+  an absence is an answer.
+- `archy_conventions`: what to call something, which module it goes in, and
+  what has to be updated alongside it.
 
 Outputs are structured JSON meant for you to act on, not dashboards for humans.
 """
