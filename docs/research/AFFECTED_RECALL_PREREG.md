@@ -1,0 +1,207 @@
+# Pre-registration: how often does `archy affected` leave out a test that runs the changed code?
+
+Ticket: [#1177](https://github.com/hslee16/archy/issues/1177), part of the epic
+[#1174](https://github.com/hslee16/archy/issues/1174). Written 2026-12-30.
+
+## Why this file exists first
+
+`affected` prints a list of test files meant to be piped into pytest. That is only
+useful if the list holds every test the change could break. Nobody has measured
+whether it does on real commits. This file fixes the sample, the definition of
+"safe", the arms and the thresholds before `affected` is run on any commit of the
+sample, so the numbers cannot shape the bar they are read against.
+
+## What is already known
+
+- **The reference.** "Names Are All You Need" (arXiv 2605.25356, ISSTA 2026)
+  measures three selectors on 500 commits of 10 Python projects. EkstaP, a
+  file-level import-closure selector, is safe on 500 of 500 commits and skips
+  7.42% of test files. `affected` is the same technique, so the prior for it is
+  "safe on every commit", not the 76.6% of the regex-based BabelRTS.
+- **The depth cap.** #1197 showed a default cap of 5 hops dropping 87 of 1,355
+  test files on django, and the default has been unbounded since. The cap's cost
+  on this sample is unknown.
+- **Nothing from the sample.** `affected` has not been run on any of the 500
+  commits. The harness's plumbing was checked on commits of the same projects
+  that are outside the sample (see "Plumbing check" below).
+
+## Question
+
+On real commits, how often does the selection `archy affected` prints leave out a
+test file that executes a function the commit modified?
+
+## Sample and truth
+
+The NameRTS replication package, `github.com/ZJU-CTAG/NameRTS` at commit
+`f1acdae0f2b2d1ed6e3e2956d510db49bb7c276f` (Apache-2.0; also Zenodo
+10.5281/zenodo.21279428). It is cloned by the harness and not copied into this
+repository.
+
+- **Commits.** The 500 commits that `results/rq1/ekstap/*.json` holds a result
+  for, 50 in each of dask, loguru, matplotlib, pvlib, pylint, scikit-learn,
+  seaborn, sphinx, sympy and xarray. The ground-truth files list 1,092 commits;
+  only these 500 are the paper's sample.
+- **Truth.** `ground truth/gt_*.json`, field `tests_to_run`: the test files that
+  execute a modified function. 51 of the 500 commits have an empty truth set.
+- **Parent.** Each commit is diffed against its `true_parent` field.
+
+**Reading check, already run.** The harness recomputes EkstaP's row of the paper's
+Table 2 from these files and stops if it differs: 500 commits, 51 with an empty
+truth set, 500 safe, and a mean over the ten projects of 7.42% of test files
+skipped. It matches. (Pooled over all commits the same data gives 4.41%; the
+paper's figure is the mean of the per-project rates, and this study reports both.)
+
+## Design
+
+**Unit.** One commit. The project is checked out at the commit in a clean
+worktree and archy is asked what an agent would ask:
+
+    archy affected <checkout> --since <true_parent> --quiet
+
+The test files it prints, made relative to the checkout, are the selection. No
+`archy.yaml` is added, so each project runs on archy's defaults.
+
+**Arms.**
+
+- `unbounded`: the command above, which is the shipped default.
+- `depth5`: the same with `--depth 5`, the default before #1197.
+
+**Safe.** A commit is safe in an arm when the selection holds every file of its
+truth set. A commit with an empty truth set is safe whatever is selected.
+
+**Three outcomes per commit.**
+
+- **Selection:** `affected` exits 0 in both arms. Only these commits are judged
+  safe or unsafe.
+- **Refusal:** `affected` exits 2 in both arms and says why it will not answer
+  (for example, two files that map to one module name). A refusal selects nothing
+  and says so, so it is neither safe nor unsafe. It is counted, listed with
+  archy's own first line as the reason, and reported per project.
+- **Failure:** anything else: a crash, a call that outlasts 30 minutes, a command
+  line archy did not accept, arms that disagree about refusing, a checkout that
+  cannot be made. Failures are retried on the next run, listed, and left out of
+  every rate, never scored as safe or unsafe.
+
+No configuration is written to turn a refusal into a selection. Doing that would
+mean choosing what to exclude per project, which is a choice this file cannot fix
+in advance without seeing the projects. If refusals are common, a configured
+rerun is a separate pre-registration.
+
+**Archy.** The version on `main` when the run starts; its commit is recorded in
+the result.
+
+## Verdict rule (fixed now)
+
+The verdict is read on the `unbounded` arm, over the commits with a selection
+that have a truth set (449 if every commit gets a selection), because a commit
+with nothing to select cannot be got wrong. The safe rate on all commits with a
+selection is reported beside it.
+
+The run is **inconclusive**, and says so, if either holds:
+
+- fewer than 95% of the 500 commits were answered (a selection or a refusal), so
+  failures of the harness could hide the result; or
+- fewer than 300 commits with a truth set got a selection, so refusals left too
+  little to judge.
+
+Refusals do not lower the safe rate. Their count is a finding of its own: it is
+how often an agent that runs `affected` on a project as cloned gets no list at
+all.
+
+| Safe rate, commits with a truth set | Reading | What follows |
+|---|---|---|
+| 99% or more | **agrees with the reference** | The selection can be described as safe on this sample. Each unsafe commit is still classified, and a cause that is archy's gets a ticket. |
+| 95% to under 99% | **graph defects** | Each distinct cause gets a ticket. Until they are fixed, the documentation of `affected --quiet` must not call the list complete. |
+| under 95% | **not safe as a selector** | The same, and the README and `docs/CLI.md` must say that the list can leave tests out, with this number. |
+
+The bars are set against the reference's 100%, not against 76.6%. EkstaP's
+selection is safe on every commit, so on this sample **every file `affected`
+leaves out is one a static import closure found**. A miss is therefore an archy
+defect or a difference in what the two tools read (EkstaP observes some
+`importlib` calls at run time), and each one is classified by hand as one of:
+
+- the depth limit (possible only in the `depth5` arm);
+- the import graph: an edge EkstaP has and archy does not;
+- source roots or module naming;
+- test classification: archy reached the file and did not count it as a test;
+- run-time loading that no static reading sees.
+
+**The `depth5` arm decides nothing.** The default is already unbounded. Its safe
+rate is reported so the cost of passing `--depth 5` is a measured number.
+
+**Reduction decides nothing either.** The share of test files skipped is reported
+per arm, as the mean over projects (the paper's 7.42% for EkstaP) and pooled
+(4.41%). A selector that is safe and skips more than EkstaP would be worth a
+second look, and one that is unsafe has no claim on its skip rate at all.
+
+## What is reported
+
+- Commits with a selection, refused (with each reason) and failed.
+- Per arm and per project: commits with a selection, safe, with a truth set, safe
+  among those; the share of test files skipped.
+- Every file left out, as `project:file`, with the commits it was left out of, so
+  one cause repeated over neighbouring commits reads as one cause. The paper's
+  sample has such runs (the same file missed in 8 to 17 consecutive commits by
+  BabelRTS, five matplotlib commits on one function). **The count of distinct
+  causes is reported beside every pooled percentage.**
+- How many selections were the whole suite because a `run_all_when_changed`
+  default fired, and the safe rate without them.
+- The three files BabelRTS missed, as canaries, by name: loguru
+  `tests/test_defaults.py`, xarray `test_duck_array_wrapping.py`, sphinx
+  `test_templating.py`.
+
+## Hazards named in advance
+
+- **A safe rate of exactly 100% on every project** is an artifact until shown
+  otherwise. The likeliest cause is a whole-suite rule firing on most commits,
+  which is why those are counted separately; the second likeliest is paths that
+  do not match and are compared as sets of nothing, which the reading check and
+  the tests of the harness guard.
+- **A safe rate near 0% on one project** is as likely a path or layout mismatch in
+  the harness (matplotlib keeps its package under `lib/`) as a finding. It is
+  investigated before it is reported.
+- **The test-file universe.** The dataset gives a commit's test files as a count.
+  The skip rate counts as selected only the files the dataset names for the
+  project anywhere, in a truth set or in EkstaP's selection, so a helper module
+  under `tests/` that `affected` lists does not flatter it. This is a limit on the
+  reduction numbers and not on the safe rate.
+- **The effective sample is smaller than 500.** Neighbouring commits share causes.
+- **Checkpointing.** One ledger row per commit, appended in a single write; only
+  an "ok" row is done; an error is recorded and retried; an interrupt loses only
+  the commit in flight. No agent time is spent.
+
+## What a result does not show
+
+- The dataset leaves out test-only and non-Python commits, so it says nothing
+  about an edited test file or `conftest.py` (#1175).
+- Truth is "executes a modified function". A test that would fail for another
+  reason, such as a changed data file, is not in it.
+- Ten projects, all libraries, all with conventional pytest layouts except
+  matplotlib. A monorepo or a `src/`-less application is not represented.
+- It measures the list `--quiet` prints. It says nothing about `--since` picking
+  the right changed files in a dirty working tree, which is not how it is run
+  here.
+
+## Plumbing check
+
+Run before this file was written, on commits that are **not** in the sample, to
+see that the harness works. No sampled commit was diffed against its parent.
+
+- **Out-of-sample dataset commits** (loguru, pvlib, matplotlib): the commits the
+  dataset lists outside the 500 all have an empty truth set and change no Python
+  file. `affected` exited 0 with an empty selection on each. Nothing to compare.
+- **The newest commit of four projects, against the commit 30 before it.** This
+  checks only that the paths `affected` prints are the paths the dataset uses.
+  Of the dataset's test files for the project, the selection named 49 of 49 on
+  loguru, 102 of 102 on matplotlib (whose package is under `lib/`) and 612 of 613
+  on sympy. It also listed files the dataset does not count as tests (helper
+  modules under `tests/`, `bin/test_*.py`), which is why the skip rate counts
+  only the dataset's.
+- **pylint refused.** On its newest commit `affected` exits 2: five module names
+  map to more than one file (`doc/data/messages/.../good.py` and others). That is
+  where the refusal outcome above comes from. Whether it also refuses on the 50
+  sampled pylint commits is not known and was not looked at.
+- **Time.** One commit, three calls: 3 seconds on loguru, 33 on matplotlib, 91 on
+  sympy.
+- Every sampled commit and its parent is present in the clones; four that no
+  branch reaches any more were fetched by hash.
