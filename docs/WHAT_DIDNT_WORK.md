@@ -819,11 +819,13 @@ of real extra hops, #916 stays closed, and the axis is not changed.
 
 Hold next to it: twenty-one identical zeros look like an artifact, and they were checked.
 Six are modules off the longest chain. The other fifteen are on it and inside an import
-cycle, which the axis collapses to one node, so the hop disappears into it; 17 of the 19
-on-chain modules are in a cycle. That check was made after the run and was not
-pre-registered. It means the study measured mostly "the largest module is in a cycle" and
-only five times the thing it set out to measure. The cut was mechanical, by definition
-count, and says nothing about a split someone designed.
+cycle, which the axis collapses to one node; 17 of the 19 on-chain modules are in a cycle,
+and 15 of those 17 did not move while both modules outside a cycle did. That check was made
+after the run, was not pre-registered, and is an association: two modules in a cycle moved
+anyway, and one of the six off-chain zeros is unexplained. It means the study mostly
+measured "the largest module is in a cycle", and saw the hop it set out to measure in six
+projects, five of them past the tolerance. The cut was mechanical, by definition count, and
+says nothing about a split someone designed.
 
 Full results are in
 [`research/FACADE_DEPTH_RESULT.md`](research/FACADE_DEPTH_RESULT.md).

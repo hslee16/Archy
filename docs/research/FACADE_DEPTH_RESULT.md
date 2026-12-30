@@ -1,7 +1,9 @@
 # Does a re-export facade move depth? Result (#1164)
 
-Judged by [`FACADE_DEPTH_PREREG.md`](FACADE_DEPTH_PREREG.md) and its Amendment 1,
-both merged (#2119) before the corpus was run. Produced by
+Judged by [`FACADE_DEPTH_PREREG.md`](FACADE_DEPTH_PREREG.md) (merged in #1517) and
+its Amendment 1 (merged in #2119). The rule predates every run; the amendment was
+written after two projects, `requests` and `flask`, had each been run once to
+check the plumbing, which it discloses, and before the other 27. Produced by
 `uv run python bench/facade_depth.py run` and `report` at `52cb75a7`; the full
 output is `bench/facade_depth_results.json`, and a second run of all 29 projects
 reproduces it byte for byte.
@@ -83,29 +85,39 @@ collapsed, which is what the depth axis is computed from.
 ## Why 21 of 27 are exactly zero
 
 A depth change that is the same in most projects is an artifact until shown
-otherwise, and the pre-registration said so. It is not one here, for two reasons
-that were checked.
+otherwise, and the pre-registration said so. The zeros were checked after the run
+by rebuilding each graph and reading, for the split module, how far its longest
+chain is from the project's longest and which strongly connected component holds
+it before and after the arm A edit. None of this was pre-registered. It shows the
+zeros are not a harness fault. It explains most of them and not all.
 
 **Six of the 21 split a module that is not on a longest chain.** The facade adds
 at most two links to the chains through the module (one for the hop, one more when
-a half imports the other), so a module two or more links short of the longest
-chain cannot lengthen it.
+a half imports the other). Five of the six are 4 to 13 links short of the longest
+chain, so nothing could have moved. The sixth, `sklearn.preprocessing._data`, is
+one link short with one half importing the other, the same position as the two
+off-chain modules that did move (below), and it did not move. That zero is not
+explained here.
 
-**The other fifteen are on a longest chain and sit inside an import cycle.** This
-was checked after the run and is not part of the pre-registered analysis: for
-each of the 19 on-chain modules, the strongly connected component holding it was
-read from the built graph and from the arm A graph. Seventeen of the 19 are in a
-cycle (the exceptions are `anyio._backends._trio` and `botocore.handlers`). The
-depth axis collapses a cycle to one node. In the fifteen unchanged cases the
-facade stays in its cycle. In fourteen of them at least one half joins that
-cycle too, so the new hop is inside a node the axis already counts once. In the
-fifteenth, `torch._torch_docs`, neither half joins the 1,307-module cycle and
-the longest chain is still 20. The cycles range from 4 modules (`mypy.checker`)
-to 1,307.
+**The other fifteen are on a longest chain, and every one is inside an import
+cycle.** The depth axis collapses a cycle to one node. Of the 19 on-chain modules,
+17 are in a cycle (the exceptions are `anyio._backends._trio` and
+`botocore.handlers`, and both moved). In all fifteen unchanged cases the facade
+stays in its cycle; in fourteen at least one half joins that cycle too, and in the
+fifteenth, `torch._torch_docs`, neither half joins the 1,307-module cycle and the
+longest chain is still 20. The cycles range from 4 modules (`mypy.checker`) to
+1,307.
 
-So the largest module of a real project is usually in a cycle, and a cycle hides
-the hop. Where it is not hidden the cost is what #916 saw: one level, or two when
-one half imports the other (`numpy` 8 to 10, `anyio` 5 to 7).
+Being in a cycle goes with a zero and does not guarantee one. `flask.app` is in a
+19-module cycle that one half joins, as in `httpx` and `datasette`, and its chain
+still went from 2 to 3, because the half left outside the cycle lengthened it.
+`numpy.f2py.crackfortran` is in a 5-module cycle and went from 8 to 10. So the
+honest statement is an association: 15 of the 17 on-chain modules in a cycle did
+not move, and both of the 2 outside a cycle did.
+
+Where depth moved, the chain grew by one link or by two. Two needs one half to
+import the other (`numpy` 8 to 10, `anyio` 5 to 7), and that alone is not enough:
+`botocore.handlers` has such halves and grew by one, 15 to 16.
 
 **One statement in the pre-registration was wrong.** It says a split of a module
 off the longest path cannot move depth. Two of the five moves are off-path
@@ -122,8 +134,9 @@ None of these was a rescue and none changes the verdict.
 | Second-largest module | 27 | 4 | 27 | 0.0000 | not a defect |
 | Three splits in turn | 26 | 11 | 23 | 0.0000 | not a defect |
 
-The second-largest module moved depth in `fastapi`, `sqlalchemy`, `botocore` and
-`pygments`, four projects the primary reading did not move. With three splits
+The second-largest module lowered depth by more than 0.02 in `fastapi`,
+`sqlalchemy`, `botocore` and `pygments`, four projects where the primary reading
+did not cross the tolerance (`botocore` moved by -0.0145 there). With three splits
 applied in turn, arm A lowered depth in 11 of 26 (`requests` has only two modules
 that could be split), still short of the 14 a majority needs, and by at most
 -0.0821. Arm B moved depth in 3 of the 26.
@@ -147,7 +160,8 @@ most 0.0138 in any project and arm.
 - "Not a defect" is a statement about the rule fixed in advance: a majority of
   projects. It is not a claim that the facade never costs depth. It did, in 5 of
   27, by up to -0.0821.
-- The finding about cycles is post hoc. It explains the zeros; it was not a
-  hypothesis, and nothing was pre-registered about it.
+- The reading of the zeros is post hoc and partial. It was not a hypothesis,
+  nothing was pre-registered about it, and one zero (`scikit-learn`) is left
+  unexplained.
 - Nothing here says whether a facade is good design, or whether the CodeScene
   health gain on the same splits is real.
