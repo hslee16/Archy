@@ -31,8 +31,9 @@ Code plugin. Per client it writes up to three things:
    nothing is copied onto your PATH.
 2. **An instructions/rules block, local installs only.** With `--location local`
    it writes a short, marker-fenced block into the project's own rules file
-   telling the agent *when* to call the tools (the snapshot -> impact -> diff
-   loop), so the guidance appears only where you opted archy in. A global
+   asking the agent to run a strict `archy_diff` after its edits and saying what
+   each optional lookup answers, so the guidance appears only where you opted
+   archy in. A global
    install writes **no** block: a client-wide file such as `~/.claude/CLAUDE.md`
    is loaded in every project, Python or not. Running a global install on a
    machine where an earlier version wrote that block removes it, leaving the text
