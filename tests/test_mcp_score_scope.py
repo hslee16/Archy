@@ -98,21 +98,70 @@ def test_legacy_fallback_is_explicit_and_latest(scoped_project: Path):
 
 
 @pytest.mark.parametrize("mcp", [False, True])
-def test_strict_record_compares_before_append_and_writes_scope(scoped_project: Path, mcp: bool):
+def test_strict_record_compares_before_append_without_recording_a_failure(
+    scoped_project: Path, mcp: bool
+):
     _seed(scoped_project, [(True, 0.1), (True, 0.99), (False, 0.2)])
     if mcp:
-        gate = run_score(
+        payload = run_score(
             scoped_project, internal_only=True, record=True, strict=True, strict_tolerance=0.0
-        ).model_dump()["gate"]
+        ).model_dump()
+        gate = payload["gate"]
+        assert payload["record_skipped"] == "the strict gate failed"
     else:
         result = CliRunner().invoke(
             main, ["score", str(scoped_project), "--strict", "--record", "--format", "json"]
         )
         assert result.exit_code == 1
-        gate = json.loads(result.output)["gate"]
+        payload = json.loads(result.output)
+        gate = payload["gate"]
+        assert payload["record_skipped"] == "the strict gate failed"
     assert gate["previous"] == 0.99 and gate["passed"] is False
     rows = read(scoped_project / ".archy" / "history.jsonl")
-    assert len(rows) == 4 and rows[-1].internal_only is True
+    assert len(rows) == 3
+
+
+def test_mcp_failed_strict_record_fails_again_on_the_same_tree(scoped_project: Path):
+    _seed(scoped_project, [(True, 0.99)])
+
+    first = run_score(
+        scoped_project, internal_only=True, record=True, strict=True, strict_tolerance=0.0
+    ).model_dump()
+    second = run_score(
+        scoped_project, internal_only=True, record=True, strict=True, strict_tolerance=0.0
+    ).model_dump()
+
+    assert first["gate"]["passed"] is False
+    assert second["gate"]["passed"] is False
+    assert second["record_skipped"] == "the strict gate failed"
+    rows = read(scoped_project / ".archy" / "history.jsonl")
+    assert len(rows) == 1
+
+
+def test_mcp_failed_strict_record_against_legacy_history_says_how_to_seed(scoped_project: Path):
+    _seed(scoped_project, [(None, 0.99)])
+
+    _, wire = call_tool(
+        create_server(),
+        "archy_score",
+        {
+            "path": str(scoped_project),
+            "internal_only": True,
+            "record": True,
+            "strict": True,
+            "strict_tolerance": 0.0,
+        },
+    )
+
+    assert wire is not None
+    gate = wire["result"]["gate"]
+    assert gate["passed"] is False
+    assert "This run records one." not in gate["reason"]
+    assert (
+        f"Run `archy score --internal-only --record -- {scoped_project}` without `--strict` "
+        "to seed the baseline."
+    ) in gate["reason"]
+    assert wire["result"]["record_skipped"] == "the strict gate failed"
 
 
 MIXED_ROWS: list[tuple[bool | None, float]] = [(True, 0.1), (False, 0.9), (None, 0.5)]

@@ -35,6 +35,8 @@ from archy.score import Score
 from archy.score_thresholds import is_regression
 from archy.state_paths import guard_state_file, read_saved
 
+_STRICT_GATE_NOT_RECORDED = "the strict gate failed"
+
 
 class HistoryRow(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -189,15 +191,20 @@ def score_gate(
         reason = f"{_missing_note(scope, rows, skipped)}; nothing to compare. {advice}"
 
     delta = current - previous.overall if previous is not None else None
+    passed = not is_regression(delta, tolerance) if delta is not None else record or not rows
+    if previous is not None and previous.internal_only is None and record and not passed:
+        advice = (
+            f"Run `archy score {flag} --record -- {project}` without `--strict` "
+            "to seed the baseline."
+        )
+        reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
 
     return {
         **_previous_fields(previous),
         "current": current,
         "delta": delta,
         "tolerance": tolerance,
-        "passed": (
-            not is_regression(delta, tolerance) if delta is not None else record or not rows
-        ),
+        "passed": passed,
         "reason": reason,
     }
 

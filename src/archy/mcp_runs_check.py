@@ -20,13 +20,14 @@ from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
-from archy.history import append as append_history
 from archy.history import (
+    _STRICT_GATE_NOT_RECORDED,
     git_metadata,
     record_warning,
     row_from_score,
     score_gate,
 )
+from archy.history import append as append_history
 from archy.layers_check import (
     compute_coverage,
     contracts_unverified,
@@ -205,8 +206,11 @@ def run_score(
         else None
     )
 
+    record_skipped = (
+        _STRICT_GATE_NOT_RECORDED if record and gate is not None and not gate.passed else None
+    )
     unrecorded = None
-    if record:
+    if record and record_skipped is None:
         commit, branch = git_metadata(path)
         unrecorded = record_warning(path, commit)
         append_history(
@@ -220,6 +224,7 @@ def run_score(
         inputs=score.inputs,
         gate=gate,
         record_warning=unrecorded,
+        record_skipped=record_skipped,
         depth_chain=find_depth_chain(graph),
         namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),

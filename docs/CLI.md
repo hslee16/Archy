@@ -90,13 +90,15 @@ Known matching rows take precedence over legacy rows, regardless of order. If no
 
 ```bash
 archy score path/to/project --strict
-archy score path/to/project --strict --record           # check then record
+archy score path/to/project --strict --record           # check, then record only when the gate passes
 archy score path/to/project --strict --strict-tolerance 0.0
 ```
 
 ### Regression-gate semantics
 
 `--strict` reads the most recent same-scope row from `.archy/history.jsonl` (with the legacy fallback described above). Drops beyond the tolerance fail with exit code 1. The default tolerance (0.02) matches the threshold sentrux's `gate` uses. This gives archy parity with sentrux's regression-gate use case while keeping the long-term JSONL history for `archy trend`.
+
+The gate bounds the step since the last recorded row, not the distance from a fixed point. Record on the default branch after a merge, not on every retry or pull request. With `--record`, a run whose strict gate fails is not appended, so the same failing tree fails again instead of becoming its own baseline. A passing run is recorded even when the drop is inside the tolerance, so read `archy trend` for slow creep across several small steps.
 
 ## Compare with a git ref
 

@@ -45,7 +45,7 @@ Inputs (all optional unless noted):
 | `strict-smells` | `false` | `diff` with `strict`: also fail on a gained function smell (needs a `--with-smells` baseline) |
 | `compare-to` | _(empty)_ | `score`: a git ref; writes what was added and resolved since it, then the score change, to the job summary (needs `fetch-depth: 0`). A report: it never fails the step, replaces `strict`, and cannot be combined with `record` |
 | `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
-| `record` | `false` | `score`: append result to `.archy/history.jsonl`. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
+| `record` | `false` | `score`: append result to `.archy/history.jsonl` unless the strict gate fails. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
 | `config` | (auto) | `check`: path to `archy.yaml` |
 | `python-version` | `3.10` | Python to install |
 
