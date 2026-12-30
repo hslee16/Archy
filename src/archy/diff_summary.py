@@ -49,6 +49,7 @@ from archy.diff_models import (
     ScoreDelta,
     SdpViolationSetDiff,
     ViolationSetDiff,
+    removed_of,
 )
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 from archy.risk import compute_edit_risk
@@ -204,6 +205,21 @@ def _score_drop_prompt(name: str, delta: float, hypothetical: bool) -> str:
     )
 
 
+def _removed_note(removed: tuple[str, ...]) -> str:
+    """How a resolved finding names the modules of its that are no longer in the tree."""
+    if not removed:
+        return ""
+    noun, verb = ("module", "is") if len(removed) == 1 else ("modules", "are")
+    return f"{noun} {', '.join(removed)} {verb} no longer in the tree"
+
+
+def _removed_prompt(removed: tuple[str, ...]) -> str:
+    """The question a deletion raises: a finding also clears when its code is deleted."""
+    return (
+        f"The {_removed_note(removed)}. Confirm what it did was meant to go, not only the finding."
+    )
+
+
 def _cycle_resolved_prompt(members: str, hypothetical: bool) -> str:
     if hypothetical:
         return f"Cycle {members} would be resolved. Confirm that is the intended decoupling."
@@ -355,19 +371,32 @@ def _collect_regressions(
     return _weighted(findings, risk) + drops
 
 
-def _cycle_resolved(cycle: Cycle, hypothetical: bool) -> _Finding:
+def _cycle_resolved(cycle: Cycle, hypothetical: bool, removed: tuple[str, ...]) -> _Finding:
     members = _format_modules(cycle.modules)
+    description = f"cycle resolved: {members}"
+    gone = removed_of(cycle.modules, removed)
+    if gone:
+        return _Finding(
+            "cycle_resolved",
+            tuple(cycle.modules),
+            f"{description}; {_removed_note(gone)}",
+            _removed_prompt(gone),
+        )
     prompt = _cycle_resolved_prompt(members, hypothetical)
-    return _Finding("cycle_resolved", tuple(cycle.modules), f"cycle resolved: {members}", prompt)
+    return _Finding("cycle_resolved", tuple(cycle.modules), description, prompt)
 
 
-def _violation_resolved(v: Violation, hypothetical: bool) -> _Finding:
+def _violation_resolved(v: Violation, hypothetical: bool, removed: tuple[str, ...]) -> _Finding:
     boundary = f"{v.rule.from_layer} -> {v.rule.to_layer}"
+    description = f"layer violation resolved: {v.source} -> {v.target} ({boundary})"
+    gone = removed_of((v.source, v.target), removed)
     return _Finding(
         kind="violation_resolved",
         modules=(v.source, v.target),
-        description=f"layer violation resolved: {v.source} -> {v.target} ({boundary})",
-        prompt=_violation_resolved_prompt(v.source, v.target, boundary, hypothetical),
+        description=f"{description}; {_removed_note(gone)}" if gone else description,
+        prompt=_removed_prompt(gone)
+        if gone
+        else _violation_resolved_prompt(v.source, v.target, boundary, hypothetical),
     )
 
 
@@ -402,8 +431,14 @@ def _collect_improvements(
     diff: _Findings, risk: dict[str, float], hypothetical: bool
 ) -> list[DiffSummaryItem]:
     findings = [
-        *(_cycle_resolved(c, hypothetical) for c in diff.cycles.resolved),
-        *(_violation_resolved(v, hypothetical) for v in diff.violations.resolved),
+        *(
+            _cycle_resolved(c, hypothetical, diff.cycles.removed_modules)
+            for c in diff.cycles.resolved
+        ),
+        *(
+            _violation_resolved(v, hypothetical, diff.violations.removed_modules)
+            for v in diff.violations.resolved
+        ),
         *(_sdp_resolved(v, hypothetical) for v in diff.sdp_violations.resolved),
         *(_reach_resolved(v, hypothetical) for v in diff.required_violations.resolved),
     ]
