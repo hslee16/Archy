@@ -64,6 +64,10 @@ from archy.state_paths import guard_cache_file
 # name `__init__` defines to the same-named submodule.
 SCHEMA_VERSION = 10
 
+# A vacuum rewrites the live rows, so save it for a large cache whose pages are
+# mostly free. Below this floor the freelist is cheaper to reuse on later edits.
+_VACUUM_MIN_BYTES = 4 * 1024 * 1024
+
 # The file clock and time.time_ns() are different clocks: Linux stamps mtime
 # from a coarse clock that can lag a tick, and FAT rounds it down to 2 s. An
 # mtime within this margin of the parse start is hashed, not trusted.
@@ -340,6 +344,38 @@ def _prune(conn: sqlite3.Connection, paths: list[str]) -> None:
         conn.executemany("DELETE FROM files WHERE path = ?", [(p,) for p in paths])
 
 
+def _storage_sizes(conn: sqlite3.Connection) -> tuple[int, int]:
+    """The cache file's nominal size and the bytes on SQLite's freelist."""
+    page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+    page_count = conn.execute("PRAGMA page_count").fetchone()[0]
+    freelist_count = conn.execute("PRAGMA freelist_count").fetchone()[0]
+    return page_count * page_size, freelist_count * page_size
+
+
+def _vacuum_fragmented(conn: sqlite3.Connection) -> bool:
+    """Repack a large, mostly free cache, returning whether it was rewritten.
+
+    Every failure is a miss for this sync, never a scan failure: another archy
+    process can hold the file, the directory can be read-only, or the disk can
+    be full. SQLite's VACUUM is transactional, so an interrupted attempt is
+    rolled back. The zero busy timeout keeps a locked cache from adding seconds
+    here; a later sync tries again because the freelist is still high.
+    """
+    try:
+        busy_timeout = int(conn.execute("PRAGMA busy_timeout").fetchone()[0])
+        try:
+            conn.execute("PRAGMA busy_timeout = 0")
+            size_bytes, reclaimable_bytes = _storage_sizes(conn)
+            if size_bytes < _VACUUM_MIN_BYTES or reclaimable_bytes * 2 <= size_bytes:
+                return False
+            conn.execute("VACUUM").fetchall()
+        finally:
+            conn.execute(f"PRAGMA busy_timeout = {busy_timeout}")
+    except (OSError, sqlite3.Error):
+        return False
+    return True
+
+
 def _skipped_source_parse(module: Module) -> ParseResult | None:
     """The fixed parse of a skipped file, else None; a leaf is left to the cache."""
     if not module.skipped or leaf_parse(module.path) is not None:
@@ -362,7 +398,8 @@ def sync(
     or when the row is unusable (see `load_cached_parse`), even if the file is
     unchanged. A stub or extension leaf is matched on the stat key alone and
     never read, as the cold build never reads it. Rows for files no longer in
-    `modules` are pruned.
+    `modules` are pruned. After the commit, a large cache whose pages are mostly
+    free is vacuumed; a failed vacuum is skipped and never fails the sync.
     The returned dict is keyed by qualname, ready to hand
     straight to `assemble_graph`.
     """
@@ -398,6 +435,7 @@ def sync(
     stale = [p for p in existing if p not in current_paths]
     _prune(conn, stale)
     conn.commit()
+    _vacuum_fragmented(conn)
 
     return results, SyncStats(reparsed=reparsed, unchanged=unchanged, pruned=len(stale))
 
