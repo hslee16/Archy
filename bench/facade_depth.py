@@ -9,15 +9,16 @@ project is one unit, run in its own process group with a time limit. The ledger 
 one row per finished unit, written whole in a single append; only a row with status
 "ok" counts as done, so an error or a stall is run again next time.
 
-archy:owns        axes, both_arms, corpus, done_rows, eligible, internal_graph,
-                  is_test_file, label, main, measure, on_longest_path, replay, report,
-                  run, unit, validity, verdict
+archy:owns        axes, both_arms, corpus, eligible, internal_graph, is_test_file,
+                  label, main, measure, on_longest_path, replay, report, run, unit,
+                  validity, verdict
 archy:gates       exit 130 (hardcoded), non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import signal
@@ -29,7 +30,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import networkx as nx  # type: ignore[import-untyped]
-from _common import CloneFailure, checkout_pin, load_manifest, worktree_at
+from _common import CloneFailure, checkout_pin, git_env, load_manifest, worktree_at
+from _supervise import Ledger
 from facade_split import Cut, SplitRefused, code_lines, definitions, halves, split_module
 
 from archy.graph import build_graph
@@ -48,6 +50,8 @@ MIN_CODE_LINES = 300
 MIN_ELIGIBLE = 3
 MIN_PROJECTS = 20
 VALIDITY_LIMIT = 0.005
+
+# The harness's time limit for one project; not part of the pre-registration.
 UNIT_SECONDS = 4 * 3600
 
 # archy's own splits: (module, the commit that split it), per the pre-registration.
@@ -58,6 +62,8 @@ OWN_SPLITS = [
     ("archy.layers", "64946cc0"),
 ]
 AXES = ("depth", "modularity", "overall")
+# The axes a verdict is read on, and the ones the validity check compares.
+VERDICT_AXES = ("depth", "modularity")
 
 
 # --- one graph ---------------------------------------------------------------
@@ -259,7 +265,7 @@ def report(rows: list[dict]) -> dict:
         "projects": rows,
         "dropped": {row["name"]: row["dropped"] for row in rows if "dropped" in row},
         "verdicts": {
-            name: {axis: verdict(group, axis) for axis in ("depth", "modularity")}
+            name: {axis: verdict(group, axis) for axis in VERDICT_AXES}
             for name, group in cells.items()
         },
     }
@@ -269,7 +275,11 @@ def report(rows: list[dict]) -> dict:
 
 
 def _git(*args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True, text=True)
+    """git's answer about this repository. A failure raises, because an empty answer
+    would read as "the commit changed nothing"; `GIT_*` is dropped, because an inherited
+    `GIT_DIR` wins over `-C`."""
+    command = ["git", "-C", str(REPO_ROOT), *args]
+    done = subprocess.run(command, check=True, capture_output=True, text=True, env=git_env())
     return done.stdout
 
 
@@ -306,7 +316,7 @@ def replay(module: str, commit: str) -> dict:
         source = Path(graph.nodes[module]["path"]).read_text(encoding="utf-8")
     cut = Cut(module=module, source=source, assignment=_homes(commit))
     edited = axes(split_module(graph, cut, facade=True))
-    gaps = {axis: edited[axis] - real[axis] for axis in ("depth", "modularity")}
+    gaps = {axis: edited[axis] - real[axis] for axis in VERDICT_AXES}
     return {
         "module": module,
         "commit": commit,
@@ -349,7 +359,39 @@ def unit(name: str) -> None:
     partial.replace(STATE / f"{name}.json")
 
 
-def _run_unit(name: str) -> dict:
+def _kill(group: int) -> None:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(group, signal.SIGKILL)
+
+
+class _InFlight:
+    """The process groups of the units now running. Each is in its own session and
+    never sees the terminal's Ctrl-C, so an interrupt has to end them itself."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._groups: set[int] = set()
+        self.stopped = False
+
+    def add(self, group: int) -> None:
+        """A unit that starts after the stop is ended at once."""
+        with self._lock:
+            self._groups.add(group)
+            if self.stopped:
+                _kill(group)
+
+    def discard(self, group: int) -> None:
+        with self._lock:
+            self._groups.discard(group)
+
+    def stop(self) -> None:
+        with self._lock:
+            self.stopped = True
+            for group in self._groups:
+                _kill(group)
+
+
+def _run_unit(name: str, flight: _InFlight) -> dict:
     """Run `unit` in its own process group; the ledger row for what happened."""
     command = [sys.executable, str(Path(__file__).resolve()), "unit", name]
     result = STATE / f"{name}.json"
@@ -362,54 +404,53 @@ def _run_unit(name: str) -> dict:
         env={**os.environ, "PYTHONHASHSEED": "0"},
         start_new_session=True,
     ) as process:
+        flight.add(process.pid)
         try:
             _, error = process.communicate(timeout=UNIT_SECONDS)
         except BaseException as stopped:
-            os.killpg(process.pid, signal.SIGKILL)
+            _kill(process.pid)
             if not isinstance(stopped, subprocess.TimeoutExpired):
                 raise
             return {"name": name, "status": "stalled", "error": f"no result in {UNIT_SECONDS}s"}
+        finally:
+            flight.discard(process.pid)
     if process.returncode == 0 and result.exists():
         return {"status": "ok", **json.loads(result.read_text())}
     last = error.strip().splitlines()[-1] if error.strip() else "failed"
     return {"name": name, "status": "error", "error": last}
 
 
-def done_rows() -> dict[str, dict]:
-    """The latest "ok" row per project. A torn last line is not a row."""
-    rows: dict[str, dict] = {}
-    if not LEDGER.exists():
-        return rows
-    for line in LEDGER.read_text().splitlines():
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if row.get("status") == "ok":
-            rows[row["name"]] = row
-    return rows
-
-
 def run(workers: int) -> None:
+    """Measure every project the ledger does not already hold an "ok" row for. An
+    interrupt ends the units in flight without recording them, so they run again."""
     STATE.mkdir(parents=True, exist_ok=True)
-    todo = [label(p) for p in corpus() if label(p) not in done_rows()]
+    ledger = Ledger(LEDGER)
+    todo = [label(p) for p in corpus() if not ledger.is_done(label(p))]
     lock = threading.Lock()
+    flight = _InFlight()
 
     def one(name: str) -> None:
+        if flight.stopped:
+            return
         try:
-            row = _run_unit(name)
+            row = _run_unit(name, flight)
         except Exception as crash:  # one bad unit must not end the batch
             row = {"name": name, "status": "error", "error": repr(crash)}
-        with lock, LEDGER.open("a") as ledger:
-            ledger.write(json.dumps(row, sort_keys=True) + "\n")
+        with lock:
+            if flight.stopped:  # ended by the interrupt: not a result
+                return
+            ledger.record(name, row, status=row["status"])
         print(f"{row['status']} {name} {row.get('error', '')}".rstrip(), flush=True)
 
+    pool = ThreadPoolExecutor(workers)
     try:
-        with ThreadPoolExecutor(workers) as pool:
-            list(pool.map(one, todo))
+        list(pool.map(one, todo))
     except KeyboardInterrupt:
+        flight.stop()
+        pool.shutdown(cancel_futures=True)
         print("interrupted; run the same command again to resume", file=sys.stderr)
         raise SystemExit(130) from None
+    pool.shutdown()
 
 
 def _validity_stage() -> None:
@@ -419,8 +460,8 @@ def _validity_stage() -> None:
 
 
 def _report_stage() -> None:
-    done = done_rows()
-    rows = [done[label(p)] for p in corpus() if label(p) in done]
+    ledger = Ledger(LEDGER)
+    rows = [row for p in corpus() if (row := ledger.get(label(p)))]
     print(json.dumps(report(rows), indent=2, sort_keys=True))
 
 

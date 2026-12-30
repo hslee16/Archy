@@ -16,9 +16,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
 import facade_split as fs  # ty: ignore[unresolved-import]  (added to sys.path above)
 
-# Lines:  1 import t1          5 def a      9 def c
-#         2 from t2 import ..  6 def b     10 def d
-#         3 import t3          (blank lines removed below so the numbers hold)
+# The tests place edges by line number, so SOURCE has no blank lines: the imports
+# are on lines 1 to 4, and a, b, c and d on lines 5, 6, 7 and 8.
 SOURCE = (
     "import t1\n"
     "from t2 import thing\n"

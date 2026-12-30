@@ -130,7 +130,7 @@ really went to, and set beside the real graph after. The limit is 0.005.
 | `cli_render` (#914) | 0.4211 | 0.4211 | 0.6273 | 0.6268 |
 | `layers` (#922) | 0.4000 | 0.4000 | 0.6334 | 0.6334 |
 
-Depth is reproduced exactly on all four, and modularity to within 0.0016.
+Depth is reproduced exactly on all four, and modularity to within 0.0017.
 
 **What has been seen of the corpus.** Two projects were run once each to check the
 plumbing, before this amendment was written: `requests` (primary module

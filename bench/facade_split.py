@@ -81,6 +81,9 @@ def definitions(source: str) -> list[Definition]:
 
     An assignment to a dunder name such as `__all__` is not a definition. A name bound
     twice keeps its first position, both spans and the union of what they name.
+
+    `bench/low_cohesion.py` has its own copy of this rule on purpose: it is the record
+    of a finished study (#923) and is left as it ran.
     """
     spans: dict[str, list[tuple[int, int]]] = {}  # insertion order is source order
     refs: dict[str, set[str]] = {}
@@ -201,7 +204,8 @@ class _Split:
 
 class Cut(BaseModel):
     """One module, its source, and the part each of its definitions goes to. A
-    definition the assignment leaves out stays in the module."""
+    definition the assignment leaves out stays in the module when there is a facade;
+    without one it goes to the first part named."""
 
     model_config = ConfigDict(frozen=True)
 
