@@ -22,9 +22,10 @@ Two defenses, both required before the signal is trustworthy:
   coupling denominator is "focused commits touching this file", the honest base
   for "when I touch it in a real change, how often does the other come along".
 * **A coupling-strength threshold** - `confidence = support / min(count_a,
-  count_b)` (the CodeScene/Tornhill "degree of coupling": of the commits
-  touching the *rarer* of the two files, the fraction that also touched the
-  other), gated by a minimum `support` so a 2-of-2 accident cannot reach 100%.
+  count_b)` is association-rule confidence from the less frequently changed
+  file to the other. A minimum `support` filters out pairs with too little
+  evidence. Code Maat's degree of coupling uses the average of the two counts
+  as its denominator.
 
 Both defaults are calibrated on the bench, same FP discipline as the duplicate
 (§12b) and dead-code (§12) studies; see `docs/research/RESEARCH_METRICS.md` §7.
@@ -34,7 +35,9 @@ Known limitations (all advisory-tolerable): a module that changes mostly in
 sweeps but co-changes with another in a handful of *focused* commits can show
 high `confidence` on thin evidence, since sweeps are excluded from both the
 numerator and the denominator; the displayed `support` (commit count) is the
-honest evidence base and `min_support` is the backstop. Merge-commit conflict
+honest evidence base and `min_support` is the backstop. A frequently changed
+hub file can have high confidence with many rarely changed files even when
+only a small fraction of its own commits touch any one of them. Merge-commit conflict
 resolutions are invisible under the default `git log` (which shows no diff for
 merges), so co-change that happens only in an evil merge is undercounted.
 
