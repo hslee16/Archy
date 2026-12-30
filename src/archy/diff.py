@@ -47,9 +47,9 @@ from archy.diff_models import (
     ReachViolationSetDiff,
     ScoreDelta,
     SdpViolationSetDiff,
-    SnapshotEdges,
     ViolationSetDiff,
 )
+from archy.diff_score import SnapshotEdges, score_fields, score_from_payload
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
@@ -78,7 +78,7 @@ from archy.scan_receipt import (
     receipt_mismatches,
     receipt_to_dict,
 )
-from archy.score import Score, ScoreInputs, compute_complexity, compute_score
+from archy.score import Score, compute_score
 from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
@@ -296,14 +296,7 @@ def _full_only(snap: Snapshot) -> dict[str, object]:
     """What only a full snapshot records. Smells stay out of a findings-only file
     unless `--with-smells` asks for them: body fingerprints change on every edit of
     a flagged function, which would churn a committed baseline."""
-    out: dict[str, object] = {}
-    if snap.score is not None:
-        out["score"] = _score_to_dict(snap.score)
-        if snap.internal_edges is not None:
-            out["internal_edges"] = {
-                "imports": sorted(snap.internal_edges.imports),
-                "calls": sorted(snap.internal_edges.calls),
-            }
+    out = score_fields(snap.score, snap.internal_edges)
     if snap.smells is not None:
         out["smells"] = snap.smells.model_dump(mode="json")
     return out
@@ -382,10 +375,10 @@ def _snapshot_reason(exc: BaseException) -> str:
 
 
 def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | None) -> str | None:
-    old, new = before.internal_edges, after.internal_edges
-    if delta is None or old is None or new is None or before.modules != after.modules:
+    if delta is None or before.modules != after.modules:
         return None
-    if not old.imports < new.imports or old.calls != new.calls:
+    new = after.internal_edges
+    if new is None or not new.only_added_imports(before.internal_edges):
         return None
     # Complexity is the one axis that also reads something besides the graph edges.
     assert before.score is not None and after.score is not None
@@ -642,20 +635,6 @@ def _sdp_violation_to_dict(v: SdpViolation) -> dict[str, object]:
     }
 
 
-def _score_to_dict(s: Score) -> dict[str, object]:
-    return {
-        "overall": s.overall,
-        "components": {
-            "modularity": s.modularity,
-            "acyclicity": s.acyclicity,
-            "depth": s.depth,
-            "equality": s.equality,
-            "complexity": s.complexity,
-        },
-        "inputs": s.inputs.model_dump(),
-    }
-
-
 def _recognized_snapshot_keys() -> frozenset[str]:
     """Keys `snapshot_to_dict` can write. `score` is omitted when it is None."""
     bare = Snapshot(score=None, cycles=(), violations=())
@@ -667,8 +646,6 @@ def _recognized_snapshot_keys() -> frozenset[str]:
 def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
     if _recognized_snapshot_keys().isdisjoint(payload):
         raise ValueError("missing snapshot fields")
-    raw_score = payload.get("score")
-    score = None if raw_score is None else _score_from_dict(expect_dict(raw_score))
     cycles = tuple(_cycle_from_dict(expect_dict(c)) for c in expect_list(payload.get("cycles", [])))
     violations = tuple(
         _violation_from_dict(expect_dict(v)) for v in expect_list(payload.get("violations", []))
@@ -689,17 +666,13 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
     raw_rules = payload.get("rules")
     rules = None if raw_rules is None else _rules_from_dict(expect_dict(raw_rules))
     return Snapshot(
-        score=score,
+        score=score_from_payload(payload),
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
         required_violations=reach_violations,
         modules=tuple(str(m) for m in expect_list(payload.get("modules", []))),
-        internal_edges=(
-            SnapshotEdges.model_validate(payload["internal_edges"])
-            if "internal_edges" in payload
-            else None
-        ),
+        internal_edges=SnapshotEdges.from_payload(payload),
         findings_only=payload.get("findings_only") is True,
         rules=rules,
         smells=smells_from_raw(payload.get("smells")),
@@ -831,33 +804,6 @@ def _string_tuple(value: object, field: str) -> tuple[str, ...]:
     if not all(isinstance(item, str) and item for item in items):
         raise ValueError(f"{field} must be a list of non-empty strings")
     return tuple(str(item) for item in items)
-
-
-def _score_from_dict(score_dict: dict[str, object]) -> Score:
-    components = expect_dict(score_dict["components"])
-    raw_inputs = dict(expect_dict(score_dict["inputs"]))
-    # tangle_ratio added post-tangle-ratio rollout; default for old snapshots.
-    raw_inputs.setdefault("tangle_ratio", 0.0)
-    # ScoreInputs.model_validate handles per-field type coercion and raises a
-    # clear ValidationError if a key is missing or wrongly typed.
-    inputs = ScoreInputs.model_validate(raw_inputs)
-    # complexity (v0.20): re-derive from cc_mean / function_count on an old
-    # snapshot rather than refusing to load. The components dict on a pre-v0.20
-    # baseline.json doesn't carry the field; reconstructing it from inputs
-    # keeps the diff loop working across the version boundary.
-    if "complexity" in components:
-        complexity = expect_float(components["complexity"])
-    else:
-        complexity = compute_complexity(inputs.cc_mean, inputs.function_count)
-    return Score(
-        overall=expect_float(score_dict["overall"]),
-        modularity=expect_float(components["modularity"]),
-        acyclicity=expect_float(components["acyclicity"]),
-        depth=expect_float(components["depth"]),
-        equality=expect_float(components["equality"]),
-        complexity=complexity,
-        inputs=inputs,
-    )
 
 
 def _cycle_from_dict(d: dict[str, object]) -> Cycle:

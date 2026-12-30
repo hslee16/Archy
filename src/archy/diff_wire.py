@@ -6,6 +6,8 @@ under CodeScene's "Lines of Code in a Single File" limit; nothing here knows wha
 a snapshot is.
 
 archy:owns        canonical, expect_dict, expect_float, expect_int, expect_list
+archy:mirrored-by expect_dict -> archy.diff, archy.diff_score,
+                  expect_float -> archy.diff, archy.diff_score
 """
 
 from __future__ import annotations
