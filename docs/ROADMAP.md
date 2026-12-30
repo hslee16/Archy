@@ -24,7 +24,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 
 ## Now
 
-- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)), and close the remaining cases where a run that could not evaluate reads as a clean pass ([#1185](https://github.com/hslee16/archy/issues/1185): [#1264](https://github.com/hslee16/archy/issues/1264)).
+- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)).
 - **Findings a reader can act on.** Make `archy health` and the PR comment separate new findings from inherited ones, rank them, and give a next step for each ([#1460](https://github.com/hslee16/archy/issues/1460)).
 
 ## Next

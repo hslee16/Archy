@@ -398,8 +398,13 @@ def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | N
     )
 
 
-def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
+def compute_diff(
+    baseline: Snapshot, current: Snapshot, *, hypothetical: bool = False
+) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
+
+    `hypothetical` is for a `current` nobody wrote (`simulate`): a module that a
+    planned move renames is not reported as gone from the scan.
 
     Cycle identity = the frozenset of member modules; violation identity =
     (rule.from_layer, rule.to_layer, source, target). A cycle that gains a module
@@ -411,13 +416,16 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
         if empty or baseline.score is None or current.score is None
         else score_delta(baseline.score, current.score)
     )
+    removed = (
+        frozenset() if hypothetical else frozenset(baseline.modules) - frozenset(current.modules)
+    )
     return DiffReport(
         base_unparsed_files=baseline.unparsed_files,
         score_delta=delta,
         added_imports_note=_added_imports_note(baseline, current, delta),
         baseline_empty=empty,
-        cycles=_cycle_set_diff(baseline.cycles, current.cycles),
-        violations=_violation_set_diff(baseline.violations, current.violations),
+        cycles=_cycle_set_diff(baseline.cycles, current.cycles, removed),
+        violations=_violation_set_diff(baseline.violations, current.violations, removed),
         sdp_violations=(
             SdpViolationSetDiff()
             if baseline.findings_only
@@ -893,22 +901,36 @@ def _added_resolved(
     )
 
 
-def _cycle_set_diff(baseline: tuple[Cycle, ...], current: tuple[Cycle, ...]) -> CycleSetDiff:
+def _cycle_set_diff(
+    baseline: tuple[Cycle, ...], current: tuple[Cycle, ...], removed: frozenset[str] = frozenset()
+) -> CycleSetDiff:
     added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
     larger = [set(c.modules) for c in added]
     grown = tuple(c for c in gone if any(set(c.modules) < members for members in larger))
-    return CycleSetDiff(added=added, resolved=tuple(c for c in gone if c not in grown), grown=grown)
+    resolved = tuple(c for c in gone if c not in grown)
+    members = {m for c in resolved for m in c.modules}
+    return CycleSetDiff(
+        added=added,
+        resolved=resolved,
+        grown=grown,
+        removed_modules=tuple(sorted(members & removed)),
+    )
 
 
 def _violation_set_diff(
-    baseline: tuple[Violation, ...], current: tuple[Violation, ...]
+    baseline: tuple[Violation, ...],
+    current: tuple[Violation, ...],
+    removed: frozenset[str] = frozenset(),
 ) -> ViolationSetDiff:
     added, resolved = _added_resolved(
         baseline,
         current,
         lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target),
     )
-    return ViolationSetDiff(added=added, resolved=resolved)
+    ends = {m for v in resolved for m in (v.source, v.target)}
+    return ViolationSetDiff(
+        added=added, resolved=resolved, removed_modules=tuple(sorted(ends & removed))
+    )
 
 
 def _reach_violation_set_diff(

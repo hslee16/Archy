@@ -25,6 +25,7 @@ from archy.diff import (
     CapturedSnapshot,
     DiffReport,
 )
+from archy.diff_models import removed_of
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
@@ -227,13 +228,21 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _removed_suffix(removed: tuple[str, ...]) -> str:
+    """What a resolved row adds when the scan no longer holds modules of its (#1264)."""
+    if not removed:
+        return ""
+    return f"  [no longer scanned: {', '.join(removed)}]"
+
+
 def _diff_cycle_lines(result: DiffReport) -> list[str]:
     cycles = result.cycles
     lines = ["", f"# cycles: +{len(cycles.added)} added, -{len(cycles.resolved)} resolved"]
     for c in cycles.added:
         lines.append(f"  + cycle: {', '.join(c.modules)}")
     for c in cycles.resolved:
-        lines.append(f"  - cycle (resolved): {', '.join(c.modules)}")
+        gone = _removed_suffix(removed_of(c.modules, cycles.removed_modules))
+        lines.append(f"  - cycle (resolved): {', '.join(c.modules)}{gone}")
     for c in cycles.grown:
         lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
     return lines
@@ -250,7 +259,8 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
             f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
         )
     for v in violations.resolved:
-        lines.append(f"  - {v.source} -> {v.target}  resolved ({_rule_of(v)})")
+        gone = _removed_suffix(removed_of((v.source, v.target), violations.removed_modules))
+        lines.append(f"  - {v.source} -> {v.target}  resolved ({_rule_of(v)}){gone}")
     return lines
 
 

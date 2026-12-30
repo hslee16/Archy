@@ -8,9 +8,10 @@ pull request, where such a name must not turn into markup or a mention.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from archy.cycles import Cycle
+from archy.diff_models import removed_of
 from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 from archy.score_compare import REGRESSION
@@ -49,20 +50,33 @@ def _at(path: str, lines: tuple[int, ...], code: _Code) -> str:
     return f"{code(f'{path}:{lines[0]}')} " if path and lines else ""
 
 
-def _cycle_row(cycle: Cycle, code: _Code) -> str:
-    members = list(cycle.modules)
+def _capped(names: Iterable[str], code: _Code) -> str:
+    """The names in a row. Markdown, which is posted on a pull request, lists ten at most."""
+    members = list(names)
     more = ""
     if code is _code and len(members) > _MAX_MEMBERS:
         more = f" and {len(members) - _MAX_MEMBERS} more"
         members = members[:_MAX_MEMBERS]
-    return f"cycle: {', '.join(code(m) for m in members)}{more}"
+    return f"{', '.join(code(m) for m in members)}{more}"
 
 
-def _violation_row(v: Violation, code: _Code, *, current: bool) -> str:
+def _unscanned(modules: Iterable[str], removed: tuple[str, ...], code: _Code) -> str:
+    """What a resolved row adds when the scan no longer holds modules of its (#1264)."""
+    gone = removed_of(modules, removed)
+    return f" (no longer scanned: {_capped(gone, code)})" if gone else ""
+
+
+def _cycle_row(cycle: Cycle, code: _Code, removed: tuple[str, ...] = ()) -> str:
+    gone = _unscanned(cycle.modules, removed, code)
+    return f"cycle: {_capped(cycle.modules, code)}{gone}"
+
+
+def _violation_row(v: Violation, code: _Code, *, current: bool, gone: str = "") -> str:
     at = _at(v.path, v.lines, code) if current else ""
     rule = f"{v.rule.from_layer} -> {v.rule.to_layer}"
     reason = f": {code(v.rule.reason)}" if v.rule.reason else ""
-    return f"layer violation: {at}{code(f'{v.source} -> {v.target}')} (rule {code(rule)}{reason})"
+    edge = code(f"{v.source} -> {v.target}")
+    return f"layer violation: {at}{edge} (rule {code(rule)}{reason}){gone}"
 
 
 def _sdp_row(v: SdpViolation, code: _Code, *, current: bool) -> str:
@@ -93,10 +107,17 @@ def _smell_row(f: Finding, code: _Code) -> str:
 
 def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
     current = side == "added"
+    cycles_gone = () if current else c.cycles.removed_modules
+    ends_gone = () if current else c.violations.removed_modules
     smells = () if c.smells is None else (c.smells.gained if current else c.smells.cleared)
     return [
-        *(_cycle_row(x, code) for x in getattr(c.cycles, side)),
-        *(_violation_row(x, code, current=current) for x in getattr(c.violations, side)),
+        *(_cycle_row(x, code, cycles_gone) for x in getattr(c.cycles, side)),
+        *(
+            _violation_row(
+                x, code, current=current, gone=_unscanned((x.source, x.target), ends_gone, code)
+            )
+            for x in getattr(c.violations, side)
+        ),
         *(_sdp_row(x, code, current=current) for x in getattr(c.sdp_violations, side)),
         *(_reach_row(x, code, current=current) for x in getattr(c.required_violations, side)),
         *(_smell_row(x, code) for x in smells),

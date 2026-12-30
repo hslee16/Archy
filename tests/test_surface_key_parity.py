@@ -396,6 +396,8 @@ CASES: list[Case] = [
                 "applied.no_op_removes",
                 "applied.rejected",
                 "cycles.grown",
+                "cycles.removed_modules",
+                "violations.removed_modules",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "required_violations.added",
@@ -450,6 +452,7 @@ CASES: list[Case] = [
                 "record_warning",
                 "comparison.base_unreadable_dirs",
                 "comparison.cycles.grown",
+                "comparison.violations.removed_modules",
                 "comparison.cycles.added[].edges[].call_lines",
                 "comparison.cycles.added[].edges[].names",
                 "comparison.not_compared",
@@ -484,6 +487,7 @@ CASES: list[Case] = [
             {
                 "base_unparsed_files",
                 "cycles.grown",
+                "violations.removed_modules",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "cycles.resolved[].edges[].call_lines",
@@ -515,6 +519,7 @@ CASES: list[Case] = [
             {
                 "base_unparsed_files",
                 "cycles.grown",
+                "violations.removed_modules",
                 "cycles.added[].edges[].call_lines",
                 "cycles.added[].edges[].names",
                 "cycles.resolved[].edges[].call_lines",
