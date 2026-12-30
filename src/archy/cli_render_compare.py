@@ -50,20 +50,25 @@ def _at(path: str, lines: tuple[int, ...], code: _Code) -> str:
     return f"{code(f'{path}:{lines[0]}')} " if path and lines else ""
 
 
-def _unscanned(modules: Iterable[str], removed: tuple[str, ...], code: _Code) -> str:
-    """What a resolved row adds when the scan no longer holds modules of its (#1264)."""
-    gone = removed_of(modules, removed)
-    return f" (no longer scanned: {', '.join(code(m) for m in gone)})" if gone else ""
-
-
-def _cycle_row(cycle: Cycle, code: _Code, removed: tuple[str, ...] = ()) -> str:
-    members = list(cycle.modules)
+def _capped(names: Iterable[str], code: _Code) -> str:
+    """The names in a row. Markdown, which is posted on a pull request, lists ten at most."""
+    members = list(names)
     more = ""
     if code is _code and len(members) > _MAX_MEMBERS:
         more = f" and {len(members) - _MAX_MEMBERS} more"
         members = members[:_MAX_MEMBERS]
+    return f"{', '.join(code(m) for m in members)}{more}"
+
+
+def _unscanned(modules: Iterable[str], removed: tuple[str, ...], code: _Code) -> str:
+    """What a resolved row adds when the scan no longer holds modules of its (#1264)."""
+    gone = removed_of(modules, removed)
+    return f" (no longer scanned: {_capped(gone, code)})" if gone else ""
+
+
+def _cycle_row(cycle: Cycle, code: _Code, removed: tuple[str, ...] = ()) -> str:
     gone = _unscanned(cycle.modules, removed, code)
-    return f"cycle: {', '.join(code(m) for m in members)}{more}{gone}"
+    return f"cycle: {_capped(cycle.modules, code)}{gone}"
 
 
 def _violation_row(v: Violation, code: _Code, *, current: bool, gone: str = "") -> str:

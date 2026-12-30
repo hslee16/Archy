@@ -210,7 +210,7 @@ def _removed_note(removed: tuple[str, ...]) -> str:
     if not removed:
         return ""
     noun, verb = ("module", "is") if len(removed) == 1 else ("modules", "are")
-    return f"{noun} {', '.join(removed)} {verb} no longer scanned"
+    return f"{noun} {_format_modules(removed)} {verb} no longer scanned"
 
 
 def _with_removed(prompt: str, removed: tuple[str, ...]) -> str:

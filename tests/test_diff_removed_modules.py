@@ -13,6 +13,7 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.cli_render_compare import _capped, _code, _plain
 from archy.diff import compute_diff, take_snapshot
 from archy.graph import build_graph
 from archy.mcp_runs import run_diff, run_simulate
@@ -213,6 +214,7 @@ def test_two_deleted_members_are_named_in_the_plural(cyclic: Path):
     text, cli, _ = _surfaces(cyclic)
 
     assert "  [no longer scanned: pkg.a, pkg.b]" in text
+    assert list(cli["cycles"]["removed_modules"]) == ["pkg.a", "pkg.b"]
     item = _improvement(cli, "cycle_resolved")
     assert item["description"].endswith("; modules pkg.a, pkg.b are no longer scanned")
 
@@ -239,9 +241,8 @@ def _compared(root: Path, *extra: str) -> str:
     return done.output
 
 
-def test_score_compare_to_marks_the_same_rows_in_text_and_in_markdown(cyclic: Path, layered: Path):
-    """`score --compare-to` renders the same report with its own rows. The cycle
-    whose import was removed in the second project is not marked."""
+def test_score_compare_to_marks_the_same_rows_in_text_and_in_markdown(cyclic: Path):
+    """`score --compare-to` renders the same report with its own rows."""
     (cyclic / "pkg/b.py").unlink()
     (cyclic / "pkg/a.py").write_text("A = 1\n")
 
@@ -264,6 +265,8 @@ def test_score_compare_to_marks_a_violation_whose_module_went_and_no_other(layer
     (kept,) = [row for row in rows if other in row]
     assert gone.endswith(f"(rule schema -> service) (no longer scanned: {_VALIDATOR})")
     assert kept.endswith("(rule schema -> service)")
+    markdown = _compared(layered, "--format", "markdown")
+    assert f"(rule `schema -> service`) (no longer scanned: `{_VALIDATOR}`)" in markdown
     assert "app/schema" not in kept + gone, "a resolved row names no line: the code is gone"
 
 
@@ -298,3 +301,68 @@ def test_a_simulated_move_reports_no_module_as_gone(cyclic: Path):
         assert [list(c["modules"]) for c in payload["cycles"]["resolved"]] == [["pkg.a", "pkg.b"]]
         assert list(payload["cycles"]["removed_modules"]) == []
         assert "no longer scanned" not in json.dumps(payload, default=str)
+
+
+def test_of_two_resolved_cycles_only_the_one_that_lost_a_module_is_marked(cyclic: Path):
+    """`pkg.a` and `pkg.b`, and `pkg.d` and `pkg.e`. The first cycle loses `pkg.b`;
+    the second loses only an import. Every surface speaks for each cycle alone."""
+    _write(cyclic, {"pkg/d.py": "from pkg import e\n", "pkg/e.py": "from pkg import d\n"})
+    git(cyclic, "add", "-A")
+    git(cyclic, "commit", "-qm", "a second cycle")
+    (cyclic / "pkg/b.py").unlink()
+    (cyclic / "pkg/a.py").write_text("A = 1\n")
+    (cyclic / "pkg/e.py").write_text("E = 1\n")
+
+    text, cli, mcp = _surfaces(cyclic)
+
+    rows = [line for line in text.splitlines() if line.startswith("  - cycle (resolved): ")]
+    assert sorted(rows) == [
+        "  - cycle (resolved): pkg.a, pkg.b  [no longer scanned: pkg.b]",
+        "  - cycle (resolved): pkg.d, pkg.e",
+    ]
+    for payload in (cli, mcp):
+        assert list(payload["cycles"]["removed_modules"]) == ["pkg.b"]
+        items = payload["summary"]["top_improvements"]
+        said = {i["modules"][0]: i for i in items if i["kind"] == "cycle_resolved"}
+        assert said["pkg.a"]["description"] == (
+            "cycle resolved: pkg.a, pkg.b; module pkg.b is no longer scanned"
+        )
+        assert said["pkg.d"]["description"] == "cycle resolved: pkg.d, pkg.e"
+        assert "no longer scanned" not in said["pkg.d"]["prompt"]
+    markdown = _compared(cyclic, "--format", "markdown").splitlines()
+    assert "- cycle: `pkg.a`, `pkg.b` (no longer scanned: `pkg.b`)" in markdown
+    assert "- cycle: `pkg.d`, `pkg.e`" in markdown
+
+
+def test_a_long_list_of_modules_is_cut_where_the_row_it_sits_on_is(tmp_path: Path):
+    """A ring of 12 modules, 11 of them deleted. The summary names five and the
+    markdown row ten, as each does for the cycle's own members; the text row and
+    the payload keep all eleven."""
+    names = [f"m{n:02d}" for n in range(1, 13)]
+    ring = {
+        f"pkg/{name}.py": f"from pkg import {after}\n"
+        for name, after in zip(names, [*names[1:], names[0]], strict=True)
+    }
+    root = _committed(tmp_path, {"pkg/__init__.py": "", **ring})
+    for name in names[:11]:
+        (root / f"pkg/{name}.py").unlink()
+    (root / "pkg/m12.py").write_text("X = 1\n")
+    gone = [f"pkg.{name}" for name in names[:11]]
+
+    text, cli, _ = _surfaces(root)
+
+    assert list(cli["cycles"]["removed_modules"]) == gone
+    assert f"  [no longer scanned: {', '.join(gone)}]" in text
+    described = _improvement(cli, "cycle_resolved")["description"]
+    assert described.endswith(f"; modules {', '.join(gone[:5])} (+6 more) are no longer scanned")
+    quoted = ", ".join(f"`{name}`" for name in gone[:10])
+    row = f"- cycle: {quoted} and 2 more (no longer scanned: {quoted} and 1 more)"
+    assert row in _compared(root, "--format", "markdown").splitlines()
+    assert f"(no longer scanned: {', '.join(gone)})" in _compared(root)
+
+
+def test_ten_names_fit_a_markdown_row_and_the_eleventh_is_counted():
+    names = [f"m{n}" for n in range(11)]
+    assert _capped(names[:10], _code) == ", ".join(f"`{name}`" for name in names[:10])
+    assert _capped(names, _code).endswith("`m9` and 1 more")
+    assert _capped(names, _plain) == ", ".join(names)
