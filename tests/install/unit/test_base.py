@@ -308,9 +308,10 @@ PROSE = [
     "archy is wired in as an MCP server. Using it while you work is optional. The step that "
     "gives a verdict is the check after your edits.",
     "After edits, call `archy_diff` with `strict=True` and `since` set to a git ref (or "
-    "`baseline` set to a committed baseline file). Read `summary.headline` first, then "
-    "`strict.passed` and `strict.reason`. Without `strict` there is no verdict, and without "
-    "`since` or `baseline` the comparison is against the last `archy_snapshot`.",
+    "`baseline` set to a committed baseline file); `strict=True` needs one of the two. Read "
+    "`summary.headline` first, then `strict.passed` and `strict.reason`. A call without "
+    "`strict` gives no verdict, and with neither `since` nor `baseline` it compares against "
+    "the last `archy_snapshot`.",
     "What each lookup answers:",
     "Outputs are structured JSON meant for you to act on, not dashboards for humans.",
 ]
@@ -321,23 +322,27 @@ LOOKUPS = [
     "through intermediaries too, or, where it has none, the `forbid` rules in `archy.yaml` "
     "(`contracts.derived_from_archy_yaml` says which). Plain `archy_check` tests `forbid` rules "
     "on DIRECT edges only, so a clean pass from it does not answer a reachability question.",
-    "- `archy_module_view`: what a module imports, what imports it, and whether it was analysed "
-    "at all. The import lists are complete for static imports, so an absence there is an answer.",
+    "- `archy_module_view`: what a module imports from within the project, what in the project "
+    "imports it, and whether it was analysed at all. The two lists cover static imports, so "
+    "while `census_complete` is true an absence there is an answer.",
     "- `archy_conventions`: what to name something, which module it goes in, and what has to be "
     "updated alongside it.",
 ]
 
 
 def _block_parts() -> tuple[list[str], list[str]]:
-    """The block's paragraphs and its bullets, each with its line wraps joined."""
-    paragraphs = [" ".join(part.split()) for part in INSTRUCTIONS_BODY.split("\n\n")]
+    """The block's paragraphs and its bullets, each with its line wraps joined.
+    Every part is one or the other: a part is classified after its surrounding
+    whitespace is dropped, so an indented bullet or one after a stray blank line
+    cannot fall between the two lists."""
+    parts = [part.strip() for part in INSTRUCTIONS_BODY.split("\n\n")]
     bullets: list[str] = [
         "- " + " ".join(bullet.split())
-        for part in INSTRUCTIONS_BODY.split("\n\n")
+        for part in parts
         if part.startswith("- ")
         for bullet in part[2:].split("\n- ")
     ]
-    return [part for part in paragraphs if not part.startswith("- ")], bullets
+    return [" ".join(part.split()) for part in parts if not part.startswith("- ")], bullets
 
 
 def test_the_instruction_block_has_one_directive_and_it_comes_after_the_edit():
