@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from xml.etree import ElementTree
+
 import networkx as nx
 import pytest
 
 from archy.dsm import build_dsm
+from archy.dsm_models import GroupBy, Weight
 from archy.history import HistoryRow
 from archy.render import DEFAULT_MAX_NODES, render_dsm_html, render_trend_html
 
@@ -78,6 +81,57 @@ def test_render_is_byte_stable(view: str) -> None:
 
 
 # --- dsm ----------------------------------------------------------------------
+
+
+def _matrix(html: str) -> ElementTree.Element:
+    return ElementTree.fromstring(html[html.index("<svg") : html.index("</svg>") + len("</svg>")])
+
+
+def test_dsm_call_weights_are_visible_and_named() -> None:
+    graph = _g(("pkg.a", "pkg.b"), ("pkg.a", "pkg.c"), ("pkg.b", "pkg.c"), ("pkg.c", "pkg.a"))
+    graph["pkg.a"]["pkg.b"]["call_count"] = 3
+    calls = build_dsm(graph, group_by="topological", weight="calls")
+    imports = build_dsm(graph, group_by="topological", weight="imports")
+    assert calls.ordering == ("pkg.a", "pkg.b", "pkg.c")
+    assert [(c.row, c.col, c.weight) for c in calls.cells if c.weight > 1] == [(0, 1, 3)]
+
+    html = render_dsm_html(calls)
+    weighted = _matrix(html)
+    plain = _matrix(render_dsm_html(imports))
+    cell = weighted.find("{*}g[{*}title='pkg.a -> pkg.b: 3 calls']")
+    assert cell is not None
+    assert cell.findtext("{*}text") == "3"
+    assert weighted.find("{*}g[{*}title='pkg.a -> pkg.c: 1 call']") is not None
+    assert plain.find("{*}g[{*}title='pkg.a -> pkg.b']") is not None
+    assert plain.find("{*}g/{*}text") is None
+    assert "1 for import-only edges, + for 10 or more" in html
+
+
+@pytest.mark.parametrize("weight", ["imports", "calls"])
+@pytest.mark.parametrize("group_by", ["topological", "community", "layer"])
+def test_dsm_marks_flagged_cells_without_colour(group_by: GroupBy, weight: Weight) -> None:
+    # Two cycles joined by b -> c. The bridge crosses blocks but points forward.
+    graph = _g(("a", "b"), ("b", "a"), ("c", "d"), ("d", "c"), ("b", "c"))
+    graph["b"]["a"]["call_count"] = graph["b"]["c"]["call_count"] = 12
+    dsm = build_dsm(graph, group_by=group_by, weight=weight)
+    assert [g.members for g in dsm.groups] == [("a", "b"), ("c", "d")]
+
+    html = render_dsm_html(dsm)
+    svg = _matrix(html)
+    cells = {g.findtext("{*}title"): g for g in svg.findall("{*}g")}
+    count = ": 12 calls" if weight == "calls" else ""
+    if group_by == "topological":
+        flagged = cells[f"b -> a{count} (back-edge)"]
+        ordinary = cells[f"b -> c{count}"]
+    else:
+        flagged = cells[f"b -> c{count} (crosses block)"]
+        ordinary = cells[f"b -> a{count}"]
+    assert svg.get("role") == "group"
+    assert flagged.get("role") == "img"
+    assert flagged.find("{*}circle") is not None
+    assert flagged.findtext("{*}text") == ("+" if weight == "calls" else None)
+    assert ordinary.find("{*}rect") is not None
+    assert "border-radius:50%" in html.split('<ul class="legend">')[1]
 
 
 def test_dsm_marks_back_edges_distinctly_under_topological_ordering() -> None:

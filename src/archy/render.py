@@ -30,7 +30,7 @@ from archy.dsm_models import DSM, DSMCell
 from archy.history import HistoryRow, has_mixed_scopes
 
 # HTML rendering stays useful far past the point ASCII does (a browser scrolls,
-# and a rect grid does not wrap), but a dense matrix still emits one SVG node
+# and a rect grid does not wrap), but a dense matrix still emits an SVG group
 # per edge, so the cap bounds file size rather than legibility. 300 modules of
 # typical density lands well under a megabyte.
 DEFAULT_MAX_NODES = 300
@@ -129,25 +129,18 @@ def render_dsm_html(dsm: DSM, *, max_nodes: int = DEFAULT_MAX_NODES) -> str:
     counts.append(("blocks", str(summary.group_count)))
     facts = _facts(counts)
 
-    flagged_label = "back-edge (cycle seed)" if flags_back_edges else "crosses a block boundary"
-    legend = _legend(
-        [
-            ("var(--flagged)", flagged_label),
-            ("var(--edge)", "within-block edge" if not flags_back_edges else "forward edge"),
-            ("var(--diag)", "diagonal"),
-        ]
-    )
+    legend = _legend(flags_back_edges=flags_back_edges, show_calls=dsm.weight == "calls")
 
     if flags_back_edges:
         note = (
-            "Red cells sit below the diagonal: the source is ordered after the target, "
+            "Circles sit below the diagonal because the source is ordered after the target, "
             "so the edge points against topological order. Those are the cycle seeds. "
             "Position is the signal, since the row and column name the two modules "
             "involved, which no scalar preserves."
         )
     else:
         note = (
-            "Red cells cross a block boundary. Under <code>--group=layer</code> those "
+            "Circles cross a block boundary. Under <code>--group=layer</code> those "
             "are the cross-layer dependencies; under <code>--group=community</code> they "
             "are the coupling that breaks the detected block structure. "
             "Below-diagonal position carries no meaning in these groupings, since the "
@@ -244,11 +237,16 @@ def _facts(pairs: list[tuple[str, str]]) -> str:
     return f'<ul class="facts">{items}</ul>'
 
 
-def _legend(entries: list[tuple[str, str]]) -> str:
-    items = "".join(
-        f'<li><span style="background:{color}"></span>{escape(label)}</li>'
-        for color, label in entries
+def _legend(*, flags_back_edges: bool, show_calls: bool) -> str:
+    flagged = "back-edge (cycle seed)" if flags_back_edges else "crosses a block boundary"
+    ordinary = "forward edge" if flags_back_edges else "within-block edge"
+    items = (
+        f'<li><span style="background:var(--flagged);border-radius:50%"></span>{flagged}</li>'
+        f'<li><span style="background:var(--edge)"></span>{ordinary}</li>'
+        '<li><span style="background:var(--diag)"></span>diagonal</li>'
     )
+    if show_calls:
+        items += "<li>call counts (1 for import-only edges, + for 10 or more)</li>"
     return f'<ul class="legend">{items}</ul>'
 
 
@@ -295,7 +293,7 @@ def _flag_note(cell: DSMCell, group_of: dict[int, int], *, flags_back_edges: boo
 
 
 def _cell_rects(dsm: DSM, gutter: float) -> list[str]:
-    """One square per dependency, the flagged ones in their own colour."""
+    """One named shape per dependency, with a circle for each flagged edge."""
     # What counts as the flagged cell depends on the ordering. Only a
     # topological ordering makes "below the diagonal" mean anything (the edge
     # runs against dependency order); under community or layer grouping the
@@ -309,14 +307,26 @@ def _cell_rects(dsm: DSM, gutter: float) -> list[str]:
     for cell in dsm.cells:
         x = gutter + cell.col * _CELL
         y = _RULER_H + cell.row * _CELL
+        cx, cy = x + _CELL / 2, y + _CELL / 2
         note = _flag_note(cell, group_of, flags_back_edges=flags_back_edges)
-        fill = "var(--flagged)" if note else "var(--edge)"
         src = escape(dsm.ordering[cell.row])
         tgt = escape(dsm.ordering[cell.col])
-        parts.append(
-            f'<rect x="{x}" y="{y}" width="{_CELL}" height="{_CELL}" fill="{fill}">'
-            f"<title>{src} -&gt; {tgt}{note}</title></rect>"
-        )
+        title = f"{src} -&gt; {tgt}"
+        label = ""
+        if dsm.weight == "calls":
+            count = round(cell.weight)
+            title += ": 1 call" if count == 1 else f": {count} calls"
+            # Match the ASCII DSM's single-character cells. The title keeps the exact count.
+            glyph = str(count) if count < 10 else "+"
+            label = (
+                f'<text x="{cx}" y="{cy}" text-anchor="middle" dominant-baseline="central" '
+                f'font-size="10" font-weight="600" fill="var(--bg)">{glyph}</text>'
+            )
+        if note:
+            shape = f'<circle cx="{cx}" cy="{cy}" r="{_CELL / 2}" fill="var(--flagged)"/>'
+        else:
+            shape = f'<rect x="{x}" y="{y}" width="{_CELL}" height="{_CELL}" fill="var(--edge)"/>'
+        parts.append(f'<g role="img"><title>{title}{note}</title>{shape}{label}</g>')
     return parts
 
 
@@ -327,9 +337,10 @@ def _dsm_svg(dsm: DSM) -> str:
     height = _RULER_H + n * _CELL + 1
     boundaries = _boundaries(dsm)
 
+    # An image role on the whole matrix would hide the individually named cells.
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}" role="img" aria-label="dependency structure matrix">'
+        f'viewBox="0 0 {width} {height}" role="group" aria-label="dependency structure matrix">'
     ]
 
     parts.extend(_column_indexes(n, gutter))
