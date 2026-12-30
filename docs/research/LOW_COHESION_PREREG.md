@@ -40,11 +40,11 @@ CodeScene's verdicts were also recorded before the run, in
 `bench/low_cohesion_labels.json`: it reports Low Cohesion on four of the six
 pre-split modules (`layers.py`, `cli_render.py`, `mcp_runs.py`,
 `mcp_runs_check.py`), not on the pre-split `cli.py` or `conventions.py`, and on
-none of the 156 files in `src/archy` at 04a3d6a1.
+none of the 173 Python files under `src/archy` at 04a3d6a1.
 
 ## The detector
 
-Fixed here, implemented in `bench/low_cohesion.py`, standard library only.
+Fixed here and implemented in `bench/low_cohesion.py`.
 
 - **Definitions:** a module's top-level functions, classes, and assignments to a
   plain name (dunder names such as `__all__` excluded).
@@ -95,7 +95,7 @@ rescue a fail at `K = 3`.
 - **Positives:** the three test modules CodeScene reports Low Cohesion on
   (`cli_render.py`, `mcp_runs.py`, `mcp_runs_check.py`, pre-split).
   **Required: all 3 flagged.**
-- **Negatives:** the files in `src/archy` at 04a3d6a1 with 8 or more definitions
+- **Negatives:** the Python files under `src/archy` at 04a3d6a1 with 8 or more definitions
   (the fewest a flag needs). CodeScene reports Low Cohesion on none.
   **Required: at most 5% flagged.**
 

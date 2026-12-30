@@ -627,6 +627,108 @@
   },
   {
    "commit": "04a3d6a1",
+   "path": "src/archy/install/__init__.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/__init__.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/claude.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/codex.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/continue_.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/copilot.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/cursor.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/gemini.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/adapters/opencode.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/base.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/merge.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/paths.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/permission_record.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/registry.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/runner.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/stale.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
+   "path": "src/archy/install/writer.py",
+   "role": "head",
+   "low_cohesion": false
+  },
+  {
+   "commit": "04a3d6a1",
    "path": "src/archy/layer_spec.py",
    "role": "head",
    "low_cohesion": false

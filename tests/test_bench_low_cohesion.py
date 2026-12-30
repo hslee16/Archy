@@ -125,6 +125,12 @@ def test_a_flag_needs_two_components_at_the_size_floor(sizes, expected):
 
 
 def test_adjusted_rand_is_zero_for_the_docstring_case():
+    """a = {w,x | y,z}, b = {w,x,y | z}.
+
+    Pairs together in both: (w,x) = 1. Row sums 1 + 1 = 2. Column sums
+    C(3,2) + 0 = 3. All pairs C(4,2) = 6. Expected = 2 * 3 / 6 = 1, max = 5/2.
+    ARI = (1 - 1) / (5/2 - 1) = 0.
+    """
     a = {"w": "1", "x": "1", "y": "2", "z": "2"}
     b = {"w": "1", "x": "1", "y": "1", "z": "2"}
     assert lc.adjusted_rand(a, b) == pytest.approx(0.0)

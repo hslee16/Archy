@@ -1,8 +1,11 @@
 """Does a reference-graph split of a module's definitions predict a human split? (#923)
 
-The study is pre-registered in docs/research/LOW_COHESION_PREREG.md. This file is the
-whole measurement: the candidate detector, the ground truth read from git history, the
-baseline, and the two bars. It uses the standard library and `git` only.
+The study is pre-registered in docs/research/LOW_COHESION_PREREG.md. This file computes
+the measurement: the candidate detector, the ground truth read from git history, the
+baseline, and the numbers the two bars are read against. It does not decide pass or
+fail: the bars are in the pre-registration, and CodeScene's verdicts are in
+low_cohesion_labels.json. It needs `git`, and nothing outside the standard library
+but pydantic.
 
     uv run python bench/low_cohesion.py truth   # ground truth and baseline, no detector
     uv run python bench/low_cohesion.py dev     # the detector on the development sample
@@ -23,9 +26,10 @@ import json
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass
 from math import comb
 from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
 
 REPO = Path(__file__).resolve().parent.parent
 LABELS = Path(__file__).resolve().parent / "low_cohesion_labels.json"
@@ -45,8 +49,9 @@ SPLITS = [
 ]
 
 
-@dataclass(frozen=True)
-class Definition:
+class Definition(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
     name: str
     refs: frozenset[str]
 
@@ -78,9 +83,9 @@ def _bound_names(node: ast.stmt) -> list[str]:
 def definitions(source: str) -> list[Definition]:
     """Top-level functions, classes and simple assignments, in source order.
 
-    A definition's refs are every `ast.Name` id inside its statement, decorators and
-    annotations included. A name bound twice keeps its first position and the union
-    of the refs.
+    Dunder names such as `__all__` are skipped. A definition's refs are every `ast.Name`
+    id inside its statement except its own name, decorators and annotations included.
+    A name bound twice keeps its first position and the union of the refs.
     """
     order: list[str] = []
     refs: dict[str, set[str]] = {}
@@ -94,7 +99,7 @@ def definitions(source: str) -> list[Definition]:
                 order.append(name)
                 refs[name] = set()
             refs[name] |= used
-    return [Definition(n, frozenset(refs[n] - {n})) for n in order]
+    return [Definition(name=n, refs=frozenset(refs[n] - {n})) for n in order]
 
 
 def partition(defs: list[Definition], hub_k: int = HUB_K) -> tuple[list[list[str]], list[str]]:
