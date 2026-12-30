@@ -4,7 +4,8 @@ They live apart from `archy.diff` so that a module needing only the shapes does
 not import the scan and comparison behind them.
 
 archy:owns        CycleSetDiff, DiffSummary, DiffSummaryItem, ReachViolationSetDiff,
-                  ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved
+                  ScoreDelta, SdpViolationSetDiff, SnapshotEdges, ViolationSetDiff,
+                  depth_moved
 archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_summary,
                   archy.score_compare_models, archy.simulate_models,
                   DiffSummary -> archy.cli_render_common, archy.diff,
@@ -37,6 +38,36 @@ LoadPair = Callable[[Path], tuple]
 
 # `(project folder) -> archy.yaml's scan options`, so smells cover the same files.
 ScanOptions = Callable[[Path], dict]
+
+
+class SnapshotEdges(BaseModel):
+    """Directed edges in the scored graph, keyed by positions in Snapshot.modules.
+
+    The sorted module list must match before comparing keys. Recording source:target
+    (and :count for calls) keeps full snapshots from repeating long module names.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    imports: frozenset[str]
+    calls: frozenset[str]
+
+    @classmethod
+    def of(cls, graph, modules: tuple[str, ...]) -> SnapshotEdges:
+        index = {name: i for i, name in enumerate(modules)}
+        imports = set()
+        calls = set()
+        for src, dst, data in graph.edges(data=True):
+            if src not in index or dst not in index:
+                continue
+            edge = f"{index[src]}:{index[dst]}"
+            # A call can share an import edge or reach a deeper module on its own.
+            kinds = data.get("kinds") or ("import",)
+            if "import" in kinds:
+                imports.add(edge)
+            if "call" in kinds:
+                calls.add(f"{edge}:{data.get('call_count', 1)}")
+        return cls(imports=frozenset(imports), calls=frozenset(calls))
 
 
 class ScoreDelta(BaseModel):

@@ -47,6 +47,7 @@ from archy.diff_models import (
     ReachViolationSetDiff,
     ScoreDelta,
     SdpViolationSetDiff,
+    SnapshotEdges,
     ViolationSetDiff,
 )
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
@@ -78,6 +79,7 @@ from archy.scan_receipt import (
     receipt_to_dict,
 )
 from archy.score import Score, ScoreInputs, compute_complexity, compute_score
+from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
@@ -98,6 +100,8 @@ class Snapshot(BaseModel):
     # a new file joining a tangle (carried) from an existing module pulled
     # into one (new). Empty on snapshots written before it was recorded.
     modules: tuple[str, ...] = ()
+    # Older baselines only have an edge count. An empty graph is different.
+    internal_edges: SnapshotEdges | None = None
     # True when read from a `--findings-only` file, which records no SDP
     # violations. Diffing SDP against it would call every current one new.
     findings_only: bool = False
@@ -143,6 +147,8 @@ class DiffReport(BaseModel):
 
     # None when the baseline has no score (a findings-only file) or scanned nothing.
     score_delta: ScoreDelta | None
+    # Rendered in the summary and comparison notes. Gates only see the numbers.
+    added_imports_note: str | None = Field(default=None, exclude=True)
     # True when a scored baseline scanned no module (#1240); False for findings-only files.
     baseline_empty: bool = False
     cycles: CycleSetDiff
@@ -229,13 +235,15 @@ def take_snapshot(
         if config.sdp.enabled:
             sdp_violations = tuple(find_sdp_violations(graph, tolerance=config.sdp.tolerance))
         rules = RulesFingerprint.of(config)
+    modules = tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external")))
     return CapturedSnapshot(
         score=score,
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
         required_violations=reach_violations,
-        modules=tuple(sorted(n for n, d in graph.nodes(data=True) if not d.get("external"))),
+        modules=modules,
+        internal_edges=SnapshotEdges.of(graph, modules),
         rules=rules,
         receipt=current_receipt(),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
@@ -291,6 +299,11 @@ def _full_only(snap: Snapshot) -> dict[str, object]:
     out: dict[str, object] = {}
     if snap.score is not None:
         out["score"] = _score_to_dict(snap.score)
+        if snap.internal_edges is not None:
+            out["internal_edges"] = {
+                "imports": sorted(snap.internal_edges.imports),
+                "calls": sorted(snap.internal_edges.calls),
+            }
     if snap.smells is not None:
         out["smells"] = snap.smells.model_dump(mode="json")
     return out
@@ -368,6 +381,25 @@ def _snapshot_reason(exc: BaseException) -> str:
     return str(exc)
 
 
+def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | None) -> str | None:
+    old, new = before.internal_edges, after.internal_edges
+    if delta is None or old is None or new is None or before.modules != after.modules:
+        return None
+    if not old.imports < new.imports or old.calls != new.calls:
+        return None
+    # Complexity is the one axis that also reads something besides the graph edges.
+    assert before.score is not None and after.score is not None
+    a, b = before.score.inputs, after.score.inputs
+    if (a.function_count, a.cc_total, a.cc_max) != (b.function_count, b.cc_total, b.cc_max):
+        return None
+    if not any(rose(value) for value in delta.model_dump().values()):
+        return None
+    return (
+        "The internal graph only gained imports. Even unused imports can raise the score "
+        "by changing the shape of the graph."
+    )
+
+
 def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
 
@@ -376,13 +408,15 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
     is `added`, and the old one is listed under `grown`, not `resolved` (#1560).
     """
     empty = baseline.score is not None and baseline.score.inputs.module_count == 0
+    delta = (
+        None
+        if empty or baseline.score is None or current.score is None
+        else score_delta(baseline.score, current.score)
+    )
     return DiffReport(
         base_unparsed_files=baseline.unparsed_files,
-        score_delta=(
-            None
-            if empty or baseline.score is None or current.score is None
-            else score_delta(baseline.score, current.score)
-        ),
+        score_delta=delta,
+        added_imports_note=_added_imports_note(baseline, current, delta),
         baseline_empty=empty,
         cycles=_cycle_set_diff(baseline.cycles, current.cycles),
         violations=_violation_set_diff(baseline.violations, current.violations),
@@ -661,6 +695,11 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         sdp_violations=sdp_violations,
         required_violations=reach_violations,
         modules=tuple(str(m) for m in expect_list(payload.get("modules", []))),
+        internal_edges=(
+            SnapshotEdges.model_validate(payload["internal_edges"])
+            if "internal_edges" in payload
+            else None
+        ),
         findings_only=payload.get("findings_only") is True,
         rules=rules,
         smells=smells_from_raw(payload.get("smells")),
