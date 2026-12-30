@@ -1,0 +1,2137 @@
+{
+  "archy_pin": "1e40555b",
+  "dropped": {
+    "boto3": "every eligible module's split was refused",
+    "msgspec": "2 eligible modules, fewer than 3"
+  },
+  "projects": [
+    {
+      "base": {
+        "depth": 0.6666666666666666,
+        "max_depth": 4,
+        "modularity": 0.4602546901113387,
+        "overall": 0.6104038834663841
+      },
+      "eligible": 4,
+      "key": "starlette",
+      "modules": 34,
+      "name": "starlette",
+      "primary": {
+        "A": {
+          "depth": -0.05128205128205121,
+          "max_depth": 5,
+          "modularity": 0.0003838187127739867,
+          "overall": -0.004896190949002843
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.005765390484249011,
+          "overall": 0.0039588918276995955
+        },
+        "code_lines": 660,
+        "definitions": 13,
+        "module": "starlette.testclient",
+        "on_longest_path": false
+      },
+      "refused": [
+        "starlette.datastructures: starlette.datastructures_part1 and starlette.datastructures_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.00031659895116131764,
+          "overall": -0.005578494734890027
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.00031659895116131764,
+          "overall": -0.002292253112882614
+        },
+        "code_lines": 589,
+        "definitions": 18,
+        "module": "starlette.routing",
+        "on_longest_path": true
+      },
+      "sha": "de970d7",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.05128205128205121,
+          "max_depth": 5,
+          "modularity": 0.012090055390306664,
+          "overall": -0.012694992025274465
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.01047233320827723,
+          "overall": 0.005445651326751011
+        },
+        "modules": [
+          "starlette.testclient",
+          "starlette.routing",
+          "starlette.responses"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6666666666666666,
+        "max_depth": 4,
+        "modularity": 0.4820980314440481,
+        "overall": 0.5145247643993264
+      },
+      "eligible": 6,
+      "key": "httpx",
+      "modules": 23,
+      "name": "httpx",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.008704206610937182,
+          "overall": 0.009976008103072753
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.005062462383112365,
+          "overall": 0.01195769336264263
+        },
+        "code_lines": 1732,
+        "definitions": 17,
+        "module": "httpx._client",
+        "on_longest_path": true
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.02037110435842099,
+          "overall": 0.006998640079471818
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.0018055160878291954,
+          "overall": 0.005740555275620118
+        },
+        "code_lines": 1055,
+        "definitions": 11,
+        "module": "httpx._models",
+        "on_longest_path": true
+      },
+      "sha": "b5addb6",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.03143799521151208,
+          "overall": 0.0230303472327944
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.007339119604691913,
+          "overall": 0.025213627682888706
+        },
+        "modules": [
+          "httpx._client",
+          "httpx._models",
+          "httpx._main"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.7272727272727273,
+        "max_depth": 3,
+        "modularity": 0.4567768521006898,
+        "overall": 0.5055386180967179
+      },
+      "eligible": 10,
+      "key": "click",
+      "modules": 17,
+      "name": "click",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.01868167615356131,
+          "overall": -0.004076239373676738
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": -0.00694986248131263,
+          "overall": -0.007312356617038052
+        },
+        "code_lines": 754,
+        "definitions": 26,
+        "module": "click.termui",
+        "on_longest_path": true
+      },
+      "refused": [
+        "click.core: click.core_part1 and click.core_part2 name each other",
+        "click.types: click.types_part1 and click.types_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.010471387874822935,
+          "overall": -0.007039897471997902
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.012572260325345752,
+          "overall": -0.0020372973836058073
+        },
+        "code_lines": 668,
+        "definitions": 13,
+        "module": "click._termui_impl",
+        "on_longest_path": true
+      },
+      "sha": "8a1b1a3",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.06060606060606066,
+          "max_depth": 4,
+          "modularity": 0.056941666417828773,
+          "overall": 0.013153164253891125
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.0019521471688500047,
+          "overall": 0.0013098955549608604
+        },
+        "modules": [
+          "click.termui",
+          "click._termui_impl",
+          "click.testing"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6666666666666666,
+        "max_depth": 4,
+        "modularity": 0.5219249529603196,
+        "overall": 0.5438212350511313
+      },
+      "eligible": 11,
+      "key": "rich",
+      "modules": 100,
+      "name": "rich",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.008021990522956046,
+          "overall": -0.00018512749731014466
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": -0.018085655988185012,
+          "overall": -0.005385379907362764
+        },
+        "code_lines": 2289,
+        "definitions": 36,
+        "module": "rich.console",
+        "on_longest_path": true
+      },
+      "refused": [
+        "rich.progress: rich.progress_part1 and rich.progress_part2 name each other",
+        "rich.pretty: rich.pretty_part1 and rich.pretty_part2 name each other",
+        "rich.traceback: rich.traceback_part1 and rich.traceback_part2 name each other",
+        "rich.markdown: rich.markdown_part1 and rich.markdown_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.00055975698980959,
+          "overall": -0.0023652009122341333
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.0003037262579951294,
+          "overall": -0.0014784031903142258
+        },
+        "code_lines": 863,
+        "definitions": 15,
+        "module": "rich.syntax",
+        "on_longest_path": true
+      },
+      "sha": "46cebbb",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": 0.009982340135245127,
+          "overall": -0.002201677417156378
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 4,
+          "modularity": -0.017155140160894367,
+          "overall": -0.0076051881604145555
+        },
+        "modules": [
+          "rich.console",
+          "rich.syntax",
+          "rich.color"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.8,
+        "max_depth": 2,
+        "modularity": 0.4843066244152709,
+        "overall": 0.5167252146014327
+      },
+      "eligible": 6,
+      "key": "flask",
+      "modules": 24,
+      "name": "flask",
+      "primary": {
+        "A": {
+          "depth": -0.07272727272727275,
+          "max_depth": 3,
+          "modularity": 0.008165122493716925,
+          "overall": 0.0008236469322792095
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 2,
+          "modularity": 0.0034126738303431603,
+          "overall": 0.013776930093148065
+        },
+        "code_lines": 1235,
+        "definitions": 10,
+        "module": "flask.app",
+        "on_longest_path": true
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 2,
+          "modularity": 0.006693375584729044,
+          "overall": -0.005150392901484779
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 2,
+          "modularity": 0.008194140812767092,
+          "overall": -0.001724948196319409
+        },
+        "code_lines": 825,
+        "definitions": 31,
+        "module": "flask.cli",
+        "on_longest_path": true
+      },
+      "sha": "36e4a82",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.07272727272727275,
+          "max_depth": 3,
+          "modularity": 0.03017790116192648,
+          "overall": 0.007598977771664628
+        },
+        "B": {
+          "depth": -0.07272727272727275,
+          "max_depth": 3,
+          "modularity": 0.018192414415947933,
+          "overall": 0.014672222342838825
+        },
+        "modules": [
+          "flask.app",
+          "flask.cli",
+          "flask.sansio.blueprints"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.5714285714285714,
+        "max_depth": 6,
+        "modularity": 0.42490773753674854,
+        "overall": 0.5439176440720477
+      },
+      "eligible": 3,
+      "key": "requests",
+      "modules": 19,
+      "name": "requests",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 6,
+          "modularity": 0.0005089291299181786,
+          "overall": -0.008308198866429195
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 6,
+          "modularity": -0.002272476093603759,
+          "overall": -0.005345504716506189
+        },
+        "code_lines": 868,
+        "definitions": 9,
+        "module": "requests.models",
+        "on_longest_path": true
+      },
+      "refused": [
+        "requests.cookies: requests.cookies_part1 and requests.cookies_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 6,
+          "modularity": 0.012383929129918148,
+          "overall": -0.0029665529529980805
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 6,
+          "modularity": -0.0009537418992311975,
+          "overall": -0.004367351751660142
+        },
+        "code_lines": 832,
+        "definitions": 50,
+        "module": "requests.utils",
+        "on_longest_path": true
+      },
+      "sha": "d64b9ad",
+      "status": "ok",
+      "triple": null
+    },
+    {
+      "base": {
+        "depth": 0.47058823529411764,
+        "max_depth": 9,
+        "modularity": 0.49555757179687293,
+        "overall": 0.5749744454894296
+      },
+      "eligible": 27,
+      "key": "pytest",
+      "modules": 77,
+      "name": "pytest",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.012753598330219329,
+          "overall": -0.005055725582455262
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.00265246445445555,
+          "overall": -0.0012431536883644734
+        },
+        "code_lines": 972,
+        "definitions": 22,
+        "module": "_pytest.main",
+        "on_longest_path": true
+      },
+      "refused": [
+        "_pytest.fixtures: _pytest.fixtures_part1 and _pytest.fixtures_part2 name each other",
+        "_pytest.terminal: _pytest.terminal_part1 and _pytest.terminal_part2 name each other",
+        "_pytest.pytester: _pytest.pytester_part1 and _pytest.pytester_part2 name each other",
+        "_pytest.python: _pytest.python_part1 and _pytest.python_part2 name each other",
+        "_pytest._code.code: _pytest._code.code_part1 and _pytest._code.code_part2 name each other",
+        "_pytest._py.path: _pytest._py.path_part1 and _pytest._py.path_part2 name each other",
+        "_pytest.raises: _pytest.raises_part1 and _pytest.raises_part2 name each other",
+        "_pytest.assertion.rewrite: _pytest.assertion.rewrite_part1 and _pytest.assertion.rewrite_part2 name each other",
+        "_pytest.capture: _pytest.capture_part1 and _pytest.capture_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.0024491595693330037,
+          "overall": -0.0016770439839766116
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.0010795193331342157,
+          "overall": -0.0004988222317977575
+        },
+        "code_lines": 854,
+        "definitions": 53,
+        "module": "_pytest.hookspec",
+        "on_longest_path": true
+      },
+      "sha": "070e35b",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.02614379084967322,
+          "max_depth": 10,
+          "modularity": -0.009462991604414162,
+          "overall": -0.012821167211789275
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.005313704856802326,
+          "overall": -0.0009571411873670055
+        },
+        "modules": [
+          "_pytest.main",
+          "_pytest.hookspec",
+          "_pytest.pathlib"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6153846153846154,
+        "max_depth": 5,
+        "modularity": 0.6227289963793492,
+        "overall": 0.5390640546902681
+      },
+      "eligible": 32,
+      "key": "pydantic",
+      "modules": 104,
+      "name": "pydantic",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.0008393967433645289,
+          "overall": -0.0024416502537630835
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.0018468472233904576,
+          "overall": -0.0014912869456127353
+        },
+        "code_lines": 2355,
+        "definitions": 47,
+        "module": "pydantic._internal._generate_schema",
+        "on_longest_path": true
+      },
+      "refused": [
+        "pydantic.types: pydantic.types_part1 and pydantic.types_part2 name each other",
+        "pydantic.fields: pydantic.fields_part1 and pydantic.fields_part2 name each other",
+        "pydantic.main: pydantic.main_part1 and pydantic.main_part2 name each other",
+        "pydantic.mypy: pydantic.mypy_part1 and pydantic.mypy_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.008172336953984227,
+          "overall": 0.0008113114212172645
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.004483270092611513,
+          "overall": 0.003829759492548268
+        },
+        "code_lines": 2203,
+        "definitions": 27,
+        "module": "pydantic.json_schema",
+        "on_longest_path": true
+      },
+      "sha": "8dbb2a1",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.011560379501722173,
+          "overall": -0.002475923036811656
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.006049085123776998,
+          "overall": 0.0018428933740337605
+        },
+        "modules": [
+          "pydantic._internal._generate_schema",
+          "pydantic.json_schema",
+          "pydantic.v1.fields"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6153846153846154,
+        "max_depth": 5,
+        "modularity": 0.5222632604904073,
+        "overall": 0.5511883488278357
+      },
+      "eligible": 7,
+      "key": "fastapi",
+      "modules": 48,
+      "name": "fastapi",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.00177221950832529,
+          "overall": -0.0012575825397250773
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.013056242076370461,
+          "overall": -0.004477713065071276
+        },
+        "code_lines": 4951,
+        "definitions": 35,
+        "module": "fastapi.routing",
+        "on_longest_path": true
+      },
+      "refused": [
+        "fastapi.dependencies.utils: fastapi.dependencies.utils_part1 and fastapi.dependencies.utils_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": -0.04395604395604402,
+          "max_depth": 6,
+          "modularity": 0.020421924694777882,
+          "overall": 0.002720510334180193
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.007901746688935063,
+          "overall": 0.00565735802923828
+        },
+        "code_lines": 2323,
+        "definitions": 9,
+        "module": "fastapi.param_functions",
+        "on_longest_path": true
+      },
+      "sha": "c61384e",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.04395604395604402,
+          "max_depth": 6,
+          "modularity": 0.012750455155780882,
+          "overall": -9.470265912048248e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.0044710294114629345,
+          "overall": 0.0005506834746534794
+        },
+        "modules": [
+          "fastapi.routing",
+          "fastapi.param_functions",
+          "fastapi.params"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.26666666666666666,
+        "max_depth": 22,
+        "modularity": 0.6416714898353814,
+        "overall": 0.5203595495821132
+      },
+      "eligible": 72,
+      "key": "django",
+      "modules": 907,
+      "name": "django",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": -5.8851589490815925e-05,
+          "overall": 1.0265216471294636e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": -4.697920214025153e-05,
+          "overall": 5.9121600602507485e-05
+        },
+        "code_lines": 2417,
+        "definitions": 18,
+        "module": "django.contrib.admin.options",
+        "on_longest_path": false
+      },
+      "refused": [
+        "django.db.models.query: django.db.models.query_part1 and django.db.models.query_part2 name each other",
+        "django.db.models.base: django.db.models.base_part1 and django.db.models.base_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": 0.0002519397094900011,
+          "overall": 1.4439505633734306e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": 0.0002519397094900011,
+          "overall": 0.00010640149133511745
+        },
+        "code_lines": 2256,
+        "definitions": 13,
+        "module": "django.db.models.sql.query",
+        "on_longest_path": true
+      },
+      "sha": "189c2d2",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": -8.208117052710406e-08,
+          "overall": -8.292275141741356e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 22,
+          "modularity": 2.1045385113493964e-05,
+          "overall": -0.00012264023995833817
+        },
+        "modules": [
+          "django.contrib.admin.options",
+          "django.db.models.sql.query",
+          "django.db.models.fields.related"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.4,
+        "max_depth": 12,
+        "modularity": 0.5704234352372093,
+        "overall": 0.5337503265187594
+      },
+      "eligible": 91,
+      "key": "sqlalchemy",
+      "modules": 255,
+      "name": "sqlalchemy",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 12,
+          "modularity": -0.012904819514553023,
+          "overall": -0.0035759919371171067
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 12,
+          "modularity": -0.0010451492919577587,
+          "overall": -0.0008992814111246084
+        },
+        "code_lines": 6517,
+        "definitions": 46,
+        "module": "sqlalchemy.sql.compiler",
+        "on_longest_path": true
+      },
+      "refused": [
+        "sqlalchemy.sql.selectable: sqlalchemy.sql.selectable_part1 and sqlalchemy.sql.selectable_part2 name each other",
+        "sqlalchemy.sql.schema: sqlalchemy.sql.schema_part1 and sqlalchemy.sql.schema_part2 name each other",
+        "sqlalchemy.sql.elements: sqlalchemy.sql.elements_part1 and sqlalchemy.sql.elements_part2 name each other",
+        "sqlalchemy.orm.session: sqlalchemy.orm.session_part1 and sqlalchemy.orm.session_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": -0.036363636363636376,
+          "max_depth": 14,
+          "modularity": 0.00119711284021351,
+          "overall": -0.008631546157275793
+        },
+        "B": {
+          "depth": -0.01904761904761909,
+          "max_depth": 13,
+          "modularity": 0.0015234171523522688,
+          "overall": -0.004024258522248747
+        },
+        "code_lines": 4565,
+        "definitions": 18,
+        "module": "sqlalchemy.dialects.postgresql.base",
+        "on_longest_path": true
+      },
+      "sha": "ddf3b65",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.036363636363636376,
+          "max_depth": 14,
+          "modularity": 0.0027436420618313084,
+          "overall": -0.009830664625319674
+        },
+        "B": {
+          "depth": -0.01904761904761909,
+          "max_depth": 13,
+          "modularity": -0.0009381084323523137,
+          "overall": -0.004813254838594627
+        },
+        "modules": [
+          "sqlalchemy.sql.compiler",
+          "sqlalchemy.dialects.postgresql.base",
+          "sqlalchemy.dialects.mssql.base"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.5333333333333333,
+        "max_depth": 7,
+        "modularity": 0.5265736914600551,
+        "overall": 0.5998650153218772
+      },
+      "eligible": 8,
+      "key": "scrapy",
+      "modules": 174,
+      "name": "scrapy",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": -0.000765502258354922,
+          "overall": -0.0012038986360894954
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": 0.002807496232642759,
+          "overall": 0.0027724167492357843
+        },
+        "code_lines": 798,
+        "definitions": 9,
+        "module": "scrapy.crawler",
+        "on_longest_path": true
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": -0.009628399594614145,
+          "overall": -0.0031232284564030044
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": -0.008791601421590967,
+          "overall": -0.0021729258409897145
+        },
+        "code_lines": 643,
+        "definitions": 11,
+        "module": "scrapy.pipelines.files",
+        "on_longest_path": false
+      },
+      "sha": "fada8be",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": -0.004009069522765363,
+          "overall": -0.0019231318249667284
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 7,
+          "modularity": -0.014417312859231979,
+          "overall": -0.0007814302552210384
+        },
+        "modules": [
+          "scrapy.crawler",
+          "scrapy.pipelines.files",
+          "scrapy.extensions.feedexport"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.2222222222222222,
+        "max_depth": 28,
+        "modularity": 0.5255430199430199,
+        "overall": 0.5189561044249489
+      },
+      "eligible": 79,
+      "key": "scikit-learn",
+      "modules": 653,
+      "name": "scikit-learn",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": -0.0003395359553607369,
+          "overall": 0.00013574425217877106
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": -0.0028609949841640336,
+          "overall": -0.0004743699728417816
+        },
+        "code_lines": 2999,
+        "definitions": 21,
+        "module": "sklearn.preprocessing._data",
+        "on_longest_path": false
+      },
+      "refused": [
+        "sklearn.utils.estimator_checks: sklearn.utils.estimator_checks_part1 and sklearn.utils.estimator_checks_part2 name each other",
+        "sklearn.metrics._classification: sklearn.metrics._classification_part1 and sklearn.metrics._classification_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": -0.0011370224355132796,
+          "overall": -0.00043798129105954153
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": 0.0009305025723191918,
+          "overall": 7.583100267882781e-05
+        },
+        "code_lines": 2671,
+        "definitions": 14,
+        "module": "sklearn.linear_model._coordinate_descent",
+        "on_longest_path": false
+      },
+      "sha": "8fac97f",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": -0.0016895588474050705,
+          "overall": -0.00018673941205837874
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 28,
+          "modularity": -0.002887044468070976,
+          "overall": -0.0004472817062306511
+        },
+        "modules": [
+          "sklearn.preprocessing._data",
+          "sklearn.linear_model._coordinate_descent",
+          "sklearn.ensemble._forest"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.5,
+        "max_depth": 8,
+        "modularity": 0.6053945864004829,
+        "overall": 0.6107773998019572
+      },
+      "eligible": 55,
+      "key": "numpy",
+      "modules": 548,
+      "name": "numpy",
+      "primary": {
+        "A": {
+          "depth": -0.05555555555555558,
+          "max_depth": 10,
+          "modularity": 0.0015584748240068391,
+          "overall": -0.013484775701307683
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0022660985084813623,
+          "overall": 0.00042226400690170696
+        },
+        "code_lines": 3254,
+        "definitions": 169,
+        "module": "numpy.f2py.crackfortran",
+        "on_longest_path": true
+      },
+      "refused": [
+        "numpy.ma.core: numpy.ma.core_part1 and numpy.ma.core_part2 name each other",
+        "numpy.lib._function_base_impl: numpy.lib._function_base_impl_part1 and numpy.lib._function_base_impl_part2 name each other",
+        "numpy._core.fromnumeric: numpy._core.fromnumeric_part1 and numpy._core.fromnumeric_part2 name each other",
+        "numpy.linalg._linalg: numpy.linalg._linalg_part1 and numpy.linalg._linalg_part2 name each other",
+        "numpy._core.numeric: numpy._core.numeric_part1 and numpy._core.numeric_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0077422861946842,
+          "overall": 0.0016212107220126004
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.007147319270543795,
+          "overall": 0.0014073868081738716
+        },
+        "code_lines": 1967,
+        "definitions": 25,
+        "module": "numpy.lib._npyio_impl",
+        "on_longest_path": true
+      },
+      "sha": "7dfe67e",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.05555555555555558,
+          "max_depth": 10,
+          "modularity": 0.005455534389509964,
+          "overall": -0.012680430228159234
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.009484773832974192,
+          "overall": 0.001879554159719965
+        },
+        "modules": [
+          "numpy.f2py.crackfortran",
+          "numpy.lib._npyio_impl",
+          "numpy.ma.extras"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.2857142857142857,
+        "max_depth": 20,
+        "modularity": 0.6717434820564994,
+        "overall": 0.47494240201703986
+      },
+      "eligible": 530,
+      "key": "pytorch",
+      "modules": 2353,
+      "name": "pytorch",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0033815382682894635,
+          "overall": 0.0005539975635769356
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0033815382682894635,
+          "overall": 0.0004238383758098929
+        },
+        "code_lines": 11311,
+        "definitions": 13,
+        "module": "torch._torch_docs",
+        "on_longest_path": true
+      },
+      "refused": [
+        "torch._inductor.ir: torch._inductor.ir_part1 and torch._inductor.ir_part2 name each other",
+        "torch._inductor.scheduler: torch._inductor.scheduler_part1 and torch._inductor.scheduler_part2 name each other",
+        "torch.sparse._triton_ops_meta: torch.sparse._triton_ops_meta_part1 and torch.sparse._triton_ops_meta_part2 name each other",
+        "torch._meta_registrations: torch._meta_registrations_part1 and torch._meta_registrations_part2 name each other",
+        "torch._inductor.lowering: torch._inductor.lowering_part1 and torch._inductor.lowering_part2 name each other",
+        "torch.fx.experimental.symbolic_shapes: torch.fx.experimental.symbolic_shapes_part1 and torch.fx.experimental.symbolic_shapes_part2 name each other",
+        "torch._inductor.codegen.triton: torch._inductor.codegen.triton_part1 and torch._inductor.codegen.triton_part2 name each other",
+        "torch.distributed.distributed_c10d: torch.distributed.distributed_c10d_part1 and torch.distributed.distributed_c10d_part2 name each other",
+        "torch._inductor.codegen.cpp: torch._inductor.codegen.cpp_part1 and torch._inductor.codegen.cpp_part2 name each other",
+        "torch.onnx._internal.torchscript_exporter.symbolic_opset9: torch.onnx._internal.torchscript_exporter.symbolic_opset9_part1 and torch.onnx._internal.torchscript_exporter.symbolic_opset9_part2 name each other",
+        "torch._inductor.select_algorithm: torch._inductor.select_algorithm_part1 and torch._inductor.select_algorithm_part2 name each other",
+        "torch._dynamo.symbolic_convert: torch._dynamo.symbolic_convert_part1 and torch._dynamo.symbolic_convert_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.0012034261464010099,
+          "overall": -0.0002091808170169851
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0011016688122335028,
+          "overall": 0.00025202571556615094
+        },
+        "code_lines": 6027,
+        "definitions": 160,
+        "module": "torch.nn.functional",
+        "on_longest_path": true
+      },
+      "sha": "4ece0fc",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 5.316959706425095e-05,
+          "overall": -8.015265320404641e-06
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0004050766452974308,
+          "overall": 7.377458050766839e-05
+        },
+        "modules": [
+          "torch._torch_docs",
+          "torch.nn.functional",
+          "torch._decomp.decompositions"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.7272727272727273,
+        "max_depth": 3,
+        "modularity": 0.540933888883145,
+        "overall": 0.49514309757790553
+      },
+      "eligible": 20,
+      "key": "aiohttp",
+      "modules": 52,
+      "name": "aiohttp",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.0038362283326823787,
+          "overall": -0.003561923383633203
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.0041963194501882795,
+          "overall": -0.002328893791773312
+        },
+        "code_lines": 1338,
+        "definitions": 11,
+        "module": "aiohttp.client",
+        "on_longest_path": true
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.001331736116854998,
+          "overall": -0.0021881988006867137
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": -0.005067168495832219,
+          "overall": -0.00205007309794919
+        },
+        "code_lines": 1325,
+        "definitions": 12,
+        "module": "aiohttp.connector",
+        "on_longest_path": true
+      },
+      "sha": "7b0b013",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.0035996670272435694,
+          "overall": -0.008057527875338422
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 3,
+          "modularity": 0.0015269412943258454,
+          "overall": -0.004368203746452026
+        },
+        "modules": [
+          "aiohttp.client",
+          "aiohttp.connector",
+          "aiohttp.client_reqrep"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6153846153846154,
+        "max_depth": 5,
+        "modularity": 0.4936454765578933,
+        "overall": 0.6065013724657035
+      },
+      "eligible": 11,
+      "key": "anyio",
+      "modules": 43,
+      "name": "anyio",
+      "primary": {
+        "A": {
+          "depth": -0.08205128205128209,
+          "max_depth": 7,
+          "modularity": 0.008286741902487627,
+          "overall": -0.009919233474784961
+        },
+        "B": {
+          "depth": -0.04395604395604402,
+          "max_depth": 6,
+          "modularity": 0.005671774238647398,
+          "overall": -0.003873234640319523
+        },
+        "code_lines": 1147,
+        "definitions": 37,
+        "module": "anyio._backends._trio",
+        "on_longest_path": true
+      },
+      "refused": [
+        "anyio._backends._asyncio: anyio._backends._asyncio_part1 and anyio._backends._asyncio_part2 name each other",
+        "anyio._core._sockets: anyio._core._sockets_part1 and anyio._core._sockets_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.01085366562900486,
+          "overall": -0.0013018279823908685
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.008089695607240988,
+          "overall": -0.002072200795600443
+        },
+        "code_lines": 577,
+        "definitions": 16,
+        "module": "anyio._core._synchronization",
+        "on_longest_path": true
+      },
+      "sha": "1dbc3b6",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.08205128205128209,
+          "max_depth": 7,
+          "modularity": 0.016416251837168383,
+          "overall": -0.009654196843217222
+        },
+        "B": {
+          "depth": -0.04395604395604402,
+          "max_depth": 6,
+          "modularity": 0.015547364523473772,
+          "overall": -0.005883389664158689
+        },
+        "modules": [
+          "anyio._backends._trio",
+          "anyio._core._synchronization",
+          "anyio._core._tempfile"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.8888888888888888,
+        "max_depth": 1,
+        "modularity": 0.42560553633217996,
+        "overall": 0.44257798268199305
+      },
+      "dropped": "2 eligible modules, fewer than 3",
+      "eligible": 2,
+      "key": "msgspec",
+      "modules": 10,
+      "name": "msgspec",
+      "sha": "54a7c2f",
+      "status": "ok"
+    },
+    {
+      "base": {
+        "depth": 0.47058823529411764,
+        "max_depth": 9,
+        "modularity": 0.5296942306334299,
+        "overall": 0.5464952906345587
+      },
+      "eligible": 17,
+      "key": "datasette",
+      "modules": 72,
+      "name": "datasette",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.012083425719733643,
+          "overall": 0.0012104297511623674
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.008210684663337742,
+          "overall": 0.0019227322999374463
+        },
+        "code_lines": 2711,
+        "definitions": 31,
+        "module": "datasette.app",
+        "on_longest_path": true
+      },
+      "refused": [
+        "datasette.views.database: datasette.views.database_part1 and datasette.views.database_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.0007747023642658002,
+          "overall": 1.715662638357429e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.0016901656594097147,
+          "overall": 0.00036598344823224327
+        },
+        "code_lines": 1819,
+        "definitions": 39,
+        "module": "datasette.views.table",
+        "on_longest_path": true
+      },
+      "sha": "dfd5b95",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.011430029721599677,
+          "overall": 1.3727492777171335e-05
+        },
+        "B": {
+          "depth": -0.02614379084967322,
+          "max_depth": 10,
+          "modularity": 0.0008760628434378859,
+          "overall": -0.004021719407392377
+        },
+        "modules": [
+          "datasette.app",
+          "datasette.views.table",
+          "datasette.views.special"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.6153846153846154,
+        "max_depth": 5,
+        "modularity": 0.519252619618735,
+        "overall": 0.6386181521573221
+      },
+      "eligible": 4,
+      "key": "mkdocs",
+      "modules": 61,
+      "name": "mkdocs",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.005140569609619061,
+          "overall": -0.0018240474938420181
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.00985411301111816,
+          "overall": -0.001457993119610368
+        },
+        "code_lines": 954,
+        "definitions": 35,
+        "module": "mkdocs.config.config_options",
+        "on_longest_path": true
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.005602728451460481,
+          "overall": -0.0009229919243937124
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": -0.003087688277253142,
+          "overall": -0.0024409977175539055
+        },
+        "code_lines": 532,
+        "definitions": 12,
+        "module": "mkdocs.plugins",
+        "on_longest_path": true
+      },
+      "sha": "2862536",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.009285622765661139,
+          "overall": -0.0059253394643805635
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 5,
+          "modularity": 0.0023955848056678164,
+          "overall": -0.0063196115752696125
+        },
+        "modules": [
+          "mkdocs.config.config_options",
+          "mkdocs.plugins",
+          "mkdocs.structure.files"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.36363636363636365,
+        "max_depth": 14,
+        "modularity": 0.5708391463617882,
+        "overall": 0.6260079381820167
+      },
+      "eligible": 436,
+      "key": "home-assistant",
+      "modules": 9647,
+      "name": "home-assistant",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": -0.0008465841374327709,
+          "overall": -0.00021171818149623434
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": -0.0009182876598893275,
+          "overall": -0.0002091544800010281
+        },
+        "code_lines": 2778,
+        "definitions": 121,
+        "module": "homeassistant.components.zwave_js.api",
+        "on_longest_path": false
+      },
+      "refused": [
+        "homeassistant.components.recorder.statistics: homeassistant.components.recorder.statistics_part1 and homeassistant.components.recorder.statistics_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": 1.8314001412278458e-05,
+          "overall": -2.822080204856192e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": -1.4435510238275384e-06,
+          "overall": -1.6446046924079027e-05
+        },
+        "code_lines": 2429,
+        "definitions": 111,
+        "module": "homeassistant.components.google_assistant.trait",
+        "on_longest_path": true
+      },
+      "sha": "ff87c54",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": -0.000966887545465811,
+          "overall": -0.0003233762042912369
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 14,
+          "modularity": -0.0007575262200374411,
+          "overall": -0.0002269563061434443
+        },
+        "modules": [
+          "homeassistant.components.zwave_js.api",
+          "homeassistant.components.google_assistant.trait",
+          "homeassistant.components.alexa.capabilities"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.2857142857142857,
+        "max_depth": 20,
+        "modularity": 0.5706840980263279,
+        "overall": 0.39596077929849743
+      },
+      "eligible": 89,
+      "key": "mypy",
+      "modules": 897,
+      "name": "mypy",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.0013962737841154427,
+          "overall": 0.0004261216831451531
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.010106763484553638,
+          "overall": -0.0010428142579071986
+        },
+        "code_lines": 7684,
+        "definitions": 79,
+        "module": "mypy.checker",
+        "on_longest_path": true
+      },
+      "refused": [
+        "mypy.checkexpr: mypy.checkexpr_part1 and mypy.checkexpr_part2 name each other",
+        "mypy.build: mypy.build_part1 and mypy.build_part2 name each other",
+        "mypy.nodes: mypy.nodes_part1 and mypy.nodes_part2 name each other",
+        "mypy.types: mypy.types_part1 and mypy.types_part2 name each other",
+        "mypy.messages: mypy.messages_part1 and mypy.messages_part2 name each other",
+        "mypy.typeanal: mypy.typeanal_part1 and mypy.typeanal_part2 name each other",
+        "mypy.typeshed.stdlib.builtins: mypy.typeshed.stdlib.builtins_part1 and mypy.typeshed.stdlib.builtins_part2 name each other",
+        "mypy.stubtest: mypy.stubtest_part1 and mypy.stubtest_part2 name each other",
+        "mypy.typeshed.stdlib.ast: mypy.typeshed.stdlib.ast_part1 and mypy.typeshed.stdlib.ast_part2 name each other",
+        "mypy.nativeparse: mypy.nativeparse_part1 and mypy.nativeparse_part2 name each other",
+        "mypy.subtypes: mypy.subtypes_part1 and mypy.subtypes_part2 name each other",
+        "mypy.fastparse: mypy.fastparse_part1 and mypy.fastparse_part2 name each other",
+        "mypy.stubgen: mypy.stubgen_part1 and mypy.stubgen_part2 name each other",
+        "mypy.typeshed.stdlib.socket: mypy.typeshed.stdlib.socket_part1 and mypy.typeshed.stdlib.socket_part2 name each other",
+        "mypy.main: mypy.main_part1 and mypy.main_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.0008120793213071131,
+          "overall": 0.00024024396981070506
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.0007132761226996687,
+          "overall": -3.6669131667277366e-05
+        },
+        "code_lines": 6811,
+        "definitions": 31,
+        "module": "mypy.semanal",
+        "on_longest_path": true
+      },
+      "sha": "74ecdd8",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.011051132771935812,
+          "overall": -0.00022256733162334674
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": -0.010400076829157667,
+          "overall": -0.0009247895272794238
+        },
+        "modules": [
+          "mypy.checker",
+          "mypy.semanal",
+          "mypy.typeshed.stdlib.subprocess"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.2857142857142857,
+        "max_depth": 20,
+        "modularity": 0.6156716860833581,
+        "overall": 0.4948740857647071
+      },
+      "eligible": 55,
+      "key": "ansible",
+      "modules": 581,
+      "name": "ansible",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0005928172517779551,
+          "overall": 0.0003606010030527962
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.0002214924483148195,
+          "overall": 0.00018857070533806475
+        },
+        "code_lines": 2914,
+        "definitions": 21,
+        "module": "ansible.modules.user",
+        "on_longest_path": false
+      },
+      "refused": [
+        "ansible.cli.galaxy: ansible.cli.galaxy_part1 and ansible.cli.galaxy_part2 name each other",
+        "ansible.plugins.loader: ansible.plugins.loader_part1 and ansible.plugins.loader_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.003822238560593605,
+          "overall": 0.0002584822454947955
+        },
+        "B": {
+          "depth": -0.009852216748768461,
+          "max_depth": 21,
+          "modularity": 0.004185513938892771,
+          "overall": -0.0019948347633188535
+        },
+        "code_lines": 1665,
+        "definitions": 27,
+        "module": "ansible.module_utils.basic",
+        "on_longest_path": true
+      },
+      "sha": "b475463",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 20,
+          "modularity": 0.004404246286925373,
+          "overall": 0.0007489532548712874
+        },
+        "B": {
+          "depth": -0.009852216748768461,
+          "max_depth": 21,
+          "modularity": 0.004440329670539311,
+          "overall": -0.0017901865305543496
+        },
+        "modules": [
+          "ansible.modules.user",
+          "ansible.module_utils.basic",
+          "ansible.modules.apt"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.47058823529411764,
+        "max_depth": 9,
+        "modularity": 0.5756826729796231,
+        "overall": 0.5145511010564712
+      },
+      "eligible": 105,
+      "key": "dagster",
+      "modules": 805,
+      "name": "dagster",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.005590595403396015,
+          "overall": -0.0012252201740542423
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.003451073596897003,
+          "overall": -0.0006730855260258517
+        },
+        "code_lines": 1811,
+        "definitions": 31,
+        "module": "dagster._core.execution.asset_backfill",
+        "on_longest_path": true
+      },
+      "refused": [
+        "dagster._core.definitions.assets.definition.assets_definition: dagster._core.definitions.assets.definition.assets_definition_part1 and dagster._core.definitions.assets.definition.assets_definition_part2 name each other",
+        "dagster._core.remote_representation.external_data: dagster._core.remote_representation.external_data_part1 and dagster._core.remote_representation.external_data_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.0002943153465715387,
+          "overall": -2.570140757185424e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": 0.00019628475083233177,
+          "overall": 0.0001374013902015747
+        },
+        "code_lines": 1456,
+        "definitions": 21,
+        "module": "dagster._vendored.dateutil.rrule",
+        "on_longest_path": true
+      },
+      "sha": "c8a8460",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.005011792171478069,
+          "overall": -0.0014978145596831194
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 9,
+          "modularity": -0.0031262820773806377,
+          "overall": -0.0006468897981193322
+        },
+        "modules": [
+          "dagster._core.execution.asset_backfill",
+          "dagster._vendored.dateutil.rrule",
+          "dagster._grpc.server"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.5333333333333333,
+        "max_depth": 7,
+        "modularity": 0.6886861072538517,
+        "overall": 0.6526656467737012
+      },
+      "dropped": "every eligible module's split was refused",
+      "eligible": 4,
+      "key": "boto3",
+      "modules": 39,
+      "name": "boto3",
+      "refused": [
+        "boto3.s3.inject: boto3.s3.inject_part1 and boto3.s3.inject_part2 name each other",
+        "boto3.resources.model: boto3.resources.model_part1 and boto3.resources.model_part2 name each other",
+        "boto3.s3.transfer: boto3.s3.transfer_part1 and boto3.s3.transfer_part2 name each other",
+        "boto3.dynamodb.conditions: boto3.dynamodb.conditions_part1 and boto3.dynamodb.conditions_part2 name each other"
+      ],
+      "sha": "447ab8f",
+      "status": "ok"
+    },
+    {
+      "base": {
+        "depth": 0.34782608695652173,
+        "max_depth": 15,
+        "modularity": 0.5630314867245025,
+        "overall": 0.580422934433372
+      },
+      "eligible": 23,
+      "key": "botocore",
+      "modules": 76,
+      "name": "botocore",
+      "primary": {
+        "A": {
+          "depth": -0.014492753623188415,
+          "max_depth": 16,
+          "modularity": -0.005139974138180459,
+          "overall": -0.004909138202459307
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": -0.008888023731146943,
+          "overall": -0.0017063762445146402
+        },
+        "code_lines": 1329,
+        "definitions": 90,
+        "module": "botocore.handlers",
+        "on_longest_path": true
+      },
+      "refused": [
+        "botocore.utils: botocore.utils_part1 and botocore.utils_part2 name each other",
+        "botocore.credentials: botocore.credentials_part1 and botocore.credentials_part2 name each other",
+        "botocore.parsers: botocore.parsers_part1 and botocore.parsers_part2 name each other",
+        "botocore.serialize: botocore.serialize_part1 and botocore.serialize_part2 name each other",
+        "botocore.configprovider: botocore.configprovider_part1 and botocore.configprovider_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": -0.027826086956521723,
+          "max_depth": 17,
+          "modularity": -0.003932275613552139,
+          "overall": -0.00829794106533821
+        },
+        "B": {
+          "depth": -0.014492753623188415,
+          "max_depth": 16,
+          "modularity": -0.006634180327196093,
+          "overall": -0.0057828209876816805
+        },
+        "code_lines": 877,
+        "definitions": 31,
+        "module": "botocore.auth",
+        "on_longest_path": true
+      },
+      "sha": "dbfa9d0",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.05152979066022545,
+          "max_depth": 19,
+          "modularity": 0.0002713931079815213,
+          "overall": -0.016386828818339194
+        },
+        "B": {
+          "depth": -0.014492753623188415,
+          "max_depth": 16,
+          "modularity": -0.009523820267875682,
+          "overall": -0.008162819092743967
+        },
+        "modules": [
+          "botocore.handlers",
+          "botocore.auth",
+          "botocore.args"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.5,
+        "max_depth": 8,
+        "modularity": 0.5652868592416235,
+        "overall": 0.6625707567385788
+      },
+      "eligible": 26,
+      "key": "pygments",
+      "modules": 342,
+      "name": "pygments",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0015108712743141517,
+          "overall": 9.361227490389812e-05
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0007575788283444851,
+          "overall": -0.00033723036549926366
+        },
+        "code_lines": 5157,
+        "definitions": 21,
+        "module": "pygments.lexers._lilypond_builtins",
+        "on_longest_path": false
+      },
+      "refused": [],
+      "second": {
+        "A": {
+          "depth": -0.02941176470588236,
+          "max_depth": 9,
+          "modularity": 0.0015366905601298386,
+          "overall": -0.007428636110856868
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0007908383487676973,
+          "overall": 0.00012531269035553905
+        },
+        "code_lines": 2580,
+        "definitions": 11,
+        "module": "pygments.lexers.lisp",
+        "on_longest_path": true
+      },
+      "sha": "74fdf56",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.02941176470588236,
+          "max_depth": 9,
+          "modularity": 0.00999674116100091,
+          "overall": -0.00631146430952767
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 8,
+          "modularity": 0.0026995979792143743,
+          "overall": -0.0006366551093739403
+        },
+        "modules": [
+          "pygments.lexers._lilypond_builtins",
+          "pygments.lexers.lisp",
+          "pygments.lexers.templates"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.34782608695652173,
+        "max_depth": 15,
+        "modularity": 0.7672652619728259,
+        "overall": 0.5866730733135037
+      },
+      "eligible": 29,
+      "key": "setuptools",
+      "modules": 317,
+      "name": "setuptools",
+      "primary": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": 0.0019308311902095365,
+          "overall": 0.0007847480034418597
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": 0.0019308311902095365,
+          "overall": 0.0007492124022556723
+        },
+        "code_lines": 1051,
+        "definitions": 67,
+        "module": "setuptools._vendor.more_itertools.recipes",
+        "on_longest_path": false
+      },
+      "refused": [
+        "setuptools._vendor.more_itertools.more: setuptools._vendor.more_itertools.more_part1 and setuptools._vendor.more_itertools.more_part2 name each other",
+        "setuptools.config._validate_pyproject.fastjsonschema_validations: setuptools.config._validate_pyproject.fastjsonschema_validations_part1 and setuptools.config._validate_pyproject.fastjsonschema_validations_part2 name each other",
+        "setuptools._distutils.compilers.C.base: setuptools._distutils.compilers.C.base_part1 and setuptools._distutils.compilers.C.base_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": -0.010825093860129198,
+          "overall": -0.0013203344508386783
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": -0.008201796354189161,
+          "overall": -0.0017397312198524917
+        },
+        "code_lines": 897,
+        "definitions": 21,
+        "module": "setuptools.dist",
+        "on_longest_path": true
+      },
+      "sha": "84ed591",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.014492753623188415,
+          "max_depth": 16,
+          "modularity": -0.006620037617544039,
+          "overall": -0.00459687057301128
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 15,
+          "modularity": -0.0038707620106689378,
+          "overall": -0.0005408947547977938
+        },
+        "modules": [
+          "setuptools._vendor.more_itertools.recipes",
+          "setuptools.dist",
+          "setuptools._vendor.packaging.specifiers"
+        ]
+      }
+    },
+    {
+      "base": {
+        "depth": 0.4444444444444444,
+        "max_depth": 10,
+        "modularity": 0.6219339861953587,
+        "overall": 0.6061605393707463
+      },
+      "eligible": 44,
+      "key": "archy",
+      "modules": 174,
+      "name": "archy",
+      "primary": {
+        "A": {
+          "depth": -0.023391812865497075,
+          "max_depth": 11,
+          "modularity": 0.0016459548590267437,
+          "overall": -0.005573382459888698
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 10,
+          "modularity": 0.010050430653923081,
+          "overall": 0.00249733101359928
+        },
+        "code_lines": 564,
+        "definitions": 39,
+        "module": "archy.health",
+        "on_longest_path": false
+      },
+      "refused": [
+        "archy.cli_history: archy.cli_history_part1 and archy.cli_history_part2 name each other",
+        "archy.graph_discovery: archy.graph_discovery_part1 and archy.graph_discovery_part2 name each other",
+        "archy.diff: archy.diff_part1 and archy.diff_part2 name each other",
+        "archy.parser: archy.parser_part1 and archy.parser_part2 name each other",
+        "archy.gitlog: archy.gitlog_part1 and archy.gitlog_part2 name each other",
+        "archy.contracts: archy.contracts_part1 and archy.contracts_part2 name each other",
+        "archy.duplicates: archy.duplicates_part1 and archy.duplicates_part2 name each other",
+        "archy.cli_graph: archy.cli_graph_part1 and archy.cli_graph_part2 name each other",
+        "archy.cli_git: archy.cli_git_part1 and archy.cli_git_part2 name each other",
+        "archy.mcp_runs_graph: archy.mcp_runs_graph_part1 and archy.mcp_runs_graph_part2 name each other",
+        "archy.ratchet: archy.ratchet_part1 and archy.ratchet_part2 name each other",
+        "archy.cli_render_check: archy.cli_render_check_part1 and archy.cli_render_check_part2 name each other",
+        "archy.layers_config: archy.layers_config_part1 and archy.layers_config_part2 name each other",
+        "archy.cli_install: archy.cli_install_part1 and archy.cli_install_part2 name each other"
+      ],
+      "second": {
+        "A": {
+          "depth": 0.0,
+          "max_depth": 10,
+          "modularity": -0.0001645804770222803,
+          "overall": -0.0006311927719416799
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 10,
+          "modularity": 0.0005899621594934734,
+          "overall": -0.000697928260817382
+        },
+        "code_lines": 486,
+        "definitions": 15,
+        "module": "archy.mcp_tool_descriptions",
+        "on_longest_path": false
+      },
+      "sha": "1e40555b",
+      "status": "ok",
+      "triple": {
+        "A": {
+          "depth": -0.023391812865497075,
+          "max_depth": 11,
+          "modularity": -0.0032163565657290505,
+          "overall": -0.006114086297328014
+        },
+        "B": {
+          "depth": 0.0,
+          "max_depth": 10,
+          "modularity": 0.011435045422779844,
+          "overall": 0.0027766948258337587
+        },
+        "modules": [
+          "archy.health",
+          "archy.mcp_tool_descriptions",
+          "archy.cli_conventions"
+        ]
+      }
+    }
+  ],
+  "tolerance": 0.02,
+  "verdicts": {
+    "primary": {
+      "depth": {
+        "A_down": 5,
+        "B_still": 26,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0,
+        "n": 27,
+        "reading": "not a defect"
+      },
+      "modularity": {
+        "A_down": 0,
+        "B_still": 27,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.00037132480346313557,
+        "n": 27,
+        "reading": "not a defect"
+      }
+    },
+    "primary_on_longest_path": {
+      "depth": {
+        "A_down": 3,
+        "B_still": 18,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0,
+        "n": 19,
+        "reading": "inconclusive"
+      },
+      "modularity": {
+        "A_down": 0,
+        "B_still": 19,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0026149676638402286,
+        "n": 19,
+        "reading": "inconclusive"
+      }
+    },
+    "second": {
+      "depth": {
+        "A_down": 4,
+        "B_still": 27,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0,
+        "n": 27,
+        "reading": "not a defect"
+      },
+      "modularity": {
+        "A_down": 0,
+        "B_still": 27,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 9.803059573920692e-05,
+        "n": 27,
+        "reading": "not a defect"
+      }
+    },
+    "triple": {
+      "depth": {
+        "A_down": 11,
+        "B_still": 23,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0,
+        "n": 26,
+        "reading": "not a defect"
+      },
+      "modularity": {
+        "A_down": 0,
+        "B_still": 26,
+        "conditions": {
+          "A_moves_down_in_a_majority": false,
+          "B_does_not_move_in_a_majority": true,
+          "median_gap_below_minus_tolerance": false
+        },
+        "median_gap": 0.0018452239574735796,
+        "n": 26,
+        "reading": "not a defect"
+      }
+    }
+  }
+}

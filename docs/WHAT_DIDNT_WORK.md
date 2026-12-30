@@ -799,6 +799,35 @@ split.
 Full results are in
 [`research/LOW_COHESION_RESULT.md`](research/LOW_COHESION_RESULT.md).
 
+## Study 14: is the depth a re-export facade costs a fault in the metric?
+
+Splitting a module and keeping the old import path alive with a facade lowered archy's own
+depth axis by 0.133 while CodeScene's health went up
+([#916](https://github.com/hslee16/archy/issues/916)). A facade changes no behaviour, so
+the question ([#1164](https://github.com/hslee16/archy/issues/1164)) was whether that
+drop is the axis being wrong. The rule was fixed first
+([`research/FACADE_DEPTH_PREREG.md`](research/FACADE_DEPTH_PREREG.md)): split the largest
+module of each bench project in two by definition count, edit the graph once with the
+facade kept and once with it removed, and call it a metric defect only if the facade arm
+lowers depth by more than 0.02 in a majority of projects while the other arm does not.
+
+**It did not.** The facade lowered depth by more than the tolerance in **5 of 27**
+projects (by 0.023 to 0.082), and in 21 the change was exactly zero. Modularity moved by
+less than the tolerance in every project and both arms. Applying three splits per project
+moved depth in 11 of 26, still short of a majority. So the drop on archy was the real cost
+of real extra hops, #916 stays closed, and the axis is not changed.
+
+Hold next to it: twenty-one identical zeros look like an artifact, and they were checked.
+Six are modules off the longest chain. The other fifteen are on it and inside an import
+cycle, which the axis collapses to one node, so the hop disappears into it; 17 of the 19
+on-chain modules are in a cycle. That check was made after the run and was not
+pre-registered. It means the study measured mostly "the largest module is in a cycle" and
+only five times the thing it set out to measure. The cut was mechanical, by definition
+count, and says nothing about a split someone designed.
+
+Full results are in
+[`research/FACADE_DEPTH_RESULT.md`](research/FACADE_DEPTH_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
