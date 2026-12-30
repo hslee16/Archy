@@ -24,7 +24,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 
 ## Now
 
-- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)), and close the remaining cases where a run that could not evaluate reads as a clean pass ([#1185](https://github.com/hslee16/archy/issues/1185): [#1260](https://github.com/hslee16/archy/issues/1260), [#1264](https://github.com/hslee16/archy/issues/1264)).
+- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)), and close the remaining cases where a run that could not evaluate reads as a clean pass ([#1185](https://github.com/hslee16/archy/issues/1185): [#1264](https://github.com/hslee16/archy/issues/1264)).
 - **Findings a reader can act on.** Make `archy health` and the PR comment separate new findings from inherited ones, rank them, and give a next step for each ([#1460](https://github.com/hslee16/archy/issues/1460)).
 
 ## Next
@@ -32,8 +32,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 - **Facts for design decisions** ([#1718](https://github.com/hslee16/archy/issues/1718)): importers by name. Names on import edges and the longest chain have shipped; the suggested cut that would shorten it failed its precision bar and is not shown ([result](research/DEPTH_CHAIN_RESULT.md)). The agent proposes the design; no pattern is inferred from the graph ([research](research/ARCHITECTURE_GUIDANCE.md)).
 - **Testing a design before writing it** ([#1719](https://github.com/hslee16/archy/issues/1719)): `simulate` new modules and moved definitions. It now says why an axis did not move.
 - **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)).
-- **Keeping up with the ecosystem** ([#1193](https://github.com/hslee16/archy/issues/1193)): admit newer import-linter releases ([#1194](https://github.com/hslee16/archy/issues/1194)).
-- **The installed instruction block:** drop the pre-edit directive ([#1258](https://github.com/hslee16/archy/issues/1258)) and version the block ([#1259](https://github.com/hslee16/archy/issues/1259)).
+- **The installed instruction block:** drop the pre-edit directive ([#1258](https://github.com/hslee16/archy/issues/1258)). The block is now stamped with the archy version.
 - **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)). Reporting low cohesion ([#923](https://github.com/hslee16/archy/issues/923)) was measured and is not built: the candidate detector failed both pre-registered bars ([result](research/LOW_COHESION_RESULT.md)).
 
 ## Research
