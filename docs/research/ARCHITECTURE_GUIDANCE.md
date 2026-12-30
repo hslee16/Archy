@@ -30,7 +30,7 @@ Edges made it worse. The parser extracts imported names to resolve them ([graph_
 
 Smaller faults showed up too. A change of about -0.00006 is listed as a top regression (already filed as [#1717](https://github.com/hslee16/archy/issues/1717)). The equality axis names no target on the CLI, and the targets barely matter: halving the fan-out of the top five modules gains only 0.0127 on an axis at 0.483. A CodeScene check failed on file length, a smell `archy health` lacks ([#1715](https://github.com/hslee16/archy/pull/1715); it belongs under the parity epic [#1461](https://github.com/hslee16/archy/issues/1461) with a line-counting rule fixed first). The advice commands rank complexity, churn and coupling and never look at chains.
 
-This is one session, on archy's own code, by the people who build it. It shows where an agent had to improvise, not how often users do. The depth axis's design value is also in question, since behaviour-preserving splits can lower the score ([#916](https://github.com/hslee16/archy/issues/916)). Chain reporting should therefore explain the number without telling anyone to chase it.
+This is one session, on archy's own code, by the people who build it. It shows where an agent had to improvise, not how often users do. The depth axis's design value is also in question, since behaviour-preserving splits can lower the score ([#916](https://github.com/hslee16/archy/issues/916)); measured across the bench, a re-export facade did so in 5 of 27 projects, which the pre-registered rule reads as a real cost and not a metric defect ([`FACADE_DEPTH_RESULT.md`](FACADE_DEPTH_RESULT.md)). Chain reporting should therefore explain the number without telling anyone to chase it.
 
 ## Build six things, facts before advice
 
