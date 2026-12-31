@@ -527,6 +527,23 @@ def test_a_sentence_with_no_translation_has_a_row_with_its_shape(translated):
             {"status": "translated", "config": CONFIG + "min_layers_present: 2\n"},
             "R-1 sets \\['min_layers_present'\\]",
         ),
+        ({"status": "translated", "config": "- layers\n"}, "R-1 has a `config` that is not"),
+        ({"status": "translated", "config": ""}, "R-1 has a `config` that is not"),
+        ({"status": "translated", "config": {"layers": {}}}, "R-1 has a `config` that is not"),
+        ({"status": "translated", "config": CONFIG, "canary": PLANT}, "R-1 needs a `scan`"),
+        ({"status": "translated", "config": CONFIG, "scan": "."}, "R-1 needs a `scan`"),
+        (
+            {"status": "translated", "config": CONFIG, "scan": ".", "canary": {"path": "a.py"}},
+            "R-1 needs a `scan`",
+        ),
+        (
+            {"status": "translated", "config": CONFIG, "scan": ".", "canary": ["a.py", "x"]},
+            "R-1 needs a `scan`",
+        ),
+        (
+            {"status": "translated", "config": CONFIG, "scan": 1, "canary": PLANT},
+            "R-1 needs a `scan`",
+        ),
     ],
 )
 def test_a_translation_that_is_not_one_is_an_error_and_not_a_row(translated, translation, message):

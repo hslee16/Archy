@@ -22,12 +22,16 @@ You are also given the repository checked out at `commit`, and archy's
 ## What you must not do
 
 - Do not open the replication package (`bench/cache/check_labels/package` or any
-  other copy of `github-context-mining`), the paper, the ledger, or any file that
+  other copy of `github-context-mining`), the paper, a ledger
+  (`bench/cache/check_labels/*.jsonl`), or any file that
   holds labels or results for these rules. Do not open the harness
   (`bench/check_labels.py`), its tests (`tests/test_bench_check_labels*.py`) or
   the pre-registration: each says things about the rules that you must not know.
 - Do not run `git` in a repository. You are given its files at one commit, and
   its history is not part of the rule.
+- Two repositories appear at two commits. Read each rule only in the checkout of
+  its own commit, and do not compare the two checkouts or work out which is the
+  older.
 - Do not run `archy check`, `archy contracts` or any other tool that evaluates
   rules on the repository, and do not search the repository for imports that
   would break the rule.
@@ -108,14 +112,14 @@ One JSON object, keyed by rule `id`:
 
 ```json
 {
-  "R3-000": {
+  "R-1a2b3c4d": {
     "status": "translated",
     "scan": ".",
     "config": "layers:\n  ports:\n    modules: [\"pkg.ports.**\"]\n...",
     "canary": {"path": "pkg/ports/_archy_canary.py", "source": "from pkg.adapters import db\n"},
     "notes": "one sentence: what the rule was taken to mean"
   },
-  "R3-001": {"status": "inexpressible", "shape": "external_submodule", "notes": "..."}
+  "R-5e6f7a8b": {"status": "inexpressible", "shape": "external_submodule", "notes": "..."}
 }
 ```
 

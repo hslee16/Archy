@@ -69,8 +69,12 @@ predicts its label for 22 of the 24 judged rules, so the list has no sheet, a
 rule's id is a hash of its repository, file, sentence and part, and the list is
 in the order of those ids. A test holds the committed list to that. One trace of
 the sheet is left: a rule of sheet R3 is read at the commit that wrote it and a
-rule of sheet R4 at a later snapshot, which only the repository's history could
-show. The clones hold one commit each and the brief forbids `git` in them.
+rule of sheet R4 at a later snapshot. For most repositories only the history
+could show which is which, the clones hold one commit each, and the brief
+forbids `git` in them. Two repositories (PgQueuer and sqlfluff, 5 rules between
+them) have rules at two commits, so their two trees could be told apart by a
+version file or a changelog without `git`. The brief forbids comparing two
+checkouts of one repository, and the transcript is searched for it (below).
 
 One sentence (hopsworks-api) states three rules and the package reviewed it as
 three rows. Those rows carry `part`, the path the row is about. It is the only
@@ -124,20 +128,29 @@ by a reader that has not seen the labels, under a brief that is fixed here:
   rule's layers is live; a rule with several can still have one misspelled, so
   the row also keeps the layers that matched no module and the count of files
   that did not parse, and the report names a verdict made with either.
-- **One retry.** The harness has a stage that prints, for each rule, only
-  `fired`, `dead`, or `unmeasured` with archy's refusal line, and that is all
-  the translator and the operator see before the translations are frozen. The
-  translator may revise a dead or unmeasured rule once. Nothing of what `archy
-  check` found in a project is printed until the `report` stage, and until every
-  rule has a row that stage prints counts only, with no rule beside its label.
-- **Frozen before the run.** The translations are committed as
-  `bench/check_labels_translations.json` in their own pull request, after this
-  file is merged and before the `report` stage is run on the reviewed rules.
-  They are not changed afterwards. Every row carries a hash of the translation
-  it was made from, a translation that changes is measured again, and the report
-  lists the hashes with the package's commit and archy's. A translation that the
-  result shows to be unfaithful to its sentence is said to be so, and stays in
-  the numbers.
+- **One retry, on a draft.** Before anything is committed, the translator's
+  answers are a draft file outside the repository's tracked files. `run --draft
+  FILE` checks it and `canary --draft FILE` prints, for each rule, only `fired`,
+  `dead`, or `unmeasured` with archy's refusal line. That is all the translator
+  and the operator see before the translations are frozen: a draft's rows go to
+  a ledger of their own (`drafts.jsonl`) and keep that line and nothing `archy
+  check` found in a project. The translator may revise a dead or unmeasured rule
+  once, and the draft is run once more. The draft ledger keeps every draft of
+  every rule, and the report lists each rule whose draft changed with what was
+  told of each draft in order (`revised`), so a rule revised after its canary
+  fired, or revised twice, is visible in the result and is named there as a
+  departure from this file.
+- **Frozen before the run.** The last draft is committed as
+  `bench/check_labels_translations.json` in its own pull request, after this
+  file is merged. It is committed once and not changed afterwards. The result is
+  measured from that committed file only, by an archy that is a clean commit on
+  `origin/main`, into a ledger that no draft writes to; so no row of the result
+  can exist before the translations are merged, and the `report` stage has
+  nothing to read until then. Every row carries a hash of the translation it was
+  made from, a row of another translation is not read, and the report lists the
+  hashes with the package's commit and archy's. A translation that the result
+  shows to be unfaithful to its sentence is said to be so, and stays in the
+  numbers.
 
 The translator cannot exclude test files that sit beside the code (`test_*.py`
 in a package directory), because `exclude:` takes directory names, and cannot
@@ -152,7 +165,9 @@ project as it is and then once with the canary file added. The configuration is
 kept outside the clone, and a clone with anything left in it (a file its own
 `.gitignore` hides included) is refused. archy is a clean checkout of one commit
 on `origin/main`; the harness refuses anything else and stops if a row was
-written by another archy.
+written by another archy. A report whose rows come from more than one archy
+gives counts only. A draft may be run from any checkout, since it is not the
+result.
 
 **archy's verdict on a rule**, the first that applies:
 
@@ -172,7 +187,9 @@ A rule with verdict broken or holds is **covered**.
 ## Readings and bars
 
 Both are read only once every one of the 29 rules has a row; the harness
-withholds them until then.
+withholds them until then. For the reviewed rules the `report` stage refuses to
+run unless the committed list is the one the package gives and every rule on it
+has a label, so the shares below are out of 24 and nothing else.
 
 **Coverage.** `covered judged rules / 24`. The five `FALSE_MAPPING` rules are
 outside it because the figure below is read only on rules with a label to
@@ -184,9 +201,15 @@ compare; they are translated and listed all the same.
 | under 75% | it cannot check enough of them | the uncovered rules are given by cause. Every shape of inexpressible rule that occurs twice or more gets a ticket saying what would have to be expressible, with its rules, and the documentation of `check` says which kinds of documented rule it cannot state, with this count. Dead and unmeasured rules are not the rule language's fault and are listed apart, each with its reason |
 
 **Agreement.** `covered judged rules whose verdict is the label's / covered
-judged rules`. **Read only when coverage is 75% or more.** Under that there is
-no agreement figure: it would be about the rules archy happened to be able to
-state.
+judged rules`. **Read only when coverage is 75% or more and at least 4 of the 7
+rules labelled held are covered.** Under 75% there is no agreement figure: it
+would be about the rules archy happened to be able to state. With fewer than 4
+held rules covered there is none either, because the covered rules would then be
+nearly all labelled broken and an answer of "broken" for every rule could pass
+the bar: 17 broken and 1 held covered is 18 of 24, and "broken" every time
+scores 17 of 18, 94%. With 4 held rules covered that answer scores at most 17 of
+21, 81%. In that case the result says agreement was not read and why, the table
+of rules is published, and nothing is quoted.
 
 | Agreement | Reading | Consequence |
 |---|---|---|
@@ -194,8 +217,10 @@ state.
 | under 90% | it does not | nothing is quoted; the consequence below applies |
 
 With 18 or 19 covered the bar allows one disagreement, with 20 to 24 it allows
-two. Answering "broken" for every rule would score 71%, so neither reading is
-given by the mix of labels.
+two. Answering "broken" for every rule would score 71% at full coverage and at
+most 81% wherever the figure is read, so the reading is not given by the mix of
+labels. The report prints what that answer would score on the covered rules
+(`always_broken`) beside the figure.
 
 **Every disagreement is read by hand, whatever the reading**, against the code at
 the commit and the notes in the sheet, and given one cause, the first of these
@@ -296,7 +321,7 @@ changed:
 
 The bars were not set from the pilot, which has no labels. They were set from the
 counts: 24 judged rules, of which the coverage bar needs 18, and the agreement
-figure is read only past that bar.
+figure is read only past that bar and with 4 of the 7 held rules covered.
 
 ## What would be an artifact
 
@@ -305,7 +330,10 @@ Checked before any number is believed:
 - Every covered rule agreeing. The canary rules out the dead-rule cause; the
   remaining one is a translator that saw labels, so the session's transcript is
   searched for any read of the package, of this file, of the harness or its
-  tests, or of an `archy check` result.
+  tests, of an `archy check` result, or of the draft ledger, and for any
+  comparison of the two checkouts of PgQueuer or of sqlfluff.
+- A rule in the report's `revised` list whose first draft fired, or with more
+  than two drafts: the procedure allows neither, and the result says so.
 - A verdict the report marks as suspect: made by a scan in which a layer of the
   rule matched no module, or a file did not parse. Each is read against the tree
   before it is counted.
@@ -338,7 +366,9 @@ Checked before any number is believed:
 ## Which run is the result
 
 The first complete run from one archy commit on `origin/main`, every rule with an
-"ok" row, on the frozen translations. A rule that errors in the harness (a clone
+"ok" row, on the frozen translations. Draft runs write to another ledger and are
+no part of it, so the result's ledger starts empty when the translations are
+merged. A rule that errors in the harness (a clone
 that fails, for example) is run again until it has a row; a refusal, a crash or a
 timeout of archy is a verdict, not an error, and is not run again. A repository
 or commit that still cannot be fetched when the run is repeated on another day

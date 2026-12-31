@@ -12,13 +12,17 @@ rule can fire (a canary import), runs `archy check`, and compares.
     uv run python bench/check_labels.py canary    # what the translator is told, and no more
     uv run python bench/check_labels.py report
 
+Before the translations are frozen, `run --draft FILE` and `canary --draft FILE`
+try a draft that is not committed: its rows go to a ledger of their own, and keep
+only the line the translator is told, never what `archy check` found.
+
 Pre-registered in docs/research/CHECK_LABELS_PREREG.md, which fixes the rules,
 the translation procedure and the bars before `archy check` runs on any of them.
 
 archy:owns        NotFetched, agrees, build_pilot, build_rules, canary, check,
-                  checkout, digest, labels, main, measure, package, report, rules,
-                  told, translations, unit, verdict
-archy:gates       non-zero exit (hardcoded)
+                  checkout, digest, draft, labels, main, measure, package, report,
+                  revised, rules, told, translations, unit, verdict
+archy:gates       non-zero exit (hardcoded), non-zero exit (param:listed)
 """
 
 from __future__ import annotations
@@ -67,6 +71,9 @@ NO_SIZE_LIMIT = "max_modules: 0\n"
 
 COVERED_AT_LEAST = 0.75
 AGREE_AT_LEAST = 0.90
+# Agreement is read only with this many held rules covered. Without it, saying
+# "broken" of every rule could pass: 17 broken and 1 held covered is 94%.
+HELD_COVERED_AT_LEAST = 4
 
 
 class NotFetched(RuntimeError):
@@ -207,16 +214,38 @@ def translations() -> dict[str, dict]:
 def _valid(name: str, translation: dict) -> dict:
     """The translation, or an error that says what is wrong with it."""
     status = translation.get("status")
-    if status == "inexpressible":
-        if translation.get("shape") not in SHAPES:
-            raise ValueError(f"{name} has the shape {translation.get('shape')!r}")
-        return translation
-    if status != "translated":
+    if status == "translated":
+        return _stated(name, translation)
+    if status != "inexpressible":
         raise ValueError(f"{name} has the status {status!r}")
-    extra = sorted(set(yaml.safe_load(translation["config"])) - CONFIG_KEYS)
+    if translation.get("shape") not in SHAPES:
+        raise ValueError(f"{name} has the shape {translation.get('shape')!r}")
+    return translation
+
+
+def _stated(name: str, translation: dict) -> dict:
+    """A translation that gives a configuration: only the keys allowed, a directory
+    to scan and a canary."""
+    extra = sorted(set(_config(name, translation)) - CONFIG_KEYS)
     if extra:
         raise ValueError(f"{name} sets {extra}; a translation may set {sorted(CONFIG_KEYS)}")
+    if not isinstance(translation.get("scan"), str) or not _is_canary(translation.get("canary")):
+        raise ValueError(f"{name} needs a `scan` and a `canary` with a `path` and a `source`")
     return translation
+
+
+def _config(name: str, translation: dict) -> dict:
+    text = translation.get("config")
+    config = yaml.safe_load(text) if isinstance(text, str) else None
+    if not isinstance(config, dict):
+        raise ValueError(f"{name} has a `config` that is not a mapping in YAML")
+    return config
+
+
+def _is_canary(planted: object) -> bool:
+    return isinstance(planted, dict) and all(
+        isinstance(planted.get(part), str) for part in ("path", "source")
+    )
 
 
 def digest(translation: dict) -> str:
@@ -441,18 +470,23 @@ def _tally(covered: list[dict]) -> dict:
 def _agreement(lines: list[dict], coverage: dict) -> dict:
     """Of the rules with a verdict and such a label, how many verdicts match it.
     Not read when coverage falls short: the figure would be about the rules archy
-    happened to be able to state."""
+    happened to be able to state. Not read with too few held rules covered either.
+    `always_broken` is what saying "broken" of every covered rule would score."""
     covered = [line for line in lines if line["agrees"] is not None]
+    held = [line for line in covered if line["label"] in HOLDS]
     if coverage["reading"] != "covers":
-        return {"covered": len(covered), "reading": "not_read"}
+        return {"covered": len(covered), "reading": "not_read", "why": "coverage"}
+    if len(held) < HELD_COVERED_AT_LEAST:
+        return {"covered": len(covered), "reading": "not_read", "why": "held_rules"}
     counted = _tally(covered)
     share = _share(counted["agreed"], counted["covered"])
     return {
         **counted,
         "share": share,
         "reading": "agrees" if share is not None and share >= AGREE_AT_LEAST else "disagrees",
+        "always_broken": _share(len(covered) - len(held), len(covered)),
         "labelled_broken": _tally([line for line in covered if line["label"] in BROKEN]),
-        "labelled_held": _tally([line for line in covered if line["label"] in HOLDS]),
+        "labelled_held": _tally(held),
         "missed": _ids(covered, "holds"),
         "false_alarms": _ids(covered, "broken"),
     }
@@ -502,24 +536,26 @@ def _readings(lines: list[dict]) -> dict:
 def report(listed: list[dict], rows: dict[str, dict], known: dict[str, str]) -> dict:
     """The numbers the pre-registration names, and every rule with its verdict.
     `rows` is by rule id and `known` is the human label of each reviewed rule; a
-    pilot rule has none. Until every listed rule has a row only the counts are
-    given: no reading, and no rule beside its label."""
+    pilot rule has none. Until every listed rule has a row, and while the rows come
+    from more than one archy, only the counts are given: no reading, and no rule
+    beside its label."""
     lines = [
         _line(rule, rows[rule["id"]], known.get(rule["id"]))
         for rule in listed
         if rule["id"] in rows
     ]
     complete = len(lines) == len(listed)
+    builds = _identities(rows)
     return {
         "listed": len(listed),
         "rows": len(lines),
         "complete": complete,
         "package": PACKAGE_PIN,
-        "archy": _identities(rows),
+        "archy": builds,
         "translations": {name: row["translation"] for name, row in sorted(rows.items())},
         "verdicts": dict(sorted(Counter(line["verdict"] for line in lines).items())),
         "shapes": dict(sorted(Counter(line["shape"] for line in lines if line["shape"]).items())),
-        **(_readings(lines) if complete else {"reading": "withheld"}),
+        **(_readings(lines) if complete and len(builds) == 1 else {"reading": "withheld"}),
     }
 
 
@@ -527,34 +563,68 @@ def told(listed: list[dict], rows: dict[str, dict]) -> list[str]:
     """What the translator is told of each rule that has a row, for the one retry:
     whether its canary fired, and archy's refusal line when a check gave no
     verdict. Nothing of what `archy check` found in the project."""
-    lines = []
-    for rule in listed:
-        row = rows.get(rule["id"])
-        if row is None:
-            continue
-        if not row["translated"]:
-            lines.append(f"{rule['id']} inexpressible")
-        elif row["scan"]["status"] != "ok":
-            lines.append(
-                f"{rule['id']} unmeasured {row['scan']['status']}: {row['scan']['reason']}"
-            )
-        elif row["canary"] == "unmeasured":
-            lines.append(f"{rule['id']} unmeasured {row['canary_reason']}")
-        else:
-            lines.append(f"{rule['id']} {row['canary']}")
-    return lines
+    return [f"{rule['id']} {_told(rows[rule['id']])}" for rule in listed if rule["id"] in rows]
+
+
+def _told(row: dict) -> str:
+    if "told" in row:
+        return row["told"]
+    if not row["translated"]:
+        return "inexpressible"
+    if row["scan"]["status"] != "ok":
+        return f"unmeasured {row['scan']['status']}: {row['scan']['reason']}"
+    if row["canary"] == "unmeasured":
+        return f"unmeasured {row['canary_reason']}"
+    return row["canary"]
+
+
+def draft(rule: dict, identity: dict, *, give_up: bool = False) -> dict:
+    """A draft translation's row: what the translator is told of it, and nothing
+    that `archy check` found in the project."""
+    row = measure(rule, identity, give_up=give_up)
+    return {"archy": identity, "translation": row["translation"], "told": _told(row)}
+
+
+def revised(listed: list[dict], drafts: list[dict]) -> dict[str, list[str]]:
+    """Every rule whose draft changed, with what the translator was told of each
+    draft in the order they ran. The procedure allows one change, and only to a
+    rule that was dead or unmeasured."""
+    ids = {rule["id"] for rule in listed}
+    seen: dict[str, dict[str, str]] = {}
+    for row in drafts:
+        name, _, version = row["key"].partition("@")
+        if name in ids:
+            seen.setdefault(name, {}).setdefault(version, row["told"])
+    return {name: list(said.values()) for name, said in sorted(seen.items()) if len(said) > 1}
 
 
 # --- stages --------------------------------------------------------------------------
 
 
-def _ledger() -> Ledger:
-    return Ledger(STATE / "ledger.jsonl")
+def _ledger(drafting: bool = False) -> Ledger:
+    return Ledger(STATE / ("drafts.jsonl" if drafting else "ledger.jsonl"))
 
 
-def _rows(listed: list[dict]) -> dict[str, dict]:
+def _drafts() -> list[dict]:
+    """Every finished draft row, in the order they were written."""
+    path = _ledger(drafting=True).path
+    lines = path.read_text().splitlines() if path.exists() else []
+    rows = [json.loads(line) for line in lines if line.strip()]
+    return [row for row in rows if row.get("status") == "ok"]
+
+
+def _drafting(args: argparse.Namespace) -> bool:
+    """Whether this run tries a draft; if so, translations are read from it."""
+    global TRANSLATIONS
+    if args.draft is None:
+        return False
+    TRANSLATIONS = Path(args.draft)
+    return True
+
+
+def _rows(listed: list[dict], drafting: bool = False) -> dict[str, dict]:
     """The row of each listed rule under its translation as it now stands."""
-    ledger = _ledger()
+    ledger = _ledger(drafting)
     return {rule["id"]: row for rule in listed if (row := ledger.get(unit(rule)))}
 
 
@@ -566,24 +636,39 @@ def _rules_stage(_args: argparse.Namespace) -> None:
 
 
 def _run_stage(args: argparse.Namespace) -> None:
+    """The result is measured from the committed translations by a clean archy on
+    `origin/main`. A draft is not a result, so it may run from any checkout."""
+    drafting = _drafting(args)
     run_ledgered(
         rules()[args.group],
-        _ledger(),
+        _ledger(drafting),
         key=unit,
-        measure=functools.partial(measure, give_up=args.give_up_on_fetch),
-        identity=lambda: _measurable(archy_identity()),
+        measure=functools.partial(draft if drafting else measure, give_up=args.give_up_on_fetch),
+        identity=archy_identity if drafting else lambda: _measurable(archy_identity()),
     )
 
 
 def _canary_stage(args: argparse.Namespace) -> None:
     listed = rules()[args.group]
-    print("\n".join(told(listed, _rows(listed))))
+    print("\n".join(told(listed, _rows(listed, _drafting(args)))))
+
+
+def _labels_of(listed: list[dict]) -> dict[str, str]:
+    """The label of every reviewed rule, or a refusal: a list that is not the
+    package's, or a rule with no label, would change what the shares are out of."""
+    where = package()
+    known = labels(where)
+    if listed != build_rules(where) or {rule["id"] for rule in listed} - set(known):
+        raise SystemExit("the reviewed rules are not the package's, each with its label")
+    return known
 
 
 def _report_stage(args: argparse.Namespace) -> None:
     listed = rules()[args.group]
-    known = labels(package()) if args.group == "reviewed" else {}
-    print(json.dumps(report(listed, _rows(listed), known), indent=2, sort_keys=True))
+    known = _labels_of(listed) if args.group == "reviewed" else {}
+    said = report(listed, _rows(listed), known)
+    said["revised"] = revised(listed, _drafts())
+    print(json.dumps(said, indent=2, sort_keys=True))
 
 
 STAGES = {
@@ -603,7 +688,14 @@ def main() -> None:
         action="store_true",
         help="record a repository or commit that cannot be fetched as unmeasured",
     )
+    parser.add_argument(
+        "--draft",
+        metavar="FILE",
+        help="with `run` or `canary`: try the translations of FILE, which is not committed",
+    )
     args = parser.parse_args()
+    if args.draft is not None and args.stage not in ("run", "canary"):
+        parser.error("--draft goes with `run` or `canary`")
     STAGES[args.stage](args)
 
 

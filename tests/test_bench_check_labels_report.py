@@ -71,12 +71,17 @@ def test_a_verdict_agrees_only_with_a_label_that_speaks_about_the_code(label, sa
     assert cl.agrees(label, said) is expected
 
 
-NAMES = {"broken": "CONFIRMED_BROKEN", "holds": "HOLDS", "mapping": "FALSE_MAPPING"}
+NAMES = {
+    "broken": "CONFIRMED_BROKEN",
+    "missed": "MISSED_VIOLATION",
+    "holds": "HOLDS",
+    "mapping": "FALSE_MAPPING",
+}
 
 
 def _study(**counts: int) -> tuple[list[dict], dict[str, dict], dict[str, str]]:
     """Rules, rows and labels from counts named `<label>_<verdict>`, where the label
-    is `broken`, `holds` or `mapping`. Each kind of rule is in a repository of its
+    is `broken`, `missed`, `holds` or `mapping`. Each kind of rule is in a repository of its
     own."""
     listed, rows, known = [], {}, {}
     for name, count in counts.items():
@@ -117,13 +122,17 @@ def test_coverage_counts_the_rules_with_a_verdict_among_those_whose_label_speaks
 def test_agreement_is_read_on_the_covered_rules_and_names_each_disagreement():
     """20 covered, 18 of them agreeing: 0.9, at the bar. One broken rule read as held
     is a miss, and one held rule read as broken is a false alarm. Of the 13 labelled
-    broken 12 agree, and of the 7 labelled held 6."""
-    at = cl.report(*_study(broken_broken=12, holds_holds=6, broken_holds=1, holds_broken=1))
+    broken (2 of them as a violation the checker missed) 12 agree, and of the 7
+    labelled held 6. Saying "broken" of all 20 would score 13 of 20."""
+    at = cl.report(
+        *_study(broken_broken=10, missed_broken=2, holds_holds=6, broken_holds=1, holds_broken=1)
+    )
     assert at["agreement"] == {
         "covered": 20,
         "agreed": 18,
         "share": 0.9,
         "reading": "agrees",
+        "always_broken": 0.65,
         "labelled_broken": {"covered": 13, "agreed": 12},
         "labelled_held": {"covered": 7, "agreed": 6},
         "missed": ["broken_holds0"],
@@ -134,13 +143,31 @@ def test_agreement_is_read_on_the_covered_rules_and_names_each_disagreement():
     assert under["agreement"]["missed"] == ["broken_holds0", "broken_holds1"]
 
 
+def test_sixteen_of_eighteen_is_under_the_agreement_bar():
+    """18 of 24 covered, 16 agreeing: 0.8889, which is not 0.90."""
+    near = cl.report(*_study(broken_broken=11, holds_holds=5, broken_holds=2, broken_dead=6))
+    assert near["coverage"]["reading"] == "covers"
+    assert (near["agreement"]["share"], near["agreement"]["reading"]) == (0.8889, "disagrees")
+
+
+def test_agreement_is_not_read_with_fewer_than_four_held_rules_covered():
+    """17 broken and 3 held covered, all agreeing, of 24: coverage passes at 20, and
+    saying "broken" of every rule would score 17 of 20. So nothing is read. With a
+    fourth held rule covered it is."""
+    few = cl.report(*_study(broken_broken=17, holds_holds=3, holds_dead=4))
+    assert few["coverage"]["reading"] == "covers"
+    assert few["agreement"] == {"covered": 20, "reading": "not_read", "why": "held_rules"}
+    four = cl.report(*_study(broken_broken=17, holds_holds=4, holds_dead=3))
+    assert (four["agreement"]["reading"], four["agreement"]["always_broken"]) == ("agrees", 0.8095)
+
+
 def test_agreement_is_not_read_when_coverage_falls_short():
     """17 of 24 covered, every one agreeing: no figure, because it would be about
     the rules archy happened to be able to state. At 18 of 24 it is read."""
     short = cl.report(*_study(broken_broken=17, broken_dead=7))
     assert short["coverage"]["reading"] == "falls_short"
-    assert short["agreement"] == {"covered": 17, "reading": "not_read"}
-    enough = cl.report(*_study(broken_broken=18, broken_dead=6))
+    assert short["agreement"] == {"covered": 17, "reading": "not_read", "why": "coverage"}
+    enough = cl.report(*_study(broken_broken=14, holds_holds=4, broken_dead=6))
     assert (enough["agreement"]["reading"], enough["agreement"]["share"]) == ("agrees", 1.0)
 
 
@@ -173,6 +200,8 @@ def test_the_report_says_which_package_archy_and_translations_it_was_made_from()
     result = cl.report(listed, rows, known)
     assert result["package"] == cl.PACKAGE_PIN
     assert result["archy"] == [IDENTITY, other], "each archy once, though two rows share one"
+    assert (result["complete"], result["reading"]) == (True, "withheld")
+    assert "rules" not in result, "rows of two archys are not read as one result"
     assert result["translations"] == {
         "broken_broken0": "0" * 12,
         "broken_broken1": "f" * 12,
@@ -245,8 +274,11 @@ def test_a_verdict_from_a_scan_with_an_empty_layer_or_an_unparsed_file_is_suspec
 def test_a_rule_the_reviewers_ruled_out_that_archy_calls_broken_is_named():
     """FALSE_MAPPING: the reviewers found the flagged imports were no break. archy
     flagging the rule is listed, and counts in no figure."""
-    result = cl.report(*_study(mapping_broken=2, mapping_holds=1, broken_broken=1))
+    result = cl.report(
+        *_study(mapping_broken=2, mapping_holds=1, mapping_dead=1, mapping_inexpressible=1)
+    )
     assert result["ruled_out_and_broken"] == ["mapping_broken0", "mapping_broken1"]
+    result = cl.report(*_study(mapping_broken=2, mapping_holds=1, broken_broken=1))
     assert result["agreement"]["covered"] == 1
 
 
@@ -290,7 +322,10 @@ class Staged:
 
     def measure(self, rule: dict, identity: dict, *, give_up: bool) -> dict:
         self.measured.append((rule["id"], give_up))
-        return {**_row("broken"), "archy": identity}
+        return {**_row("broken"), "archy": identity, "translation": cl.digest(self.said(rule))}
+
+    def said(self, rule: dict) -> dict:
+        return self.translations[rule["id"]]
 
 
 @pytest.fixture
@@ -310,8 +345,10 @@ def staged(tmp_path: Path, monkeypatch) -> Staged:
     return said
 
 
-def _args(group: str = "reviewed", *, give_up: bool = False) -> argparse.Namespace:
-    return argparse.Namespace(group=group, give_up_on_fetch=give_up)
+def _args(
+    group: str = "reviewed", *, give_up: bool = False, draft: str | None = None
+) -> argparse.Namespace:
+    return argparse.Namespace(group=group, give_up_on_fetch=give_up, draft=draft)
 
 
 @pytest.mark.parametrize(("group", "ids"), [("reviewed", ["R-1", "R-2"]), ("pilot", ["P-1"])])
@@ -350,10 +387,122 @@ def test_the_canary_stage_prints_what_the_translator_is_told(staged, capsys):
     assert capsys.readouterr().out == "R-1 fired\nR-2 fired\n"
 
 
+@pytest.fixture
+def drafted(staged, tmp_path: Path, monkeypatch) -> Staged:
+    """The stages with a draft file: `translations()` reads whatever file the
+    harness now points at, and the stand-in `measure` is an archy that is dirty."""
+    monkeypatch.setattr(cl, "TRANSLATIONS", tmp_path / "committed.json")
+    cl.TRANSLATIONS.write_text(json.dumps(staged.translations))
+    monkeypatch.setattr(cl, "translations", lambda: json.loads(cl.TRANSLATIONS.read_text()))
+    monkeypatch.setattr(staged, "said", lambda rule: cl.translations()[rule["id"]])
+    monkeypatch.setattr(cl, "archy_identity", lambda: {**IDENTITY, "dirty": True})
+    return staged
+
+
+def _draft(tmp_path: Path, **shapes: str) -> str:
+    """A draft file that gives each named rule a shape of its own."""
+    said = {name: {**NONE, "shape": shape} for name, shape in shapes.items()}
+    path = tmp_path / "draft.json"
+    path.write_text(json.dumps(dict.fromkeys(["R-1", "R-2", "P-1"], NONE) | said))
+    return str(path)
+
+
+def test_a_draft_runs_from_any_checkout_into_a_ledger_of_its_own(drafted, tmp_path, capsys):
+    """The draft is read from its file, an archy that is not clean is accepted, the
+    result ledger gets no row, and a draft row keeps only what the translator is
+    told: no scan, so nothing `archy check` found in the project."""
+    cl._run_stage(_args(draft=_draft(tmp_path, **{"R-2": "imported_name"})))
+    assert [name for name, _ in drafted.measured] == ["R-1", "R-2"]
+    listed = [{"id": "R-1"}, {"id": "R-2"}]
+    assert cl._rows(listed) == {}, "nothing in the result ledger"
+    rows = cl._rows(listed, drafting=True)
+    assert rows["R-2"]["translation"] == cl.digest({**NONE, "shape": "imported_name"})
+    assert set(rows["R-1"]) - {"key", "status"} == {"archy", "translation", "told"}
+    capsys.readouterr()
+    cl._canary_stage(_args(draft=str(cl.TRANSLATIONS)))
+    assert capsys.readouterr().out == "R-1 fired\nR-2 fired\n"
+
+
+def test_the_committed_translations_still_need_a_clean_archy_after_a_draft_ran(
+    drafted, tmp_path, monkeypatch
+):
+    cl._run_stage(_args(draft=_draft(tmp_path)))
+    monkeypatch.setattr(cl, "TRANSLATIONS", tmp_path / "committed.json")
+    with pytest.raises(SystemExit, match="clean checkout"):
+        cl._run_stage(_args())
+
+
+def _draft_row(key: str, said: str, status: str = "ok") -> dict:
+    return {"key": key, "status": status, "told": said}
+
+
+def test_a_rule_whose_draft_changed_is_listed_with_what_was_told_each_time():
+    """R-1 was dead, then fired: listed, in that order, and a second row of its first
+    draft does not change what was told of it. R-0 changed too, and comes first by
+    id though it ran last. R-2 ran twice under one draft and R-3 is not in this
+    group: neither is listed."""
+    drafts = [
+        _draft_row("R-1@aaa", "dead"),
+        _draft_row("R-2@bbb", "fired"),
+        _draft_row("R-1@ccc", "fired"),
+        _draft_row("R-1@aaa", "fired"),
+        _draft_row("R-2@bbb", "fired"),
+        _draft_row("R-3@ddd", "dead"),
+        _draft_row("R-3@eee", "fired"),
+        _draft_row("R-0@fff", "unmeasured refused: x"),
+        _draft_row("R-0@ggg", "dead"),
+    ]
+    found = cl.revised([{"id": "R-0"}, {"id": "R-1"}, {"id": "R-2"}], drafts)
+    assert list(found.items()) == [
+        ("R-0", ["unmeasured refused: x", "dead"]),
+        ("R-1", ["dead", "fired"]),
+    ]
+
+
+def test_the_report_stage_lists_the_revised_drafts(drafted, tmp_path, monkeypatch, capsys):
+    """Draft rows are read in the order written, and a row that ended in an error
+    is not a draft that ran."""
+    cl._run_stage(_args("pilot", draft=_draft(tmp_path)))
+    cl._run_stage(_args("pilot", draft=_draft(tmp_path, **{"P-1": "imported_name"})))
+    ledger = cl._ledger(drafting=True).path
+    ledger.write_text(
+        ledger.read_text() + json.dumps(_draft_row("P-1@zzz", "dead", "error")) + "\n\n"
+    )
+    capsys.readouterr()
+    cl._report_stage(_args("pilot"))
+    assert json.loads(capsys.readouterr().out)["revised"] == {"P-1": ["fired", "fired"]}
+
+
+def test_a_report_with_no_draft_ledger_lists_no_revision(staged, capsys):
+    cl._report_stage(_args("pilot"))
+    assert json.loads(capsys.readouterr().out)["revised"] == {}
+
+
+@pytest.mark.parametrize(
+    ("listed_by_package", "known"),
+    [
+        ([{"id": "R-1", "repo": "own/name"}], {"R-1": "HOLDS", "R-2": "HOLDS"}),
+        (None, {"R-1": "HOLDS"}),
+    ],
+)
+def test_the_report_stage_refuses_a_list_that_is_not_the_packages_or_lacks_a_label(
+    staged, monkeypatch, listed_by_package, known
+):
+    """Either would change what the shares are out of: 24 in the pre-registration."""
+    monkeypatch.setattr(cl, "package", lambda: "the package")
+    listed = cl.rules()["reviewed"] if listed_by_package is None else listed_by_package
+    monkeypatch.setattr(cl, "build_rules", lambda where: listed)
+    monkeypatch.setattr(cl, "labels", lambda where: known)
+    with pytest.raises(SystemExit, match="not the package's"):
+        cl._report_stage(_args())
+
+
 def test_the_report_stage_reads_the_labels_for_the_reviewed_rules_only(staged, monkeypatch, capsys):
     monkeypatch.setattr(cl, "package", lambda: "the package")
+    monkeypatch.setattr(cl, "build_rules", lambda where: cl.rules()["reviewed"])
     asked = []
-    monkeypatch.setattr(cl, "labels", lambda where: asked.append(where) or {"R-1": "HOLDS"})
+    known = {"R-1": "HOLDS", "R-2": "FALSE_MAPPING"}
+    monkeypatch.setattr(cl, "labels", lambda where: asked.append(where) or known)
     cl._run_stage(_args())
     cl._run_stage(_args("pilot"))
     capsys.readouterr()
@@ -362,7 +511,7 @@ def test_the_report_stage_reads_the_labels_for_the_reviewed_rules_only(staged, m
     reviewed = json.loads(capsys.readouterr().out)
     assert [(line["id"], line["label"]) for line in reviewed["rules"]] == [
         ("R-1", "HOLDS"),
-        ("R-2", None),
+        ("R-2", "FALSE_MAPPING"),
     ]
     assert asked == ["the package"]
 
@@ -382,6 +531,21 @@ def test_main_runs_the_stage_it_is_given_with_its_group(monkeypatch, stage):
     assert ran == [(stage, "pilot")]
 
 
+@pytest.mark.parametrize(("stage", "taken"), [("run", True), ("canary", True), ("report", False)])
+def test_main_takes_a_draft_only_where_one_is_tried(monkeypatch, capsys, stage, taken):
+    seen = []
+    monkeypatch.setattr(cl, "STAGES", dict.fromkeys(cl.STAGES, seen.append))
+    monkeypatch.setattr(sys, "argv", ["check_labels.py", stage, "--draft", "d.json"])
+    if taken:
+        cl.main()
+        assert [args.draft for args in seen] == ["d.json"]
+    else:
+        with pytest.raises(SystemExit):
+            cl.main()
+        assert seen == []
+        assert "--draft goes with" in capsys.readouterr().err
+
+
 def test_main_reads_the_reviewed_rules_and_retries_a_fetch_unless_told_otherwise(monkeypatch):
     seen = []
     monkeypatch.setattr(cl, "STAGES", {**cl.STAGES, "run": seen.append})
@@ -389,9 +553,9 @@ def test_main_reads_the_reviewed_rules_and_retries_a_fetch_unless_told_otherwise
     cl.main()
     monkeypatch.setattr(sys, "argv", ["check_labels.py", "run", "--give-up-on-fetch"])
     cl.main()
-    assert [(args.group, args.give_up_on_fetch) for args in seen] == [
-        ("reviewed", False),
-        ("reviewed", True),
+    assert [(args.group, args.give_up_on_fetch, args.draft) for args in seen] == [
+        ("reviewed", False, None),
+        ("reviewed", True, None),
     ]
 
 
@@ -436,7 +600,10 @@ def test_the_committed_list_carries_no_label_and_nothing_that_stands_for_one(com
     assert ids == sorted(ids)
 
 
-def test_the_committed_translations_are_the_pilots_and_each_is_one_the_harness_accepts(committed):
+def test_the_committed_translations_cover_the_pilot_and_each_is_one_the_harness_accepts(committed):
+    """Every pilot rule has one, and none is of a rule that is not listed. The
+    reviewed rules get theirs when the translations are frozen."""
     translations = json.loads(cl.TRANSLATIONS.read_text())
-    assert sorted(translations) == sorted(rule["id"] for rule in committed["pilot"])
+    listed = {rule["id"] for group in ("reviewed", "pilot") for rule in committed[group]}
+    assert {rule["id"] for rule in committed["pilot"]} <= set(translations) <= listed
     assert all(cl._valid(name, said) == said for name, said in translations.items())
