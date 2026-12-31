@@ -559,7 +559,7 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     for path, old in _gitlinks(repo, ref).items():
         # git is told not to look inside submodules, so a checked-out one is asked
         # here even when the diff did not name it.
-        if path in present | removed or on_disk(repo / path / ".git"):
+        if path in present | removed or (repo / path / ".git").exists():
             expanded, gone = _submodule_changes(repo, path, old)
             present.update(expanded)
             removed.update(gone)
