@@ -354,12 +354,42 @@ def test_a_bare_dotted_name_that_ends_one_module_is_that_module(tmp_path: Path):
         "app/__init__.py": "",
         "app/core.py": "def helper():\n    return 1\n",
         "other.py": "def helper():\n    return 2\n",
-        "a.py": "from app.core import helper\n",
-        "b.py": "from app.core import helper\n",
+        # Not beside `app`, so only the dotted tail can find it.
+        "sub/__init__.py": "",
+        "sub/a.py": "from app.core import helper\n",
+        "sub/b.py": "from app.core import helper\n",
     }
 
     assert _consumer_families(_new_project(tmp_path, files)) == [
-        ("helper", "pkg.app.core", {"pkg.a", "pkg.b"})
+        ("helper", "pkg.app.core", {"pkg.sub.a", "pkg.sub.b"})
+    ]
+
+
+def test_the_file_beside_a_script_wins_over_another_of_the_same_name(tmp_path: Path):
+    """Two `_helpers.py` in the tree: the name ends both, and the one beside the
+    importers is the one a script gets."""
+    files = {
+        "_helpers.py": "def walk(node):\n    return node\n",
+        "a.py": "from _helpers import walk\n",
+        "b.py": "from _helpers import walk\n",
+    }
+    root = _scripts(tmp_path, files)
+    (root / "pkg" / "_helpers.py").write_text("def walk(node):\n    return None\n")
+
+    assert _consumer_families(root) == [("walk", "tools._helpers", {"tools.a", "tools.b"})]
+
+
+def test_a_module_named_in_full_is_itself_whatever_sits_beside_the_importer(tmp_path: Path):
+    """`from pkg import walk` inside `pkg` is the package, not `pkg/pkg.py`."""
+    files = {
+        "__init__.py": "def walk(node):\n    return node\n",
+        "pkg.py": "def walk(node):\n    return None\n",
+        "a.py": "from pkg import walk\n",
+        "b.py": "from pkg import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("walk", "pkg", {"pkg.a", "pkg.b"})
     ]
 
 
@@ -474,7 +504,7 @@ def test_an_import_inside_a_function_hands_nothing_on(tmp_path: Path):
     whatever else `m` binds. The control moves the import to module scope, under a
     `try`, and is followed."""
     local = "def f():\n    from pkg.tree import walk\n    return walk\n"
-    module = "try:\n    from pkg.tree import walk\nexcept ImportError:\n    raise\n"
+    module = "try:\n    import nothing\nexcept ImportError:\n    from pkg.tree import walk\n"
     files = {
         "tree.py": "def walk(node):\n    return node\n",
         "bush.py": "def walk(node):\n    return None\n",
@@ -534,6 +564,21 @@ def test_a_definition_reached_beside_an_outside_source_is_the_home(tmp_path: Pat
 
     assert _consumer_families(_new_project(tmp_path, files)) == [
         ("walk", "pkg.tree", {"pkg.a", "pkg.either"})
+    ]
+
+
+def test_a_renamed_import_beside_a_plain_one_hands_on_only_the_plain_one(tmp_path: Path):
+    """`pkg.again` binds `walk` from `pkg.bush`; its `walk as stroll` from `pkg.tree`
+    is another name and no source of `walk`."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "again.py": "from pkg.tree import walk as stroll\nfrom pkg.bush import walk\n",
+        "a.py": "from pkg.again import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("walk", "pkg.bush", {"pkg.a", "pkg.again"})
     ]
 
 
