@@ -428,8 +428,8 @@ def _unless_emptied(
 ) -> str | None:
     if content is None or pending.key(path) in linked:
         return content
-    final = pending.read_text(path)
-    return None if final is not None and nothing_left(final, path.suffix) else content
+    # Writes land in order, so the last client to strip the file decides.
+    return None if nothing_left(content, path.suffix) else content
 
 
 def run_install(
