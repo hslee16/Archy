@@ -17,6 +17,50 @@ Unreadable or oversized sources are skipped and listed as unparsed, a discovered
 must be a regular file of at most 1 MiB inside its repository, and globs are limited to 512
 characters: see [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
 
+### Symlinked `.py` files
+
+A `.py` symlink to a file the scan also reads is another name for that file's module,
+not a module of its own. `pkg/alias.py -> real.py` adds no `pkg.alias`, and an import of
+`pkg.alias` is an edge to `pkg.real`. Three kinds of link stay modules: a package's
+`__init__.py`, a link named `test_*.py`, `*_test.py` or `conftest.py` (pytest collects
+those by name, so `archy affected` selects them at their own path), and a link to a file
+outside the project, which is named for where it sits and whose source is not read (two
+such links to one outside file are one module, and the second its alias).
+
+A file that is several modules is still one file: `duplicates` and `coupling` report it
+as the module that sits at it. When only links to it are modules, they report the
+package (each package, in `coupling`, when two share an `__init__.py`) before a
+test-named link. Links of equal standing (two test-named links to one outside file) are
+each reported. `score` counts its functions once for each module.
+
+Known limits:
+
+- **Use the module's name in `archy.yaml` and `simulate`, not the link's.** A layer
+  pattern that names only the link (`pkg.alias`) matches nothing, and `check` reports
+  that layer as empty. `simulate --add app.x:pkg.alias` reports `pkg.alias` as
+  unresolved. A path (`pkg/alias.py`) works in `simulate`, because a path is followed to
+  the file.
+- **Relative imports are read where the file is, not where the link is.** With
+  `svc/base.py -> ../common/base.py` and `from . import config` in it, Python gives
+  `import svc.base` the module `svc.config`, and archy records `common.config`. A change
+  to `svc/config.py` then selects no test through `svc.base`. Test-named links and
+  linked `__init__.py` files are read where they sit, so they do not have this limit.
+- **A link that is a test only by its directory or by `affected --filter` is still an
+  alias.** `tests/case.py -> ../suites/checks.py` is not selected, though an ordinary
+  file `tests/case.py` would be: only the file name decides, as it does for pytest, and
+  module names are decided before any filter is read. Name such a link `test_*.py` or
+  `*_test.py`.
+- **An edit to a file outside the project is not a change to the link.** With
+  `pkg/linked.py -> ../../shared/real.py`, `affected --since` lists `pkg.linked` when the
+  link itself is added or pointed elsewhere. It does not when only `shared/real.py` is
+  edited, even in the same repository, because that path is outside the project.
+- **One file that is two packages gets two headers.** When `a/__init__.py` and
+  `b/__init__.py` link to one file, `conventions --emit-headers` has a header for each
+  and the file holds one. Where the two differ, `--write` puts in one of them and
+  `--check` then reports the other as stale, so headers cannot be kept on such a file.
+  `affected`, `impact` and `coupling` treat a change to that file as a change to both
+  packages.
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:

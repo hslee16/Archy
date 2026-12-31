@@ -482,12 +482,20 @@ def _fold_group(group: list[Module]) -> list[Module]:
     """The modules one file makes, the others' names held as aliases of the first.
 
     A package is never an alias: it has submodules and relative imports of its own.
+    Nor is a file pytest collects by its own name, so `affected` can select it (#1820).
     """
     kept = [m for m in group if m.is_package] or group[:1]
+    kept += [m for m in group if m not in kept and _pytest_collects(m)]
     aliases = tuple(m.qualname for m in group if m not in kept)
     if not aliases:
         return kept
     return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _pytest_collects(module: Module) -> bool:
+    """Whether the file is named `test_*.py`, `*_test.py` or `conftest.py`, as pytest looks for."""
+    name = module.path.name
+    return name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
 
 
 def _warn_skipped(modules: list[Module], resolved_root: Path) -> None:

@@ -200,31 +200,40 @@ def resolve_modules(
     seen: set[str] = set()
     unresolved: list[str] = []
     for ref in refs:
-        qualname = _resolve_one(ref, internal_nodes, path_index, base)
-        if qualname is None:
+        qualnames = _resolve_one(ref, internal_nodes, path_index, base)
+        if not qualnames:
             unresolved.append(ref)
-        elif qualname not in seen:
-            resolved.append(qualname)
-            seen.add(qualname)
+        resolved.extend(q for q in qualnames if q not in seen)
+        seen.update(qualnames)
     return resolved, unresolved
 
 
-def _path_index(graph: nx.DiGraph, internal_nodes: set[str]) -> dict[Path, str]:
-    index: dict[Path, str] = {}
-    for n in internal_nodes:
+def _path_index(graph: nx.DiGraph, internal_nodes: set[str]) -> dict[Path, dict[str, Path]]:
+    """`{file, links followed: {module: its own path}}`.
+
+    Links can give one file several modules: two packages whose `__init__.py`
+    link to it, or a test file that is a link to it (#1820).
+    """
+    index: dict[Path, dict[str, Path]] = {}
+    for n in sorted(internal_nodes):
         raw = graph.nodes[n].get("path")
         if raw:
-            index[Path(raw).resolve()] = n
+            index.setdefault(Path(raw).resolve(), {})[n] = Path(raw)
     return index
 
 
 def _resolve_one(
-    ref: str, internal_nodes: set[str], path_index: dict[Path, str], base: Path
-) -> str | None:
-    """A qualname if `ref` is one, else the qualname of the module at path `ref`."""
+    ref: str, internal_nodes: set[str], path_index: dict[Path, dict[str, Path]], base: Path
+) -> list[str]:
+    """`ref` if it is a qualname, else the modules of the file at path `ref`.
+
+    The module that sits at `ref` itself comes first, then the others in name order.
+    """
     if ref in internal_nodes:
-        return ref
+        return [ref]
     candidate = Path(ref)
     if not candidate.is_absolute():
         candidate = base / candidate
-    return path_index.get(candidate.resolve())
+    sharing = path_index.get(candidate.resolve(), {})
+    here = candidate.parent.resolve() / candidate.name
+    return sorted(sharing, key=lambda name: sharing[name] != here)
