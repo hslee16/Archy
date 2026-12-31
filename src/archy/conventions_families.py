@@ -409,13 +409,13 @@ class _Homes:
         """The project module `source` means in `importer`: itself, or the file beside
         the importer that a script imports by its bare name (`from _helpers import x`).
 
-        Only a script reads a bare name that way. A module inside a package (its
-        parent is a module too) means the top-level `json` by `from json import x`,
-        whatever file sits beside it.
+        Only a script reads a bare name that way, and its own directory comes
+        first. A module inside a package (its parent is a module too) means the
+        top-level `json` by `from json import x`, whatever file sits beside it.
         """
         parent = importer.rpartition(".")[0]
         beside = f"{parent}.{source}"
-        script = parent not in self._modules and source not in self._modules
+        script = parent not in self._modules
         return beside if script and beside in self._modules else source
 
     def of(self, source: str, name: str, importer: str) -> str | None:
