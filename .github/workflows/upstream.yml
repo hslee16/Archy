@@ -16,6 +16,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/upstream.yml
+      - scripts/ceilings.py
 
 permissions:
   contents: read
@@ -54,7 +55,8 @@ jobs:
           # v8.3.3 -> v8.5.1"); the job summary keeps those lines.
           uv lock --upgrade 2>&1 | tee "$RUNNER_TEMP/upgrade.txt"
           {
-            echo "### Newer than uv.lock (Python $UV_PYTHON)"
+            # One resolve covers every Python, so both legs list the same lines.
+            echo "### Newer than uv.lock"
             echo '```'
             grep -E '^(Updated|Added|Removed) ' "$RUNNER_TEMP/upgrade.txt" || echo "nothing"
             echo '```'
@@ -63,3 +65,16 @@ jobs:
 
       - name: Run the suite
         run: uv run --no-sync pytest -q
+
+  # The resolve above stays inside the declared ranges, and Dependabot is told
+  # to leave import-linter and mcp's next major alone, so a release above a
+  # ceiling would otherwise go unannounced (#765).
+  ceilings:
+    name: no release is above a declared ceiling
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare each ceiling in pyproject.toml with the newest release on PyPI
+        run: python3 scripts/ceilings.py

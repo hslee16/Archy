@@ -30,13 +30,20 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
     runs = [step.get("run", "") for step in job["steps"]]
 
     assert triggers["schedule"], "nothing would run it"
-    resolve = next(step for step in job["steps"] if "uv lock --upgrade" in step.get("run", ""))
+    [resolve] = [step for step in job["steps"] if "uv sync" in step.get("run", "")]
+    # The commands only: the script's comments name these commands too, and a
+    # check on the whole text passed with the upgrade itself removed.
+    commands = [line.strip() for line in resolve["run"].splitlines()]
+    commands = [line for line in commands if line and not line.startswith("#")]
+    upgrade = 'uv lock --upgrade 2>&1 | tee "$RUNNER_TEMP/upgrade.txt"'
     # The lock is rewritten to the newest versions, then installed as rewritten.
-    assert resolve["run"].index("uv lock --upgrade") < resolve["run"].index("uv sync --extra")
+    assert commands.index(upgrade) < commands.index("uv sync --extra contracts")
     assert "git checkout" not in resolve["run"] and "--frozen" not in resolve["run"]
     # The resolve is piped to tee: without pipefail its failure would be lost.
-    assert resolve["run"].index("set -o pipefail") < resolve["run"].index("uv lock --upgrade")
-    # Each leg resolves for its own interpreter, or both would test one.
+    assert commands.index("set -o pipefail") < commands.index(upgrade)
+    # The job summary lists what moved, from the resolve's own output.
+    assert any(line.startswith("grep -E '^(Updated|Added|Removed) '") for line in commands)
+    # Each leg installs for its own interpreter, or both would test one.
     assert resolve["env"] == {"UV_PYTHON": "${{ matrix.python }}"}
     # The whole suite, on the environment just resolved: no marker, no re-sync.
     assert runs[-1] == "uv run --no-sync pytest -q"
@@ -53,6 +60,18 @@ def test_dependabot_leaves_alone_the_two_packages_ci_needs_where_the_lock_has_th
     ignored = {rule["dependency-name"]: rule.get("update-types") for rule in entry["ignore"]}
 
     assert ignored["import-linter"] is None  # every update
+    assert ignored["grimp"] is None  # import-linter's own library moves with it
     assert ignored["mcp"] == ["version-update:semver-major"]
     assert entry["allow"] == [{"dependency-type": "all"}]
     assert entry["directory"] == "/"
+
+
+def test_a_release_above_a_ceiling_is_announced_by_the_weekly_workflow():
+    """Dependabot is told to ignore import-linter, so it no longer opens the
+    pull request that said a release above the ceiling exists (#765)."""
+    job = _load("workflows/upstream.yml")["jobs"]["ceilings"]
+    runs = [step["run"] for step in job["steps"] if "run" in step]
+
+    assert runs == ["python3 scripts/ceilings.py"]
+    assert "continue-on-error" not in job and "if" not in job
+    assert all("continue-on-error" not in step and "if" not in step for step in job["steps"])

@@ -12,11 +12,15 @@ updates:
     # them fresh.
     allow:
       - dependency-type: "all"
-    # Two packages stay where the lock has them, because CI relies on it:
-    # the lock is the only run on the bottom of the import-linter range (the
+    # import-linter and mcp stay where the lock has them, because CI relies on
+    # it: the lock is the only run on the bottom of the import-linter range (the
     # `import-linter range top` job covers the top, #765), and the only run of
     # the whole suite on mcp 1.x (the `mcp 2.x` jobs cover the other major).
     # Moving either here would drop that coverage without a word (#1889).
+    # grimp is the library import-linter is built on, and each import-linter
+    # release sets the grimp it needs, so it stays with it.
+    # The cost: Dependabot no longer says when a release lands above one of
+    # these ceilings. The `ceilings` job in upstream.yml says it instead.
     ignore:
       - dependency-name: "import-linter"
       - dependency-name: "grimp"
