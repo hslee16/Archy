@@ -17,7 +17,7 @@ import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import Refusal, _layer_config_errors, format_option, main, path_argument
+from archy.cli_app import Refusal, format_option, main, path_argument
 from archy.cli_render_check import (
     ContractsOutcome,
     _contracts_handoff_to_text,
@@ -46,7 +46,7 @@ from archy.contracts import (
 )
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import LayerConfigError, ScanTooLargeError
+from archy.graph_models import LayerConfigError
 from archy.graph_namespace import NamespaceGap
 from archy.layers_check import (
     compute_coverage,
@@ -101,7 +101,6 @@ from archy.scan_config import (
     help="Explicit import-linter config path for --contracts (default: discovered, else derived "
     "from the `forbid:` rules of the config being checked).",
 )
-@_layer_config_errors
 def check(
     path: Path,
     config_path: Path | None,
@@ -208,11 +207,8 @@ def _check_scan(
     with_contracts: bool,
     contracts_config: Path | None,
 ) -> _CheckRun:
-    try:
-        scan = scan_kwargs(config)
-        g = build_graph(path, **scan)
-    except ScanTooLargeError as exc:
-        raise Refusal(str(exc)) from exc
+    scan = scan_kwargs(config)
+    g = build_graph(path, **scan)
     violations = find_violations(g, config)
     reach_violations = find_reach_violations(g, config)
 

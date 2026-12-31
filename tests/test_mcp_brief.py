@@ -247,7 +247,7 @@ def test_brief_survives_a_malformed_config_and_says_why_coverage_is_absent(tmp_p
 
 def test_brief_cli_agrees_with_mcp_on_a_malformed_config(tmp_path: Path):
     """The CLI hand-rolls its own brief flow, so it had the same unreachable
-    catch behind `_graph_kwargs_or_exit`. Both surfaces must produce the
+    catch behind a helper that refused first. Both surfaces must produce the
     briefing with the same coverage_error, not one briefing and one exit."""
     from click.testing import CliRunner
 

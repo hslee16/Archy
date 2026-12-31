@@ -17,7 +17,9 @@ archy:owns        graph_kwargs, health_kwargs, resolve_exclude_type_checking,
 archy:mirrored-by health_kwargs -> archy.cli_health, archy.mcp_runs_health,
                   resolve_exclude_type_checking -> archy.cli_history,
                   archy.mcp_runs_check, resolve_run_all -> archy.cli_graph,
-                  archy.mcp_runs_graph, scan_kwargs -> archy.cli_check,
+                  archy.mcp_runs_graph, scan_args -> archy.cli_app,
+                  archy.cli_conventions, archy.cli_git, archy.cli_history,
+                  archy.cli_install, scan_kwargs -> archy.cli_check,
                   archy.mcp_runs_brief, archy.mcp_runs_check
 """
 

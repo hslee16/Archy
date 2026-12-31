@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 
 import pytest
-from click import ClickException
 from click.testing import CliRunner
 
 from archy.cli import main
@@ -133,7 +132,9 @@ def test_library_refuses_before_parsing(project: Path, no_census, module: str | 
 def test_header_rediscovery_refuses_before_writing(project: Path):
     report = compute_conventions(project)
     before = {p: p.read_bytes() for p in (project / "pkg").glob("*.py")}
-    with pytest.raises(ClickException) as caught:
+    # The group turns it into the one-line refusal; the helper only has to raise it
+    # before anything is written.
+    with pytest.raises(ScanTooLargeError) as caught:
         _emit_headers(report, project, write=True, check=False, fmt="text", include_tests=False)
     assert str(caught.value) == _message(project)
     assert {p: p.read_bytes() for p in before} == before
