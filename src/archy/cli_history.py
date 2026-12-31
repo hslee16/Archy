@@ -66,6 +66,7 @@ from archy.graph_assemble import (
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import (
+    commit_timestamp,
     git_metadata,
     read_with_skipped,
     record_warning,
@@ -322,7 +323,14 @@ def _record_score(
 ) -> None:
     commit, branch = context
     append_history(
-        history_path, row_from_score(s, commit=commit, branch=branch, internal_only=internal_only)
+        history_path,
+        row_from_score(
+            s,
+            commit=commit,
+            branch=branch,
+            committed_at=commit_timestamp(history_path.parent.parent, commit),
+            internal_only=internal_only,
+        ),
     )
 
 

@@ -360,6 +360,7 @@ class TrendRow(BaseModel):
     timestamp: str
     commit: str | None
     branch: str | None
+    committed_at: str | None = None
     internal_only: bool | None = None
     archy_version: str | None = None
     score: TrendRowScore

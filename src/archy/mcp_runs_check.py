@@ -23,6 +23,7 @@ from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import (
+    commit_timestamp,
     git_metadata,
     record_warning,
     row_from_score,
@@ -211,7 +212,13 @@ def run_score(
         unrecorded = record_warning(path, commit)
         append_history(
             history_path,
-            row_from_score(score, commit=commit, branch=branch, internal_only=internal_only),
+            row_from_score(
+                score,
+                commit=commit,
+                branch=branch,
+                committed_at=commit_timestamp(path, commit),
+                internal_only=internal_only,
+            ),
         )
 
     return ScorePayload(
