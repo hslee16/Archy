@@ -44,7 +44,8 @@ class Cycle(BaseModel):
     # is what `exclude_type_checking` does (#520).
     type_checking_edges: int = 0
     # How many of `edges` are deferred, and whether the cycle can fail at import
-    # time: False only when dropping the deferred edges leaves no cycle (#1191).
+    # time: False only when dropping the deferred and TYPE_CHECKING-only edges
+    # leaves no cycle (#1191, #1919).
     # A label and an ordering; the cycle still counts.
     deferred_edges: int = 0
     import_time: bool = True
