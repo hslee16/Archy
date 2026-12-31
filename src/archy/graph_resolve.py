@@ -164,15 +164,40 @@ def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) ->
     project resolves beside the importer. Only a directory that is not itself a package
     gets it, and only when the name's first part is a module that directory holds; a
     name the project already defines keeps its meaning.
+
+    Not read as a sibling (#1928): a standard-library name, the importer itself
+    (`from redis import Redis` in `redis.py` means the installed one), and, outside a
+    test directory, anything in a directory inside a regular package, whose modules
+    are imported by their dotted names.
     """
     head = module.partition(".")[0]
+    if head in sys.stdlib_module_names:
+        return module
     if not _is_bare_foreign_head(head, module, internal_qualnames):
         return module
     folder = source.rpartition(".")[0]
-    if not folder or folder in internal_qualnames:
+    if not _is_path_entry(folder, internal_qualnames):
         return module
     sibling = f"{folder}.{head}"
-    return f"{folder}.{module}" if sibling in internal_qualnames else module
+    if sibling == source or sibling not in internal_qualnames:
+        return module
+    return f"{folder}.{module}"
+
+
+def _is_path_entry(folder: str, internal_qualnames: set[str]) -> bool:
+    """Whether a bare name may resolve inside `folder`."""
+    if not folder or folder in internal_qualnames:
+        return False
+    return not _is_inside_a_package(folder, internal_qualnames)
+
+
+def _is_inside_a_package(folder: str, internal_qualnames: set[str]) -> bool:
+    """True when a directory above `folder` is a package, unless it holds tests,
+    which pytest puts on `sys.path` whatever lies above."""
+    parts = folder.split(".")
+    if not {"test", "tests"}.isdisjoint(parts):
+        return False
+    return any(".".join(parts[:end]) in internal_qualnames for end in range(1, len(parts)))
 
 
 def resolve_from_import(
