@@ -38,6 +38,13 @@ from archy.state_paths import guard_state_file, read_saved
 _STRICT_GATE_NOT_RECORDED = "the strict gate failed"
 
 
+def _strict_record_skipped(record: bool, gate_failed: bool) -> str | None:
+    """Why a strict gate keeps this run out of history, when it does."""
+    if record and gate_failed:
+        return _STRICT_GATE_NOT_RECORDED
+    return None
+
+
 class HistoryRow(BaseModel):
     model_config = ConfigDict(frozen=True)
 

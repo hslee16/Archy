@@ -21,7 +21,7 @@ from archy.diff_since import baseline_at_ref
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import (
-    _STRICT_GATE_NOT_RECORDED,
+    _strict_record_skipped,
     git_metadata,
     record_warning,
     row_from_score,
@@ -206,9 +206,7 @@ def run_score(
         else None
     )
 
-    record_skipped = (
-        _STRICT_GATE_NOT_RECORDED if record and gate is not None and not gate.passed else None
-    )
+    record_skipped = _strict_record_skipped(record, _gate_failed(gate))
     unrecorded = None
     if record and record_skipped is None:
         commit, branch = git_metadata(path)
@@ -231,6 +229,11 @@ def run_score(
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
+
+
+def _gate_failed(gate: ScoreGate | None) -> bool:
+    """A strict gate ran (it is `None` otherwise) and did not pass."""
+    return gate is not None and not gate.passed
 
 
 def run_score_comparison(
