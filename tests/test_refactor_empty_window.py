@@ -56,12 +56,17 @@ def test_text_header_says_the_ranking_is_structural_only(repo: Path):
     assert "(structural-only: no commits in the --since window)" in out.splitlines()[0]
 
 
-def test_mcp_carries_the_same_note_and_rationale(repo: Path):
+def test_mcp_carries_the_note_with_its_own_argument_and_the_same_rationale(repo: Path):
     payload = run_what_to_refactor_next(
         repo, lens="fused", top_n=10, since="HEAD", min_risk=0.0
     ).model_dump()
     assert payload["priorities"]
-    assert "No commits in the --since window (HEAD)" in payload["note"]
+    # The tool takes `since`; `--since` is a flag this caller cannot pass (#1804).
+    assert payload["note"] == (
+        "No commits in the since window (HEAD), so the churn lens was not evaluated "
+        "and these rows are ranked on structure alone. "
+        "Widen the window or omit since to use full history."
+    )
     assert all("not a churn hotspot" not in p["rationale"] for p in payload["priorities"])
 
 

@@ -403,7 +403,11 @@ def _try_collect_detailed(
 
 
 def _classify_module(
-    qualname: str, shadows: frozenset[str], *, include_tests: bool
+    qualname: str,
+    shadows: frozenset[str],
+    *,
+    include_tests: bool,
+    tests_option: str = "--include-tests",
 ) -> tuple[str, str]:
     """Which partition bucket `qualname` falls in, and why, in ONE check order.
 
@@ -418,7 +422,8 @@ def _classify_module(
     if _is_nonsource_module(qualname):
         return "nonsource", "set aside: under a dot-directory, not library source"
     if not include_tests and _is_test_module(qualname):
-        return "test", "set aside: a test module -- pass --include-tests to census it"
+        # `tests_option` is the caller's own spelling: a CLI flag or an MCP argument.
+        return "test", f"set aside: a test module -- pass {tests_option} to census it"
     if shadows:
         # _inner_names_by_prefix groups shadows by the first two components.
         root_of = ".".join(qualname.split(".", 2)[:2])
