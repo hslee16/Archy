@@ -12,13 +12,35 @@ jobs:
   build:
     name: Build distributions
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The wait for the commit's checks is at most 20 minutes of this.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read # the gate below reads the commit's check runs
     steps:
       # Actions are pinned to full commit SHAs, not tags or branches. A mutable
       # ref lets whoever controls it run arbitrary code in the publish pipeline;
       # that is how LiteLLM and Telnyx were compromised in 2026. Dependabot
       # bumps these and keeps the trailing version comment in sync.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A `workflow_dispatch` from a branch has no tag to compare the version
+      # with, so it would publish whatever that branch's pyproject.toml says
+      # (#1888). Dispatch it on the tag instead.
+      - name: Refuse a run that is not on a tag
+        if: github.ref_type != 'tag'
+        run: |
+          echo "publish runs on a release tag, not on $GITHUB_REF" >&2
+          exit 1
+
+      # Nothing else ties a release to CI: this workflow starts from the release
+      # event and would upload a commit whose tests failed or never ran (#1888).
+      # It waits while a check is still running, since a release is often cut
+      # minutes after the merge.
+      - name: Check the commit passed the checks main requires
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/required_checks.py
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -43,6 +65,15 @@ jobs:
 
       - name: Build sdist and wheel
         run: uv build
+
+      # The wheel that is uploaded is the wheel that was installed and run:
+      # `Fresh-install smoke` builds its own on pushes to main (#1888).
+      - name: Install the built wheel into a fresh environment and run it
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/release-smoke"
+          . "$RUNNER_TEMP/release-smoke/bin/activate"
+          uv pip install dist/*.whl
+          python tests/smoke_install.py
 
       - name: Upload built distributions
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
