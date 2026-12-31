@@ -28,6 +28,8 @@ The server is backed by a persistent parse cache (`.archy/index.db`): each tool 
 
 Refactor priorities label a module as a hotspot only when its CC x churn score is at least 5% of the project maximum. Lower scores keep their fused rank but lose the hotspot lens and its rationale; rows below both labeling floors have empty `lenses` and a neutral rationale. The behavioral MCP view returns only qualifying hotspots, while the standalone `archy hotspots` CLI command retains all positive scores.
 
+Both `impact` and `affected` report `opaque_sites_outside` separately from `opaque_sites`: unreadable runtime import sites outside the static selection may hide dependents of the changed modules. The list is capped, with `opaque_sites_outside_omitted` reporting the rest. Written prefix matches are ranked first, not resolved as edges or used to select extra tests. `opaque_sites_caveat` qualifies the static selection as a lower bound when this matters. The warning is included in text, JSON and MCP; quiet affected sends it to stderr.
+
 The server also exposes a `loop` **prompt** with the agent feedback-loop playbook (snapshot at start, impact before edit, diff after edit). Discoverable via the standard MCP `prompts/list` call. See [`docs/AGENT_LOOP.md`](AGENT_LOOP.md) for the human-readable version.
 
 The `archy mcp` server still keeps a debounced filesystem watcher warming `.archy/index.db` so graph builds stay fast, and every tool syncs on demand so a result is never stale. The index-freshness readout that used to be the `archy_status` MCP tool is now the CLI `archy index status` (#267): freshness is diagnostic plumbing an agent rarely needs mid-task, not a per-edit decision.

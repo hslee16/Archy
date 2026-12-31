@@ -167,6 +167,8 @@ HEAD` from `PATH` to produce project-relative paths. `archy impact` and MCP
 
 The tests to run include a changed test file itself, and a changed `conftest.py` selects the test files in its directory and below. A `conftest.py` archy does not scan (for example a root one in a `src/` layout) is reported as unresolved and selects nothing. When a changed `conftest.py` applies to every test file, the output says so (`whole_suite_reason` in `--json` and MCP, a `#` line on stderr with `--quiet`). A selection holding only changed files not named `test_*.py` or `*_test.py` (a helper under `tests/`) carries the same `empty_caveat` as an empty one.
 
+Both `impact` and `affected` report `opaque_sites_outside` separately from `opaque_sites`: unreadable runtime import sites outside the static selection may hide dependents of the changed modules. The list is capped, with `opaque_sites_outside_omitted` reporting the rest. Written prefix matches are ranked first, not resolved as edges or used to select extra tests. `opaque_sites_caveat` qualifies the static selection as a lower bound when this matters. The warning is included in text, JSON and MCP; quiet affected sends it to stderr.
+
 **Files that select the whole suite.** A lockfile, `pyproject.toml`, a shared data file or a settings file read by string can break any test and has no import edge. List them in `archy.yaml`:
 
 ```yaml
