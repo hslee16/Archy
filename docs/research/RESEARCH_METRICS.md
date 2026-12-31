@@ -1158,10 +1158,17 @@ after a prompt change: "Initial G3 trials achieved 85.7% MCP adoption;
 an improved prompt with checklist-at-END formatting ... achieved 100%
 adoption (31/31 trials), increasing mean G3 ACS from 96.6% to 99.4%".
 
-Across all three task groups the tool was mostly not called: "Despite
+Pooled over the three task groups the tool was not called in most
+trials (51 of the 88 in the graph condition): "Despite
 an explicit system prompt instruction to call get_architectural_context
 before editing any file, 58.0% of Condition C trials made zero MCP
-calls". Over the whole condition, "When the tool was used, mean ACS was
+calls". The non-use is all in two groups. Adoption was 22.2% (6/27) on
+G1, 0.0% (0/30) on G2 and, after the prompt change, 100% (31/31) on G3,
+the hidden-dependency group and the only one where the tool raised
+coverage. The paper reads the G1 and G2 behaviour as "a rational
+heuristic", since search alone already reaches about 80% there, and it
+marks the G2 zero as the problem, those tasks being what the tool was
+designed for. Over the whole condition, "When the tool was used, mean ACS was
 99.5%", and when it was skipped coverage was "indistinguishable from
 the Vanilla baseline". The paper calls this "A critical secondary
 finding" in its abstract and, in its discussion, "the most practically
@@ -1169,16 +1176,17 @@ significant finding in this study" ("The 61% tool-ignore rate"; it
 carries both 58.0% and 61%). The outcome is coverage, not correctness:
 "ACS does not measure implementation correctness".
 
-The paper itself concludes "Our results support the Navigation Paradox
+The paper's discussion says "Our results support the Navigation Paradox
 hypothesis". Its design cannot show the part of that hypothesis about
 context windows, since one model was used throughout.
 
 So the paper is evidence that a graph lookup finds non-obvious files,
 and that an instruction to use the tool is often not enough to get it
-used. The second half is close to archy's own result
-([`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md), the pull-surface rows):
-`conventions`, `conventions --module` and `contracts` were pulled in 0
-of 89, 0 of 24 and 0 of 38 runs.
+used. The second half resembles archy's own record
+([`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md)): over 132 agent
+transcripts `archy` was called in 84, with a median of zero calls
+before the first edit, and six attempts at getting a fact to the model
+came back with none positive.
 
 **c.2. LocAgent ablation (ACL 2025)**
 ([aclanthology:2025.acl-long.426][locagent]). The paper builds a
@@ -1188,9 +1196,13 @@ that the structured graph and its traversal tool matter for
 localization: removing graph traversal degrades module- and
 function-level localization, and a contain-only graph is near useless,
 so the import / inherit / invoke edges collectively carry the signal.
-This supports **archy's call-graph roadmap item as a high-impact,
-agent-facing addition** rather than a "nice to have", because a richer
-multi-edge graph is what the ablations reward.
+An earlier version of this note said this supports archy's call-graph
+item "as a high-impact, agent-facing addition". Corrected 2026-12-31
+(#1897): the gain from traversal is about five points of function-level
+Acc@10 (71.5 against 66.1) on one fine-tuned model with no significance
+test, removing keyword search costs far more (53.3), and edge types are
+not ablated one by one. Call edges in archy stand on their own use, not
+on this citation.
 
 > **Correction (2026-06 adversarial review, [#175]).** An earlier version
 > of this note claimed the paper ranks invoke edges *above* imports and
