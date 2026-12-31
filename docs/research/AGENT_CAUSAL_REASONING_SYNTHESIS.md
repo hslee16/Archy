@@ -72,24 +72,27 @@ single most quotable claim.
 
 ## 3. Does the 2025-2026 literature support the thesis? Mostly yes, with one caveat
 
-**Causal reasoning is genuinely the weak axis (supports the thesis).** Fresh benchmarks find LLMs
+**Causal reasoning is genuinely the weak axis (supports the thesis).** A NeurIPS 2024 benchmark study finds LLMs
 perform "level-1" causal reasoning, essentially pattern recall over causal-sounding language, and
-drop sharply on held-out causal tasks. The paper's abstract: "LLMs are only capable of performing
+show "a significant performance drop" on a benchmark built from text the models had not seen. The
+paper's abstract: "LLMs are only capable of performing
 shallow (level-1) causal reasoning, primarily attributed to the causal knowledge embedded in their
 parameters, but they lack the capacity for genuine human-like (level-2) causal reasoning"
-([*Unveiling Causal Reasoning in LLMs: Reality or Mirage?*][mirage], arXiv 2506.21215, preprint). The
+([*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage], arXiv
+2506.21215, NeurIPS 2024). The
 transformer autoregression objective is not inherently causal. This is direct empirical backing for
 "they predict tokens, not consequences."
 
-**Functional tests pass while architecture rots (supports the thesis, and is archy's exact niche).**
-The agentic-architecture writing argues the point archy was built around: agent-generated code can
-pass its tests while violating the architecture, so conformance has to be checked explicitly and not
-inferred from correct outputs. The two sources are an argument and a pattern, not a measurement:
-[*Architecture Without Architects*][arch-without] (arXiv 2604.04990) is a position paper that
-"combines a tool survey with an illustrative case study", and the
-[Architecture Fitness Function][fitness] page is a pattern-catalogue entry. Neither measures an
-improvement in conformance or modularity, and the sentence above is this note's paraphrase, not a
-quotation from either.
+**Structural correctness needs its own check (supports the thesis, and is archy's exact niche).**
+Two sources argue that architecture has to be checked explicitly and is not covered by behavioural
+tests. Both are argument, not measurement. [*Architecture Without Architects*][arch-without] (arXiv
+2604.04990) is a position paper that "combines a tool survey with an illustrative case study"; it
+argues that agents make architectural decisions nobody reviews, and proposes that "a conformance
+layer could compare the dependency graph of generated code against declared constraints". The
+[Architecture Fitness Function][fitness] page, a pattern-catalogue entry, puts it as "Tests verify
+behavioral correctness; fitness functions verify structural correctness." That agent-written code
+can pass its tests while violating the architecture is this note's inference from the two; neither
+source says it, and neither measures an improvement in conformance or modularity.
 
 **The benchmark-to-production gap is real (supports the thesis).** SWE-bench Verified passes 80%+
 for frontier models, but the same models score ~23% on SWE-bench Pro (held-out, multi-step,
@@ -101,13 +104,15 @@ that follows: evaluation should "measure real system behaviour, not synthetic be
 explicit failure-mode and longitudinal-drift tracking. That is the right shape for §10's open
 question, an archy-specific behavioural evaluation rather than another leaderboard number.
 
-**The KG-grounding result is the constructive lever (this is the actionable part).** The same
-literature that documents the causal weakness also documents the fix: grounding LLM reasoning in an
-**external structured graph** improves multi-hop reasoning and reduces hallucination, because the
-graph serves as an external memory the model can query
-([*Grounding LLM Reasoning with Knowledge Graphs*][kg-ground], arXiv 2502.13247;
-[*Graph-based Agent Memory*][graph-mem], arXiv 2602.05665). The Mind Map construct in
-[*Agentic Reasoning*][agentic-reason] (arXiv 2502.04644) says it in these words: "it can query the
+**Graph grounding is the constructive lever (this is the actionable part).** A separate line of
+work points at a fix: grounding LLM reasoning in an **external structured graph**. What each source
+supports differs. [*Grounding LLM Reasoning with Knowledge Graphs*][kg-ground] (arXiv 2502.13247)
+measures accuracy on a graph-reasoning benchmark, "at least 26.5% improvement over CoT baselines";
+it does not measure hallucination. [*Graph-based Agent Memory*][graph-mem] (arXiv 2602.05665) is a
+survey, and states without measuring that "Graph structures excel at precision and multi-hop
+reasoning" and that grounding outputs in structured memory mitigates hallucination. The Mind Map
+construct in [*Agentic Reasoning*][agentic-reason] (arXiv 2502.04644, ACL 2025) describes the graph
+as memory in these words: "it can query the
 Mind-Map as an external memory to retrieve relevant information and continue reasoning seamlessly".
 **An import/call dependency graph is
 exactly such a structure for the one causal sub-domain archy owns.** archy does not need the model to
@@ -119,11 +124,12 @@ The empirical record shows agents *can* maintain real systems **when wrapped in 
 explicit planning, accumulated-learning files ("every mistake becomes a rule"), and aggressive
 verification. A blog post reports that "At Anthropic, ~90% of Claude Code is written by Claude Code
 itself" and that Nubank used Devin for a multi-million-LOC ETL migration
-([Mason, *Coherence Through Orchestration, Not Autonomy*][mason]; a practitioner's essay, not a
-study). Separately, a mining study finds agents refactoring in real repositories, "analyzing 51 412
-refactoring instances across 12 256 pull requests and 14 998 commits"
-([*Agentic Refactoring: An Empirical Study*][agentic-refactor], arXiv 2511.04824); it says nothing
-about Anthropic or Nubank. The honest
+([Mason, *AI Coding Agents in 2026: Coherence Through Orchestration, Not Autonomy*][mason]; a
+practitioner's essay, not a study). Separately, a mining study finds agents refactoring in
+open-source Java projects, "analyzing 51 412 refactoring instances across 12 256 pull requests and
+14 998 commits" ([*Agentic Refactoring: An Empirical Study*][agentic-refactor], arXiv 2511.04824
+v2, accepted to TOSEM; v1 counted 15 451 instances); it says nothing about process, Anthropic or
+Nubank. The honest
 restatement is not "agents cannot maintain systems" but "**agents maintain systems only as well as
 the verification scaffolding around them.**" That restatement is *more* favourable to archy, not
 less: archy is a piece of that scaffolding (the structural-conformance verifier), and its value
@@ -262,20 +268,23 @@ not just a CodeScene-lineage nicety.
 The 2025-2026 evidence on review points the same way, and it is of two kinds that should not be
 read as one.
 
-- **Two preprints, mined from the AIDev dataset.** [*These Aren't the Reviews You're Looking
-  For*][reviews] (arXiv 2605.02273) finds that most AI-generated PRs receive no review, and that
+- **Two mining studies of the AIDev dataset.** [*These Aren't the Reviews You're Looking
+  For*][reviews] (arXiv 2605.02273, accepted to EASE 2026) finds that most AI-generated PRs receive no review, and that
   where there is review it is mostly by agents: "Of 39,122 total review comments, 71.58% (28,004) are
   authored by agents and 28.42% (11,118) by humans". [*Early-Stage Prediction of Review Effort in
-  AI-Generated PRs*][effort] (arXiv 2601.00753) studies 33,707 agent-authored PRs: 28.3% are merged
+  AI-Generated PRs*][effort] (arXiv 2601.00753 v3, the corrected version of an MSR 2026 paper)
+  studies 33,707 agent-authored PRs: 28.3% are merged
   within one minute of creation, and a model using only creation-time signals finds 76% of the
   high-effort PRs in the top 20% it ranks.
-- **Vendor telemetry, not papers.** LinearB's 2026 benchmarks report, built on its own product's
-  data, says "AI PRs wait 4.6x longer before review, but are reviewed 2x faster once picked up" and
-  that acceptance is "significantly lower than manual PRs (32.7% vs. 84.4%)" ([LinearB][linearb]).
-  Faros AI, also from its own telemetry, associates AI adoption with "PR review time increases 91%"
-  and "a 154% increase in average PR size" ([Faros AI][faros]). The Mason essay above attributes the
-  91% and 154% figures to Google's 2025 DORA report; that report was not opened here, so which of
-  the two is the origin is not settled. Note that 154% is a rise in average PR size alongside AI
+- **Vendor reports, not papers.** LinearB's 2026 benchmarks report, "created from an analysis of
+  8.1+ million pull requests from 4,800+ organizations worldwide", says "AI PRs wait 4.6x longer
+  before review – but are reviewed 2x faster once picked up" and that acceptance is "significantly
+  lower than manual PRs (32.7% vs. 84.4%)" ([LinearB][linearb]; the landing page was read, not the
+  report behind it). Faros AI, "Drawing on telemetry from over 10,000 developers across 1,255
+  teams", reports that with AI adoption "PR review time increases 91%" alongside "a 154% increase in
+  average PR size" ([Faros AI][faros]). Faros presents both as findings of its own report. The
+  Mason essay above gives the same figures as Google's 2025 DORA report; that report was not opened
+  here. Note that 154% is a rise in average PR size alongside AI
   adoption, not a comparison of agent PRs with human PRs.
 
 On that evidence the bottleneck has moved from writing to **reading and judging**. The
@@ -470,7 +479,7 @@ archy's own prior synthesis (this note builds on, does not replace):
 [tianpan]: https://tianpan.co/blog/2026-04-09-agentic-coding-production-swebench-gap
 [reviews]: https://arxiv.org/html/2605.02273v1
 [effort]: https://arxiv.org/pdf/2601.00753
-[agentic-refactor]: https://arxiv.org/html/2511.04824v1
+[agentic-refactor]: https://arxiv.org/abs/2511.04824v2
 [mason]: https://mikemason.ca/writing/ai-coding-agents-jan-2026/
 [linearb]: https://linearb.io/resources/software-engineering-benchmarks-report
 [faros]: https://www.faros.ai/blog/ai-software-engineering
