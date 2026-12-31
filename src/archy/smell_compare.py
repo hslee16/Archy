@@ -37,7 +37,7 @@ archy:mirrored-by SmellDiff -> archy.cli_render_history, archy.diff,
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
@@ -193,7 +193,7 @@ def compare_smells(
         return SmellDiff(not_compared=FINDINGS_ONLY_NO_SMELLS if findings_only else NO_SMELL_DATA)
     if changed := _measured_differently(baseline, current):
         return SmellDiff(not_compared=changed)
-    pairs, old, new = _pair(list(baseline.records), list(current.records))
+    pairs, old, new, guessed = _pair(list(baseline.records), list(current.records))
     # A finding is not called new or gone when the other side could not read its file.
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
@@ -204,7 +204,7 @@ def compare_smells(
         gained=_findings(gained),
         cleared=_findings(cleared),
         possibly_moved=_possibly_moved(cleared, gained),
-        worsened=_worsened(pairs),
+        worsened=_worsened(pairs, guessed),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
         newly_unsuppressed=_findings(exposed),
         skipped=_by_path(*baseline.skipped, *current.skipped),
@@ -221,14 +221,18 @@ def _suppression_changes(
     return hidden, exposed
 
 
-def _worsened(pairs: list[tuple[SmellRecord, SmellRecord]]) -> tuple[WorsenedSmell, ...]:
+def _worsened(
+    pairs: list[tuple[SmellRecord, SmellRecord]], guessed: set[Hashable]
+) -> tuple[WorsenedSmell, ...]:
     """Every smell is flagged above a limit, so a higher value is a worse one.
-    A suppressed finding is left out: it is not acted on, or is listed as exposed."""
+    A suppressed finding is left out: it is not acted on, or is listed as exposed.
+    So is a `guessed` key, where two values would not be of one function."""
     rose = sorted(
         (
             (before.finding, now.finding)
             for before, now in pairs
             if not (before.suppressed or now.suppressed)
+            and _edited(now) not in guessed
             and now.finding.value > before.finding.value
         ),
         key=lambda pair: _finding_order(pair[1]),
@@ -356,15 +360,28 @@ _PASSES: tuple[_Key, ...] = (_unchanged, _moved, _renamed, _edited, _suppressed_
 
 def _pair(
     old: list[SmellRecord], new: list[SmellRecord]
-) -> tuple[list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord]]:
-    """`(pairs, unmatched old, unmatched new)`, each record used at most once."""
+) -> tuple[
+    list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord], set[Hashable]
+]:
+    """`(pairs, unmatched old, unmatched new, guessed)`, each record used at most once.
+
+    `guessed` holds the edited-in-place keys that several leftovers share, such as two
+    functions of one name in a file: their pairs are by position alone.
+    """
     pairs: list[tuple[SmellRecord, SmellRecord]] = []
+    guessed: set[Hashable] = set()
     for key in _PASSES:
+        if key is _edited:
+            guessed = _shared(old) | _shared(new)
         matched, new = _pair_by(key, old, new)
         taken = {id(before) for before, _ in matched}
         old = [r for r in old if id(r) not in taken]
         pairs.extend(matched)
-    return pairs, old, new
+    return pairs, old, new, guessed
+
+
+def _shared(records: list[SmellRecord]) -> set[Hashable]:
+    return {key for key, n in Counter(map(_edited, records)).items() if n > 1}
 
 
 def _pair_by(

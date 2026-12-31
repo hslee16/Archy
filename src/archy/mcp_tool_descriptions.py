@@ -121,7 +121,7 @@ ARCHY_DIFF_DESCRIPTION = (
     "the modules of resolved items that are no longer scanned, since deleting a "
     "module clears its cycles and layer violations too). `smells` lists the function "
     "smells (as `archy_health`) "
-    "`gained` and `cleared`, a report that changes `strict` only with "
+    "`gained`, `cleared` and `worsened` (never fails), a report that changes `strict` only with "
     "`strict_smells=True` (needs `strict=True`; a baseline whose smells cannot be "
     "compared says so in `strict.smells_unchecked`); a moved "
     "or renamed function is not new, and when `compared` is false "

@@ -40,6 +40,30 @@ def test_a_suppressed_finding_that_rose_is_not_listed(tmp_path: Path):
     assert diff.worsened == ()
 
 
+def _twins(first: int, second: int) -> str:
+    """One name defined in both arms of an `if`, with the given parameter counts."""
+    a = ", ".join(f"a{i}" for i in range(first))
+    b = ", ".join(f"b{i}" for i in range(second))
+    return f"if A:\n    def f({a}):\n        return 1\nelse:\n    def f({b}):\n        return 2\n"
+
+
+def test_two_edited_functions_of_one_name_list_no_growth(tmp_path: Path):
+    """The 7-parameter one is deleted and the 9-parameter one shrinks to 8. Pairing
+    by position would read the survivor as 7 -> 8."""
+    one = "def f(a, b, c, d, e, g, h, i):\n    return 3\n"
+
+    diff = compare(tmp_path, {"m.py": _twins(7, 9)}, {"m.py": one})
+
+    assert len(diff.cleared) == 1
+    assert diff.worsened == ()
+
+
+def test_an_untouched_twin_does_not_hide_the_one_that_grew(tmp_path: Path):
+    diff = compare(tmp_path, {"m.py": _twins(6, 7)}, {"m.py": _twins(6, 8)})
+
+    assert [(w.before, w.after) for w in diff.worsened] == [(7, 8)]
+
+
 def _grown_repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / "pkg").mkdir(parents=True)
@@ -68,7 +92,7 @@ def test_every_surface_says_it_and_the_verdict_is_unchanged(tmp_path: Path):
     assert mcp is not None
     mcp = mcp.get("result", mcp)
 
-    assert "# smells: +0 gained, -0 cleared, 1 worsened\n" in text
+    assert "# smells: +0 gained, -0 cleared, 1 worsened (never fails)\n" in text
     assert "  * pkg/m.py:1 f: Excess Number of Function Arguments 5 -> 6 " in text
     assert "never fails the diff" not in text
     assert "smells worsened 1" in payload["summary"]["headline"]

@@ -315,13 +315,13 @@ def _diff_sdp_lines(result: DiffReport) -> list[str]:
 
 def _smell_summary(result: DiffReport, smells: SmellDiff) -> str:
     """The `# smells:` line. It calls itself advisory only when no flag fails on it."""
+    gated = result.strict is not None and result.strict.smells_gated
     counts = (
         (len(smells.newly_suppressed), "newly suppressed"),
         (len(smells.newly_unsuppressed), "no longer suppressed"),
-        (len(smells.worsened), "worsened"),
+        (len(smells.worsened), "worsened (never fails)" if gated else "worsened"),
     )
     changed = "".join(f", {n} {what}" for n, what in counts if n)
-    gated = result.strict is not None and result.strict.smells_gated
     advisory = "" if gated else " (report only, never fails the diff)"
     return (
         f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed}{advisory}"
