@@ -85,6 +85,9 @@ GIT_REV_PARSE_ARGS = frozenset(
         "--is-shallow-repository",
         "--verify",
         "--quiet",
+        # Prints where the index is, so a ref comparison can run on a copy of it (#1803).
+        "--git-path",
+        "index",
     }
 )
 GIT_LOG_ARGS = frozenset({"-M", "-z", "--name-status", "--format=", "--format=%H", "-1"})
