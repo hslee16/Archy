@@ -71,6 +71,8 @@ def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleVi
         **graph_kwargs(path),
         max_modules=resolve_max_modules(path),
         include_tests=include_tests,
+        # This caller passed an argument, not a flag (#1804).
+        tests_option="include_tests=true",
     )
 
 

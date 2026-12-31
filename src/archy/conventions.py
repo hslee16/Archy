@@ -174,8 +174,12 @@ def compute_module_view(
     extra_roots: Iterable[str] = (),
     max_modules: int | None = None,
     include_tests: bool = False,
+    tests_option: str = "--include-tests",
 ) -> ModuleView:
     """The complete, unranked picture of one module. See ModuleView.
+
+    `tests_option` is how the caller spells `include_tests` (a CLI flag by
+    default); the status of a test module set aside names it (#1804).
 
     Note that this parses EVERY module regardless of `include_tests`, because
     "who imports me" is a question about the whole project: a module imported
@@ -208,7 +212,9 @@ def compute_module_view(
 
     if module not in census.facts:
         return _missing_module_view(module, census)
-    return _collected_module_view(module, census, include_tests=include_tests)
+    return _collected_module_view(
+        module, census, include_tests=include_tests, tests_option=tests_option
+    )
 
 
 class _Census(NamedTuple):
@@ -221,7 +227,9 @@ class _Census(NamedTuple):
     unreadable: tuple[str, ...]
 
 
-def _collected_module_view(module: str, census: _Census, *, include_tests: bool) -> ModuleView:
+def _collected_module_view(
+    module: str, census: _Census, *, include_tests: bool, tests_option: str
+) -> ModuleView:
     """The view of a module the census collected."""
     facts = census.facts
     f = facts[module]
@@ -241,7 +249,9 @@ def _collected_module_view(module: str, census: _Census, *, include_tests: bool)
     gates, errors = _gates([f])
     return ModuleView(
         module=module,
-        status=_classify_module(module, shadows, include_tests=include_tests)[1],
+        status=_classify_module(
+            module, shadows, include_tests=include_tests, tests_option=tests_option
+        )[1],
         classes=tuple(sorted(c.name for c in f.classes)),
         functions=tuple(sorted(fn.name for fn in f.functions)),
         imports_internal=tuple(imports),

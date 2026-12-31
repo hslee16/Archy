@@ -201,6 +201,14 @@ def run_function_hotspots(
     )
 
 
+def _window_is_empty(path: Path, since: str | None, git_available: bool | None) -> bool:
+    """Whether git ran and the `since` window held no commits at all."""
+    if not (since and git_available):
+        return False
+    repo = resolve_repo_root(path)
+    return repo is not None and since_window_empty(repo, since)
+
+
 def run_what_to_refactor_next(
     path: Path,
     *,
@@ -216,11 +224,7 @@ def run_what_to_refactor_next(
     churn, no_commits = refactor_churn(path, lens, since)
     git_available = None if lens == "structural" else churn is not None
 
-    empty_window = False
-    if since and git_available:
-        repo = resolve_repo_root(path)
-        if repo is not None:
-            empty_window = since_window_empty(repo, since)
+    empty_window = _window_is_empty(path, since, git_available)
     rows = rows_for_lens(
         compute_refactor_priorities(
             graph, churn=churn, min_risk=min_risk, churn_window_empty=empty_window
@@ -259,6 +263,8 @@ def run_what_to_refactor_next(
                 git_reason=git_reason_for(path, git_available),
                 no_commits=no_commits,
                 empty_window_since=since if empty_window else None,
+                # This caller passed the argument `since`, not a flag (#1804).
+                since_option="since",
             )
         ),
         shallow,

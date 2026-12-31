@@ -14,11 +14,12 @@ from __future__ import annotations
 from pydantic import BaseModel, ConfigDict
 
 
-def empty_window_note(since: str) -> str:
-    """Shared wording for an empty ``--since`` commit window."""
+def empty_window_note(since: str, option: str = "--since") -> str:
+    """Shared wording for an empty commit window. `option` is how the caller
+    spells the argument: the CLI flag, or the MCP argument `since` (#1804)."""
     return (
-        f"No commits in the --since window ({since}). "
-        "Widen the window or omit --since to use full history."
+        f"No commits in the {option} window ({since}). "
+        f"Widen the window or omit {option} to use full history."
     )
 
 
@@ -71,6 +72,8 @@ class FusedNoteInputs(BaseModel):
     no_commits: bool = False
     # Set only when git ran and the --since window held no commits at all.
     window_since: str | None = None
+    # How the caller spells that argument: the CLI flag, or the MCP argument.
+    since_option: str = "--since"
     # Git's own reason when it refused a repository that does exist (#1629).
     git_reason: str | None = None
 
@@ -80,16 +83,17 @@ def fused_refactor_note(note: FusedNoteInputs) -> str | None:
     if not note.has_rows:
         return _empty_ranking_note(note)
     if note.git_available:
-        return _structural_only_window_note(note.window_since) if note.window_since else None
+        return _structural_only_window_note(note) if note.window_since else None
     return _structural_only_note(no_commits=note.no_commits, git_reason=note.git_reason)
 
 
-def _structural_only_window_note(since: str) -> str:
+def _structural_only_window_note(note: FusedNoteInputs) -> str:
     """Rows exist, but the churn lens saw no commits at all, so they are structural-only."""
+    option = note.since_option
     return (
-        f"No commits in the --since window ({since}), so the churn lens was not "
+        f"No commits in the {option} window ({note.window_since}), so the churn lens was not "
         "evaluated and these rows are ranked on structure alone. "
-        "Widen the window or omit --since to use full history."
+        f"Widen the window or omit {option} to use full history."
     )
 
 
@@ -98,7 +102,7 @@ def _empty_ranking_note(note: FusedNoteInputs) -> str:
     min_risk = note.min_risk
     if note.git_available:
         if note.window_since:
-            return empty_window_note(note.window_since)
+            return empty_window_note(note.window_since, note.since_option)
         return (
             "No refactoring priorities surfaced: no file is both complex "
             "and frequently changed, and no module is central and fragile "
