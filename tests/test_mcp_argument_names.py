@@ -107,6 +107,6 @@ def test_a_test_module_set_aside_says_which_argument_censuses_it(tmp_path: Path)
 
     assert aside is not None
     assert counted is not None
-    assert aside["status"] == "set aside: a test module -- pass include_tests=true to census it"
+    assert aside["status"] == "set aside: a test module -- pass include_tests=True to census it"
     assert counted["status"] == "censused"
     assert "pass --include-tests to census it" in cli.output
