@@ -31,7 +31,8 @@ _TOO_LITTLE = {
 
 def no_verdict(flag: str, error: str | None) -> str:
     """That `flag` was passed and answered nothing, with what stopped it."""
-    return f"{flag} produced no transitive verdict ({error})."
+    detail = error.removesuffix(".") if error is not None else error
+    return f"{flag} produced no transitive verdict ({detail})."
 
 
 def still_unverified(declared: str, flag: str, error: str | None) -> str:
