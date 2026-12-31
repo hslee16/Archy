@@ -95,8 +95,10 @@ def test_every_tool_argument_model_refuses_an_unknown_key():
 
     for tool in tools:
         model = tool.fn_metadata.arg_model
-        with pytest.raises(ValidationError, match="extra_forbidden|Extra inputs"):
+        with pytest.raises(ValidationError) as refused:
             model.model_validate({"no_such_argument": 1})
+        kinds = {(error["type"], error["loc"]) for error in refused.value.errors()}
+        assert ("extra_forbidden", ("no_such_argument",)) in kinds, tool.name
 
 
 def test_project_path_guard_covers_every_registered_tool():
