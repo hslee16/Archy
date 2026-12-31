@@ -5,12 +5,12 @@ A study's ledger rows carry `archy_identity()`, and `_supervise.run_ledgered` st
 a run when it changes. These lived in `affected_recall.py` and were imported from
 there by the later studies.
 
-archy:owns        archy, archy_identity, measurable, must
+archy:owns        archy, archy_identity, measurable, measurable_at_the_start, must
 archy:mirrored-by archy -> bench.affected_recall, bench.check_labels, bench.cycle_fix,
                   archy_identity -> bench.affected_recall, bench.check_labels,
-                  bench.cycle_fix, measurable -> bench.affected_recall,
-                  bench.check_labels, bench.cycle_fix, must -> bench.affected_recall,
-                  bench.check_labels, bench.cycle_fix
+                  bench.cycle_fix, measurable_at_the_start -> bench.affected_recall,
+                  bench.cycle_fix, must -> bench.affected_recall, bench.check_labels,
+                  bench.cycle_fix
 archy:gates       non-zero exit (config:done.returncode), non-zero exit (param:identity)
 """
 
@@ -20,6 +20,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 
 from _common import REPO_ROOT, git, git_env
 
@@ -71,4 +72,19 @@ def measurable(identity: dict) -> dict:
     """Stop unless archy is a clean checkout of a commit on `origin/main`."""
     if identity["dirty"] or not identity["on_main"]:
         raise SystemExit(f"archy must be a clean checkout of a commit on origin/main: {identity}")
+    return identity
+
+
+def measurable_at_the_start(look: Callable[[], dict]) -> Callable[[], dict]:
+    """`look` as the `identity` of `run_ledgered`: the first answer, which the run
+    is held to, must be measurable. A later one is returned as it is, so a checkout
+    that changed under the run is reported as that."""
+    seen: list[dict] = []
+
+    def identity() -> dict:
+        now = look()
+        if not seen:
+            seen.append(measurable(now))
+        return now
+
     return identity

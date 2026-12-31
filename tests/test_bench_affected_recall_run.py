@@ -95,6 +95,8 @@ def test_a_refusal_and_a_crash_are_done_and_a_returned_failure_is_tried_again(mo
     assert run_exits(["two"]) == 1
 
     assert tried == ["d1", "d2", "d3", "d3"]
+    kept = json.loads((state / "ledger_two.jsonl").read_text().splitlines()[-1])
+    assert kept["arms"]["depth5"] == arm([], -9), "the failed row is written whole"
     assert ledger_rows(state / "ledger_two.jsonl") == [
         ("two@d1", "ok"),
         ("two@d2", "ok"),
@@ -120,6 +122,7 @@ def test_a_run_stops_at_a_row_another_archy_measured(monkeypatch, state):
     monkeypatch.setattr(ar, "measure", lambda unit, identity: pytest.fail("measured"))
     stopped = str(run_exits(["one", "two"]))
     assert "one@c2" in stopped and "another archy" in stopped
+    assert "start again from an empty ledger and say so in the result" in stopped
 
 
 def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch, state):
@@ -136,21 +139,47 @@ def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch
     assert not (state / "ledger_one.jsonl").exists()
 
 
-def test_a_run_stops_when_archy_changes_between_two_projects(monkeypatch, state):
-    """`one` (c1, c2) is measured at IDENTITY, with one look before and one after
-    each commit. The look that opens `two` finds another commit: nothing of `two`
-    is measured, though its ledger is empty and so has no row to disagree with."""
-    looks = [IDENTITY] * 3 + [{**IDENTITY, "commit": "moved"}]
-    seen = iter(looks)
+def test_one_archy_is_held_to_across_the_projects_of_a_run(monkeypatch, state):
+    """`one` (c1, c2) is measured at IDENTITY: one look when the run starts and one
+    after each commit. The look after d1, the first commit of `two`, finds another
+    commit: d1 is not recorded, though `two`'s ledger has no row to disagree with."""
+    seen = iter([IDENTITY] * 3 + [{**IDENTITY, "commit": "moved"}])
     monkeypatch.setattr(ar, "archy_identity", lambda: next(seen))
     tried = []
     monkeypatch.setattr(
         ar, "measure", lambda unit, identity: tried.append(unit["current"]) or answered(unit)
     )
-    assert "archy changed" in str(run_exits(["one", "two"]))
-    assert tried == ["c1", "c2"]
+    assert run_exits(["one", "two"]) == "archy changed under the run at two@d1; it is not recorded"
+    assert tried == ["c1", "c2", "d1"]
     assert ledger_rows(state / "ledger_one.jsonl") == [("one@c1", "ok"), ("one@c2", "ok")]
     assert not (state / "ledger_two.jsonl").exists()
+
+
+def test_a_checkout_that_turns_dirty_under_the_run_is_a_change_and_not_a_refusal(
+    monkeypatch, state
+):
+    """Only the look that starts the run has to be measurable."""
+    seen = iter([IDENTITY, {**IDENTITY, "dirty": True}])
+    monkeypatch.setattr(ar, "archy_identity", lambda: next(seen))
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: answered(unit))
+    assert run_exits(["one"]) == "archy changed under the run at one@c1; it is not recorded"
+
+
+def test_an_interrupt_while_the_next_project_is_loaded_exits_as_any_other(
+    monkeypatch, state, capsys
+):
+    real = ar.units
+
+    def units(project: str) -> list[dict]:
+        if project == "two":
+            raise KeyboardInterrupt
+        return real(project)
+
+    monkeypatch.setattr(ar, "units", units)
+    monkeypatch.setattr(ar, "measure", lambda unit, identity: answered(unit))
+    assert run_exits(["one", "two"]) == 130
+    assert "run the same command again to resume" in capsys.readouterr().err
+    assert ledger_rows(state / "ledger_one.jsonl") == [("one@c1", "ok"), ("one@c2", "ok")]
 
 
 @pytest.mark.parametrize("identity", [{**IDENTITY, "dirty": True}, {**IDENTITY, "on_main": False}])

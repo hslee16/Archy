@@ -500,6 +500,16 @@ def test_a_run_stops_without_recording_when_archy_changes_under_it(monkeypatch, 
     assert not (tmp_path / "state" / "ledger.jsonl").exists()
 
 
+def test_a_checkout_that_turns_dirty_under_the_run_is_a_change(monkeypatch, tmp_path):
+    """Only the look that starts the run has to be a clean checkout on main."""
+    _run_setup(monkeypatch, tmp_path, [{"project": "p", "commit": "c1", "deleted": {}}])
+    seen = iter([IDENTITY, {**IDENTITY, "dirty": True}])
+    monkeypatch.setattr(cf, "archy_identity", lambda: next(seen))
+    monkeypatch.setattr(cf, "measure", lambda unit, identity: {"archy": identity})
+    with pytest.raises(SystemExit, match="archy changed under the run at"):
+        cf.run()
+
+
 def test_a_run_refuses_an_archy_that_is_dirty_or_off_main(monkeypatch, tmp_path):
     _run_setup(monkeypatch, tmp_path, [])
     monkeypatch.setattr(cf, "archy_identity", lambda: {**IDENTITY, "dirty": True})

@@ -423,7 +423,10 @@ def _measured_before(ledger: Ledger, name: str, identity: dict) -> bool:
     """Whether the unit has an "ok" row. Stops the run if another tool wrote it."""
     row = ledger.get(name)
     if row is not None and row["archy"] != identity:
-        raise SystemExit(f"{name} was measured with another archy ({row['archy']})")
+        raise SystemExit(
+            f"{name} was measured with another archy ({row['archy']}); run from that "
+            "commit, or start again from an empty ledger and say so in the result"
+        )
     return row is not None
 
 
@@ -446,7 +449,7 @@ def _measure_one(
 
 def run_ledgered(
     units: Iterable[dict],
-    ledger: Ledger,
+    ledger: Ledger | Callable[[dict], Ledger],
     *,
     key: Callable[[dict], str],
     measure: Callable[[dict, dict], dict],
@@ -457,21 +460,25 @@ def run_ledgered(
     `identity()` says which build of the tool is being measured, and `measure(unit,
     identity)` returns the row, which must carry that identity under `"archy"`. A
     unit whose `measure` raises gets an "error" row and is tried again on the next
-    run, so the run then exits 1; so does a unit whose `measure`
-    raises `NoResult(row)`, and its "error" row keeps what was measured. The run stops, recording
-    nothing for the unit in flight, if the identity changed while it was measured, and it stops at a
-    finished row another identity wrote. An interrupt exits 130 and says how to
-    resume; only the unit in flight is lost.
-    """
-    start = identity()
-    errors = 0
+    run, so the run then exits 1; so does a unit whose `measure` raises
+    `NoResult(row)`, and its "error" row keeps what was measured. The run stops,
+    recording nothing for the unit in flight, if the identity changed while it was
+    measured, and it stops at a finished row another identity wrote. An interrupt
+    exits 130 and says how to resume; only the unit in flight is lost.
 
+    `ledger` is the ledger, or says which ledger a unit's row belongs in when a
+    study keeps more than one. `units` may be a generator: it is read inside the
+    run, so an interrupt while it loads is an interrupt of the run.
+    """
+    where = ledger if callable(ledger) else lambda unit: ledger
+    errors = 0
     try:
+        start = identity()
         for unit in units:
             name = key(unit)
-            if not _measured_before(ledger, name, start):
+            if not _measured_before(where(unit), name, start):
                 errors += _measure_one(
-                    ledger,
+                    where(unit),
                     name,
                     lambda unit=unit: measure(unit, start),
                     lambda: identity() == start,

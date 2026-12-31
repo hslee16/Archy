@@ -120,3 +120,31 @@ def test_a_row_that_is_no_result_is_kept_as_an_error_row_and_measured_again(tmp_
         lambda unit, identity: seen.append(unit["name"]) or _row(unit, identity),
     )
     assert seen == ["b"]
+
+
+def test_a_study_with_more_than_one_ledger_says_where_each_row_goes(tmp_path):
+    """`a` and `c` belong in one ledger and `b` in another; a row already in `b`'s
+    is found there, and the opening look is inside the run like the rest."""
+    odd, even = Ledger(tmp_path / "odd.jsonl"), Ledger(tmp_path / "even.jsonl")
+    even.record("b", _row({"name": "b"}, IDENTITY))
+    seen = []
+    run_ledgered(
+        UNITS,
+        lambda unit: even if unit["name"] == "b" else odd,
+        key=lambda unit: unit["name"],
+        measure=lambda unit, identity: seen.append(unit["name"]) or _row(unit, identity),
+        identity=lambda: IDENTITY,
+    )
+    assert seen == ["a", "c"]
+    assert ledger_rows(odd.path) == [("a", "ok"), ("c", "ok")]
+    assert ledger_rows(even.path) == [("b", "ok")]
+
+
+def test_an_interrupt_of_the_look_that_opens_the_run_exits_130(tmp_path, capsys):
+    def identity():
+        raise KeyboardInterrupt
+
+    with pytest.raises(SystemExit) as stopped:
+        _run(Ledger(tmp_path / "ledger.jsonl"), _row, identity)
+    assert stopped.value.code == 130
+    assert "run the same command again to resume" in capsys.readouterr().err

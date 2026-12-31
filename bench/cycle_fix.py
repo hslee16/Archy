@@ -43,8 +43,7 @@ from pathlib import Path
 
 from _common import REPO_ROOT, git, load_manifest, worktree_at
 from _study import archy as _archy
-from _study import archy_identity
-from _study import measurable as _measurable
+from _study import archy_identity, measurable_at_the_start
 from _study import must as _must
 from _supervise import Ledger, run_ledgered
 from pydantic import BaseModel, ConfigDict
@@ -655,7 +654,8 @@ def run() -> None:
         _ledger(),
         key=key,
         measure=measure,
-        identity=lambda: _measurable(archy_identity()),
+        # A lambda, so that the name is looked up when called: the tests stand in for it.
+        identity=measurable_at_the_start(lambda: archy_identity()),
     )
 
 

@@ -18,7 +18,7 @@ projects can run at once in separate processes, and running it again resumes.
 
 archy:owns        breadth, clone_of, diagnose, is_safe, key, main, measure, misses,
                   outcome, reference_table, report, run, select, units, universe
-archy:gates       exit 1 (param:projects), non-zero exit (hardcoded)
+archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
@@ -27,13 +27,12 @@ import argparse
 import json
 import statistics
 import subprocess
-from collections.abc import Callable
+from collections.abc import Iterator
 from pathlib import Path
 
 from _common import git, worktree_at
 from _study import archy as _archy
-from _study import archy_identity
-from _study import measurable as _measurable
+from _study import archy_identity, measurable_at_the_start
 from _study import must as _must
 from _supervise import Ledger, NoResult, run_ledgered
 
@@ -679,38 +678,24 @@ def _judged(unit: dict, identity: dict) -> dict:
     return row
 
 
-def _one_archy() -> Callable[[], dict]:
-    """Says which archy is being measured, and stops the run when it is no longer
-    the one the first look saw: each project has a ledger and a loop of its own."""
-    seen: list[dict] = []
-
-    def identity() -> dict:
-        seen.append(_measurable(archy_identity()))
-        if seen[-1] != seen[0]:
-            raise SystemExit("archy changed under the run; nothing more is recorded")
-        return seen[-1]
-
-    return identity
-
-
-def _left_with_an_error(project: str, identity: Callable[[], dict]) -> bool:
-    try:
-        run_ledgered(units(project), _ledger(project), key=key, measure=_judged, identity=identity)
-    except SystemExit as stop:
-        if stop.code != 1:
-            raise
-        return True
-    return False
+def _sampled(projects: list[str]) -> Iterator[dict]:
+    for project in projects:
+        yield from units(project)
 
 
 def run(projects: list[str]) -> None:
-    """Measure every sampled commit of `projects` that has no "ok" row, one ledger
-    a project. Exits 1 when any commit is left with an error, after every project
-    has had its turn."""
+    """Measure every sampled commit of `projects` that has no "ok" row, each in its
+    project's ledger. Exits 1 when any commit is left with an error."""
     _check_dataset()
-    identity = _one_archy()
-    if sum([_left_with_an_error(project, identity) for project in projects]):
-        raise SystemExit(1)
+    ledgers = {project: _ledger(project) for project in projects}
+    run_ledgered(
+        _sampled(projects),
+        lambda unit: ledgers[unit["project"]],
+        key=key,
+        measure=_judged,
+        # A lambda, so that the name is looked up when called: the tests stand in for it.
+        identity=measurable_at_the_start(lambda: archy_identity()),
+    )
 
 
 def _report_stage() -> None:
