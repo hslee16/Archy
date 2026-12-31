@@ -9,7 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
+from archy.cli import main
 from archy.conventions import compute_conventions
 from tests.conventions_helpers import _project
 
@@ -122,14 +124,6 @@ GUARDS = {
         "    if not strict:\n        print('ok')\n        return 0\n    sys.exit(4)\n",
         "param:strict",
     ),
-    "continue": (
-        "    for item in [1]:\n        if not strict:\n            continue\n        sys.exit(4)\n",
-        "param:strict",
-    ),
-    "break": (
-        "    while True:\n        if not strict:\n            break\n        sys.exit(4)\n",
-        "param:strict",
-    ),
     # The guard reaches into the blocks after it that state no test of their own.
     "into a later block": (
         "    if not strict:\n        return\n    with open('x'):\n        sys.exit(4)\n",
@@ -142,6 +136,10 @@ GUARDS = {
         "        if not found:\n"
         "            return\n"
         "        sys.exit(4)\n",
+        "param:strict",
+    ),
+    "with an else": (
+        "    if not strict:\n        return\n    else:\n        print('x')\n    sys.exit(4)\n",
         "param:strict",
     ),
     # Two guards are both conditions of what follows.
@@ -169,6 +167,13 @@ NOT_GUARDS = {
     ),
     # Turning this test on swaps one failure for another: no lever on the exit.
     "a body that raises": "    if not strict:\n        raise ValueError('x')\n    sys.exit(4)\n",
+    # These pick which items a loop works on, not whether the function fails.
+    "a body that continues": (
+        "    for item in [1]:\n        if not strict:\n            continue\n        sys.exit(4)\n"
+    ),
+    "a body that breaks": (
+        "    while True:\n        if not strict:\n            break\n        sys.exit(4)\n"
+    ),
     "a body that falls through": "    if not strict:\n        print('x')\n    sys.exit(4)\n",
     "a return that is not last": (
         "    if not strict:\n"
@@ -184,10 +189,153 @@ def test_an_if_that_does_not_guard_the_exit_names_no_lever(tmp_path: Path, body:
     assert _gates(tmp_path, "def f(strict):\n" + body) == [("f", "sys.exit", 4, "hardcoded")]
 
 
-def test_a_guard_that_exits_is_a_gate_of_its_own_and_no_lever_on_the_next(tmp_path: Path):
-    body = "def f(strict):\n    if not strict:\n        sys.exit(2)\n    sys.exit(4)\n"
+EXITING_GUARDS = {"a bare exit": "sys.exit(2)", "a returned exit": "return sys.exit(2)"}
+
+
+@pytest.mark.parametrize("leaves", EXITING_GUARDS.values(), ids=EXITING_GUARDS.keys())
+def test_a_guard_that_exits_is_a_gate_of_its_own_and_no_lever_on_the_next(
+    tmp_path: Path, leaves: str
+):
+    body = f"def f(strict):\n    if not strict:\n        {leaves}\n    sys.exit(4)\n"
 
     assert _gates(tmp_path, body) == [
         ("f", "sys.exit", 4, "hardcoded"),
         ("f", "sys.exit", 2, "param:strict"),
     ]
+
+
+NEAREST = {
+    "the later guard": (
+        "def f(strict, quiet):\n"
+        "    if quiet:\n        return\n"
+        "    if not strict:\n        return\n"
+        "    sys.exit(4)\n",
+        "param:strict",
+    ),
+    "the later guard, the other way round": (
+        "def f(strict, quiet):\n"
+        "    if not strict:\n        return\n"
+        "    if quiet:\n        return\n"
+        "    sys.exit(4)\n",
+        "param:quiet",
+    ),
+    # Not the attribute that sorts first, as inside one test: the nearer guard.
+    "the later guard, by attribute": (
+        "def f(args, cfg):\n"
+        "    if args.quiet:\n        return\n"
+        "    if not cfg.strict:\n        return\n"
+        "    sys.exit(4)\n",
+        "config:cfg.strict",
+    ),
+    "the short circuit before the guard": (
+        "def f(strict, quiet):\n    if not strict:\n        return\n    quiet or sys.exit(4)\n",
+        "param:quiet",
+    ),
+    # A nearer guard that names no lever leaves the one above it standing.
+    "past a guard on something local": (
+        "def f(strict):\n"
+        "    data = [1]\n"
+        "    if not strict:\n        return\n"
+        "    if data.empty:\n        return\n"
+        "    sys.exit(4)\n",
+        "param:strict",
+    ),
+    "past a short circuit on something local": (
+        "def f(strict):\n"
+        "    log = [1]\n"
+        "    if not strict:\n        return\n"
+        "    log.warning('x') or sys.exit(4)\n",
+        "param:strict",
+    ),
+    # A loop's `continue` on its item does not displace the `if` round the loop.
+    "past a loop's own skip": (
+        "def f(strict):\n"
+        "    if strict:\n"
+        "        for item in [1]:\n"
+        "            if item.skipped:\n                continue\n"
+        "            sys.exit(4)\n",
+        "param:strict",
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "control"), NEAREST.values(), ids=NEAREST.keys())
+def test_the_nearest_test_that_names_a_lever_is_the_control(
+    tmp_path: Path, body: str, control: str
+):
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 4, control)]
+
+
+BESIDE = {
+    "an attribute of a parameter": (
+        "def f(config):\n    if not config.strict:\n        return\n    sys.exit(4)\n",
+        "config:config.strict",
+    ),
+    # `collections.abc` is a module, not something the caller set.
+    "a parameter beside a module attribute": (
+        "import collections.abc\n"
+        "def f(specs):\n"
+        "    if isinstance(specs, collections.abc.Sequence):\n        return\n"
+        "    sys.exit(4)\n",
+        "param:specs",
+    ),
+    "the object's own state": (
+        "class C:\n"
+        "    def f(self):\n"
+        "        if self._done:\n            return\n"
+        "        sys.exit(4)\n",
+        "hardcoded",
+    ),
+    "a local": (
+        "def f():\n    opts = [1]\n    if not opts.report:\n        return\n    sys.exit(4)\n",
+        "hardcoded",
+    ),
+    "a call that is not the exit, in a short circuit": (
+        "import logging\nlog = logging.getLogger()\n"
+        "def f(ok):\n    ok or log.warning('x') or sys.exit(4)\n",
+        "param:ok",
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "control"), BESIDE.values(), ids=BESIDE.keys())
+def test_a_test_beside_the_exit_names_only_what_the_caller_passes(
+    tmp_path: Path, body: str, control: str
+):
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 4, control)]
+
+
+def test_an_exit_is_not_a_lever_on_the_exit_after_it(tmp_path: Path):
+    body = "def f(a):\n    a and sys.exit(2) and sys.exit(3)\n"
+
+    assert _gates(tmp_path, body) == [
+        ("f", "sys.exit", 2, "param:a"),
+        ("f", "sys.exit", 3, "param:a"),
+    ]
+
+
+NOT_READ = {
+    "an assignment": "def f(ok):\n    x = ok or sys.exit(4)\n    return x\n",
+    "an assert": "def f(ok):\n    assert ok or sys.exit(4)\n",
+    "an argument": "def f(ok):\n    print(sys.exit(4))\n",
+    "a parenthesised operand": "def f(ok, x):\n    x and (ok or sys.exit(4))\n",
+    "a method called quit": "def f(app, root):\n    app.quit(4)\n    root.quit()\n",
+}
+
+
+@pytest.mark.parametrize("body", NOT_READ.values(), ids=NOT_READ.keys())
+def test_what_the_census_does_not_read_is_not_listed(tmp_path: Path, body: str):
+    """The floor the `Gate` docstring states, pinned so it moves on purpose."""
+    assert _gates(tmp_path, body) == []
+
+
+def test_the_text_shows_os_abort_without_an_unknown_argument(tmp_path: Path):
+    root = _project(tmp_path, {"cli.py": HEAD + "def f(bad):\n    if bad:\n        os.abort()\n"})
+
+    result = CliRunner().invoke(main, ["conventions", str(root)])
+
+    assert result.exit_code == 0, result.output
+    assert "os.abort() " in result.output
+    assert "os.abort(?)" not in result.output
+    # The control: an exit whose status is not a literal still shows as unknown.
+    assert "sys.exit(9)" in result.output

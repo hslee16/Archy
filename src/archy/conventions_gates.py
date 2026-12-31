@@ -130,16 +130,20 @@ def _operands(value: ast.expr) -> list[tuple[ast.expr, ast.expr | None]]:
     `sys.exit(1) if bad else None` the test does.
     """
     if isinstance(value, ast.BoolOp):
-        return [(operand, _all_of(value.values[:i])) for i, operand in enumerate(value.values)]
+        return [
+            (operand, _all_of(value.values[:i]))
+            for i, operand in enumerate(value.values)
+            if isinstance(operand, ast.Call)
+        ]
     if isinstance(value, ast.IfExp):
         return [(branch, value.test) for branch in (value.body, value.orelse)]
     return [(value, None)]
 
 
 def _all_of(conditions: list[ast.expr]) -> ast.expr | None:
-    """One expression holding every condition, nearest first; None for none.
+    """One expression holding every condition; None for none.
 
-    `_control_for` reads names and attributes, never the operator, so `and`
+    A lever is read from names and attributes, never the operator, so `and`
     only carries them.
     """
     if len(conditions) < 2:
@@ -180,27 +184,22 @@ def _gate_site(kind: str, call: ast.Call | None) -> tuple[str, str, int | None] 
     return "gate", kind, code
 
 
-def _control_for(condition: ast.expr | None, params: set[str], flags: dict[str, str]) -> str:
-    """Name the lever that decides whether the innermost guard fires."""
-    if condition is None:
-        return "hardcoded"
-    names = [n.id for n in ast.walk(condition) if isinstance(n, ast.Name)]
-    lever = _flag_lever(names, flags) or _config_lever(condition) or _param_lever(names, params)
-    return lever or "hardcoded"
-
-
 def _flag_lever(names: list[str], flags: dict[str, str]) -> str | None:
     return next((f"flag:{flags[name]}" for name in names if name in flags), None)
 
 
-def _config_lever(condition: ast.expr) -> str | None:
+def _config_lever(condition: ast.expr, roots: set[str] | None = None) -> str | None:
     """The first attribute read in the condition, by name.
 
     An attribute read beats a bare parameter: `config.fail_on_error` names
     the field a caller sets, where `param:config` only names the object it
     is reached through, which is not a lever anybody can turn.
+
+    With `roots`, only an attribute of one of those names counts.
     """
     attrs = [_dotted(n) for n in ast.walk(condition) if isinstance(n, ast.Attribute) and _dotted(n)]
+    if roots is not None:
+        attrs = [attr for attr in attrs if attr.partition(".")[0] in roots]
     return f"config:{min(attrs)}" if attrs else None
 
 
@@ -208,21 +207,66 @@ def _param_lever(names: list[str], params: set[str]) -> str | None:
     return next((f"param:{name}" for name in names if name in params), None)
 
 
+class _Levers:
+    """Reads the lever a test gives a caller, for one function."""
+
+    def __init__(self, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        args = fn.args
+        self._flags = _click_flags(fn)
+        self._params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]}
+        # What a caller passes. `self._done` is the object's own state.
+        self._passed = self._params - {"self", "cls"}
+
+    def enclosing(self, test: ast.expr) -> str | None:
+        """The lever in the test of an `if` or a `case` the exit sits under."""
+        names = [n.id for n in ast.walk(test) if isinstance(n, ast.Name)]
+        return (
+            _flag_lever(names, self._flags)
+            or _config_lever(test)
+            or _param_lever(names, self._params)
+        )
+
+    def beside(self, test: ast.expr | None) -> str | None:
+        """The lever in a test the exit does not sit under: a guard clause above it,
+        or the operands that short-circuit it.
+
+        Read more strictly than an enclosing test, because there are more of
+        these and most are about something local. `if item.skipped: continue`
+        and `isinstance(x, collections.abc.Sequence)` name no lever: only an
+        attribute of something the caller passes does.
+        """
+        if test is None:
+            return None
+        names = [n.id for n in ast.walk(test) if isinstance(n, ast.Name)]
+        return (
+            _flag_lever(names, self._flags)
+            or _config_lever(test, self._passed)
+            or _param_lever(names, self._passed)
+        )
+
+
 @dataclass
 class _Block:
-    """One statement list being walked, and the condition on its next statement."""
+    """One statement list being walked, and the lever on its next statement."""
 
     statements: Iterator[ast.stmt]
-    condition: ast.expr | None
+    lever: str | None
 
 
-def _scan_gates(body: Iterable[ast.stmt], *, condition: ast.expr | None, out: list[_Site]) -> None:
-    """Walk statements, remembering the innermost `if` test above each exit.
+def _scan_gates(
+    body: Iterable[ast.stmt], levers: _Levers
+) -> list[tuple[tuple[str, str, int | None], str]]:
+    """Each exit in `body` with its control: the nearest test that names a lever.
 
-    A guard clause (`if not strict: return`) is a condition of every statement
-    after it in its list, exactly as if they sat in its `else:`.
+    Nearest is the exit's own short-circuit, then the guard clauses above it in
+    its statement list from the last one up, then what already governed that
+    list. An enclosing `if` or `case` starts over with its own test alone.
+
+    A guard clause (`if not strict: return`) governs every statement after it
+    in its list, exactly as if they sat in its `else:`.
     """
-    pending = [_Block(iter(body), condition)]
+    found: list[tuple[tuple[str, str, int | None], str]] = []
+    pending = [_Block(iter(body), None)]
     while pending:
         block = pending[-1]
         node = next(block.statements, None)
@@ -230,53 +274,55 @@ def _scan_gates(body: Iterable[ast.stmt], *, condition: ast.expr | None, out: li
             pending.pop()
             continue
         sites = list(_exit_sites(node))
-        out.extend((site, _nearest(own, block.condition)) for site, own in sites)
+        found.extend(
+            (site, levers.beside(own) or block.lever or "hardcoded") for site, own in sites
+        )
         if sites:
             continue
-        for nested, guard in reversed(list(_nested_blocks(node, block.condition))):
-            pending.append(_Block(iter(nested), guard))
+        for nested, lever in reversed(list(_nested_blocks(node, block.lever, levers))):
+            pending.append(_Block(iter(nested), lever))
         if _is_guard_clause(node):
-            block.condition = _nearest(node.test, block.condition)
-
-
-def _nearest(own: ast.expr | None, enclosing: ast.expr | None) -> ast.expr | None:
-    """`own` and `enclosing` together, `own` first; whichever exists when one is None."""
-    return _all_of([c for c in (own, enclosing) if c is not None])
+            block.lever = levers.beside(node.test) or block.lever
+    return found
 
 
 def _is_guard_clause(node: ast.stmt) -> TypeGuard[ast.If]:
-    """An `if` whose body ends by leaving quietly: `return`, `continue` or `break`.
+    """An `if` whose body ends by returning, and not by returning an exit.
 
     A body that ends in `raise` or an exit is not one. The statements after it
     do run only when its test is false, but turning that test on trades one
-    failure for another, so it is no lever on the exit below.
+    failure for another, so it is no lever on the exit below. Nor is one that
+    ends in `continue` or `break`: that test picks which items a loop works on,
+    not whether the function fails.
     """
-    return isinstance(node, ast.If) and isinstance(
-        node.body[-1], ast.Return | ast.Continue | ast.Break
-    )
+    if not isinstance(node, ast.If):
+        return False
+    last = node.body[-1]
+    return isinstance(last, ast.Return) and not list(_exit_sites(last))
 
 
 def _nested_blocks(
-    node: ast.stmt, condition: ast.expr | None
-) -> Iterator[tuple[list[ast.stmt], ast.expr | None]]:
-    """Each statement list inside `node`, with the condition that guards it."""
+    node: ast.stmt, lever: str | None, levers: _Levers
+) -> Iterator[tuple[list[ast.stmt], str | None]]:
+    """Each statement list inside `node`, with the lever that governs it."""
     if isinstance(node, ast.If):
-        yield node.body, node.test
-        # The same test decides the `else:` branch; `_control_for` reads
-        # its names and attributes, not its polarity, so the lever is
-        # named either way.
-        yield node.orelse, node.test
+        # The same test decides the `else:` branch; a lever is read from its
+        # names and attributes, not its polarity, so it is named either way.
+        inner = levers.enclosing(node.test)
+        yield node.body, inner
+        yield node.orelse, inner
     elif isinstance(node, ast.Match):
-        yield from _match_blocks(node)
+        for body, test in _match_blocks(node):
+            yield body, levers.enclosing(test)
     # A nested def is scanned as its own function by the caller's `ast.walk`;
     # descending here would double-count it. A class body, though, executes
     # directly inside the enclosing function while its methods are scanned on
     # their own.
     elif isinstance(node, ast.ClassDef):
-        yield node.body, condition
+        yield node.body, lever
     elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         for block in _statement_lists(node):
-            yield block, condition
+            yield block, lever
 
 
 def _statement_lists(node: ast.stmt) -> Iterator[list[ast.stmt]]:
@@ -304,13 +350,6 @@ def _match_blocks(node: ast.Match) -> Iterator[tuple[list[ast.stmt], ast.expr]]:
 
 def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Gate]:
     """Every exit site in one function body."""
-    found: list[_Site] = []
-    _scan_gates(fn.body, condition=None, out=found)
-    if not found:
-        return []
-    flags = _click_flags(fn)
-    args = fn.args
-    params = {a.arg for a in [*args.posonlyargs, *args.args, *args.kwonlyargs]}
     return [
         Gate(
             module=module,
@@ -318,10 +357,10 @@ def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> 
             category=category,
             kind=kind,
             code=code,
-            control=_control_for(condition, params, flags),
+            control=control,
             is_command=_is_command(fn),
         )
-        for (category, kind, code), condition in found
+        for (category, kind, code), control in _scan_gates(fn.body, _Levers(fn))
     ]
 
 

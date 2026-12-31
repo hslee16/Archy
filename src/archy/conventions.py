@@ -27,8 +27,9 @@ project:
     historical defect and a generic one.
 
 ``gates``
-    Every site where the program exits non-zero, with what controls it:
-    a CLI flag, a config attribute, or nothing (hardcoded). This is the
+    The sites where a function exits non-zero, with what controls each:
+    a CLI flag, a config attribute, or nothing (hardcoded). What is read
+    and what is not is in `Gate`. This is the
     gate-vs-advisory question, answered as an inventory instead of an
     argument.
 

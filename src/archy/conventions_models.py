@@ -147,15 +147,18 @@ class Gate(BaseModel):
     (`return sys.exit(1)`), a short-circuited one (`ok or sys.exit(1)`) and
     a conditional expression's. It does not read argparse's
     `parser.error(...)`, which exits 2: `.error` is a logger's method name
-    too. An exit reached any other way (stored in a variable, passed as a
-    callback) is not listed either, so the list is a floor.
+    too. An exit inside an assignment or an `assert`, or nested deeper in an
+    expression (an argument, a parenthesised operand), is not read, nor is one
+    passed as a callback, so the list is a floor.
 
     `control` is the lever: `flag:--strict` (a CLI option feeds the guard),
     `config:<attr>` (a config/result attribute does), `param:<name>` (a
     function argument does, with no flag found), or `hardcoded` (the exit
     is unconditional or guarded by something with no named lever). A guard
-    clause above the exit (`if not strict: return`) is a guard like an
-    enclosing `if`.
+    clause above the exit (`if not strict: return`) is a guard too, and so
+    are the operands that short-circuit it; from those only a flag, a
+    parameter or an attribute of a parameter is taken, and the nearest one
+    that names a lever wins.
 
     `code` is the literal exit status when the source states one. `None`
     means it is not a literal -- either computed
