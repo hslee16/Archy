@@ -74,6 +74,31 @@ def test_a_chained_group_reports_its_two_least_alike_members(monkeypatch):
     assert not result.truncated
 
 
+def test_the_groups_share_one_scoring_budget():
+    """One unlinked pair in each group and a budget of one: the second is cut."""
+    items = _chain() + _chain()
+    links = {frozenset(p): 19 / 21 for p in ((0, 1), (1, 2), (3, 4), (4, 5))}
+
+    with pytest.warns(UserWarning, match="similarity may read high"):
+        weakest, cut_short = duplicates._weakest_pairs(items, [[0, 1, 2], [3, 4, 5]], links, 1)
+
+    assert cut_short
+    assert weakest == [18 / 22, 19 / 21]  # the second never reached its end pair
+
+
+def test_a_budget_spent_only_on_scoring_marks_the_result_truncated(monkeypatch):
+    """Each size is in band with its neighbour alone, so linking takes four
+    comparisons and fits; scoring the other six pairs does not."""
+    items = [_cand(f"f{n}", n, {"x": n}) for n in (20, 23, 27, 31, 36)]
+    monkeypatch.setattr(duplicates, "_near_miss_candidates", lambda sized: items)
+
+    with pytest.warns(UserWarning, match="similarity may read high"):
+        result = compute_near_duplicates([], {}, min_similarity=0.85, max_comparisons=4)
+
+    assert [g.member_count for g in result.groups] == [5]
+    assert result.truncated
+
+
 def test_a_link_already_compared_costs_no_budget():
     """Two of the three pairs are links, so a budget of one reaches the third."""
     links = {frozenset((0, 1)): 19 / 21, frozenset((1, 2)): 19 / 21}
