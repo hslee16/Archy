@@ -159,15 +159,25 @@ jobs:
           /tmp/lowest/bin/python -c "
           import importlib.metadata as m, re, tomllib
           deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']
-          floor = next(re.search(r'>=([\d.]+)', d).group(1) for d in deps if d.startswith('tree-sitter>='))
-          got = m.version('tree-sitter')
-          print('tree-sitter floor', floor, 'installed', got)
-          assert got.split('.')[: len(floor.split('.'))] == floor.split('.'), (
-          f'tree-sitter {got} installed, floor is {floor}')
+          for name in ('tree-sitter', 'pydantic'):
+              floor = next(re.search(r'>=([\d.]+)', d).group(1) for d in deps if d.startswith(name + '>='))
+              got = m.version(name)
+              print(name, 'floor', floor, 'installed', got)
+              assert got.split('.')[: len(floor.split('.'))] == floor.split('.'), (
+              f'{name} {got} installed, floor is {floor}')
           "
 
       - name: Analyse a project on the lowest versions
         run: /tmp/lowest/bin/archy cycles .
+
+      # The CLI never builds the MCP server, so the step above stayed green
+      # while `archy mcp` died at startup on pydantic 2.11.0 to 2.11.3 (#1879).
+      # The first file speaks real stdio to the server; the second checks that
+      # each tool still refuses an unknown argument there.
+      - name: Start the MCP server on the lowest versions
+        run: |
+          uv pip install --python /tmp/lowest/bin/python pytest pytest-snapshot
+          /tmp/lowest/bin/python -m pytest tests/test_mcp_protocol.py tests/test_mcp_surface.py
 
   # The lockfile pins ONE mcp major, so every job above proves archy works on
   # exactly the version a user installing from PyPI probably does not get. That

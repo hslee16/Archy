@@ -37,8 +37,12 @@ dependencies = [
     # ceiling moves again.
     "mcp>=1.28.1,<3",
     # Pydantic is already pulled in transitively by `mcp`; declared
-    # explicitly because all archy value types are pydantic models.
-    "pydantic>=2.0",
+    # explicitly because all archy value types are pydantic models. The floor
+    # is the lowest `mcp` admits (1.28.1 below Python 3.14; it and mcp 2.x ask
+    # for 2.12 elsewhere): a lower one here could never be installed, and read
+    # as a promise nothing tested (#1879). The `lowest direct dependencies` CI
+    # job starts the server on exactly it.
+    "pydantic>=2.11.0",
     # PyJWT is pulled in transitively by `mcp`; pinned here to close
     # CVE-2026-49202 and related advisories fixed in 2.14.0/2.15.0.
     "pyjwt>=2.15.1",
