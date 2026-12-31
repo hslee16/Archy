@@ -379,3 +379,14 @@ def test_contracts_names_the_root_it_cannot_enter(tmp_path: Path):
 
     assert result.exit_code == 2, result.output
     assert "permission denied: " in result.stderr
+
+
+def test_a_config_whose_target_cannot_be_read_is_not_no_config(tmp_path: Path):
+    """An `archy.yaml` link into a locked directory read as absent on 3.14+, so
+    `snapshot` recorded no violation with no layer rule applied (#2229)."""
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf" / "real.yaml").write_text("layers:\n  app: {modules: ['app.**']}\n")
+    (tmp_path / "archy.yaml").symlink_to("conf/real.yaml")
+
+    with _unenterable(tmp_path / "conf"), pytest.raises(PermissionError):
+        discover_config(tmp_path)
