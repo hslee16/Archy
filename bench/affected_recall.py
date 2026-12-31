@@ -19,6 +19,9 @@ projects can run at once in separate processes, and running it again resumes.
 archy:owns        archy_identity, breadth, clone_of, diagnose, is_safe, key, main,
                   measure, misses, outcome, reference_table, report, run, select,
                   units, universe
+archy:mirrored-by _measurable -> bench.check_labels, bench.cycle_fix,
+                  _must -> bench.check_labels, bench.cycle_fix,
+                  archy_identity -> bench.check_labels, bench.cycle_fix
 archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
                   non-zero exit (config:done.returncode), non-zero exit (hardcoded),
                   non-zero exit (param:identity)
