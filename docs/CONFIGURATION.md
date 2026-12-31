@@ -61,6 +61,14 @@ Known limits:
   `affected`, `impact` and `coupling` treat a change to that file as a change to both
   packages.
 
+### Names that are not ASCII
+
+An import's name is read the way Python reads an identifier (NFKC), so however a source
+file composes `pké`, or if it writes a name in fullwidth letters, it names one module. A
+module is named from its path exactly as the disk holds it. On macOS a directory can be
+decomposed on disk while git commits it, and imports spell it, composed; the scan then
+sees two different names, as Python on that machine does (#1840).
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:
