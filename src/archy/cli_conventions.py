@@ -430,13 +430,9 @@ def _emit_headers(
     module to check: a wrong path in a workflow would otherwise pass for ever.
     """
     headers = _derive_headers_or_exit(report, path, include_tests=include_tests)
-    run = _sync_headers(headers, path, write=write, check=check)
-    run = run.model_copy(update={"censused": report.modules_scanned})
-    if write or check:
-        errors = {**_unreadable(report, path), **run.errors}
-        run = run.model_copy(update={"errors": errors})
-    if check and not (run.censused or run.errors):
-        raise Refusal(_nothing_censused(report, path))
+    run = _header_run(report, path, headers, write=write, check=check)
+    if check:
+        _require_censused(run, report, path)
     if fmt == "json":
         click.echo(json.dumps(_headers_payload(run), indent=2, sort_keys=True))
     else:
@@ -453,6 +449,26 @@ def _derive_headers_or_exit(
         return compute_headers(report, path, modules, include_tests=include_tests)
     except (ScanTooLargeError, LayerConfigError) as exc:
         raise Refusal(str(exc)) from exc
+
+
+def _header_run(
+    report: ConventionsReport,
+    path: Path,
+    headers: tuple[ModuleHeader, ...],
+    *,
+    write: bool,
+    check: bool,
+) -> _HeaderRun:
+    """`_sync_headers`, with the modules the census could not open and how many it read."""
+    run = _sync_headers(headers, path, write=write, check=check)
+    errors = {**_unreadable(report, path), **run.errors} if write or check else run.errors
+    return run.model_copy(update={"errors": errors, "censused": report.modules_scanned})
+
+
+def _require_censused(run: _HeaderRun, report: ConventionsReport, path: Path) -> None:
+    """Refuse a check that read no module. One it could not open is an error, named later."""
+    if not (run.censused or run.errors):
+        raise Refusal(_nothing_censused(report, path))
 
 
 def _nothing_censused(report: ConventionsReport, path: Path) -> str:
