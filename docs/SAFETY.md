@@ -188,7 +188,8 @@ without a cache. (`test_read_only_tool_keeps_the_cache_out_of_git`,
 A comparison with a git ref also writes a temporary checkout in
 the system temp directory and deletes abandoned ones, as described above.
 `archy_score` is annotated read-only although `record=true`, which is off unless a
-call asks for it, appends one row to `.archy/history.jsonl`. A client that
+call asks for it, appends one row to `.archy/history.jsonl` (none when
+`strict=true` and the gate fails). A client that
 auto-approves read-only tools will not ask before that append.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
 not annotated read-only. A comparison with a ref runs `git diff` against a

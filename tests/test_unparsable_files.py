@@ -7,6 +7,7 @@ value they cannot build. Each reader treats these as it treats bad syntax.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,15 @@ def _run(*args: str, home: Path | None = None) -> Result:
     return result
 
 
+def _why(value: str, said: str) -> tuple[str, ...]:
+    """The reason to expect, where every Python gives the same one.
+
+    Python 3.15 parses the deeply nested list that older ones give up on, so
+    there the refusal is for its shape and not for its syntax.
+    """
+    return () if value == _DEEP and sys.version_info >= (3, 15) else (said,)
+
+
 def _assert_refused(result: Result, exit_code: int, *said: str) -> None:
     assert result.exit_code == exit_code, result.output
     for words in said:
@@ -43,7 +53,7 @@ def _assert_refused(result: Result, exit_code: int, *said: str) -> None:
 def test_a_baseline_is_refused(tmp_path: Path, value: str):
     root = _project(tmp_path, {".archy/baseline.json": value})
 
-    _assert_refused(_run("diff", str(root)), 2, "baseline.json", "invalid JSON")
+    _assert_refused(_run("diff", str(root)), 2, "baseline.json", *_why(value, "invalid JSON"))
 
 
 @_BOTH
@@ -75,7 +85,7 @@ def test_install_refuses_a_client_config(
         "--project-root", str(root), "-y", home=tmp_path / "home",
     )  # fmt: skip
 
-    _assert_refused(result, 1, said)
+    _assert_refused(result, 1, name, *_why(value, said))
 
 
 @pytest.mark.parametrize("text", [_DEEP, "[1]"], ids=["deep", "not-an-object"])

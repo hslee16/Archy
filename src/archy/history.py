@@ -32,6 +32,7 @@ from archy.gitcmd import GitRunError, run_git_text
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
+from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_file, read_saved
 
 
@@ -89,7 +90,7 @@ def read(history_path: Path) -> list[HistoryRow]:
 
 
 def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
-    if not history_path.exists():
+    if not exists_or_refuse(history_path):
         return [], 0
 
     rows: list[HistoryRow] = []
@@ -165,7 +166,9 @@ def score_gate(
 ) -> dict:
     """Prefer a known scope match, even when a legacy row is newer.
 
-    `record` says the caller is about to append this score, which seeds the scope.
+    `record` says the caller will append this score if the gate passes, which
+    seeds the scope. A failing score is not appended: it would be the next run's
+    baseline, and the same command on the same tree would pass (#1908).
 
     Legacy fallback preserves old histories, with the uncertainty on the wire.
     """
@@ -177,7 +180,10 @@ def score_gate(
     flag = "--internal-only" if internal_only else "--all"
     advice = f"Run `archy score {flag} --record -- {project}` to seed the baseline."
 
-    if record:
+    delta = current - previous.overall if previous is not None else None
+    passed = _passes(delta, tolerance, seeds=record or not rows)
+
+    if record and passed:
         advice = "This run records one."
 
     reason = f"Compared with the most recent {scope} score."
@@ -187,18 +193,23 @@ def score_gate(
     elif previous is None:
         reason = f"{_missing_note(scope, rows, skipped)}; nothing to compare. {advice}"
 
-    delta = current - previous.overall if previous is not None else None
-
     return {
         **_previous_fields(previous),
         "current": current,
         "delta": delta,
         "tolerance": tolerance,
-        "passed": (
-            not is_regression(delta, tolerance) if delta is not None else record or not rows
-        ),
-        "reason": reason,
+        "passed": passed,
+        "reason": reason + _unrecorded_note(record, passed),
     }
+
+
+def _passes(delta: float | None, tolerance: float, *, seeds: bool) -> bool:
+    """With nothing to compare against, a run passes only if it may seed the scope."""
+    return seeds if delta is None else not is_regression(delta, tolerance)
+
+
+def _unrecorded_note(record: bool, passed: bool) -> str:
+    return " Not recorded: the strict gate failed." if record and not passed else ""
 
 
 def _baseline_row(rows: list[HistoryRow], internal_only: bool) -> HistoryRow | None:

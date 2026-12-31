@@ -125,12 +125,14 @@ reads*. The correct next artifact is therefore a bench, not a surface.
 
 ### 2c. This lines up with an effect archy has already characterized
 
-§14c.6 records that the SonarSource cleanliness study moved *footprint, not
-capability*, and that its largest single effect was **file revisitation -34%**.
+§14c.6 records that the SonarSource cleanliness study moved *footprint*, showed
+nothing moving capability, and that its largest single effect was **file
+revisitation -34%**.
 That is the same shape as the (A) claim here: the addressable win is on
 navigation / revisitation, not on the irreducible target read, and it is a *cost*
-effect with *no* pass-rate effect (+0.1 pp). Any archy read-reduction claim must
-inherit that scoping verbatim: footprint only, never correctness.
+effect with *no* pass-rate gain (-0.9 pp across the dataset; +0.1 pp on the
+hotspot track, -2.6 pp on the multi-module track). Any archy read-reduction
+claim must inherit that scoping verbatim: footprint only, never correctness.
 
 ## 3. The concrete measurable claim (research task 3)
 
@@ -173,7 +175,8 @@ for. Defer it.
    (§2a). A headline of "archy reduces the reads agents do" without scoping to
    *navigational* reads is theater. Scope every claim to breadth, not depth.
 4. **Correctness confound.** Cheaper reads that cost pass rate are not a win.
-   §14c.6: cleanliness moved cost, not capability. Same discipline: footprint
+   §14c.6: cleanliness moved cost, and nothing showed it moving capability. Same
+   discipline: footprint
    only, gated on no test regression.
 
 **OECD gate.** The OECD composite-indicator gate ([`AXIS_REVIEW.md`](AXIS_REVIEW.md))

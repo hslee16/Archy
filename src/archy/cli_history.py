@@ -118,7 +118,10 @@ from archy.trend import render_text as render_trend
 @click.option(
     "--record",
     is_flag=True,
-    help="Append this score to .archy/history.jsonl for archy trend.",
+    help=(
+        "Append this score to .archy/history.jsonl for archy trend; "
+        "with --strict, only if it passes."
+    ),
 )
 @click.option(
     "--strict",
@@ -182,6 +185,7 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
+    record = record and not _gate_failed(gate)
     context = _git_for_record(path, g.graph, record)
     _echo_score(s, gate_view, fmt=fmt, graph=g)
     if record:

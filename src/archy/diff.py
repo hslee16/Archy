@@ -88,6 +88,7 @@ from archy.score import Score, compute_score
 from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
+from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
 from archy.strict_coverage import scope_fields
 
@@ -357,7 +358,7 @@ def read_snapshot(path: Path) -> Snapshot | None:
     JSON that is not a snapshot raises ValueError. The message names `path`
     and the reason, and tells the caller to re-run `archy snapshot`.
     """
-    if not path.exists():
+    if not exists_or_refuse(path):
         return None
     parsed = _read_payload(path)
     try:
