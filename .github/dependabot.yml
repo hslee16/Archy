@@ -1,6 +1,9 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  # `uv`, not `pip`: the `pip` updater edited the ranges in pyproject.toml and
+  # bumped a handful of packages, and never refreshed `uv.lock`, so the jobs on
+  # `uv sync` went on testing versions a new install no longer resolves (#1889).
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"

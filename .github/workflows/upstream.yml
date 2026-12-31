@@ -1,0 +1,64 @@
+name: Newest dependencies
+
+# The jobs that run the suite install from `uv.lock`, and a new
+# `pip install archy` or `uvx archy` resolves whatever is newest inside the
+# declared ranges. When the lock falls behind, CI is green on versions no new
+# user gets (#1889, the #391 pattern). This runs the whole suite on a fresh
+# resolve once a week, so a breaking upstream release is reported here first.
+#
+# Not a required check: a red run means upstream moved, not that a pull request
+# is wrong. It also runs on a pull request that changes this file, so a change
+# to the job is tried before it is merged.
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/upstream.yml
+
+permissions:
+  contents: read
+
+jobs:
+  newest:
+    name: suite on the newest dependencies (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both sides of the import-linter range split (#1194).
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python }}
+
+      # `--upgrade` ignores the versions in uv.lock and takes the newest each
+      # declared range admits. The rewritten lock stays on the runner.
+      - name: Resolve and install the newest versions the ranges admit
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          cp uv.lock "$RUNNER_TEMP/uv.lock.before"
+          uv sync --upgrade --extra contracts
+          if cmp -s uv.lock "$RUNNER_TEMP/uv.lock.before"; then
+            echo "uv.lock is already at the newest versions" >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "### Versions newer than uv.lock"
+              echo '```diff'
+              diff -U0 "$RUNNER_TEMP/uv.lock.before" uv.lock | grep -E '^[-+](name|version) = ' || true
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Run the suite
+        run: uv run --no-sync pytest -q
