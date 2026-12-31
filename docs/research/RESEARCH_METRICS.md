@@ -1013,16 +1013,15 @@ unreachable code are already solved using deterministic linters").
 - The quotes are real but they are **practitioner anecdote**.
 - **No peer-reviewed study isolates duplication as the cause** of an agent
   editing the wrong copy. Indirect support exists for the failure mode in
-  general: context misalignment (arXiv 2510.13859) and lexically noisy,
-  hard-to-disambiguate grep results (arXiv 2606.26979, 2405.15793, and MASAI,
-  2406.11638).
+  general: lexically noisy, hard-to-disambiguate grep results (arXiv
+  2606.26979, 2405.15793, and MASAI, 2406.11638).
 - **Do not cite arXiv 2605.20049 (§14c.6) for the duplication-specific
   claim.** It folds duplication into a general "cleanliness" treatment built
   from synthetically degraded repositories and does not isolate it; its
   methodology is also contested in the same thread.
 
 So the supportable wording is "reported by practitioners and consistent with
-observed context-misalignment failure modes", not "shown to cause".
+agents being misled by lexically noisy search results", not "shown to cause".
 
 **What this does and does not license.** It is a reason a reader of
 `archy duplicates` output might be an agent, and a reason the near-miss tier
@@ -1451,11 +1450,12 @@ the agent can copy" - is wrong for archy on five independent grounds,
 and the literature is unusually clear about each.
 
 **1. The pattern space is combinatorial and the implementations vary
-without bound.** Design-pattern-detection research has a standing
-result that "patterns are only a guideline ... each pattern can be
-implemented in various ways," which is exactly why classical static
-detectors "struggle with the complexity and variability of real-world
-pattern implementations" and the field has moved to LLM-based
+without bound.** Design-pattern-detection research starts from the
+observation that one pattern can be implemented in many ways, which is
+why, in one paper's words, "Traditional static analysis tools often
+struggle with the complexity, variability, and lack of explicit
+annotations that characterize real-world pattern implementations", and
+the field has moved to LLM-based
 detection ([LLM-Based Design Pattern Detection][dp-llm],
 `arxiv:2502.18458`). Layer in per-language idiom (the
 [Pythonic-idioms refactoring][pythonic-idioms] work, `arxiv:2207.05613`,
@@ -1486,10 +1486,10 @@ the embeddings-RAG stack generally. And the RAG-for-code literature is
 blunt that naive similarity retrieval is *net-negative* if quality
 isn't controlled: retrieved similar code "often introduces noise,
 degrading results by up to 15%" ([What to Retrieve...][what-to-retrieve],
-`arxiv:2503.20589`), there is a "[When More Retrieval Hurts][more-hurts]"
-result (`arxiv:2511.05302`), and the consistent finding is that ICL
-performance "is highly dominated by the quality of selected examples,"
-with diversity-aware selection (MMR) beating pure similarity. archy
+`arxiv:2503.20589`), and there is a "[When More Retrieval Hurts][more-hurts]"
+result (`arxiv:2511.05302`). (An earlier version of this paragraph
+also quoted a finding about example quality and diversity-aware
+selection; neither cited paper contains it, and it is removed.) archy
 trying to be a retriever would be redundant *and* off-positioning (it
 is not a semantic/embedding tool).
 
@@ -1559,11 +1559,17 @@ a reusable anti-theater template.
 aggregate, the *cleaner* variant **shrinks** the agent's footprint:
 input tokens -7.1%, output -8.5%, reasoning -11.1%, and file
 revisitation **-34%** (the largest effect), concentrated on
-**multi-module** tasks. Crucially, **there is no pass-rate effect**
-(+0.1 pp; and on Claude Code specifically a separate study found no
-significant health-vs-unhealth break-rate difference, 96.19% vs 94.81%,
-p=0.439 [ai-friendliness][ai-friendliness]). So cleanliness moves
-*cost*, not *capability*. Any archy claim here must be scoped to
+**multi-module** tasks. Crucially, **the paper reports no pass-rate
+gain**: "the pass rate changes by less than a percentage point between
+sides" (-0.9 pp across the dataset, 0.913 on cleaner code against 0.921
+on messier). It runs no significance test. By track the figure is
++0.1 pp on the 13 hotspot tasks and -2.6 pp on the 14 multi-module
+tasks, the same tasks where the footprint gain is concentrated, and the
+paper does not comment on that. A separate study found no significant
+healthy-vs-unhealthy difference in break rate for the Claude Code agent, 3.81% vs
+5.19%, risk difference -1.38 pp, Holm-corrected p=0.439
+[ai-friendliness][ai-friendliness]. So cleanliness moves
+*cost*, and nothing here shows it moving *capability*. Any archy claim here must be scoped to
 footprint, never correctness.
 
 **Why the change-spread metric is theater (four failures).**
