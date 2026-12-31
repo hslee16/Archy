@@ -9,6 +9,9 @@ A required check with no run on the commit is "not run", which fails once the
 wait is over: a tag on a commit CI never saw must not publish. A rule set that
 requires nothing is refused too, because a gate with no checks passes everything.
 
+The commit must be on `main` (its tip or an ancestor): a branch commit can
+carry green checks from its pull request, which tested the merge, not that tree.
+
 Standard library only: it runs before anything is installed.
 
 archy:owns        ChecksError, Pace, Repo, gate, main, problems, required_contexts,
@@ -18,6 +21,7 @@ archy:owns        ChecksError, Pace, Repo, gate, main, problems, required_contex
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import sys
@@ -95,7 +99,7 @@ def _get(url: str, token: str | None) -> object:
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 return json.loads(response.read())
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        except (OSError, http.client.HTTPException, ValueError) as exc:
             error = exc
             if not _worth_retrying(exc):
                 break
@@ -116,6 +120,18 @@ class Repo:
 
     def required(self, branch: str) -> list[str]:
         return required_contexts(self.get(f"{self.base}/rules/branches/{branch}"))
+
+    def on_branch(self, sha: str, branch: str) -> bool:
+        """Whether ``sha`` is ``branch``'s tip or an ancestor of it.
+
+        A branch commit can be green too: its pull request's checks ran on
+        that commit, but they tested the merge with `main`, not this tree.
+        """
+        body = self.get(f"{self.base}/compare/{branch}...{sha}")
+        status = body.get("status") if isinstance(body, dict) else None
+        if not isinstance(status, str):
+            raise ChecksError("the compare answer has no status")
+        return status in ("identical", "behind")
 
     def check_runs(self, sha: str) -> list[dict]:
         runs: list[dict] = []
@@ -141,6 +157,8 @@ class Pace:
 
 def gate(repo: Repo, sha: str, branch: str, pace: Pace) -> list[str]:
     """What stops the release: empty when every required check succeeded."""
+    if not repo.on_branch(sha, branch):
+        return [f"{sha} is not on `{branch}`, so the checks on it are not the checks of a merge"]
     required = repo.required(branch)
     if not required:
         return [f"the rules for `{branch}` require no status check, so nothing was checked"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import sys
 import urllib.error
@@ -39,12 +40,17 @@ def _run(name: str, conclusion: str | None, run_id: int = 1) -> dict:
 class Api:
     """Answers the two endpoints; each poll of the check runs takes the next answer."""
 
-    def __init__(self, polls: list[list[dict]], rules: object = RULES) -> None:
+    def __init__(
+        self, polls: list[list[dict]], rules: object = RULES, where: str = "behind"
+    ) -> None:
         self.polls, self.rules, self.slept = polls, rules, []
+        self.where = where
         self.asked: list[str] = []
 
     def get(self, url: str) -> object:
         self.asked.append(url)
+        if url == f"{BASE}/compare/main...abc":
+            return {"status": self.where}
         if url == f"{BASE}/rules/branches/main":
             return self.rules
         assert url == f"{BASE}/commits/abc/check-runs?per_page=100&page=1", url
@@ -56,6 +62,38 @@ class Api:
 
 
 GREEN = [_run("check", "success"), _run("smoke", "success"), _run("extra", "failure")]
+
+
+@pytest.mark.parametrize("where", ["identical", "behind"])
+def test_the_tip_of_main_or_an_ancestor_is_on_main(where):
+    assert Api([GREEN], where=where).gate() == []
+
+
+@pytest.mark.parametrize("where", ["ahead", "diverged"])
+def test_a_green_commit_that_is_not_on_main_stops_the_release(where):
+    """A merged pull request's head: green, and not the tree that was merged."""
+    api = Api([GREEN], where=where)
+
+    [reason] = api.gate()
+
+    assert "is not on `main`" in reason
+    assert api.asked == [f"{BASE}/compare/main...abc"]  # nothing else is worth asking
+
+
+def test_a_compare_answer_without_a_status_is_an_error_not_a_pass():
+    def get(url: str) -> object:
+        return {"message": "Not Found"} if "compare" in url else RULES
+
+    with pytest.raises(rc.ChecksError):
+        rc.gate(rc.Repo(get, BASE), "abc", "main", rc.Pace(0, 1))
+
+
+def test_a_newer_cancelled_or_neutral_run_is_not_set_aside_like_a_skipped_one():
+    """Only a skipped run says nothing: someone cancelled this one, so re-run it."""
+    for conclusion in ("cancelled", "neutral", "timed_out"):
+        runs = [_run("check", "success", 1), _run("check", conclusion, 2), _run("smoke", "success")]
+
+        assert Api([runs]).gate(wait=0) == [f"check: {conclusion}"]
 
 
 def test_every_required_check_green_passes_whatever_else_failed():
@@ -164,6 +202,8 @@ def test_rules_that_require_nothing_are_a_refusal(rules):
 
 def test_an_answer_that_is_not_check_runs_is_an_error_not_a_pass():
     def get(url: str) -> object:
+        if "compare" in url:
+            return {"status": "behind"}
         return RULES if "rules" in url else {"message": "Not Found"}
 
     with pytest.raises(rc.ChecksError):
@@ -174,6 +214,8 @@ def test_more_than_one_page_of_runs_is_read():
     pages = {1: [_run(f"other{i}", "success", i) for i in range(100)], 2: GREEN}
 
     def get(url: str) -> object:
+        if "compare" in url:
+            return {"status": "identical"}
         if "rules" in url:
             return RULES
         return {"check_runs": pages[int(url.rsplit("=", 1)[1])]}
@@ -187,11 +229,13 @@ def test_a_commit_with_more_runs_than_are_read_is_an_error_not_a_pass():
 
     def get(url: str) -> object:
         asked.append(url)
+        if "compare" in url:
+            return {"status": "behind"}
         return RULES if "rules" in url else {"check_runs": [_run("other", "success")] * 100}
 
     with pytest.raises(rc.ChecksError, match="more than 1000"):
         rc.gate(rc.Repo(get, BASE), "abc", "main", rc.Pace(0, 1))
-    assert len(asked) == 11  # the rules, then ten pages
+    assert len(asked) == 12  # the compare, the rules, then ten pages
 
 
 @pytest.fixture(autouse=True)
@@ -289,6 +333,7 @@ def test_the_workflow_calls_it_with_no_arguments_and_the_environment_decides(mon
 
     assert rc.main([]) == 0
     assert asked == [
+        ("https://api.example/repos/own/repo/compare/main...f00", "t0ken"),
         ("https://api.example/repos/own/repo/rules/branches/main", "t0ken"),
         ("https://api.example/repos/own/repo/commits/f00/check-runs?per_page=100&page=1", "t0ken"),
     ]
@@ -350,7 +395,16 @@ def test_the_token_is_sent_and_left_out_when_there_is_none(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "failure", [_http_error(502), urllib.error.URLError("reset"), TimeoutError(), b"not json"]
+    "failure",
+    [
+        _http_error(500),
+        _http_error(502),
+        urllib.error.URLError("reset"),
+        TimeoutError(),
+        ConnectionResetError(),  # raised while the body is read
+        http.client.IncompleteRead(b""),
+        b"not json",
+    ],
 )
 def test_a_passing_fault_is_tried_again(monkeypatch, failure):
     requests, pauses = _answers(monkeypatch, [failure, failure, b'{"ok": 1}'])
@@ -368,7 +422,7 @@ def test_a_fault_that_does_not_pass_is_an_error_after_three_tries(monkeypatch):
     assert len(requests) == len(rc.RETRY_PAUSES) == 3
 
 
-@pytest.mark.parametrize("code", [401, 403, 404, 422])
+@pytest.mark.parametrize("code", [401, 403, 404, 422, 429, 499])
 def test_a_refusal_is_not_tried_again(monkeypatch, code):
     requests, _ = _answers(monkeypatch, [_http_error(code), b"[]"])
 
