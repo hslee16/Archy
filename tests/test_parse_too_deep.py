@@ -119,25 +119,36 @@ def test_the_sources_from_the_ticket_are_syntax_errors(source: str):
 _PARSERS = {"parse", "literal_eval"}
 
 
+def _names_of_ast(tree: ast.AST) -> set[str]:
+    """What `ast` is called in the module: itself, and any `import ast as x`."""
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.Import)]
+    renamed = {a.asname for node in imports for a in node.names if a.name == "ast" and a.asname}
+    return {"ast"} | renamed
+
+
+def _imported_parsers(node: ast.AST) -> list[str]:
+    if not isinstance(node, ast.ImportFrom) or node.module != "ast":
+        return []
+    return [f"from ast import {a.name}" for a in node.names if a.name in _PARSERS]
+
+
+def _parser_reference(node: ast.AST, modules: set[str]) -> list[str]:
+    """`ast.parse` under any name of `ast`, or a builtin that reaches the parser."""
+    if isinstance(node, ast.Name):
+        return [node.id] if node.id in {"compile", "__import__"} else []
+    if not isinstance(node, ast.Attribute) or node.attr not in _PARSERS:
+        return []
+    named = isinstance(node.value, ast.Name) and node.value.id in modules
+    return [f"ast.{node.attr}"] if named else []
+
+
 def _parses_python(source: str) -> list[str]:
     """Each way `source` reaches CPython's parser, however `ast` is spelled."""
     tree = ast.parse(source)
-    found = []
-    modules = {"ast"}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            modules |= {
-                alias.asname for alias in node.names if alias.name == "ast" and alias.asname
-            }
-        elif isinstance(node, ast.ImportFrom) and node.module == "ast":
-            found += [f"from ast import {a.name}" for a in node.names if a.name in _PARSERS]
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in _PARSERS:
-            if isinstance(node.value, ast.Name) and node.value.id in modules:
-                found.append(f"ast.{node.attr}")
-        elif isinstance(node, ast.Name) and node.id in {"compile", "__import__"}:
-            found.append(node.id)
-    return found
+    modules = _names_of_ast(tree)
+    nodes = list(ast.walk(tree))
+    imported = [found for node in nodes for found in _imported_parsers(node)]
+    return imported + [found for node in nodes for found in _parser_reference(node, modules)]
 
 
 @pytest.mark.parametrize(
