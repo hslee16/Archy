@@ -22,7 +22,7 @@ from archy.layer_spec import LayerSpec
 from archy.layers_models import ENTRYPOINTS_SOURCE, ForbidRule, LayerConfig, RequiredRule, SdpConfig
 from archy.layers_patterns import file_glob_problem, validate_layer_pattern, validate_pattern
 from archy.smell_thresholds import SMELL_FIELD, SMELLS, HealthRules, PathLimits, Thresholds
-from archy.source_files import read_capped, refusal
+from archy.source_files import read_capped, refusal, require_enterable
 
 # The keys `load_config` reads at each level, spelled out so a key it does NOT read
 # is an error rather than a silent no-op (#525). `forbidden:` for `forbid:` used to
@@ -429,6 +429,7 @@ def discover_config(start: Path) -> Path | None:
     current = start.resolve()
     if current.is_file():
         current = current.parent
+    require_enterable(current)
     for directory in (current, *current.parents):
         candidate = directory / "archy.yaml"
         if candidate.exists():
