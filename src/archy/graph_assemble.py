@@ -463,11 +463,13 @@ def _add_or_extend_edge(
         data["is_relative"] = bool(data.get("is_relative", False)) or ref.is_relative
         # `and`, the opposite aggregate: one unguarded import makes the edge a
         # runtime dependency whatever else sits under TYPE_CHECKING (#520).
-        data["type_checking_only"] = bool(data.get("type_checking_only", False)) and (
-            ref.type_checking
-        )
-        # `and` again: one eager import makes the edge an import-time one (#1191).
-        data["deferred"] = bool(data.get("deferred", False)) and ref.deferred
+        prev_tc = bool(data.get("type_checking_only", False))
+        prev_deferred = bool(data.get("deferred", False))
+        prev_eager = not (prev_tc or prev_deferred)
+        ref_eager = not (ref.type_checking or ref.deferred)
+        data["type_checking_only"] = prev_tc and ref.type_checking
+        # An edge runs at import time only if some site is neither guarded nor deferred (#2247).
+        data["deferred"] = (not data["type_checking_only"]) and not (prev_eager or ref_eager)
         _add_kind(data, "import")
     else:
         graph.add_edge(
