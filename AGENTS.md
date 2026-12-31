@@ -233,8 +233,8 @@ several have landed. Filing new ones is welcome, taking them is not.
 ## Measurement and benches
 
 Read [`docs/WHAT_DIDNT_WORK.md`](docs/WHAT_DIDNT_WORK.md) before proposing any
-study. Every pre-registered claim measured here has come back null, and the
-write-up explains what that does and does not license. The delivery line alone
+study. Most pre-registered claims measured here have come back null, and the
+write-up explains what each result does and does not license. The delivery line alone
 now stands at **six interventions, none positive**, two of which were measured
 as costing MORE than their control. A seventh idea for pushing a fact at the
 model needs a reason it differs from those six.

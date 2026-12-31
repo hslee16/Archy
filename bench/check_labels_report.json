@@ -1,0 +1,3323 @@
+{
+  "agreement": {
+    "agreed": 19,
+    "always_broken": 0.6842,
+    "covered": 19,
+    "false_alarms": [],
+    "labelled_broken": {
+      "agreed": 13,
+      "covered": 13
+    },
+    "labelled_held": {
+      "agreed": 6,
+      "covered": 6
+    },
+    "missed": [],
+    "reading": "agrees",
+    "share": 1.0
+  },
+  "archy": [
+    {
+      "commit": "4c65bacfdceb9024428b11f13c7fd884acd8e953",
+      "dirty": false,
+      "on_main": true,
+      "version": "archy, version 0.73.0"
+    }
+  ],
+  "broken_by_use_only": [],
+  "by_repo": {
+    "Checkmk/checkmk": {
+      "agreed": 0,
+      "covered": 0,
+      "judged": 1
+    },
+    "ChristianLempa/boilerplates": {
+      "agreed": 0,
+      "covered": 0,
+      "judged": 1
+    },
+    "SigmaNight/basiliskLLM": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "ansible/ansible": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "briangu/klongpy": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "couchers-org/couchers": {
+      "agreed": 0,
+      "covered": 0,
+      "judged": 1
+    },
+    "deepspeedai/DeepSpeed": {
+      "agreed": 0,
+      "covered": 0,
+      "judged": 1
+    },
+    "dioptas/dioptas": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "janbjorge/PgQueuer": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "logicalclocks/hopsworks-api": {
+      "agreed": 3,
+      "covered": 3,
+      "judged": 3
+    },
+    "marin-community/marin": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "openstreetmap-ng/openstreetmap-ng": {
+      "agreed": 0,
+      "covered": 0,
+      "judged": 1
+    },
+    "pwndbg/pwndbg": {
+      "agreed": 5,
+      "covered": 5,
+      "judged": 5
+    },
+    "recidiviz/pulse-data": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "sqlfluff/sqlfluff": {
+      "agreed": 2,
+      "covered": 2,
+      "judged": 2
+    },
+    "tekrop/overfast-api": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    },
+    "viu-media/viu": {
+      "agreed": 1,
+      "covered": 1,
+      "judged": 1
+    }
+  },
+  "complete": true,
+  "coverage": {
+    "covered": 19,
+    "judged": 24,
+    "not_covered": {
+      "inexpressible": 5
+    },
+    "reading": "covers",
+    "share": 0.7917
+  },
+  "frozen": {
+    "measured_under_two": [],
+    "not_the_last_draft": []
+  },
+  "listed": 29,
+  "package": "04b8605826f667b687e7019bc4d5324340313c15",
+  "revised": {
+    "R-c7c285e1": [
+      "unmeasured refused: Error: 1 module name maps to more than one file, and archy keeps one node per name, so one file would silently replace the other:",
+      "fired"
+    ]
+  },
+  "rows": 29,
+  "ruled_out_and_broken": [
+    "R-0e74b40c",
+    "R-458ab236",
+    "R-8ce4c7a0"
+  ],
+  "rules": [
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-0c0ad0c1",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "ChristianLempa/boilerplates",
+      "shape": "external_submodule",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-0d0caa19",
+      "label": "HOLDS",
+      "repo": "Checkmk/checkmk",
+      "shape": "other",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-0e74b40c",
+      "label": "FALSE_MAPPING",
+      "repo": "zenml-io/zenml",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            749,
+            813
+          ],
+          "path": "zenml/cli/base.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.cli.base",
+          "target": "zenml.zen_stores.sql_zen_store"
+        },
+        {
+          "lines": [
+            286
+          ],
+          "path": "zenml/cli/login.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.cli.login",
+          "target": "zenml.zen_stores.sql_zen_store"
+        },
+        {
+          "lines": [
+            36,
+            69
+          ],
+          "path": "zenml/event_hub/base_event_hub.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.event_hub.base_event_hub",
+          "target": "zenml.zen_stores.sql_zen_store"
+        },
+        {
+          "lines": [
+            57
+          ],
+          "path": "zenml/models/v2/base/filter.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.filter",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            210
+          ],
+          "path": "zenml/models/v2/base/filter.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.filter",
+          "target": "zenml.zen_stores.schemas.run_metadata_schemas"
+        },
+        {
+          "lines": [
+            555,
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.artifact_schemas"
+        },
+        {
+          "lines": [
+            47
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            555
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.deployment_schemas"
+        },
+        {
+          "lines": [
+            555,
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            555,
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            555
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            555
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.run_metadata_schemas"
+        },
+        {
+          "lines": [
+            555
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.run_template_schemas"
+        },
+        {
+          "lines": [
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.schedule_schema"
+        },
+        {
+          "lines": [
+            693
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.step_run_schemas"
+        },
+        {
+          "lines": [
+            490,
+            518,
+            555
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.tag_schemas"
+        },
+        {
+          "lines": [
+            220,
+            252
+          ],
+          "path": "zenml/models/v2/base/scoped.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.base.scoped",
+          "target": "zenml.zen_stores.schemas.user_schemas"
+        },
+        {
+          "lines": [
+            42
+          ],
+          "path": "zenml/models/v2/core/action.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.action",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            36
+          ],
+          "path": "zenml/models/v2/core/api_transaction.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.api_transaction",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            228
+          ],
+          "path": "zenml/models/v2/core/artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact",
+          "target": "zenml.zen_stores.schemas.artifact_schemas"
+        },
+        {
+          "lines": [
+            45
+          ],
+          "path": "zenml/models/v2/core/artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/models/v2/core/artifact_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact_version",
+          "target": "zenml.zen_stores.schemas.artifact_schemas"
+        },
+        {
+          "lines": [
+            65
+          ],
+          "path": "zenml/models/v2/core/artifact_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact_version",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/models/v2/core/artifact_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact_version",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/models/v2/core/artifact_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact_version",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/models/v2/core/artifact_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.artifact_version",
+          "target": "zenml.zen_stores.schemas.step_run_schemas"
+        },
+        {
+          "lines": [
+            48
+          ],
+          "path": "zenml/models/v2/core/component.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.component",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            453
+          ],
+          "path": "zenml/models/v2/core/component.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.component",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            453
+          ],
+          "path": "zenml/models/v2/core/component.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.component",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            58
+          ],
+          "path": "zenml/models/v2/core/deployment.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.deployment",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            427,
+            464
+          ],
+          "path": "zenml/models/v2/core/deployment.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.deployment",
+          "target": "zenml.zen_stores.schemas.deployment_schemas"
+        },
+        {
+          "lines": [
+            427,
+            464
+          ],
+          "path": "zenml/models/v2/core/deployment.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.deployment",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            427,
+            464
+          ],
+          "path": "zenml/models/v2/core/deployment.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.deployment",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            52
+          ],
+          "path": "zenml/models/v2/core/model.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            392
+          ],
+          "path": "zenml/models/v2/core/model.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            58
+          ],
+          "path": "zenml/models/v2/core/model_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            709
+          ],
+          "path": "zenml/models/v2/core/model_version.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            185
+          ],
+          "path": "zenml/models/v2/core/model_version_artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_artifact",
+          "target": "zenml.zen_stores.schemas.artifact_schemas"
+        },
+        {
+          "lines": [
+            35
+          ],
+          "path": "zenml/models/v2/core/model_version_artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_artifact",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            185
+          ],
+          "path": "zenml/models/v2/core/model_version_artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_artifact",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            185
+          ],
+          "path": "zenml/models/v2/core/model_version_artifact.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_artifact",
+          "target": "zenml.zen_stores.schemas.user_schemas"
+        },
+        {
+          "lines": [
+            35
+          ],
+          "path": "zenml/models/v2/core/model_version_pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_pipeline_run",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            172
+          ],
+          "path": "zenml/models/v2/core/model_version_pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_pipeline_run",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            172
+          ],
+          "path": "zenml/models/v2/core/model_version_pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_pipeline_run",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            172
+          ],
+          "path": "zenml/models/v2/core/model_version_pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.model_version_pipeline_run",
+          "target": "zenml.zen_stores.schemas.user_schemas"
+        },
+        {
+          "lines": [
+            54
+          ],
+          "path": "zenml/models/v2/core/pipeline.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            327,
+            397
+          ],
+          "path": "zenml/models/v2/core/pipeline.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            327,
+            397
+          ],
+          "path": "zenml/models/v2/core/pipeline.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            327
+          ],
+          "path": "zenml/models/v2/core/pipeline.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline",
+          "target": "zenml.zen_stores.schemas.user_schemas"
+        },
+        {
+          "lines": [
+            48
+          ],
+          "path": "zenml/models/v2/core/pipeline_build.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_build",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            545
+          ],
+          "path": "zenml/models/v2/core/pipeline_build.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_build",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            545
+          ],
+          "path": "zenml/models/v2/core/pipeline_build.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_build",
+          "target": "zenml.zen_stores.schemas.pipeline_build_schemas"
+        },
+        {
+          "lines": [
+            545
+          ],
+          "path": "zenml/models/v2/core/pipeline_build.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_build",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            71
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.code_repository_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.deployment_schemas"
+        },
+        {
+          "lines": [
+            809,
+            1044
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.pipeline_build_schemas"
+        },
+        {
+          "lines": [
+            809,
+            1044
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            809,
+            1044
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            809,
+            1044
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.schedule_schema"
+        },
+        {
+          "lines": [
+            809,
+            1044
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            809
+          ],
+          "path": "zenml/models/v2/core/pipeline_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_run",
+          "target": "zenml.zen_stores.schemas.step_run_schemas"
+        },
+        {
+          "lines": [
+            67
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            700
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            700,
+            806
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.deployment_schemas"
+        },
+        {
+          "lines": [
+            700
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.pipeline_build_schemas"
+        },
+        {
+          "lines": [
+            700,
+            806
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            700,
+            806
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            700,
+            806
+          ],
+          "path": "zenml/models/v2/core/pipeline_snapshot.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.pipeline_snapshot",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            59
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            407
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.code_repository_schemas"
+        },
+        {
+          "lines": [
+            407
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            407
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            407
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.run_template_schemas"
+        },
+        {
+          "lines": [
+            407
+          ],
+          "path": "zenml/models/v2/core/run_template.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.run_template",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            42
+          ],
+          "path": "zenml/models/v2/core/secret.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.secret",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            50
+          ],
+          "path": "zenml/models/v2/core/service.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.service",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            52
+          ],
+          "path": "zenml/models/v2/core/stack.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.stack",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            462
+          ],
+          "path": "zenml/models/v2/core/stack.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.stack",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            462
+          ],
+          "path": "zenml/models/v2/core/stack.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.stack",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            61
+          ],
+          "path": "zenml/models/v2/core/step_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.step_run",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            783
+          ],
+          "path": "zenml/models/v2/core/step_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.step_run",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            783
+          ],
+          "path": "zenml/models/v2/core/step_run.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.step_run",
+          "target": "zenml.zen_stores.schemas.step_run_schemas"
+        },
+        {
+          "lines": [
+            37
+          ],
+          "path": "zenml/models/v2/core/tag.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.tag",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            233
+          ],
+          "path": "zenml/models/v2/core/tag.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.tag",
+          "target": "zenml.zen_stores.schemas.tag_schemas"
+        },
+        {
+          "lines": [
+            386
+          ],
+          "path": "zenml/models/v2/core/trigger.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.trigger",
+          "target": "zenml.zen_stores.schemas.action_schemas"
+        },
+        {
+          "lines": [
+            52
+          ],
+          "path": "zenml/models/v2/core/trigger.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.trigger",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            386
+          ],
+          "path": "zenml/models/v2/core/trigger.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.trigger",
+          "target": "zenml.zen_stores.schemas.event_source_schemas"
+        },
+        {
+          "lines": [
+            386
+          ],
+          "path": "zenml/models/v2/core/trigger.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.models.v2.core.trigger",
+          "target": "zenml.zen_stores.schemas.trigger_schemas"
+        },
+        {
+          "lines": [
+            96
+          ],
+          "path": "zenml/utils/tag_utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.utils.tag_utils",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            38
+          ],
+          "path": "zenml/zen_server/rbac/rbac_sql_zen_store.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.rbac_sql_zen_store",
+          "target": "zenml.zen_stores.sql_zen_store"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.action_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.artifact_schemas"
+        },
+        {
+          "lines": [
+            44
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.base_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.code_repository_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.component_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.deployment_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.event_source_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.flavor_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.model_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.pipeline_build_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.pipeline_run_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.pipeline_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.pipeline_snapshot_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.run_metadata_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.run_template_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.schedule_schema"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.secret_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.service_connector_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.service_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.stack_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.tag_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.trigger_schemas"
+        },
+        {
+          "lines": [
+            645
+          ],
+          "path": "zenml/zen_server/rbac/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.rbac.utils",
+          "target": "zenml.zen_stores.schemas.user_schemas"
+        },
+        {
+          "lines": [
+            69
+          ],
+          "path": "zenml/zen_server/utils.py",
+          "rule": "outside_zen_stores",
+          "source": "zenml.zen_server.utils",
+          "target": "zenml.zen_stores.sql_zen_store"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-10c49b07",
+      "label": "MISSED_VIOLATION",
+      "repo": "couchers-org/couchers",
+      "shape": "imported_name",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-129ed7d0",
+      "label": "HOLDS",
+      "repo": "marin-community/marin",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-15e39d03",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "tekrop/overfast-api",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            26
+          ],
+          "path": "app/adapters/blizzard/throttle.py",
+          "rule": "adapters",
+          "source": "app.adapters.blizzard.throttle",
+          "target": "app.api.helpers"
+        },
+        {
+          "lines": [
+            34
+          ],
+          "path": "app/adapters/tasks/worker.py",
+          "rule": "adapters",
+          "source": "app.adapters.tasks.worker",
+          "target": "app.api.dependencies"
+        },
+        {
+          "lines": [
+            44
+          ],
+          "path": "app/adapters/tasks/worker.py",
+          "rule": "adapters",
+          "source": "app.adapters.tasks.worker",
+          "target": "app.api.helpers"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "app/domain/services/hero_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.hero_service",
+          "target": "app.api.helpers"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "app/domain/services/player_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.player_service",
+          "target": "app.api.helpers"
+        },
+        {
+          "lines": [
+            3
+          ],
+          "path": "app/domain/services/role_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.role_service",
+          "target": "app.api.helpers"
+        },
+        {
+          "lines": [
+            24
+          ],
+          "path": "app/domain/parsers/hero.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.hero",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            47
+          ],
+          "path": "app/domain/parsers/player_profile.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.player_profile",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "app/domain/parsers/player_search.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.player_search",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            22
+          ],
+          "path": "app/domain/parsers/player_stats.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.player_stats",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "app/domain/parsers/player_summary.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.player_summary",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "app/domain/parsers/utils.py",
+          "rule": "domain",
+          "source": "app.domain.parsers.utils",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            19
+          ],
+          "path": "app/domain/services/base_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.base_service",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            33
+          ],
+          "path": "app/domain/services/player_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.player_service",
+          "target": "app.infrastructure.logger"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "app/domain/services/static_data_service.py",
+          "rule": "domain",
+          "source": "app.domain.services.static_data_service",
+          "target": "app.infrastructure.logger"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-23d7d272",
+      "label": "HOLDS",
+      "repo": "ansible/ansible",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-25be2c3c",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "pwndbg/pwndbg",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            76
+          ],
+          "path": "pwndbg/commands/__init__.py",
+          "rule": "commands",
+          "source": "pwndbg.commands",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            15
+          ],
+          "path": "pwndbg/commands/ai.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.ai",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            13
+          ],
+          "path": "pwndbg/commands/aslr.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.aslr",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/commands/attachp.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.attachp",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            5
+          ],
+          "path": "pwndbg/commands/branch.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.branch",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            54
+          ],
+          "path": "pwndbg/commands/context.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.context",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "pwndbg/commands/ignore.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.ignore",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            11
+          ],
+          "path": "pwndbg/commands/ipython_interactive.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.ipython_interactive",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            5
+          ],
+          "path": "pwndbg/commands/killthreads.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.killthreads",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            5
+          ],
+          "path": "pwndbg/commands/peda.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.peda",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "pwndbg/commands/pie.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.pie",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            6
+          ],
+          "path": "pwndbg/commands/reload.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.reload",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/commands/ropper.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.ropper",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            22
+          ],
+          "path": "pwndbg/commands/search.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.search",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            24
+          ],
+          "path": "pwndbg/commands/start.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.start",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            133
+          ],
+          "path": "pwndbg/commands/tls.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.tls",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/commands/updown.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.updown",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            48,
+            76,
+            210,
+            221
+          ],
+          "path": "pwndbg/commands/version.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.version",
+          "target": "gdb"
+        },
+        {
+          "lines": [
+            21
+          ],
+          "path": "pwndbg/commands/windbg.py",
+          "rule": "commands",
+          "source": "pwndbg.commands.windbg",
+          "target": "gdb"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-2e14a851",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "openstreetmap-ng/openstreetmap-ng",
+      "shape": "other",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-30aa0b3d",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "pwndbg/pwndbg",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [],
+          "path": "pwndbg/aglib/kernel/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.aglib.kernel",
+          "target": "pwndbg.commands.cymbol"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "pwndbg/aglib/kernel/symbol.py",
+          "rule": "everything_else",
+          "source": "pwndbg.aglib.kernel.symbol",
+          "target": "pwndbg.commands"
+        },
+        {
+          "lines": [
+            15
+          ],
+          "path": "pwndbg/aglib/nearpc.py",
+          "rule": "everything_else",
+          "source": "pwndbg.aglib.nearpc",
+          "target": "pwndbg.commands.comments"
+        },
+        {
+          "lines": [
+            38
+          ],
+          "path": "pwndbg/color/syntax_highlight.py",
+          "rule": "everything_else",
+          "source": "pwndbg.color.syntax_highlight",
+          "target": "pwndbg.commands.context"
+        },
+        {
+          "lines": [
+            1633
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.commands"
+        },
+        {
+          "lines": [
+            1682
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.commands.comments"
+        },
+        {
+          "lines": [
+            2136
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.commands"
+        },
+        {
+          "lines": [
+            2137
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.commands.comments"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.commands.context"
+        },
+        {
+          "lines": [
+            6
+          ],
+          "path": "pwndbg/dbg_mod/lldb/pset.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb.pset",
+          "target": "pwndbg.commands"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/lldb/repl/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb.repl",
+          "target": "pwndbg.commands.config"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/lldb/repl/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.dbg_mod.lldb.repl",
+          "target": "pwndbg.commands.version"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/gdblib/prompt.py",
+          "rule": "everything_else",
+          "source": "pwndbg.gdblib.prompt",
+          "target": "pwndbg.commands"
+        },
+        {
+          "lines": [
+            11
+          ],
+          "path": "pwndbg/gdblib/prompt.py",
+          "rule": "everything_else",
+          "source": "pwndbg.gdblib.prompt",
+          "target": "pwndbg.commands.context"
+        },
+        {
+          "lines": [
+            11,
+            12,
+            13,
+            14
+          ],
+          "path": "pwndbg/gdblib/tui/context.py",
+          "rule": "everything_else",
+          "source": "pwndbg.gdblib.tui.context",
+          "target": "pwndbg.commands.context"
+        },
+        {
+          "lines": [
+            19
+          ],
+          "path": "pwndbg/hexdump.py",
+          "rule": "everything_else",
+          "source": "pwndbg.hexdump",
+          "target": "pwndbg.commands.windbg"
+        },
+        {
+          "lines": [
+            16
+          ],
+          "path": "pwndbg/wrappers/__init__.py",
+          "rule": "everything_else",
+          "source": "pwndbg.wrappers",
+          "target": "pwndbg.commands"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-320d0d8e",
+      "label": "HOLDS",
+      "repo": "janbjorge/PgQueuer",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-38419dce",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "logicalclocks/hopsworks-api",
+      "shape": null,
+      "suspect": true,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            386
+          ],
+          "path": "hsfs/core/explicit_provenance.py",
+          "rule": "hsfs",
+          "source": "hsfs.core.explicit_provenance",
+          "target": "hopsworks"
+        },
+        {
+          "lines": [
+            307,
+            471
+          ],
+          "path": "hsfs/core/explicit_provenance.py",
+          "rule": "hsfs",
+          "source": "hsfs.core.explicit_provenance",
+          "target": "hsml.core.explicit_provenance"
+        },
+        {
+          "lines": [
+            306,
+            470
+          ],
+          "path": "hsfs/core/explicit_provenance.py",
+          "rule": "hsfs",
+          "source": "hsfs.core.explicit_provenance",
+          "target": "hsml.model"
+        },
+        {
+          "lines": [
+            32,
+            80
+          ],
+          "path": "hsfs/embedding.py",
+          "rule": "hsfs",
+          "source": "hsfs.embedding",
+          "target": "hsml.model"
+        },
+        {
+          "lines": [
+            83
+          ],
+          "path": "hsfs/feature_view.py",
+          "rule": "hsfs",
+          "source": "hsfs.feature_view",
+          "target": "hsml.model"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-458ab236",
+      "label": "FALSE_MAPPING",
+      "repo": "janbjorge/PgQueuer",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            17
+          ],
+          "path": "pgqueuer/core/applications.py",
+          "rule": "core_applications",
+          "source": "pgqueuer.core.applications",
+          "target": "pgqueuer.adapters.inmemory.driver"
+        },
+        {
+          "lines": [
+            17
+          ],
+          "path": "pgqueuer/core/applications.py",
+          "rule": "core_applications",
+          "source": "pgqueuer.core.applications",
+          "target": "pgqueuer.adapters.inmemory.queries"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-46f5cd4b",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "deepspeedai/DeepSpeed",
+      "shape": "external_submodule",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-68d6276d",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "pwndbg/pwndbg",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            5
+          ],
+          "path": "pwndbg/lib/exception.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.exception",
+          "target": "pwndbg.color"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/lib/memory.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.memory",
+          "target": "pwndbg"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.context"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.memory"
+        },
+        {
+          "lines": [
+            11
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.theme"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/lib/tips.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.tips",
+          "target": "pwndbg.color.message"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-75133b3c",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "sqlfluff/sqlfluff",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            8
+          ],
+          "path": "sqlfluff/rules/aliasing/AL01.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.aliasing.AL01",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "sqlfluff/rules/aliasing/AL04.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.aliasing.AL04",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            16
+          ],
+          "path": "sqlfluff/rules/convention/CV12.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.convention.CV12",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "sqlfluff/rules/references/RF01.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.references.RF01",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            17
+          ],
+          "path": "sqlfluff/rules/references/RF03.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.references.RF03",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            25
+          ],
+          "path": "sqlfluff/rules/structure/ST05.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.structure.ST05",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            14
+          ],
+          "path": "sqlfluff/rules/structure/ST07.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.structure.ST07",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "sqlfluff/rules/structure/ST09.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.structure.ST09",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "sqlfluff/rules/structure/ST11.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.rules.structure.ST11",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            13
+          ],
+          "path": "sqlfluff/utils/analysis/query.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.utils.analysis.query",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "sqlfluff/utils/analysis/select.py",
+          "rule": "outside_dialects",
+          "source": "sqlfluff.utils.analysis.select",
+          "target": "sqlfluff.dialects.dialect_ansi"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-7f74e3ad",
+      "label": "FALSE_MAPPING",
+      "repo": "cleder/fastkml",
+      "shape": "external_submodule",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-8ce4c7a0",
+      "label": "FALSE_MAPPING",
+      "repo": "janbjorge/PgQueuer",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            13
+          ],
+          "path": "pgqueuer/ports/driver.py",
+          "rule": "ports",
+          "source": "pgqueuer.ports.driver",
+          "target": "pgqueuer.core.tm"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-8de0458a",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "pwndbg/pwndbg",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            199,
+            224,
+            1632
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib"
+        },
+        {
+          "lines": [
+            838
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.file"
+        },
+        {
+          "lines": [
+            627
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.kernel.vmmap"
+        },
+        {
+          "lines": [
+            939
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.proc"
+        },
+        {
+          "lines": [
+            626
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.qemu"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.remote"
+        },
+        {
+          "lines": [
+            940
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.typeinfo"
+        },
+        {
+          "lines": [
+            628
+          ],
+          "path": "pwndbg/dbg_mod/gdb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb",
+          "target": "pwndbg.aglib.vmmap_custom"
+        },
+        {
+          "lines": [
+            6
+          ],
+          "path": "pwndbg/dbg_mod/gdb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb.hooks",
+          "target": "pwndbg.aglib.arch_mod"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/dbg_mod/gdb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb.hooks",
+          "target": "pwndbg.aglib.file"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "pwndbg/dbg_mod/gdb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb.hooks",
+          "target": "pwndbg.aglib.memory"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "pwndbg/dbg_mod/gdb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb.hooks",
+          "target": "pwndbg.aglib.strings"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/dbg_mod/gdb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.gdb.hooks",
+          "target": "pwndbg.aglib.typeinfo"
+        },
+        {
+          "lines": [
+            279,
+            1006,
+            1080,
+            2131
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib"
+        },
+        {
+          "lines": [
+            1132
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.commpage"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.file"
+        },
+        {
+          "lines": [
+            1141
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.kernel.vmmap"
+        },
+        {
+          "lines": [
+            1573
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.memory"
+        },
+        {
+          "lines": [
+            1551
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.tls"
+        },
+        {
+          "lines": [
+            1465
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.typeinfo"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.vmmap"
+        },
+        {
+          "lines": [
+            1142
+          ],
+          "path": "pwndbg/dbg_mod/lldb/__init__.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb",
+          "target": "pwndbg.aglib.vmmap_custom"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.arch_mod"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.file"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.kernel"
+        },
+        {
+          "lines": [
+            11
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.memory"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.strings"
+        },
+        {
+          "lines": [
+            13
+          ],
+          "path": "pwndbg/dbg_mod/lldb/hooks.py",
+          "rule": "dbg_mod",
+          "source": "pwndbg.dbg_mod.lldb.hooks",
+          "target": "pwndbg.aglib.typeinfo"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-92cac6ca",
+      "label": "HOLDS",
+      "repo": "briangu/klongpy",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-992aa8d3",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "logicalclocks/hopsworks-api",
+      "shape": null,
+      "suspect": true,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            325
+          ],
+          "path": "hsml/core/explicit_provenance.py",
+          "rule": "hsml",
+          "source": "hsml.core.explicit_provenance",
+          "target": "hopsworks"
+        },
+        {
+          "lines": [
+            228,
+            269,
+            373
+          ],
+          "path": "hsml/core/explicit_provenance.py",
+          "rule": "hsml",
+          "source": "hsml.core.explicit_provenance",
+          "target": "hsfs.core.explicit_provenance"
+        },
+        {
+          "lines": [
+            28,
+            227,
+            372
+          ],
+          "path": "hsml/core/explicit_provenance.py",
+          "rule": "hsml",
+          "source": "hsml.core.explicit_provenance",
+          "target": "hsfs.feature_view"
+        },
+        {
+          "lines": [
+            28,
+            268
+          ],
+          "path": "hsml/core/explicit_provenance.py",
+          "rule": "hsml",
+          "source": "hsml.core.explicit_provenance",
+          "target": "hsfs.training_dataset"
+        },
+        {
+          "lines": [
+            38
+          ],
+          "path": "hsml/model.py",
+          "rule": "hsml",
+          "source": "hsml.model",
+          "target": "hsfs.feature_view"
+        },
+        {
+          "lines": [
+            32
+          ],
+          "path": "hsml/utils/schema/columnar_schema.py",
+          "rule": "hsml",
+          "source": "hsml.utils.schema.columnar_schema",
+          "target": "hsfs.training_dataset"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-99c4d074",
+      "label": "HOLDS",
+      "repo": "sqlfluff/sqlfluff",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-9e76d099",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "SigmaNight/basiliskLLM",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            214
+          ],
+          "path": "basilisk/presenters/attachment_panel_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.attachment_panel_presenter",
+          "target": "wx"
+        },
+        {
+          "lines": [
+            13
+          ],
+          "path": "basilisk/presenters/enhanced_error_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.enhanced_error_presenter",
+          "target": "wx"
+        },
+        {
+          "lines": [
+            17
+          ],
+          "path": "basilisk/presenters/main_frame_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.main_frame_presenter",
+          "target": "wx"
+        },
+        {
+          "lines": [
+            84
+          ],
+          "path": "basilisk/presenters/ocr_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.ocr_presenter",
+          "target": "wx"
+        },
+        {
+          "lines": [
+            74
+          ],
+          "path": "basilisk/presenters/preferences_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.preferences_presenter",
+          "target": "wx"
+        },
+        {
+          "lines": [
+            80,
+            149,
+            172,
+            190
+          ],
+          "path": "basilisk/presenters/update_presenter.py",
+          "rule": "presenters",
+          "source": "basilisk.presenters.update_presenter",
+          "target": "wx"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-a3162721",
+      "label": "HOLDS",
+      "repo": "dioptas/dioptas",
+      "shape": null,
+      "suspect": false,
+      "verdict": "holds",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-ad5be39b",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "recidiviz/pulse-data",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            130
+          ],
+          "path": "recidiviz/big_query/big_query_client.py",
+          "rule": "production",
+          "source": "recidiviz.big_query.big_query_client",
+          "target": "recidiviz.tests.test_setup_utils"
+        },
+        {
+          "lines": [
+            35
+          ],
+          "path": "recidiviz/tools/docs/endpoint_documentation_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.docs.endpoint_documentation_generator",
+          "target": "recidiviz.tests.cloud_storage.fake_gcs_file_system"
+        },
+        {
+          "lines": [
+            43
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.ingest.direct"
+        },
+        {
+          "lines": [
+            46
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.ingest.direct.fixtures_templates"
+        },
+        {
+          "lines": [
+            49
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.ingest.direct.regions"
+        },
+        {
+          "lines": [
+            50
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.ingest.direct.templates"
+        },
+        {
+          "lines": [
+            51
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.pipelines.utils.state_utils"
+        },
+        {
+          "lines": [
+            54
+          ],
+          "path": "recidiviz/tools/ingest/development/region_files_generator.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.development.region_files_generator",
+          "target": "recidiviz.tests.pipelines.utils.state_utils.templates"
+        },
+        {
+          "lines": [
+            73
+          ],
+          "path": "recidiviz/tools/ingest/testing/ingest_fixture_creation/generate_ingest_view_fixtures_for_test.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.testing.ingest_fixture_creation.generate_ingest_view_fixtures_for_test",
+          "target": "recidiviz.tests.ingest.direct.fixture_util"
+        },
+        {
+          "lines": [
+            74
+          ],
+          "path": "recidiviz/tools/ingest/testing/ingest_fixture_creation/generate_ingest_view_fixtures_for_test.py",
+          "rule": "production",
+          "source": "recidiviz.tools.ingest.testing.ingest_fixture_creation.generate_ingest_view_fixtures_for_test",
+          "target": "recidiviz.tests.ingest.direct.raw_data_fixture"
+        },
+        {
+          "lines": [
+            36
+          ],
+          "path": "recidiviz/tools/justice_counts/create_test_spreadsheet.py",
+          "rule": "production",
+          "source": "recidiviz.tools.justice_counts.create_test_spreadsheet",
+          "target": "recidiviz.tests.justice_counts.spreadsheet_helpers"
+        },
+        {
+          "lines": [
+            56
+          ],
+          "path": "recidiviz/tools/postgres/local_persistence_helpers.py",
+          "rule": "production",
+          "source": "recidiviz.tools.postgres.local_persistence_helpers",
+          "target": "recidiviz.tests.persistence.database.schema_entity_converter.fake_base_schema"
+        },
+        {
+          "lines": [
+            34
+          ],
+          "path": "recidiviz/tools/postgres/local_postgres_helpers.py",
+          "rule": "production",
+          "source": "recidiviz.tools.postgres.local_postgres_helpers",
+          "target": "recidiviz.tests.test_setup_utils"
+        }
+      ]
+    },
+    {
+      "agrees": null,
+      "by_use_only": false,
+      "id": "R-ad891512",
+      "label": "FALSE_MAPPING",
+      "repo": "codereclaimers/neat-python",
+      "shape": "other",
+      "suspect": false,
+      "verdict": "inexpressible",
+      "violations": []
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-add0feef",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "pwndbg/pwndbg",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            5
+          ],
+          "path": "pwndbg/lib/exception.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.exception",
+          "target": "pwndbg.color"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "pwndbg/lib/memory.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.memory",
+          "target": "pwndbg"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color"
+        },
+        {
+          "lines": [],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.context"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.memory"
+        },
+        {
+          "lines": [
+            11
+          ],
+          "path": "pwndbg/lib/pretty_print.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.pretty_print",
+          "target": "pwndbg.color.theme"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "pwndbg/lib/tips.py",
+          "rule": "lib",
+          "source": "pwndbg.lib.tips",
+          "target": "pwndbg.color.message"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-c3c4297b",
+      "label": "CONFIRMED_BROKEN",
+      "repo": "logicalclocks/hopsworks-api",
+      "shape": null,
+      "suspect": true,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            76
+          ],
+          "path": "hopsworks_common/decorators.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.decorators",
+          "target": "hopsworks"
+        },
+        {
+          "lines": [
+            395
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsfs.core.feature_store_api"
+        },
+        {
+          "lines": [
+            433,
+            468
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsfs.engine"
+        },
+        {
+          "lines": [
+            46
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsfs.feature_store"
+        },
+        {
+          "lines": [
+            38
+          ],
+          "path": "hopsworks_common/core/dataset_api.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.dataset_api",
+          "target": "hsfs.feature_group"
+        },
+        {
+          "lines": [
+            380
+          ],
+          "path": "hopsworks_common/core/opensearch.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.opensearch",
+          "target": "hsfs.core.storage_connector_api"
+        },
+        {
+          "lines": [
+            390
+          ],
+          "path": "hopsworks_common/core/opensearch.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.opensearch",
+          "target": "hsfs.storage_connector"
+        },
+        {
+          "lines": [
+            27
+          ],
+          "path": "hopsworks_common/core/tags_api.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.tags_api",
+          "target": "hsfs.feature_group"
+        },
+        {
+          "lines": [
+            28
+          ],
+          "path": "hopsworks_common/core/tags_api.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.tags_api",
+          "target": "hsfs.training_dataset"
+        },
+        {
+          "lines": [
+            31
+          ],
+          "path": "hopsworks_common/core/type_systems.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.type_systems",
+          "target": "hsfs.client.exceptions"
+        },
+        {
+          "lines": [
+            38
+          ],
+          "path": "hopsworks_common/core/type_systems.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.core.type_systems",
+          "target": "hsfs.core.feature_logging"
+        },
+        {
+          "lines": [
+            39
+          ],
+          "path": "hopsworks_common/project.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.project",
+          "target": "hsfs.feature_store"
+        },
+        {
+          "lines": [
+            26
+          ],
+          "path": "hopsworks_common/search_results.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.search_results",
+          "target": "hsfs.feature_group"
+        },
+        {
+          "lines": [
+            27
+          ],
+          "path": "hopsworks_common/search_results.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.search_results",
+          "target": "hsfs.feature_view"
+        },
+        {
+          "lines": [
+            28
+          ],
+          "path": "hopsworks_common/search_results.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.search_results",
+          "target": "hsfs.training_dataset"
+        },
+        {
+          "lines": [
+            57
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsfs.feature_group"
+        },
+        {
+          "lines": [
+            786
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsfs.feature_view"
+        },
+        {
+          "lines": [
+            396
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsml.core.model_registry_api"
+        },
+        {
+          "lines": [
+            396
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsml.core.model_serving_api"
+        },
+        {
+          "lines": [
+            47
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsml.model_registry"
+        },
+        {
+          "lines": [
+            48
+          ],
+          "path": "hopsworks_common/connection.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.connection",
+          "target": "hsml.model_serving"
+        },
+        {
+          "lines": [
+            40
+          ],
+          "path": "hopsworks_common/project.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.project",
+          "target": "hsml.model_registry"
+        },
+        {
+          "lines": [
+            41
+          ],
+          "path": "hopsworks_common/project.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.project",
+          "target": "hsml.model_serving"
+        },
+        {
+          "lines": [
+            530,
+            672
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.llm.model"
+        },
+        {
+          "lines": [
+            673
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.llm.predictor"
+        },
+        {
+          "lines": [
+            531,
+            674
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.model"
+        },
+        {
+          "lines": [
+            675
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.predictor"
+        },
+        {
+          "lines": [
+            712
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.python.endpoint"
+        },
+        {
+          "lines": [
+            532,
+            676
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.python.model"
+        },
+        {
+          "lines": [
+            677
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.python.predictor"
+        },
+        {
+          "lines": [
+            533,
+            678
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.sklearn.model"
+        },
+        {
+          "lines": [
+            679
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.sklearn.predictor"
+        },
+        {
+          "lines": [
+            534,
+            680
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.tensorflow.model"
+        },
+        {
+          "lines": [
+            681
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.tensorflow.predictor"
+        },
+        {
+          "lines": [
+            535,
+            682
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.torch.model"
+        },
+        {
+          "lines": [
+            683
+          ],
+          "path": "hopsworks_common/util.py",
+          "rule": "hopsworks_common",
+          "source": "hopsworks_common.util",
+          "target": "hsml.torch.predictor"
+        }
+      ]
+    },
+    {
+      "agrees": true,
+      "by_use_only": false,
+      "id": "R-c7c285e1",
+      "label": "MISSED_VIOLATION",
+      "repo": "viu-media/viu",
+      "shape": null,
+      "suspect": false,
+      "verdict": "broken",
+      "violations": [
+        {
+          "lines": [
+            115
+          ],
+          "path": "viu_media/cli/interactive/session.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.interactive.session",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            343
+          ],
+          "path": "viu_media/cli/service/download/service.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.service.download.service",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            5
+          ],
+          "path": "viu_media/cli/service/notification/service.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.service.notification.service",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            37
+          ],
+          "path": "viu_media/cli/utils/completion.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.utils.completion",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            10
+          ],
+          "path": "viu_media/cli/utils/image.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.utils.image",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            7
+          ],
+          "path": "viu_media/cli/utils/preview.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.utils.preview",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "viu_media/cli/utils/preview_workers.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.utils.preview_workers",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            9
+          ],
+          "path": "viu_media/cli/utils/update.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.cli.utils.update",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            3
+          ],
+          "path": "viu_media/core/downloader/base.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.core.downloader.base",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            12
+          ],
+          "path": "viu_media/core/downloader/default.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.core.downloader.default",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            8
+          ],
+          "path": "viu_media/core/downloader/yt_dlp.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.core.downloader.yt_dlp",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            6,
+            11
+          ],
+          "path": "viu_media/core/utils/graphql.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.core.utils.graphql",
+          "target": "httpx"
+        },
+        {
+          "lines": [
+            6
+          ],
+          "path": "viu_media/core/utils/networking.py",
+          "rule": "outside_provider_and_media_api",
+          "source": "viu_media.core.utils.networking",
+          "target": "httpx"
+        }
+      ]
+    }
+  ],
+  "shapes": {
+    "external_submodule": 3,
+    "imported_name": 1,
+    "other": 3
+  },
+  "suspect": [
+    "R-38419dce",
+    "R-992aa8d3",
+    "R-c3c4297b"
+  ],
+  "translations": {
+    "R-0c0ad0c1": "892e2aef29ba",
+    "R-0d0caa19": "3d4811f20280",
+    "R-0e74b40c": "8d84646af36f",
+    "R-10c49b07": "be433b52dea4",
+    "R-129ed7d0": "895e3909ddec",
+    "R-15e39d03": "899599f34409",
+    "R-23d7d272": "0a9252969465",
+    "R-25be2c3c": "921d24a48e39",
+    "R-2e14a851": "3d4811f20280",
+    "R-30aa0b3d": "ba30b31ba09a",
+    "R-320d0d8e": "b739b343e1a8",
+    "R-38419dce": "aa4db126d736",
+    "R-458ab236": "10478021ba0f",
+    "R-46f5cd4b": "892e2aef29ba",
+    "R-68d6276d": "abb80c68b3cf",
+    "R-75133b3c": "a18d180345a4",
+    "R-7f74e3ad": "892e2aef29ba",
+    "R-8ce4c7a0": "1e7f2aab8247",
+    "R-8de0458a": "1b78592fed42",
+    "R-92cac6ca": "6f2df4025af8",
+    "R-992aa8d3": "6c1369ef6022",
+    "R-99c4d074": "811bd86f6a6b",
+    "R-9e76d099": "e893e24a6155",
+    "R-a3162721": "0ae0e12d9f96",
+    "R-ad5be39b": "3459d611209f",
+    "R-ad891512": "3d4811f20280",
+    "R-add0feef": "abb80c68b3cf",
+    "R-c3c4297b": "43cf6f7d6c9a",
+    "R-c7c285e1": "6a8652bc4000"
+  },
+  "verdicts": {
+    "broken": 16,
+    "holds": 6,
+    "inexpressible": 7
+  }
+}
