@@ -22,6 +22,7 @@ from archy.complexity import (
     _parse,
     walk_functions,
 )
+from archy.parse_guards import Guards, guards_of
 from archy.parse_models import (
     STAR_BINDING,
     CallRef,
@@ -150,13 +151,7 @@ def parse_source(source: bytes) -> ParseResult:
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)
 
-    imports: list[ImportRef] = []
-    for node in captures.get("import", []):
-        imports.extend(_mark_import(_handle_import(node, source), node, source))
-    for node in captures.get("from_import", []):
-        imports.extend(_mark_import(_handle_from_import(node, source), node, source))
-
-    imports.sort(key=lambda ref: (ref.line, ref.module))
+    imports, guards = _marked_imports(captures, source)
 
     call_cursor = QueryCursor(_CALL_QUERY)
     call_captures = call_cursor.captures(tree.root_node)
@@ -169,7 +164,7 @@ def parse_source(source: bytes) -> ParseResult:
 
     functions = walk_functions(tree.root_node, source)
 
-    dynamic, opaque = _runtime_imports(call_captures.get("call", []), imports, source)
+    dynamic, opaque = _runtime_imports(call_captures.get("call", []), imports, source, guards)
 
     return ParseResult(
         imports=tuple(imports),
@@ -179,16 +174,28 @@ def parse_source(source: bytes) -> ParseResult:
         calls=tuple(calls),
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
-        bindings=tuple(_module_bindings(tree.root_node, source)),
+        bindings=tuple(_module_bindings(tree.root_node, source, guards)),
         star_names=_star_names(tree.root_node, source),
     )
+
+
+def _marked_imports(
+    captures: dict[str, list[Node]], source: bytes
+) -> tuple[list[ImportRef], Guards]:
+    """The import statements in line order, and the guards they spell out."""
+    plain, froms = captures.get("import", []), captures.get("from_import", [])
+    guards = guards_of([*plain, *froms], source)
+    found = [(node, _handle_import(node, source)) for node in plain]
+    found += [(node, _handle_from_import(node, source)) for node in froms]
+    imports = [marked for node, refs in found for marked in _mark_import(refs, node, guards)]
+    return sorted(imports, key=lambda ref: (ref.line, ref.module)), guards
 
 
 # What a module body holds that runs in the module's own namespace.
 _NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
 
 
-def _module_bindings(root: Node, source: bytes) -> Iterator[tuple[str, int]]:
+def _module_bindings(root: Node, source: bytes, guards: Guards) -> Iterator[tuple[str, int]]:
     """`ParseResult.bindings`: what the module body binds, `except` handlers apart."""
     pending = [root]
     while pending:
@@ -197,11 +204,7 @@ def _module_bindings(root: Node, source: bytes) -> Iterator[tuple[str, int]]:
             yield name, node.start_point[0] + 1
         if node.type not in _NOT_THIS_NAMESPACE:
             pending += reversed(
-                [
-                    child
-                    for child in node.named_children
-                    if not _is_type_checking_body(node, child, source)
-                ]
+                [child for child in node.named_children if not guards.switch_off(node, child)]
             )
 
 
@@ -441,12 +444,10 @@ def _has_real_errors(root) -> bool:
     return any(not _is_known_gap(node) for node in _error_sites(root))
 
 
-def _mark_import(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
-    """`_mark_guarded`, then flag the refs `deferred` when `node` runs only on call or lazily."""
-    refs = _mark_guarded(refs, node, source)
-    if not refs or not _is_deferred(node):
-        return refs
-    return [ref.model_copy(update={"deferred": True}) for ref in refs]
+def _mark_import(refs: list[ImportRef], node, guards: Guards) -> list[ImportRef]:
+    """Flag the refs `type_checking` when `node` never runs, `deferred` when on call or lazily."""
+    marks = {"type_checking": guards.cover(node), "deferred": _is_deferred(node)}
+    return [ref.model_copy(update=marks) for ref in refs]
 
 
 def _is_deferred(node) -> bool:
@@ -477,47 +478,6 @@ def _is_first_in_block(node) -> bool:
     return (
         node.parent is not None and node.parent.type == "block" and node.prev_named_sibling is None
     )
-
-
-def _mark_guarded(refs: list[ImportRef], node, source: bytes) -> list[ImportRef]:
-    """Return `refs` flagged `type_checking` when `node` is under a TYPE_CHECKING guard."""
-    if not refs or not _under_type_checking_guard(node, source):
-        return refs
-    return [ref.model_copy(update={"type_checking": True}) for ref in refs]
-
-
-def _under_type_checking_guard(node, source: bytes) -> bool:
-    """True if `node` is in the body of an `if TYPE_CHECKING:` statement.
-
-    Walks the ancestors. Only the `if` body counts: reaching the guard through
-    its `else:` or an `elif:` means the import runs when the guard is false, so
-    it is a plain import. Crossing a function or lambda stops the walk and
-    answers False, because a function-local import runs on call and is a real
-    coupling (#520); the guard around the `def` says nothing about it. When
-    unsure the answer is False, so a doubtful import still counts as a cycle.
-    """
-    child = node
-    parent = node.parent
-    while parent is not None:
-        if parent.type in ("function_definition", "lambda"):
-            return False
-        if _is_type_checking_body(parent, child, source):
-            return True
-        child, parent = parent, parent.parent
-    return False
-
-
-def _is_type_checking_body(parent, child, source: bytes) -> bool:
-    """True if `child` is the `if` body of `parent` and `parent` tests TYPE_CHECKING."""
-    if parent.type != "if_statement" or child != parent.child_by_field_name("consequence"):
-        return False
-    condition = parent.child_by_field_name("condition")
-    return condition is not None and _is_type_checking_name(condition, source)
-
-
-def _is_type_checking_name(node, source: bytes) -> bool:
-    """True for exactly `TYPE_CHECKING` or `typing.TYPE_CHECKING`."""
-    return _node_text(node, source) in ("TYPE_CHECKING", "typing.TYPE_CHECKING")
 
 
 def _has_main_guard(root, source: bytes) -> bool:
@@ -680,13 +640,13 @@ def _extract_module_name(node: Node, source: bytes) -> str:
 
 
 def _runtime_imports(
-    call_nodes: list, imports: list[ImportRef], source: bytes
+    call_nodes: list, imports: list[ImportRef], source: bytes, guards: Guards
 ) -> tuple[tuple[ImportRef, ...], tuple[OpaqueImport, ...]]:
     """The runtime import calls, split by whether the target can be read."""
     importers = _importer_spellings(imports)
     calls = [node for node in call_nodes if _is_import_call(node, importers, source)]
     read = [(node, _dynamic_import(node, source)) for node in calls]
-    refs = [ref for _, ref in read if ref is not None]
+    refs = [_mark_import([ref], node, guards)[0] for node, ref in read if ref is not None]
     opaque = [_opaque_import(node, source) for node, ref in read if ref is None]
     return (
         tuple(sorted(refs, key=lambda ref: (ref.line, ref.module))),
@@ -721,11 +681,9 @@ def _dynamic_import(node, source: bytes) -> ImportRef | None:
     module = _literal_module_name(node, source)
     if module is None or module.startswith("."):
         return None
-    ref = ImportRef(
+    return ImportRef(
         module=module, imported_names=(), is_relative=False, line=node.start_point[0] + 1
     )
-    [marked] = _mark_import([ref], node, source)
-    return marked
 
 
 def _enclosing_scope(node, source: bytes) -> str | None:

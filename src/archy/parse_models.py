@@ -55,11 +55,12 @@ class ImportRef(BaseModel):
     parallel to `imported_names`: each entry is the local rebinding name
     from `as`, or None if the name was imported under its source spelling.
 
-    `type_checking` is True when the statement sits in the body of an
-    `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) block: it never runs,
-    so it is not a runtime dependency, which is what lets `archy cycles` offer
-    to leave such edges out. An `else:` or `elif` branch, a function-local
-    import, and any other spelling of the guard are plain imports (#520).
+    `type_checking` is True when the statement sits in a branch that never
+    runs: the body of `if TYPE_CHECKING:` in any spelling `parse_guards` knows,
+    or the `else:` of `if not TYPE_CHECKING:` (#520, #1827). It is not a
+    runtime dependency, which is what lets `archy cycles` offer to leave such
+    edges out. The `else:` of `if TYPE_CHECKING:` and a test that is not
+    proven false are plain imports.
 
     `deferred` is True when the statement does not run while its module is
     imported: it sits inside a function or lambda body (it runs on call), or it

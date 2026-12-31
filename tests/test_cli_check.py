@@ -653,10 +653,19 @@ def test_cycles_default_json_stays_a_list_and_carries_the_per_cycle_count(tmp_pa
     assert [c["type_checking_edges"] for c in payload] == [1]
 
 
-def test_cycles_exclude_type_checking_accepts_the_qualified_spelling(tmp_path: Path):
-    project = _make_guarded_project(
-        tmp_path, "import typing\nif typing.TYPE_CHECKING:\n    from pkg import a\n"
-    )
+@pytest.mark.parametrize(
+    "b_source",
+    [
+        "import typing\nif typing.TYPE_CHECKING:\n    from pkg import a\n",
+        "import typing as t\nif t.TYPE_CHECKING:\n    from pkg import a\n",
+        "from typing import TYPE_CHECKING as TC\nif TC:\n    from pkg import a\n",
+        "if not TYPE_CHECKING:\n    pass\nelse:\n    from pkg import a\n",
+        # A `def` under the guard is never made, so nothing calls it (#1827).
+        "if TYPE_CHECKING:\n    def f():\n        from pkg import a\n",
+    ],
+)
+def test_cycles_exclude_type_checking_accepts_other_spellings(tmp_path: Path, b_source: str):
+    project = _make_guarded_project(tmp_path, b_source)
     args = ["cycles", str(project), "--strict", "--exclude-type-checking"]
     assert CliRunner().invoke(main, args).exit_code == 0
 
@@ -669,7 +678,9 @@ def test_cycles_exclude_type_checking_accepts_the_qualified_spelling(tmp_path: P
         # One unguarded import makes the edge a runtime dependency (mixed edge).
         "from pkg import a\nif TYPE_CHECKING:\n    from pkg import a as a2\n",
         # A function-local import runs on call.
-        "if TYPE_CHECKING:\n    def f():\n        from pkg import a\n",
+        "def f():\n    from pkg import a\n",
+        # A test that may be true: the import can run.
+        "if TYPE_CHECKING or other:\n    from pkg import a\n",
     ],
 )
 def test_cycles_exclude_type_checking_keeps_runtime_cycles(tmp_path: Path, b_source: str):
