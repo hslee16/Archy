@@ -16,6 +16,7 @@ from archy.health_models import Finding
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 from archy.score_compare import REGRESSION
 from archy.score_compare_models import ScoreComparison, within_noise
+from archy.smell_compare import WorsenedSmell
 
 _Code = Callable[[str], str]
 
@@ -105,6 +106,11 @@ def _smell_row(f: Finding, code: _Code) -> str:
     return f"smell: {code(f'{f.path}:{f.line}')} {code(f.function)}: {f.reason}"
 
 
+def _worsened_row(w: WorsenedSmell, code: _Code) -> str:
+    where = f"{code(f'{w.path}:{w.line}')} {code(w.function)}"
+    return f"smell: {where}: {w.smell} {w.before} -> {w.after} {w.unit}"
+
+
 def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
     current = side == "added"
     cycles_gone = () if current else c.cycles.removed_modules
@@ -127,6 +133,7 @@ def _rows(c: ScoreComparison, side: str, code: _Code) -> list[str]:
 def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str]]]:
     hidden = () if c.smells is None else c.smells.newly_suppressed
     exposed = () if c.smells is None else c.smells.newly_unsuppressed
+    worsened = () if c.smells is None else c.smells.worsened
     groups = [
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
@@ -141,6 +148,7 @@ def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str
         ),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
         ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
+        ("Smells that grew", [_worsened_row(w, code) for w in worsened]),
     ]
     return [(title, rows) for title, rows in groups if rows]
 

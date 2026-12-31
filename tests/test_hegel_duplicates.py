@@ -217,10 +217,13 @@ def _candidates(functions) -> dict[str, list[str]]:
 
 
 def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset, float]:
-    """Each connected cluster over the floor, with its weakest linked similarity."""
+    """Each connected cluster over the floor, with the similarity of its two
+    least alike members, linked or not (#1913)."""
     edges = [(a, b) for a, b in combinations(singles, 2) if _similarity(bags[a], bags[b]) >= floor]
     return {
-        frozenset(group): float(min(_similarity(bags[a], bags[b]) for a, b in edges if a in group))
+        frozenset(group): float(
+            min(_similarity(bags[a], bags[b]) for a, b in combinations(group, 2))
+        )
         for group in _components(edges)
     }
 
