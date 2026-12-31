@@ -90,8 +90,8 @@ hypothetical edge has no line, so added edges are created with
 validation oracle (§7).** Three code facts confirm `lines=()` changes nothing
 the report compares:
 
-- `diff._cycle_set_diff` keys cycles by `frozenset(modules)` -- topology only.
-- `diff._violation_set_diff` keys violations by
+- `diff_sets.cycle_set_diff` keys cycles by `frozenset(modules)` -- topology only.
+- `diff_sets.violation_set_diff` keys violations by
   `(rule.from_layer, rule.to_layer, source, target)` -- excludes `lines`.
 - `dsm.build_dsm` assigns import edges a **constant** weight `1.0` (not
   `len(lines)`), so a synthetic edge still appears in the DSM and is eligible to

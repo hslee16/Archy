@@ -60,12 +60,62 @@ RENAMES = {
     "one module": ("--move", "pkg.b:pkg.b2"),
     "one module, twice": ("--move", "pkg.b:pkg.b2", "--move", "pkg.b2:pkg.b3"),
     "the package": ("--move", "pkg:newpkg"),
+    "two modules that swap names": (
+        *("--move", "pkg.a:pkg.t"),
+        *("--move", "pkg.c:pkg.a"),
+        *("--move", "pkg.t:pkg.c"),
+    ),
 }
 
 
 @pytest.mark.parametrize("moves", RENAMES.values(), ids=RENAMES.keys())
 def test_a_cycle_that_is_only_renamed_is_neither_new_nor_resolved(tmp_path: Path, moves):
     assert _cycles(tmp_path, *moves) == {"added": [], "resolved": [], "grown": []}
+
+
+def _closing(root: Path, *args: str, files: dict[str, str] = FILES) -> list[tuple[str, str]]:
+    edges = json.loads(_simulate(root, *args, files=files))["new_back_edges"]
+    return [(edge["source"], edge["target"]) for edge in edges]
+
+
+@pytest.mark.parametrize("moves", RENAMES.values(), ids=RENAMES.keys())
+def test_a_rename_alone_adds_no_cycle_closing_edge(tmp_path: Path, moves):
+    """`pkg.a <-> pkg.b` closed a cycle before the move, under the old names."""
+    assert _closing(tmp_path, *moves) == []
+
+
+def test_only_the_added_imports_are_new_cycle_closing_edges(tmp_path: Path):
+    """The two imports of the renamed cycle are not new; the two added ones are."""
+    assert _closing(tmp_path, *GROWS) == [("pkg.b2", "pkg.c"), ("pkg.c", "pkg.a")]
+
+
+TWO_CYCLES = FILES | {"pkg/c.py": "import pkg.d\n", "pkg/d.py": "import pkg.c\n"}
+SWAP_PAIRS = tuple(
+    arg
+    for old, new in (("a", "t"), ("c", "a"), ("t", "c"), ("b", "u"), ("d", "b"), ("u", "d"))
+    for arg in ("--move", f"pkg.{old}:pkg.{new}")
+)
+
+
+def test_a_cycle_whose_names_another_cycle_takes_is_still_resolved(tmp_path: Path):
+    """`a <-> b` and `c <-> d` swap names, then the first (now `c <-> d`) is cut.
+
+    The cycle left is called `a, b`, the name of the one that was cut, and it is
+    the other cycle: one resolved under its old names, none added.
+    """
+    found = json.loads(
+        _simulate(tmp_path, *SWAP_PAIRS, "--remove", "pkg.c:pkg.d", files=TWO_CYCLES)
+    )["cycles"]
+    assert [c["modules"] for c in found["resolved"]] == [["pkg.a", "pkg.b"]]
+    assert found["added"] == []
+
+
+def test_a_new_cycle_under_a_renamed_cycles_old_names_is_added(tmp_path: Path):
+    """`a <-> b` takes the names `c, d`; the modules now called `a, b` gain a cycle."""
+    plan = (*SWAP_PAIRS, "--add", "pkg.a:pkg.b", "--add", "pkg.b:pkg.a")
+    found = json.loads(_simulate(tmp_path, *plan, files=FILES | {"pkg/d.py": ""}))["cycles"]
+    assert [c["modules"] for c in found["added"]] == [["pkg.a", "pkg.b"]]
+    assert found["resolved"] == []
 
 
 def test_a_renamed_cycle_that_is_broken_is_resolved(tmp_path: Path):
