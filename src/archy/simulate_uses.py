@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict
 from archy.graph_models import Module
 from archy.parse_models import ImportRef, ParseResult
 from archy.simulate_rewrite import Rename, Scope, UnrewritableSite, _base_of
+from archy.source_files import parse_python
 
 PARENT_USE = "use through a parent package, with no import of the moved module"
 LOST_BINDING = "use of a package that only the rewritten import made available"
@@ -215,7 +216,7 @@ def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
         with warnings.catch_warnings():
             # A SyntaxWarning about the project's code (an odd escape) is not archy's to print.
             warnings.simplefilter("ignore")
-            tree = ast.parse(text)
+            tree = parse_python(text)
     except (SyntaxError, ValueError, RecursionError):
         return Unshown(sites=(UnrewritableSite(module=module, line=0, reason=UNREAD),))
     found = {(line, chain): uses.left(chain, line) for chain, line in _chains(tree)}

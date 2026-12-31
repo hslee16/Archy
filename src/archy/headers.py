@@ -49,7 +49,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from archy.conventions_collect import censused_modules
 from archy.conventions_models import ConventionsReport, Gate, SurfaceFamily
 from archy.graph_models import Module
-from archy.source_files import read_source
+from archy.source_files import parse_python, read_source
 
 MARKER = "archy:"
 
@@ -103,7 +103,7 @@ def _try_parse(source: str) -> ast.Module | None:
     other seventy-five from being written.
     """
     try:
-        return ast.parse(source)
+        return parse_python(source)
     except SyntaxError:
         return None
 

@@ -42,7 +42,7 @@ from archy.layers_config import health_rules
 from archy.scan_config import graph_kwargs
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 from archy.smell_thresholds import HealthRules, Thresholds, as_rules
-from archy.source_files import read_source_text
+from archy.source_files import parse_python, read_source_text
 
 _CACHED_FILES = 8192
 
@@ -217,7 +217,7 @@ def _signatures(source: str) -> dict[int, str]:
     """Each function's parameter names, keyed by its `def` line."""
     return {
         node.lineno: _parameter_names(node.args)
-        for node in ast.walk(ast.parse(source))
+        for node in ast.walk(parse_python(source))
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     }
 
