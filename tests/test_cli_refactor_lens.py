@@ -60,7 +60,8 @@ def _assert_behavioral_refusal(result) -> None:
 
 def _assert_structural_row(first: dict) -> None:
     assert first["lenses"] == ["edit_risk"]
-    assert first["priority"] == 1.0
+    # hub is the only risky module and its risk is under 0.5, so it is doubled.
+    assert first["priority"] == pytest.approx(first["edit_risk"] / 0.5)
     assert all(first[key] is None for key in ("cc_sum", "churn", "hotspot_score"))
 
 
@@ -72,7 +73,7 @@ def _assert_git_row(first: dict, lens: str) -> None:
     if lens != "fused":
         return
     assert first["lenses"] == ["hotspot", "edit_risk"]
-    assert first["priority"] == pytest.approx(1 + 20 / 30)
+    assert first["priority"] == pytest.approx(20 / 30 + first["edit_risk"] / 0.5)
     # Seven modules; hub reaches itself and two importers, fan-in 2, I=1/3.
     assert first["edit_risk"] == pytest.approx((3 / 7 * 2 / 6 * 1 / 3) ** (1 / 3))
 
