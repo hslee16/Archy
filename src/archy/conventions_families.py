@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import ast
+import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from archy.conventions_classes import ClassIndex, ClassKey
-from archy.conventions_collect import _assign_targets, _assigned_names, _ModuleFacts
+from archy.conventions_collect import (
+    _assign_targets,
+    _assigned_names,
+    _ModuleFacts,
+    _resolve_relative,
+)
 from archy.conventions_models import (
     BaseFamily,
     NamingFamily,
@@ -394,18 +400,166 @@ def _definition_homes(facts: list[_ModuleFacts]) -> dict[str, set[str]]:
     return defined_in
 
 
-def _import_home(source: str, candidates: set[str]) -> str | None:
-    """The module a ``from source import name`` resolves to, or None if unclear."""
-    if source in candidates:
-        return source
-    if len(candidates) == 1:
-        # A relative import, or one written through a re-export. The
-        # name has one definition project-wide, so there is nothing to
-        # get wrong.
-        return next(iter(candidates))
-    # Ambiguous and unresolved. Saying nothing beats naming the
-    # wrong module, which is the failure this section causes most.
-    return None
+def _module_scope_imports(body: list[ast.stmt]) -> Iterator[ast.ImportFrom]:
+    """The `from x import name` statements that bind in the module's own scope.
+
+    Under an `if`, a `try`, a `with`, a loop or a `match` counts; inside a
+    function or a class does not. A `from .tree import walk` in a function body
+    gives the module no `walk`.
+    """
+    pending: list[ast.AST] = list(body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.ImportFrom):
+            yield node
+        elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            pending.extend(
+                child
+                for child in ast.iter_child_nodes(node)
+                if isinstance(child, ast.stmt | ast.excepthandler | ast.match_case)
+            )
+
+
+def _handed_on(f: _ModuleFacts) -> Iterator[tuple[str, str]]:
+    """`(name, source)` for each name one module binds, unrenamed, at module scope."""
+    # As `_collect_imports` has it: a package's `__init__` is its own package.
+    package = f.qualname if f.is_package else f.qualname.rpartition(".")[0]
+    for node in _module_scope_imports(f.body):
+        base = _resolve_relative(node.module, node.level, package)
+        yield from ((name, base) for name in _unrenamed(node) if base)
+
+
+def _unrenamed(node: ast.ImportFrom) -> list[str]:
+    """The names a `from x import ...` binds as they are spelt there; a star binds none."""
+    return [
+        alias.name
+        for alias in node.names
+        if alias.asname in (None, alias.name) and alias.name != "*"
+    ]
+
+
+def _passed_on(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
+    """`(module, name) -> sources`: the `from source import name` statements at
+    module scope that bind `name` under that same name, and so hand it to the
+    module's importers. A later rebinding of the name is not read."""
+    passed: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for f in facts:
+        for name, base in _handed_on(f):
+            passed[(f.qualname, name)].add(base)
+    return passed
+
+
+def _by_tail(modules: set[str]) -> dict[str, list[str]]:
+    """Each dotted tail of a module name (`b.c` and `c` for `a.b.c`) to the modules ending in it."""
+    tails: dict[str, list[str]] = defaultdict(list)
+    for module in sorted(modules):
+        parts = module.split(".")
+        for start in range(1, len(parts)):
+            tails[".".join(parts[start:])].append(module)
+    return tails
+
+
+class _Homes:
+    """Where a ``from source import name`` leads, read from the project's own modules."""
+
+    def __init__(self, facts: list[_ModuleFacts]) -> None:
+        self._defined_in = _definition_homes(facts)
+        self._modules = {f.qualname for f in facts}
+        self._passes_on = _passed_on(facts)
+        self._tails = _by_tail(self._modules)
+        # Names some importer reaches without its definition being settled: two
+        # definitions reached, or a module that hands the name on unread when
+        # more than one defines it. Any of those definitions may have an
+        # importer this reading cannot place.
+        self.uncounted: set[str] = set()
+
+    def _named(self, source: str, importer: str) -> str:
+        """The project module `source` means in `importer`.
+
+        Itself when it is one. Otherwise a file the project reaches by a
+        `sys.path` entry: the one beside the importer that a script imports bare
+        (`from _helpers import x`), or the one module whose name ends in `source`
+        (a test that puts `bench/` on the path and says `from q1b_score import
+        x`). Only a file in a directory that is not a package is read that way:
+        `pkg/yaml.py` is `pkg.yaml`, and `from yaml import dump` is the installed
+        `yaml`. And never a standard-library name, which is a policy and not
+        Python's rule: a script's own `json.py` does shadow the library, and a
+        project that means that is rarer than one that does not.
+        """
+        if source in self._modules or source.partition(".")[0] in sys.stdlib_module_names:
+            return source
+        beside = f"{importer.rpartition('.')[0]}.{source}"
+        ending = [beside] if beside in self._modules else self._tails.get(source, [])
+        if len(ending) != 1 or ending[0].rpartition(".")[0] in self._modules:
+            return source
+        return ending[0]
+
+    def of(self, source: str, name: str, importer: str) -> str | None:
+        """The module that defines the `name` that `importer` imports from `source`, or None.
+
+        `source` is followed only through modules of this project: itself if it
+        defines the name, else whatever it imports the name from (a re-export), to
+        the end of every such chain. An import from `os` or `pathlib` is no import
+        of the project's own `walk` or `Path`, however unambiguous that name is
+        project-wide (#1858). A chain that stops at a project module which hands
+        the name on unread is settled by `_unfollowed`, and a bare name by
+        `_named`; both are readings of what the code most likely means, not
+        proofs. Where neither settles it the answer is None: saying nothing beats
+        naming the wrong module, which is the failure this section causes most.
+        """
+        found, ends = self._reached(self._named(source, importer), name)
+        if len(found) > 1:
+            self.uncounted.add(name)
+            return None
+        return next(iter(found)) if found else self._unfollowed(name, ends)
+
+    def _reached(self, start: str, name: str) -> tuple[set[str], set[str]]:
+        """`(homes, ends)`: the definitions of `name` the chains from `start` reach,
+        and the modules where a chain stops without one."""
+        homes = self._defined_in.get(name, set())
+        found: set[str] = set()
+        ends: set[str] = set()
+        seen: set[str] = set()
+        pending = [start]
+        while pending:
+            module = pending.pop()
+            if module in seen:
+                continue
+            seen.add(module)
+            onward = self._passes_on.get((module, name), ())
+            if module in homes:
+                found.add(module)
+            elif onward:
+                pending.extend(self._named(base, module) for base in onward)
+            else:
+                ends.add(module)
+        return found, ends
+
+    def _unfollowed(self, name: str, ends: set[str]) -> str | None:
+        """The home of a name whose chains all stop inside the project, unread.
+
+        A project module can hand a name on in ways no `from x import name` shows:
+        `from .tree import *`, a lazy `__getattr__`, `walk = tree.walk`. Its
+        importers still depend on the definition, and leaving them out makes a
+        popular helper look like a small co-update set. So when every chain stops
+        at a project module, the one definition project-wide is the home. A chain
+        that stops outside the project keeps #1858's answer, and `from pkg import
+        sub` where `pkg.sub` is a module imports that module, not a function.
+        """
+        homes = self._defined_in.get(name, set())
+        inside = all(m in self._modules and f"{m}.{name}" not in self._modules for m in ends)
+        if not (ends and inside):
+            return None
+        if len(homes) > 1:
+            self.uncounted.add(name)
+        return next(iter(homes)) if len(homes) == 1 else None
+
+
+def _from_imports(facts: list[_ModuleFacts]) -> Iterator[tuple[str, str, str]]:
+    """(module, name, source) for each `from source import name`, renamed or not."""
+    for f in facts:
+        for base, names, _relative in f.import_froms:
+            yield from ((f.qualname, name, base) for name, _local in names)
 
 
 def _consumers(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
@@ -414,17 +568,19 @@ def _consumers(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
     Never by name alone. Two modules can define the same name and each be
     imported unambiguously; merging them into one family reports half its
     consumers against the wrong home, which is the same wrong answer one level up.
+
+    A name with importers that could not be attributed to one of its several
+    definitions is left out whole: its sets may each be missing members, and a
+    set that looks complete and is not is worse than none.
     """
-    defined_in = _definition_homes(facts)
+    homes = _Homes(facts)
     consumers: dict[tuple[str, str], set[str]] = defaultdict(set)
-    for f in facts:
-        for source, name in f.internal_imports:
-            candidates = defined_in.get(name)
-            home = _import_home(source, candidates) if candidates else None
-            # A module importing from itself is not a surface.
-            if home is not None and home != f.qualname:
-                consumers[(home, name)].add(f.qualname)
-    return consumers
+    for importer, name, base in _from_imports(facts):
+        home = homes.of(base, name, importer)
+        # A module importing from itself is not a surface.
+        if home is not None and home != importer:
+            consumers[(home, name)].add(importer)
+    return {key: modules for key, modules in consumers.items() if key[1] not in homes.uncounted}
 
 
 def _consumer_families(

@@ -202,11 +202,10 @@ def test_consumer_family_reads_the_module_an_import_names(tmp_path: Path):
     assert set(fam.surfaces) == {"pkg.c", "pkg.d"}
 
 
-def test_consumer_family_stays_silent_when_the_home_is_ambiguous(tmp_path: Path):
-    """A relative import does not say which module it reached, so a colliding
-    name cannot be resolved. Saying nothing beats naming the wrong module:
-    this section exists to tell an agent what to wire, and a confident wrong
-    answer sends it to edit the wrong file."""
+def test_consumer_family_reads_the_module_a_relative_import_names(tmp_path: Path):
+    """A relative import says which module it reached once it is resolved, so a
+    name two modules define is no longer left out (it was, while the relative
+    form went unread; #1858)."""
     root = _new_project(
         tmp_path,
         {
@@ -216,7 +215,8 @@ def test_consumer_family_stays_silent_when_the_home_is_ambiguous(tmp_path: Path)
             "d.py": "from .b import foo\n",
         },
     )
-    assert not [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
+    [fam] = [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
+    assert (fam.stem, fam.module, set(fam.surfaces)) == ("foo", "pkg.b", {"pkg.c", "pkg.d"})
 
 
 def test_consumer_family_ignores_a_widely_used_utility(tmp_path: Path):

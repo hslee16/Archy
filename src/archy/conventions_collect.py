@@ -55,16 +55,9 @@ class _ModuleFacts:
         # `__all__` as written, without the redundant-alias convention: what
         # `import *` actually obeys.
         self.declared: Exports | None = None
-        # Names this module pulls in by `from ... import X`. Kept unfiltered;
-        # `_surface_families` decides which of them this project defines.
-        # (source module, name). The module is "" for a relative import, which
-        # is not resolved here: a name that is unambiguous project-wide does not
-        # need it, and one that is not must not be guessed at. See
-        # `_surface_families`.
-        self.internal_imports: set[tuple[str, str]] = set()
         # The MODULES this one imports, dotted and absolute, with relative form
-        # resolved. Deliberately separate from `internal_imports` above, which
-        # holds SYMBOLS and leaves `from . import x` unresolved on purpose:
+        # resolved. Deliberately separate from `import_froms` below, which
+        # holds SYMBOLS whose meaning is not decided here:
         # "does `risk` import `hotspots`" is a question about modules, and
         # answering it from symbols alone would miss both `import pkg.mod` and
         # every relative import in the project.
@@ -150,10 +143,6 @@ def _collect_imports(
 
 
 def _collect_import_from(node: ast.ImportFrom, facts: _ModuleFacts, pkg: str) -> None:
-    source = "" if node.level else (node.module or "")
-    for alias in node.names:
-        if alias.name != "*":
-            facts.internal_imports.add((source, alias.name))
     base = _resolve_relative(node.module, node.level, pkg)
     if base:
         # `from X import a, b` is statically ambiguous: the names may be

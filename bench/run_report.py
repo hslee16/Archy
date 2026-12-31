@@ -2,6 +2,8 @@
 
 archy:owns        axis_correlations, moderate_pairs, pearson, redundant_pairs,
                   render_report
+archy:mirrored-by pearson -> bench.call_weighted_modularity, bench.dsm, bench.run,
+                  bench.typehint_coverage
 """
 
 from __future__ import annotations
