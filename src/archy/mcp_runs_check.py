@@ -18,6 +18,7 @@ from archy.cycles import (
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
+from archy.forbid_handoff import Handoff, no_verdict, still_unverified
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
@@ -29,7 +30,6 @@ from archy.history import (
 )
 from archy.layers_check import (
     compute_coverage,
-    contracts_unverified,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
@@ -160,6 +160,10 @@ def _below_presence_floor(config: LayerConfig, coverage: LayerCoverage) -> bool:
     return floor is not None and coverage.layers_present < floor
 
 
+# How an MCP client asks `archy_check` for the transitive pass.
+_CONTRACTS_FLAG = "archy_check(contracts=True)"
+
+
 def _direct_check_reason(
     config: LayerConfig, coverage: LayerCoverage, violations: list[Violation]
 ) -> str | None:
@@ -167,14 +171,9 @@ def _direct_check_reason(
     reason = config.no_rules_reason()
     if reason is not None:
         return f"{reason}."
-    if not contracts_unverified(config, coverage, violations):
-        return None
-    return (
-        f"{config.forbid_declared()}, but this check "
-        "governs too little of the graph to verify them; it sees DIRECT edges only. "
-        "Call archy_check(contracts=True) to evaluate them transitively via "
-        "import-linter, which sees paths a direct-edge check cannot."
-    )
+    handoff = Handoff(subject="check", flag=_CONTRACTS_FLAG)
+    unverified = handoff.unverified(config, coverage, violations)
+    return unverified.sentence if unverified is not None else None
 
 
 def run_score(
@@ -356,6 +355,7 @@ def _with_contracts(
     # (#457). Same rule as the CLI's `_transitive_checked`, so the two
     # surfaces cannot disagree about whether a run was checked.
     checked, unverifiable_reason = contracts_verdict(payload)
+    config = load_config(Path(result.config_path), scan_root=root)
     # A stale reason is worse than none. `run_check` computed its reason
     # before contracts were attempted, so it names contracts=True -- and
     # replaying that at a caller who just passed contracts=True and
@@ -368,7 +368,7 @@ def _with_contracts(
         if unverifiable_reason:
             reason += f" {unverifiable_reason}"
         elif payload.error:
-            reason += f" `contracts=True` produced no transitive verdict ({payload.error})."
+            reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
     elif unverifiable_reason:
         # Unlike the no-verdict case this does not depend on there
         # having been a reason already: contracts ran and answered
@@ -378,13 +378,8 @@ def _with_contracts(
     elif checked or result.transitive_unverified_reason is None:
         reason = None
     else:
-        reason = (
-            "the `forbid` rules are still unverified: archy_check(contracts=True) "
-            f"produced no transitive verdict ({payload.error})."
-        )
-    checked, reason = with_forbid_not_run(
-        (checked, reason), load_config(Path(result.config_path), scan_root=root), payload
-    )
+        reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+    checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={
             "contracts": payload,

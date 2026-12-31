@@ -17,7 +17,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy import source_files
-from archy.cli_app import Refusal, _require, _scan_args_or_exit, format_option, main, path_argument
+from archy.cli_app import Refusal, _require, format_option, main, path_argument
 from archy.cli_check import (
     _no_contracts_reason,
     _no_verdict_error,
@@ -42,7 +42,7 @@ from archy.conventions import compute_conventions, compute_module_view
 from archy.conventions_models import ConventionsReport
 from archy.graph import build_graph
 from archy.graph_discovery import discover_modules
-from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError, ScanTooLargeError
+from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.header_files import (
     SourceFile,
     header_is_current,
@@ -58,7 +58,7 @@ from archy.headers import (
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage
-from archy.scan_config import graph_kwargs, resolve_max_modules
+from archy.scan_config import graph_kwargs, resolve_max_modules, scan_args
 
 
 @main.command()
@@ -181,10 +181,10 @@ def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str)
         view = compute_module_view(
             path,
             module,
-            **_scan_args_or_exit(path),
+            **scan_args(path),
             include_tests=include_tests,
         )
-    except (LookupError, ScanTooLargeError, LayerConfigError) as exc:
+    except LookupError as exc:
         raise Refusal(str(exc)) from exc
     click.echo(
         json.dumps(view.model_dump(), indent=2, sort_keys=True)
@@ -194,15 +194,12 @@ def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str)
 
 
 def _census_or_exit(path: Path, *, min_family: int, include_tests: bool) -> ConventionsReport:
-    try:
-        return compute_conventions(
-            path,
-            **_scan_args_or_exit(path),
-            min_family=min_family,
-            include_tests=include_tests,
-        )
-    except (ScanTooLargeError, LayerConfigError) as exc:
-        raise Refusal(str(exc)) from exc
+    return compute_conventions(
+        path,
+        **scan_args(path),
+        min_family=min_family,
+        include_tests=include_tests,
+    )
 
 
 @main.command()
@@ -294,12 +291,7 @@ def _collect_briefing(path: Path, *, with_contracts: bool, include_tests: bool) 
         # same shape the MCP payload carries.
         kw = {}
         max_modules = DEFAULT_MAX_MODULES
-    try:
-        report = compute_conventions(
-            path, **kw, max_modules=max_modules, include_tests=include_tests
-        )
-    except ScanTooLargeError as exc:
-        raise Refusal(str(exc)) from exc
+    report = compute_conventions(path, **kw, max_modules=max_modules, include_tests=include_tests)
 
     config_path = discover_config(path)
     layers = _LayerRead()
@@ -321,8 +313,6 @@ def _read_layers(config_path: Path, scan_root: Path, scan: Callable[[], nx.DiGra
     try:
         config = load_config(config_path, scan_root=scan_root)
         return _LayerRead(config=config, coverage=compute_coverage(scan(), config))
-    except ScanTooLargeError as exc:
-        raise Refusal(str(exc)) from exc
     except LayerConfigError as exc:
         # Reached for a parse failure now that the scan above tolerates one,
         # and for a coverage validation failure after a clean parse. Either way
@@ -377,6 +367,7 @@ def _brief_contracts_reason(briefing: _Briefing) -> str | None:
         no_verdict_error=_no_verdict_error(contracts),
         unverifiable=_unverifiable_contracts(contracts),
         no_contracts=no_contracts,
+        command="brief",
     )
 
 
@@ -446,11 +437,8 @@ def _emit_headers(
 def _derive_headers_or_exit(
     report: ConventionsReport, path: Path, *, include_tests: bool
 ) -> tuple[ModuleHeader, ...]:
-    try:
-        modules = discover_modules(path, **_scan_args_or_exit(path))
-        return compute_headers(report, path, modules, include_tests=include_tests)
-    except (ScanTooLargeError, LayerConfigError) as exc:
-        raise Refusal(str(exc)) from exc
+    modules = discover_modules(path, **scan_args(path))
+    return compute_headers(report, path, modules, include_tests=include_tests)
 
 
 def _header_run(

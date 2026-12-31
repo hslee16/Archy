@@ -20,7 +20,6 @@ from archy.cli_app import (
     Refusal,
     _load_graph,
     _require,
-    _scan_args_or_exit,
     format_option,
     main,
     path_argument,
@@ -66,7 +65,6 @@ from archy.gitlog import (
     since_window_empty,
 )
 from archy.graph import parse_project
-from archy.graph_models import ScanTooLargeError
 from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
@@ -81,6 +79,7 @@ from archy.refactor_lens import (
     validate_since,
 )
 from archy.refactor_notes import function_hotspots_since_refusal
+from archy.scan_config import scan_args
 
 
 class _HotspotsOptions(BaseModel):
@@ -385,7 +384,7 @@ def _preflight_history(path: Path, since: str | None, missing: Callable[[Path], 
     repo = resolve_repo_root(path)
     if repo is None:
         # Preserve malformed-config errors, without entering graph discovery.
-        _scan_args_or_exit(path)
+        scan_args(path)
         raise missing(path)
     # The history functions also validate the window when they read the log.
     # Keep their later checks: objects can disappear between preflight and read.
@@ -492,10 +491,7 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
 
 def _parse_or_exit(path: Path):
     """Parse the project for the duplicate scan, refusing one that is too large."""
-    try:
-        return parse_project(path, **_scan_args_or_exit(path))
-    except ScanTooLargeError as exc:
-        raise Refusal(str(exc)) from exc
+    return parse_project(path, **scan_args(path))
 
 
 @main.command(name="what-to-refactor-next")
@@ -591,7 +587,7 @@ def _preflight_refactor_history(path: Path, opts: _RefactorOptions) -> None:
     with _since_errors(config_path=path):
         validate_since(path, opts.since)
     if opts.lens == "behavioral" and resolve_repo_root(path) is None:
-        _scan_args_or_exit(path)
+        scan_args(path)
         raise _behavioral_history_refusal(missing_git_phrase(path, False))
 
 
@@ -613,7 +609,7 @@ def _since_errors(*, config_path: Path | None = None) -> Iterator[None]:
         yield
     except InvalidSinceError as exc:
         if config_path is not None:
-            _scan_args_or_exit(config_path)
+            scan_args(config_path)
         raise Refusal(str(exc)) from exc
 
 

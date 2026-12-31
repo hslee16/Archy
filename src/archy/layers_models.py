@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, computed_field
 
+from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_models import LayerConfigError as LayerConfigError
 from archy.layer_spec import LayerSpec
 from archy.smell_thresholds import HealthRules
@@ -158,6 +159,8 @@ class LayerConfig(BaseModel):
     # any keeps its old exit codes exactly.
     required: tuple[RequiredRule, ...] = ()
     exclude: tuple[str, ...] = ()
+    # Excluded like `exclude`, and never reported when no directory has the name.
+    exclude_if_present: tuple[str, ...] = ()
     roots: tuple[str, ...] = ()
     sdp: SdpConfig = SdpConfig()
     # Scan-size ceiling (see graph.DEFAULT_MAX_MODULES). None = unset (callers
@@ -190,6 +193,15 @@ class LayerConfig(BaseModel):
     # `affected.run_all_when_changed` (#1178): file globs, relative to the
     # config's directory, whose change selects the whole suite. Empty = none.
     run_all_when_changed: tuple[str, ...] = ()
+
+    def ignored_dirs(self) -> frozenset[str]:
+        """Every directory name a scan under this config skips."""
+        optional = frozenset(IfPresent(name) for name in self.exclude_if_present)
+        return DEFAULT_IGNORED_DIRS | frozenset(self.exclude) | optional
+
+    def excluded(self) -> tuple[str, ...]:
+        """The names both lists exclude: what the config leaves out, present or not."""
+        return (*self.exclude, *self.exclude_if_present)
 
     def forbid_declared(self) -> str:
         """`"3 forbid rules declared"`, the phrase CLI and MCP both open with."""
@@ -284,6 +296,19 @@ class ExactPatternHint(BaseModel):
     # Always `<pattern>.**`, the spelling that adds the descendants. Stored on
     # the hint rather than recomputed, so the renderers quote one string.
     suggestion: str
+
+    def advice(self) -> str:
+        """The hint as one sentence, the same on every surface that prints it."""
+        count = len(self.unlayered_descendants)
+        shown = ", ".join(self.unlayered_descendants[:3])
+        if count > 3:
+            shown += f", ... (+{count - 3} more)"
+        noun = "module is" if count == 1 else "modules are"
+        return (
+            f"layer {self.layer!r} matches {self.pattern} exactly; "
+            f"{count} descendant {noun} unlayered ({shown}). "
+            f'Did you mean "{self.suggestion}"?'
+        )
 
 
 class EmptyLayerHint(BaseModel):

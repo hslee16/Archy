@@ -16,9 +16,10 @@ from typing import TYPE_CHECKING
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _graph_kwargs_or_exit, _scan_args_or_exit, main, path_argument
+from archy.cli_app import main, path_argument
 from archy.graph_discovery import discover_modules
 from archy.graph_models import ScanTooLargeError
+from archy.scan_config import graph_kwargs, scan_args
 from archy.state_paths import guard_state_dir
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ def index_sync(path: Path) -> None:
     db = default_db_path(path)
     conn = _open_index_or_exit(db, path)
     try:
-        scan = _scan_args_or_exit(path)
+        scan = scan_args(path)
         limit = scan.pop("max_modules")
         modules = discover_modules(path, **scan)
         # Apply the same scan-size backstop as the graph commands: `index sync`
@@ -115,7 +116,7 @@ def index_status(path: Path) -> None:
     if not db.exists():
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
         return
-    modules = discover_modules(path, **_graph_kwargs_or_exit(path))
+    modules = discover_modules(path, **graph_kwargs(path))
     rows = _read_cache_rows(db, path)
     cached = {
         row["path"]: (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) for row in rows

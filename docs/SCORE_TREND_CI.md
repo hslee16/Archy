@@ -11,9 +11,6 @@ on:
     branches: [main]
 permissions:
   contents: write            # to write the history branch, nothing else
-concurrency:
-  group: archy-history       # one writer at a time; do not cancel a run mid-write
-  cancel-in-progress: false
 jobs:
   history:
     runs-on: ubuntu-latest
@@ -55,9 +52,15 @@ Why a branch and not something else GitHub gives away free:
 ## How it stays correct
 
 - **Two merges at once.** Each write sends the `sha` of the file it read, so GitHub rejects
-  the loser; it re-reads and re-applies only its own row. Nobody's row is dropped or
-  duplicated. The `concurrency` group above makes this rare; it does not make it
-  necessary.
+  the loser; it re-reads and re-applies only its own row, so no row is duplicated or
+  overwritten. A writer that loses five times in a row gives up with a `::warning::`,
+  and that merge has no row unless you re-run its job.
+- **Row order.** Rows are appended as writes finish, so two merges seconds apart can sit
+  in the file in the opposite order to their commits.
+- **No `concurrency` group.** Do not add one to this workflow. GitHub keeps one pending
+  run per group and cancels any other, even with `cancel-in-progress: false`, so three
+  merges close together lose the middle one's row and nothing writes it later. An earlier
+  version of this page recommended a group; if you copied it, remove the block.
 - **A re-run of the same commit** is skipped, not recorded twice.
 - **File size.** The contents API serves a file inline up to 1 MB, so history is split by
   month (a row is about 450 bytes). A month that would exceed 900 KB is not written and

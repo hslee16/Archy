@@ -20,10 +20,9 @@ from __future__ import annotations
 
 import contextlib
 import os
-import subprocess
 from pathlib import Path
 
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import run_git
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.source_files import RefusedFileError, read_source
 
@@ -39,7 +38,7 @@ def _wanted(rel: str) -> bool:
 
 
 def _git(repo: Path, *args: str) -> bytes:
-    proc = subprocess.run(git_command(repo, *args), capture_output=True, env=git_env())
+    proc = run_git(repo, *args)
     return proc.stdout if proc.returncode == 0 else b""
 
 
