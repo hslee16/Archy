@@ -95,7 +95,8 @@ class RefactorPriority(BaseModel):
     within-project ordering blend (sum of the two lens scores each
     scaled by the project maximum, edit risk by no less than
     ``RISK_SCALE_FLOOR``, so it ranges
-    [0, 2] with 2 meaning "top of both lenses"); it is not comparable
+    from 0 to 2, and a module that tops both lenses reaches 2 only when the
+    largest edit risk is at least the floor); it is not comparable
     across projects, and a module strong on a single lens can outscore one
     that is weak on both lenses. The component fields carry the raw absolute
     signals.
