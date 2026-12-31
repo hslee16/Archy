@@ -7,6 +7,7 @@ it, edits another, and asserts both the index's bytes and the changed-file list.
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import time
@@ -178,9 +179,14 @@ def test_a_hook_s_index_is_not_taken_for_a_submodule_s(tmp_path: Path, monkeypat
     names the wrong repository's index, or no file at all."""
     inner = _repo(tmp_path / "inner")
     repo = _repo(tmp_path / "r")
+    # Only the superproject has this file: read with its index, the submodule would list it.
+    (repo / "only_above.py").write_text("w = 1\n")
+    _git(repo, "add", "only_above.py")
     _git(repo, "submodule", "add", "-q", str(inner), "sub")
     _git(repo, "commit", "-qm", "sub")
     _touch_and_edit(repo / "sub")
+    inside = Path(_git(repo / "sub", "rev-parse", "--path-format=absolute", "--git-path", "index"))
+    before = (inside.read_bytes(), _index(repo).read_bytes())
     monkeypatch.chdir(repo)
     monkeypatch.setenv("GIT_INDEX_FILE", ".git/index" if relative else str(_index(repo)))
 
@@ -188,21 +194,37 @@ def test_a_hook_s_index_is_not_taken_for_a_submodule_s(tmp_path: Path, monkeypat
 
     assert sorted(found.present) == ["sub/edited.py", "sub/new.py"]
     assert found.removed == ()
+    assert (inside.read_bytes(), _index(repo).read_bytes()) == before
 
 
 @pytest.mark.skipif(
     os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="cannot make it unreadable"
 )
-def test_an_index_that_cannot_be_read_is_git_s_to_refuse(tmp_path: Path):
+def test_an_index_that_cannot_be_read_is_refused_with_the_reason(tmp_path: Path):
     repo = _repo(tmp_path / "r")
     _index(repo).chmod(0o000)
     try:
-        with pytest.raises(Exception) as caught:
+        with pytest.raises(ValueError, match="cannot copy the git index") as caught:
             changed_python_since(repo, "HEAD")
     finally:
         _index(repo).chmod(0o644)
-    assert not isinstance(caught.value, OSError)
-    assert "index" in str(caught.value)
+    assert "Permission denied" in str(caught.value)
+
+
+def test_a_copy_that_fails_is_a_refusal_and_not_a_run_on_the_real_index(tmp_path, monkeypatch):
+    """A full temp directory, say. git on the real index would rewrite it."""
+    repo = _repo(tmp_path / "r")
+    _touch_and_edit(repo)
+    before = _index(repo).read_bytes()
+
+    def full(source, target):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr("archy.gitcmd.shutil.copy2", full)
+    with pytest.raises(ValueError, match="No space left on device"):
+        changed_python_since(repo, "HEAD")
+
+    assert _index(repo).read_bytes() == before
 
 
 def test_outside_a_repository_git_is_left_to_say_so(tmp_path: Path, monkeypatch):

@@ -105,7 +105,7 @@ def scratch_index(repo: Path, *, submodule: bool = False) -> Iterator[dict[str, 
 
 
 def _copied(index: Path, copy: Path) -> bool:
-    """Whether git can be pointed at `copy` in place of `index`.
+    """Whether there is an index, now copied, for git to be pointed at.
 
     With its time: git trusts a file's recorded size and time only when the
     index is newer than them, so a copy stamped "now" would hide an edit made
@@ -113,10 +113,12 @@ def _copied(index: Path, copy: Path) -> bool:
     """
     try:
         shutil.copy2(index, copy)
-    except OSError:
-        # No index (nothing was ever staged, and git has none to refresh or to
-        # create), or one that cannot be read, which is git's to report.
+    except FileNotFoundError:
+        # Nothing was ever staged: git has no index to refresh, and creates none.
         return False
+    except OSError as exc:
+        # Running on the real index would write it, so this is a refusal.
+        raise ValueError(f"cannot copy the git index to compare with a ref: {exc}") from exc
     return True
 
 
