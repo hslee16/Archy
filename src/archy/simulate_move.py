@@ -23,15 +23,18 @@ from archy.graph_assemble import assemble_from_inputs, assembly_inputs
 from archy.graph_discovery import _extension_module_stem, is_ignored_path
 from archy.graph_hints import resolve_modules, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
-from archy.parse_models import ParseResult
+from archy.parse_models import ImportRef, ParseResult
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
     AppliedMove,
     Rename,
+    Scope,
     UnrewritableSite,
     build_scope,
     rewrite_module,
 )
+from archy.simulate_uses import UNREAD, Chain, Unshown, Uses, bindings_of, unshown_uses
+from archy.source_files import read_source_text
 
 SCRIPT_TARGET = "script or entry point target in pyproject.toml"
 NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
@@ -50,6 +53,17 @@ class _Project(BaseModel):
     parses: dict[str, ParseResult]
     # Files and directories the moves so far have taken away, free to move onto.
     freed: frozenset[Path] = frozenset()
+    # Each module as it was before any move, by the name the moves so far gave it,
+    # with the first scan's parses and names: a file's text still spells those.
+    origins: dict[str, Module] = {}
+    first: Scope | None = None
+    first_parses: dict[str, ParseResult] = {}
+    done: tuple[Rename, ...] = ()
+    # Imports the hand edits will write, kept apart from the statements that are
+    # there: a later move renames them, and has nothing to say about their lines.
+    added: dict[str, tuple[ImportRef, ...]] = {}
+    # The uses an earlier move listed, by the module's first name.
+    listed: dict[str, dict[tuple[int, Chain], str]] = {}
 
     def names(self) -> set[str]:
         return {m.qualname for m in self.modules}
@@ -89,12 +103,18 @@ def move_graph(
     inputs = assembly_inputs(
         root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
     )
-    project = _Project(modules=modules, parses=parses)
+    project = _Project(
+        modules=modules,
+        parses=parses,
+        origins={m.qualname: m for m in modules if m.skipped is None},
+        first=build_scope(list(modules), parses, Rename(source="", target=""), set()),
+        first_parses=parses,
+    )
     applied: list[AppliedMove] = []
     for source, target in moves:
         project, move = _apply(project, _rename(project, (source, target), scan))
         applied.append(move)
-    moved = assemble_from_inputs(list(project.modules), project.parses, inputs)
+    moved = assemble_from_inputs(list(project.modules), _with_added(project), inputs)
     scripts = declared_targets({m.qualname: m.path for m in modules}, inputs.pyprojects)
     return moved, _check(graph, moved, _Found(moves=tuple(applied), scripts=scripts))
 
@@ -278,7 +298,9 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
     paths = _new_paths(project, rename)
     modules: list[Module] = []
     parses: dict[str, ParseResult] = {}
+    added: dict[str, tuple[ImportRef, ...]] = {}
     sites: list[UnrewritableSite] = []
+    listed = dict(project.listed)
     for module in project.modules:
         done = rewrite_module(scope, module, project.parses[module.qualname])
         renamed = rename.apply(module.qualname)
@@ -291,8 +313,14 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
                 }
             )
         )
+        unshown = _unshown(project, rename, module)
+        _keep(project, listed, module, unshown)
         parses[renamed] = done.result
-        sites.extend(done.sites)
+        added[renamed] = (
+            *_renamed(project.added.get(module.qualname, ()), rename),
+            *unshown.imports,
+        )
+        sites.extend((*done.sites, *unshown.sites))
     sites.extend(_all_names(project, rename))
     sites.extend(_bare_dirs(project, rename))
     packages = _new_packages(project, rename, paths)
@@ -309,8 +337,60 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         modules=(*modules, *packages),
         parses=parses,
         freed=project.freed | _files_of(project, rename),
+        origins={rename.apply(name): first for name, first in project.origins.items()},
+        first=project.first,
+        first_parses=project.first_parses,
+        done=(*project.done, rename),
+        added=added,
+        listed=listed,
     )
     return after, move
+
+
+def _keep(
+    project: _Project,
+    listed: dict[str, dict[tuple[int, Chain], str]],
+    module: Module,
+    unshown: Unshown,
+) -> None:
+    """Remember the uses this move listed in `module`, under its first name."""
+    if unshown.listed:
+        first = project.origins[module.qualname].qualname
+        listed[first] = {**listed.get(first, {}), **unshown.listed}
+
+
+def _renamed(refs: tuple[ImportRef, ...], rename: Rename) -> tuple[ImportRef, ...]:
+    return tuple(ref.model_copy(update={"module": rename.apply(ref.module)}) for ref in refs)
+
+
+def _with_added(project: _Project) -> dict[str, ParseResult]:
+    """The parses with the imports the hand edits will write, for the final graph."""
+    return {
+        name: parse.model_copy(update={"imports": (*parse.imports, *project.added.get(name, ()))})
+        for name, parse in project.parses.items()
+    }
+
+
+def _unshown(project: _Project, rename: Rename, module: Module) -> Unshown:
+    """Uses of the moved module in `module` that no import statement shows (#1798).
+
+    The text is the file's as it is on disk, so the names it binds are read from
+    the first scan and carried through the moves made so far.
+    """
+    first = project.origins.get(module.qualname)
+    if first is None or project.first is None:
+        return Unshown()
+    bound = bindings_of(project.first, first, project.first_parses[first.qualname])
+    seen = project.listed.get(first.qualname, {})
+    uses = Uses(rename=rename, bindings=bound, done=project.done, listed=seen)
+    if not uses.worth_reading():
+        return Unshown()
+    try:
+        text = read_source_text(first.path, python_source=True)
+    except (OSError, ValueError, SyntaxError):
+        site = UnrewritableSite(module=module.qualname, line=0, reason=UNREAD)
+        return Unshown(sites=(site,))
+    return unshown_uses(uses, module.qualname, text)
 
 
 def _all_names(project: _Project, rename: Rename) -> list[UnrewritableSite]:
