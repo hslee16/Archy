@@ -382,6 +382,30 @@ def test_duplicates_names_the_package_link_before_the_test_link(three_names: Pat
     assert [member["module"] for member in group["members"]] == ["pkg.sub", "pkg.t"]
 
 
+def test_a_real_test_file_names_itself_before_a_package_link_to_it(linked_test: Path):
+    """Sitting at the file comes before not being named as a test."""
+    _write(linked_test, "suites/test_impl.py", "import pkg.m\n")
+    _link(linked_test, "pkg/sub/__init__.py", "../../suites/test_impl.py")
+    graph = build_graph(linked_test)
+    assert {"pkg.sub", "suites.test_impl"} <= set(graph)
+
+    real = str((linked_test / "suites" / "test_impl.py").resolve())
+    assert internal_module_paths(graph)[real] == ("suites.test_impl",)
+
+
+def test_a_package_link_under_a_tests_directory_is_not_a_test_named_link(linked_test: Path):
+    """Only the file name ranks a link last; `tests/sub/__init__.py` is a package link."""
+    _write(linked_test, "core/impl.py", "import pkg.m\n")
+    _link(linked_test, "tests/sub/__init__.py", "../../core/impl.py")
+    _link(linked_test, "a_chk/test_impl.py", "../core/impl.py")
+    graph = build_graph(linked_test)
+    assert "a_chk.test_impl" in graph
+
+    real = str((linked_test / "core" / "impl.py").resolve())
+    (named,) = internal_module_paths(graph)[real]
+    assert Path(graph.nodes[named]["path"]) == linked_test.resolve() / "tests/sub/__init__.py"
+
+
 def test_a_module_that_changes_with_two_edited_files_is_a_hint_for_each(linked_test: Path):
     """No links here: `pkg.p` changed with `pkg/t1.py` and with `pkg/t2.py`, two hints."""
     for name in ("t1", "t2", "p"):

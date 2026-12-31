@@ -30,7 +30,8 @@ such links to one outside file are one module, and the second its alias).
 A file that is several modules is still one file: `duplicates` and `coupling` report it
 as the module that sits at it. When only links to it are modules, they report the
 package (each package, in `coupling`, when two share an `__init__.py`) before a
-test-named link. `score` counts its functions once for each module.
+test-named link. Links of equal standing (two test-named links to one outside file) are
+each reported. `score` counts its functions once for each module.
 
 Known limits:
 
