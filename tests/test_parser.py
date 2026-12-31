@@ -350,6 +350,13 @@ NEVER_RUNS = {
     "if t.TYPE_CHECKING:\n" + GUARD,
     "either home under a try": "try:\n    import typing as t\nexcept ImportError:\n"
     "    import typing_extensions as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    # Only the operators of the test count toward the depth, not what they join.
+    "a deep call beside the flag": "if TYPE_CHECKING and "
+    + "f(" * 70
+    + "1"
+    + ")" * 70
+    + ":\n"
+    + GUARD,
     "as deep as is read": "if " + "not " * 62 + "TYPE_CHECKING:\n" + GUARD,
     "renamed under a try": "try:\n    import typing as t\nexcept ImportError:\n    pass\n"
     "if t.TYPE_CHECKING:\n" + GUARD,
