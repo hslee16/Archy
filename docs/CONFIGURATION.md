@@ -61,6 +61,20 @@ Known limits:
   `affected`, `impact` and `coupling` treat a change to that file as a change to both
   packages.
 
+### Names that are not ASCII
+
+A module is named as git holds its path and as an import spells it. On macOS a directory can
+be decomposed on disk (`pke` followed by a combining accent) while git, with its default
+`core.precomposeunicode`, commits it composed (`pké`), so there the scan composes names read
+from the disk; a file's path is still reported as the disk has it. Without that, the working
+tree and a checkout of the same commit (`diff --since`, `score --compare-to`) were two
+different graphs. Python on that Mac does not itself import the decomposed directory by its
+composed name; every other checkout of the commit does. On Linux and Windows the bytes on disk
+are the bytes committed, and names are left as they are.
+
+In source, an import's name is read the way Python reads an identifier (NFKC), on every
+platform, so two spellings of one name are one module.
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:
