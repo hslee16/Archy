@@ -20,7 +20,6 @@ from __future__ import annotations
 import os
 import shutil
 import stat
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -31,7 +30,7 @@ from typing import IO
 
 from archy.gitcheckout_overlay import overlay_unarchived, through_link
 from archy.gitcheckout_unfiltered import unpack_unfiltered
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import run_git, run_git_text
 from archy.gitlog import require_commit
 
 if sys.platform != "win32":
@@ -144,11 +143,7 @@ def _drop_absent_sparse_paths(repo: Path, extracted: Path) -> None:
 
 def _skip_worktree_paths(repo: Path) -> Iterator[str]:
     """The paths marked skip-worktree in `repo`; none when git cannot list them."""
-    proc = subprocess.run(
-        git_command(repo, "ls-files", "-v", "-z"),
-        capture_output=True,
-        env=git_env(),
-    )
+    proc = run_git(repo, "ls-files", "-v", "-z")
     if proc.returncode != 0:
         return
     for entry in proc.stdout.split(b"\0"):
@@ -207,13 +202,7 @@ def _remove_if_abandoned(scratch: Path) -> None:
 
 def _extract(repo: Path, ref: str, into: Path) -> None:
     with tempfile.TemporaryFile() as tarball:
-        proc = subprocess.run(
-            git_command(repo, "archive", "--format=tar", ref),
-            stdout=tarball,
-            stderr=subprocess.PIPE,
-            errors="surrogateescape",
-            env=git_env(),
-        )
+        proc = run_git_text(repo, "archive", "--format=tar", ref, stdout=tarball)
         if proc.returncode != 0:
             raise ValueError(f"could not read {ref!r} from git: {proc.stderr.strip()}")
         tarball.seek(0)

@@ -2243,5 +2243,8 @@
   {"name": "hotspots refuses a bad since ref", "corpus": "src", "args": ["hotspots", "{corpus}", "--since", "no-such-ref"]},
   {"name": "coupling refuses a bad since ref", "corpus": "src", "args": ["coupling", "{corpus}", "--since", "no-such-ref"]},
   {"name": "what-to-refactor-next refuses a bad since ref", "corpus": "src", "args": ["what-to-refactor-next", "{corpus}", "--since", "no-such-ref"]},
-  {"name": "health refuses a bad since ref", "corpus": "bench/fixtures/conduit_clean/compliant", "args": ["health", "{corpus}", "--since", "no-such-ref"]}
+  {"name": "health refuses a bad since ref", "corpus": "bench/fixtures/conduit_clean/compliant", "args": ["health", "{corpus}", "--since", "no-such-ref"]},
+  {"name": "coupling own src", "corpus": "src", "args": ["coupling", "{corpus}", "--format", "json"]},
+  {"name": "coupling own src since a date", "corpus": "src", "args": ["coupling", "{corpus}", "--since", "2026-06-01"]},
+  {"name": "what-to-refactor-next own src", "corpus": "src", "args": ["what-to-refactor-next", "{corpus}", "--format", "json"]}
 ]

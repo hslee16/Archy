@@ -4,7 +4,11 @@ archy runs git inside the repository it analyses, and that repository's own
 `.git/config` can tell git to start another program. Every call is built here so
 those settings are switched off in one place.
 
-archy:owns        git_command, git_env, scratch_index
+archy:owns        TextRun, git_command, git_env, run_git, run_git_text, scratch_index
+archy:mirrored-by git_env -> archy.gitlog, archy.hotspots,
+                  run_git -> archy.gitcheckout, archy.gitcheckout_overlay,
+                  archy.state_paths, run_git_text -> archy.coupling, archy.gitcheckout,
+                  archy.gitlog, archy.history, archy.hotspots
 """
 
 from __future__ import annotations
@@ -14,8 +18,12 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import IO, TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 # Command-line `-c` outranks every config file.
 _CONFIG = (
@@ -89,14 +97,7 @@ def scratch_index(repo: Path, *, submodule: bool = False) -> Iterator[dict[str, 
     env = git_env()
     if submodule:
         env.pop("GIT_INDEX_FILE", None)
-    found = subprocess.run(
-        git_command(repo, "rev-parse", "--git-path", "index"),
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-        env=env,
-    )
+    found = run_git_text(repo, "rev-parse", "--git-path", "index", env=env)
     with tempfile.TemporaryDirectory(prefix="archy-index-") as scratch:
         copy = Path(scratch) / "index"
         if found.returncode == 0 and _copied(repo / found.stdout.rstrip("\n"), copy):
@@ -138,6 +139,65 @@ def git_command(repo: Path, *args: str) -> list[str]:
         *_AFTER_SUBCOMMAND.get(subcommand, ()),
         *args[at + 1 :],
     ]
+
+
+# What a run raises and returns, named here so that no other module has a reason
+# to import `subprocess`: one that cannot name it cannot start git around `git_env()`.
+GitFailed = subprocess.CalledProcessError
+# `GitFailed`, and a run that outlived its `timeout`.
+GitRunError = subprocess.SubprocessError
+TextDone = subprocess.CompletedProcess[str]
+
+
+def run_git(
+    repo: Path, *args: str, check: bool = False, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    """Run `git -C repo args` and capture its output as bytes.
+
+    Every git a caller asks for is started by this or by `run_git_text`; the one
+    other start is `_config_keys`, which `git_command` needs before there is a
+    command line to run. The environment is `git_env()` unless the caller passes
+    one made from it: what `scratch_index` yields, or `git_env()` with a locale added.
+    """
+    return subprocess.run(
+        git_command(repo, *args),
+        capture_output=True,
+        check=check,
+        env=git_env() if env is None else env,
+    )
+
+
+class TextRun(TypedDict, total=False):
+    """How `run_git_text` runs git. Named after `subprocess.run`'s keywords, with
+    the two differences noted below."""
+
+    check: bool
+    timeout: float | None
+    encoding: str | None
+    # `surrogateescape` unless given: it keeps the bytes of a path that is not
+    # UTF-8 instead of failing the decode.
+    errors: str
+    # A file the output goes to as bytes; only stderr is then captured. Without
+    # one the output is captured, where `subprocess.run` would let it through.
+    stdout: IO[bytes] | None
+
+
+def run_git_text(
+    repo: Path, *args: str, env: Mapping[str, str] | None = None, **how: Unpack[TextRun]
+) -> subprocess.CompletedProcess[str]:
+    """Run `git -C repo args` and capture its output as text; `run_git` for the rest."""
+    stdout = how.get("stdout")
+    return subprocess.run(
+        git_command(repo, *args),
+        stdout=subprocess.PIPE if stdout is None else stdout,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding=how.get("encoding"),
+        errors=how.get("errors", "surrogateescape"),
+        check=how.get("check", False),
+        timeout=how.get("timeout"),
+        env=git_env() if env is None else env,
+    )
 
 
 def _base(repo: Path) -> list[str]:
