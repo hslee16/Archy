@@ -6,9 +6,7 @@ not import the scan and comparison behind them.
 archy:owns        CycleSetDiff, DiffSummary, DiffSummaryItem, ReachViolationSetDiff,
                   ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved,
                   removed_of
-archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_sets, archy.diff_summary,
-                  archy.score_compare_models, archy.simulate_models,
-                  DiffSummary -> archy.cli_render_common, archy.diff,
+archy:mirrored-by DiffSummary -> archy.cli_render_common, archy.diff,
                   archy.diff_summary, archy.simulate, archy.simulate_models,
                   ReachViolationSetDiff -> archy.diff, archy.diff_sets,
                   archy.diff_summary, archy.score_compare_models,
