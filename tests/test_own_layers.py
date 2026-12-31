@@ -27,16 +27,22 @@ def test_every_module_is_in_a_layer():
     assert coverage.modules_total > 150
     # `archy` itself stays out on purpose; the reason is in archy.yaml's header.
     assert coverage.unlayered_modules == ("archy",), (
-        "add each new module to a layer in archy.yaml: "
+        "add each new module to a layer in archy.yaml (or, for one left out on "
+        "purpose, to the expected tuple here): "
         f"{sorted(set(coverage.unlayered_modules) - {'archy'})}"
     )
 
 
 def test_the_installer_is_out_of_the_servers_reach():
-    """The header of archy.yaml says only the CLI imports `install`; the rule says so too."""
+    """The header of archy.yaml says only the CLI imports `install`; a rule says so too."""
     config = load_config(REPO / "archy.yaml")
+    graph = build_graph(REPO, **graph_kwargs(REPO))
+    assert find_violations(graph, config) == []
 
-    assert ("mcp", "install") in {(rule.from_layer, rule.to_layer) for rule in config.forbid}
+    graph.add_edge("archy.mcp_runs_core", "archy.install.base")
+
+    (violation,) = find_violations(graph, config)
+    assert (violation.rule.from_layer, violation.rule.to_layer) == ("mcp", "install")
 
 
 def test_a_rule_reads_a_renderer_that_was_unlayered():
