@@ -20,6 +20,7 @@ from click.testing import CliRunner, Result
 
 from archy import source_files
 from archy.cli import main
+from archy.simulate_uses import UNREAD
 from archy.source_files import TOO_DEEP, parse_expression, parse_python
 
 MARKER = "TOO_DEEP_FOR_THE_PARSER"
@@ -115,18 +116,61 @@ def test_the_sources_from_the_ticket_are_syntax_errors(source: str):
         parse_python(source)
 
 
-def test_no_reader_calls_ast_parse_itself():
+_PARSERS = {"parse", "literal_eval"}
+
+
+def _parses_python(source: str) -> list[str]:
+    """Each way `source` reaches CPython's parser, however `ast` is spelled."""
+    tree = ast.parse(source)
+    found = []
+    modules = {"ast"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules |= {
+                alias.asname for alias in node.names if alias.name == "ast" and alias.asname
+            }
+        elif isinstance(node, ast.ImportFrom) and node.module == "ast":
+            found += [f"from ast import {a.name}" for a in node.names if a.name in _PARSERS]
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in _PARSERS:
+            if isinstance(node.value, ast.Name) and node.value.id in modules:
+                found.append(f"ast.{node.attr}")
+        elif isinstance(node, ast.Name) and node.id in {"compile", "__import__"}:
+            found.append(node.id)
+    return found
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("import ast\nast.parse('1')\n", ["ast.parse"]),
+        ("import ast as tree\ntree.parse('1')\n", ["ast.parse"]),
+        ("import ast\nread = ast.parse\n", ["ast.parse"]),
+        ("from ast import parse\n", ["from ast import parse"]),
+        ("import ast\nast.literal_eval('1')\n", ["ast.literal_eval"]),
+        ("compile('1', 'f', 'exec', 1024)\n", ["compile"]),
+        ("__import__('ast').parse('1')\n", ["__import__"]),
+        # Reading a tree someone else parsed is not parsing.
+        ("import ast\nast.walk(tree)\nparser.parse('1')\nre.compile('x')\n", []),
+    ],
+)
+def test_the_detector_sees_each_way_of_parsing(source: str, expected: list[str]):
+    assert _parses_python(source) == expected
+
+
+def test_no_reader_parses_python_itself():
     """The helper is the one caller, so a reader cannot be left out of it again. Some
-    readers have no command test above: this is what covers them."""
+    readers have no command test below: this is what covers them."""
     package = Path(source_files.__file__).parent
-    callers = {
-        path.name
-        for path in package.rglob("*.py")
-        for node in ast.walk(ast.parse(path.read_bytes()))
-        if isinstance(node, ast.Call) and ast.unparse(node.func) == "ast.parse"
+    by_file = {
+        path.relative_to(package).as_posix(): _parses_python(path.read_text(encoding="utf-8"))
+        for path in sorted(package.rglob("*.py"))
     }
 
-    assert callers == {"source_files.py"}
+    assert by_file["source_files.py"] == ["ast.parse", "ast.parse"]
+    assert {name: found for name, found in by_file.items() if found} == {
+        "source_files.py": ["ast.parse", "ast.parse"]
+    }
 
 
 def test_health_skips_the_file_and_reads_the_rest(project: Path, parser: _GivingUp):
@@ -199,3 +243,15 @@ def test_a_comparison_with_a_ref_finishes(project: Path, parser: _GivingUp):
     assert result.exit_code == 0
     assert parser.failed
     assert "NOT COMPARED" not in result.output
+
+
+def test_a_simulated_move_reports_the_file_it_could_not_read(project: Path, parser: _GivingUp):
+    (project / "pkg" / "user.py").write_text(
+        f"import pkg.fine\n\nX = pkg.fine.ok()\nM = '{MARKER}'\n"
+    )
+
+    result = _run("simulate", ".", "--move", "pkg.fine:pkg.zzz", "--format", "json")
+
+    assert result.exit_code == 0
+    assert parser.failed
+    assert UNREAD in result.stdout

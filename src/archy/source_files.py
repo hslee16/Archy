@@ -95,21 +95,25 @@ def _within(data: bytes, limit: int) -> bytes:
     return data
 
 
-TOO_DEEP = "too deeply nested to parse"
+TOO_DEEP = "too deeply nested or too large to parse"
 
 
 def parse_python(source: str | bytes) -> ast.Module:
     """`ast.parse`, with every way CPython gives up on a file as a `SyntaxError` (#1871).
 
     A very long flat expression is not a syntax error to CPython: `1 + 1 + ...`
-    with 10,000 terms is a `RecursionError` while the tree is built, and 3,000
-    nested `lambda:` a `MemoryError` ("Parser stack overflowed"). Each reader of
+    with 10,000 terms is a `RecursionError` while the tree is built on 3.11 to
+    3.13, and 3,000 nested `lambda:` a `MemoryError` on every version (with
+    "Parser stack overflowed" from 3.12 on, and no text before). Each reader of
     Python source already treats a `SyntaxError` as "this file is not read", so
     they are turned into one here and no reader names them itself: three rounds
     of adding the names reader by reader each left some out (#650, #1571, #1751).
 
     The `MemoryError` is caught round this one call and nowhere wider, so a real
-    shortage of memory elsewhere in a scan is not taken for a file's fault.
+    shortage of memory elsewhere in a scan is not taken for a file's fault. A real
+    shortage inside the call cannot be told from the parser's own limit on every
+    version, which is why the reason names both: a flat file costs the parser
+    several hundred times its size.
     """
     try:
         return ast.parse(source)

@@ -143,7 +143,7 @@ def _inventory(root: Path, known: dict[str, Path], rules: HealthRules) -> SmellI
             limits = limits_for(rules, _config_relative(root, rel, base))
             records.extend(_source_records(source, rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;
-        # RecursionError, an expression too deep for `ast` itself.
+        # RecursionError, a tree the parser built but too deep to walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
     return SmellInventory(

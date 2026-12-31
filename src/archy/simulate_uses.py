@@ -217,7 +217,7 @@ def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
             # A SyntaxWarning about the project's code (an odd escape) is not archy's to print.
             warnings.simplefilter("ignore")
             tree = parse_python(text)
-    except (SyntaxError, ValueError, RecursionError):
+    except (SyntaxError, ValueError):
         return Unshown(sites=(UnrewritableSite(module=module, line=0, reason=UNREAD),))
     found = {(line, chain): uses.left(chain, line) for chain, line in _chains(tree)}
     left = {use: why for use, why in found.items() if why}
