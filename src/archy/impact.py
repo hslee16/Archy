@@ -205,10 +205,10 @@ def find_impact(
 
 def _resolve_files(graph: nx.DiGraph, files: list[Path]) -> tuple[set[str], list[str]]:
     """The modules `files` name, and the ones that name none."""
-    path_to_qualname = _index_by_path(graph)
-    found = [(f, path_to_qualname.get(f.resolve())) for f in files]
-    changed = {qualname for _, qualname in found if qualname is not None}
-    return changed, [str(f) for f, qualname in found if qualname is None]
+    modules_at = _index_by_path(graph)
+    found = [(f, modules_at.get(f.resolve(), ())) for f in files]
+    changed = {qualname for _, qualnames in found for qualname in qualnames}
+    return changed, [str(f) for f, qualnames in found if not qualnames]
 
 
 def _internal_dependents(graph: nx.DiGraph, changed: set[str]) -> set[str]:
@@ -313,12 +313,17 @@ def _edge_lines(graph: nx.DiGraph, src: str, dst: str) -> tuple[int, ...]:
     return tuple(sorted(set(lines)))
 
 
-def _index_by_path(graph: nx.DiGraph) -> dict[Path, str]:
-    out: dict[Path, str] = {}
+def _index_by_path(graph: nx.DiGraph) -> dict[Path, list[str]]:
+    """The internal modules at each file, links followed.
+
+    More than one when links give a file several modules: two packages whose
+    `__init__.py` link to it, or a test file that is a link to it (#1820).
+    """
+    out: dict[Path, list[str]] = {}
     for qualname, data in graph.nodes(data=True):
         if data.get("external"):
             continue
         raw = data.get("path")
         if raw:
-            out[Path(raw).resolve()] = qualname
+            out.setdefault(Path(raw).resolve(), []).append(qualname)
     return out

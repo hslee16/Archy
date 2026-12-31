@@ -280,15 +280,15 @@ def _resolve_files(
     graph: nx.DiGraph, files: list[Path], project_root: Path
 ) -> tuple[set[str], list[str], list[str]]:
     """`files` as (changed modules, unresolved paths, deleted or renamed paths)."""
-    path_to_qualname = _index_by_path(graph)
+    modules_at = _index_by_path(graph)
     changed: set[str] = set()
     unresolved: list[str] = []
     deleted: list[str] = []
     for f in files:
         resolved = f.resolve()
-        qualname = path_to_qualname.get(resolved)
-        if qualname is not None:
-            changed.add(qualname)
+        qualnames = modules_at.get(resolved)
+        if qualnames:
+            changed.update(qualnames)
         elif _is_deleted_or_renamed(resolved, project_root):
             deleted.append(str(f))
         else:

@@ -281,20 +281,22 @@ def _count_cochanges(
     return CoChangeData(counts=dict(counts), pair_support=dict(pair_support))
 
 
-def internal_module_paths(graph: nx.DiGraph) -> dict[str, str]:
-    """Map each internal module's resolved file path to its qualname.
+def internal_module_paths(graph: nx.DiGraph) -> dict[str, tuple[str, ...]]:
+    """Map each internal module's resolved file path to the qualnames it has.
 
     Keyed by `str(Path(path).resolve())` so it joins directly against the
     resolved paths `git_cochange` emits. External nodes and nodes without a
-    path are skipped.
+    path are skipped. Links can give one file several modules: two packages
+    whose `__init__.py` link to it, or a test file that is a link to it (#1820).
     """
-    out: dict[str, str] = {}
+    out: dict[str, tuple[str, ...]] = {}
     for node, data in graph.nodes(data=True):
         if data.get("external"):
             continue
         path = data.get("path")
         if path:
-            out[str(Path(path).resolve())] = node
+            key = str(Path(path).resolve())
+            out[key] = (*out.get(key, ()), node)
     return out
 
 
@@ -312,15 +314,11 @@ def compute_coupling(
     coupling), `support >= min_support`, and `confidence >= min_confidence`.
     Ranked by `(-confidence, -support, module_a, module_b)`.
     """
-    path_to_module = internal_module_paths(graph)
+    path_to_modules = internal_module_paths(graph)
     out: list[CouplingPair] = []
     for (path_a, path_b), support in cochange.pair_support.items():
         if support < min_support:
             continue
-        modules = _unconnected_modules(graph, path_to_module, (path_a, path_b))
-        if modules is None:
-            continue
-        module_a, module_b = modules
         count_a = cochange.counts.get(path_a, 0)
         count_b = cochange.counts.get(path_b, 0)
         denom = min(count_a, count_b)
@@ -329,35 +327,37 @@ def compute_coupling(
         confidence = support / denom
         if confidence < min_confidence:
             continue
-        # Order the two endpoints so output is deterministic and each pair
-        # appears once; carry each module's own path and count alongside it.
-        first, second = sorted([(module_a, path_a, count_a), (module_b, path_b, count_b)])
-        out.append(
-            CouplingPair(
-                module_a=first[0],
-                module_b=second[0],
-                path_a=first[1],
-                path_b=second[1],
-                support=support,
-                confidence=confidence,
-                count_a=first[2],
-                count_b=second[2],
+        for module_a, module_b in _unconnected_modules(graph, path_to_modules, (path_a, path_b)):
+            # Order the two endpoints so output is deterministic and each pair
+            # appears once; carry each module's own path and count alongside it.
+            first, second = sorted([(module_a, path_a, count_a), (module_b, path_b, count_b)])
+            out.append(
+                CouplingPair(
+                    module_a=first[0],
+                    module_b=second[0],
+                    path_a=first[1],
+                    path_b=second[1],
+                    support=support,
+                    confidence=confidence,
+                    count_a=first[2],
+                    count_b=second[2],
+                )
             )
-        )
     out.sort(key=lambda c: (-c.confidence, -c.support, c.module_a, c.module_b))
     return out
 
 
 def _unconnected_modules(
-    graph: nx.DiGraph, path_to_module: dict[str, str], paths: tuple[str, str]
-) -> tuple[str, str] | None:
-    """The modules at `paths`, when both are internal and neither imports the other."""
-    module_a, module_b = (path_to_module.get(path) for path in paths)
-    if module_a is None or module_b is None:
-        return None
-    if graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a):
-        return None
-    return module_a, module_b
+    graph: nx.DiGraph, path_to_modules: dict[str, tuple[str, ...]], paths: tuple[str, str]
+) -> list[tuple[str, str]]:
+    """Each module at one of `paths` with each at the other, where neither imports the other."""
+    at_a, at_b = (path_to_modules.get(path, ()) for path in paths)
+    return [
+        (module_a, module_b)
+        for module_a in at_a
+        for module_b in at_b
+        if not (graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a))
+    ]
 
 
 def co_changed_with(

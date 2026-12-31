@@ -227,9 +227,12 @@ def _sized_functions(
     resolved `path` matches what `git_cochange` / a graph node emit."""
     # Resolved, as git names a symlinked file by its target.
     path_by_qual = {m.qualname: str(m.path.resolve()) for m in modules}
+    # Links can make one file several modules (#1820); it is no copy of itself.
+    read: set[str] = set()
     for qual, result in parse_results.items():
         path = path_by_qual.get(qual)
-        if path is not None:
+        if path is not None and path not in read:
+            read.add(path)
             yield from ((qual, path, fn) for fn in result.functions if _clears_floor(fn, min_size))
 
 
