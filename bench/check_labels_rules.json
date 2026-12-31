@@ -1,0 +1,322 @@
+{
+ "package": "04b8605826f667b687e7019bc4d5324340313c15",
+ "reviewed": [
+  {
+   "id": "R3-000",
+   "sheet": "R3",
+   "repo": "ChristianLempa/boilerplates",
+   "commit": "f856aef030cbe1bf7a3beb9ee21197ceaaeae58d",
+   "context_file": "AGENTS.md",
+   "rule_text": "- NEVER import `Console` from `rich.console` except in display manager classes or `cli/__main__.py`",
+   "part": null
+  },
+  {
+   "id": "R3-005",
+   "sheet": "R3",
+   "repo": "SigmaNight/basiliskLLM",
+   "commit": "0176e8bf7fb3c97127be1886fe2ea3b3159f01b9",
+   "context_file": "CLAUDE.md",
+   "rule_text": "Business logic layer. Receive a view via constructor injection. Avoid `import wx` where possible \u2014 delegate wx calls to the view.",
+   "part": null
+  },
+  {
+   "id": "R3-016",
+   "sheet": "R3",
+   "repo": "cleder/fastkml",
+   "commit": "0de2f80cc219d45d32b5664a82b22799369db579",
+   "context_file": ".github/copilot-instructions.md",
+   "rule_text": "- **Constraint**: Do NOT import `lxml` or `xml.etree` directly.",
+   "part": null
+  },
+  {
+   "id": "R3-017",
+   "sheet": "R3",
+   "repo": "codereclaimers/neat-python",
+   "commit": "d8bd3a496affb241c2b6b358f3a2c4a720145bef",
+   "context_file": "AGENTS.md",
+   "rule_text": "- Pure Python only \u2014 no compiled extensions, no C dependencies, no NumPy/SciPy in core.",
+   "part": null
+  },
+  {
+   "id": "R3-022",
+   "sheet": "R3",
+   "repo": "deepspeedai/DeepSpeed",
+   "commit": "49a82a0d8c560636d4d12ee9ebffd5f188ed544c",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- `check-torchdist` hook: NEVER directly import torch's distributed module. Use `import deepspeed.comm as dist` instead.",
+   "part": null
+  },
+  {
+   "id": "R3-028",
+   "sheet": "R3",
+   "repo": "janbjorge/PgQueuer",
+   "commit": "d1f0ff3a8b787dbfcb52ea79af9bcfa5190acd60",
+   "context_file": "AGENTS.md",
+   "rule_text": "2. **Ports** (`pgqueuer/ports/`) must NOT import from adapters or core",
+   "part": null
+  },
+  {
+   "id": "R3-029",
+   "sheet": "R3",
+   "repo": "janbjorge/PgQueuer",
+   "commit": "d1f0ff3a8b787dbfcb52ea79af9bcfa5190acd60",
+   "context_file": "AGENTS.md",
+   "rule_text": "3. **Core** (`pgqueuer/core/`) must NOT import from adapters (exceptions listed in `pyproject.toml` for migration period)",
+   "part": null
+  },
+  {
+   "id": "R3-031",
+   "sheet": "R3",
+   "repo": "logicalclocks/hopsworks-api",
+   "commit": "d71dc01d398eb2e5a3a90409ea587b87b70bc1f2",
+   "context_file": ".claude/CLAUDE.md",
+   "rule_text": "- `hopsworks_common` must not runtime-import `hopsworks`, `hsfs`, or `hsml`; `hsfs` and `hsml` must not runtime-import each other or `hopsworks`",
+   "part": "python/hopsworks_common/"
+  },
+  {
+   "id": "R3-032",
+   "sheet": "R3",
+   "repo": "logicalclocks/hopsworks-api",
+   "commit": "d71dc01d398eb2e5a3a90409ea587b87b70bc1f2",
+   "context_file": ".claude/CLAUDE.md",
+   "rule_text": "- `hopsworks_common` must not runtime-import `hopsworks`, `hsfs`, or `hsml`; `hsfs` and `hsml` must not runtime-import each other or `hopsworks`",
+   "part": "python/hsfs/"
+  },
+  {
+   "id": "R3-033",
+   "sheet": "R3",
+   "repo": "logicalclocks/hopsworks-api",
+   "commit": "d71dc01d398eb2e5a3a90409ea587b87b70bc1f2",
+   "context_file": ".claude/CLAUDE.md",
+   "rule_text": "- `hopsworks_common` must not runtime-import `hopsworks`, `hsfs`, or `hsml`; `hsfs` and `hsml` must not runtime-import each other or `hopsworks`",
+   "part": "python/hsml/"
+  },
+  {
+   "id": "R3-037",
+   "sheet": "R3",
+   "repo": "openstreetmap-ng/openstreetmap-ng",
+   "commit": "731285de89fb3a19280ce0f3556ec8bdd8af3708",
+   "context_file": "AGENTS.md",
+   "rule_text": "- Layering: controller \u2192 service \u2192 query. Controllers validate and orchestrate; services mutate; queries are side\u2011effect\u2011free. Read\u2011only lookup methods (even complex ones combining multiple conditions) belong in queries, not services.",
+   "part": null
+  },
+  {
+   "id": "R3-040",
+   "sheet": "R3",
+   "repo": "pwndbg/pwndbg",
+   "commit": "8c29c82fb69b820d28bfd7c86ccc09a504144757",
+   "context_file": "CLAUDE.md",
+   "rule_text": "pwndbg/commands/     -> User-facing commands (NOT an API, don't import!)",
+   "part": null
+  },
+  {
+   "id": "R3-041",
+   "sheet": "R3",
+   "repo": "pwndbg/pwndbg",
+   "commit": "8c29c82fb69b820d28bfd7c86ccc09a504144757",
+   "context_file": "CLAUDE.md",
+   "rule_text": "(lib can ONLY import from lib)",
+   "part": null
+  },
+  {
+   "id": "R3-042",
+   "sheet": "R3",
+   "repo": "pwndbg/pwndbg",
+   "commit": "8c29c82fb69b820d28bfd7c86ccc09a504144757",
+   "context_file": "CLAUDE.md",
+   "rule_text": "1. **`pwndbg/lib/` only imports `pwndbg/lib/`** - No debugger dependencies allowed",
+   "part": null
+  },
+  {
+   "id": "R3-043",
+   "sheet": "R3",
+   "repo": "pwndbg/pwndbg",
+   "commit": "8c29c82fb69b820d28bfd7c86ccc09a504144757",
+   "context_file": "CLAUDE.md",
+   "rule_text": "2. **`pwndbg/dbg_mod/` never imports `aglib`** - Dependency goes the other way",
+   "part": null
+  },
+  {
+   "id": "R3-044",
+   "sheet": "R3",
+   "repo": "pwndbg/pwndbg",
+   "commit": "8c29c82fb69b820d28bfd7c86ccc09a504144757",
+   "context_file": "CLAUDE.md",
+   "rule_text": "A command should never use gdb/lldb directly and only use aglib.",
+   "part": null
+  },
+  {
+   "id": "R3-045",
+   "sheet": "R3",
+   "repo": "recidiviz/pulse-data",
+   "commit": "306807c307a5fc7042ca78598ace431d04289c48",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- Never import from `recidiviz/tests/` in production code (code outside of",
+   "part": null
+  },
+  {
+   "id": "R3-047",
+   "sheet": "R3",
+   "repo": "sqlfluff/sqlfluff",
+   "commit": "6325aa7f3af57ef261e8f9fb08df660c219550f1",
+   "context_file": "AGENTS.md",
+   "rule_text": "- Never import dialect modules directly",
+   "part": null
+  },
+  {
+   "id": "R3-048",
+   "sheet": "R3",
+   "repo": "tekrop/overfast-api",
+   "commit": "22a31f72cf022b5ff883bcd09a23a88002e3d27d",
+   "context_file": "AGENTS.md",
+   "rule_text": "Four strict DDD layers; dependencies only flow inward.",
+   "part": null
+  },
+  {
+   "id": "R3-051",
+   "sheet": "R3",
+   "repo": "zenml-io/zenml",
+   "commit": "b5ee953ac8c55f14493af30332945530a5c05555",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- [ ] **Import checking:** No direct SQL imports from outside `zen_stores` (`src/zenml/zen_stores/schemas/AGENTS.md`)",
+   "part": null
+  },
+  {
+   "id": "R4-002",
+   "sheet": "R4",
+   "repo": "viu-media/viu",
+   "commit": "91aa6b599ef0777c9a4e667571997f9da9dcfbae",
+   "context_file": ".github/copilot-instructions.md",
+   "rule_text": "*   \u274c **DON'T** make direct `httpx` calls outside of a `provider` or `media_api` library.",
+   "part": null
+  },
+  {
+   "id": "R4-003",
+   "sheet": "R4",
+   "repo": "couchers-org/couchers",
+   "commit": "4d0093229553eddb2ffc258a39b92aca51bc3965",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- Always import `from couchers.sql import couchers_select as select` instead of something else",
+   "part": null
+  },
+  {
+   "id": "R4-012",
+   "sheet": "R4",
+   "repo": "dioptas/dioptas",
+   "commit": "56126796ec485841239ff4c0a08e971dc4084000",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- Models should never import from `widgets` or `controller` packages",
+   "part": null
+  },
+  {
+   "id": "R4-014",
+   "sheet": "R4",
+   "repo": "ansible/ansible",
+   "commit": "8d24f0d32ffbc135cd1890c494ffa6730b994c8f",
+   "context_file": "AGENTS.md",
+   "rule_text": "- `lib/ansible/module_utils/` cannot import from outside itself",
+   "part": null
+  },
+  {
+   "id": "R4-016",
+   "sheet": "R4",
+   "repo": "marin-community/marin",
+   "commit": "8c92e7bc64c3b3639b4578e22818fc4eab3e6e3f",
+   "context_file": "AGENTS.md",
+   "rule_text": "Dependency direction: {`iris`, `haliax`} \u2192 {`levanter`, `zephyr`} \u2192 `marin`. Each layer may only import from layers to its left. Never introduce reverse dependencies (e.g., levanter importing from marin).",
+   "part": null
+  },
+  {
+   "id": "R4-022",
+   "sheet": "R4",
+   "repo": "briangu/klongpy",
+   "commit": "57e25c9d765eb6ddbcddf1979d3983603cb4c25f",
+   "context_file": "AGENTS.md",
+   "rule_text": "2. Don't reference torch outside of `klongpy/backends/torch_backend.py`.",
+   "part": null
+  },
+  {
+   "id": "R4-024",
+   "sheet": "R4",
+   "repo": "janbjorge/PgQueuer",
+   "commit": "4d5d55536f87736ebe2dcba1b6079d2e3e873d2d",
+   "context_file": "AGENTS.md",
+   "rule_text": "1. **Domain** (`pgqueuer/domain/`) must NOT import from adapters or core",
+   "part": null
+  },
+  {
+   "id": "R4-026",
+   "sheet": "R4",
+   "repo": "Checkmk/checkmk",
+   "commit": "ce431f5407f630b7b0b5b7076bcac01df47b4a38",
+   "context_file": "AGENTS.md",
+   "rule_text": "- GUI cannot import cmk/base internals (enforced by component isolation)",
+   "part": null
+  },
+  {
+   "id": "R4-030",
+   "sheet": "R4",
+   "repo": "sqlfluff/sqlfluff",
+   "commit": "c43ef9913cda9477e368917b44160b732cf85c88",
+   "context_file": "AGENTS.md",
+   "rule_text": "- `core` layer cannot import `api`, `cli`, `dialects`, `rules`, or `utils`",
+   "part": null
+  }
+ ],
+ "pilot": [
+  {
+   "id": "P-OpenCyphal/pydsdl#152",
+   "sheet": "pilot",
+   "repo": "OpenCyphal/pydsdl",
+   "commit": "4f3ba70192e89298694be9e0da9ede1dfb93c4fe",
+   "context_file": "AGENTS.md",
+   "rule_text": "- Tests are mostly co-located with implementation. Larger suites are in `pydsdl/_test*.py`, they are never imported.",
+   "part": null
+  },
+  {
+   "id": "P-mindspore-lab/mindnlp#63",
+   "sheet": "pilot",
+   "repo": "mindspore-lab/mindnlp",
+   "commit": "7da3dcfcf70a9f35c39489e4adca247b1987cf92",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- **NEVER** import `mindspore`, `mindspore.ops`, `mindspore.mint`, or any mindspore submodule in mindtorch_v2 code",
+   "part": null
+  },
+  {
+   "id": "P-mindspore-lab/mindnlp#64",
+   "sheet": "pilot",
+   "repo": "mindspore-lab/mindnlp",
+   "commit": "7da3dcfcf70a9f35c39489e4adca247b1987cf92",
+   "context_file": "CLAUDE.md",
+   "rule_text": "- **NEVER** import `torch` or any PyTorch module in mindtorch_v2 code",
+   "part": null
+  },
+  {
+   "id": "P-mlrun/mlrun#38",
+   "sheet": "pilot",
+   "repo": "mlrun/mlrun",
+   "commit": "a606c1237f17d57ec5556a510f5aea0ad078b3b4",
+   "context_file": "AGENTS.md",
+   "rule_text": "- **Import boundaries**: `mlrun.common` must NOT import higher-level `mlrun.*` modules (enforced by import-linter in `pyproject.toml`).",
+   "part": null
+  },
+  {
+   "id": "P-mlrun/mlrun#39",
+   "sheet": "pilot",
+   "repo": "mlrun/mlrun",
+   "commit": "a606c1237f17d57ec5556a510f5aea0ad078b3b4",
+   "context_file": "AGENTS.md",
+   "rule_text": "- In `mlrun/`, do NOT import `kfp` directly; use `mlrun_pipelines` adapters instead.",
+   "part": null
+  },
+  {
+   "id": "P-mlrun/mlrun#40",
+   "sheet": "pilot",
+   "repo": "mlrun/mlrun",
+   "commit": "a606c1237f17d57ec5556a510f5aea0ad078b3b4",
+   "context_file": "AGENTS.md",
+   "rule_text": "- In `mlrun/`, do NOT import `server/py` (server-side code).",
+   "part": null
+  }
+ ]
+}
