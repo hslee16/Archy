@@ -517,8 +517,8 @@ def test_a_top_level_target_is_imported_by_its_name(
     assert "" not in moved
     assert _out(moved, importer) == {target}
     assert _out(moved, target) == {importer}
-    # The cycle is renamed, not fixed.
-    assert [sorted(c.modules) for c in report.cycles.added] == [sorted([importer, target])]
+    # The cycle is renamed: not fixed, and not a new one either (#1818).
+    assert (report.cycles.added, report.cycles.resolved, report.cycles.grown) == ((), (), ())
 
 
 @pytest.mark.parametrize(

@@ -33,9 +33,8 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Callable, Hashable
+from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -50,6 +49,13 @@ from archy.diff_models import (
     ViolationSetDiff,
 )
 from archy.diff_score import SnapshotEdges, score_fields, score_from_payload
+from archy.diff_sets import (
+    cycle_set_diff,
+    reach_violation_set_diff,
+    same_name,
+    sdp_violation_set_diff,
+    violation_set_diff,
+)
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
@@ -399,12 +405,19 @@ def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | N
 
 
 def compute_diff(
-    baseline: Snapshot, current: Snapshot, *, hypothetical: bool = False
+    baseline: Snapshot,
+    current: Snapshot,
+    *,
+    hypothetical: bool = False,
+    renamed: Callable[[str], str] = same_name,
 ) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
 
     `hypothetical` is for a `current` nobody wrote (`simulate`): a module that a
-    planned move renames is not reported as gone from the scan.
+    planned move renames is not reported as gone from the scan. `renamed` gives
+    a baseline module's name in `current`, when the caller knows it (`simulate
+    --move` does, `diff` does not): a cycle or a violation is then the same
+    finding under its new names, and not one resolved and one added (#1818).
 
     Cycle identity = the frozenset of member modules; violation identity =
     (rule.from_layer, rule.to_layer, source, target). A cycle that gains a module
@@ -424,15 +437,15 @@ def compute_diff(
         score_delta=delta,
         added_imports_note=_added_imports_note(baseline, current, delta),
         baseline_empty=empty,
-        cycles=_cycle_set_diff(baseline.cycles, current.cycles, removed),
-        violations=_violation_set_diff(baseline.violations, current.violations, removed),
+        cycles=cycle_set_diff(baseline.cycles, current.cycles, removed, renamed),
+        violations=violation_set_diff(baseline.violations, current.violations, removed, renamed),
         sdp_violations=(
             SdpViolationSetDiff()
             if baseline.findings_only
-            else _sdp_violation_set_diff(baseline.sdp_violations, current.sdp_violations)
+            else sdp_violation_set_diff(baseline.sdp_violations, current.sdp_violations, renamed)
         ),
-        required_violations=_reach_violation_set_diff(
-            baseline.required_violations, current.required_violations
+        required_violations=reach_violation_set_diff(
+            baseline.required_violations, current.required_violations, renamed
         ),
         baseline_findings_only=baseline.findings_only,
         scan_mismatch=receipt_mismatches(baseline.receipt, current.receipt),
@@ -566,7 +579,7 @@ def strict_verdict(
             edges=(),
             detail=v.detail,
         )
-        for v in _reach_violation_set_diff(
+        for v in reach_violation_set_diff(
             baseline.required_violations, current.required_violations
         ).added
     )
@@ -877,84 +890,3 @@ def score_delta(baseline: Score, current: Score) -> ScoreDelta:
         equality=current.equality - baseline.equality,
         complexity=current.complexity - baseline.complexity,
     )
-
-
-_T = TypeVar("_T")
-
-
-def _added_resolved(
-    baseline: tuple[_T, ...],
-    current: tuple[_T, ...],
-    key: Callable[[_T], Hashable],
-    *,
-    resolvable: Callable[[_T], bool] = lambda _: True,
-) -> tuple[tuple[_T, ...], tuple[_T, ...]]:
-    """Split two snapshots into (added, resolved) by identity ``key``.
-
-    ``resolvable`` lets a caller veto a "resolved" row it cannot vouch for.
-    """
-    baseline_keys = {key(v) for v in baseline}
-    current_keys = {key(v) for v in current}
-    return (
-        tuple(v for v in current if key(v) not in baseline_keys),
-        tuple(v for v in baseline if key(v) not in current_keys and resolvable(v)),
-    )
-
-
-def _cycle_set_diff(
-    baseline: tuple[Cycle, ...], current: tuple[Cycle, ...], removed: frozenset[str] = frozenset()
-) -> CycleSetDiff:
-    added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
-    larger = [set(c.modules) for c in added]
-    grown = tuple(c for c in gone if any(set(c.modules) < members for members in larger))
-    resolved = tuple(c for c in gone if c not in grown)
-    members = {m for c in resolved for m in c.modules}
-    return CycleSetDiff(
-        added=added,
-        resolved=resolved,
-        grown=grown,
-        removed_modules=tuple(sorted(members & removed)),
-    )
-
-
-def _violation_set_diff(
-    baseline: tuple[Violation, ...],
-    current: tuple[Violation, ...],
-    removed: frozenset[str] = frozenset(),
-) -> ViolationSetDiff:
-    added, resolved = _added_resolved(
-        baseline,
-        current,
-        lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target),
-    )
-    ends = {m for v in resolved for m in (v.source, v.target)}
-    return ViolationSetDiff(
-        added=added, resolved=resolved, removed_modules=tuple(sorted(ends & removed))
-    )
-
-
-def _reach_violation_set_diff(
-    baseline: tuple[ReachViolation, ...], current: tuple[ReachViolation, ...]
-) -> ReachViolationSetDiff:
-    # Identity is (rule, offending module). `detail` is derived text, so keying
-    # on it would make a reworded message read as resolved-plus-added.
-    def _key(v: ReachViolation) -> tuple[str, str, str, str]:
-        return (v.rule.source, v.rule.within or "", v.rule.must_reach, v.module or "")
-
-    # A rule that is dead NOW (one `module=None` row) evaluated no module, so
-    # its baseline failures are unknown, not fixed. Reporting them as resolved
-    # would tell the reader an unreadable pyproject.toml repaired the code. The
-    # reverse needs no guard: a rule coming back to life reports its failures as
-    # added, which over-reports and is the safe direction.
-    dead_now = {_key(v)[:3] for v in current if v.module is None}
-    added, resolved = _added_resolved(
-        baseline, current, _key, resolvable=lambda v: _key(v)[:3] not in dead_now
-    )
-    return ReachViolationSetDiff(added=added, resolved=resolved)
-
-
-def _sdp_violation_set_diff(
-    baseline: tuple[SdpViolation, ...], current: tuple[SdpViolation, ...]
-) -> SdpViolationSetDiff:
-    added, resolved = _added_resolved(baseline, current, lambda v: (v.source, v.target))
-    return SdpViolationSetDiff(added=added, resolved=resolved)

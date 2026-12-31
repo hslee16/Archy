@@ -287,14 +287,17 @@ def test_a_renamed_module_is_named_and_the_ordinary_question_is_still_asked(cycl
 
 def test_a_simulated_move_reports_no_module_as_gone(cyclic: Path):
     """Nothing is written and nothing is deleted: `pkg.b` only changes its name in
-    the plan, so no surface of `simulate` says it is no longer scanned."""
-    args = ["simulate", str(cyclic), "--move", "pkg.b:pkg.sub.b"]
+    the plan, so no surface of `simulate` says it is no longer scanned. The plan
+    also drops an import, so that the cycle is resolved and its members are read
+    (a cycle that is only renamed is not resolved, #1818)."""
+    args = ["simulate", str(cyclic), "--move", "pkg.b:pkg.sub.b", "--remove", "pkg.sub.b:pkg.a"]
     text = CliRunner().invoke(main, args)
     raw = CliRunner().invoke(main, [*args, "--format", "json"])
     assert (text.exit_code, raw.exit_code) == (0, 0), text.output + raw.output
     cli = json.loads(raw.output)
     move = EdgeSpec.model_validate({"from": "pkg.b", "to": "pkg.sub.b"})
-    mcp = run_simulate(cyclic, add=[], remove=[], move=[move]).model_dump()
+    cut = EdgeSpec.model_validate({"from": "pkg.sub.b", "to": "pkg.a"})
+    mcp = run_simulate(cyclic, add=[], remove=[cut], move=[move]).model_dump()
 
     assert "no longer scanned" not in text.output
     for payload in (cli, mcp):

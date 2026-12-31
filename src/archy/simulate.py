@@ -25,6 +25,7 @@ archy:mirrored-by SimulateOptions -> archy.cli_history, archy.mcp_runs_diff,
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import networkx as nx
@@ -45,7 +46,7 @@ from archy.reach import compute_propagation_cost
 from archy.score import Score
 from archy.simulate_models import AppliedDelta, EdgeRef, PropagationDelta, SimulateReport
 from archy.simulate_move import move_graph
-from archy.simulate_rewrite import AppliedMove
+from archy.simulate_rewrite import AppliedMove, Rename
 from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
 
@@ -170,6 +171,30 @@ def find_simulate_with_moves(
     return _report(before, start, delta, inputs)
 
 
+def _renamed_by(moves: tuple[AppliedMove, ...]) -> Callable[[str], str]:
+    """A module's name after every move, applied in order."""
+    renames = [Rename(source=move.source, target=move.target) for move in moves]
+
+    def renamed(name: str) -> str:
+        for rename in renames:
+            name = rename.apply(name)
+        return name
+
+    return renamed
+
+
+def _under_new_names(graph: nx.DiGraph, moves: tuple[AppliedMove, ...]) -> nx.DiGraph:
+    """`graph` with each module called what the moves call it.
+
+    An import between two modules is then the same import after a rename, and
+    not a new one that closes a cycle (#1818).
+    """
+    if not moves:
+        return graph
+    renamed = _renamed_by(moves)
+    return nx.relabel_nodes(graph, {name: renamed(name) for name in graph})
+
+
 def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> SimulateReport:
     """The diff from `base` to `start` with `delta` applied."""
     graph, reach_graph = base.graph, base.reach
@@ -202,7 +227,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         reach_graph=hypo_reach,
         call_weighted=False,
     )
-    report = compute_diff(before, after, hypothetical=True)
+    report = compute_diff(before, after, hypothetical=True, renamed=_renamed_by(start.moves))
     summary = _simulation_summary(report, hypo, applied)
 
     prop_before = compute_propagation_cost(graph)[0]
@@ -218,7 +243,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         violations=report.violations,
         sdp_violations=report.sdp_violations,
         required_violations=report.required_violations,
-        new_back_edges=_new_back_edges(graph, hypo),
+        new_back_edges=_new_back_edges(_under_new_names(graph, start.moves), hypo),
         propagation_cost=PropagationDelta(
             before=prop_before,
             after=prop_after,

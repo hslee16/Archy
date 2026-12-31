@@ -5,13 +5,12 @@ from pathlib import Path
 
 from archy.cycles import Cycle, CycleEdge
 from archy.diff import (
-    _cycle_set_diff,
-    _sdp_violation_set_diff,
     compute_diff,
     read_snapshot,
     take_snapshot,
     write_snapshot,
 )
+from archy.diff_sets import cycle_set_diff, sdp_violation_set_diff
 from archy.graph import build_graph
 from archy.layers import ReachViolation, RequiredRule, SdpViolation
 
@@ -410,7 +409,7 @@ def test_sdp_diff_identity_is_the_ordered_source_target_pair():
     # a->b, so it is added rather than matched; a->d is gone.
     baseline = (_sdp("a", "b", lines=(3,)), _sdp("a", "d"))
     current = (_sdp("a", "b", lines=(9,)), _sdp("a", "c"), _sdp("b", "a"))
-    diff = _sdp_violation_set_diff(baseline, current)
+    diff = sdp_violation_set_diff(baseline, current)
     assert {(v.source, v.target) for v in diff.added} == {("a", "c"), ("b", "a")}
     assert {(v.source, v.target) for v in diff.resolved} == {("a", "d")}
 
@@ -420,7 +419,7 @@ def test_cycle_diff_identity_is_the_module_set_not_the_rotation():
     # cycle; a different member set is a different cycle.
     baseline = (_cycle("a", "b", "c"), _cycle("x", "y"))
     current = (_cycle("b", "c", "a"), _cycle("p", "q"))
-    diff = _cycle_set_diff(baseline, current)
+    diff = cycle_set_diff(baseline, current)
     assert [set(c.modules) for c in diff.added] == [{"p", "q"}]
     assert [set(c.modules) for c in diff.resolved] == [{"x", "y"}]
 
