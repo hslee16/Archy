@@ -1,0 +1,416 @@
+{
+ "ansible@49e17b8ff67ff4d645c4ad2d0e80500d20579f8c": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "parsing/vault/__init__.py:52 imports ansible.constants; constants imports ansible.parsing.splitter, whose package __init__ (ansible.parsing) imports ansible.parsing.vault, closing the circle."
+ },
+ "ansible@4d409888762ca9ca0ae2d67153be5f21a77f5149": {
+  "doubt": false,
+  "label": "outside_scan",
+  "same_change_as": null,
+  "why": "The only deleted import is `from __future__ import ...` (standard library). The 'avoid circular import' note is about a new TYPE_CHECKING import of task_queue_manager that this commit adds, not an existing circle."
+ },
+ "ansible@58f387a6dd7f53770c50c788ff083184bd9ea682": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "utils/display.py:38 imports ansible.utils.encrypt; encrypt.py imports ansible.utils.display (Display) at module level in its try/except, so the two import each other."
+ },
+ "ansible@79a1bca0108d74f421875d38678e5988630ffd9c": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "template/__init__.py:38 imports ansible.utils.listify; listify.py:23 imports ansible.template (Templar), a direct two-module circle."
+ },
+ "ansible@a5d6d3b9afe87542967c98a8ff5a54354ecf3de8": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "utils/listify.py:25 imports ansible.template; template/__init__.py imports ansible.utils.listify inside a function (line 578), so the circle template <-> listify exists in the parent."
+ },
+ "ansible@af3603f9eefc881f4cffb110fe26568c215d2866": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "Revert of a feature; network/common/network.py:35-36 import eos.eos and nxos.nxos, which import only common.config and common.utils, not common.network, so there is no module circle. The 'circular dependency' is between future collections (packages), not an import circle."
+ },
+ "dagster@42a8f5f837307dd3edce2bc7f798438e3d2ba8b8": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster.core.types.loadable_target_origin -> dagster.core.code_pointer (top) -> dagster.utils (top) -> dagster.core.test_utils (function) -> dagster.core.launcher.grpc_run_launcher (top) -> dagster.core.host_representation.handle (top) -> dagster.core.types.loadable_target_origin (top). The reader's note: types/loadable_target_origin.py:4-6 import core.code_pointer, core.errors, core.origin; none of them imports loadable_target_origin in the parent. The message says the layout is 'prone to' circular dependencies and the commit adds the reverse imports only after removing these."
+ },
+ "dagster@5f961bf949c9f78a2a67ae81346fe227defa7add": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `outside_scan` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster._core.definitions.metadata -> dagster._core.definitions.asset_key (top) -> dagster._core.definitions.assets (type_checking) -> dagster._core.definitions.metadata (top). The reader's note: The circular import in the message is inside dagster_graphql (implementation.events <-> schema.metadata), a separate package outside src_dir. The deleted imports of _core.definitions.asset_key are not on a circle (asset_key does not import metadata)."
+ },
+ "dagster@7cf2056dee3ac6ad0b572a944006c5d883d4a6d0": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "core/definitions/pipeline.py:94 imports core.system_config.types inside a function, and system_config/types.py:5 imports dagster.core.definitions (PipelineDefinition), whose package pulls in pipeline: pipeline <-> system_config.types."
+ },
+ "dagster@7d6bc5a19c7ba708171841b5f798ce8937ce320f": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "utils/__init__.py:30 imports utils.alert; alert.py:145 imports core.definitions.run_status_sensor_definition (in a function), which imports dagster.utils at line 31, so a circle exists. Doubt: the message only says circular dependencies are 'very likely', which reads as preventive."
+ },
+ "dagster@95d57364142065f860d478e85123d9ff130d79f5": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "dep_operators.py:5 imports asset_selection, which imports assets, which imports auto_materialize_policy, which imports declarative_automation.operators (in a function, line 303), whose __init__ imports dep_operators. Doubt: the circular import errors in the message only arise from the __init__ imports this same commit adds, which reads as preventive."
+ },
+ "dagster@c6654f41418ccb489f68105094e38470bbc2e165": {
+  "doubt": false,
+  "label": "outside_scan",
+  "same_change_as": null,
+  "why": "The only deleted import is `import funcsigs` (third party). The commit puts shared validation code in a new decorator_utils module so that core.types does not have to import core.definitions.decorators, a circle that would otherwise be created."
+ },
+ "dagster@c92f467c137adcce522073067f55bb5ed83b445b": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `not_a_cycle_fix` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster.api.snapshot_repository -> dagster.core.host_representation (function) -> dagster.core.host_representation.handle (top) -> dagster.api.snapshot_repository (top). The reader's note: The 'circular dependency' in the message is an object reference cycle between a handle and its ExternalRepository (a memory leak), not an import circle. api/snapshot_repository.py:42 and host_representation/handle.py:9 are removed or renamed with the moved function."
+ },
+ "django@0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "db/models/sql/subqueries.py:5 imports django.contrib.contenttypes.generic, which imports django.db.models (signals, fields.related); the models package imports query and sql.subqueries, closing the circle."
+ },
+ "django@8f4eee177785cba27d6181840206ff2f164f2960": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "db/migrations/serializer.py:274 imports migrations.writer inside a function and writer.py:9 imports migrations.serializer, a direct circle; fields/related.py:593 and 1460 import writer, which imports serializer, which imports django.db.models. Doubt: the message only says it 'reduces the possibility' of circular imports."
+ },
+ "django@99b3ab2781e8f8da2ce77a07627da862d3c450dd": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "db/models/functions/comparison.py:2 (and the other four) import the django.db.models package, whose query.py:23 imports django.db.models.functions, so models -> query -> functions -> models exists. Doubt: the message only speaks of reducing 'the risk' of circular imports."
+ },
+ "django@9c6879284315d5119942355c340c3e48f6c65882": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "utils/choices.py:3 imports django.db.models.enums; the models package imports fields/__init__.py, which at line 18 imports django.utils.choices."
+ },
+ "django@b355e98a5091a76ad4b8657a6a971e7e0595aa26": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `not_a_cycle_fix` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, django.apps.base -> django.utils.module_loading (top) -> django.apps (function) -> django.apps.base (top). The reader's note: apps/base.py:4 drops import_by_path from a django.utils.module_loading import; the message only says the old exception handling made circular imports in user projects harder to diagnose. No circle is fixed."
+ },
+ "django@b9e50e47742f67dcf3c37aad989b350e8255154e": {
+  "doubt": false,
+  "label": "not_static",
+  "same_change_as": null,
+  "why": "The PostGIS circle was triggered by IntegerField.__init__ reading connection.ops, which loads the database backend through import_module on a settings string. The deleted line (fields/__init__.py:23, django.utils.functional) is only widened to add cached_property and is not on a circle."
+ },
+ "django@f6363bc62849f44df655bd9a7723fc30849ee915": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "contrib/sessions/backends/db.py:3 imports contrib.sessions.models, and models.py:54 imports contrib.sessions.backends.db: a direct two-module circle in the parent."
+ },
+ "home-assistant@126320529e2153c11c2b3897689180a103e25712": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "zha/core/discovery.py:16 imports zha.core.typing, whose TYPE_CHECKING block imports gateway, and gateway.py:32 imports discovery. Doubt: the 'Fix circular import' bullet is in a typing PR and may refer to a circle the PR itself introduced, and the parent circle runs through a TYPE_CHECKING import."
+ },
+ "home-assistant@1de83140ab8592d927c5bafd7ae2aefd5eafb99a": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "helpers/storage.py:283 imports helpers.event inside a method; event.py:38 imports device_registry, and device_registry.py:23 imports storage."
+ },
+ "home-assistant@2a11c413c7678a8e4e6c8c7abe3f8deb14727e78": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "The deleted weheat imports (.coordinator from __init__, binary_sensor, entity, sensor; .const from coordinator) form no circle in the parent: coordinator imports only const. The 'Fixed circular import' bullet is about one made during this PR (entity.py now imports from the package)."
+ },
+ "home-assistant@2e8bc56be430d19a12651cef75a5468e7136a105": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, homeassistant.components.zha -> homeassistant.components.zha.repairs (top) -> homeassistant.components.zha.repairs.wrong_silabs_firmware (top) -> homeassistant.components.homeassistant_hardware.util (top) -> homeassistant.components.homeassistant_hardware.silabs_multiprotocol_addon (top) -> homeassistant.components.zha (function). The reader's note: None of the deleted lines (hardware .const, typing, config_entries, hardware.util from sky_connect, zha `from . import repairs, websocket_api`) has a back import in the parent. The 'Fix circular imports' bullet concerns the new helpers and DATA_COMPONENT imports this PR adds."
+ },
+ "home-assistant@59ade9cf933cafabc030738d263a35f964233d20": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "spotify/browse_media.py:26 imports the spotify package (`from . import HomeAssistantSpotifyData`, under TYPE_CHECKING) and spotify/__init__.py:23 imports .browse_media, so package <-> browse_media is a circle in the parent."
+ },
+ "home-assistant@5c4e47c127d3d8c0b1a9a609233f93cc2bceed68": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "bluetooth/update_coordinator.py:9 imports from the bluetooth package, but the package __init__ does not import update_coordinator (or the passive coordinators) in the parent. The message says 'future circular imports'."
+ },
+ "home-assistant@7516db3600af10c04954b19ffae836c80ac2208c": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "network/__init__.py:9-10 import components.websocket_api, which imports components.http, but http does not import network in the parent, so http -> network -> websocket_api -> http is not closed yet. The commit prepares for http importing network."
+ },
+ "home-assistant@8ccb3b715199d690c9a11200a8aa7b3207296f4f": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "helpers/entity.py:43 imports helpers.entity_platform, which imports helpers.entity (Entity) under TYPE_CHECKING: entity <-> entity_platform."
+ },
+ "home-assistant@904b89df808d7a53cb5c70c67e0a43a905399a7d": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "helpers/typing.py:8 imports homeassistant.core; core.py:412 imports loader in a function, and loader.py:51 imports helpers.typing under TYPE_CHECKING. Doubt: the commit's purpose is to let core import helpers.typing directly, a circle it would itself create, which reads as preventive."
+ },
+ "home-assistant@a27d483009a969cedd6156071811674c1e19b62a": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "unifi config_flow.py:49 (.controller) and device_tracker.py:30 (.unifi_client) have no back import in the parent: controller imports const, errors, switch; unifi_client imports unifi_entity_base. 'Fix circular import' refers to the typing imports this PR adds."
+ },
+ "home-assistant@ba6ce28d3c068be4a0c949e879f742603f2dd72b": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "dhcp/__init__.py:69 imports .const and line 7 imports dataclasses; no dhcp submodule imports the package in the parent. 'fix circular import' is about the new websocket_api, helpers and models modules this PR adds."
+ },
+ "mkdocs@21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "config/base.py:190 imports the mkdocs.config package inside load_config, and config/__init__.py imports config.base; config/__init__.py:2 imports config.defaults, which imports mkdocs.config back."
+ },
+ "mypy@0b7597cebcfdbe038f02c1c123c164712ab47cd1": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "The message is about import cycles in the code mypy analyses (indirect imports within a cycle). semanal.py:87 only gains a name from mypy.semanal_shared."
+ },
+ "mypy@13bd201586e837962239dbdca8eda1f9966ebfc2": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "Feature commit; the message says some logic is copied 'to avoid cyclic imports' that sharing it would create. The deleted lines (contextlib, mypy.nodes in semanal_typeargs, mypy.exprtotype in typeanal) have no back import: exprtotype imports fastparse, nodes, options, types."
+ },
+ "mypy@2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "expandtype.py:8 imports mypy.type_visitor, which imports mypy.types, and types.py:3502 imports mypy.expandtype."
+ },
+ "mypy@3518f2499f5677792888bc97484cc53404472fca": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "Pure refactor moving apply_type(); the message says it added no new import cycles because applytype <-> subtypes already exists and is left alone. Deleted lines are typing, mypy.nodes (applytype) and mypy.type_visitor (checkexpr), moved with the code."
+ },
+ "mypy@39570250e35151e387e6e1daf08b4f4e4262726e": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "Feature commit; plugin.py:129 (mypy.messages) and 141 (mypy.tvar_scope) move under TYPE_CHECKING because this commit makes subtypes import checkmember, which imports plugin. In the parent messages and subtypes do not reach plugin; the message says the typeops cycle grows."
+ },
+ "mypy@4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "Feature commit; the message says moving error reporting into the watcher class 'would result in import cycles', so it keeps a duplicate instead. checker.py:28 (mypy.errors) is only reformatted for a renamed class, and errors does not import checker."
+ },
+ "mypy@4471c7e76f27ee51eb8d47a4803097ec15c62128": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "expandtype.py:410 imports mypy.typeops inside visit_union_type, and typeops.py:14 imports mypy.expandtype: a direct circle, which the message says it simplifies."
+ },
+ "mypy@78706b6e19439349b9b50a631d3d3ccbfa6e551e": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "maptype.py:3 imports mypy.typeops, and typeops.py:15 imports mypy.maptype: a direct circle."
+ },
+ "mypy@7c820a5264c3660e7681be491d2cc43743e50a31": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "types.py:3 imports mypy.nodes (`from mypy import nodes`), and nodes.py:16 imports mypy.types: a direct circle."
+ },
+ "mypy@8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "The message is about import cycles in analysed code in fine-grained incremental mode. The deleted lines are typing, mypy.nodes and mypy.server.astdiff imports rewritten for renamed functions."
+ },
+ "mypy@985dc7f5b03f384066d91e54065d21cfbc063edd": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "Feature commit (parallel type checking); cycles are mentioned only as import cycles in checked code and reference cycles for gc. The deleted lines (mypy.cache, mypy.ipc, mypy.main, typing) are ordinary import edits."
+ },
+ "mypy@9a92899e7c8416d43196d8bf424e7e2d86f27f0d": {
+  "doubt": false,
+  "label": "not_a_cycle_fix",
+  "same_change_as": null,
+  "why": "The message is about ordering import cycles in the code mypy analyses. test/testgraph.py:7 only changes the names imported from mypy.build."
+ },
+ "mypy@a794ae3eebfb1c36efd1fa5207cf072a1725b8d0": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "plugins/enums.py:20 imports mypy.checker and the message says the move breaks an import cycle. Doubt: reading the parent I could not close it: enums is imported only by plugins.default, which only build imports, and I found no import path from checker back to build."
+ },
+ "numpy@026e0d2910ac89220ee7554debbf5fdaec5e621f": {
+  "doubt": false,
+  "label": "python2_implicit",
+  "same_change_as": null,
+  "why": "core/arrayprint.py:16 is `import numeric as _nc`, a Python 2 implicit relative import of numpy.core.numeric, and numeric.py:1297 has `from arrayprint import ...`, also implicit relative."
+ },
+ "numpy@10985dc3458acd9d3286988dec1a27ece5cac25d": {
+  "doubt": false,
+  "label": "python2_implicit",
+  "same_change_as": null,
+  "why": "f2py/cb_rules.py:30 `import capi_maps` and f90mod_rules.py:29 `import rules` are Python 2 implicit relative imports; capi_maps.py:24 has `import cb_rules` and rules.py:74 `import f90mod_rules`, likewise implicit."
+ },
+ "pydantic@7a06736eadc79dd743bb01ff9530792bdf2d03ad": {
+  "doubt": false,
+  "label": "preventive",
+  "same_change_as": null,
+  "why": "Feature commit; the message says Schema moves to its own file 'but avoid circular imports'. In the parent fields imports types and utils, and schema imports fields, types, utils; none of the deleted lines is on a circle, and the fields -> schema import is added by this commit."
+ },
+ "pydantic@96876ef7c81999b0cdb8a1edf7599e754e14a78c": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_internal/_generate_schema.py:100 imports ._validate_call, and _validate_call.py:13 imports _generate_schema (`from . import _generate_schema`): a direct circle."
+ },
+ "pytorch@0104ac0f6f32652d6299001709fd4aa2bff35a35": {
+  "doubt": false,
+  "label": "outside_scan",
+  "same_change_as": null,
+  "why": "The only deleted import is `import click` (third party) in a script; the message mentions a circular import linter only as the thing this unblocks."
+ },
+ "pytorch@08d254024f3c23448e7702f0bcec6ad6016c9658": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/torch.py:2446 imports .builder inside a function and builder.py:281 imports .torch, so the circle exists. Doubt: this is a refactor that only widens the names imported and mentions local imports 'to avoid circular import issues' in passing, which reads as not_a_cycle_fix."
+ },
+ "pytorch@2aee18e06e6b2e51e30a6967bdf24ed865648725": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/user_defined.py:505 imports .builder inside a function and builder.py:292 imports .user_defined. Doubt: refactor that only widens the import and mentions circular imports in passing, which reads as not_a_cycle_fix."
+ },
+ "pytorch@3406ac24d935e9bcbd7bf138435d0633d722baca": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "distributed/utils.py:21-22 import torch.nn.parallel._functions and .scatter_gather; the torch.nn.parallel package __init__ imports parallel.distributed, which imports torch.distributed.utils (line 34)."
+ },
+ "pytorch@4090cf24808c16d7b1bc17c49197214206b57971": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_inductor/lowering.py:8755 imports .mkldnn_lowerings, and mkldnn_lowerings.py:13 imports .lowering: a direct circle (jagged_lowerings also imports .lowering in a function)."
+ },
+ "pytorch@48011be5b3a440077fa100b0bccbe0a56cd4f0e4": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_higher_order_ops/triton_kernel_wrap.py:24 imports torch._inductor.dependencies; inductor (lowering.py:27 and others) imports triton_kernel_wrap, and the message's test plan shows importing the module failed on a circular import before the change."
+ },
+ "pytorch@58274e465535ce43008e8222cf662c2fa5ac7b3f": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/torch.py:14 and higher_order_ops.py:14 import torch.onnx.operators; the torch.onnx package imports _internal.onnxruntime and _exporter_legacy, which import torch._dynamo. The message names exactly this circle."
+ },
+ "pytorch@694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": "d144382dc96f109a6254c38734779e0a09fb7134",
+  "why": "fx/graph_module.py:865 imports torch._dynamo.config inside recompile(), and torch._dynamo imports torch.fx (graph_module). Doubt: the commit is a performance fix that moves a config so a top-level import would not create a circular import, which reads as preventive."
+ },
+ "pytorch@72755a4b7a3499f31b2959eeaa7beebd214e7a80": {
+  "doubt": false,
+  "label": "outside_scan",
+  "same_change_as": null,
+  "why": "The only deleted import is `from typing import TYPE_CHECKING` (standard library). The fix turns a module-level dict that touches torch.onnx attributes into a function; no import statement on a circle is deleted."
+ },
+ "pytorch@76b044d7cb987081aaaf5b381b74c93543023f7f": {
+  "doubt": false,
+  "label": "not_static",
+  "same_change_as": null,
+  "why": "_logging/_internal.py:16 is `from importlib import __import__`; the cycle situation came from calling __import__(qname) on a string name to validate a log setting, replaced with importlib.util.find_spec."
+ },
+ "pytorch@a1df0b42ce72f69b19b97b0fbd0581164814372b": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "utils/debug_mode.py:5 and 7 import torch.distributed.tensor and its _dtensor_spec; the package __init__ imports _api, and _dispatch.py:30 imports torch.utils.debug_mode."
+ },
+ "pytorch@bb0af84c16c79f24102636f59774afa398298f24": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/exc.py:418 and utils.py:2883 import the .variables package inside functions, and variables (base.py:27 and 30, builtin.py:44 and 63) imports ..exc and ..utils. Doubt: refactor that only changes the names imported and mentions circular imports in passing, which reads as not_a_cycle_fix."
+ },
+ "pytorch@bfeb111c2a53a2d773be657e4f4b66b928fb39ea": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/lists.py:1305 imports .builtin inside a function and builtin.py:95 imports .lists. Doubt: refactor that drops the import because the builder replaces it and mentions circular imports in passing, which reads as not_a_cycle_fix."
+ },
+ "pytorch@cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, torch.distributed.tensor._ops._conv_ops -> torch.distributed.tensor._ops.utils (top) -> torch.distributed.tensor._api (top) -> torch.distributed.checkpoint.planner_helpers (function) -> torch.distributed.tensor (top) -> torch.distributed.tensor._ops (top) -> torch.distributed.tensor._ops._conv_ops (top). The reader's note: distributed/tensor/_ops/utils.py:11 imports tensor._api; _api, _dispatch and _sharding_prop do not import _ops.utils in the parent. The message says the split is so that sharding_propagator can later use utils.py."
+ },
+ "pytorch@cd021d048e4645d1bf9f193587ca0eda377a2721": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/pgo.py:38 imports torch.compiler._cache, and _cache.py:209 imports torch._dynamo.pgo inside a function: a direct circle."
+ },
+ "pytorch@efc810c7d02f492eed5f1393ffd8c0b35b52e46f": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/builtin.py:1046 imports .torch_function inside a function, and torch_function.py:524 imports .builtin. Doubt: the bug fixed is the export/dynamo import-time failure from populating the map at import, fixed by lazy population, which may count as fix_elsewhere."
+ },
+ "pytorch@f84f94741d9e50ea301c5d0b08670a4bd0241cf6": {
+  "doubt": true,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "_dynamo/variables/higher_order_ops.py:376 and 1004 import .builder inside functions and builder.py:222 imports .higher_order_ops; line 37 imports variables.builtin. Doubt: refactor that only changes the names imported and mentions circular imports in passing, which reads as not_a_cycle_fix."
+ },
+ "scrapy@59e504a003b034b157c8ed8297b9992c79d62769": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "link/__init__.py:31 imports scrapy.contrib.linkextractors.sgml, and sgml.py:8 imports scrapy.link: a direct circle."
+ },
+ "scrapy@a593af5f530500040cbece93f2e0221ef885bd46": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "trunk/scrapy/utils/db.py:7 imports scrapy.core.engine; engine imports scrapy.stats, whose statscollector imports scrapy.store.db, which imports scrapy.utils.db. The message names engine <-> utils.db. The package then lived under scrapy/trunk/scrapy."
+ },
+ "sqlalchemy@5b00c6555f67d0837ae64a33077dd87571fc1e0e": {
+  "doubt": false,
+  "label": "cycle_fix",
+  "same_change_as": null,
+  "why": "dialects/postgresql/base.py:198 imports .hstore, and hstore.py:9 imports .base: a direct circle."
+ }
+}
