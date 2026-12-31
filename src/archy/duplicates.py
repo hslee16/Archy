@@ -225,15 +225,26 @@ def _sized_functions(
     size floor with a non-empty shape - the candidate set shared by the exact
     (`compute_duplicates`) and near-miss (`compute_near_duplicates`) passes. The
     resolved `path` matches what `git_cochange` / a graph node emit."""
-    # Resolved, as git names a symlinked file by its target.
-    path_by_qual = {m.qualname: str(m.path.resolve()) for m in modules}
-    # Links can make one file several modules (#1820); it is no copy of itself.
-    read: set[str] = set()
-    for qual, result in parse_results.items():
-        path = path_by_qual.get(qual)
-        if path is not None and path not in read:
-            read.add(path)
+    for qual, path in _one_module_per_file(modules).items():
+        result = parse_results.get(qual)
+        if result is not None:
             yield from ((qual, path, fn) for fn in result.functions if _clears_floor(fn, min_size))
+
+
+def _one_module_per_file(modules: list[Module]) -> dict[str, str]:
+    """`{module: its file, links followed}`, one module for each file.
+
+    Links can make one file several modules (#1820), and it is no copy of
+    itself. The module that sits at the file is the one named; when all of them
+    are links, the first by name.
+    """
+    # Resolved, as git names a symlinked file by its target.
+    at = [(str(m.path.resolve()), m) for m in modules]
+    at.sort(key=lambda found: (str(found[1].path) != found[0], found[1].qualname))
+    owner: dict[str, str] = {}
+    for path, module in at:
+        owner.setdefault(path, module.qualname)
+    return {qual: path for path, qual in owner.items()}
 
 
 def _clears_floor(fn: FunctionComplexity, min_size: int) -> bool:

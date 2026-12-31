@@ -286,18 +286,18 @@ def internal_module_paths(graph: nx.DiGraph) -> dict[str, tuple[str, ...]]:
 
     Keyed by `str(Path(path).resolve())` so it joins directly against the
     resolved paths `git_cochange` emits. External nodes and nodes without a
-    path are skipped. Links can give one file several modules: two packages
-    whose `__init__.py` link to it, or a test file that is a link to it (#1820).
+    path are skipped. The module that sits at the file is the one named. When
+    only links to it are modules (two packages whose `__init__.py` link to one
+    file), all of them are (#1820).
     """
-    out: dict[str, tuple[str, ...]] = {}
-    for node, data in graph.nodes(data=True):
-        if data.get("external"):
-            continue
+    # {file: {whether the module sits at the file: its modules}}
+    found: dict[str, dict[bool, list[str]]] = {}
+    for node, data in sorted(graph.nodes(data=True)):
         path = data.get("path")
-        if path:
+        if path and not data.get("external"):
             key = str(Path(path).resolve())
-            out[key] = (*out.get(key, ()), node)
-    return out
+            found.setdefault(key, {}).setdefault(str(path) == key, []).append(node)
+    return {key: tuple(at.get(True) or at[False]) for key, at in found.items()}
 
 
 def compute_coupling(
@@ -378,27 +378,32 @@ def co_changed_with(
     or itself a target is dropped, so hints surface only the *hidden* couplings.
     Ranked by `(-confidence, -support, module)`.
     """
-    hints: list[CoChangeHint] = []
-    for pair in compute_coupling(
+    pairs = compute_coupling(
         graph, cochange, min_support=min_support, min_confidence=min_confidence
-    ):
-        a_in, b_in = pair.module_a in targets, pair.module_b in targets
-        if a_in == b_in:  # both edited, or neither a target: not a hint
-            continue
-        if a_in:
-            target, partner, partner_path = pair.module_a, pair.module_b, pair.path_b
-        else:
-            target, partner, partner_path = pair.module_b, pair.module_a, pair.path_a
-        if partner in targets or partner in exclude:
-            continue
-        hints.append(
-            CoChangeHint(
-                module=partner,
-                path=partner_path,
-                coupled_to=target,
-                confidence=pair.confidence,
-                support=pair.support,
-            )
-        )
+    )
+    found = (_hint(pair, targets) for pair in pairs)
+    hints = [hint for hint in found if hint is not None and hint.module not in exclude]
     hints.sort(key=lambda h: (-h.confidence, -h.support, h.module))
-    return hints
+    # One hint a module: a file that is two targets pairs with it twice (#1820).
+    first = {hint.module: hint for hint in reversed(hints)}
+    return [hint for hint in hints if first[hint.module] is hint]
+
+
+def _hint(pair: CouplingPair, targets: frozenset[str]) -> CoChangeHint | None:
+    """The end of `pair` outside `targets`, when exactly one end is inside.
+
+    Both inside is two modules already edited together, and neither is no hint.
+    """
+    ends = [(pair.module_a, pair.path_a), (pair.module_b, pair.path_b)]
+    inside = [end for end in ends if end[0] in targets]
+    outside = [end for end in ends if end[0] not in targets]
+    if len(inside) != 1:
+        return None
+    (target, _), (partner, partner_path) = inside[0], outside[0]
+    return CoChangeHint(
+        module=partner,
+        path=partner_path,
+        coupled_to=target,
+        confidence=pair.confidence,
+        support=pair.support,
+    )

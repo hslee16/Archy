@@ -24,7 +24,12 @@ not a module of its own. `pkg/alias.py -> real.py` adds no `pkg.alias`, and an i
 `pkg.alias` is an edge to `pkg.real`. Three kinds of link stay modules: a package's
 `__init__.py`, a link named `test_*.py`, `*_test.py` or `conftest.py` (pytest collects
 those by name, so `archy affected` selects them at their own path), and a link to a file
-outside the project, which is named for where it sits and whose source is not read.
+outside the project, which is named for where it sits and whose source is not read (two
+such links to one outside file are one module, and the second its alias).
+
+A file that is several modules is still one file: `duplicates` and `coupling` report it
+once, as the module that sits at it, and `score` counts its functions once for each
+module.
 
 Known limits:
 
@@ -38,16 +43,21 @@ Known limits:
   `import svc.base` the module `svc.config`, and archy records `common.config`. A change
   to `svc/config.py` then selects no test through `svc.base`. Test-named links and
   linked `__init__.py` files are read where they sit, so they do not have this limit.
-- **A link that only `affected --filter` calls a test is still an alias.** Module names
-  are decided before any filter is read. Name such a link `test_*.py` or `*_test.py`.
+- **A link that is a test only by its directory or by `affected --filter` is still an
+  alias.** `tests/case.py -> ../suites/checks.py` is not selected, though an ordinary
+  file `tests/case.py` would be: only the file name decides, as it does for pytest, and
+  module names are decided before any filter is read. Name such a link `test_*.py` or
+  `*_test.py`.
 - **An edit to a file outside the project is not a change to the link.** With
   `pkg/linked.py -> ../../shared/real.py`, `affected --since` lists `pkg.linked` when the
   link itself is added or pointed elsewhere. It does not when only `shared/real.py` is
   edited, even in the same repository, because that path is outside the project.
 - **One file that is two packages gets two headers.** When `a/__init__.py` and
-  `b/__init__.py` link to one file, `conventions --emit-headers --write` keeps the header
-  of the first and `--check` reports the second as stale each time. `affected`,
-  `impact` and `coupling` treat a change to that file as a change to both packages.
+  `b/__init__.py` link to one file, `conventions --emit-headers` has a header for each
+  and the file holds one. Where the two differ, `--write` puts in one of them and
+  `--check` then reports the other as stale, so headers cannot be kept on such a file.
+  `affected`, `impact` and `coupling` treat a change to that file as a change to both
+  packages.
 
 ## Layer rules (`archy check`)
 

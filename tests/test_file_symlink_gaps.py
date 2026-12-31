@@ -17,7 +17,13 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.conventions import compute_conventions
-from archy.coupling import CoChangeData, compute_coupling, internal_module_paths
+from archy.coupling import (
+    CoChangeData,
+    co_changed_with,
+    compute_coupling,
+    internal_module_paths,
+)
+from archy.duplicates import compute_duplicates
 from archy.gitlog import changed_files_since
 from archy.graph import build_graph, discover_modules
 from archy.graph_hints import resolve_modules
@@ -148,32 +154,50 @@ def test_a_path_resolves_to_every_module_of_its_file(
     assert resolve_modules(graph, [ref], project_root=shared_init) == (expected, [])
 
 
-def test_co_change_is_counted_for_every_module_of_a_shared_file(shared_init: Path):
-    """The shared file and `pkg/other.py` changed together in 3 of 3 commits each.
+def _changed_together(graph, *files: Path) -> CoChangeData:
+    """The two files changed together in 3 of 3 commits each: confidence 3 / min(3, 3) = 1.0."""
+    first, second = sorted(str(path.resolve()) for path in files)
+    return CoChangeData(counts={first: 3, second: 3}, pair_support={(first, second): 3})
 
-    Confidence is 3 / min(3, 3) = 1.0, no import joins them, and the shared file
-    is two modules, so there are two pairs with `pkg.other`.
+
+@pytest.mark.parametrize("other", ["other", "_a"], ids=["sorts after", "sorts before"])
+def test_co_change_is_counted_for_every_module_of_a_shared_file(shared_init: Path, other: str):
+    """No import joins the shared file and the other one, and the shared file is two modules.
+
+    So there are two pairs, whichever of the two paths git happens to name first.
     """
+    _write(shared_init, f"pkg/{other}.py", "Y = 1\n")
     graph = build_graph(shared_init)
-    shared = str((shared_init / "pkg" / "_shared" / "init.py").resolve())
-    other = str((shared_init / "pkg" / "other.py").resolve())
-    assert internal_module_paths(graph)[shared] == ("pkg.a", "pkg.b")
-    first, second = sorted([shared, other])
-    cochange = CoChangeData(counts={shared: 3, other: 3}, pair_support={(first, second): 3})
+    shared = shared_init / "pkg" / "_shared" / "init.py"
+    assert internal_module_paths(graph)[str(shared.resolve())] == ("pkg.a", "pkg.b")
+    cochange = _changed_together(graph, shared, shared_init / "pkg" / f"{other}.py")
 
     pairs = compute_coupling(graph, cochange, min_support=3, min_confidence=0.5)
 
-    assert [(p.module_a, p.module_b, p.confidence) for p in pairs] == [
-        ("pkg.a", "pkg.other", 1.0),
-        ("pkg.b", "pkg.other", 1.0),
+    assert sorted({p.module_a, p.module_b} - {f"pkg.{other}"} for p in pairs) == [
+        {"pkg.a"},
+        {"pkg.b"},
     ]
+    assert [p.confidence for p in pairs] == [1.0, 1.0]
+
+
+def test_a_co_change_hint_names_a_module_once(shared_init: Path):
+    """An edit to the shared file is to `pkg.a` and `pkg.b`; `pkg.other` is one hint, not two."""
+    graph = build_graph(shared_init)
+    shared = shared_init / "pkg" / "_shared" / "init.py"
+    cochange = _changed_together(graph, shared, shared_init / "pkg" / "other.py")
+    assert len(compute_coupling(graph, cochange, min_support=3, min_confidence=0.5)) == 2
+
+    hints = co_changed_with(graph, cochange, frozenset({"pkg.a", "pkg.b"}), min_support=3)
+
+    assert [(hint.module, hint.coupled_to) for hint in hints] == [("pkg.other", "pkg.a")]
 
 
 def test_headers_for_a_shared_file_are_one_per_package_known_limit(shared_init: Path):
     """Pinned, not wanted: one file gets a header for each package it is.
 
-    `--emit-headers --write` keeps the first and `--check` then reports the second
-    as stale every time, so headers cannot be kept on such a file.
+    The file holds one. Here the two say the same, so nothing is stale; where
+    they differ, `--write` puts in one and `--check` reports the other.
     """
     _write(shared_init, "pkg/_shared/init.py", "def work():\n    return 1\n")
 
@@ -265,22 +289,80 @@ def test_a_real_test_file_behind_a_package_link_is_still_a_test(linked_test: Pat
     assert _quiet_paths(linked_test, str(linked_test / "pkg" / "m.py")) == ["pkg/sub/test_impl.py"]
 
 
-def test_a_file_with_a_test_link_is_not_a_copy_of_itself(linked_test: Path):
+@pytest.mark.parametrize("link", ["tests/test_x.py", "a_tests/test_x.py"])
+def test_a_file_with_a_test_link_is_not_a_copy_of_itself(linked_test: Path, link: str):
     """`work` is written in two files, `suites/checks.py` and `pkg/t.py`.
 
-    `tests/test_x.py` is the first of them under another name, not a third copy.
+    The link is the first of them under another name, not a third copy, and the
+    file is reported as the module that sits at it, whichever name sorts first.
     """
     body = "def work(items, k):\n    out = []\n    for i in items:\n"
     body += "        out.append(i * k if i > k else i + k)\n    return out\n"
     _write(linked_test, "suites/checks.py", body)
     _write(linked_test, "pkg/t.py", body)
-    _link(linked_test, "tests/test_x.py", "../suites/checks.py")
-    assert "tests.test_x" in build_graph(linked_test)
+    _link(linked_test, link, "../suites/checks.py")
+    assert link.removesuffix(".py").replace("/", ".") in build_graph(linked_test)
 
     out = _cli("duplicates", str(linked_test), "--min-nodes", "5", "--format", "json")
 
     (group,) = json.loads(out)["duplicates"]
     assert [member["module"] for member in group["members"]] == ["pkg.t", "suites.checks"]
+
+
+def test_a_module_with_no_parse_result_has_nothing_to_compare(linked_test: Path):
+    """A file the scan could not read is in the module list and not in the results."""
+    modules = discover_modules(linked_test)
+    assert modules
+
+    assert compute_duplicates(modules, {}, min_size=1) == []
+
+
+def test_co_change_names_the_file_and_not_the_test_links_to_it(linked_test: Path):
+    """`suites/checks.py` changed with `pkg/n.py`; the links to it are the same file.
+
+    Source-only coupling would otherwise list a test module for each link.
+    """
+    _write(linked_test, "pkg/n.py", "W = 1\n")
+    for link in ("tests/test_x.py", "tests/y_test.py", "other/conftest.py"):
+        _link(linked_test, link, "../suites/checks.py")
+    graph = build_graph(linked_test)
+    assert {"tests.test_x", "tests.y_test", "other.conftest"} <= set(graph)
+    checks = linked_test / "suites" / "checks.py"
+    cochange = _changed_together(graph, checks, linked_test / "pkg" / "n.py")
+
+    pairs = compute_coupling(graph, cochange, min_support=3, min_confidence=0.5)
+
+    assert [(p.module_a, p.module_b) for p in pairs] == [("pkg.n", "suites.checks")]
+
+
+def test_an_ordinary_link_to_a_real_test_file_is_its_alias(linked_test: Path):
+    """`tests/test_real.py` is a file and `pkg/again.py` links to it: one module, named once."""
+    _write(linked_test, "tests/test_real.py", "import pkg.m\n")
+    _link(linked_test, "pkg/again.py", "../tests/test_real.py")
+
+    names = [module.qualname for module in discover_modules(linked_test)]
+
+    assert names.count("tests.test_real") == 1
+    assert "pkg.again" not in names
+
+
+@pytest.mark.parametrize("name", ["testing", "latest", "contest", "my_tests"])
+def test_a_link_pytest_would_not_collect_is_an_alias(linked_test: Path, name: str):
+    _link(linked_test, f"more/{name}.py", "../suites/checks.py")
+
+    assert f"more.{name}" not in build_graph(linked_test)
+
+
+@pytest.mark.parametrize(
+    "name", ["test_a.py", "a_test.py", "conftest.py", "testing.py", "latest.py", "test.py"]
+)
+def test_the_scan_and_the_path_rules_call_the_same_names_tests(name: str):
+    """Two layers hold the rule, so one cannot import the other; they have to agree."""
+    from archy.graph_discovery import Module, _pytest_collects
+    from archy.path_kinds import is_test_path
+
+    module = Module(qualname="m", path=Path("/p") / name, is_package=False)
+    assert _pytest_collects(module) is is_test_path(name)
 
 
 def test_a_link_only_a_filter_calls_a_test_is_an_alias_known_limit(linked_test: Path):
@@ -334,6 +416,20 @@ def test_since_lists_a_changed_link_whose_target_is_outside_the_project(tmp_path
 
     assert changed_files_since(root, "HEAD").present == ("pkg/linked.py",)
     assert _quiet_paths(root, "--since", "HEAD") == ["tests/test_c.py"]
+
+
+def test_since_drops_a_changed_link_that_leads_outside_to_no_file(tmp_path: Path):
+    """A link to an outside directory, or to nothing, is no module: it is not listed."""
+    root = tmp_path / "proj"
+    (tmp_path / "elsewhere").mkdir()
+    _write(root, "pkg/__init__.py")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    _commit(root, "start")
+    _link(root, "pkg/dir.py", "../../elsewhere")
+    _link(root, "pkg/gone.py", "../../elsewhere/missing.py")
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+
+    assert changed_files_since(root, "HEAD").present == ()
 
 
 def test_since_lists_a_changed_link_inside_the_project_once_by_its_target(tmp_path: Path):

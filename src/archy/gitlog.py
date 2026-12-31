@@ -684,11 +684,15 @@ def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> t
 
 
 def _real_then_in_tree(path: Path) -> tuple[Path, ...]:
-    """`path` with every link followed and, when that leaves its directory, as it sits there."""
+    """`path` with every link followed and, when it is a link to a file, as it sits there too.
+
+    A link to a directory or to nothing is no module wherever it leads, so it
+    has the one place.
+    """
     # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
     real = Path(os.path.realpath(path))
     in_tree = Path(os.path.realpath(path.parent)) / path.name
-    return (real,) if real == in_tree else (real, in_tree)
+    return (real, in_tree) if real != in_tree and real.is_file() else (real,)
 
 
 def _below(names: DiskNames, base: Path, path: Path) -> str | None:
