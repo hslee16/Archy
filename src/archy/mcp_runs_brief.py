@@ -19,7 +19,7 @@ from archy.conventions_models import (
     RankedConventions,
     ranked,
 )
-from archy.forbid_handoff import Handoff
+from archy.forbid_handoff import Handoff, no_verdict
 from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
@@ -118,6 +118,31 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
     )
 
 
+def _brief_contracts_error_reason(
+    config: LayerConfig | None, contracts: ContractsPayload | None
+) -> str | None:
+    """Why the contracts run produced no verdict, when it carries an error."""
+    if contracts is None or contracts.error is None:
+        return None
+    flag = Handoff(subject="brief", flag="archy_brief(contracts=True)").flag
+    verdict = no_verdict(flag, contracts.error)
+    no_rules = None if config is None else config.no_rules_reason()
+    return f"{no_rules}. {verdict}" if no_rules is not None else verdict
+
+
+def _brief_unverified_reason(
+    config: LayerConfig | None,
+    coverage: LayerCoverage | None,
+    contracts: ContractsPayload | None,
+) -> str | None:
+    """Why a briefing without a contracts verdict stays unverified."""
+    if config is not None and coverage is not None:
+        reason = _unverified_forbid_reason(config, coverage, contracts)
+        if reason is not None:
+            return reason
+    return _brief_contracts_error_reason(config, contracts)
+
+
 def _brief_verdict(
     config: LayerConfig | None,
     coverage: LayerCoverage | None,
@@ -127,12 +152,11 @@ def _brief_verdict(
     checked, unverifiable_reason = (
         contracts_verdict(contracts) if contracts is not None else (False, None)
     )
-    governed = None if config is None or coverage is None else (config, coverage)
-    if governed is not None and not checked:
-        return checked, unverifiable_reason or _unverified_forbid_reason(*governed, contracts)
-    # Zero contracts needs no layer config to explain itself (#775).
-    zero_contracts = contracts is not None and bool(contracts.unverified_reason)
-    return checked, unverifiable_reason if zero_contracts else None
+    if unverifiable_reason:
+        return checked, unverifiable_reason
+    if checked:
+        return checked, None
+    return checked, _brief_unverified_reason(config, coverage, contracts)
 
 
 def _brief_coverage(
