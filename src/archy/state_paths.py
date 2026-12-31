@@ -110,7 +110,7 @@ def printable(value: str) -> str:
 
 
 def loads_finite(text: str | bytes) -> object:
-    """`json.loads` that refuses `NaN`, `Infinity` and a literal too large for a
+    """`json.loads` that refuses `NaN`, `Infinity` and a decimal literal too large for a
     float, which would be computed with and printed as `+nan` or `-inf` (#1925)."""
     return json.loads(text, parse_constant=_finite, parse_float=_finite)
 
