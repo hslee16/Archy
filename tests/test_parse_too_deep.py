@@ -115,6 +115,20 @@ def test_the_sources_from_the_ticket_are_syntax_errors(source: str):
         parse_python(source)
 
 
+def test_no_reader_calls_ast_parse_itself():
+    """The helper is the one caller, so a reader cannot be left out of it again. Some
+    readers have no command test above: this is what covers them."""
+    package = Path(source_files.__file__).parent
+    callers = {
+        path.name
+        for path in package.rglob("*.py")
+        for node in ast.walk(ast.parse(path.read_bytes()))
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "ast.parse"
+    }
+
+    assert callers == {"source_files.py"}
+
+
 def test_health_skips_the_file_and_reads_the_rest(project: Path, parser: _GivingUp):
     result = _run("health", ".", "--format", "json")
 
