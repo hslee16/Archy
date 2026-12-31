@@ -375,10 +375,14 @@ def _with_contracts(
         # nothing, which is worth saying however well-governed the
         # direct edges are.
         reason = unverifiable_reason
-    elif checked or result.transitive_unverified_reason is None:
+    elif checked:
         reason = None
-    else:
+    elif result.transitive_unverified_reason is not None:
         reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+    elif payload.error is not None:
+        reason = no_verdict(_CONTRACTS_FLAG, payload.error)
+    else:
+        reason = None
     checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={

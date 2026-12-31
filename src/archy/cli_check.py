@@ -265,6 +265,8 @@ def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
             reason = no_verdict(cli_handoff("check").flag, error)
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
+    elif not checked and reason is None and (error := _no_verdict_error(run.contracts)) is not None:
+        reason = no_verdict(cli_handoff("check").flag, error)
     return checked, reason
 
 

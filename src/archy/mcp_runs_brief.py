@@ -19,7 +19,7 @@ from archy.conventions_models import (
     RankedConventions,
     ranked,
 )
-from archy.forbid_handoff import Handoff
+from archy.forbid_handoff import Handoff, no_verdict
 from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
@@ -127,12 +127,20 @@ def _brief_verdict(
     checked, unverifiable_reason = (
         contracts_verdict(contracts) if contracts is not None else (False, None)
     )
-    governed = None if config is None or coverage is None else (config, coverage)
-    if governed is not None and not checked:
-        return checked, unverifiable_reason or _unverified_forbid_reason(*governed, contracts)
-    # Zero contracts needs no layer config to explain itself (#775).
-    zero_contracts = contracts is not None and bool(contracts.unverified_reason)
-    return checked, unverifiable_reason if zero_contracts else None
+    if unverifiable_reason:
+        return checked, unverifiable_reason
+    if not checked:
+        governed = None if config is None or coverage is None else (config, coverage)
+        if governed is not None:
+            reason = _unverified_forbid_reason(*governed, contracts)
+            if reason is not None:
+                return checked, reason
+        if contracts is not None and contracts.error is not None:
+            flag = Handoff(subject="brief", flag="archy_brief(contracts=True)").flag
+            verdict = no_verdict(flag, contracts.error)
+            no_rules = None if config is None else config.no_rules_reason()
+            return checked, f"{no_rules}. {verdict}" if no_rules is not None else verdict
+    return checked, None
 
 
 def _brief_coverage(
