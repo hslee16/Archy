@@ -202,7 +202,7 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             # Nested definitions get their own row; their branches and shape
             # must not inflate the enclosing function.
             continue
-        if t == "comment" or t in _SEPARATORS or n == docstring:
+        if n == docstring or _is_layout(n):
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
@@ -210,13 +210,21 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             continue
         if t in _BRANCH_NODE_TYPES and not (t == "case_clause" and _is_irrefutable_case(n)):
             count += 1
-        children = n.children
-        if t in _GROUPED_TYPES:
-            children = [c for c in children if c.type not in _PARENS]
         if t != "parenthesized_expression":
             tokens.append(_TOKEN.get(t, t))
-        stack.extend(reversed(children))
+        stack.extend(reversed(_shape_children(n)))
     return count, tokens
+
+
+def _is_layout(node: Node) -> bool:
+    return node.type == "comment" or node.type in _SEPARATORS
+
+
+def _shape_children(node: Node) -> list[Node]:
+    """`node`'s children, without parentheses that only group."""
+    if node.type not in _GROUPED_TYPES:
+        return node.children
+    return [c for c in node.children if c.type not in _PARENS]
 
 
 def _docstring_statement(body: Node) -> Node | None:
