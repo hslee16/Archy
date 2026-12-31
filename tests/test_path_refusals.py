@@ -288,6 +288,7 @@ def _raising(error: OSError) -> Result:
         (PermissionError(errno.EACCES, "Permission denied", "/p"), "permission denied: /p"),
         (FileExistsError(errno.EEXIST, "File exists", "/e"), "path already exists: /e"),
         (IsADirectoryError(errno.EISDIR, "Is a directory", "/d"), "is a directory: /d"),
+        # Two more of the unlabelled errnos.
         (OSError(errno.EDQUOT, "Disk quota exceeded", "/q"), "Disk quota exceeded: /q"),
         (OSError(errno.ESTALE, "Stale file handle", "/s"), "Stale file handle: /s"),
         # A labelled kind with no path keeps the label, then the error's own text.
@@ -295,8 +296,8 @@ def _raising(error: OSError) -> Result:
             PermissionError(errno.EACCES, "Permission denied"),
             "permission denied: [Errno 13] Permission denied",
         ),
+        # An empty path, no path, or no words for it: the error's own text, whole.
         (OSError(errno.EROFS, "Read-only file system", ""), "[Errno 30] Read-only file system: ''"),
-        # No path to name, or no words for it: the error's own text, whole.
         (OSError(errno.ENOSPC, "No space left on device"), "[Errno 28] No space left on device"),
         (OSError(errno.EROFS, None, "/ro"), "[Errno 30] None: '/ro'"),
     ],
