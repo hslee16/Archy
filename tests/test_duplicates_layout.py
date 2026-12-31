@@ -75,6 +75,7 @@ def test_a_string_statement_that_is_not_first_still_counts():
     [
         ("    case a:\n", "    case a,:\n"),
         ("    case (1):\n", "    case (1,):\n"),
+        ("    case (x):\n", "    case (x,  # why\n):\n"),
     ],
 )
 def test_a_comma_that_makes_a_sequence_pattern_counts(one: str, other: str):
@@ -84,7 +85,9 @@ def test_a_comma_that_makes_a_sequence_pattern_counts(one: str, other: str):
     assert shape(one) != shape(other)
 
 
-@pytest.mark.parametrize("first", ['f"{a.save()}"', 'b"x"', 'F"{a}" "y"', '"x", b', "a.save()"])
+@pytest.mark.parametrize(
+    "first", ['f"{a.save()}"', 'b"x"', 'F"{a}" "y"', 't"{a}"', '"x", b', "a.save()"]
+)
 def test_a_first_statement_that_is_not_a_docstring_counts(first: str):
     plain = "def f(a, b):\n    return b\n"
 

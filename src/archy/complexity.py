@@ -232,7 +232,9 @@ def _comma_makes_a_sequence(node: Node) -> bool:
         return len(node.children_by_field_name("subscript")) == 1
     if node.type == "case_clause":
         return sum(c.type == "case_pattern" for c in node.children) == 1
-    return node.type == "tuple_pattern" and len(node.named_children) == 1
+    if node.type != "tuple_pattern":
+        return False
+    return sum(c.type != "comment" for c in node.named_children) == 1
 
 
 def _docstring_statement(body: Node) -> Node | None:
