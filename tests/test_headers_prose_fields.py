@@ -66,7 +66,11 @@ def test_the_block_below_the_sentences_is_still_replaced(tmp_path: Path):
     assert written == DOC.replace('End.\n"""', 'End.\n\narchy:owns        f\n"""') + CODE
 
 
-@pytest.mark.parametrize("sentence", SENTENCES)
+# Not what the renderer writes either: a value starts in the label's column.
+MISALIGNED = ("archy:owns         one space too many", "archy:gates        exit 1 (hardcoded)")
+
+
+@pytest.mark.parametrize("sentence", SENTENCES + MISALIGNED)
 def test_a_sentence_is_prose(sentence: str):
     assert split_block(sentence) == ([], [sentence])
 
