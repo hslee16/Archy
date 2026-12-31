@@ -154,7 +154,9 @@ def test_graph_json_serializes_the_node_attribute(tmp_path: Path):
 
     assert result.exit_code == 0, result.output
     nodes = {node["id"]: node for node in json.loads(result.output)["nodes"]}
-    assert nodes["pkg.elsewhere"]["opaque_imports"] == [{"line": 1, "function": None}]
+    assert nodes["pkg.elsewhere"]["opaque_imports"] == [
+        {"line": 1, "function": None, "prefix": None}
+    ]
     assert "opaque_imports" not in nodes["pkg.target"]
 
 
@@ -248,8 +250,90 @@ def test_mcp_full_graph_keeps_opaque_import_sites(tmp_path: Path):
     )
     nodes = {n["id"]: n for n in graph.model_dump(mode="json")["nodes"]}
     assert nodes["pkg.loader"]["opaque_imports"] == [
-        {"line": 6, "function": "load"},
-        {"line": 11, "function": "Plugins.load"},
+        {"line": 6, "function": "load", "prefix": None},
+        {"line": 11, "function": "Plugins.load", "prefix": "pkg."},
     ]
-    assert nodes["pkg.elsewhere"]["opaque_imports"] == [{"line": 1, "function": None}]
+    assert nodes["pkg.elsewhere"]["opaque_imports"] == [
+        {"line": 1, "function": None, "prefix": None}
+    ]
     assert nodes["pkg.target"]["opaque_imports"] == []
+
+
+def test_outside_runtime_imports_qualify_nonempty_selection_on_all_surfaces(tmp_path: Path):
+    root = _project(tmp_path)
+    target = root / "pkg" / "target.py"
+    (root / "pkg" / "runtime.py").write_text(
+        'import importlib\ndef load(n):\n    return importlib.import_module("pkg." + n)\n'
+    )
+    (root / "tests" / "test_runtime.py").write_text("from pkg import runtime\n")
+    changed = [target]
+    graph = build_graph(root)
+    for result in (
+        find_impact(graph, changed),
+        find_affected(graph, changed, project_root=root),
+    ):
+        assert {s.module for s in result.opaque_sites_outside} == {"pkg.elsewhere", "pkg.runtime"}
+        assert not result.opaque_sites_omitted
+        assert result.opaque_sites_outside[0].module == "pkg.runtime"
+        assert "lower bound" in (result.opaque_sites_caveat or "")
+    for args, json_arg in (
+        (["impact", str(root), "--file", str(target)], ["--format", "json"]),
+        (["affected", str(root), str(target)], ["--json"]),
+    ):
+        text = CliRunner().invoke(main, args)
+        assert text.exit_code == 0
+        assert "lower bound" in text.output and "runtime.py:3" in text.output
+        raw = CliRunner().invoke(main, [*args, *json_arg])
+        assert raw.exit_code == 0
+        value = json.loads(raw.output)
+        assert value["opaque_sites_outside"][0]["module"] == "pkg.runtime"
+        assert "lower bound" in value["opaque_sites_caveat"]
+    for result in (
+        run_impact(root, files=[Path("pkg/target.py")]),
+        run_affected(root, files=[Path("pkg/target.py")], depth=5, test_filter=None),
+    ):
+        assert result.model_dump()["opaque_sites_outside"][0]["module"] == "pkg.runtime"
+        assert "lower bound" in result.model_dump()["opaque_sites_caveat"]
+    quiet = CliRunner().invoke(main, ["affected", str(root), str(target), "-q"])
+    assert quiet.exit_code == 0
+    assert quiet.stdout.splitlines() == [str((root / "tests" / "test_loader.py").resolve())]
+    assert "lower bound" in quiet.stderr
+
+
+def test_outside_sites_cap_prioritises_prefix_but_does_not_filter(tmp_path: Path):
+    root = _package(
+        tmp_path,
+        {
+            "target": "",
+            "aa": "__import__(name)\n" * MAX_OPAQUE_SITES,
+            "zz": '__import__(f"pkg.{name}")\n',
+            "zy": '__import__("other." + name)\n',
+        },
+    )
+    result = find_impact(build_graph(root), [root / "pkg" / "target.py"])
+    assert result.impacted == ()
+    assert result.opaque_sites == ()
+    assert result.opaque_sites_outside[0].module == "pkg.zz"
+    assert len(result.opaque_sites_outside) == MAX_OPAQUE_SITES
+    assert result.opaque_sites_outside_omitted == 2
+
+
+def test_no_outside_warning_when_no_sites_or_no_resolved_change(tmp_path: Path):
+    root = _package(tmp_path, {"target": ""})
+    result = find_impact(build_graph(root), [root / "pkg" / "target.py"])
+    assert result.opaque_sites_outside == ()
+    assert result.opaque_sites_caveat is None
+    (root / "pkg" / "loader.py").write_text("__import__(name)\n")
+    result = find_impact(build_graph(root), [root / "not-found.py"])
+    assert result.opaque_sites_outside == ()
+    assert result.opaque_sites_caveat is None
+
+
+def test_whole_suite_selection_does_not_warn_that_tests_may_be_missing(tmp_path: Path):
+    root = _project(tmp_path)
+    (root / "tests" / "conftest.py").write_text("")
+    result = find_affected(build_graph(root), [root / "tests" / "conftest.py"], project_root=root)
+    assert result.whole_suite_reason
+    assert result.impacted_tests == ("tests.test_loader",)
+    assert any(site.module == "pkg.elsewhere" for site in result.opaque_sites_outside)
+    assert result.opaque_sites_caveat is None

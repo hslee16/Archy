@@ -30,6 +30,7 @@ from archy.parse_models import (
     ParseResult,
 )
 from archy.parse_shadowing import Shadowing
+from archy.parse_strings import opaque_prefix, str_value
 from archy.source_files import read_source
 
 # We capture each import statement as a whole, then walk its fields. This is
@@ -240,7 +241,7 @@ def _strings_under(node: Node, source: bytes) -> Iterator[str]:
     while pending:
         current = pending.pop()
         if current.type == "string":
-            value = _str_value(current, source)
+            value = str_value(current, source)
             if value is not None:
                 yield value
         else:
@@ -590,7 +591,7 @@ def _is_main_literal(node, source: bytes) -> bool:
     """
     if node.type != "string":
         return False
-    return _str_value(node, source) == "__main__"
+    return str_value(node, source) == "__main__"
 
 
 def _handle_import(node, source: bytes) -> list[ImportRef]:
@@ -694,7 +695,11 @@ def _runtime_imports(
 
 
 def _opaque_import(node, source: bytes) -> OpaqueImport:
-    return OpaqueImport(line=node.start_point[0] + 1, function=_enclosing_scope(node, source))
+    return OpaqueImport(
+        line=node.start_point[0] + 1,
+        function=_enclosing_scope(node, source),
+        prefix=opaque_prefix(_arguments(node)[0], source),
+    )
 
 
 def _is_import_call(node, importers: set[str], source: bytes) -> bool:
@@ -799,21 +804,7 @@ def _literal_module_name(node, source: bytes) -> str | None:
     written out can be resolved. A relative name matches no module as written.
     """
     values = _arguments(node)
-    return _str_value(values[0], source) if values else None
-
-
-def _str_value(node, source: bytes) -> str | None:
-    """The text of a literal that is a `str` at runtime and has nothing computed in it.
-
-    Bytes, f- and t-strings are not, so only no prefix, `r` or `u` qualifies.
-    """
-    if node.type != "string":
-        return None
-    parts = node.children
-    if len(parts) != 3 or parts[1].type != "string_content":
-        return None
-    prefix = _node_text(parts[0], source).rstrip("'\"").lower()
-    return _node_text(parts[1], source) if set(prefix) <= {"r", "u"} else None
+    return str_value(values[0], source) if values else None
 
 
 def _import_bound_names(imports: list[ImportRef]) -> frozenset[str]:

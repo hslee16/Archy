@@ -34,6 +34,9 @@ def _affected_to_dict(result: Affected) -> dict:
         "run_all_unmatched_patterns": list(result.run_all_unmatched_patterns),
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
+        "opaque_sites_outside": [site.model_dump() for site in result.opaque_sites_outside],
+        "opaque_sites_outside_omitted": result.opaque_sites_outside_omitted,
+        "opaque_sites_caveat": result.opaque_sites_caveat,
         "unreadable_dirs": list(result.unreadable_dirs),
         "unparsed_files": list(result.unparsed_files),
         "workspace_members": list(result.workspace_members),
@@ -133,9 +136,24 @@ def _opaque_lines(sites: Sequence[OpaqueSite], omitted: int) -> list[str]:
     ]
 
 
+def _outside_opaque_lines(result: Affected | Impact) -> list[str]:
+    sites = result.opaque_sites_outside
+    omitted = result.opaque_sites_outside_omitted
+    if not sites:
+        return []
+    return [
+        "",
+        f"# {len(sites) + omitted} opaque runtime import(s) outside the static selection:",
+        *(f"  ? {_site_text(site)}" for site in sites),
+        *([f"  # {omitted} more not shown"] if omitted else []),
+        *_caveat_lines(result.opaque_sites_caveat),
+    ]
+
+
 def _site_text(site: OpaqueSite) -> str:
     where = f" in {site.function}" if site.function else ""
-    return f"{site.path}:{site.line}{where}"
+    hint = f" (written prefix {site.prefix!r})" if site.prefix else ""
+    return f"{site.path}:{site.line}{where}{hint}"
 
 
 def _beyond_depth_lines(result: Affected) -> list[str]:
@@ -158,6 +176,7 @@ def _quiet_note_lines(result: Affected) -> list[str]:
         *_unresolved_note_lines(result),
         *_workspace_note_lines(result.workspace_members),
         *_opaque_lines(result.opaque_sites, result.opaque_sites_omitted),
+        *_outside_opaque_lines(result),
     ]
 
 
@@ -188,6 +207,7 @@ def _affected_to_text(result: Affected) -> str:
     lines.extend(_section("Other modules touched:", result.impacted_modules))
     lines.extend(_section("Workspace members reached:", result.workspace_members))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
+    lines.extend(_outside_opaque_lines(result))
     lines.extend(_caveat_lines(result.empty_caveat))
     return "\n".join(lines)
 
@@ -212,6 +232,9 @@ def _impact_to_dict(result: Impact) -> dict:
         "chains_omitted": result.chains_omitted,
         "opaque_sites": [site.model_dump() for site in result.opaque_sites],
         "opaque_sites_omitted": result.opaque_sites_omitted,
+        "opaque_sites_outside": [site.model_dump() for site in result.opaque_sites_outside],
+        "opaque_sites_outside_omitted": result.opaque_sites_outside_omitted,
+        "opaque_sites_caveat": result.opaque_sites_caveat,
         "unreadable_dirs": list(result.unreadable_dirs),
         "unparsed_files": list(result.unparsed_files),
         "empty_caveat": result.empty_caveat,
@@ -242,6 +265,7 @@ def _impact_to_text(result: Impact) -> str:
     lines.extend(_resolution_lines(result))
     lines.extend(_section("Impacted (transitive dependents):", result.impacted))
     lines.extend(_opaque_lines(result.opaque_sites, result.opaque_sites_omitted))
+    lines.extend(_outside_opaque_lines(result))
     lines.extend(_caveat_lines(result.empty_caveat))
     if result.chains:
         lines.append("")
