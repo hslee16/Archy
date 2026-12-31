@@ -1126,8 +1126,9 @@ agent-facing names in `AGENT_LOOP.md` and the MCP tool descriptions.
 ### 14c. Empirical validation from the 2025-2026 coding-agent literature
 
 When this section was first written, the agent-feedback-loop framing
-was a positioning bet. As of mid-2026 there are three converging
-empirical results worth citing as direct support.
+was a positioning bet. As of mid-2026 there were three empirical results
+cited here as direct support. Read in full they support less than that:
+c.1 and c.2 below each carry a correction.
 
 > **Read §14c.7 before quoting any number from this section in
 > user-facing copy.** archy ran its own controlled tests of the
@@ -1151,20 +1152,33 @@ paper sets out from, not a result.
 
 What it measured, on one repository and one model (30 tasks, 258
 trials): on its hidden-dependency task group the graph condition
-reached 99.4% file coverage against 76.2% (Vanilla) and 78.2% (BM25),
-and "When the tool was used, mean ACS was 99.5%"; when it was skipped,
-coverage was "indistinguishable from the Vanilla baseline". The agent
-skipped it often: "58.0% of Condition C trials made zero MCP calls",
-and the paper's own judgment is that "The 61% tool-ignore rate is the
-most practically significant finding in this study" (it carries both
-figures). The outcome is coverage, not correctness: "ACS does not
-measure implementation correctness".
+reached 99.4% file coverage against 76.2% (Vanilla) and 78.2% (BM25).
+That is a comparison between conditions, and the 99.4% was reached
+after a prompt change: "Initial G3 trials achieved 85.7% MCP adoption;
+an improved prompt with checklist-at-END formatting ... achieved 100%
+adoption (31/31 trials), increasing mean G3 ACS from 96.6% to 99.4%".
 
-So the paper is evidence that a graph helps find non-obvious files
-*if something makes the agent use it*, and evidence against a pull
-surface being used unprompted. The second half is archy's own result
-(§14c.7 and [`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md)): archy's
-pull surfaces went unused in its own runs too.
+Across all three task groups the tool was mostly not called: "Despite
+an explicit system prompt instruction to call get_architectural_context
+before editing any file, 58.0% of Condition C trials made zero MCP
+calls". Over the whole condition, "When the tool was used, mean ACS was
+99.5%", and when it was skipped coverage was "indistinguishable from
+the Vanilla baseline". The paper calls this "A critical secondary
+finding" in its abstract and, in its discussion, "the most practically
+significant finding in this study" ("The 61% tool-ignore rate"; it
+carries both 58.0% and 61%). The outcome is coverage, not correctness:
+"ACS does not measure implementation correctness".
+
+The paper itself concludes "Our results support the Navigation Paradox
+hypothesis". Its design cannot show the part of that hypothesis about
+context windows, since one model was used throughout.
+
+So the paper is evidence that a graph lookup finds non-obvious files,
+and that an instruction to use the tool is often not enough to get it
+used. The second half is close to archy's own result
+([`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md), the pull-surface rows):
+`conventions`, `conventions --module` and `contracts` were pulled in 0
+of 89, 0 of 24 and 0 of 38 runs.
 
 **c.2. LocAgent ablation (ACL 2025)**
 ([aclanthology:2025.acl-long.426][locagent]). The paper builds a
@@ -1576,8 +1590,8 @@ footprint, never correctness.
    interventions add little over the base model (the "bitter lesson")
    verified as *more* supported than their negations.
 4. *archy already ships the signal the literature actually
-   operationalizes.* The navigation bottleneck the papers name is
-   *navigational salience* (§14c.1), and the structural predictor they
+   operationalizes.* The navigation bottleneck one paper hypothesises is
+   *navigational salience* (§14c.1, with its correction), and the structural predictor they
    use is AST/import coupling - which is precisely `edit_risk`
    (propagation cost x instability x fan-in, §14c.3) and `archy_impact`.
    A git-co-change "change_spread" field would be a second, weaker,
