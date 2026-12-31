@@ -861,6 +861,39 @@ were all selected.
 Full results are in
 [`research/AFFECTED_RECALL_RESULT.md`](research/AFFECTED_RECALL_RESULT.md).
 
+## Study 16: does `cycles` report a circular import before its fix, and stop after?
+
+A paper reports that Pylint flagged 14 of 30 circular imports that had crashed and cleared
+4 of 30 after the fix, and nothing had measured `archy cycles` the same way
+([#1262](https://github.com/hslee16/archy/issues/1262)). The sample is 162 commits of 12
+repositories: 46 labelled, under a written rule checked by a trace of the parent's imports,
+as fixes of a real circular import, plus controls taken from just before each. The bars
+were fixed first ([`research/CYCLE_FIX_PREREG.md`](research/CYCLE_FIX_PREREG.md)): at most
+5% of real fixes with no cycle reported through the removed import, and at most 20% where
+archy still reports that import as able to fail after the fix.
+
+**Both bars failed.** archy missed **5 of 44** measured fixes (11.4%) and still reported
+the removed import on **8 of 26** creditable ones (30.8%).
+
+Three of the five misses are one cause, and two of them were named before the run:
+importing `pkg.sub` runs `pkg/__init__.py`, archy draws no edge to `pkg`, and a circle that
+closes only there is not a cycle in its graph. On a five-file tree Python raises "most
+likely due to a circular import" and `archy cycles` prints "No cycles found"
+([#2135](https://github.com/hslee16/archy/issues/2135)).
+
+The eight kept commits were read one by one. Five are the sample's own rule counting an
+edited import line as a deleted one, so the import was still there and archy was right. One
+is a reorder, one rewrites `from x import y` as `import x`, and one is a known defect
+([#2132](https://github.com/hslee16/archy/issues/2132)). The share is not recomputed
+without them: those kinds were listed in advance and the bar was set knowing them.
+
+What held: 39 of 44 fixes were detected against 14 of 33 comparable ordinary commits, 46
+points apart, so detection is not only a matter of how much code sits in a cycle. And of
+the 26 creditable fixes, as many ended with the import labelled deferred (8) as gone (8).
+
+Full results are in
+[`research/CYCLE_FIX_RESULT.md`](research/CYCLE_FIX_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
