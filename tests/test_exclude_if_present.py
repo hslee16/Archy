@@ -1,10 +1,10 @@
 """`exclude_if_present:` excludes a directory that may not be there, and says nothing
 when it is not (#1868).
 
-Every project here also has `migraitons` in `exclude:`, a typo for the `migrations`
-directory beside it. Its warning is the control: a test that sees it and nothing else
-has shown the check ran and the optional entries were let through, not that the check
-was off.
+Each test of a surface runs on a project that also has `migraitons` in `exclude:`, a
+typo for the `migrations` directory beside it. Its warning is the control: a test that
+sees it and nothing else has shown the check ran and the optional entries were let
+through, not that the check was off.
 """
 
 from __future__ import annotations

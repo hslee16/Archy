@@ -59,9 +59,10 @@ class IfPresent(str):
     """A directory name from `exclude_if_present:`, in a set of ignored names (#1868).
 
     It compares and hashes as the name, so every reader of the set skips the
-    directory as it would for an `exclude:` entry. Only the check for an entry
-    that matches nothing tells the two apart: a cache directory that exists on
-    one machine and not on the next is not a typo.
+    directory as it would for an `exclude:` entry. The check for an entry that
+    matches nothing tells the two apart (a cache directory that exists on one
+    machine and not on the next is not a typo), and so does the MCP server's
+    key for a project's index, which would otherwise reuse one across the two.
     """
 
     __slots__ = ()

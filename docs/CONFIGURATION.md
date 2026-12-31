@@ -166,7 +166,7 @@ A directory that is not always there (a gitignored cache a script creates, a clo
 
 ```yaml
 exclude_if_present:
-  - .bench_cache
+  - bench_cache
   - repo_cache
 ```
 
