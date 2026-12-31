@@ -64,7 +64,6 @@ from archy.graph_assemble import (
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.history import append as append_history
 from archy.history import (
     git_metadata,
@@ -219,7 +218,7 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
         surface = Surface(
-            load_pair=_ref_graph_pair,
+            load_pair=_load_graph_pair,
             scan=graph_kwargs,
             option="--compare-to",
             load_baseline=baseline_at_ref,
@@ -246,14 +245,6 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         click.echo(_compare_to_markdown(comparison))
     else:
         click.echo(_compare_to_text(comparison))
-
-
-def _ref_graph_pair(path: Path):
-    """`_load_graph_pair`, raising what `compare_to_ref` reports when the base cannot be scanned."""
-    try:
-        return _load_graph_pair(path)
-    except (LayerConfigError, ScanTooLargeError) as exc:
-        raise ValueError(str(exc)) from exc
 
 
 def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:
@@ -504,7 +495,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _ref_graph_pair, graph_kwargs)
+        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 

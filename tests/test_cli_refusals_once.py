@@ -165,8 +165,8 @@ AT_THE_REF = {
 def test_a_base_ref_that_cannot_be_scanned_is_reported_not_refused(
     tmp_path: Path, monkeypatch, config: str
 ):
-    """`score --compare-to` takes the error as the reason it did not compare. It is
-    the one place a refusal is caught below the group for a reason of its own."""
+    """`score --compare-to` takes the error as the reason it did not compare: the
+    comparison catches it below the group, for the ref's scan alone."""
     monkeypatch.chdir(_project_with_bad_head(tmp_path, config))
 
     result = CliRunner().invoke(main, ["score", ".", "--compare-to", "HEAD"])
