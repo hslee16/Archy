@@ -20,7 +20,10 @@ import subprocess
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import IO
+from typing import IO, TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    from typing_extensions import Unpack
 
 # Command-line `-c` outranks every config file.
 _CONFIG = (
@@ -155,31 +158,33 @@ def run_git(
     )
 
 
-def run_git_text(
-    repo: Path,
-    *args: str,
-    check: bool = False,
-    env: Mapping[str, str] | None = None,
-    timeout: float | None = None,
-    encoding: str | None = None,
-    errors: str = "surrogateescape",
-    stdout: IO[bytes] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    """Run `git -C repo args` and capture its output as text; `run_git` for the rest.
+class TextRun(TypedDict, total=False):
+    """How `run_git_text` runs git: `subprocess.run`'s keywords of the same names."""
 
-    `surrogateescape` keeps the bytes of a path that is not UTF-8 instead of
-    failing the decode. `stdout` sends the output to a file as bytes, and only
-    stderr is then captured.
-    """
+    check: bool
+    timeout: float | None
+    encoding: str | None
+    # `surrogateescape` unless given: it keeps the bytes of a path that is not
+    # UTF-8 instead of failing the decode.
+    errors: str
+    # A file the output goes to as bytes; only stderr is then captured.
+    stdout: IO[bytes] | None
+
+
+def run_git_text(
+    repo: Path, *args: str, env: Mapping[str, str] | None = None, **how: Unpack[TextRun]
+) -> subprocess.CompletedProcess[str]:
+    """Run `git -C repo args` and capture its output as text; `run_git` for the rest."""
+    stdout = how.get("stdout")
     return subprocess.run(
         git_command(repo, *args),
         stdout=subprocess.PIPE if stdout is None else stdout,
         stderr=subprocess.PIPE,
         text=True,
-        encoding=encoding,
-        errors=errors,
-        check=check,
-        timeout=timeout,
+        encoding=how.get("encoding"),
+        errors=how.get("errors", "surrogateescape"),
+        check=how.get("check", False),
+        timeout=how.get("timeout"),
         env=git_env() if env is None else env,
     )
 

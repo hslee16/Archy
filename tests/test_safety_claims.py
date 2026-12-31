@@ -476,25 +476,25 @@ def test_only_git_modules_use_subprocess():
 _RUNS_A_PROCESS = frozenset({"run", "call", "check_call", "check_output", "getoutput"})
 
 
+def _subprocess_names(tree: ast.AST) -> set[str]:
+    imports = [node for node in ast.walk(tree) if isinstance(node, ast.Import)]
+    return {a.asname or a.name for node in imports for a in node.names if a.name == "subprocess"}
+
+
+def _process_run(node: ast.AST, names: set[str]) -> list[str]:
+    """What `node` refers to, if that is a `subprocess` function that runs a program."""
+    if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+        return [f"from subprocess import {a.name}" for a in node.names if a.name in _RUNS_A_PROCESS]
+    if not isinstance(node, ast.Attribute) or node.attr not in _RUNS_A_PROCESS:
+        return []
+    named = isinstance(node.value, ast.Name) and node.value.id in names
+    return [f"subprocess.{node.attr}"] if named else []
+
+
 def _process_runs(tree: ast.AST) -> list[str]:
     """Each reference to a `subprocess` function that runs a program, however spelled."""
-    aliases = {
-        a.asname or a.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for a in node.names
-        if a.name == "subprocess"
-    }
-    found: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in _RUNS_A_PROCESS:
-            if isinstance(node.value, ast.Name) and node.value.id in aliases:
-                found.append(f"subprocess.{node.attr}")
-        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-            found += [
-                f"from subprocess import {a.name}" for a in node.names if a.name in _RUNS_A_PROCESS
-            ]
-    return found
+    names = _subprocess_names(tree)
+    return [found for node in ast.walk(tree) for found in _process_run(node, names)]
 
 
 @pytest.mark.parametrize(
