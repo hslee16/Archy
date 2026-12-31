@@ -98,6 +98,58 @@ def test_renaming_a_member_of_a_baseline_cycle_passes():
     assert verdict.passed is True
 
 
+def test_new_modules_in_a_carried_cycle_are_named_on_the_pass_line():
+    """`_ABC` has 3 modules; the current cycle has 4, and `new` is the one the
+    baseline never saw. It passes, and "no new cycles" alone would read as unchanged."""
+    verdict = _verdict([_ABC], [_cycle(("a", "b"), ("b", "new"), ("new", "c"), ("c", "a"))])
+
+    assert verdict.passed is True
+    [grown] = verdict.grown_cycles
+    assert grown.modules == ("a", "b", "c", "new")
+    assert grown.new_modules == ("new",)
+    assert grown.baseline_size == 3
+    assert verdict.reason.startswith(
+        "a carried cycle has 4 modules where the baseline's had 3 (not in the baseline: new); "
+        "no other new "
+    )
+    assert verdict.model_dump()["grown_cycles"] == (
+        {"modules": ("a", "b", "c", "new"), "new_modules": ("new",), "baseline_size": 3},
+    )
+
+
+def test_the_size_reported_is_that_of_the_cycle_it_is_carried_under():
+    """Two baseline cycles of 3 and 2 members; the current one sits under the second."""
+    verdict = _verdict([_ABC, _DE], [_ABC, _cycle(("d", "new"), ("new", "d"))])
+
+    [grown] = verdict.grown_cycles
+    assert grown.baseline_size == 2
+    assert grown.new_modules == ("new",)
+    assert verdict.carried_cycles == 2
+
+
+@pytest.mark.parametrize(
+    "current",
+    [_ABC, _cycle(("a", "b"), ("b", "a"))],
+    ids=["unchanged", "shrunk"],
+)
+def test_a_carried_cycle_with_nothing_new_is_not_reported_as_grown(current: Cycle):
+    verdict = _verdict([_ABC], [current])
+
+    assert verdict.grown_cycles == ()
+    assert verdict.reason.startswith("no new ")
+
+
+def test_a_failing_verdict_still_names_the_grown_cycle():
+    grown = _cycle(("d", "new"), ("new", "d"))
+    verdict = _verdict([_DE], [grown, _cycle(("x", "y"), ("y", "x"))])
+
+    assert verdict.passed is False
+    assert (
+        "\n  also: a carried cycle has 2 modules where the baseline's had 2 "
+        "(not in the baseline: new)" in verdict.reason
+    )
+
+
 def test_a_new_edge_between_members_of_one_cycle_passes():
     """The decided case (#521's open design point). `a -> c` is a new import,
     but both ends already sit in one baseline cycle, so the tangle did not grow.
