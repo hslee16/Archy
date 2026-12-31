@@ -98,7 +98,7 @@ def test_legacy_fallback_is_explicit_and_latest(scoped_project: Path):
 
 
 @pytest.mark.parametrize("mcp", [False, True])
-def test_strict_record_compares_before_append_and_writes_scope(scoped_project: Path, mcp: bool):
+def test_a_strict_drop_is_compared_with_its_scope_and_not_recorded(scoped_project: Path, mcp: bool):
     _seed(scoped_project, [(True, 0.1), (True, 0.99), (False, 0.2)])
     if mcp:
         gate = run_score(
@@ -112,7 +112,7 @@ def test_strict_record_compares_before_append_and_writes_scope(scoped_project: P
         gate = json.loads(result.output)["gate"]
     assert gate["previous"] == 0.99 and gate["passed"] is False
     rows = read(scoped_project / ".archy" / "history.jsonl")
-    assert len(rows) == 4 and rows[-1].internal_only is True
+    assert [r.overall for r in rows] == [0.1, 0.99, 0.2]
 
 
 MIXED_ROWS: list[tuple[bool | None, float]] = [(True, 0.1), (False, 0.9), (None, 0.5)]

@@ -14,6 +14,7 @@ from typing import cast
 from pydantic import ValidationError
 
 from archy.dsm_models import DSM, DSMCell, DSMGroup, GroupBy, Weight
+from archy.source_files import exists_or_refuse
 from archy.state_paths import UnsafeStatePathError, read_saved, reject_forging_strings
 
 
@@ -95,7 +96,7 @@ def read_dsm(path: Path) -> DSM | None:
     """
     import json
 
-    if not path.exists():
+    if not exists_or_refuse(path):
         return None
     if path.is_dir():
         raise ValueError(

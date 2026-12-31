@@ -46,9 +46,9 @@ to regenerate one. The cycle and violation checks still run.
 **What a PASS says it checked (#1186).** See `strict_scope`: the reason names
 only the rules that could have fired.
 
-archy:owns        RulesFingerprint, StrictEdge, StrictFinding, StrictVerdict,
-                  apply_rules_fingerprint, evaluate_strict, module_paths_for,
-                  refuse_empty_ref, weakened_rules
+archy:owns        GrownCycle, RulesFingerprint, StrictEdge, StrictFinding,
+                  StrictVerdict, apply_rules_fingerprint, evaluate_strict,
+                  module_paths_for, refuse_empty_ref, weakened_rules
 archy:mirrored-by RulesFingerprint -> archy.diff, archy.diff_since,
                   StrictFinding -> archy.diff, archy.strict_smells,
                   StrictVerdict -> archy.cli_render_github, archy.diff,
@@ -70,6 +70,9 @@ from archy.strict_scope import checked_findings, coverage_line, layers_not_check
 
 # A new tangle can carry many edges; the reason lists this many, then a count.
 _MAX_EDGES_SHOWN = 10
+# One line carries them all, so a large tangle set must not run to thousands of
+# characters; the payload lists every one.
+_MAX_GROWN_ON_PASS_LINE = 3
 
 
 class StrictEdge(BaseModel):
@@ -100,6 +103,26 @@ class StrictFinding(BaseModel):
     detail: str
 
 
+class GrownCycle(BaseModel):
+    """A carried cycle that now holds modules the baseline never saw."""
+
+    model_config = ConfigDict(frozen=True)
+
+    modules: tuple[str, ...]
+    new_modules: tuple[str, ...]
+    # The size of the baseline cycle it is carried under.
+    baseline_size: int
+
+    @property
+    def detail(self) -> str:
+        # The new modules first: after a rename the two sizes are the same.
+        return (
+            f"a carried cycle holds {len(self.new_modules)} module(s) not in the baseline: "
+            f"{_shown_or_count(list(self.new_modules), 'modules')} "
+            f"({len(self.modules)} modules; the baseline's had {self.baseline_size})"
+        )
+
+
 class StrictVerdict(BaseModel):
     """The `--strict` result. `passed` and `reason` are computed so every
     surface, MCP's `model_dump()` included, carries them."""
@@ -110,6 +133,9 @@ class StrictVerdict(BaseModel):
     findings: tuple[StrictFinding, ...] = ()
     carried_cycles: int = 0
     carried_violations: int = 0
+    # Carried, and so not findings, but not unchanged either: a rename into a
+    # tangle or new files joining one pass, and the reader is told (#1907).
+    grown_cycles: tuple[GrownCycle, ...] = ()
     # Set when the baseline cannot support a verdict at all. A refused verdict
     # fails: a gate that cannot evaluate must not read as clean.
     refused: str | None = None
@@ -128,6 +154,9 @@ class StrictVerdict(BaseModel):
     # Set under `--strict-smells` when the smells could not be compared, so the
     # verdict does not read as "no new smell" for a gate that never looked (#1511).
     smells_unchecked: str | None = None
+    # Whether gained smells were made findings, so no report calls them
+    # advisory beside a verdict they can fail (#1910).
+    smells_gated: bool = False
 
     @computed_field
     @property
@@ -168,11 +197,18 @@ class StrictVerdict(BaseModel):
     def _pass_line(self, carried: str) -> str:
         not_checked = self.layers_not_checked
         checked = checked_findings(layers=not_checked is None, required=bool(self.required_rules))
-        return "; ".join(c for c in (f"no new {checked}", not_checked, carried) if c)
+        grown = [cycle.detail for cycle in self.grown_cycles[:_MAX_GROWN_ON_PASS_LINE]]
+        if unsaid := len(self.grown_cycles) - len(grown):
+            grown.append(f"+{unsaid} more such cycle(s)")
+        # "No new cycles" under a report listing one would be read as a
+        # contradiction, so say what was carried first.
+        none_new = f"no {'other ' if grown else ''}new {checked}"
+        return "; ".join(c for c in (*grown, none_new, not_checked, carried) if c)
 
     def _finding_lines(self, carried: str) -> list[str]:
         lines = [f"{len(self.findings)} new finding(s); {carried}:"]
         lines.extend(f"  {finding.detail}" for finding in self.findings)
+        lines.extend(f"  also: {cycle.detail}" for cycle in self.grown_cycles)
         if self.layers_not_checked:
             lines.append(self.layers_not_checked)
         return lines
@@ -219,7 +255,7 @@ def evaluate_strict(
     refused = _refusal_for_dead_rules(baseline_violations, ungoverned, regenerate)
     if refused is not None:
         return StrictVerdict(baseline=baseline_label, refused=refused)
-    cycle_findings, carried_cycles = _new_cycles(
+    cycle_findings, carried_cycles, grown_cycles = _new_cycles(
         set(baseline_modules), list(baseline_cycles), current_cycles, module_paths
     )
     violation_findings, carried_violations = _new_violations(
@@ -230,6 +266,7 @@ def evaluate_strict(
         findings=(*cycle_findings, *violation_findings),
         carried_cycles=carried_cycles,
         carried_violations=carried_violations,
+        grown_cycles=grown_cycles,
     )
 
 
@@ -304,24 +341,43 @@ class _OldCycles(BaseModel):
             return (module, module) in self.edges
         return bool(seen) and any(seen <= old for old in self.cycles)
 
+    def growth(self, cycle: Cycle, seen: set[str]) -> GrownCycle | None:
+        """What a carried cycle took in, or None when it holds nothing new.
+
+        `seen` sits inside one baseline cycle (they never share a module), so
+        everything else in `cycle` is a module the baseline never saw.
+        """
+        new = set(cycle.modules) - seen
+        if not new:
+            return None
+        return GrownCycle(
+            modules=tuple(sorted(cycle.modules)),
+            new_modules=tuple(sorted(new)),
+            baseline_size=next(len(old) for old in self.cycles if seen <= old),
+        )
+
 
 def _new_cycles(
     known: set[str],
     baseline_cycles: list[Cycle],
     current_cycles: Iterable[Cycle],
     module_paths: Mapping[str, str],
-) -> tuple[list[StrictFinding], int]:
-    """The current cycles the baseline does not carry, and how many it does."""
+) -> tuple[list[StrictFinding], int, tuple[GrownCycle, ...]]:
+    """The current cycles the baseline does not carry, how many it does, and
+    which of those took in new modules."""
     old = _OldCycles.of(baseline_cycles)
     findings: list[StrictFinding] = []
+    grown: list[GrownCycle] = []
     carried_cycles = 0
     for cycle in current_cycles:
         seen = set(cycle.modules) & known
         if old.carries(cycle, seen):
             carried_cycles += 1
+            if (growth := old.growth(cycle, seen)) is not None:
+                grown.append(growth)
             continue
         findings.append(_cycle_finding(cycle, seen, old, module_paths))
-    return findings, carried_cycles
+    return findings, carried_cycles, tuple(grown)
 
 
 def _cycle_finding(

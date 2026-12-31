@@ -15,11 +15,11 @@ archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
                   WhatToRefactorPayload
 archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   CheckPayload -> archy.mcp, archy.mcp_runs_check,
-                  ContractsPayload -> archy.mcp_runs_brief, archy.mcp_runs_contracts,
-                  DSMErrorPayload -> archy.mcp, archy.mcp_runs_graph,
-                  DSMTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
-                  DiffErrorPayload -> archy.mcp, archy.mcp_runs_diff,
-                  GraphPayload -> archy.mcp, archy.mcp_runs_graph,
+                  ContractsPayload -> archy.mcp_runs_brief, archy.mcp_runs_check,
+                  archy.mcp_runs_contracts, DSMErrorPayload -> archy.mcp,
+                  archy.mcp_runs_graph, DSMTooLargePayload -> archy.mcp,
+                  archy.mcp_runs_graph, DiffErrorPayload -> archy.mcp,
+                  archy.mcp_runs_diff, GraphPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphSummaryPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
                   TrendRow -> archy.mcp_runs_check, archy.mcp_runs_history
@@ -41,11 +41,11 @@ from archy.cycles import Cycle
 from archy.depth_chain import DepthChain
 from archy.duplicates import DuplicateGroup
 from archy.graph_models import UnresolvedHint
-from archy.graph_namespace import NamespaceGap
 from archy.health import HealthReport
 from archy.hotspots import FunctionHotspot
 from archy.layers_models import LayerCoverage, ReachViolation, SdpViolation, Violation
 from archy.parse_models import OpaqueImport
+from archy.scan_caveats import NamespaceGap
 from archy.score import VACUOUS_SCORE_NOTE, Score, ScoreInputs
 from archy.score_compare_models import ScoreComparison
 
@@ -360,6 +360,7 @@ class TrendRow(BaseModel):
     timestamp: str
     commit: str | None
     branch: str | None
+    committed_at: str | None = None
     internal_only: bool | None = None
     archy_version: str | None = None
     score: TrendRowScore
@@ -550,7 +551,8 @@ class DuplicatesPayload(BaseModel):
     `near_total` count each tier; `shown` is how many of the primary tier are
     returned (capped by `top_n`).
     `near_truncated` means the near-miss pass stopped early: clusters may be
-    missing, partial or split, so `near_total` is not a count, and `note` says so.
+    missing, partial or split, so `near_total` is not a count, a `similarity` may
+    read high, and `note` says so.
     An empty
     `duplicates` with a `note` is a real answer. Advisory only, never a score
     axis; refactorability is a semantic call (see the tool description).

@@ -5,7 +5,7 @@ archy:owns        render_text, sparkline
 
 from __future__ import annotations
 
-from archy.history import HistoryRow, has_mixed_scopes
+from archy.history import HistoryRow, has_mixed_scopes, ordered_rows
 from archy.state_paths import printable
 
 # Eight glyphs is enough vertical resolution to read drift in a single
@@ -21,7 +21,8 @@ def render_text(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) -> str
     if not rows:
         return "# No archy score history yet. Run `archy score --record` first."
 
-    window = rows[-last_n:] if last_n > 0 else rows
+    ordered = ordered_rows(rows)
+    window = ordered[-last_n:] if last_n > 0 else ordered
     spark = sparkline([r.overall for r in window])
     summary = f"score: {spark}  ({window[0].overall:.3f} -> {window[-1].overall:.3f})"
     if has_mixed_scopes(window):

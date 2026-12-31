@@ -113,7 +113,17 @@ GIT_GLOBAL_ARGS = [
     "core.splitIndex=false",
 ]
 GIT_LS_FILES_ARGS = frozenset(
-    {"--cached", "--others", "--ignored", "--exclude-standard", "-v", "-z", "--", "*.py"}
+    {
+        "--cached",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-v",
+        "-z",
+        "--",
+        "*.py",
+    }
 )
 # `ls-tree` lists a tree and `show REF:PATH` prints one blob: neither writes.
 GIT_LS_TREE_ARGS = frozenset({"-r", "-z", "HEAD"})
@@ -600,7 +610,11 @@ def _run_matrix_recording_spawns(proj_commands: list[list[str]]) -> list[list[st
 def _is_read_only_git_arg(subcommand: str, arg: str) -> bool:
     """Is `arg` one archy may pass to this git subcommand?"""
     if subcommand == "show":
-        return arg in {"--no-ext-diff", "--no-textconv"} or arg.startswith("HEAD:")
+        return (
+            arg in {"--no-ext-diff", "--no-textconv", "-s", "--format=%ct"}
+            or arg.startswith("HEAD:")
+            or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", arg) is not None
+        )
     if subcommand == "rev-parse":
         return arg in GIT_REV_PARSE_ARGS or arg.startswith("--since=") or arg.endswith("^{commit}")
     exact = {
@@ -629,6 +643,16 @@ def _is_read_only_log_arg(arg: str) -> bool:
 def test_a_flag_holding_two_dots_is_not_a_revision_range(arg: str):
     assert not _is_read_only_git_arg("log", arg)
     assert _is_read_only_git_arg("log", "v1..HEAD")
+
+
+@pytest.mark.parametrize("arg", ["-s", "--format=%ct", "a" * 40, "b" * 64])
+def test_show_reads_a_commit_timestamp_without_other_flags(arg: str):
+    assert _is_read_only_git_arg("show", arg)
+
+
+@pytest.mark.parametrize("arg", ["--output=../x", "--format=%x00", "abcdef", "HEAD..HEAD"])
+def test_show_still_rejects_other_arguments(arg: str):
+    assert not _is_read_only_git_arg("show", arg)
 
 
 @pytest.mark.parametrize("extra", [["-c", "core.pager=x"], ["--exec-path=/x"]])

@@ -270,11 +270,11 @@ def test_hotspot_floor_removes_tail_labels_without_changing_rank():
 
 
 def test_subfloor_risk_does_not_supply_the_structural_maximum():
-    """`mid` is below both floors, so only its 4/100 hotspot share counts (#1593).
+    """`mid` is below both floors: its 4/100 hotspot share and its own small
+    risk count, and the risk is not stretched up to 1 (#1593, #1912).
 
     The 30 filler modules make the one importer a small fraction of the graph:
-    `mid`'s edit-risk is positive but below the 0.15 floor. With no module at
-    the floor, there is no structural maximum to normalize against.
+    `mid`'s edit-risk is positive but below the 0.15 floor.
     """
     edges = [("x", "mid"), ("mid", "dep")]
     g = _g(*edges, paths={"mid": "/mid.py"}, cc={"mid": 2})
@@ -288,7 +288,44 @@ def test_subfloor_risk_does_not_supply_the_structural_maximum():
     assert 0.0 < by_module["mid"].edit_risk < DEFAULT_MIN_RISK
     assert by_module["mid"].lenses == ()
     assert rows[0].module == "big"
-    assert by_module["mid"].priority == pytest.approx(0.04)
+    assert by_module["mid"].priority == pytest.approx(0.04 + by_module["mid"].edit_risk / 0.5)
+
+
+def _one_hub_many_importers(importers: int) -> tuple[nx.DiGraph, dict[str, int]]:
+    """The ticket's shape: `core` gains importers, `big` is by far the hottest file."""
+    names = [f"m{i:02d}" for i in range(26)]
+    edges = [("core", "base"), ("entry", "big"), *((n, "core") for n in names[:importers])]
+    g = _g(*edges, paths={"big": "/big.py", "core": "/core.py"}, cc={"big": 400, "core": 30})
+    for name in names[importers:]:
+        g.add_node(name, external=False, path=None, cc_sum=0)
+    return g, {"/big.py": 50, "/core.py": 10}
+
+
+def test_crossing_the_floor_does_not_jump_the_priority():
+    """2 importers leave `core` under the 0.15 floor and 3 put it over. It was
+    worth 0.015 and then 1.015, past a hotspot 67 times its size (#1912)."""
+    under, over = (
+        {r.module: r for r in compute_refactor_priorities(g, churn=c)}
+        for g, c in (_one_hub_many_importers(2), _one_hub_many_importers(3))
+    )
+
+    assert under["core"].edit_risk < DEFAULT_MIN_RISK <= over["core"].edit_risk < 0.5
+    step = over["core"].priority - under["core"].priority
+    risk_step = over["core"].edit_risk - under["core"].edit_risk
+    assert step == pytest.approx(risk_step / 0.5)
+    assert over["big"].priority > over["core"].priority
+
+
+def test_a_project_whose_largest_risk_is_past_half_is_scaled_to_it():
+    """Above the floor of the scale, the riskiest module still earns exactly 1."""
+    # Five importers and five imports: cost 6/11, fan-in 1, instability 1/2.
+    g = _g(*((f"a{i}", "hub") for i in range(5)), *(("hub", f"d{i}") for i in range(5)))
+
+    rows = compute_refactor_priorities(g, churn=None)
+
+    top = rows[0]
+    assert top.edit_risk > 0.5, "the fixture must reach the branch"
+    assert top.priority == pytest.approx(1.0)
 
 
 @pytest.mark.parametrize("score,qualifies", [(49, False), (50, True), (51, True)])

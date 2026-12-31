@@ -42,6 +42,7 @@ layers:
       - "archy.instability"
       - "archy.reach"
       - "archy.risk"
+      - "archy.scan_caveats"
       - "archy.state_paths"
       - "archy.source_files"
       - "archy.glob_match"

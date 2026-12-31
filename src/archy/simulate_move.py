@@ -4,7 +4,7 @@ Moves apply in order to the parsed modules. `archy.simulate_rewrite` renames
 the imports, and the same code as any scan assembles the result. Nothing is
 written to disk.
 
-archy:owns        MoveRefused, move_graph
+archy:owns        MoveRefused, carry_layers, move_graph
 archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
                   move_graph -> archy.simulate, bench.simulate_moves
 """
@@ -12,6 +12,7 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 from __future__ import annotations
 
 import keyword
+from itertools import takewhile
 from pathlib import Path
 
 import networkx as nx
@@ -23,7 +24,11 @@ from archy.graph_assemble import assemble_from_inputs, assembly_inputs
 from archy.graph_discovery import _extension_module_stem, is_ignored_path
 from archy.graph_hints import resolve_modules, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
+from archy.layer_spec import LayerSpec
+from archy.layers_match import match_layer
+from archy.layers_models import LayerConfig
 from archy.parse_models import ImportRef, ParseResult
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
     AppliedMove,
@@ -101,7 +106,7 @@ def move_graph(
     discovered, parses = parsed if parsed is not None else parse_project(root, **kwargs)
     modules = tuple(m for m in discovered if m.qualname in parses)
     inputs = assembly_inputs(
-        root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
+        root, list(modules), unreadable_dirs=scan_caveats(graph).unreadable_dirs
     )
     project = _Project(
         modules=modules,
@@ -473,6 +478,55 @@ def _final_name(moves: tuple[AppliedMove, ...], name: str) -> str:
     for move in moves:
         name = Rename(source=move.source, target=move.target).apply(name)
     return name
+
+
+def carry_layers(
+    config: LayerConfig, moves: tuple[AppliedMove, ...]
+) -> tuple[LayerConfig, tuple[AppliedMove, ...]]:
+    """`config` with each module a layer names by its old name kept in that layer.
+
+    A pattern naming the module (`shop.util`) stops matching once it is renamed, so
+    the module would leave its layer and every violation it was in would read as
+    resolved (#1918). The pattern is listed as a site to edit. A pattern naming a
+    place above the moved modules (`shop.core.**`) still decides by location.
+    """
+    layers = config.layers
+    carried: list[AppliedMove] = []
+    for move in moves:
+        rename = Rename(source=move.source, target=move.target)
+        # One site a layer: a moved package has one pattern to edit, not one a module.
+        sites: dict[str, UnrewritableSite] = {}
+        for old in move.modules:
+            layers, name = _carry(layers, old, rename)
+            if name is not None:
+                reason = f"archy.yaml layer `{name}` names the module by its old name"
+                sites.setdefault(name, UnrewritableSite(module=old, line=0, reason=reason))
+        unresolved = (*move.unresolved, *sites.values())
+        carried.append(move.model_copy(update={"unresolved": unresolved}))
+    return config.model_copy(update={"layers": layers}), tuple(carried)
+
+
+def _carry(
+    layers: tuple[LayerSpec, ...], old: str, rename: Rename
+) -> tuple[tuple[LayerSpec, ...], str | None]:
+    """`layers` with `old`'s new name added where only its old name put it, and
+    the layer it was added to."""
+    new = rename.apply(old)
+    name = match_layer(old, layers)
+    if name is None or match_layer(new, layers) is not None:
+        return layers, None
+    layer = next(x for x in layers if x.name == name)
+    if not any(_names_moved(layer, pattern, old, rename) for pattern in layer.patterns):
+        return layers, None
+    kept = layer.model_copy(update={"patterns": (*layer.patterns, new)})
+    return tuple(kept if x.name == name else x for x in layers), name
+
+
+def _names_moved(layer: LayerSpec, pattern: str, qualname: str, rename: Rename) -> bool:
+    """True if `pattern` puts `qualname` in `layer` and starts inside what moved."""
+    literal = ".".join(takewhile(lambda part: "*" not in part, pattern.split(".")))
+    alone = layer.model_copy(update={"patterns": (pattern,)})
+    return rename.covers(literal) and match_layer(qualname, (alone,)) is not None
 
 
 def _check(before: nx.DiGraph, after: nx.DiGraph, found: _Found) -> tuple[AppliedMove, ...]:

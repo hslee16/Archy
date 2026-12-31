@@ -27,10 +27,11 @@ class FunctionComplexity(BaseModel):
 
     `shape_hash` / `size` describe the function *body* as a normalized
     structural fingerprint (see `archy.complexity._analyze_body`): identifiers and literals
-    are folded to placeholders, so two functions that differ only by names
-    or literal values share a hash. `size` is the count of normalized tokens
-    (an AST-node count, layout-invariant). Both power duplicate-function
-    detection (`archy.duplicates`); `shape_hash` is `""` for an empty body.
+    are folded to placeholders and layout is left out, so two functions that differ
+    only by names, numbers, constants, string contents or layout share a hash.
+    `size` is the count of normalized tokens (an AST-node count, layout-invariant).
+    Both power duplicate-function detection (`archy.duplicates`); `shape_hash` is
+    `""` for an empty body.
     """
 
     model_config = ConfigDict(frozen=True)

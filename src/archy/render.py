@@ -27,7 +27,7 @@ from html import escape
 
 from archy.dsm import summarize_dsm
 from archy.dsm_models import DSM, DSMCell
-from archy.history import HistoryRow, has_mixed_scopes
+from archy.history import HistoryRow, has_mixed_scopes, ordered_rows
 
 # HTML rendering stays useful far past the point ASCII does (a browser scrolls,
 # and a rect grid does not wrap), but a dense matrix still emits an SVG group
@@ -163,7 +163,8 @@ def render_trend_html(rows: list[HistoryRow], *, last_n: int, skipped: int = 0) 
     if not rows:
         return _empty_trend_page(skipped)
 
-    window = rows[-last_n:] if last_n > 0 else rows
+    ordered = ordered_rows(rows)
+    window = ordered[-last_n:] if last_n > 0 else ordered
     skipped_note = f", {skipped} unreadable skipped" if skipped else ""
     subtitle = f"last {len(window)} of {len(rows)} records{skipped_note}"
 

@@ -23,6 +23,7 @@ from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import (
+    commit_timestamp,
     git_metadata,
     record_warning,
     row_from_score,
@@ -39,6 +40,7 @@ from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, Sdp
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
+    ContractsPayload,
     ScoreGate,
     ScorePayload,
     TrendRow,
@@ -53,6 +55,7 @@ from archy.mcp_runs_core import (
 )
 from archy.mcp_runs_history import run_trend
 from archy.mcp_tools_common import _inside_project, _project_dir
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -81,9 +84,7 @@ def run_cycles(
     if internal_module_count(graph) == 0:
         # A bare `[]` here would read as "no cycles"; an agent cannot tell it from
         # a clean project, so refuse with the reason (#523).
-        raise ValueError(
-            zero_modules_reason(path, "checked", graph.graph.get("unreadable_dirs", ()))
-        )
+        raise ValueError(zero_modules_reason(path, "checked", scan_caveats(graph).unreadable_dirs))
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
     scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
     return scan if exclude or scan.has_scan_notes else list(scan.cycles)
@@ -133,9 +134,9 @@ def run_check(
         coverage=coverage,
         presence_fails=presence_fails,
         min_layers_present=config.min_layers_present,
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(
             path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
         ),
@@ -205,12 +206,19 @@ def run_score(
     )
 
     unrecorded = None
-    if record:
+    failed = gate is not None and not gate.passed
+    if record and not failed:
         commit, branch = git_metadata(path)
         unrecorded = record_warning(path, commit)
         append_history(
             history_path,
-            row_from_score(score, commit=commit, branch=branch, internal_only=internal_only),
+            row_from_score(
+                score,
+                commit=commit,
+                branch=branch,
+                committed_at=commit_timestamp(path, commit),
+                internal_only=internal_only,
+            ),
         )
 
     return ScorePayload(
@@ -220,9 +228,9 @@ def run_score(
         gate=gate,
         record_warning=unrecorded,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
@@ -255,7 +263,7 @@ def run_score_comparison(
         inputs=current.score.inputs,
         comparison=comparison,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
@@ -266,7 +274,7 @@ def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: 
     """A score over zero modules is neither recorded nor gated; reading it is allowed."""
     if record or strict:
         raise ValueError(
-            f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
+            f"{zero_modules_reason(path, 'scored', scan_caveats(graph).unreadable_dirs)}; "
             "refusing to "
             f"{'record' if record else 'gate against history'}"
         )
@@ -334,6 +342,35 @@ def archy_cycles(
     )
 
 
+def _no_rules_contracts_reason(unverifiable_reason: str | None, payload: ContractsPayload) -> str:
+    """Why no-rules check stays unverified, with any contracts failure appended."""
+    reason = f"{NO_RULES_REASON}."
+    if unverifiable_reason:
+        reason += f" {unverifiable_reason}"
+    elif payload.error:
+        reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
+    return reason
+
+
+def _direct_contracts_reason(
+    result: CheckPayload,
+    config: LayerConfig,
+    payload: ContractsPayload,
+    checked: bool,
+    unverifiable_reason: str | None,
+) -> str | None:
+    """Why a check with rules stays unverified after the contracts attempt."""
+    if unverifiable_reason:
+        return unverifiable_reason
+    if checked:
+        return None
+    if result.transitive_unverified_reason is not None:
+        return still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+    if payload.error is not None:
+        return no_verdict(_CONTRACTS_FLAG, payload.error)
+    return None
+
+
 def _with_contracts(
     result: CheckPayload, root: Path, contracts_file: Path | None, graph: nx.DiGraph
 ) -> CheckPayload:
@@ -364,21 +401,13 @@ def _with_contracts(
     # there was a forbid rule to verify, so it gates the no-verdict branch.
     if no_rules:
         # Contracts cannot supply a missing rule in the layer config.
-        reason = f"{NO_RULES_REASON}."
-        if unverifiable_reason:
-            reason += f" {unverifiable_reason}"
-        elif payload.error:
-            reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
-    elif unverifiable_reason:
+        reason = _no_rules_contracts_reason(unverifiable_reason, payload)
+    else:
         # Unlike the no-verdict case this does not depend on there
         # having been a reason already: contracts ran and answered
         # nothing, which is worth saying however well-governed the
         # direct edges are.
-        reason = unverifiable_reason
-    elif checked or result.transitive_unverified_reason is None:
-        reason = None
-    else:
-        reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+        reason = _direct_contracts_reason(result, config, payload, checked, unverifiable_reason)
     checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={

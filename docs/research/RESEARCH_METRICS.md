@@ -1013,16 +1013,15 @@ unreachable code are already solved using deterministic linters").
 - The quotes are real but they are **practitioner anecdote**.
 - **No peer-reviewed study isolates duplication as the cause** of an agent
   editing the wrong copy. Indirect support exists for the failure mode in
-  general: context misalignment (arXiv 2510.13859) and lexically noisy,
-  hard-to-disambiguate grep results (arXiv 2606.26979, 2405.15793, and MASAI,
-  2406.11638).
+  general: lexically noisy, hard-to-disambiguate grep results (arXiv
+  2606.26979, 2405.15793, and MASAI, 2406.11638).
 - **Do not cite arXiv 2605.20049 (§14c.6) for the duplication-specific
   claim.** It folds duplication into a general "cleanliness" treatment built
   from synthetically degraded repositories and does not isolate it; its
   methodology is also contested in the same thread.
 
 So the supportable wording is "reported by practitioners and consistent with
-observed context-misalignment failure modes", not "shown to cause".
+agents being misled by lexically noisy search results", not "shown to cause".
 
 **What this does and does not license.** It is a reason a reader of
 `archy duplicates` output might be an agent, and a reason the near-miss tier
@@ -1126,8 +1125,9 @@ agent-facing names in `AGENT_LOOP.md` and the MCP tool descriptions.
 ### 14c. Empirical validation from the 2025-2026 coding-agent literature
 
 When this section was first written, the agent-feedback-loop framing
-was a positioning bet. As of mid-2026 there are three converging
-empirical results worth citing as direct support.
+was a positioning bet. As of mid-2026 there were three empirical results
+cited here as direct support. Read in full they support less than that:
+c.1 and c.2 below each carry a correction.
 
 > **Read §14c.7 before quoting any number from this section in
 > user-facing copy.** archy ran its own controlled tests of the
@@ -1139,17 +1139,53 @@ empirical results worth citing as direct support.
 ([arxiv:2602.20048][nav-paradox]). The paper introduces an
 MCP-based graph navigation tool (CodeCompass) shaped almost
 identically to archy's `archy_graph_*` family: static AST extraction
-of structural edges, queryable from an MCP client. The headline
-finding is that **larger LLM context windows do not eliminate the
-need for structural navigation**: failure shifts from retrieval
-capacity to *navigational salience*, where architecturally critical
-but semantically distant files are absent from the model's
-attention. The implication for archy is that `archy_graph(focus=...)`
-(bounded local neighborhood with edge metadata) and `archy_impact`
-(blast radius) are not redundant with a long-context model; they
-solve a distinct failure mode the model can't budget its way out
-of. This is direct external validation of archy's MCP surface and
-its category, not just its individual metrics.
+of structural edges, queryable from an MCP client.
+
+**Corrected after a full read (#1896).** This paragraph used to say the
+paper's headline finding was that larger context windows do not
+eliminate the need for structural navigation, and called it "direct
+external validation of archy's MCP surface". The paper does not show
+that. Context-window size was never varied ("All trials use
+claude-sonnet-4-5"); the "Navigation Paradox" is the hypothesis the
+paper sets out from, not a result.
+
+What it measured, on one repository and one model (30 tasks, 258
+trials): on its hidden-dependency task group the graph condition
+reached 99.4% file coverage against 76.2% (Vanilla) and 78.2% (BM25).
+That is a comparison between conditions, and the 99.4% was reached
+after a prompt change: "Initial G3 trials achieved 85.7% MCP adoption;
+an improved prompt with checklist-at-END formatting ... achieved 100%
+adoption (31/31 trials), increasing mean G3 ACS from 96.6% to 99.4%".
+
+Pooled over the three task groups the tool was not called in most
+trials (51 of the 88 in the graph condition): "Despite
+an explicit system prompt instruction to call get_architectural_context
+before editing any file, 58.0% of Condition C trials made zero MCP
+calls". The non-use is all in two groups. Adoption was 22.2% (6/27) on
+G1, 0.0% (0/30) on G2 and, after the prompt change, 100% (31/31) on G3,
+the hidden-dependency group, which the headline coverage figure comes
+from. The paper reads the G1 and G2 behaviour as "a rational
+heuristic", since search alone already reaches about 80% there, and it
+marks the G2 zero as the problem, those tasks being what the tool was
+designed for. Over the whole condition, "When the tool was used, mean ACS was
+99.5%", and when it was skipped coverage was "indistinguishable from
+the Vanilla baseline". The paper calls this "A critical secondary
+finding" in its abstract and, in its discussion, "the most practically
+significant finding in this study" ("The 61% tool-ignore rate"; it
+carries both 58.0% and 61%). The outcome is coverage, not correctness:
+"ACS does not measure implementation correctness".
+
+The paper's discussion says "Our results support the Navigation Paradox
+hypothesis". Its design cannot show the part of that hypothesis about
+context windows, since one model was used throughout.
+
+So the paper is evidence that a graph lookup finds non-obvious files,
+and that an instruction to use the tool is often not enough to get it
+used. The second half resembles archy's own record
+([`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md)): over 132 agent
+transcripts `archy` was called in 84, with a median of zero calls
+before the first edit, and six attempts at getting a fact to the model
+came back with none positive.
 
 **c.2. LocAgent ablation (ACL 2025)**
 ([aclanthology:2025.acl-long.426][locagent]). The paper builds a
@@ -1159,9 +1195,13 @@ that the structured graph and its traversal tool matter for
 localization: removing graph traversal degrades module- and
 function-level localization, and a contain-only graph is near useless,
 so the import / inherit / invoke edges collectively carry the signal.
-This supports **archy's call-graph roadmap item as a high-impact,
-agent-facing addition** rather than a "nice to have", because a richer
-multi-edge graph is what the ablations reward.
+An earlier version of this note said this supports archy's call-graph
+item "as a high-impact, agent-facing addition". Corrected 2026-12-31
+(#1897): the gain from traversal is about five points of function-level
+Acc@10 (71.5 against 66.1) on one fine-tuned model with no significance
+test, removing keyword search costs far more (53.3), and edge types are
+not ablated one by one. Call edges in archy stand on their own use, not
+on this citation.
 
 > **Correction (2026-06 adversarial review, [#175]).** An earlier version
 > of this note claimed the paper ranks invoke edges *above* imports and
@@ -1202,9 +1242,9 @@ since shipped: (1) call graph as a second edge type (LocAgent
 ablation §14c.2; shipped v0.16.0); (2) NCCD/propagation cost as a
 diagnostic and as a weighting input for `archy_impact` (MacCormack
 literature plus §c.3 mapping above; shipped v0.13.3); (3) a
-per-module risk composite that surfaces the "navigational salience"
-the Navigation Paradox paper §c.1 names as the residual failure mode
-after large context windows (shipped v0.14.0 as
+per-module risk composite, motivated at the time by the "navigational
+salience" the Navigation Paradox paper §c.1 hypothesises (the paper
+does not establish it; see the correction in §c.1) (shipped v0.14.0 as
 `archy_what_to_refactor_next(lens='structural')` / `edit_risk`). Detailed roadmap entries in
 [`FUTURE.md`](../FUTURE.md). The §c.4 paper below
 adds two more, both low-cost and both reusing the existing layer
@@ -1219,11 +1259,20 @@ functional tests, across 80 greenfield and 20 feature-implementation
 tasks built from a shared OpenAPI spec (RealWorld Conduit). The
 headline result is **Constraint Decay**: as structural requirements
 accumulate from baseline (L0) to fully specified (L3), assertion pass
-rates fall ~30 percentage points (the strongest configuration drops
-95.6% to 78.6%), and the single most expensive *architectural*
-constraint is **Clean Architecture layering at -9.1±1.6 pp** in
-isolation (specifying a database engine costs more, -19.3 pp; ORM
-adherence is near-zero, -0.6 to -1.5 pp). The failures persist on
+rates fall 27.5 percentage points on average across the nine capable
+configurations (the one the paper calls most resilient, OpenHands +
+MiniMax-M2.5, drops 95.6% to 78.6%), and
+the single most expensive *architectural* constraint is **Clean
+Architecture layering at -8.8±1.7 pp** in isolation (specifying a
+database engine costs more, -20.4 pp for PostgreSQL and -16.1 pp for
+SQLite; the ORM effects are smaller and neither sign is established,
+-4.8±2.6 pp for SQLAlchemy and +1.8±2.2 pp for Sequelize). These are the
+figures of the paper's second version (v2, September 2026); v1 gave
+~30 pp over eight configurations, -9.1±1.6, -19.3, and -0.6 to -1.5 for
+the ORMs, and earlier revisions of this section quoted those. v2 gives
+two averages from the same table: 27.28 points over all eleven
+configurations (the abstract's figure) and 27.48 over the nine capable
+ones, which is the one used here. The failures persist on
 feature-implementation tasks against existing codebases, so they are
 not an artifact of building from scratch. Crucially, the agents
 received static prompts describing the architecture but **no dynamic
@@ -1243,7 +1292,7 @@ Two implications for archy, both sharper than the earlier citations:
   reinvented archy's core check as its measurement instrument, which
   validates the *category*, not just individual metrics: archy already
   ships the harder version of the thing the study had to build, and
-  the quantified -9.1 pp shows that an architectural constraint handed
+  the quantified -8.8 pp shows that an architectural constraint handed
   to the agent as static prose, with no course-correction, measurably
   degrades output, which is the gap archy's feedback loop is designed
   to close (the paper does not itself test archy or any feedback loop).
@@ -1258,7 +1307,8 @@ Two implications for archy, both sharper than the earlier citations:
   repository, so the corpus supplied the architecture the agent then
   copied. The paper is not refuted by that, and it does not support archy
   either: **neither study tested the other's regime.** The claim being
-  retired is that the -9.1 pp is a gap archy is *shown* to close. Whether
+  retired is that the -9.1 pp (the paper's figure on that date; -8.8 in
+  v2) is a gap archy is *shown* to close. Whether
   a dynamic course-correction loop helps during greenfield construction
   under a specified architecture is unmeasured by anyone, and it is the
   one regime where the paper's numbers predict real headroom. See
@@ -1326,7 +1376,7 @@ top comment flags that **frontier models were not fully tested, for
 cost reasons**, so the absolute pass-rate numbers are directional, not
 definitive; others argue the effect may partly rebrand known
 long-context degradation ("context rot") and that some of it erodes as
-models improve. Net: treat the -9.1 pp layering penalty as *evidence
+models improve. Net: treat the -8.8 pp layering penalty as *evidence
 the feedback loop has value, not as a fixed constant*, and lean
 hardest on the cross-session-persistence argument.
 
@@ -1336,7 +1386,7 @@ agents *ignore* aspirational constraints ("be modular", "follow Clean
 Architecture") but *obey* brief, precise, preventative rules ("a file
 in this layer must not import that one") "because it is brief,
 unambiguous, and precise." This is the mechanism behind the paper's
-own -9.1 pp layering penalty: Clean Architecture, as handed to the
+own -8.8 pp layering penalty: Clean Architecture, as handed to the
 agent in prose, *is* an aspiration, so it decays; the identical
 constraint expressed as a directional `forbid` edge is a consequence,
 and consequences get obeyed. The implication sharpens the #122/#135
@@ -1400,11 +1450,12 @@ the agent can copy" - is wrong for archy on five independent grounds,
 and the literature is unusually clear about each.
 
 **1. The pattern space is combinatorial and the implementations vary
-without bound.** Design-pattern-detection research has a standing
-result that "patterns are only a guideline ... each pattern can be
-implemented in various ways," which is exactly why classical static
-detectors "struggle with the complexity and variability of real-world
-pattern implementations" and the field has moved to LLM-based
+without bound.** Design-pattern-detection research starts from the
+observation that one pattern can be implemented in many ways, which is
+why, in one paper's words, "Traditional static analysis tools often
+struggle with the complexity, variability, and lack of explicit
+annotations that characterize real-world pattern implementations", and
+the field has moved to LLM-based
 detection ([LLM-Based Design Pattern Detection][dp-llm],
 `arxiv:2502.18458`). Layer in per-language idiom (the
 [Pythonic-idioms refactoring][pythonic-idioms] work, `arxiv:2207.05613`,
@@ -1435,10 +1486,10 @@ the embeddings-RAG stack generally. And the RAG-for-code literature is
 blunt that naive similarity retrieval is *net-negative* if quality
 isn't controlled: retrieved similar code "often introduces noise,
 degrading results by up to 15%" ([What to Retrieve...][what-to-retrieve],
-`arxiv:2503.20589`), there is a "[When More Retrieval Hurts][more-hurts]"
-result (`arxiv:2511.05302`), and the consistent finding is that ICL
-performance "is highly dominated by the quality of selected examples,"
-with diversity-aware selection (MMR) beating pure similarity. archy
+`arxiv:2503.20589`), and there is a "[When More Retrieval Hurts][more-hurts]"
+result (`arxiv:2511.05302`). (An earlier version of this paragraph
+also quoted a finding about example quality and diversity-aware
+selection; neither cited paper contains it, and it is removed.) archy
 trying to be a retriever would be redundant *and* off-positioning (it
 is not a semantic/embedding tool).
 
@@ -1508,11 +1559,17 @@ a reusable anti-theater template.
 aggregate, the *cleaner* variant **shrinks** the agent's footprint:
 input tokens -7.1%, output -8.5%, reasoning -11.1%, and file
 revisitation **-34%** (the largest effect), concentrated on
-**multi-module** tasks. Crucially, **there is no pass-rate effect**
-(+0.1 pp; and on Claude Code specifically a separate study found no
-significant health-vs-unhealth break-rate difference, 96.19% vs 94.81%,
-p=0.439 [ai-friendliness][ai-friendliness]). So cleanliness moves
-*cost*, not *capability*. Any archy claim here must be scoped to
+**multi-module** tasks. Crucially, **the paper reports no pass-rate
+gain**: "the pass rate changes by less than a percentage point between
+sides" (-0.9 pp across the dataset, 0.913 on cleaner code against 0.921
+on messier). It runs no significance test. By track the figure is
++0.1 pp on the 13 hotspot tasks and -2.6 pp on the 14 multi-module
+tasks, the same tasks where the footprint gain is concentrated, and the
+paper does not comment on that. A separate study found no significant
+healthy-vs-unhealthy difference in break rate for the Claude Code agent, 3.81% vs
+5.19%, risk difference -1.38 pp, Holm-corrected p=0.439
+[ai-friendliness][ai-friendliness]. So cleanliness moves
+*cost*, and nothing here shows it moving *capability*. Any archy claim here must be scoped to
 footprint, never correctness.
 
 **Why the change-spread metric is theater (four failures).**
@@ -1551,8 +1608,8 @@ footprint, never correctness.
    interventions add little over the base model (the "bitter lesson")
    verified as *more* supported than their negations.
 4. *archy already ships the signal the literature actually
-   operationalizes.* The navigation bottleneck the papers name is
-   *navigational salience* (§14c.1), and the structural predictor they
+   operationalizes.* The navigation bottleneck one paper hypothesises is
+   *navigational salience* (§14c.1, with its correction), and the structural predictor they
    use is AST/import coupling - which is precisely `edit_risk`
    (propagation cost x instability x fan-in, §14c.3) and `archy_impact`.
    A git-co-change "change_spread" field would be a second, weaker,
@@ -1659,7 +1716,7 @@ section worth citing.
 [ai-friendliness]: https://arxiv.org/abs/2601.02200
 [contextbench]: https://arxiv.org/abs/2602.05892
 [nav-paradox]: https://arxiv.org/html/2602.20048v1
-[constraint-decay]: https://arxiv.org/html/2605.06445v1
+[constraint-decay]: https://arxiv.org/abs/2605.06445v2
 [constraint-decay-hn]: https://news.ycombinator.com/item?id=48256912
 [locagent]: https://aclanthology.org/2025.acl-long.426/
 [daplab-9-patterns]: https://daplab.cs.columbia.edu/general/2026/01/08/9-critical-failure-patterns-of-coding-agents.html

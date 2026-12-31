@@ -28,16 +28,16 @@ in `SmellDiff.possibly_moved`. Nothing is paired off or dropped: both findings s
 `gained` and `cleared`, so the totals are what they were, and the label claims no
 identity (no similarity threshold is involved).
 
-archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, compare_smells,
-                  smells_from_raw, unreadable_baseline
-archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
-                  archy.score_compare_models, archy.strict_smells,
+archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, WorsenedSmell,
+                  compare_smells, smells_from_raw, unreadable_baseline
+archy:mirrored-by SmellDiff -> archy.cli_render_history, archy.diff,
+                  archy.diff_summary, archy.score_compare_models, archy.strict_smells,
                   SmellInventory -> archy.diff, archy.smell_diff
 """
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Hashable
 
 from pydantic import BaseModel, ConfigDict, ValidationError, computed_field
@@ -114,6 +114,21 @@ class PossibleMove(BaseModel):
     gained_path: str
 
 
+class WorsenedSmell(BaseModel):
+    """A carried finding whose measured value went up. Over its threshold
+    before and after, so it is neither gained nor cleared (#1910)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    line: int
+    function: str
+    smell: str
+    unit: str
+    before: int | float
+    after: int | float
+
+
 class SmellDiff(BaseModel):
     """Smells gained and cleared since the baseline. Empty lists mean "none" only
     when `compared` is true."""
@@ -131,6 +146,8 @@ class SmellDiff(BaseModel):
     # Gained and cleared findings that look like one function moved to another file
     # and edited. A label only: both stay in `gained` and `cleared` (#1467).
     possibly_moved: tuple[PossibleMove, ...] = ()
+    # Carried findings whose value rose. Reported only: no flag fails on them.
+    worsened: tuple[WorsenedSmell, ...] = ()
     # Files unreadable on either side. A finding is not called gained or cleared
     # when the other side could not read its file.
     skipped: tuple[SkippedFile, ...] = ()
@@ -176,7 +193,7 @@ def compare_smells(
         return SmellDiff(not_compared=FINDINGS_ONLY_NO_SMELLS if findings_only else NO_SMELL_DATA)
     if changed := _measured_differently(baseline, current):
         return SmellDiff(not_compared=changed)
-    pairs, old, new = _pair(list(baseline.records), list(current.records))
+    pairs, old, new, guessed = _pair(list(baseline.records), list(current.records))
     # A finding is not called new or gone when the other side could not read its file.
     new = _outside(new, baseline.skipped)
     old = _outside(old, current.skipped)
@@ -187,6 +204,7 @@ def compare_smells(
         gained=_findings(gained),
         cleared=_findings(cleared),
         possibly_moved=_possibly_moved(cleared, gained),
+        worsened=_worsened(pairs, guessed),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
         newly_unsuppressed=_findings(exposed),
         skipped=_by_path(*baseline.skipped, *current.skipped),
@@ -201,6 +219,36 @@ def _suppression_changes(
     hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
     exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
     return hidden, exposed
+
+
+def _worsened(
+    pairs: list[tuple[SmellRecord, SmellRecord]], guessed: set[int]
+) -> tuple[WorsenedSmell, ...]:
+    """Every smell is flagged above a limit, so a higher value is a worse one.
+    A suppressed finding is left out: it is not acted on, or is listed as exposed.
+    So is a `guessed` record, where two values would not be of one function."""
+    rose = sorted(
+        (
+            (before.finding, now.finding)
+            for before, now in pairs
+            if not (before.suppressed or now.suppressed)
+            and id(now) not in guessed
+            and now.finding.value > before.finding.value
+        ),
+        key=lambda pair: _finding_order(pair[1]),
+    )
+    return tuple(
+        WorsenedSmell(
+            path=now.path,
+            line=now.line,
+            function=now.function,
+            smell=now.smell,
+            unit=now.unit,
+            before=before.value,
+            after=now.value,
+        )
+        for before, now in rose
+    )
 
 
 def _possibly_moved(
@@ -286,6 +334,12 @@ def _renamed(r: SmellRecord) -> Hashable:
     return (r.finding.smell, r.fingerprint, r.signature)
 
 
+def _identical(r: SmellRecord) -> Hashable:
+    """`_unchanged` with the parameter names: tells apart twins of one body, such
+    as `@overload` stubs, however they are ordered."""
+    return (_unchanged(r), r.signature)
+
+
 def _edited(r: SmellRecord) -> Hashable:
     f = r.finding
     return (f.smell, f.path, f.function)
@@ -307,20 +361,39 @@ def _suppressed_same_function(r: SmellRecord) -> Hashable:
 # Strongest evidence first: a renamed function must claim its old finding before
 # a new function that took over the old name can. Suppressed records pair last,
 # on the weaker identity, because only they can hide a finding without adding one.
-_PASSES: tuple[_Key, ...] = (_unchanged, _moved, _renamed, _edited, _suppressed_same_function)
+_PASSES: tuple[_Key, ...] = (
+    _identical,
+    _unchanged,
+    _moved,
+    _renamed,
+    _edited,
+    _suppressed_same_function,
+)
 
 
 def _pair(
     old: list[SmellRecord], new: list[SmellRecord]
-) -> tuple[list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord]]:
-    """`(pairs, unmatched old, unmatched new)`, each record used at most once."""
+) -> tuple[list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord], set[int]]:
+    """`(pairs, unmatched old, unmatched new, guessed)`, each record used at most once.
+
+    `guessed` holds the `id` of each current record that a pass could only pair by
+    position: several leftovers shared its key, as two functions of one name do.
+    """
     pairs: list[tuple[SmellRecord, SmellRecord]] = []
+    guessed: set[int] = set()
     for key in _PASSES:
+        if key in (_unchanged, _edited):
+            shared = _shared(key, old) | _shared(key, new)
+            guessed |= {id(r) for r in new if key(r) in shared}
         matched, new = _pair_by(key, old, new)
         taken = {id(before) for before, _ in matched}
         old = [r for r in old if id(r) not in taken]
         pairs.extend(matched)
-    return pairs, old, new
+    return pairs, old, new, guessed
+
+
+def _shared(key: _Key, records: list[SmellRecord]) -> set[Hashable]:
+    return {k for k, n in Counter(map(key, records)).items() if n > 1}
 
 
 def _pair_by(

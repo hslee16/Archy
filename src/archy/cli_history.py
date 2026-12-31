@@ -66,6 +66,7 @@ from archy.graph_assemble import (
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
 from archy.history import (
+    commit_timestamp,
     git_metadata,
     read_with_skipped,
     record_warning,
@@ -74,6 +75,7 @@ from archy.history import (
     score_gate,
 )
 from archy.layers_config import discover_config
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -118,7 +120,10 @@ from archy.trend import render_text as render_trend
 @click.option(
     "--record",
     is_flag=True,
-    help="Append this score to .archy/history.jsonl for archy trend.",
+    help=(
+        "Append this score to .archy/history.jsonl for archy trend; "
+        "with --strict, only if it passes."
+    ),
 )
 @click.option(
     "--strict",
@@ -182,6 +187,7 @@ def score(
     )
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
+    record = record and not _gate_failed(gate)
     context = _git_for_record(path, g.graph, record)
     _echo_score(s, gate_view, fmt=fmt, graph=g)
     if record:
@@ -232,7 +238,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     if fmt == "json":
         payload = _score_to_dict(
             current.score,
-            tuple(graph.graph.get("namespace_gaps", ())),
+            scan_caveats(graph).namespace_gaps,
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
@@ -278,14 +284,14 @@ class _GateView(BaseModel):
 def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
     """`graph` is the scanned one `s` was computed from."""
     scan = graph.graph
+    caveats = scan_caveats(graph)
     depth_chain = find_depth_chain(graph)
-    namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
         payload = _score_to_dict(
             s,
-            namespace_gaps,
-            unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
-            unparsed_files=tuple(scan.get("unparsed_files", ())),
+            caveats.namespace_gaps,
+            unreadable_dirs=caveats.unreadable_dirs,
+            unparsed_files=caveats.unparsed_files,
         )
         root = Path(scan["root"])
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
@@ -295,7 +301,7 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    click.echo(_score_to_text(s, namespace_gaps, depth_chain))
+    click.echo(_score_to_text(s, caveats.namespace_gaps, depth_chain))
     if gate is not None:
         click.echo("")
         click.echo(gate.as_text())
@@ -317,7 +323,14 @@ def _record_score(
 ) -> None:
     commit, branch = context
     append_history(
-        history_path, row_from_score(s, commit=commit, branch=branch, internal_only=internal_only)
+        history_path,
+        row_from_score(
+            s,
+            commit=commit,
+            branch=branch,
+            committed_at=commit_timestamp(history_path.parent.parent, commit),
+            internal_only=internal_only,
+        ),
     )
 
 
@@ -653,8 +666,8 @@ def diff(
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
-        "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
-        "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
+        "unreadable_dirs": scan_caveats(g).unreadable_dirs,
+        "unparsed_files": scan_caveats(g).unparsed_files,
     }
     update["since_change"] = since_change(path, since)
     update["depth_chain"] = find_depth_chain(g) if depth_moved(result.score_delta) else None

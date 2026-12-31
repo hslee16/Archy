@@ -29,8 +29,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both sides of the import-linter range split (#1194).
-        python: ["3.10", "3.12"]
+        # Both sides of the import-linter range split (#1194), and the newest
+        # released Python: `requires-python` has no upper bound, and no other
+        # job runs the suite above 3.12 (#1904). Weekly and not on every push,
+        # because a full suite per interpreter per push is the cost CI was
+        # trimmed to avoid (#1887).
+        python: ["3.10", "3.12", "3.15"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

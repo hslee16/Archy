@@ -39,7 +39,8 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
     assert runs[-1] == "uv run --no-sync pytest -q"
     assert "continue-on-error" not in job and "if" not in job
     assert all("continue-on-error" not in step for step in job["steps"])
-    assert set(job["strategy"]["matrix"]["python"]) == {"3.10", "3.12"}
+    # The oldest Python archy supports, the one CI uses, and the newest released.
+    assert set(job["strategy"]["matrix"]["python"]) == {"3.10", "3.12", "3.15"}
     assert workflow["permissions"] == {"contents": "read"}
 
 

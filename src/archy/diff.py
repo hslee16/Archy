@@ -56,7 +56,13 @@ from archy.diff_sets import (
     sdp_violation_set_diff,
     violation_set_diff,
 )
-from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
+from archy.diff_wire import (
+    canonical,
+    expect_dict,
+    expect_float,
+    expect_int,
+    expect_list,
+)
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
 from archy.layers_match import match_layer
@@ -77,6 +83,7 @@ from archy.ratchet import (
     module_paths_for,
     refuse_empty_ref,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_receipt import (
     ScanReceipt,
     current_receipt,
@@ -88,7 +95,8 @@ from archy.score import Score, compute_score
 from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
+from archy.source_files import exists_or_refuse
+from archy.state_paths import guard_state_output, loads_finite, read_saved, reject_forging_strings
 from archy.strict_coverage import scope_fields
 
 
@@ -208,6 +216,7 @@ def take_snapshot(
     reach_graph=None,
     call_weighted: bool = True,
     score: Score | None = None,
+    config: LayerConfig | None = None,
 ) -> CapturedSnapshot:
     """Capture score, cycles, layer, SDP, and required-reach violations from a graph.
 
@@ -232,6 +241,8 @@ def take_snapshot(
     `score` is that graph's score when the caller already has it (the MCP server
     keeps one per index generation, #814); it is used as given, so it must have
     been computed from `graph` with call-weighting on.
+
+    `config` is used in place of the one read from `config_path`.
     """
     if score is None:
         score = compute_score(graph, call_weighted=call_weighted)
@@ -239,7 +250,8 @@ def take_snapshot(
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()
     reach_violations: tuple[ReachViolation, ...] = ()
-    config = _load_config_if_present(config_path, scan_root)
+    if config is None:
+        config = _load_config_if_present(config_path, scan_root)
     rules = None
     if config is not None:
         # The graph with externals, as `check` judges it: a `forbid` into an external
@@ -262,7 +274,7 @@ def take_snapshot(
         internal_edges=SnapshotEdges.of(graph, modules),
         rules=rules,
         receipt=current_receipt(),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
     )
 
 
@@ -357,7 +369,7 @@ def read_snapshot(path: Path) -> Snapshot | None:
     JSON that is not a snapshot raises ValueError. The message names `path`
     and the reason, and tells the caller to re-run `archy snapshot`.
     """
-    if not path.exists():
+    if not exists_or_refuse(path):
         return None
     parsed = _read_payload(path)
     try:
@@ -382,7 +394,7 @@ def _read_text(path: Path) -> str:
 
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
-        payload = json.loads(text)
+        payload = loads_finite(text)
     except (ValueError, RecursionError) as exc:
         # An integer past the str-digit limit is a bare ValueError; nesting too
         # deep to parse is a RecursionError (#1751).
@@ -659,13 +671,16 @@ def _load_config_if_present(config_path: Path | None, scan_root: Path | None) ->
 
 
 def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
-    return {
+    row: dict[str, object] = {
         "modules": list(cycle.modules),
         "edges": [
             {"source": e.source, "target": e.target, "lines": list(e.lines), "path": e.path}
             for e in cycle.edges
         ],
     }
+    if cycle.import_time_known:
+        row["import_time"] = cycle.import_time
+    return row
 
 
 def _violation_to_dict(v: Violation) -> dict[str, object]:
@@ -759,6 +774,7 @@ def _findings_cycles(raw: object) -> list[object]:
             {
                 "modules": sorted(str(m) for m in expect_list(c["modules"])),
                 "edges": sorted(expect_list(c["edges"]), key=canonical),
+                **({"import_time": c["import_time"]} if "import_time" in c else {}),
             }
             for c in (expect_dict(_strip_locations(c)) for c in expect_list(raw))
         ),
@@ -871,7 +887,12 @@ def _cycle_from_dict(d: dict[str, object]) -> Cycle:
         )
         for e in expect_list(d["edges"])
     )
-    return Cycle(modules=tuple(str(m) for m in expect_list(d["modules"])), edges=edges)
+    return Cycle(
+        modules=tuple(str(m) for m in expect_list(d["modules"])),
+        edges=edges,
+        import_time=bool(d.get("import_time", True)),
+        import_time_known="import_time" in d,
+    )
 
 
 def _violation_from_dict(d: dict[str, object]) -> Violation:

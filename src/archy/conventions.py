@@ -228,6 +228,22 @@ class _Census(NamedTuple):
     unreadable: tuple[str, ...]
 
 
+def _imports_by_module(census: _Census) -> dict[str, set[str]]:
+    """The project modules each censused module imports."""
+    aliases = _aliases(census.modules)
+    known = frozenset(census.facts) | aliases.keys()
+    reexports = _reexport_maps(census.modules, known)
+    internal = {m.qualname for m in census.modules} | aliases.keys()
+    return {
+        q: {
+            aliases.get(name, name)
+            for name in _resolved_imports(g, known, reexports, internal=internal)
+        }
+        - {q}
+        for q, g in census.facts.items()
+    }
+
+
 def _collected_module_view(
     module: str, census: _Census, *, include_tests: bool, tests_option: str
 ) -> ModuleView:
@@ -235,13 +251,7 @@ def _collected_module_view(
     facts = census.facts
     f = facts[module]
     shadows = _shadow_roots(m.qualname for m in census.modules)
-    aliases = _aliases(census.modules)
-    known = frozenset(facts) | aliases.keys()
-    reexports = _reexport_maps(census.modules, known)
-    resolved = {
-        q: {aliases.get(name, name) for name in _resolved_imports(g, known, reexports)} - {q}
-        for q, g in facts.items()
-    }
+    resolved = _imports_by_module(census)
     # Complete on both sides. A "does X import Y" question is answered by the
     # presence or ABSENCE of Y here, so a partial list is worse than none.
     # When any module was unparsed, that completeness claim is false (#666).

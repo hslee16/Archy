@@ -30,6 +30,7 @@ def run_trend(path: Path, *, last_n: int) -> list[TrendRow]:
             timestamp=r.timestamp,
             commit=r.commit,
             branch=r.branch,
+            committed_at=r.committed_at,
             internal_only=r.internal_only,
             archy_version=r.archy_version,
             score=TrendRowScore(

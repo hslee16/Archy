@@ -66,7 +66,8 @@ from archy.state_paths import guard_cache_file
 # `type_checking` and more guards set `ImportRef.type_checking` (#1827, #1828); a v11 row would
 # make an edge only a type checker follows a runtime one.
 # v13: an import's module and names are stored in NFKC (#1840).
-SCHEMA_VERSION = 13
+# v14: `shape_hash` / `size` leave layout and literal kind out (#1916).
+SCHEMA_VERSION = 14
 
 # A vacuum rewrites the live rows, so save it for a large cache whose pages are
 # mostly free. Below this floor the freelist is cheaper to reuse on later edits.

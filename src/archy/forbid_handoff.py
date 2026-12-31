@@ -9,7 +9,7 @@ was asked for and produced no verdict.
 archy:owns        Handoff, UnverifiedForbid, no_verdict, still_unverified
 archy:mirrored-by Handoff -> archy.cli_render_check, archy.mcp_runs_brief,
                   archy.mcp_runs_check, no_verdict -> archy.cli_check,
-                  archy.mcp_runs_check
+                  archy.mcp_runs_brief, archy.mcp_runs_check
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ class Handoff(NamedTuple):
             return None
         declared = config.forbid_declared()
         return UnverifiedForbid(
-            what=f"{declared}, but {_TOO_LITTLE[self.subject]}",
+            what=_what(self.subject, declared, coverage),
             remedy=(
                 f"{self.flag} evaluates them transitively via import-linter, which "
                 "sees paths a direct-edge check cannot."
@@ -91,3 +91,34 @@ class Handoff(NamedTuple):
             declared=declared,
             flag=self.flag,
         )
+
+
+def _governs_too_little(coverage: LayerCoverage) -> bool:
+    return bool(
+        coverage.governs_nothing or coverage.governs_no_edges or coverage.exact_pattern_hints
+    )
+
+
+def _unread_edges_phrase(count: int) -> str:
+    noun = "edge" if count == 1 else "edges"
+    verb = "is" if count == 1 else "are"
+    return f"{count} internal {noun} {verb} read by no rule"
+
+
+def _unlayered_modules_phrase(count: int) -> str:
+    noun = "module" if count == 1 else "modules"
+    return f"{count} {noun} match no layer"
+
+
+def _coverage_gap(coverage: LayerCoverage) -> str:
+    ungoverned = coverage.edges_total - coverage.edges_governed
+    if ungoverned:
+        return _unread_edges_phrase(ungoverned)
+    return _unlayered_modules_phrase(len(coverage.unlayered_modules))
+
+
+def _what(subject: Literal["check", "brief"], declared: str, coverage: LayerCoverage) -> str:
+    """Name the coverage gap instead of calling every unlayered module too little."""
+    if _governs_too_little(coverage):
+        return f"{declared}, but {_TOO_LITTLE[subject]}"
+    return f"{declared}, but {_coverage_gap(coverage)}"

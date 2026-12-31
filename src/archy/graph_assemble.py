@@ -37,6 +37,7 @@ from archy.instability import compute_instability
 from archy.parse_models import CallRef, FunctionComplexity, ImportRef, ParseResult
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
+from archy.scan_caveats import ScanCaveats, record_scan_caveats
 
 
 class AssemblyInputs(BaseModel):
@@ -129,18 +130,20 @@ def assemble_from_inputs(
     graph.graph["relative_paths"] = _relative_paths(inputs.resolved_root, modules)
     graph.graph["parse_errors"] = tuple(sorted(parse_errors))
     # The same modules as `parse_errors`, by file: what a verdict names (#1187).
-    graph.graph["unparsed_files"] = _file_names(
-        parse_errors, graph.graph["relative_paths"], modules
-    )
+    unparsed_files = _file_names(parse_errors, graph.graph["relative_paths"], modules)
     entrypoints, entrypoint_errors = _entrypoints(modules, parse_results, inputs)
     # Graph-level, not per-node: a node attribute would reach every node of
     # `archy graph --format json` for the benefit of one `required:` source.
     graph.graph["entrypoints"] = entrypoints
     graph.graph["entrypoint_errors"] = entrypoint_errors
-    graph.graph["namespace_gaps"] = find_namespace_gaps(
-        graph, (inputs.resolved_root, inputs.package_dirs)
+    record_scan_caveats(
+        graph,
+        ScanCaveats(
+            unreadable_dirs=inputs.unreadable_dirs,
+            unparsed_files=unparsed_files,
+            namespace_gaps=find_namespace_gaps(graph, (inputs.resolved_root, inputs.package_dirs)),
+        ),
     )
-    graph.graph["unreadable_dirs"] = inputs.unreadable_dirs
     return graph
 
 
@@ -278,8 +281,8 @@ def _add_call_edges(
     # routing first. Call edges land on the longest internal qualname prefix
     # of (alias_target + chain), which can be deeper than the import edge
     # (e.g. `import pkg; pkg.sub.foo()` adds a call edge to pkg.sub even
-    # when imports only edged to pkg) - that depth differential is the
-    # whole point of LocAgent's invoke-edges signal.
+    # when imports only edged to pkg) - resolving the call to the deepest
+    # internal qualname keeps the call edge tied to the module that defines it.
     for m in modules:
         result = parse_results[m.qualname]
         if result.calls:

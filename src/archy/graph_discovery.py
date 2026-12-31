@@ -43,7 +43,7 @@ from archy.graph_models import (
     ScanTooLargeError,
 )
 from archy.graph_ref_scan import current_ref
-from archy.source_files import refusal
+from archy.source_files import refusal, require_enterable
 
 
 def validate_extra_roots(
@@ -395,6 +395,7 @@ def _discover(
     ``.py`` twin are recorded as internal leaf modules so imports of them
     resolve to the leaf rather than collapsing onto the package (#665).
     """
+    require_enterable(root)
     validate_extra_roots(root, extra_roots)
     walk = _walk_directories(root, ignored, extra_roots)
     unreadable = walk.unreadable

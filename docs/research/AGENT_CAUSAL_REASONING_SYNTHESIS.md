@@ -72,20 +72,27 @@ single most quotable claim.
 
 ## 3. Does the 2025-2026 literature support the thesis? Mostly yes, with one caveat
 
-**Causal reasoning is genuinely the weak axis (supports the thesis).** Fresh benchmarks find LLMs
+**Causal reasoning is genuinely the weak axis (supports the thesis).** A NeurIPS 2024 benchmark study finds LLMs
 perform "level-1" causal reasoning, essentially pattern recall over causal-sounding language, and
-drop sharply on held-out causal tasks; "most lack genuine comprehension of causal mechanisms"
-([*Unveiling Causal Reasoning in LLMs: Reality or Mirage?*][mirage], arXiv 2506.21215). The
+show "a significant performance drop" on a benchmark whose text is, in the paper's words, "fresh
+and nearly unseen" for the models. The paper's abstract: "LLMs are only capable of performing
+shallow (level-1) causal reasoning, primarily attributed to the causal knowledge embedded in their
+parameters, but they lack the capacity for genuine human-like (level-2) causal reasoning"
+([*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage], arXiv
+2506.21215, NeurIPS 2024). The
 transformer autoregression objective is not inherently causal. This is direct empirical backing for
 "they predict tokens, not consequences."
 
-**Functional tests pass while architecture rots (supports the thesis, and is archy's exact niche).**
-ICSE 2026 work and the agentic-architecture literature converge on a finding archy was built around:
-"agent-generated code can pass functional tests while violating architectural patterns, so you should
-test for architectural conformance explicitly, not just for correct outputs"
-([*Architecture Without Architects*][arch-without], arXiv 2604.04990; the
-[Architecture Fitness Function][fitness] pattern). Incorporating architectural documentation /
-constraints measurably improves conformance and modularity, not just correctness.
+**Structural correctness needs its own check (supports the thesis, and is archy's exact niche).**
+Two sources argue that architecture has to be checked explicitly and is not covered by behavioural
+tests. Both are argument, not measurement. [*Architecture Without Architects*][arch-without] (arXiv
+2604.04990) is a position paper that "combines a tool survey with an illustrative case study"; it
+argues that agents make architectural decisions that almost no one reviews as such, and proposes that "a conformance
+layer could compare the dependency graph of generated code against declared constraints". The
+[Architecture Fitness Function][fitness] page, a pattern-catalogue entry, puts it as "Tests verify
+behavioral correctness; fitness functions verify structural correctness." That agent-written code
+can pass its tests while violating the architecture is this note's inference from the two; neither
+source says it, and neither measures an improvement in conformance or modularity.
 
 **The benchmark-to-production gap is real (supports the thesis).** SWE-bench Verified passes 80%+
 for frontier models, but the same models score ~23% on SWE-bench Pro (held-out, multi-step,
@@ -97,13 +104,17 @@ that follows: evaluation should "measure real system behaviour, not synthetic be
 explicit failure-mode and longitudinal-drift tracking. That is the right shape for §10's open
 question, an archy-specific behavioural evaluation rather than another leaderboard number.
 
-**The KG-grounding result is the constructive lever (this is the actionable part).** The same
-literature that documents the causal weakness also documents the fix: grounding LLM reasoning in an
-**external structured graph** improves multi-hop reasoning and reduces hallucination, because the
-graph "acts as an external memory that grounds model responses in factual relationships"
-([*Grounding LLM Reasoning with Knowledge Graphs*][kg-ground], arXiv 2502.13247;
-[*Graph-based Agent Memory*][graph-mem], arXiv 2602.05665; the Mind Map construct in
-[*Agentic Reasoning*][agentic-reason], arXiv 2502.04644). **An import/call dependency graph is
+**Graph grounding is the constructive lever (this is the actionable part).** A separate line of
+work points at a fix: grounding LLM reasoning in an **external structured graph**. What each source
+supports differs. [*Grounding LLM Reasoning with Knowledge Graphs*][kg-ground] (arXiv 2502.13247)
+measures accuracy on a graph-reasoning benchmark, "at least 26.5% improvement over CoT baselines";
+it does not measure hallucination. [*Graph-based Agent Memory*][graph-mem] (arXiv 2602.05665) is a
+survey, and states without measuring that "Graph structures excel at precision and multi-hop
+reasoning" and that grounding outputs in structured memory mitigates hallucination. The Mind Map
+construct in [*Agentic Reasoning*][agentic-reason] (arXiv 2502.04644, ACL 2025) describes the graph
+as memory in these words: "it can query the
+Mind-Map as an external memory to retrieve relevant information and continue reasoning seamlessly".
+**An import/call dependency graph is
 exactly such a structure for the one causal sub-domain archy owns.** archy does not need the model to
 *become* a causal reasoner; it needs to *supply the causal model* the model lacks. This is the
 single most important reframing in this note.
@@ -111,9 +122,14 @@ single most important reframing in this note.
 **The one caveat (steelman against the thesis).** "Agents cannot maintain systems" is too absolute.
 The empirical record shows agents *can* maintain real systems **when wrapped in rigorous process**:
 explicit planning, accumulated-learning files ("every mistake becomes a rule"), and aggressive
-verification, with Anthropic reporting ~90% of Claude Code written by Claude Code and Nubank's
-multi-million-LOC migration via Devin ([*Agentic Refactoring: An Empirical Study*][agentic-refactor],
-arXiv 2511.04824; [Mason, *Coherence Through Orchestration, Not Autonomy*][mason]). The honest
+verification. A blog post reports that "At Anthropic, ~90% of Claude Code is written by Claude Code
+itself" and that Nubank used Devin for a multi-million-LOC ETL migration
+([Mason, *AI Coding Agents in 2026: Coherence Through Orchestration, Not Autonomy*][mason]; a
+practitioner's essay, not a study). Separately, a mining study finds agents refactoring in
+open-source Java projects, "analyzing 51 412 refactoring instances across 12 256 pull requests and
+14 998 commits" ([*Agentic Refactoring: An Empirical Study*][agentic-refactor], arXiv 2511.04824
+v2, accepted to TOSEM; v1 counted 15 451 instances); it says nothing about process, Anthropic or
+Nubank. The honest
 restatement is not "agents cannot maintain systems" but "**agents maintain systems only as well as
 the verification scaffolding around them.**" That restatement is *more* favourable to archy, not
 less: archy is a piece of that scaffolding (the structural-conformance verifier), and its value
@@ -211,8 +227,9 @@ the baseline score per axis, and the top-5 highest-`edit_risk` modules ("treat t
 
 ### 6.C Causal narrative on `archy_impact`  [REFRAME]
 
-The KG-grounding literature is explicit that the graph helps most when it supplies the **"because,"**
-the relationship path, not just the node set. `archy_impact` returns the impacted set; it could also
+This note's reading of the graph-grounding work (§3) is that a graph helps most when it supplies
+the **"because,"** the relationship path, not just the node set; the cited papers do not test that
+directly. `archy_impact` returns the impacted set; it could also
 return the **shortest import path** from the changed module to each high-value impacted module, with
 line numbers (the data is already on the edges). "Editing `auth.tokens` can affect `billing.invoice`
 *because* `billing.invoice -> auth.session -> auth.tokens` (lines 12, 47)." That converts a retrieval
@@ -249,13 +266,29 @@ not just a CodeScene-lineage nicety.
 
 ## 7. Question 2: improving human judgment over agent changes
 
-The 2025-2026 review literature is the strongest evidence that this is the higher-value question
-right now. AI-authored PRs wait ~4.6x longer for review pickup and are accepted at 32.7% vs 84.4% for
-human PRs; a 90% rise in AI adoption tracked a 91% rise in review time and a 154% rise in PR size;
-agent-authored changes carry higher long-term churn; and "engineers are increasingly reviewing
-outputs instead of understanding behaviour end to end" ([*These Aren't the Reviews You're Looking
-For*][reviews], arXiv 2605.02273; [*Early-Stage Prediction of Review Effort in AI-Generated PRs*][effort],
-arXiv 2601.00753, MSR 2026). The bottleneck has moved from writing to **reading and judging**. The
+The 2025-2026 evidence on review points the same way, and it is of two kinds that should not be
+read as one.
+
+- **Two mining studies of the AIDev dataset.** [*These Aren't the Reviews You're Looking
+  For*][reviews] (arXiv 2605.02273, accepted to EASE 2026) finds that most AI-generated PRs receive no review, and that
+  where there is review it is mostly by agents: "Of 39,122 total review comments, 71.58% (28,004) are
+  authored by agents and 28.42% (11,118) by humans". [*Early-Stage Prediction of Review Effort in
+  AI-Generated PRs*][effort] (arXiv 2601.00753 v3, the corrected version of an MSR 2026 paper)
+  studies 33,707 agent-authored PRs: 28.3% are merged
+  within one minute of creation, and a model using only creation-time signals finds 76% of the
+  high-effort PRs in the top 20% it ranks.
+- **Vendor reports, not papers.** LinearB's 2026 benchmarks report, "created from an analysis of
+  8.1+ million pull requests from 4,800+ organizations worldwide", says "AI PRs wait 4.6x longer
+  before review – but are reviewed 2x faster once picked up" and that acceptance is "significantly
+  lower than manual PRs (32.7% vs. 84.4%)" ([LinearB][linearb]; the landing page was read, not the
+  report behind it). Faros AI, "Drawing on telemetry from over 10,000 developers across 1,255
+  teams", reports that with AI adoption "PR review time increases 91%" alongside "a 154% increase in
+  average PR size" ([Faros AI][faros]). Faros presents both as findings of its own report. The
+  Mason essay above gives the same figures as Google's 2025 DORA report; that report was not opened
+  here. Note that 154% is a rise in average PR size alongside AI
+  adoption, not a comparison of agent PRs with human PRs.
+
+On that evidence the bottleneck has moved from writing to **reading and judging**. The
 article's own "Related Work" makes the same point: the real gains from AI are in the shared work of
 review and coordination, not individual coding speed. archy's contribution to human judgment is to
 **route scarce attention to the causally-consequential parts of a large diff.**
@@ -276,7 +309,7 @@ review brief ranked for a human reader:
   integration semantics are out of scope, so do not treat a clean archy brief as a clean review.
 
 This is the structural analogue of the MSR-2026 "predict review effort" work: archy supplies a
-*structural* effort estimate and an attention ranking, so a human reviewing a 154%-larger AI PR
+*structural* effort estimate and an attention ranking, so a human reviewing a large AI-assisted PR
 spends their limited judgment where propagation is highest.
 
 - **Anti-theater test:** the reviewer opens the three modules archy ranked first and finds the real
@@ -367,8 +400,9 @@ distinction between "needs evidence" and "needs filing" stays clear.
    state). The empirical work (commit-size normalization plus a threshold sweep to drive the
    false-positive rate low) is the gate.
 3. **The KG-grounding evidence is about factual QA, not code dependency graphs.** The papers cited in
-   §3-§4 (arXiv 2502.13247, 2602.05665) ground reasoning in knowledge graphs to improve multi-hop QA
-   and reduce hallucination. The transfer to *code* dependency graphs is plausible but unverified in
+   §3-§4 are about knowledge graphs: arXiv 2502.13247 measures accuracy on a graph-reasoning
+   benchmark, and arXiv 2602.05665 is a survey that asserts, without measuring, gains in multi-hop
+   reasoning and less hallucination. The transfer to *code* dependency graphs is plausible but unverified in
    that literature; question 1 above is how archy would actually test the transfer on itself.
 
 ### Capture-able follow-ups (proposals filed as a result of this note)
@@ -403,7 +437,7 @@ Source articles:
 
 Causal reasoning in LLMs:
 
-- [*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage] (arXiv 2506.21215)
+- [*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage] (arXiv 2506.21215, NeurIPS 2024)
 
 Grounding reasoning in external structured graphs:
 
@@ -422,12 +456,12 @@ Benchmark-to-production gap:
 
 Human review burden for AI-authored changes:
 
-- [*These Aren't the Reviews You're Looking For: How Humans Review AI-Generated Pull Requests*][reviews] (arXiv 2605.02273)
-- [*Early-Stage Prediction of Review Effort in AI-Generated Pull Requests*][effort] (arXiv 2601.00753, MSR 2026)
+- [*These Aren't the Reviews You're Looking For: How Humans Review AI-Generated Pull Requests*][reviews] (arXiv 2605.02273, EASE 2026)
+- [*Early-Stage Prediction of Review Effort in AI-Generated Pull Requests*][effort] (arXiv 2601.00753 v3, the corrected version of the MSR 2026 paper)
 
 Counter-evidence (agents can maintain systems with rigorous process):
 
-- [*Agentic Refactoring: An Empirical Study of AI Coding Agents*][agentic-refactor] (arXiv 2511.04824)
+- [*Agentic Refactoring: An Empirical Study of AI Coding Agents*][agentic-refactor] (arXiv 2511.04824 v2, TOSEM)
 - [Mason, *AI Coding Agents in 2026: Coherence Through Orchestration, Not Autonomy*][mason]
 
 archy's own prior synthesis (this note builds on, does not replace):
@@ -446,6 +480,8 @@ archy's own prior synthesis (this note builds on, does not replace):
 [fitness]: https://aipatternbook.com/architecture-fitness-function
 [tianpan]: https://tianpan.co/blog/2026-04-09-agentic-coding-production-swebench-gap
 [reviews]: https://arxiv.org/html/2605.02273v1
-[effort]: https://arxiv.org/pdf/2601.00753
-[agentic-refactor]: https://arxiv.org/html/2511.04824v1
+[effort]: https://arxiv.org/abs/2601.00753v3
+[agentic-refactor]: https://arxiv.org/abs/2511.04824v2
 [mason]: https://mikemason.ca/writing/ai-coding-agents-jan-2026/
+[linearb]: https://linearb.io/resources/software-engineering-benchmarks-report
+[faros]: https://www.faros.ai/blog/ai-software-engineering

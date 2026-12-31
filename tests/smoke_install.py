@@ -2,7 +2,8 @@
 
 Run after `pip install` has placed `archy` on PATH. Creates fixture projects in
 a temp directory and exercises the installed console script and the installed
-MCP server end to end.
+MCP server end to end. One fixture is a git repository, so the commands that
+read history run on every operating system the workflow covers (#1904).
 
 This runs against a BUILT WHEEL in a clean venv, which is the only place some
 failures are visible: the unit suite runs from source against a dev environment
@@ -227,6 +228,84 @@ def _check_commands(archy_path: str, pkg: Path, root: Path) -> int:
     return 0
 
 
+def _git(repo: Path, *args: str) -> None:
+    # Identity and line endings are pinned on the command line: a runner has no
+    # user configured, and Windows git would otherwise rewrite the files.
+    pinned = ("-c", "user.name=smoke", "-c", "user.email=smoke@example.invalid")
+    pinned += ("-c", "commit.gpgsign=false", "-c", "core.autocrlf=false")
+    subprocess.run(["git", *pinned, *args], cwd=repo, check=True, capture_output=True)
+
+
+def _make_history_fixture(root: Path) -> Path:
+    """A repository with two commits; the second changes three source files.
+
+    `pricing` and `checkout` are joined by an import, and `billing` by nothing,
+    so the pair `billing <-> pricing` is coupling only the history can show.
+    """
+    repo = root / "hist"
+    orders = repo / "shop" / "orders"
+    orders.mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "shop" / "__init__.py").write_text("")
+    (orders / "__init__.py").write_text("")
+    (orders / "pricing.py").write_text("def price(n):\n    return n * 2\n")
+    (orders / "checkout.py").write_text(
+        "from shop.orders.pricing import price\n\n\ndef total(n):\n    return price(n)\n"
+    )
+    (repo / "shop" / "billing.py").write_text("RATE = 1\n")
+    (repo / "tests" / "test_checkout.py").write_text(
+        "from shop.orders.checkout import total\n\n\ndef test_total():\n    assert total(1) == 2\n"
+    )
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "first")
+    (orders / "pricing.py").write_text("def price(n):\n    return n * 3\n")
+    (orders / "checkout.py").write_text(
+        "from shop.orders.pricing import price\n\n\ndef total(n):\n    return price(n) + 0\n"
+    )
+    (repo / "shop" / "billing.py").write_text("RATE = 2\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "second")
+    return repo
+
+
+# Each command reads paths from git (always forward slashes) and joins them to
+# paths from the filesystem (backslashes on Windows). The text looked for is
+# only there when the join worked: a module name, or a count of files.
+_HISTORY_COMMANDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("diff", ".", "--since", "HEAD~1"), "3 Python file(s) differ from HEAD~1"),
+    (("affected", ".", "--since", "HEAD~1"), "tests.test_checkout"),
+    (("affected", ".", "--since", "HEAD~1"), "shop.orders.pricing"),
+    (("hotspots", "."), "shop.orders.pricing"),
+    (
+        ("coupling", ".", "--min-support", "1", "--min-confidence", "0.1"),
+        "shop.billing <-> shop.orders.pricing",
+    ),
+    # No finding exists in this fixture, so this one shows only that the churn
+    # pass ran to the end, not that it matched a file.
+    (("health", ".", "--churn"), "churn-weighted"),
+)
+
+
+def _check_history_commands(archy_path: str, root: Path) -> int:
+    """The commands that read git history, which ran on Linux only (#1904)."""
+    if shutil.which("git") is None:
+        print("FAIL: `git` not on PATH; the history commands cannot be checked", file=sys.stderr)
+        return 1
+    repo = _make_history_fixture(root)
+    for args, expected in _HISTORY_COMMANDS:
+        label = f"`archy {' '.join(args)}`"
+        proc = _run(archy_path, *args, cwd=repo)
+        if proc.returncode != 0:
+            return _fail(label, proc)
+        if expected not in proc.stdout:
+            print(f"FAIL: {label} output is missing {expected!r}", file=sys.stderr)
+            print(proc.stdout, proc.stderr, file=sys.stderr)
+            return 1
+        print(f"OK   {label} names {expected!r}")
+    return 0
+
+
 def main() -> int:
     archy_path = shutil.which("archy")
     if archy_path is None:
@@ -242,6 +321,8 @@ def main() -> int:
         if (rc := _check_commands(archy_path, pkg, root)) != 0:
             return rc
         if (rc := _check_gate_exit_codes(archy_path, root)) != 0:
+            return rc
+        if (rc := _check_history_commands(archy_path, root)) != 0:
             return rc
         if (rc := _check_mcp_surface(archy_path, root)) != 0:
             return rc

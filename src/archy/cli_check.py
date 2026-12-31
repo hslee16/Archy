@@ -49,7 +49,6 @@ from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import LayerConfigError
-from archy.graph_namespace import NamespaceGap
 from archy.layers_check import (
     compute_coverage,
     find_reach_violations,
@@ -58,6 +57,7 @@ from archy.layers_check import (
 )
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage, ReachViolation, SdpViolation, Violation
+from archy.scan_caveats import NamespaceGap, scan_caveats
 from archy.scan_config import (
     scan_kwargs,
 )
@@ -232,9 +232,9 @@ def _check_scan(
         reach_violations=tuple(reach_violations),
         sdp_violations=sdp_violations,
         presence_fails=presence_fails,
-        namespace_gaps=tuple(g.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(g.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(g.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(g).namespace_gaps,
+        unreadable_dirs=scan_caveats(g).unreadable_dirs,
+        unparsed_files=scan_caveats(g).unparsed_files,
         unmatched_excludes=unmatched_excludes(
             path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
         ),
@@ -265,6 +265,8 @@ def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
             reason = no_verdict(cli_handoff("check").flag, error)
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
+    elif not checked and reason is None and (error := _no_verdict_error(run.contracts)) is not None:
+        reason = no_verdict(cli_handoff("check").flag, error)
     return checked, reason
 
 

@@ -6,9 +6,7 @@ not import the scan and comparison behind them.
 archy:owns        CycleSetDiff, DiffSummary, DiffSummaryItem, ReachViolationSetDiff,
                   ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved,
                   removed_of
-archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_sets, archy.diff_summary,
-                  archy.score_compare_models, archy.simulate_models,
-                  DiffSummary -> archy.cli_render_common, archy.diff,
+archy:mirrored-by DiffSummary -> archy.cli_render_common, archy.diff,
                   archy.diff_summary, archy.simulate, archy.simulate_models,
                   ReachViolationSetDiff -> archy.diff, archy.diff_sets,
                   archy.diff_summary, archy.score_compare_models,
@@ -65,6 +63,11 @@ class CycleSetDiff(BaseModel):
     # Baseline cycles whose modules all sit in a larger `added` cycle. They got
     # worse, so they are not `resolved` (#1560).
     grown: tuple[Cycle, ...] = ()
+    # Cycles on both sides, as `current` has them, that gained or lost a path of
+    # import-time edges (#1919). Report only. A baseline that did not record it
+    # lists neither.
+    became_import_time: tuple[Cycle, ...] = ()
+    became_deferred: tuple[Cycle, ...] = ()
     # Members of the `resolved` cycles that the baseline scanned and the current
     # scan does not (deleted, renamed, moved or newly excluded). Losing a module
     # also makes its cycle read as resolved; this says which did (#1264). Empty
