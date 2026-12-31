@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import git_command, git_env, scratch_index
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -124,7 +124,9 @@ class InvalidSinceError(ArgumentRefusal):
         )
 
 
-def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+def _run_git(
+    repo: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run `git -C repo args`, capturing text output.
 
     ``surrogateescape`` round-trips non-UTF8 path bytes instead of crashing the
@@ -139,7 +141,7 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
         text=True,
         errors="surrogateescape",
         check=check,
-        env=git_env(),
+        env=git_env() if env is None else env,
     )
 
 
@@ -563,8 +565,10 @@ def changed_files_since(root: Path, ref: str) -> ChangedPython:
 
 def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     repo = require_commit(root, ref)
-    diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
-    untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    with scratch_index(repo) as env:
+        diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--", env=env)
+        # The listing reads the same copy, so both answers come from one index.
+        untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z", env=env)
     present, removed = _status_paths(iter(diff))
     present.update(untracked)
     for path, old in _gitlinks(repo, ref).items():
@@ -621,25 +625,24 @@ def _submodule_changes(repo: Path, path: str, old: str) -> tuple[set[str], set[s
     new = head.stdout.strip()
     # Committed since the recorded gitlink, then in the working tree, then staged.
     committed = [("--name-status", "-z", "-M", old, new)] if new != old else []
-    for args in (
-        *committed,
-        ("--name-status", "-z", "-M", "HEAD"),
-        ("--cached", "--name-status", "-z", "-M", "HEAD"),
-    ):
-        moved, gone = _status_paths(iter(_git_z_optional(sub, "diff", *args)))
-        present.update(f"{path}/{name}" for name in moved)
-        removed.update(f"{path}/{name}" for name in gone)
-    present.update(
-        f"{path}/{name}"
-        for name in _git_z_optional(sub, "ls-files", "--others", "--exclude-standard", "-z")
-    )
+    with scratch_index(sub) as env:
+        for args in (
+            *committed,
+            ("--name-status", "-z", "-M", "HEAD"),
+            ("--cached", "--name-status", "-z", "-M", "HEAD"),
+        ):
+            moved, gone = _status_paths(iter(_git_z_optional(sub, "diff", *args, env=env)))
+            present.update(f"{path}/{name}" for name in moved)
+            removed.update(f"{path}/{name}" for name in gone)
+        untracked = ("ls-files", "--others", "--exclude-standard", "-z")
+        present.update(f"{path}/{name}" for name in _git_z_optional(sub, *untracked, env=env))
     return present, removed
 
 
-def _git_z_optional(repo: Path, *args: str) -> list[str]:
+def _git_z_optional(repo: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
     """`git -C repo args` as NUL-delimited fields, or [] when git refuses."""
     try:
-        proc = _run_git(repo, *args, check=False)
+        proc = _run_git(repo, *args, check=False, env=env)
     except FileNotFoundError:
         return []
     if proc.returncode != 0:
@@ -658,8 +661,8 @@ def git_visible_python(root: Path) -> frozenset[str]:
     return frozenset(names.spell(name) for name in _git_z(root, *listed))
 
 
-def _git_z(repo: Path, *args: str) -> list[str]:
-    return [part for part in _run_git(repo, *args).stdout.split("\0") if part]
+def _git_z(repo: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
+    return [part for part in _run_git(repo, *args, env=env).stdout.split("\0") if part]
 
 
 def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> tuple[str, ...]:

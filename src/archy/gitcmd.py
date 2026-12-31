@@ -4,13 +4,17 @@ archy runs git inside the repository it analyses, and that repository's own
 `.git/config` can tell git to start another program. Every call is built here so
 those settings are switched off in one place.
 
-archy:owns        git_command, git_env
+archy:owns        git_command, git_env, scratch_index
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
+import shutil
 import subprocess
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 # Command-line `-c` outranks every config file.
@@ -61,6 +65,41 @@ def git_env() -> dict[str, str]:
     env["GIT_NO_LAZY_FETCH"] = "1"
     env["GIT_ALLOW_PROTOCOL"] = "none"
     return env
+
+
+@contextlib.contextmanager
+def scratch_index(repo: Path) -> Iterator[dict[str, str]]:
+    """The environment for a `git diff` against the working tree that must leave
+    the repository as it found it.
+
+    Such a diff refreshes the index's record of file times and writes `.git/index`
+    back when one changed (#1803). `--no-optional-locks` does not stop that, and
+    the settings that do make git list every touched file as modified. So git is
+    pointed at a copy of the index: it refreshes the copy, and the answer is the
+    one it would have given.
+    """
+    found = subprocess.run(
+        git_command(repo, "rev-parse", "--git-path", "index"),
+        capture_output=True,
+        text=True,
+        errors="surrogateescape",
+        check=False,
+        env=git_env(),
+    )
+    if found.returncode != 0:
+        # Not a repository git can read: there is no index for it to write.
+        yield git_env()
+        return
+    with tempfile.TemporaryDirectory(prefix="archy-index-") as scratch:
+        copy = Path(scratch) / "index"
+        with contextlib.suppress(FileNotFoundError):
+            # A repository with nothing staged has no index; git then starts the
+            # copy from nothing, and still does not create the real one.
+            # With its time: git trusts a file's recorded size and time only when
+            # the index is newer than them, so a copy stamped "now" would hide an
+            # edit made in the same second as the last commit.
+            shutil.copy2(repo / found.stdout.rstrip("\n"), copy)
+        yield {**git_env(), "GIT_INDEX_FILE": str(copy)}
 
 
 def git_command(repo: Path, *args: str) -> list[str]:
