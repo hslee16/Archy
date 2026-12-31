@@ -225,6 +225,8 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))
     if result.baseline_findings_only:
         lines.append("# sdp: not compared (the baseline records findings only)")
+    elif result.sdp_enabled is False and result.baseline_sdp_enabled:
+        lines.append("# sdp: not compared (the baseline checked it; `sdp.enabled` is off now)")
     return lines
 
 

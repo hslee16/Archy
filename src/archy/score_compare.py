@@ -192,6 +192,7 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
         "cycles": report.cycles,
         "violations": report.violations,
         "sdp_violations": report.sdp_violations,
+        "sdp_enabled": report.sdp_enabled,
         "required_violations": report.required_violations,
         "smells": report.smells,
         "base": _axes(before),
