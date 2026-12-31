@@ -63,3 +63,78 @@ def test_mcp_diff_reports_a_dead_section(project: Path):
     assert error is not None
     assert "nomatch/**" in error
     assert "matches no Python file" in error
+
+
+# A section that is new since the baseline (#1835). The limits then differ from the
+# baseline's, so the tree is not measured; the section is still checked.
+
+NEW_SECTION = {
+    "matches no Python file": '    "nomatch/**":\n',
+    "matches only files an earlier section claims": '    "pkg/**":\n' + '    "pkg/m.py":\n',
+}
+LIVE = '    "pkg/**":\n'
+LIMITS = '      smells:\n        "Complex Conditional": {enabled: false}\n'
+
+
+def _sections(globs: str) -> str:
+    return "health:\n  paths:\n" + "".join(line + LIMITS for line in globs.splitlines(True))
+
+
+@pytest.fixture
+def no_sections(project: Path) -> Path:
+    """`project` whose committed config has no `health.paths` section."""
+    (project / "archy.yaml").write_text("health: {}\n")
+    git(project, "commit", "-q", "-a", "-m", "no sections")
+    return project
+
+
+@pytest.mark.parametrize("why", NEW_SECTION)
+@pytest.mark.parametrize("strict", [[], ["--strict", "--strict-smells"]])
+def test_diff_since_refuses_a_dead_section_the_ref_did_not_have(
+    no_sections: Path, why: str, strict: list[str]
+):
+    (no_sections / "archy.yaml").write_text(_sections(NEW_SECTION[why]))
+
+    result = CliRunner().invoke(main, ["diff", str(no_sections), "--since", "HEAD", *strict])
+
+    assert result.exit_code == 2, result.output
+    assert why in result.output
+    assert "not compared" not in result.output
+
+
+@pytest.mark.parametrize("kind", [[], ["--findings-only"]], ids=["full", "no smells stored"])
+def test_diff_refuses_a_dead_section_a_baseline_file_did_not_have(
+    no_sections: Path, kind: list[str]
+):
+    baseline = no_sections / "base.json"
+    stored = CliRunner().invoke(main, ["snapshot", str(no_sections), "--out", str(baseline), *kind])
+    assert stored.exit_code == 0, stored.output
+    (no_sections / "archy.yaml").write_text(_sections(NEW_SECTION["matches no Python file"]))
+
+    result = CliRunner().invoke(main, ["diff", str(no_sections), "--baseline", str(baseline)])
+
+    assert result.exit_code == 2, result.output
+    assert "matches no Python file" in result.output
+
+
+def test_mcp_diff_reports_a_dead_section_the_ref_did_not_have(no_sections: Path):
+    (no_sections / "archy.yaml").write_text(_sections(NEW_SECTION["matches no Python file"]))
+
+    _, structured = call_tool(
+        create_server(), "archy_diff", {"path": str(no_sections), "since": "HEAD", "strict": True}
+    )
+
+    assert structured is not None
+    error = structured.get("error") or structured.get("result", {}).get("error")
+    assert error is not None
+    assert "matches no Python file" in error
+
+
+def test_a_working_section_the_ref_did_not_have_is_still_only_not_compared(no_sections: Path):
+    """The control: the refusal is for a section that reaches no file, not for any new one."""
+    (no_sections / "archy.yaml").write_text(_sections(LIVE))
+
+    result = CliRunner().invoke(main, ["diff", str(no_sections), "--since", "HEAD"])
+
+    assert result.exit_code == 0, result.output
+    assert "smells not compared" in result.output

@@ -76,7 +76,7 @@ from archy.history import (
     row_to_dict,
     score_gate,
 )
-from archy.layers_config import discover_config, health_rules
+from archy.layers_config import discover_config
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -457,12 +457,7 @@ def _capture_current(path: Path) -> CapturedSnapshot:
 def _measured_or_exit(baseline, current, path: Path, *, since: str | None):
     """`measured_for` with a bad `health.paths` section reported as the CLI refusal."""
     try:
-        return measured_for(
-            baseline.smells,
-            current,
-            lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
-            health_rules(path),
-        )
+        return measured_for(baseline.smells, current, path, git_visible=since is not None)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
