@@ -60,7 +60,7 @@ def index_sync(path: Path) -> None:
         # reparses every changed file, so a stray 40k-file vendored dir would
         # wedge here too even though it never builds the graph (#216).
         if limit and len(modules) > limit:
-            raise click.ClickException(str(ScanTooLargeError(len(modules), path.resolve(), limit)))
+            raise ScanTooLargeError(len(modules), path.resolve(), limit)
         try:
             _results, stats = sync_index(conn, modules)
         except sqlite3.DatabaseError as exc:
