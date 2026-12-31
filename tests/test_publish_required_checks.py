@@ -41,7 +41,7 @@ class Api:
     """Answers the two endpoints; each poll of the check runs takes the next answer."""
 
     def __init__(
-        self, polls: list[list[dict]], rules: object = RULES, where: str = "behind"
+        self, polls: list[list[dict]], rules: object = RULES, where: object = "behind"
     ) -> None:
         self.polls, self.rules, self.slept = polls, rules, []
         self.where = where
@@ -80,12 +80,11 @@ def test_a_green_commit_that_is_not_on_main_stops_the_release(where):
     assert api.asked == [f"{BASE}/compare/main...abc"]  # nothing else is worth asking
 
 
-def test_a_compare_answer_without_a_status_is_an_error_not_a_pass():
-    def get(url: str) -> object:
-        return {"message": "Not Found"} if "compare" in url else RULES
-
-    with pytest.raises(rc.ChecksError):
-        rc.gate(rc.Repo(get, BASE), "abc", "main", rc.Pace(0, 1))
+@pytest.mark.parametrize("where", [None, 3, ["behind"]])
+def test_a_compare_answer_without_a_status_is_an_error_not_a_pass(where):
+    """Everything else about the commit is green, so only this can stop it."""
+    with pytest.raises(rc.ChecksError, match="compare"):
+        Api([GREEN], where=where).gate()
 
 
 def test_a_newer_cancelled_or_neutral_run_is_not_set_aside_like_a_skipped_one():
