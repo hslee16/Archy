@@ -189,9 +189,10 @@ def score(
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
     record_skipped = _strict_record_skipped(record, _gate_failed(gate))
-    context = _git_for_record(path, g.graph, record and record_skipped is None)
+    recording = record and record_skipped is None
+    context = _git_for_record(path, g.graph, recording)
     _echo_score(s, gate_view, fmt=fmt, graph=g, record_skipped=record_skipped)
-    if record and record_skipped is None:
+    if recording:
         _record_score(s, history_path, context, internal_only=internal_only)
     if _gate_failed(gate):
         sys.exit(1)
