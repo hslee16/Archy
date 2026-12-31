@@ -195,7 +195,11 @@ def _forbid_unknown_tool_arguments(server: Server) -> None:
         strict_model = type(
             old_model.__name__,
             (old_model,),
-            {"model_config": ConfigDict(arbitrary_types_allowed=True, extra="forbid")},
+            {
+                # `type()` would otherwise record the metaclass's module, `abc`.
+                "__module__": __name__,
+                "model_config": ConfigDict(arbitrary_types_allowed=True, extra="forbid"),
+            },
         )
         meta.arg_model = strict_model
 

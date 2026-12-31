@@ -172,11 +172,12 @@ jobs:
 
       # The CLI never builds the MCP server, so the step above stayed green
       # while `archy mcp` died at startup on pydantic 2.11.0 to 2.11.3 (#1879).
-      # These tests speak real stdio to the server.
+      # The first file speaks real stdio to the server; the second checks that
+      # each tool still refuses an unknown argument there.
       - name: Start the MCP server on the lowest versions
         run: |
           uv pip install --python /tmp/lowest/bin/python pytest pytest-snapshot
-          /tmp/lowest/bin/python -m pytest tests/test_mcp_protocol.py
+          /tmp/lowest/bin/python -m pytest tests/test_mcp_protocol.py tests/test_mcp_surface.py
 
   # The lockfile pins ONE mcp major, so every job above proves archy works on
   # exactly the version a user installing from PyPI probably does not get. That

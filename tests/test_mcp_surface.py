@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from archy.mcp import (
     create_server,
@@ -95,6 +95,14 @@ def test_every_tool_argument_model_refuses_an_unknown_key():
 
     for tool in tools:
         model = tool.fn_metadata.arg_model
+        (generated,) = model.__bases__
+        assert issubclass(generated, BaseModel)
+        # Still the generated model in every other respect: its fields, the name
+        # the advertised schema uses as its title, and a module of archy's own.
+        assert "path" in model.model_fields, tool.name
+        assert list(model.model_fields) == list(generated.model_fields), tool.name
+        assert model.__name__ == generated.__name__ == f"{tool.name}Arguments"
+        assert model.__module__ == "archy.mcp"
         with pytest.raises(ValidationError) as refused:
             model.model_validate({"no_such_argument": 1})
         kinds = {(error["type"], error["loc"]) for error in refused.value.errors()}
