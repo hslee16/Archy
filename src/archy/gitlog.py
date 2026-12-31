@@ -43,6 +43,7 @@ archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import time
@@ -229,7 +230,7 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     including when git is unavailable or PATH is outside a work tree.
     """
     resolved = [path / f for f in files]
-    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not resolved[i].exists()]
+    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not _on_disk(resolved[i])]
     if not missing:
         return resolved
     project = path.resolve()
@@ -252,7 +253,7 @@ def _fallback_roots(path: Path) -> list[Path]:
 def _first_inside(project: Path, candidates: list[Path]) -> Path | None:
     """The first candidate that exists and lies inside `project`, else `None`."""
     for candidate in candidates:
-        if candidate.exists() and candidate.resolve().is_relative_to(project):
+        if _on_disk(candidate) and candidate.resolve().is_relative_to(project):
             return candidate
     return None
 
@@ -559,16 +560,30 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     for path, old in _gitlinks(repo, ref).items():
         # git is told not to look inside submodules, so a checked-out one is asked
         # here even when the diff did not name it.
-        if path in present | removed or (repo / path / ".git").exists():
+        if path in present | removed or _on_disk(repo / path / ".git"):
             expanded, gone = _submodule_changes(repo, path, old)
             present.update(expanded)
             removed.update(gone)
     # `git rm --cached` reports a deletion but leaves the file on disk.
-    removed = {path for path in removed if not (repo / path).exists()}
+    removed = {path for path in removed if not _on_disk(repo / path)}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
     )
+
+
+def _on_disk(path: Path) -> bool:
+    """Whether `path` exists, where a name too long for this filesystem does not.
+
+    git stores a path of any length, and `exists()` raises for one the filesystem
+    could never hold instead of answering False (#1873).
+    """
+    try:
+        return path.exists()
+    except OSError as exc:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise
+        return False
 
 
 def _status_paths(fields: Iterator[str]) -> tuple[set[str], set[str]]:

@@ -6,12 +6,13 @@ came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
                   guard_state_dir, guard_state_file, guard_state_output, printable,
-                  read_saved, reject_forging_strings
+                  read_saved, reject_forging_strings, unusable_path_message
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
                   archy.mcp_runs_core, printable -> archy.cli_render_common,
                   archy.trend, read_saved -> archy.diff, archy.dsm_io, archy.history,
-                  reject_forging_strings -> archy.diff, archy.dsm_io
+                  reject_forging_strings -> archy.diff, archy.dsm_io,
+                  unusable_path_message -> archy.cli_app, archy.mcp
 """
 
 from __future__ import annotations
@@ -32,6 +33,31 @@ _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 _rebuilt: set[Path] = set()
 
 _Payload = TypeVar("_Payload")
+
+
+_PATH_ERROR_LABELS: dict[type[OSError], str] = {
+    # Such as a scan root that can be listed but not entered (#1099).
+    PermissionError: "permission denied",
+    # A file can occupy the .archy directory needed by snapshot or score --record.
+    FileExistsError: "path already exists",
+    IsADirectoryError: "is a directory",
+}
+
+
+def unusable_path_message(exc: OSError) -> str:
+    """One line for a path the system would not let archy use.
+
+    For every `OSError` that leaves a command or a tool, not a list of kinds:
+    three were given a label one ticket at a time (#1099, #1620) while a file
+    name too long, a full disk and a read-only one still ended in a traceback
+    (#1873). None is a finding. The system's own words are used where archy has
+    none, and the error's own text when it names no path.
+    """
+    labels = (text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
+    label = next(labels, exc.strerror)
+    if label is None or exc.filename is None:
+        return str(exc)
+    return f"{label}: {exc.filename}"
 
 
 class UnsafeStatePathError(ValueError):

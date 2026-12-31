@@ -146,6 +146,7 @@ from archy.mcp_tool_descriptions import (
     ARCHY_SNAPSHOT_DESCRIPTION,
     ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
 )
+from archy.state_paths import unusable_path_message
 
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
@@ -240,6 +241,10 @@ def _with_expected_refusal_as_tool_error(fn):
     `archy.yaml`, a tree over `max_modules`). They subclass bare `Exception`, not
     `ValueError`, so they are named here rather than caught by accident; making
     them `ValueError`s would also change every `except ValueError` elsewhere (#793).
+
+    An `OSError` is one too: a path the system would not let the tool use (a name
+    too long, no permission) is a fact about the arguments, and the CLI refuses
+    it in the same words (#1873).
     """
 
     @wraps(fn)
@@ -249,6 +254,8 @@ def _with_expected_refusal_as_tool_error(fn):
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
             # A shared validator names a CLI flag; this caller passed an argument (#1565).
             raise ToolError(argument_message(exc)) from exc
+        except OSError as exc:
+            raise ToolError(unusable_path_message(exc)) from exc
 
     return wrapped
 

@@ -85,8 +85,9 @@ def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
             f"(resolved to {candidate.absolute()}); "
             "create the directory or remove this entry."
         ) from None
-    except OSError as exc:
-        raise LayerConfigError(f"could not resolve {label}: {candidate}: {exc}") from exc
+    except (OSError, ValueError) as exc:
+        # A NUL in the entry is a `ValueError` from the path call, not an `OSError` (#1873).
+        raise LayerConfigError(f"could not resolve {label}: {exc}") from exc
 
 
 def discover_modules(
