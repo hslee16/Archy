@@ -6,7 +6,7 @@ It was written once per surface, four times in all, and the copies drifted:
 command line and over MCP, and so does the variant for a transitive pass that
 was asked for and produced no verdict.
 
-archy:owns        Handoff, UnverifiedForbid, no_verdict
+archy:owns        Handoff, UnverifiedForbid, no_verdict, still_unverified
 archy:mirrored-by Handoff -> archy.cli_render_check, archy.mcp_runs_brief,
                   archy.mcp_runs_check, no_verdict -> archy.cli_check,
                   archy.mcp_runs_check
@@ -34,6 +34,11 @@ def no_verdict(flag: str, error: str | None) -> str:
     return f"{flag} produced no transitive verdict ({error})."
 
 
+def still_unverified(declared: str, flag: str, error: str | None) -> str:
+    """The whole reason when `flag` was passed and the rules stay unverified."""
+    return f"{declared} and still unverified: {no_verdict(flag, error)}"
+
+
 class UnverifiedForbid(NamedTuple):
     """Why the `forbid` rules are unverified, and what would settle them.
 
@@ -56,7 +61,7 @@ class UnverifiedForbid(NamedTuple):
         Naming the flag as the remedy to a caller who just used it sends them
         round a loop they have been through, so this says what stopped it.
         """
-        return f"{self.declared} and still unverified: {no_verdict(self.flag, error)}"
+        return still_unverified(self.declared, self.flag, error)
 
 
 class Handoff(NamedTuple):

@@ -244,6 +244,9 @@ def test_a_refused_verdict_carries_no_hint(project: Path):
     measured = run_diff(project, since="HEAD", strict=True)
     assert isinstance(measured, DiffReport)
     assert measured.strict is not None
+    coverage = measured.strict.coverage
+    assert coverage is not None
+    assert coverage.exact_pattern_hints, "the fixture has a hint to leave out"
 
     refused = StrictVerdict(baseline="base", coverage=measured.strict.coverage, refused="why")
 

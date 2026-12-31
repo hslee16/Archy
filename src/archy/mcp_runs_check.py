@@ -18,7 +18,7 @@ from archy.cycles import (
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
-from archy.forbid_handoff import Handoff, no_verdict
+from archy.forbid_handoff import Handoff, no_verdict, still_unverified
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
@@ -378,10 +378,7 @@ def _with_contracts(
     elif checked or result.transitive_unverified_reason is None:
         reason = None
     else:
-        reason = (
-            f"{config.forbid_declared()} and still unverified: "
-            f"{no_verdict(_CONTRACTS_FLAG, payload.error)}"
-        )
+        reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
     checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={
