@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping
 from types import MappingProxyType
 from typing import NamedTuple
 
-from archy.graph_bindings import Namespaces
+from archy.graph_bindings import Namespaces, _runs_on_import
 from archy.graph_models import Module
 from archy.graph_resolve import (
     Reexports,
@@ -73,7 +73,7 @@ def _self_copies(
         (module.qualname, local): ref.line
         for module in modules
         if module.is_package and module.qualname in parse_results
-        for ref in parse_results[module.qualname].imports
+        for ref in filter(_runs_on_import, parse_results[module.qualname].imports)
         if _reexport_source(ref, module, internal_qualnames) == module.qualname
         for name, local in _local_bindings(ref)
         if name != local

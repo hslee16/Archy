@@ -70,7 +70,7 @@ def _events_before(
 ) -> list[tuple[tuple[int, int], ImportRef | None, str | None]]:
     """`_events` in the order they run, up to `line` when one is given."""
     events = sorted(_events(result, name), key=lambda event: event[0])
-    return [event for event in events if line is None or event[0][0] < line]
+    return [event for event in events if line is None or event[0][0] <= line]
 
 
 def _events(
