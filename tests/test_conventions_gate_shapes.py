@@ -305,6 +305,14 @@ def test_a_test_beside_the_exit_names_only_what_the_caller_passes(
     assert _gates(tmp_path, body) == [("f", "sys.exit", 4, control)]
 
 
+def test_an_enclosing_if_still_reads_any_attribute(tmp_path: Path):
+    """The stricter reading is for tests beside the exit. The `if` an exit sits under
+    names its attribute as before, whatever it hangs off."""
+    body = "def f():\n    result = [1]\n    if result.failed:\n        sys.exit(4)\n"
+
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 4, "config:result.failed")]
+
+
 def test_an_exit_is_not_a_lever_on_the_exit_after_it(tmp_path: Path):
     body = "def f(a):\n    a and sys.exit(2) and sys.exit(3)\n"
 
