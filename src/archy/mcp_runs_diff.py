@@ -38,7 +38,7 @@ from archy.diff_summary import (
     summarize_diff,
 )
 from archy.gitlog import argument_message
-from archy.layers_config import discover_config, health_rules, load_config
+from archy.layers_config import discover_config, load_config
 from archy.mcp_payloads import (
     BriefLayer,
     DiffErrorPayload,
@@ -180,12 +180,7 @@ def _compare(
     current = take_snapshot(
         graph, config_path=config_path, scan_root=path, reach_graph=full, score=score
     )
-    current = measured_for(
-        baseline.smells,
-        current,
-        lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=at_ref),
-        health_rules(path),
-    )
+    current = measured_for(baseline.smells, current, path, git_visible=at_ref)
     report = compute_diff(baseline, current)
     report = report.model_copy(
         update={

@@ -2,8 +2,7 @@
 
 archy:owns        discover_config, health_rules, load_config, load_health_config,
                   refuse_unsafe_config
-archy:mirrored-by health_rules -> archy.cli_history, archy.diff_since, archy.health,
-                  archy.mcp_runs_diff, archy.smell_diff
+archy:mirrored-by health_rules -> archy.diff_since, archy.health, archy.smell_diff
 """
 
 from __future__ import annotations
