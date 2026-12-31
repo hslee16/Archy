@@ -14,6 +14,7 @@ from archy.cli import (
     main,
 )
 from archy.cli_render_history import _call_weighted_modularity_prose
+from archy.mcp_runs import run_score
 from archy.score import compute_score
 from tests.cli_helpers import (
     _DELETED_NOTE,
@@ -286,24 +287,72 @@ def test_score_strict_compares_before_recording(tmp_path: Path):
     # `--strict --record` together must compare against the existing last row,
     # not against the row about to be appended (which would always tie at 0).
     project = _make_acyclic_project(tmp_path)
-    _seed_history(project, overall=0.95)
-    history_path = project / ".archy" / "history.jsonl"
-    rows_before = len(history_path.read_text().splitlines())
+    _seed_history(project, overall=0.10)
+
     result = CliRunner().invoke(
-        main,
-        [
-            "score",
-            str(project),
-            "--strict",
-            "--strict-tolerance",
-            "0.0",
-            "--record",
-        ],
+        main, ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
     )
-    # `--record` appends unconditionally; the gate verdict is independent.
-    assert result.exit_code == 1
-    rows_after = len(history_path.read_text().splitlines())
-    assert rows_after == rows_before + 1
+
+    assert result.exit_code == 0, result.output
+    assert "improved" in result.output
+    assert "Not recorded" not in result.output
+    assert len((project / ".archy" / "history.jsonl").read_text().splitlines()) == 2
+
+
+def test_a_failing_strict_run_records_nothing_so_it_fails_again(tmp_path: Path):
+    """Recording the failing score made it the baseline, and the same command on
+    the same tree then passed (#1908)."""
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    history = project / ".archy" / "history.jsonl"
+    before = history.read_text()
+    args = ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
+
+    first = CliRunner().invoke(main, args)
+    second = CliRunner().invoke(main, [*args, "--format", "json"])
+
+    assert (first.exit_code, second.exit_code) == (1, 1), first.output + second.output
+    assert "Not recorded: the strict gate failed." in first.output
+    assert "Not recorded" in json.loads(second.stdout)["gate"]["reason"]
+    assert history.read_text() == before
+
+
+def test_a_failing_mcp_score_records_nothing_so_it_fails_again(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    history = project / ".archy" / "history.jsonl"
+    before = history.read_text()
+
+    runs = [
+        run_score(project, internal_only=True, record=True, strict=True, strict_tolerance=0.0)
+        for _ in range(2)
+    ]
+
+    for payload in runs:
+        gate = payload.model_dump()["gate"]
+        assert gate["passed"] is False
+        assert "Not recorded: the strict gate failed." in gate["reason"]
+    assert history.read_text() == before
+
+
+def test_a_passing_mcp_score_is_recorded(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.10)
+
+    run_score(project, internal_only=True, record=True, strict=True, strict_tolerance=0.0)
+
+    assert len((project / ".archy" / "history.jsonl").read_text().splitlines()) == 2
+
+
+def test_the_same_tree_twice_reads_as_no_change(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    CliRunner().invoke(main, ["score", str(project), "--record"])
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict"])
+
+    assert result.exit_code == 0, result.output
+    assert "(no change, tolerance 0.020)" in result.output
+    assert "improved" not in result.output
 
 
 def test_score_strict_json_includes_gate_block(tmp_path: Path):

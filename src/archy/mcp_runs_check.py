@@ -205,7 +205,8 @@ def run_score(
     )
 
     unrecorded = None
-    if record:
+    failed = gate is not None and not gate.passed
+    if record and not failed:
         commit, branch = git_metadata(path)
         unrecorded = record_warning(path, commit)
         append_history(

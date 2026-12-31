@@ -103,12 +103,13 @@ def _gate_to_text(gate: dict, tolerance: float) -> str:
     if gate["delta"] is None:
         return f"# strict: {verdict}  {gate['reason']}"
     delta = gate["delta"]
-    direction = "improved" if delta >= 0 else "dropped"
+    direction = "improved" if delta > 0 else "dropped"
+    change = "no change" if delta == 0 else f"{direction} {delta:+.3f}"
     prev_label = printable(gate.get("previous_commit") or "?")[:7]
     return (
         f"# strict: {verdict}  "
         f"{gate['previous']:.3f} ({prev_label}) -> {gate['current']:.3f}  "
-        f"({direction} {delta:+.3f}, tolerance {tolerance:.3f}) {gate['reason']}"
+        f"({change}, tolerance {tolerance:.3f}) {gate['reason']}"
     )
 
 
