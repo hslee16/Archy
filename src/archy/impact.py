@@ -31,6 +31,7 @@ from archy.coupling import CoChangeHint
 from archy.graph_hints import suggest_files
 from archy.graph_models import UnresolvedHint
 from archy.reach import with_package_init_edges
+from archy.scan_caveats import scan_caveats
 
 DEFAULT_MAX_CHAINS = 20
 MAX_OPAQUE_SITES = 20
@@ -187,8 +188,8 @@ def find_impact(
     outside, outside_omitted = opaque_sites_outside(graph, changed, impacted)
 
     return Impact(
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         opaque_sites_outside=outside,

@@ -74,6 +74,7 @@ from archy.history import (
     score_gate,
 )
 from archy.layers_config import discover_config
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -232,7 +233,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     if fmt == "json":
         payload = _score_to_dict(
             current.score,
-            tuple(graph.graph.get("namespace_gaps", ())),
+            scan_caveats(graph).namespace_gaps,
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
@@ -653,8 +654,8 @@ def diff(
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
-        "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
-        "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
+        "unreadable_dirs": scan_caveats(g).unreadable_dirs,
+        "unparsed_files": scan_caveats(g).unparsed_files,
     }
     update["since_change"] = since_change(path, since)
     update["depth_chain"] = find_depth_chain(g) if depth_moved(result.score_delta) else None

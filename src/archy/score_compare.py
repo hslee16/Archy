@@ -37,8 +37,8 @@ from archy.gitcheckout import RefScanError
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph_assemble import zero_modules_reason
 from archy.graph_models import LayerConfigError, ScanTooLargeError
-from archy.graph_namespace import namespace_gap_reason
 from archy.layers_config import discover_config, load_config
+from archy.scan_caveats import namespace_gap_reason, scan_caveats
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.score_compare_models import AxisScores, ScoreComparison, fell, rose
 from archy.score_thresholds import TOLERANCE as TOLERANCE  # kept importable from here
@@ -128,7 +128,7 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
     assert current.score is not None
     base: _Base | None = None
     if current.score.inputs.module_count == 0:
-        problem = zero_modules_reason(path, "scored", graph.graph.get("unreadable_dirs", ()))
+        problem = zero_modules_reason(path, "scored", scan_caveats(graph).unreadable_dirs)
     else:
         base, problem = _base_at(path, ref, surface)
     notes: list[str] = []
@@ -140,11 +140,11 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         not_compared=problem,
         current=_axes(current.score),
         current_modules=current.score.inputs.module_count,
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         notes=tuple(notes),
         namespace_warnings=tuple(
-            namespace_gap_reason(g) for g in graph.graph.get("namespace_gaps", ())
+            namespace_gap_reason(g) for g in scan_caveats(graph).namespace_gaps
         ),
     )
     if base is None:

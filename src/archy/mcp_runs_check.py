@@ -53,6 +53,7 @@ from archy.mcp_runs_core import (
 )
 from archy.mcp_runs_history import run_trend
 from archy.mcp_tools_common import _inside_project, _project_dir
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -81,9 +82,7 @@ def run_cycles(
     if internal_module_count(graph) == 0:
         # A bare `[]` here would read as "no cycles"; an agent cannot tell it from
         # a clean project, so refuse with the reason (#523).
-        raise ValueError(
-            zero_modules_reason(path, "checked", graph.graph.get("unreadable_dirs", ()))
-        )
+        raise ValueError(zero_modules_reason(path, "checked", scan_caveats(graph).unreadable_dirs))
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
     scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
     return scan if exclude or scan.has_scan_notes else list(scan.cycles)
@@ -133,9 +132,9 @@ def run_check(
         coverage=coverage,
         presence_fails=presence_fails,
         min_layers_present=config.min_layers_present,
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(
             path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
         ),
@@ -220,9 +219,9 @@ def run_score(
         gate=gate,
         record_warning=unrecorded,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
@@ -255,7 +254,7 @@ def run_score_comparison(
         inputs=current.score.inputs,
         comparison=comparison,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
@@ -266,7 +265,7 @@ def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: 
     """A score over zero modules is neither recorded nor gated; reading it is allowed."""
     if record or strict:
         raise ValueError(
-            f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
+            f"{zero_modules_reason(path, 'scored', scan_caveats(graph).unreadable_dirs)}; "
             "refusing to "
             f"{'record' if record else 'gate against history'}"
         )

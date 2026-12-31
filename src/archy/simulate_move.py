@@ -24,6 +24,7 @@ from archy.graph_discovery import _extension_module_stem, is_ignored_path
 from archy.graph_hints import resolve_modules, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
 from archy.parse_models import ImportRef, ParseResult
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
     AppliedMove,
@@ -101,7 +102,7 @@ def move_graph(
     discovered, parses = parsed if parsed is not None else parse_project(root, **kwargs)
     modules = tuple(m for m in discovered if m.qualname in parses)
     inputs = assembly_inputs(
-        root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
+        root, list(modules), unreadable_dirs=scan_caveats(graph).unreadable_dirs
     )
     project = _Project(
         modules=modules,

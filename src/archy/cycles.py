@@ -11,7 +11,7 @@ from __future__ import annotations
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.graph_namespace import NamespaceGap
+from archy.scan_caveats import NamespaceGap, scan_caveats
 
 
 class CycleEdge(BaseModel):
@@ -89,9 +89,9 @@ def scan_cycles(
     An edge any runtime import or call also supports is never excluded.
     """
     full = find_cycles(graph, min_size=min_size)
-    gaps = tuple(graph.graph.get("namespace_gaps", ()))
-    unreadable = tuple(graph.graph.get("unreadable_dirs", ()))
-    unparsed = tuple(graph.graph.get("unparsed_files", ()))
+    gaps = scan_caveats(graph).namespace_gaps
+    unreadable = scan_caveats(graph).unreadable_dirs
+    unparsed = scan_caveats(graph).unparsed_files
     if not exclude_type_checking:
         return CycleScan(
             cycles=tuple(full),
