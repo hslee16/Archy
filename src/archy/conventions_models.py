@@ -127,7 +127,8 @@ class Gate(BaseModel):
     useless:
 
     `gate`   -- a FINDING failed. Written as an explicit exit code
-                (`sys.exit(1)`, `raise SystemExit(2)`, `ctx.exit(1)`), because
+                (`sys.exit(1)`, `raise SystemExit(2)`, `ctx.exit(1)`,
+                `quit(1)`, `os.abort()`), because
                 the code itself is the result being communicated. An exit
                 with status 0 (`sys.exit(0)`, `sys.exit()`, a bare `raise
                 SystemExit`) is success, so it is not a gate.
@@ -142,10 +143,19 @@ class Gate(BaseModel):
     reproduces the intended split exactly on Click projects, which write
     findings as `sys.exit(n)` precisely so the code is controllable.
 
+    The census reads an exit that is a whole statement, a returned one
+    (`return sys.exit(1)`), a short-circuited one (`ok or sys.exit(1)`) and
+    a conditional expression's. It does not read argparse's
+    `parser.error(...)`, which exits 2: `.error` is a logger's method name
+    too. An exit reached any other way (stored in a variable, passed as a
+    callback) is not listed either, so the list is a floor.
+
     `control` is the lever: `flag:--strict` (a CLI option feeds the guard),
     `config:<attr>` (a config/result attribute does), `param:<name>` (a
     function argument does, with no flag found), or `hardcoded` (the exit
-    is unconditional or guarded by something with no named lever).
+    is unconditional or guarded by something with no named lever). A guard
+    clause above the exit (`if not strict: return`) is a guard like an
+    enclosing `if`.
 
     `code` is the literal exit status when the source states one. `None`
     means it is not a literal -- either computed

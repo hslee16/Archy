@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from typing import TypeGuard
 
 from archy.conventions_collect import _ModuleFacts
 from archy.conventions_models import Gate
@@ -12,8 +14,13 @@ from archy.conventions_namespace import _dotted
 
 # Call/raise targets that end the process non-zero. `ctx.exit` and a bare
 # `exit` are matched on their last dotted segment so any Click context
-# variable name works, not just the conventional `ctx`.
-_EXIT_CALLS = frozenset({"sys.exit", "os._exit", "exit"})
+# variable name works, not just the conventional `ctx`. `parser.error(...)`
+# (argparse, exits 2) is left out on purpose: `.error` is what a logger's
+# method is called too, and that is far the more common call.
+_EXIT_CALLS = frozenset({"sys.exit", "os._exit", "exit", "quit"})
+
+# A site and the condition its own expression puts on it, if any.
+_Site = tuple[tuple[str, str, int | None], ast.expr | None]
 
 
 _ERROR_RAISES = frozenset({"ClickException", "Refusal", "UsageError", "Abort"})
@@ -90,18 +97,55 @@ def _is_zero_status(arg: ast.expr | None) -> bool:
     return arg.value is None or (isinstance(arg.value, int) and arg.value == 0)
 
 
-def _exit_site(node: ast.stmt) -> tuple[str, str, int | None] | None:
-    """`(category, kind, code)` for an exiting statement, else None.
+def _exit_sites(node: ast.stmt) -> Iterator[_Site]:
+    """`((category, kind, code), condition)` for each exit `node` itself makes.
 
     Framework errors delegate the status to the framework. Explicit exits
     (including Click's `Exit`, re-exported by Typer) carry the result instead.
-    See `Gate` for why the split matters.
+    See `Gate` for why the split matters. The condition is the one the
+    statement's own expression states (`ok or sys.exit(1)`), None when the
+    exit is the whole statement.
     """
     if isinstance(node, ast.Raise) and node.exc is not None:
-        return _raise_site(node.exc)
-    if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-        return _call_site(node.value)
-    return None
+        site = _raise_site(node.exc)
+        if site is not None:
+            yield site, None
+    elif isinstance(node, ast.Expr | ast.Return) and node.value is not None:
+        yield from _expression_sites(node.value)
+
+
+def _expression_sites(value: ast.expr) -> Iterator[_Site]:
+    """The exit calls a statement's expression makes: whole, short-circuited or chosen.
+
+    `return sys.exit(4)` exits like the bare call. In `ok or sys.exit(5)` the
+    operands before the call decide whether it runs, and in
+    `sys.exit(1) if bad else None` the test does.
+    """
+    if isinstance(value, ast.Call):
+        yield from _conditional(value, None)
+    elif isinstance(value, ast.BoolOp):
+        for index, operand in enumerate(value.values):
+            yield from _conditional(operand, _all_of(value.values[:index]))
+    elif isinstance(value, ast.IfExp):
+        for branch in (value.body, value.orelse):
+            yield from _conditional(branch, value.test)
+
+
+def _conditional(value: ast.expr, condition: ast.expr | None) -> Iterator[_Site]:
+    site = _call_site(value) if isinstance(value, ast.Call) else None
+    if site is not None:
+        yield site, condition
+
+
+def _all_of(conditions: list[ast.expr]) -> ast.expr | None:
+    """One expression holding every condition, nearest first; None for none.
+
+    `_control_for` reads names and attributes, never the operator, so `and`
+    only carries them.
+    """
+    if len(conditions) < 2:
+        return conditions[0] if conditions else None
+    return ast.BoolOp(op=ast.And(), values=conditions)
 
 
 def _raise_site(exc: ast.expr) -> tuple[str, str, int | None] | None:
@@ -116,6 +160,9 @@ def _raise_site(exc: ast.expr) -> tuple[str, str, int | None] | None:
 def _call_site(call: ast.Call) -> tuple[str, str, int | None] | None:
     """`_exit_site` for a call made as a statement."""
     dotted = _dotted(call.func)
+    # `os.abort()` takes no status: the process dies on SIGABRT, never clean.
+    if dotted == "os.abort":
+        return "gate", dotted, None
     if dotted in _EXIT_CALLS or dotted.rsplit(".", 1)[-1] == "exit":
         return _gate_site(dotted, call)
     return None
@@ -162,27 +209,52 @@ def _param_lever(names: list[str], params: set[str]) -> str | None:
     return next((f"param:{name}" for name in names if name in params), None)
 
 
-def _scan_gates(
-    body: Iterable[ast.stmt],
-    *,
-    condition: ast.expr | None,
-    out: list[tuple[tuple[str, str, int | None], ast.expr | None]],
-) -> None:
-    """Walk statements, remembering the innermost `if` test above each exit."""
-    pending: list[tuple[Iterator[ast.stmt], ast.expr | None]] = [(iter(body), condition)]
+@dataclass
+class _Block:
+    """One statement list being walked, and the condition on its next statement."""
+
+    statements: Iterator[ast.stmt]
+    condition: ast.expr | None
+
+
+def _scan_gates(body: Iterable[ast.stmt], *, condition: ast.expr | None, out: list[_Site]) -> None:
+    """Walk statements, remembering the innermost `if` test above each exit.
+
+    A guard clause (`if not strict: return`) is a condition of every statement
+    after it in its list, exactly as if they sat in its `else:`.
+    """
+    pending = [_Block(iter(body), condition)]
     while pending:
-        statements, current_condition = pending[-1]
-        try:
-            node = next(statements)
-        except StopIteration:
+        block = pending[-1]
+        node = next(block.statements, None)
+        if node is None:
             pending.pop()
             continue
-        site = _exit_site(node)
-        if site is not None:
-            out.append((site, current_condition))
+        sites = list(_exit_sites(node))
+        out.extend((site, _nearest(own, block.condition)) for site, own in sites)
+        if sites:
             continue
-        for block, guard in reversed(list(_nested_blocks(node, current_condition))):
-            pending.append((iter(block), guard))
+        for nested, guard in reversed(list(_nested_blocks(node, block.condition))):
+            pending.append(_Block(iter(nested), guard))
+        if _is_guard_clause(node):
+            block.condition = _nearest(node.test, block.condition)
+
+
+def _nearest(own: ast.expr | None, enclosing: ast.expr | None) -> ast.expr | None:
+    """`own` and `enclosing` together, `own` first; whichever exists when one is None."""
+    return _all_of([c for c in (own, enclosing) if c is not None])
+
+
+def _is_guard_clause(node: ast.stmt) -> TypeGuard[ast.If]:
+    """An `if` whose body ends by leaving quietly: `return`, `continue` or `break`.
+
+    A body that ends in `raise` or an exit is not one. The statements after it
+    do run only when its test is false, but turning that test on trades one
+    failure for another, so it is no lever on the exit below.
+    """
+    return isinstance(node, ast.If) and isinstance(
+        node.body[-1], ast.Return | ast.Continue | ast.Break
+    )
 
 
 def _nested_blocks(
@@ -233,7 +305,7 @@ def _match_blocks(node: ast.Match) -> Iterator[tuple[list[ast.stmt], ast.expr]]:
 
 def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Gate]:
     """Every exit site in one function body."""
-    found: list[tuple[tuple[str, str, int | None], ast.expr | None]] = []
+    found: list[_Site] = []
     _scan_gates(fn.body, condition=None, out=found)
     if not found:
         return []
