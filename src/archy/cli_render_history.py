@@ -32,6 +32,7 @@ from archy.parse_models import format_names
 from archy.scan_caveats import NamespaceGap, namespace_gap_reason
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate_models import SimulateReport
+from archy.smell_compare import SmellDiff
 
 
 def _call_weighted_modularity_prose(s: Score) -> str:
@@ -312,22 +313,28 @@ def _diff_sdp_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _smell_summary(result: DiffReport, smells: SmellDiff) -> str:
+    """The `# smells:` line. It calls itself advisory only when no flag fails on it."""
+    gated = result.strict is not None and result.strict.smells_gated
+    counts = (
+        (len(smells.newly_suppressed), "newly suppressed"),
+        (len(smells.newly_unsuppressed), "no longer suppressed"),
+        (len(smells.worsened), "worsened (never fails)" if gated else "worsened"),
+    )
+    changed = "".join(f", {n} {what}" for n, what in counts if n)
+    advisory = "" if gated else " (report only, never fails the diff)"
+    return (
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed}{advisory}"
+    )
+
+
 def _diff_smell_lines(result: DiffReport) -> list[str]:
     smells = result.smells
     if smells is None:
         return []
     if not smells.compared:
         return ["", f"# smells: not compared, {smells.not_compared}"]
-    hidden = len(smells.newly_suppressed)
-    exposed = len(smells.newly_unsuppressed)
-    changed = (f", {hidden} newly suppressed" if hidden else "") + (
-        f", {exposed} no longer suppressed" if exposed else ""
-    )
-    lines = [
-        "",
-        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed} "
-        "(report only, never fails the diff)",
-    ]
+    lines = ["", _smell_summary(result, smells)]
     moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
     moved_out = {(m.cleared_path, m.function, m.smell) for m in smells.possibly_moved}
     for mark, note, findings, moved in (
@@ -341,8 +348,16 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
             + ("  (possibly moved)" if (f.path, f.function, f.smell) in moved else "")
             for f in findings
         )
+    lines.extend(_worsened_lines(smells))
     lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
+
+
+def _worsened_lines(smells: SmellDiff) -> list[str]:
+    return [
+        f"  * {w.path}:{w.line} {w.function}: {w.smell} {w.before} -> {w.after} {w.unit}  worsened"
+        for w in smells.worsened
+    ]
 
 
 def _simulate_partial_line(a) -> str:

@@ -535,6 +535,8 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
         parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
     if smells.newly_unsuppressed:
         parts.append(f"smells no longer suppressed {len(smells.newly_unsuppressed)}")
+    if smells.worsened:
+        parts.append(f"smells worsened {len(smells.worsened)}")
     return parts
 
 
