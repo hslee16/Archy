@@ -71,6 +71,9 @@ NAMES_BROKEN_AT_LEAST = 10
 # Fewer broken places than this that only the tests saw, and the study has not
 # shown the list adds anything to the type checker.
 BEYOND_AT_LEAST = 10
+# A name the harness cannot measure (three runs, three errors) is given up and is
+# in no number. With more of them than this the study reads nothing.
+GIVEN_UP_AT_MOST = 3
 
 
 # --- the tree ------------------------------------------------------------------------
@@ -83,6 +86,10 @@ def _git(tree: Path, *args: str) -> str:
     return done.stdout
 
 
+# The files a row's numbers come from: a change to any makes it another study's row.
+PARTS = ("importers_by_name.py", "importers_lister.py", "_supervise.py")
+
+
 def commit_of(tree: Path) -> dict:
     """Which archy the names are taken from: the commit of the run's checkout."""
     return {"commit": _git(tree, "rev-parse", "HEAD").strip()}
@@ -92,8 +99,8 @@ def identity(tree: Path) -> dict:
     """What wrote a row: the checkout's commit, and this harness with its lister.
     A row made before either file changed is another study's row."""
     made_by = hashlib.sha256()
-    for part in (Path(__file__), Path(__file__).with_name("importers_lister.py")):
-        made_by.update(part.read_bytes())
+    for part in PARTS:
+        made_by.update(Path(__file__).with_name(part).read_bytes())
     return {**commit_of(tree), "harness": made_by.hexdigest()[:12]}
 
 
@@ -220,6 +227,7 @@ def typed(tree: Path) -> list[list]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=TEST_LIMIT_SECONDS,
     )
     if done.returncode not in (0, 1):
         raise RuntimeError(f"ty gave no verdict (exit {done.returncode}): {done.stderr[-300:]}")
@@ -240,12 +248,20 @@ def _names_the_missing(text: str, name: str) -> bool:
     return any(re.search(pattern, text) for pattern in said)
 
 
+def _in_checkout(named: str, tree: Path) -> Path | None:
+    """The frame's file when it is one of the checkout's own. A frame of generated
+    code (`File "<string>"`) is no file, and the environment is not the checkout."""
+    path = Path(os.path.normpath(tree / named))
+    real = named[0] != "<" and path.is_relative_to(tree)
+    return path if real and ".venv" not in path.parts else None
+
+
 def _deepest(text: str, tree: Path) -> list | None:
     """The last frame of a traceback that is a file of the checkout itself."""
     inside = []
     for frame in FRAME.finditer(text):
-        path = Path(os.path.normpath(tree / (frame["path"] or frame["short"])))
-        if path.is_relative_to(tree) and ".venv" not in path.parts:
+        path = _in_checkout(frame["path"] or frame["short"], tree)
+        if path is not None:
             inside.append([str(path.relative_to(tree)), int(frame["line"] or frame["at"])])
     return inside[-1] if inside else None
 
@@ -261,10 +277,15 @@ def failures(report: Path) -> list[str] | None:
     return [f"{child.get('message', '')}\n{child.text or ''}" for child in found]
 
 
+# Without it pytest runs no test at all once one test file fails to import, and
+# a name imported at the top of a module would hide every other use from the tests.
+EVERY_FILE = "--continue-on-collection-errors"
+
+
 def _run_tests(tree: Path, report: Path) -> None:
     """The whole suite, in a process group of its own so that a stall is killed
     whole: a timeout on `uv run` alone leaves the Python under it running."""
-    command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--tb=native"]
+    command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--tb=native", EVERY_FILE]
     running = subprocess.Popen(
         [*command, f"--junitxml={report}"],
         cwd=tree,
@@ -419,7 +440,7 @@ def _readings(lines: list[dict]) -> dict:
         return {"recall": "nothing_broke", "against_grep": "nothing_broke"}
     read, shares = _recall(lines)
     by_grep = Fraction(_total(lines, "grepped_and_broken"), broken)
-    keeps_up = read >= by_grep - RECALL_GIVEN_UP
+    keeps_up = Fraction(_total(lines, "listed_and_broken"), broken) >= by_grep - RECALL_GIVEN_UP
     short = Fraction(ours, theirs) <= LISTED_AT_MOST_OF_GREP
     return {
         **shares,
@@ -460,14 +481,17 @@ def _beyond(lines: list[dict]) -> dict:
     }
 
 
-def _measured(listed_units: list[dict], rows: dict[str, dict]) -> dict:
-    """Which names have a row, and which of those the tests said nothing of."""
+def _measured(listed_units: list[dict], rows: dict[str, dict], gave_up: list[str]) -> dict:
+    """Which names have a row, which were given up, and which of those with a row
+    the tests said nothing of. A name with a row is not given up."""
     have = [unit for unit in listed_units if key(unit) in rows]
+    lost = sorted(({key(unit) for unit in listed_units} - set(rows)) & set(gave_up))
     builds = [rows[key(unit)]["archy"] for unit in have]
     return {
         "names": len(listed_units),
         "rows": len(have),
-        "complete": len(have) == len(listed_units),
+        "gave_up": lost,
+        "complete": len(have) + len(lost) == len(listed_units) and len(lost) <= GIVEN_UP_AT_MOST,
         "archy": [build for index, build in enumerate(builds) if build not in builds[:index]],
         "tests_aborted": [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]],
     }
@@ -486,19 +510,22 @@ def _unbroken(lines: list[dict]) -> dict:
 COUNTS = ("broken", "only_tests_saw", "listed", "grepped", "found_only_as_possible")
 
 
-def report(listed_units: list[dict], rows: dict[str, dict]) -> dict:
+def report(listed_units: list[dict], rows: dict[str, dict], gave_up: list[str] = ()) -> dict:
     """The numbers the pre-registration names, and every name with its counts.
     Until every name has a row, and unless one checkout and one harness wrote
     them all, only the count of rows is given. A name whose test
     run left no report is named and is in no number: what the tests would have
-    said of it is not known. A name whose tests failed while neither the type
-    checker nor a failure gave a place is named too: something uses it in a way
-    this study cannot put on a line, and it counts as a name where nothing broke."""
-    said = _measured(listed_units, rows)
+    said of it is not known. So is a name given up after the harness failed on it
+    three times, and with more than three of those nothing is read. A name whose
+    tests failed while neither the type checker nor a failure gave a place is
+    named too: something uses it in a way this study cannot put on a line, and it
+    counts as a name where nothing broke."""
+    said = _measured(listed_units, rows, list(gave_up))
     if not said["complete"] or len(said["archy"]) != 1:
         del said["tests_aborted"]
         return {**said, "reading": "withheld"}
-    read = [unit for unit in listed_units if key(unit) not in said["tests_aborted"]]
+    apart = said["tests_aborted"] + said["gave_up"]
+    read = [unit for unit in listed_units if key(unit) not in apart]
     lines = [_line(unit, rows[key(unit)]) for unit in read]
     return {
         **said,
@@ -552,7 +579,8 @@ def _run_stage(args: argparse.Namespace) -> None:
 
 def _report_stage(args: argparse.Namespace) -> None:
     listed_units = units(args.group)
-    print(json.dumps(report(listed_units, _rows(listed_units)), indent=2, sort_keys=True))
+    said = report(listed_units, _rows(listed_units), args.gave_up)
+    print(json.dumps(said, indent=2, sort_keys=True))
 
 
 STAGES = {"sample": _sample_stage, "run": _run_stage, "report": _report_stage}
@@ -563,6 +591,7 @@ def main() -> None:
     parser.add_argument("stage", choices=sorted(STAGES))
     parser.add_argument("--tree", help="a checkout of archy used for nothing else")
     parser.add_argument("--group", choices=sorted(SIZES), default="study")
+    parser.add_argument("--gave-up", nargs="*", default=[], help="names with three error rows")
     args = parser.parse_args()
     if args.stage != "report" and args.tree is None:
         parser.error(f"`{args.stage}` needs --tree")

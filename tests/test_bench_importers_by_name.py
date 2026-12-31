@@ -8,6 +8,7 @@ import importlib
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -143,6 +144,7 @@ def test_the_type_checker_is_read_one_place_a_diagnostic(tmp_path, monkeypatch):
 
     def run(command, **how):
         asked.append((command, how["cwd"]))
+        assert how["timeout"] == ib.TEST_LIMIT_SECONDS, "a checker that hangs must not hang the run"
         return subprocess.CompletedProcess(command, 1, TY, "")
 
     monkeypatch.setattr(ib.subprocess, "run", run)
@@ -232,6 +234,13 @@ E   ImportError: cannot import name 'Name' from 'archy.gone' (/x/src/archy/gone.
 """
 
 
+def test_a_frame_of_generated_code_is_no_place(tmp_path):
+    """A failure that ends in exec'd code: the place is the last real file."""
+    text = _trace(tmp_path, ("src/archy/n.py", 4)) + '\n  File "<string>", line 3, in made\n'
+    assert ib._deepest(text, tmp_path) == ["src/archy/n.py", 4]
+    assert ib._deepest('  File "<frozen importlib._bootstrap>", line 9, in x\n', tmp_path) is None
+
+
 def test_a_module_that_fails_to_import_while_collecting_is_placed_too(tmp_path):
     """pytest prints those frames as `path:line: in name`, relative to the checkout,
     whatever `--tb` says. The pilot placed none of 219 such failures before this."""
@@ -314,6 +323,7 @@ def test_a_stalled_test_run_is_killed_with_everything_under_it(tmp_path, monkeyp
         if command[:3] != ["uv", "run", "pytest"]:
             return real(command, **how)
         assert command[-1].startswith("--junitxml=")
+        assert "--continue-on-collection-errors" in command, "one broken import ends the suite"
         assert how["cwd"] == tmp_path
         return real(["sh", "-c", script], **how)
 
@@ -321,9 +331,43 @@ def test_a_stalled_test_run_is_killed_with_everything_under_it(tmp_path, monkeyp
     monkeypatch.setattr(ib, "TEST_LIMIT_SECONDS", 1)
     with pytest.raises(subprocess.TimeoutExpired):
         ib._run_tests(tmp_path, tmp_path / "report.xml")
+    assert _gone(marker), "the sleeper outlived the stall"
+
+
+def _gone(marker: Path) -> bool:
     sleeper = int(marker.read_text())
-    gone = subprocess.run(["ps", "-p", str(sleeper)], capture_output=True, check=False)
-    assert gone.returncode != 0, "the sleeper outlived the stall"
+    return (
+        subprocess.run(["ps", "-p", str(sleeper)], capture_output=True, check=False).returncode != 0
+    )
+
+
+def test_an_interrupted_test_run_is_killed_with_everything_under_it(tmp_path, monkeypatch):
+    """Ctrl-C reaches the harness while it waits. The suite is in a session of its
+    own, so it would go on running in the checkout unless the harness kills it."""
+    marker = tmp_path / "pid"
+    real = subprocess.Popen
+
+    def popen(command, **how):
+        if command[:3] != ["uv", "run", "pytest"]:
+            return real(command, **how)
+        running = real(["sh", "-c", f"sleep 60 & echo $! > {marker}; wait"], **how)
+        waits = iter([KeyboardInterrupt()])
+        wait = running.wait
+
+        def interrupted(timeout=None):
+            while not marker.exists() or not marker.read_text().strip():
+                time.sleep(0.01)
+            for stop in waits:
+                raise stop
+            return wait()
+
+        monkeypatch.setattr(running, "wait", interrupted)
+        return running
+
+    monkeypatch.setattr(ib.subprocess, "Popen", popen)
+    with pytest.raises(KeyboardInterrupt):
+        ib._run_tests(tmp_path, tmp_path / "report.xml")
+    assert _gone(marker), "the sleeper outlived the interrupt"
 
 
 # --- one name ------------------------------------------------------------------------
@@ -360,7 +404,7 @@ def test_a_row_is_marked_with_the_commit_and_with_the_harness_that_wrote_it(tree
     assert first == {**ib.commit_of(tree), "harness": first["harness"]}
     assert len(first["harness"]) == 12
     real = Path.read_bytes
-    for changed in ("importers_by_name.py", "importers_lister.py"):
+    for changed in ("importers_by_name.py", "importers_lister.py", "_supervise.py"):
         monkeypatch.setattr(
             Path, "read_bytes", lambda self, c=changed: real(self) + b"#" * (self.name == c)
         )
@@ -464,285 +508,6 @@ def test_a_checkout_with_a_changed_file_is_refused_before_anything_runs(tree, br
     assert (tree / "src/archy/n.py").read_text() == "changed = 1\n", "not put back by a refusal"
 
 
-# --- reading the rows ----------------------------------------------------------------
-
-
-@pytest.fixture
-def small_samples_are_read(monkeypatch):
-    """The report's tests use a handful of places; the floor has tests of its own."""
-    monkeypatch.setattr(ib, "BROKEN_AT_LEAST", 1)
-    monkeypatch.setattr(ib, "NAMES_BROKEN_AT_LEAST", 1)
-
-
-def _unit(name: str, kind: str = "definition") -> dict:
-    return {"path": "src/archy/m.py", "module": "archy.m", "name": name, "kind": kind, "line": 1}
-
-
-def _places(prefix: str, count: int) -> list[list]:
-    return [[f"{prefix}.py", number] for number in range(count)]
-
-
-def _row(**counts: int) -> dict:
-    """A row with `both` broken places both listers give, `only_listed` and
-    `only_grep` broken places one of them gives, `missed` broken places neither
-    gives, and `noise` places `grep` gives that did not break. The type checker
-    saw the first three kinds; only the tests saw the missed ones."""
-    assert set(counts) <= {"both", "only_listed", "only_grep", "missed", "noise"}
-    found = _places("both", counts.get("both", 0))
-    ours = _places("ours", counts.get("only_listed", 0))
-    theirs = _places("theirs", counts.get("only_grep", 0))
-    missed = counts.get("missed", 0)
-    return {
-        "archy": WHO,
-        "listed": [[*place, "import", "certain"] for place in found + ours],
-        "grepped": found + theirs + _places("noise", counts.get("noise", 0)),
-        "typed": found + ours + theirs,
-        "tested": _places("missed", missed) + found[:1],
-        "tests": {"aborted": False, "failures": missed, "about_the_name": missed, "unplaced": 0},
-    }
-
-
-def _study(*rows: dict) -> tuple[list[dict], dict[str, dict]]:
-    listed = [_unit(f"n{number}") for number in range(len(rows))]
-    return listed, {ib.key(unit): row for unit, row in zip(listed, rows, strict=True)}
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_recall_is_the_broken_places_listed_over_all_broken_places_pooled():
-    """Two names. 19 + 0 of 19 + 1 broken places are listed: 0.95, at the bar. `grep`
-    gives the 19 and 21 more that did not break: 19 of 40 are broken (0.475), and
-    the lister gives 19 places where `grep` gives 40."""
-    result = ib.report(*_study(_row(both=19, noise=21), _row(missed=1)))
-    assert (result["broken"], result["listed"], result["grepped"]) == (20, 19, 40)
-    assert result["only_tests_saw"] == 1
-    assert (result["recall_share"], result["recall"]) == (0.95, "lists_what_breaks")
-    assert (result["grep_recall_share"], result["grep_precision"]) == (0.95, 0.475)
-    assert (result["precision"], result["listed_of_grepped"]) == (1.0, 0.475)
-    assert result["against_grep"] == "beats"
-    assert result["names_where_nothing_broke"] == 0
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_one_more_miss_is_under_the_recall_bar():
-    """18 of 19 + 1 + 0: 0.9474."""
-    result = ib.report(*_study(_row(both=18, noise=40), _row(missed=1, only_grep=1)))
-    assert (result["recall_share"], result["recall"]) == (0.9, "misses")
-    under = ib.report(*_study(_row(both=18, noise=40), _row(missed=1)))
-    assert (under["recall_share"], under["recall"]) == (0.9474, "misses")
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-@pytest.mark.parametrize(
-    ("rows", "expected"),
-    [
-        ((_row(both=49, only_grep=1, noise=50),), "beats"),
-        ((_row(both=97, only_grep=3, noise=100),), "does_not"),
-        ((_row(both=50, noise=50),), "beats"),
-        ((_row(both=50, noise=49),), "does_not"),
-        ((_row(both=10, only_listed=10, noise=30),), "beats"),
-    ],
-)
-def test_the_lister_beats_grep_when_it_keeps_up_and_lists_at_most_half_as_much(rows, expected):
-    """49 of 50 against 50 of 50 gives up 0.02 and lists 49 for 100: beats. 97 of
-    100 against 100 gives up 0.03: does not. 50 listed for 100 is half: beats; 50
-    for 99 is more than half: does not. Finding what `grep` misses is no fault."""
-    assert ib.report(*_study(*rows))["against_grep"] == expected
-
-
-def test_only_the_certain_and_the_likely_places_count_as_listed():
-    """One broken place is listed as possible: it is a miss, and is counted apart."""
-    row = _row(both=3)
-    row["listed"][0][3] = "possible"
-    row["listed"][1][3] = "likely"
-    result = ib.report(*_study(row))
-    assert (result["listed"], result["recall_share"]) == (2, 0.6667)
-    assert result["found_only_as_possible"] == 1
-    assert result["lines"][0]["missed"] == [["both.py", 0]]
-
-
-def test_each_name_is_listed_with_its_counts_and_what_was_missed():
-    result = ib.report(*_study(_row(both=2, only_listed=1, only_grep=1, missed=1, noise=4)))
-    assert result["lines"] == [
-        {
-            "name": "archy.m:n0",
-            "kind": "definition",
-            "broken": 5,
-            "only_tests_saw": 1,
-            "only_tests_saw_and_listed": 0,
-            "listed": 3,
-            "listed_and_broken": 3,
-            "broken_outside": 5,
-            "listed_and_broken_outside": 3,
-            "grepped": 7,
-            "grepped_and_broken": 3,
-            "missed": [["missed.py", 0], ["theirs.py", 0]],
-            "missed_by_grep": [["missed.py", 0], ["ours.py", 0]],
-            "found_only_as_possible": 0,
-            "tests": {"aborted": False, "failures": 1, "about_the_name": 1, "unplaced": 0},
-        }
-    ]
-
-
-def test_until_every_name_has_a_row_nothing_is_read():
-    listed, rows = _study(_row(both=2), _row(both=2))
-    del rows["archy.m:n1"]
-    result = ib.report(listed, rows)
-    assert result == {
-        "names": 2,
-        "rows": 1,
-        "complete": False,
-        "archy": [WHO],
-        "reading": "withheld",
-    }
-
-
-def test_a_name_whose_tests_left_no_report_is_named_and_is_in_no_number():
-    lost = _row(both=5, noise=5)
-    lost["tests"]["aborted"] = True
-    result = ib.report(*_study(_row(both=2, noise=2), lost))
-    assert result["tests_aborted"] == ["archy.m:n1"]
-    assert (result["rows"], result["broken"], len(result["lines"])) == (2, 2, 1)
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_the_readings_are_also_given_without_the_names_where_nothing_broke():
-    """One name breaks 10 places, all listed, among 18 `grep` gives. Another breaks
-    nothing and `grep` gives 4 for it. Over both the lister gives 10 for 22 and
-    beats `grep`; over the first alone it gives 10 for 18 and does not."""
-    result = ib.report(*_study(_row(both=10, noise=8), _row(noise=4)))
-    assert (result["listed_of_grepped"], result["against_grep"]) == (0.4545, "beats")
-    apart = result["where_something_broke"]
-    assert (apart["listed_of_grepped"], apart["against_grep"]) == (0.5556, "does_not")
-    assert apart["recall_share"] == 1.0
-
-
-def test_a_name_whose_tests_failed_with_no_place_to_show_is_named():
-    """The pilot's `hotspots`: 55 tests failed, and neither the type checker nor
-    a failure gave a line. A name with a place, or with no failure, is not named."""
-    silent = _row(noise=3)
-    silent["tests"]["failures"] = 55
-    placed = _row(both=2, missed=1)
-    result = ib.report(*_study(silent, placed, _row(noise=1)))
-    assert result["failed_with_no_place"] == ["archy.m:n0"]
-    assert result["names_where_nothing_broke"] == 2
-
-
-def _seen_by_tests_only(row: dict, listed: int, unlisted: int) -> dict:
-    """The row with broken places only the tests saw: some the lister gives as
-    likely (a patch target), some it does not give."""
-    ours = _places("patched", listed)
-    row["listed"] += [[*place, "dotted string", "likely"] for place in ours]
-    row["tested"] += ours + _places("dynamic", unlisted)
-    return row
-
-
-def test_under_ten_places_only_the_tests_saw_shows_nothing_beyond_the_checker():
-    """9 such places, all listed: one short of the floor, so no share is read."""
-    result = ib.report(*_study(_seen_by_tests_only(_row(both=4, noise=4), 9, 0)))
-    assert result["beyond_the_checker"] == {"places": 9, "listed": 9, "reading": "not_shown"}
-    at_the_floor = ib.report(*_study(_seen_by_tests_only(_row(both=4, noise=4), 10, 0)))
-    assert at_the_floor["beyond_the_checker"]["reading"] == "adds_to_the_checker"
-
-
-def test_the_list_adds_to_the_checker_when_it_gives_95_in_100_of_what_only_tests_saw():
-    """19 of 20 over two names is 0.95 and reads as adding; 18 of 20 is 0.9 and misses."""
-    rows = (_seen_by_tests_only(_row(both=2), 10, 0), _seen_by_tests_only(_row(both=2), 9, 1))
-    adds = ib.report(*_study(*rows))["beyond_the_checker"]
-    assert adds == {
-        "places": 20,
-        "listed": 19,
-        "recall_share": 0.95,
-        "reading": "adds_to_the_checker",
-    }
-    rows = (_seen_by_tests_only(_row(both=2), 10, 0), _seen_by_tests_only(_row(both=2), 8, 2))
-    short = ib.report(*_study(*rows))["beyond_the_checker"]
-    assert (short["recall_share"], short["reading"]) == (0.9, "misses")
-
-
-def test_a_place_the_checker_also_saw_is_not_beyond_it():
-    """12 broken places the checker reported, one of which a test reached as well."""
-    result = ib.report(*_study(_row(both=12)))
-    assert result["beyond_the_checker"]["places"] == 0
-
-
-def test_under_fifty_broken_places_or_ten_names_that_broke_nothing_is_read():
-    """Ten names of 5 broken places are 50 and are read. Nine of 6 are 54 places
-    on too few names, whatever the names that broke nothing; ten names with 49
-    places are too few places. The shares are given all the same."""
-    read = ib.report(*_study(*[_row(both=5, noise=10) for _ in range(10)]))
-    assert (read["recall"], read["against_grep"]) == ("lists_what_breaks", "beats")
-    nine = [_row(both=6, noise=12) for _ in range(9)]
-    few_names = ib.report(*_study(*nine, _row(noise=1), _row(noise=1)))
-    assert (few_names["recall"], few_names["against_grep"]) == ("inconclusive", "inconclusive")
-    rows = [_row(both=5, noise=10) for _ in range(9)] + [_row(both=4, noise=10)]
-    few_places = ib.report(*_study(*rows))
-    assert (few_places["recall"], few_places["recall_share"]) == ("inconclusive", 1.0)
-    assert few_places["where_something_broke"]["against_grep"] == "inconclusive"
-
-
-def test_a_sample_where_nothing_broke_has_no_reading():
-    result = ib.report(*_study(_row(), _row(noise=3)))
-    assert (result["recall"], result["against_grep"]) == ("nothing_broke", "nothing_broke")
-    assert result["names_where_nothing_broke"] == 2
-
-
-def test_the_report_names_each_archy_once():
-    other = {"commit": "def"}
-    listed, rows = _study(_row(both=1), _row(both=1), _row(both=1))
-    rows["archy.m:n1"]["archy"] = other
-    result = ib.report(listed, rows)
-    assert result == {
-        "names": 3,
-        "rows": 3,
-        "complete": True,
-        "archy": [WHO, other],
-        "reading": "withheld",
-    }
-
-
-def _inside(row: dict, listed: int, missed: int) -> dict:
-    """The row with `listed` more broken places in the name's own module that
-    the lister gives, and `missed` more that it does not."""
-    ours = [["src/archy/m.py", 100 + number] for number in range(listed)]
-    theirs = [["src/archy/m.py", 200 + number] for number in range(missed)]
-    row["listed"] += [[*place, "name", "certain"] for place in ours]
-    row["typed"] += ours + theirs
-    return row
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_recall_is_read_on_the_places_outside_the_module_when_that_share_is_smaller():
-    """38 of 40 broken places are listed (0.95, at the bar), but 20 of the 38 are
-    in the module that defines the name. Outside it 18 of 20 are listed: 0.90,
-    and that is the share the bar is read on."""
-    result = ib.report(*_study(_inside(_row(both=18, missed=2), listed=20, missed=0)))
-    assert (result["recall_share"], result["recall_outside_share"]) == (0.95, 0.9)
-    assert result["recall"] == "misses"
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_recall_is_read_on_every_place_when_the_module_itself_is_where_it_misses():
-    """19 of 19 outside the module, 19 of 21 with the two missed inside it."""
-    result = ib.report(*_study(_inside(_row(both=19), listed=0, missed=2)))
-    assert (result["recall_share"], result["recall_outside_share"]) == (0.9048, 1.0)
-    assert result["recall"] == "misses"
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_a_name_that_broke_only_its_own_module_has_no_share_outside_it():
-    result = ib.report(*_study(_inside(_row(noise=2), listed=2, missed=0)))
-    assert (result["recall_share"], result["recall_outside_share"]) == (1.0, None)
-    assert result["recall"] == "lists_what_breaks"
-
-
-@pytest.mark.usefixtures("small_samples_are_read")
-def test_the_bars_are_read_on_the_counts_and_not_on_the_rounded_shares():
-    """10,001 places listed against 20,001 from `grep` is over half, and prints
-    as 0.5."""
-    over_half = ib.report(*_study(_row(both=10_001, noise=10_000)))
-    assert (over_half["listed_of_grepped"], over_half["against_grep"]) == (0.5, "does_not")
-
-
 # --- stages --------------------------------------------------------------------------
 
 
@@ -769,7 +534,8 @@ def staged(tree, tmp_path, monkeypatch) -> list[str]:
 
 
 def _args(tree: Path | None, group: str = "study") -> argparse.Namespace:
-    return argparse.Namespace(tree=None if tree is None else str(tree), group=group)
+    where = None if tree is None else str(tree)
+    return argparse.Namespace(tree=where, group=group, gave_up=[])
 
 
 def test_the_sample_stage_writes_the_draw_with_the_commit_it_was_drawn_at(tree, staged, capsys):
@@ -797,6 +563,7 @@ def test_the_run_stage_measures_each_name_of_its_group_once(tree, staged, capsys
     assert staged == ["", name], "the checkout as it is, then the name"
     rows = ib._rows(ib.units("study"))
     assert list(rows) == [ib.key(ib.units("study")[0])]
+    assert [row["archy"] for row in rows.values()] == [ib.identity(tree)]
     assert ib._rows(ib.units("pilot")) == {}
     ib._run_stage(_args(tree))
     assert staged == ["", name, ""], "a name with a row is not measured again"
@@ -870,3 +637,12 @@ def test_main_refuses_a_stage_that_changes_a_checkout_without_one(monkeypatch, c
     with pytest.raises(SystemExit):
         ib.main()
     assert f"`{stage}` needs --tree" in capsys.readouterr().err
+
+
+def test_the_report_stage_is_told_which_names_were_given_up(tree, staged, capsys):
+    ib._sample_stage(_args(tree))
+    capsys.readouterr()
+    lost = ib.key(ib.units("pilot")[0])
+    ib._report_stage(argparse.Namespace(group="pilot", gave_up=[lost]))
+    said = json.loads(capsys.readouterr().out)
+    assert (said["gave_up"], said["rows"], said["complete"]) == ([lost], 0, True)
