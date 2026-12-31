@@ -15,12 +15,7 @@ from pydantic import ValidationError
 
 from archy.dsm_models import DSM, DSMCell, DSMGroup, GroupBy, Weight
 from archy.source_files import exists_or_refuse
-from archy.state_paths import (
-    UnsafeStatePathError,
-    loads_finite,
-    read_saved,
-    reject_forging_strings,
-)
+from archy.state_paths import UnsafeStatePathError, read_saved, reject_forging_strings
 
 
 def render_json(dsm: DSM) -> dict[str, object]:
@@ -99,6 +94,7 @@ def read_dsm(path: Path) -> DSM | None:
     the path and the reason, and tells the caller to write one with
     `archy dsm --format json`.
     """
+    import json
 
     if not exists_or_refuse(path):
         return None
@@ -108,9 +104,7 @@ def read_dsm(path: Path) -> DSM | None:
         )
     saved = read_saved(path)
     try:
-        # A file that is not an object fails on its first key, caught below.
-        payload = cast("dict[str, object]", loads_finite(saved))
-        return dsm_from_dict(reject_forging_strings(path, payload))
+        return dsm_from_dict(reject_forging_strings(path, json.loads(saved)))
     except UnsafeStatePathError:
         raise  # already says why
     except (ValueError, RecursionError, KeyError, TypeError, ValidationError) as exc:

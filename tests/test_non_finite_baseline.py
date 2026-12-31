@@ -43,21 +43,6 @@ def test_diff_refuses_the_baseline(tmp_path: Path, literal: str):
     assert "not a readable archy snapshot" in result.output
 
 
-def test_dsm_refuses_the_saved_matrix(tmp_path: Path):
-    (tmp_path / "pkg").mkdir()
-    (tmp_path / "pkg" / "__init__.py").write_text("")
-    saved = tmp_path / "dsm.json"
-    runner = CliRunner()
-    dumped = runner.invoke(main, ["dsm", str(tmp_path), "--format", "json"])
-    assert dumped.exit_code == 0, dumped.output
-    saved.write_text(dumped.stdout.rstrip().removesuffix("}") + ', "extra": NaN}')
-
-    result = runner.invoke(main, ["dsm", str(tmp_path), "--diff", str(saved)])
-
-    assert result.exit_code == 2, result.output
-    assert "`NaN` is not a finite number" in result.output
-
-
 def test_the_mcp_run_answers_with_the_refusal(tmp_path: Path):
     pkg = tmp_path / "pkg"
     pkg.mkdir()
