@@ -221,3 +221,67 @@ def test_score_compare_says_whether_sdp_ran(case: tuple[Path, bool]):
 
     assert comparison["not_compared"] is None
     assert comparison["sdp_enabled"] is ran
+
+
+# What the first review's surviving mutants showed was unpinned.
+
+
+def _ref_on_today_off(root: Path, *, clean: bool) -> Path:
+    """A commit that checked SDP, and a working tree whose config no longer does."""
+    _project(root, ON)
+    if clean:
+        (root / "p" / "b.py").write_text("")  # `b` imports nothing, so nothing to find
+    init_git_repo(root)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    (root / "archy.yaml").write_text(OFF)
+    return root
+
+
+@pytest.mark.parametrize("clean", [False, True], ids=["one violation", "nothing to find"])
+def test_since_a_ref_that_checked_sdp_when_today_does_not(tmp_path: Path, clean: bool):
+    root = _ref_on_today_off(tmp_path / "repo", clean=clean)
+
+    report = run_diff(root, since="HEAD").model_dump()
+    text = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"]).output
+
+    assert (report["sdp_enabled"], report["baseline_sdp_enabled"]) == (False, True)
+    assert report["sdp_violations"] == {"added": (), "resolved": ()}
+    assert "# sdp: not compared (the baseline checked it; `sdp.enabled` is off now)" in text
+
+
+@pytest.mark.parametrize("fmt", ["text", "markdown", "json"])
+def test_score_compare_says_sdp_was_not_compared(tmp_path: Path, fmt: str):
+    root = _ref_on_today_off(tmp_path / "repo", clean=False)
+
+    result = CliRunner().invoke(main, ["score", str(root), "--compare-to", "HEAD", "--format", fmt])
+
+    assert result.exit_code == 0, result.output
+    assert "SDP violations were not compared: the baseline checked it" in result.output
+    if fmt == "json":
+        comparison = json.loads(result.output)["comparison"]
+        assert (comparison["sdp_enabled"], comparison["baseline_sdp_enabled"]) == (False, True)
+        assert comparison["sdp_violations"] == {"added": [], "resolved": []}
+
+
+@pytest.mark.parametrize("stored", ["true", 1, None, [1]], ids=repr)
+def test_a_stored_flag_that_is_not_a_bool_says_nothing(tmp_path: Path, stored: object):
+    root = _project(tmp_path / "repo", OFF)
+    (root / "base.json").write_text(json.dumps(_stored(root) | {"sdp_enabled": stored}))
+
+    report = run_diff(root, baseline=str(root / "base.json")).model_dump()
+
+    assert report["baseline_sdp_enabled"] is None
+    assert report["sdp_enabled"] is False
+
+
+def test_diff_text_does_not_say_an_unknown_baseline_checked_sdp(tmp_path: Path):
+    root = _project(tmp_path / "repo", OFF)
+    stored = _stored(root)
+    del stored["sdp_enabled"]
+    (root / "base.json").write_text(json.dumps(stored))
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--baseline", str(root / "base.json")])
+
+    assert result.exit_code == 0, result.output
+    assert "sdp" not in result.output

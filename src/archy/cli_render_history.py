@@ -24,6 +24,7 @@ from archy.depth_chain import DepthChain
 from archy.diff import (
     CapturedSnapshot,
     DiffReport,
+    sdp_not_compared,
 )
 from archy.diff_models import removed_of
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
@@ -228,11 +229,8 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
 
 def _sdp_not_compared_lines(result: DiffReport) -> list[str]:
     """Why `sdp_violations` is empty without meaning "nothing changed"."""
-    if result.baseline_findings_only:
-        return ["# sdp: not compared (the baseline records findings only)"]
-    if result.sdp_enabled is False and result.baseline_sdp_enabled:
-        return ["# sdp: not compared (the baseline checked it; `sdp.enabled` is off now)"]
-    return []
+    why = sdp_not_compared(result)
+    return [] if why is None else [f"# sdp: not compared ({why})"]
 
 
 def _removed_suffix(removed: tuple[str, ...]) -> str:

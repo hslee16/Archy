@@ -15,8 +15,8 @@ and so the baseline shape is the same one the CLI emits.
 archy:owns        CapturedSnapshot, DiffReport, Snapshot, StaleBaseline, compute_diff,
                   create_baseline_command, default_baseline_path,
                   missing_baseline_hint, read_snapshot, ref_remedy, score_delta,
-                  snapshot_to_dict, strict_baseline_problem, strict_verdict,
-                  take_snapshot, write_snapshot
+                  sdp_not_compared, snapshot_to_dict, strict_baseline_problem,
+                  strict_verdict, take_snapshot, write_snapshot
 archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_history,
                   archy.score_compare, Snapshot -> archy.cli_history, archy.diff_since,
                   archy.mcp_runs_diff, archy.score_compare, archy.stale_baseline,
@@ -24,6 +24,7 @@ archy:mirrored-by CapturedSnapshot -> archy.cli_history, archy.cli_render_histor
                   default_baseline_path -> archy.cli_history, archy.mcp_runs_diff,
                   missing_baseline_hint -> archy.cli_history, archy.mcp_runs_diff,
                   read_snapshot -> archy.cli_history, archy.mcp_runs_diff,
+                  sdp_not_compared -> archy.cli_render_history, archy.score_compare,
                   strict_baseline_problem -> archy.cli_history, archy.mcp_runs_diff,
                   strict_verdict -> archy.cli_history, archy.mcp_runs_diff,
                   write_snapshot -> archy.cli_history, archy.mcp_runs_diff
@@ -306,6 +307,19 @@ def _findings_only_payload(
     if with_smells and snap.smells is not None:
         out["smells"] = _sorted_smells(snap.smells)
     return out
+
+
+def sdp_not_compared(report: DiffReport) -> str | None:
+    """Why `report.sdp_violations` is empty without meaning "nothing changed", if so.
+
+    Only when the baseline is known to have checked SDP: with it unknown or off there
+    was nothing a comparison could have lost.
+    """
+    if report.baseline_findings_only:
+        return "the baseline records findings only"
+    if report.sdp_enabled is False and report.baseline_sdp_enabled:
+        return "the baseline checked it; `sdp.enabled` is off now"
+    return None
 
 
 def _sdp_ran(baseline: Snapshot) -> bool | None:

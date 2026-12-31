@@ -28,6 +28,8 @@ ARCHY_SCORE_DESCRIPTION = (
     "verdict and counts may be wrong. When "
     "`comparison.compared` is false, `not_compared` says why and the empty "
     "lists mean nothing; a ref that is not a commit is an error. "
+    "`comparison.sdp_enabled` false means no SDP check ran now, so nothing was compared; "
+    "`baseline_sdp_enabled` says the same of the ref. "
     "Pass record=True to record a "
     "baseline at session start (replaces the removed archy_record_baseline). "
     "`view='history'` instead reads the recent score history "
