@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import urllib.error
+import urllib.request
+from email.message import Message
 from pathlib import Path
 
 import pytest
@@ -107,6 +110,48 @@ def test_the_newest_run_of_a_name_decides():
     assert Api([rerun_passed]).gate() == []
     assert Api([list(reversed(rerun_passed))]).gate() == []
     assert Api([rerun_failed]).gate() == ["check: failure"]
+
+
+@pytest.mark.parametrize(
+    ("runs", "state"),
+    [
+        # The nightly schedule's run of the workflow skips the job, on the
+        # commit the push's run already passed (seen on five commits on main).
+        ([("success", 1), ("skipped", 2)], None),
+        ([("skipped", 1), ("success", 2)], None),
+        ([("failure", 1), ("skipped", 2)], "failure"),
+        ([(None, 1), ("skipped", 2)], "pending"),
+        ([("success", 1), ("skipped", 2), ("failure", 3), ("skipped", 4)], "failure"),
+        # Skipped and nothing else: the check never ran on this commit.
+        ([("skipped", 1)], "skipped"),
+        ([("skipped", 1), ("skipped", 2)], "skipped"),
+    ],
+)
+def test_a_skipped_run_counts_only_when_it_is_all_there_is(runs, state):
+    found = [_run("check", conclusion, run_id) for conclusion, run_id in runs]
+    api = Api([[*found, _run("smoke", "success")]])
+
+    assert api.gate(wait=0) == ([] if state is None else [f"check: {state}"])
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [
+        [{"type": "required_status_checks"}],
+        [{"type": "required_status_checks", "parameters": {}}],
+        [{"type": "required_status_checks", "parameters": {"required_status_checks": [{}]}}],
+        [{"type": "required_status_checks", "parameters": {"required_status_checks": None}}],
+    ],
+)
+def test_rules_in_another_shape_are_an_error_not_a_pass(rules):
+    with pytest.raises(rc.ChecksError):
+        Api([GREEN], rules=rules).gate()
+
+
+def test_only_a_status_check_rule_names_required_checks():
+    other = {"type": "pull_request", "parameters": {"required_status_checks": [{"context": "x"}]}}
+
+    assert rc.required_contexts([other, *RULES]) == ["check", "smoke"]
 
 
 @pytest.mark.parametrize("rules", [[], [{"type": "deletion"}], {"message": "Not Found"}, None])
@@ -215,3 +260,105 @@ def test_the_smoke_installs_the_wheel_that_is_uploaded():
     assert "uv pip install dist/*.whl" in run
     assert "python tests/smoke_install.py" in run
     assert _step("Upload built distributions")["with"]["path"] == "dist/"
+
+
+def test_the_workflow_calls_it_with_no_arguments_and_the_environment_decides(monkeypatch):
+    asked: list[tuple[str, str | None]] = []
+
+    def get(url: str, token: str | None) -> object:
+        asked.append((url, token))
+        return Api([GREEN]).get(url.replace("/repos/own/repo", "/repos/o/r").replace("f00", "abc"))
+
+    monkeypatch.setattr(rc, "_get", get)
+    monkeypatch.setenv("GITHUB_REPOSITORY", "own/repo")
+    monkeypatch.setenv("GITHUB_SHA", "f00")
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+
+    assert rc.main([]) == 0
+    assert asked == [
+        ("https://api.example/repos/own/repo/rules/branches/main", "t0ken"),
+        ("https://api.example/repos/own/repo/commits/f00/check-runs?per_page=100&page=1", "t0ken"),
+    ]
+
+
+def test_the_default_wait_fits_inside_the_jobs_time_limit(monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr(rc, "gate", lambda repo, sha, branch, pace: waits.append(pace.wait) or [])
+
+    assert rc.main(["--repo", "o/r", "--sha", "abc"]) == 0
+    [wait] = waits
+    assert wait == rc.WAIT_SECONDS == 20 * 60  # long enough for the ten-minute suite
+    # And the build and the smoke run still have five minutes after it.
+    assert wait + 5 * 60 <= BUILD["timeout-minutes"] * 60
+
+
+class _Answer:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self) -> _Answer:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def _http_error(code: int) -> Exception:
+    return urllib.error.HTTPError("u", code, "no", Message(), None)
+
+
+def _answers(monkeypatch, outcomes: list) -> tuple[list[urllib.request.Request], list[float]]:
+    """Each call to the API takes the next outcome: bytes to answer, or an error to raise."""
+    requests: list[urllib.request.Request] = []
+    pauses: list[float] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> _Answer:
+        requests.append(request)
+        outcome = outcomes[len(requests) - 1]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return _Answer(outcome)
+
+    monkeypatch.setattr(rc.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(rc.time, "sleep", pauses.append)
+    return requests, pauses
+
+
+def test_the_token_is_sent_and_left_out_when_there_is_none(monkeypatch):
+    requests, _ = _answers(monkeypatch, [b"[]", b"[]"])
+
+    assert rc._get("https://api.example/x", "t0ken") == []
+    assert rc._get("https://api.example/x", None) == []
+    assert requests[0].get_header("Authorization") == "Bearer t0ken"
+    assert requests[1].get_header("Authorization") is None
+
+
+@pytest.mark.parametrize(
+    "failure", [_http_error(502), urllib.error.URLError("reset"), TimeoutError(), b"not json"]
+)
+def test_a_passing_fault_is_tried_again(monkeypatch, failure):
+    requests, pauses = _answers(monkeypatch, [failure, failure, b'{"ok": 1}'])
+
+    assert rc._get("https://api.example/x", None) == {"ok": 1}
+    assert len(requests) == 3
+    assert pauses == list(rc.RETRY_PAUSES)
+
+
+def test_a_fault_that_does_not_pass_is_an_error_after_three_tries(monkeypatch):
+    requests, _ = _answers(monkeypatch, [_http_error(503)] * 5)
+
+    with pytest.raises(rc.ChecksError, match="503"):
+        rc._get("https://api.example/x", None)
+    assert len(requests) == len(rc.RETRY_PAUSES) == 3
+
+
+@pytest.mark.parametrize("code", [401, 403, 404, 422])
+def test_a_refusal_is_not_tried_again(monkeypatch, code):
+    requests, _ = _answers(monkeypatch, [_http_error(code), b"[]"])
+
+    with pytest.raises(rc.ChecksError, match=str(code)):
+        rc._get("https://api.example/x", None)
+    assert len(requests) == 1

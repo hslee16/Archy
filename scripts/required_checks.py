@@ -29,6 +29,11 @@ from dataclasses import dataclass
 
 API_DEFAULT = "https://api.github.com"
 NOT_RUN = "not run"
+# One bad answer in up to forty polls must not refuse a release.
+RETRY_PAUSES = (0, 5, 15)
+# Seconds to wait for running checks. `publish.yml` gives the job 30 minutes,
+# and the build and the smoke run come after this.
+WAIT_SECONDS = 1200
 
 
 class ChecksError(Exception):
@@ -42,8 +47,11 @@ def _is_checks_rule(rule: object) -> bool:
 def required_contexts(rules: object) -> list[str]:
     """The status-check names the branch's rules require, in a stable order."""
     found = [rule for rule in (rules if isinstance(rules, list) else []) if _is_checks_rule(rule)]
-    checks = [check for rule in found for check in rule["parameters"]["required_status_checks"]]
-    return sorted({check["context"] for check in checks})
+    try:
+        checks = [check for rule in found for check in rule["parameters"]["required_status_checks"]]
+        return sorted({check["context"] for check in checks})
+    except (KeyError, TypeError) as exc:
+        raise ChecksError(f"the branch rules are not in the shape expected ({exc!r})") from exc
 
 
 def _state(run: dict) -> str:
@@ -53,9 +61,15 @@ def _state(run: dict) -> str:
 def states(required: list[str], runs: list[dict]) -> dict[str, str]:
     """Each required check's state on the commit: a conclusion, `pending` or `not run`.
 
-    Several runs can carry one name (a re-run). The newest decides.
+    Several runs can carry one name. A re-run is one case, and the newest
+    decides. The other is a second workflow run on the same commit in which the
+    job did not run: the nightly schedule adds a `skipped` run, newer than the
+    push's real one, to whichever commit is the tip of `main`. A skipped run
+    says nothing about the commit, so it counts only when it is all there is.
     """
-    newest = {run["name"]: run for run in sorted(runs, key=lambda run: run["id"])}
+    newest: dict[str, dict] = {}
+    for run in sorted(runs, key=lambda run: (_state(run) != "skipped", run["id"])):
+        newest[run["name"]] = run
     return {name: _state(newest[name]) if name in newest else NOT_RUN for name in required}
 
 
@@ -74,11 +88,23 @@ def _get(url: str, token: str | None) -> object:
     headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as r:
-            return json.loads(r.read())
-    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        raise ChecksError(f"{url}: {exc}") from exc
+    request = urllib.request.Request(url, headers=headers)
+    error: Exception = ChecksError("not tried")
+    for pause in RETRY_PAUSES:
+        time.sleep(pause)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return json.loads(response.read())
+        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+            error = exc
+            if not _worth_retrying(exc):
+                break
+    raise ChecksError(f"{url}: {error}") from error
+
+
+def _worth_retrying(exc: Exception) -> bool:
+    """A refusal (4xx) will not change; a server error or a dropped connection may."""
+    return not isinstance(exc, urllib.error.HTTPError) or exc.code >= 500
 
 
 @dataclass(frozen=True)
@@ -145,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sha", default=os.environ.get("GITHUB_SHA"))
     parser.add_argument("--branch", default="main")
     parser.add_argument(
-        "--wait", type=float, default=1200, help="seconds to wait for running checks"
+        "--wait", type=float, default=WAIT_SECONDS, help="seconds to wait for running checks"
     )
     parser.add_argument("--every", type=float, default=30)
     args = parser.parse_args(argv)
