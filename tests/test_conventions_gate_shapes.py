@@ -99,9 +99,17 @@ def test_the_builtins_take_the_status_by_keyword(tmp_path: Path):
 
 def test_sys_exit_takes_no_keyword(tmp_path: Path):
     """`sys.exit(code=0)` is a TypeError at run time, so it is not read as clean."""
-    body = "def f():\n    sys.exit(code=0)\n"
+    body = (
+        "def f():\n    sys.exit(code=0)\n"
+        "def g():\n    os._exit(code=0)\n"
+        "def h():\n    raise SystemExit(code=0)\n"
+    )
 
-    assert _gates(tmp_path, body) == [("f", "sys.exit", None, "hardcoded")]
+    assert _gates(tmp_path, body) == [
+        ("f", "sys.exit", None, "hardcoded"),
+        ("g", "os._exit", None, "hardcoded"),
+        ("h", "SystemExit", None, "hardcoded"),
+    ]
 
 
 def test_os_abort_is_a_gate_with_no_code(tmp_path: Path):
@@ -177,7 +185,15 @@ NOT_GUARDS = {
     "a guard below the exit": "    sys.exit(4)\n    if not strict:\n        return\n",
     # Leaving a loop's body does not skip what follows the loop.
     "a guard in an earlier block": (
-        "    for item in [1]:\n        if not strict:\n            continue\n    sys.exit(4)\n"
+        "    for item in [1]:\n        if not strict:\n            return\n    sys.exit(4)\n"
+    ),
+    # An `if` on something local starts over, as on `main`: #2180.
+    "a guard above an if that names no lever": (
+        "    if not strict:\n        return\n    if print():\n        sys.exit(4)\n"
+    ),
+    "a guard above an else that names no lever": (
+        "    if not strict:\n        return\n"
+        "    if print():\n        pass\n    else:\n        sys.exit(4)\n"
     ),
     # Turning this test on swaps one failure for another: no lever on the exit.
     "a body that raises": "    if not strict:\n        raise ValueError('x')\n    sys.exit(4)\n",
@@ -394,6 +410,19 @@ def test_an_exit_is_not_a_lever_on_the_exit_after_it(tmp_path: Path):
     assert _gates(tmp_path, body) == [("f", "sys.exit", 2, "param:a")]
 
 
+def test_nothing_is_read_after_a_clean_exit_in_a_short_circuit(tmp_path: Path):
+    body = "def f(ok):\n    ok and sys.exit(0) and sys.exit(3)\n    ok and os.abort() and quit(5)\n"
+    body += "    ok and quit() and sys.exit(7)\n"
+
+    assert _gates(tmp_path, body) == [("f", "os.abort", None, "param:ok")]
+
+
+def test_a_guard_reaches_a_class_body_below_it(tmp_path: Path):
+    body = "def f(strict):\n    if not strict:\n        return\n    class C:\n        sys.exit(4)\n"
+
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 4, "param:strict")]
+
+
 def test_the_first_exit_of_a_short_circuit_is_the_one_read(tmp_path: Path):
     """An operand that is a call but no exit does not end the reading."""
     body = "def f(a):\n    a and print(1) and sys.exit(3) and sys.exit(5)\n"
@@ -406,6 +435,10 @@ NOT_READ = {
     "an assert": "def f(ok):\n    assert ok or sys.exit(4)\n",
     "an argument": "def f(ok):\n    print(sys.exit(4))\n",
     "a parenthesised operand": "def f(ok, x):\n    x and (ok or sys.exit(4))\n",
+    "an operand of a nested operation": "def f(ok, strict):\n    ok or strict and sys.exit(4)\n",
+    "a nested conditional expression": (
+        "def f(ok, strict):\n    None if ok else sys.exit(4) if strict else None\n"
+    ),
     "a method called quit": "def f(app, root):\n    app.quit(4)\n    root.quit()\n",
 }
 
@@ -424,5 +457,5 @@ def test_the_text_shows_os_abort_without_an_unknown_argument(tmp_path: Path):
     assert result.exit_code == 0, result.output
     assert "os.abort() " in result.output
     assert "os.abort(?)" not in result.output
-    # The control: an exit whose status is not a literal still shows as unknown.
+    # The control: the census was rendered at all.
     assert "sys.exit(9)" in result.output

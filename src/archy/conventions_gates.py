@@ -142,13 +142,11 @@ def _first_exit(operands: list[ast.expr]) -> Iterator[_Site]:
     """The first operand that exits, under the operands before it.
 
     Nothing after it is evaluated, so `a and sys.exit(2) and sys.exit(3)` has
-    one exit.
+    one exit, and `a and sys.exit(0) and sys.exit(3)` has none that fails.
     """
-    for i, operand in enumerate(operands):
-        sites = list(_site_under(operand, _all_of(operands[:i])))
-        if sites:
-            yield from sites
-            return
+    first = next((i for i, operand in enumerate(operands) if _is_exit_call(operand)), None)
+    if first is not None:
+        yield from _site_under(operands[first], _all_of(operands[:first]))
 
 
 def _all_of(conditions: list[ast.expr]) -> ast.expr | None:
@@ -169,6 +167,14 @@ def _raise_site(exc: ast.expr) -> tuple[str, str, int | None] | None:
     if name in {"SystemExit", "Exit"}:
         return _gate_site(name, call)
     return ("error", name, None) if name in _ERROR_RAISES else None
+
+
+def _is_exit_call(value: ast.expr) -> bool:
+    """A call that ends the process, whatever status it gives."""
+    if not isinstance(value, ast.Call):
+        return False
+    dotted = _dotted(value.func)
+    return dotted == "os.abort" or dotted in _EXIT_CALLS or dotted.rsplit(".", 1)[-1] == "exit"
 
 
 def _call_site(call: ast.Call) -> tuple[str, str, int | None] | None:
@@ -245,10 +251,10 @@ class _Levers:
 
     def beside(self, test: ast.expr | None) -> str | None:
         """The lever in a test the exit does not sit under: a guard clause above it,
-        or the operands that short-circuit it.
+        the operands that short-circuit it, or a conditional expression's test.
 
         Read more strictly than an enclosing test, because there are more of
-        these and most are about something local. `if item.skipped: continue`
+        these and most are about something local. `if item.skipped: return`
         and `isinstance(x, collections.abc.Sequence)` name no lever: only an
         attribute of something the caller passes does.
         """

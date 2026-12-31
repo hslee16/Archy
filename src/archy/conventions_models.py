@@ -156,9 +156,11 @@ class Gate(BaseModel):
     function argument does, with no flag found), or `hardcoded` (the exit
     is unconditional or guarded by something with no named lever). The
     nearest test that names a lever wins: the operands that short-circuit
-    the exit, then the `if` or `case` it sits under, then a guard clause
-    above it (`if not strict: return`). A short circuit and a guard clause
-    are read more strictly than an `if`: only a flag, a parameter other than
+    the exit (or the test of its conditional expression), then the `if` or
+    `case` it sits under, then a guard clause
+    above it (`if not strict: return`). A short circuit, a conditional
+    expression's test and a guard clause are read more strictly than an
+    `if`: only a flag, a parameter other than
     `self` and `cls`, or a field read from such a parameter is taken, so
     `self.strict and sys.exit(1)` is `hardcoded` where `if self.strict:`
     names `config:self.strict`.
