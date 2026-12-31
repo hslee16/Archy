@@ -313,10 +313,9 @@ def _findings_only_payload(
 def _sdp_ran(baseline: Snapshot) -> bool | None:
     """Whether the SDP check ran for `baseline`; None when it does not say.
 
-    A file from before `sdp_enabled` was stored says so only by holding a violation.
+    A file from before `sdp_enabled` was stored says so only by holding a violation,
+    and a findings-only file holds neither.
     """
-    if baseline.findings_only:
-        return None
     return True if baseline.sdp_violations else baseline.sdp_enabled
 
 

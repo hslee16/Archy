@@ -175,6 +175,40 @@ def test_since_a_ref_that_did_not_check_sdp(tmp_path: Path):
     assert report["sdp_violations"]["added"] == ()
 
 
+def test_since_a_ref_that_did_not_check_sdp_and_had_nothing_to_find(tmp_path: Path):
+    """No violation at the ref to show that SDP ran there: the flag has to say it."""
+    root = _project(tmp_path / "repo", CONFIGS["off"])
+    (root / "p" / "b.py").write_text("")  # `b` imports nothing now, so `a -> b` is stable
+    init_git_repo(root)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "base")
+    (root / "archy.yaml").write_text(CONFIGS["on"])
+
+    report = run_diff(root, since="HEAD").model_dump()
+
+    assert report["sdp_violations"] == {"added": (), "resolved": ()}
+    assert (report["sdp_enabled"], report["baseline_sdp_enabled"]) == (True, True)
+
+
+def test_a_findings_only_baseline_does_not_say_whether_sdp_ran(tmp_path: Path):
+    root = _project(tmp_path / "repo", CONFIGS["on"])
+    _stored(root, "--findings-only")
+
+    report = run_diff(root, baseline=str(root / "base.json")).model_dump()
+
+    assert (report["sdp_enabled"], report["baseline_sdp_enabled"]) == (True, None)
+
+
+def test_diff_text_has_no_not_compared_line_when_both_sides_checked_sdp(tmp_path: Path):
+    root = _project(tmp_path / "repo", CONFIGS["on"])
+    _stored(root)
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--baseline", str(root / "base.json")])
+
+    assert result.exit_code == 0, result.output
+    assert "not compared" not in result.output
+
+
 def test_score_compare_says_whether_sdp_ran(case: tuple[Path, bool]):
     root, ran = case
     init_git_repo(root)
