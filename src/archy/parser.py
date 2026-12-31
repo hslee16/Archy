@@ -694,7 +694,39 @@ def _runtime_imports(
 
 
 def _opaque_import(node, source: bytes) -> OpaqueImport:
-    return OpaqueImport(line=node.start_point[0] + 1, function=_enclosing_scope(node, source))
+    return OpaqueImport(
+        line=node.start_point[0] + 1,
+        function=_enclosing_scope(node, source),
+        prefix=_opaque_prefix(node, source),
+    )
+
+
+def _opaque_prefix(node, source: bytes) -> str | None:
+    """A simple written prefix, used only to rank opaque sites."""
+    values = _arguments(node)
+    if not values:
+        return None
+    value = values[0]
+    prefix = None
+    if value.type == "binary_operator":
+        left = value.child_by_field_name("left")
+        operator = value.child_by_field_name("operator")
+        if left is not None and operator is not None and operator.type == "+":
+            prefix = _str_value(left, source)
+    elif value.type == "string":
+        parts = value.children
+        if (
+            len(parts) > 3
+            and "f" in _node_text(parts[0], source).lower().rstrip("'\"")
+            and parts[1].type == "string_content"
+            and parts[2].type == "interpolation"
+        ):
+            prefix = _node_text(parts[1], source)
+    # Only plain absolute dotted names. Escapes, relative names and other
+    # expressions stay unknown, not excluded from the report.
+    if prefix and not prefix.startswith(".") and all(c.isalnum() or c in "_." for c in prefix):
+        return prefix
+    return None
 
 
 def _is_import_call(node, importers: set[str], source: bytes) -> bool:

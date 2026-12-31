@@ -120,6 +120,7 @@ class OpaqueImport(BaseModel):
 
     line: int  # 1-indexed
     function: str | None = None
+    prefix: str | None = None  # A written prefix hint, not an import edge.
 
 
 # The name `ParseResult.bindings` gives a `from x import *` statement, which

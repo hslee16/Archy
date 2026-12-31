@@ -32,11 +32,13 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 from archy.graph_hints import hint_unresolved, suggest_modules
 from archy.graph_models import UnresolvedHint
 from archy.impact import (
+    OPAQUE_OUTSIDE_CAVEAT,
     RUNTIME_EDGES_CAVEAT,
     STATIC_ONLY_CAVEAT,
     OpaqueSite,
     _index_by_path,
     opaque_sites_in,
+    opaque_sites_outside,
 )
 from archy.reach import with_package_init_edges
 from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
@@ -104,6 +106,8 @@ class Affected(BaseModel):
     # As `Impact.opaque_sites`, over `changed` and everything impacted.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
+    opaque_sites_outside: tuple[OpaqueSite, ...] = ()
+    opaque_sites_outside_omitted: int = 0
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187): tests behind them may be unselected.
     unparsed_files: tuple[str, ...] = ()
@@ -115,6 +119,13 @@ class Affected(BaseModel):
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.
+    @computed_field
+    @property
+    def opaque_sites_caveat(self) -> str | None:
+        if not self.whole_suite_reason and self.opaque_sites_outside:
+            return OPAQUE_OUTSIDE_CAVEAT
+        return None
+
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
@@ -221,12 +232,15 @@ def find_affected(
     # where plugin loading usually sits.
     seen = impacted | tests | modules
     opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, seen)
+    outside, outside_omitted = opaque_sites_outside(graph, changed, seen)
 
     return Affected(
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
+        opaque_sites_outside=outside,
+        opaque_sites_outside_omitted=outside_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
         unresolved_hints=unresolved_hints,
