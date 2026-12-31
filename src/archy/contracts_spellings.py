@@ -8,7 +8,7 @@ share modules, which a literal does by taking in everything below it.
 That also makes a contract wider than a rule whose pattern takes in no
 submodules, which the contract says in a warning (#1586).
 
-archy:owns        Translation, derived_name, forbidden_contracts, translate,
+archy:owns        Translation, annotated, derived_name, forbidden_contracts, translate,
                   trim_descendants, with_reasons
 """
 
@@ -85,6 +85,20 @@ def _covered_by_patterns(patterns: Iterable[str], modules: Collection[str]) -> s
 def derived_name(rule: ForbidRule) -> str:
     """What the contract derived from a `forbid` rule is called."""
     return f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
+
+
+def annotated(
+    checks: tuple[ContractCheck, ...],
+    notes: dict[str, tuple[str, ...]],
+    rules: Sequence[ForbidRule],
+) -> tuple[ContractCheck, ...]:
+    """Each derived contract with its own warnings and its rule's reason on it, so
+    every surface shows them."""
+    noted = tuple(
+        check.model_copy(update={"warnings": check.warnings + notes.get(check.name, ())})
+        for check in checks
+    )
+    return with_reasons(noted, rules)
 
 
 def with_reasons(

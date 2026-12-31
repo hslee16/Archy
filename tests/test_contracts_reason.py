@@ -12,6 +12,7 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.contracts import run_contracts
 from archy.contracts_spellings import with_reasons
+from archy.layers_config import load_config
 from archy.layers_models import ForbidRule
 from archy.mcp_runs_contracts import run_contracts as mcp_run_contracts
 
@@ -36,6 +37,7 @@ def _project(tmp_path: Path, forbid: str) -> Path:
 
 BROKEN = f"  - {{from: hi, to: lo, reason: {WHY}}}\n"
 KEPT = "  - {from: hi, to: far, reason: never needed}\n"
+NO_REASON = "  - {from: hi, to: lo}\n"
 
 
 def test_a_derived_contract_carries_its_rule_s_reason(tmp_path: Path):
@@ -66,17 +68,49 @@ def test_a_contract_from_an_import_linter_config_has_no_reason(tmp_path: Path):
 def test_a_result_that_is_not_one_contract_per_rule_is_given_no_reason(tmp_path: Path, named):
     """Another name, or another count: the pairing is by position, so a reason
     could land on the wrong rule."""
-    result = run_contracts(_project(tmp_path, "  - {from: hi, to: lo}\n"))
+    result = run_contracts(_project(tmp_path, NO_REASON))
     rules = [ForbidRule(from_layer=a, to_layer=b, reason=WHY) for a, b in named]
     assert with_reasons(result.contracts, rules) == result.contracts
 
 
 @pytest.mark.parametrize("command", [["contracts"], ["check", "--contracts"]])
 def test_the_text_shows_the_reason_under_a_broken_contract_only(tmp_path: Path, command):
+    """Straight under the contract's own line, before the imports that break it."""
     project = _project(tmp_path, BROKEN + KEPT)
     shown = CliRunner().invoke(main, [*command, str(project)]).output
-    assert f"    reason: {WHY}\n" in shown
+    head = "X  hi layer must not reach lo layer  [ForbiddenContract]\n"
+    assert f"{head}    reason: {WHY}\n" in shown
     assert "never needed" not in shown
+
+
+def test_a_broken_contract_without_a_reason_gets_no_reason_line(tmp_path: Path):
+    shown = CliRunner().invoke(main, ["contracts", str(_project(tmp_path, NO_REASON))]).output
+    assert "X  hi layer must not reach lo layer" in shown
+    assert "reason:" not in shown
+
+
+def test_the_reason_comes_from_the_config_the_run_used(tmp_path: Path):
+    """One named with `--config`, somewhere else, and none in the project."""
+    project = _project(tmp_path / "proj", BROKEN)
+    named = tmp_path / "rules.yaml"
+    (project / "archy.yaml").rename(named)
+    shown = CliRunner().invoke(main, ["check", "--contracts", str(project), "--config", str(named)])
+    assert f"    reason: {WHY}\n" in shown.output
+
+
+def test_a_config_that_went_away_under_the_run_costs_the_reasons_only(tmp_path: Path, monkeypatch):
+    project = _project(tmp_path, BROKEN)
+
+    def gone(path, **_):
+        raise OSError("no such file")
+
+    def read_once(path, **given):
+        monkeypatch.setattr("archy.contracts.load_config", gone)
+        return load_config(path, **given)
+
+    monkeypatch.setattr("archy.contracts.load_config", read_once)
+    (contract,) = run_contracts(project).contracts
+    assert (contract.kept, contract.reason) == (False, "")
 
 
 @pytest.mark.parametrize(
