@@ -289,18 +289,29 @@ def _add_call_edges(
 def _add_module_call_edges(
     graph: nx.DiGraph, m: Module, result: ParseResult, resolver: _Resolver
 ) -> None:
-    alias_table = _build_alias_table(
-        result.imports, m, resolver.qualname_set, resolver.reexports.targets
-    )
+    runtime = tuple(ref for ref in result.imports if not ref.type_checking)
+    seen = _build_alias_table(result.imports, m, resolver.qualname_set, resolver.reexports.targets)
+    run = seen
+    if len(runtime) != len(result.imports):
+        run = _build_alias_table(runtime, m, resolver.qualname_set, resolver.reexports.targets)
     for call in result.calls:
-        target = _resolve_call_target(call, alias_table, resolver.qualname_set)
-        if target is not None:
-            target = resolver.module_of(target, m.qualname)
-        if target is None or target == m.qualname:
-            continue
-        if target not in graph:
-            graph.add_node(target, external=True)
-        _add_or_extend_call_edge(graph, m.qualname, target, call)
+        at_runtime = None if call.type_checking else _call_end(call, run, resolver, m)
+        if at_runtime is not None:
+            _add_or_extend_call_edge(graph, (m.qualname, at_runtime), call, runs=True)
+        # Where a type checker reads the call, when that is somewhere else (#1828).
+        checked = _call_end(call, seen, resolver, m)
+        if checked not in (None, at_runtime):
+            _add_or_extend_call_edge(graph, (m.qualname, checked), call, runs=False)
+
+
+def _call_end(
+    call: CallRef, alias_table: dict[str, str], resolver: _Resolver, m: Module
+) -> str | None:
+    """The other module `call` lands in when names mean what `alias_table` says, if any."""
+    target = _resolve_call_target(call, alias_table, resolver.qualname_set)
+    if target is not None:
+        target = resolver.module_of(target, m.qualname)
+    return None if target == m.qualname else target
 
 
 def graph_to_dict(graph: nx.DiGraph) -> dict:
@@ -421,23 +432,31 @@ def _add_or_extend_edge(
 
 def _add_or_extend_call_edge(
     graph: nx.DiGraph,
-    src: str,
-    dst: str,
+    pair: tuple[str, str],
     call: CallRef,
+    *,
+    runs: bool,
 ) -> None:
     """Attach call-site data to an edge, creating it if no import edge exists.
 
     Call-only edges (kinds=('call',)) appear when calls resolve to a deeper
     submodule than the import edge - e.g., `import pkg; pkg.sub.foo()`
     creates a call edge to pkg.sub on top of the import edge to pkg.
+
+    `runs` is False for a call only a type checker follows: one in a branch
+    that never runs, or one whose name only an `if TYPE_CHECKING:` import
+    binds. It leaves a TYPE_CHECKING-only edge as it is (#1828).
     """
+    src, dst = pair
+    if dst not in graph:
+        graph.add_node(dst, external=True)
     if graph.has_edge(src, dst):
         data = graph[src][dst]
         data.setdefault("call_lines", []).append(call.line)
         data["call_count"] = data.get("call_count", 0) + 1
-        # A resolved call is a runtime reference, so it ends any
+        # A call that runs is a runtime reference, so it ends any
         # TYPE_CHECKING-only claim the import pass made for this edge (#520).
-        data["type_checking_only"] = False
+        data["type_checking_only"] = bool(data.get("type_checking_only", False)) and not runs
         _add_kind(data, "call")
     else:
         graph.add_edge(
@@ -448,7 +467,7 @@ def _add_or_extend_call_edge(
             kinds=("call",),
             call_lines=[call.line],
             call_count=1,
-            type_checking_only=False,
+            type_checking_only=not runs,
             deferred=False,
             names=None,
         )

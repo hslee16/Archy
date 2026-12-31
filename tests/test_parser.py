@@ -317,25 +317,153 @@ def test_parse_file_survives_a_cookie_naming_an_unknown_codec(tmp_path: Path):
             "if TYPE_CHECKING:\n    try:\n        import x\n    except OSError:\n        pass\n",
             True,
         ),
-        # A function-local import runs on call, so it is a real coupling.
-        ("if TYPE_CHECKING:\n    def f():\n        import x\n", False),
+        # A `def` under the guard is never made, so its body never runs (#1827).
+        ("if TYPE_CHECKING:\n    def f():\n        import x\n", True),
         ("def f():\n    if TYPE_CHECKING:\n        import x\n", True),
         ("def f():\n    import x\n", False),
-        # Other spellings are not recognised: fail safe toward a plain import.
+        ("if TYPE_CHECKING:\n    pass\nelse:\n    def f():\n        import x\n", False),
+        # A test that is not always false: fail safe toward a plain import.
         ("if not TYPE_CHECKING:\n    import x\n", False),
         ("if TYPE_CHECKING or other:\n    import x\n", False),
+        ("if other.TYPE_CHECKING:\n    import x\n", False),
         ("import x\n", False),
     ],
 )
 def test_import_type_checking_flag(source: str, expected: bool):
-    """`ImportRef.type_checking` is True only for the body of a bare TYPE_CHECKING `if`.
-
-    The `def f(): if TYPE_CHECKING: import x` row is True on purpose: the guard is
-    inside the function, so the import never runs either; only a guard that is
-    OUTSIDE the function stops applying at the function boundary.
-    """
+    """`ImportRef.type_checking` is True only where the import never runs."""
     [ref] = [r for r in parse_source(source.encode()).imports if r.module == "x"]
     assert ref.type_checking is expected
+
+
+GUARD = "    import x\n"
+# Each import of `x` here never runs (#1827).
+NEVER_RUNS = {
+    "typing_extensions": "import typing_extensions\nif typing_extensions.TYPE_CHECKING:\n" + GUARD,
+    "a renamed module": "import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "a renamed flag": "from typing import TYPE_CHECKING as TC\nif TC:\n" + GUARD,
+    "a renamed flag among others": "from typing import (Any, TYPE_CHECKING as TC)\nif TC:\n"
+    + GUARD,
+    "parentheses": "if (TYPE_CHECKING):\n" + GUARD,
+    "renamed the same way twice": "import typing as t\nimport typing as t\nif t.TYPE_CHECKING:\n"
+    + GUARD,
+    "renamed the same way in a function": "import typing as t\ndef f():\n    import typing as t\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
+    "63 parentheses": "if " + "(" * 63 + "TYPE_CHECKING" + ")" * 63 + ":\n" + GUARD,
+    "either home under a try": "try:\n    import typing as t\nexcept ImportError:\n"
+    "    import typing_extensions as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    # Only the operators of the test count toward the depth, not what they join.
+    "a deep call beside the flag": "if TYPE_CHECKING and "
+    + "f(" * 70
+    + "1"
+    + ")" * 70
+    + ":\n"
+    + GUARD,
+    "as deep as is read": "if " + "not " * 62 + "TYPE_CHECKING:\n" + GUARD,
+    "renamed under a try": "try:\n    import typing as t\nexcept ImportError:\n    pass\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
+    "and, flag first": "if TYPE_CHECKING and sys:\n" + GUARD,
+    "and, flag second": "if sys and TYPE_CHECKING:\n" + GUARD,
+    "or of two flags": "if TYPE_CHECKING or typing.TYPE_CHECKING:\n" + GUARD,
+    "not not": "if not (not TYPE_CHECKING):\n" + GUARD,
+    "elif": "if other:\n    pass\nelif TYPE_CHECKING:\n" + GUARD,
+    "else of not": "if not TYPE_CHECKING:\n    pass\nelse:\n" + GUARD,
+    "elif after not": "if not TYPE_CHECKING:\n    pass\nelif other:\n" + GUARD,
+    "else after an elif not": "if other:\n    pass\nelif not TYPE_CHECKING:\n    pass\nelse:\n"
+    + GUARD,
+    "else of not, or": "if not TYPE_CHECKING or other:\n    pass\nelse:\n" + GUARD,
+    "else after not and an elif": "if not TYPE_CHECKING:\n    pass\nelif other:\n    pass\nelse:\n"
+    + GUARD,
+    "after a guard inside a guard": "if TYPE_CHECKING:\n    if TYPE_CHECKING:\n        pass\n"
+    + GUARD,
+    "a guard inside a branch above a guarded one": "if other:\n    if TYPE_CHECKING:\n    "
+    + GUARD
+    + "elif TYPE_CHECKING:\n    pass\n",
+    "else of not and": "if not (TYPE_CHECKING and other):\n    pass\nelse:\n" + GUARD,
+}
+
+
+@pytest.mark.parametrize("source", NEVER_RUNS.values(), ids=NEVER_RUNS.keys())
+def test_an_import_under_another_spelling_of_the_guard_never_runs(source: str):
+    [ref] = [r for r in parse_source(source.encode()).imports if r.module == "x"]
+    assert ref.type_checking is True
+
+
+# Each import of `x` here can run: the test is not always false, or a branch above can be skipped.
+CAN_RUN = {
+    "another module renamed": "import other as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "another name renamed": "from typing import Any as TC\nif TC:\n" + GUARD,
+    "a flag from elsewhere renamed": "from other import TYPE_CHECKING as TC\nif TC:\n" + GUARD,
+    "and of two nots": "if not TYPE_CHECKING and other:\n    pass\nelse:\n" + GUARD,
+    "else of not or": "if not (TYPE_CHECKING or other):\n    pass\nelse:\n" + GUARD,
+    "and inside or": "if other and (other or TYPE_CHECKING):\n" + GUARD,
+    "the if of a not": "if not TYPE_CHECKING:\n" + GUARD,
+    "elif not": "if other:\n    pass\nelif not TYPE_CHECKING:\n" + GUARD,
+    "if before a later not": "if other:\n" + GUARD + "elif not TYPE_CHECKING:\n    pass\n",
+    "elif before a later not": "if other:\n    pass\nelif other:\n"
+    + GUARD
+    + "elif not TYPE_CHECKING:\n    pass\n",
+    # Never reached either, but only an `if` is read: unsure answers "it runs".
+    "else of while not": "while not TYPE_CHECKING:\n    pass\nelse:\n" + GUARD,
+    "else of a loop": "for a in b:\n    if not TYPE_CHECKING:\n        break\nelse:\n" + GUARD,
+    "else of a try": "try:\n    pass\nexcept OSError:\n    pass\nelse:\n" + GUARD,
+    "after the guard": "if TYPE_CHECKING:\n    pass\nimport x\n",
+    # A renamed flag is believed only when the module itself binds it, once (#2165 review).
+    "typing from elsewhere": "from six.moves import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "a relative typing": "from . import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "renamed in a function": "def g():\n    from typing import TYPE_CHECKING as TC\nif TC:\n"
+    + GUARD,
+    "renamed in a class": "class C:\n    import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the name renamed twice": "import typing as t\nimport os as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the name imported too": "import typing as t\nimport t.sub\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the flag imported too": "from typing import TYPE_CHECKING as T\nfrom other import T\nif T:\n"
+    + GUARD,
+    # Too deep to read answers "it runs" and does not end the scan.
+    "one level deeper than is read": "if " + "not " * 64 + "TYPE_CHECKING:\n" + GUARD,
+    # A function or class that rebinds the name tests its own (#2165 review, round 3).
+    "rebound and tested in a function": "from typing import TYPE_CHECKING as TC\ndef f():\n"
+    "    from os import path as TC\n    if TC:\n    " + GUARD,
+    "rebound and tested in a class": "import typing as t\nclass C:\n    import os as t\n"
+    "    if t.TYPE_CHECKING:\n    " + GUARD,
+    "rebound in a function": "import typing as t\ndef f():\n    import os as t\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
+    "renamed and used in a function": "def f():\n    import typing as t\n"
+    "    if t.TYPE_CHECKING:\n    " + GUARD,
+    "a test of 3,000 operands": "if " + " or ".join(["other"] * 3000) + ":\n" + GUARD,
+    "a test of 1,500 nots": "if " + "not " * 1500 + "TYPE_CHECKING:\n" + GUARD,
+}
+
+
+@pytest.mark.parametrize("source", CAN_RUN.values(), ids=CAN_RUN.keys())
+def test_an_import_that_can_run_is_a_plain_import(source: str):
+    [ref] = [r for r in parse_source(source.encode()).imports if r.module == "x"]
+    assert ref.type_checking is False
+
+
+def test_an_import_call_under_a_renamed_guard_never_runs():
+    source = (
+        b"import importlib\nimport typing as t\n"
+        b"if t.TYPE_CHECKING:\n    importlib.import_module('x')\n"
+    )
+    [ref] = parse_source(source).dynamic_imports
+    assert (ref.module, ref.type_checking, ref.deferred) == ("x", True, False)
+
+
+def test_a_local_import_under_the_guard_is_both_deferred_and_never_run():
+    source = b"if TYPE_CHECKING:\n    def f():\n        import x\n"
+    [ref] = parse_source(source).imports
+    assert (ref.type_checking, ref.deferred) == (True, True)
+
+
+def test_a_call_is_flagged_when_its_branch_never_runs():
+    source = b"import m\nif TYPE_CHECKING:\n    m.a()\nelse:\n    m.b()\nm.c()\n"
+    flags = {call.chain: call.type_checking for call in parse_source(source).calls}
+    assert flags == {("a",): True, ("b",): False, ("c",): False}
+
+
+def test_a_name_bound_under_a_renamed_guard_is_not_a_module_binding():
+    """`bindings` leaves out what only a type checker sees, whatever the guard's spelling."""
+    source = b"import typing as t\nif t.TYPE_CHECKING:\n    a = 1\nelse:\n    b = 2\n"
+    assert [name for name, _ in parse_source(source).bindings] == ["b"]
 
 
 def test_type_checking_flag_marks_every_name_of_a_guarded_from_import():

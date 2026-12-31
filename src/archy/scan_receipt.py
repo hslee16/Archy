@@ -33,7 +33,10 @@ from pydantic import BaseModel, ConfigDict
 # a module whose source is not read.
 # 8: a `.py` link named as a test file or `conftest.py` is a module of its own, even when
 # its target is scanned too (#1820).
-GRAPH_SEMANTICS = 8
+# 9: more spellings of the `TYPE_CHECKING` guard are read (#1827); a call only a type
+# checker follows leaves an edge TYPE_CHECKING-only (#1828); a re-export bound at runtime
+# and again under the guard is the runtime one (#1829).
+GRAPH_SEMANTICS = 9
 
 
 class ScanReceipt(BaseModel):
