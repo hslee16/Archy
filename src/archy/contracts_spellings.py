@@ -114,10 +114,11 @@ def _reject_shared(
 ) -> None:
     """Refuse a rule whose sides share a module, naming the module and the rule.
 
-    import-linter before 2.18 refuses such a contract and says neither (#1586). From
-    2.18 it checks the pair, leaving out imports inside the part they share. archy
-    refuses on every version, so the verdict of a derived contract does not depend
-    on which import-linter is installed (#1793).
+    Under grimp before 3.21 such a contract is refused and says neither (#1586). From
+    grimp 3.21, which import-linter 2.18 requires and older ones accept, the pair is
+    checked, leaving out imports inside the part they share. archy refuses on every
+    version, so the verdict of a derived contract does not depend on what is
+    installed (#1793).
     """
     shared = _covered(sources.expressions, modules) & _covered(targets.expressions, modules)
     if shared:
