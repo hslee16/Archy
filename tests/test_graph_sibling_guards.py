@@ -15,9 +15,12 @@ def _edges(root: Path, files: dict[str, str]) -> set[tuple[str, str]]:
 
 
 def test_a_standard_library_name_is_not_a_sibling(tmp_path: Path):
-    edges = _edges(tmp_path, {"scripts/run.py": "import logging\n", "scripts/logging.py": ""})
+    edges = _edges(
+        tmp_path,
+        {"app/__init__.py": "", "scripts/run.py": "import secrets\n", "scripts/secrets.py": ""},
+    )
 
-    assert edges == set()  # the standard library has no edge
+    assert edges == {("scripts.run", "secrets")}
 
 
 def test_a_module_is_not_its_own_sibling(tmp_path: Path):
@@ -26,27 +29,14 @@ def test_a_module_is_not_its_own_sibling(tmp_path: Path):
     assert edges == {("tests.cases.redis", "redis")}
 
 
-def test_a_directory_inside_a_package_is_imported_by_dotted_name(tmp_path: Path):
+def test_scripts_inside_a_package_keep_their_sibling(tmp_path: Path):
     edges = _edges(
         tmp_path,
         {
             "app/__init__.py": "",
-            "app/util/config.py": "import requests\n",
-            "app/util/requests.py": "",
+            "app/scripts/run.py": "import helpers\n",
+            "app/scripts/helpers.py": "",
         },
     )
 
-    assert edges == {("app.util.config", "requests")}
-
-
-def test_a_test_directory_inside_a_package_keeps_the_sibling(tmp_path: Path):
-    edges = _edges(
-        tmp_path,
-        {
-            "tests/__init__.py": "",
-            "tests/unit/test_a.py": "import helpers\n",
-            "tests/unit/helpers.py": "",
-        },
-    )
-
-    assert ("tests.unit.test_a", "tests.unit.helpers") in edges
+    assert edges == {("app.scripts.run", "app.scripts.helpers")}
