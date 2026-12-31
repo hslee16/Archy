@@ -256,6 +256,14 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _simulate_import_time_lines(cycles: CycleSetDiff) -> list[str]:
+    return [
+        line
+        for _, heading, changed in _import_time_changes(cycles)
+        for line in _added_block(heading, [f"  ! {', '.join(c.modules)}" for c in changed])
+    ]
+
+
 def _import_time_changes(cycles: CycleSetDiff) -> tuple[tuple[str, str, tuple[Cycle, ...]], ...]:
     """What `diff` says of a changed cycle, what `simulate` heads them with, and them."""
     return (
@@ -472,11 +480,7 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
             "# now part of a larger cycle:",
             [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
-        *(
-            line
-            for _, heading, changed in _import_time_changes(result.cycles)
-            for line in _added_block(heading, [f"  ! {', '.join(c.modules)}" for c in changed])
-        ),
+        *_simulate_import_time_lines(result.cycles),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",
             [f"  + {e.source} -> {e.target}" for e in back],
