@@ -52,8 +52,11 @@ Why a branch and not something else GitHub gives away free:
 ## How it stays correct
 
 - **Two merges at once.** Each write sends the `sha` of the file it read, so GitHub rejects
-  the loser; it re-reads and re-applies only its own row. Nobody's row is dropped or
-  duplicated.
+  the loser; it re-reads and re-applies only its own row, so no row is duplicated or
+  overwritten. A writer that loses five times in a row gives up with a `::warning::`,
+  and that merge has no row unless you re-run its job.
+- **Row order.** Rows are appended as writes finish, so two merges seconds apart can sit
+  in the file in the opposite order to their commits.
 - **No `concurrency` group.** Do not add one to this workflow. GitHub keeps one pending
   run per group and cancels any other, even with `cancel-in-progress: false`, so three
   merges close together lose the middle one's row and nothing writes it later. An earlier
