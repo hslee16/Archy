@@ -885,7 +885,7 @@ likely due to a circular import" and `archy cycles` prints "No cycles found"
 
 The eight kept commits were read one by one. Four are the sample's own rule counting an
 edited import line as a deleted one, so the import was still there and archy was right. Two
-are reorders, one rewrites `from x import y` as `import x`, and one is a known defect
+are reorders, one rewrites `from x import y` as `import x.y`, and one is a known defect
 ([#2132](https://github.com/hslee16/archy/issues/2132)). The share is not recomputed
 without them: those kinds were listed in advance and the bar was set knowing them.
 

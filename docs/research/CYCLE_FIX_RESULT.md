@@ -127,13 +127,13 @@ pre-registration named. None is of another kind, so none gets a ticket.
 | Commit | Doubt | Kind | What the diff does |
 |---|---|---|---|
 | django `f6363bc6` | no | reorder | `from django.contrib.sessions.models import Session` moves to the bottom of `backends/db.py`. It still runs when the module is imported. |
-| mypy `2e9c9b4e` | no | `from x import y` to `import x` | `from mypy.type_visitor import TypeTranslator` becomes `import mypy.type_visitor`, which Python tolerates in a circle and archy does not tell apart. |
+| mypy `2e9c9b4e` | no | `from x import y` rewritten as `import x.y` | `from mypy.type_visitor import TypeTranslator` becomes `import mypy.type_visitor`, which Python tolerates in a circle and archy does not tell apart. |
 | pytorch `48011be5` | no | function import with a `TYPE_CHECKING` copy | The import of `torch._inductor.dependencies` moves into two functions and the commit adds a copy under `if TYPE_CHECKING:`. This is [#2132](https://github.com/hslee16/archy/issues/2132), a defect of archy. |
 | pytorch `4090cf24` | no | edited line | Two `from . import ...` statements at the bottom of `lowering.py` are joined into one. The fix was moving a registration call into `mkldnn_lowerings`; both imports are still there. |
 | dagster `c92f467c` | yes | edited line | The line in `handle.py` imports a renamed function from the same module. |
-| django `b355e98a` | yes | edited line | `import_by_path` is dropped from a line that still imports `module_has_submodule` from the same module. The cycles of the parent and of the commit are identical, edges included: the fourth artifact check, and this is its explanation. |
+| django `b355e98a` | yes | edited line | `import_by_path` is dropped from a line that still imports `module_has_submodule` from the same module. The cycles of the parent and of the commit are identical, edges and lines included (see the artifact checks below). |
 | home-assistant `12632052` | yes | edited line | `typing as zha_typing` is dropped from `from . import const, registries, typing`; `registries` stays. |
-| pytorch `694592ac` | yes | reorder, and an edited line | The import of `torch.utils._config_module` moves from line 104 to line 5 and gains a name. It still runs when the module is imported. |
+| pytorch `694592ac` | yes | reorder, and an edited line | The import of `torch.utils._config_module` moves from line 103 to line 5 and gains a name. It still runs when the module is imported. |
 
 Four of the eight are the sample's rule 3 counting an edited import line as a
 deleted one: the import was never removed, and archy is right to keep reporting
