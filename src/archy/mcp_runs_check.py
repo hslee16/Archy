@@ -39,6 +39,7 @@ from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, Sdp
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
+    ContractsPayload,
     ScoreGate,
     ScorePayload,
     TrendRow,
@@ -334,6 +335,35 @@ def archy_cycles(
     )
 
 
+def _no_rules_contracts_reason(unverifiable_reason: str | None, payload: ContractsPayload) -> str:
+    """Why no-rules check stays unverified, with any contracts failure appended."""
+    reason = f"{NO_RULES_REASON}."
+    if unverifiable_reason:
+        reason += f" {unverifiable_reason}"
+    elif payload.error:
+        reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
+    return reason
+
+
+def _direct_contracts_reason(
+    result: CheckPayload,
+    config: LayerConfig,
+    payload: ContractsPayload,
+    checked: bool,
+    unverifiable_reason: str | None,
+) -> str | None:
+    """Why a check with rules stays unverified after the contracts attempt."""
+    if unverifiable_reason:
+        return unverifiable_reason
+    if checked:
+        return None
+    if result.transitive_unverified_reason is not None:
+        return still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+    if payload.error is not None:
+        return no_verdict(_CONTRACTS_FLAG, payload.error)
+    return None
+
+
 def _with_contracts(
     result: CheckPayload, root: Path, contracts_file: Path | None, graph: nx.DiGraph
 ) -> CheckPayload:
@@ -364,25 +394,13 @@ def _with_contracts(
     # there was a forbid rule to verify, so it gates the no-verdict branch.
     if no_rules:
         # Contracts cannot supply a missing rule in the layer config.
-        reason = f"{NO_RULES_REASON}."
-        if unverifiable_reason:
-            reason += f" {unverifiable_reason}"
-        elif payload.error:
-            reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
-    elif unverifiable_reason:
+        reason = _no_rules_contracts_reason(unverifiable_reason, payload)
+    else:
         # Unlike the no-verdict case this does not depend on there
         # having been a reason already: contracts ran and answered
         # nothing, which is worth saying however well-governed the
         # direct edges are.
-        reason = unverifiable_reason
-    elif checked:
-        reason = None
-    elif result.transitive_unverified_reason is not None:
-        reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
-    elif payload.error is not None:
-        reason = no_verdict(_CONTRACTS_FLAG, payload.error)
-    else:
-        reason = None
+        reason = _direct_contracts_reason(result, config, payload, checked, unverifiable_reason)
     checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={

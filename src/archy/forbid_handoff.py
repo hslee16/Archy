@@ -9,7 +9,7 @@ was asked for and produced no verdict.
 archy:owns        Handoff, UnverifiedForbid, no_verdict, still_unverified
 archy:mirrored-by Handoff -> archy.cli_render_check, archy.mcp_runs_brief,
                   archy.mcp_runs_check, no_verdict -> archy.cli_check,
-                  archy.mcp_runs_check
+                  archy.mcp_runs_brief, archy.mcp_runs_check
 """
 
 from __future__ import annotations
