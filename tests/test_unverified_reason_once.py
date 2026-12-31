@@ -18,6 +18,7 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.diff import DiffReport
+from archy.forbid_handoff import no_verdict
 from archy.layers_models import ExactPatternHint
 from archy.mcp_runs_brief import archy_brief
 from archy.mcp_runs_check import archy_check
@@ -102,6 +103,19 @@ def _without_a_verdict(project: Path) -> str:
     return f"{config}: Could not find package 'nosuchpkg' in your Python path."
 
 
+@pytest.mark.parametrize(
+    ("error", "wrapped"),
+    [
+        ("import-linter is not installed.", "import-linter is not installed"),
+        ("no contracts config found", "no contracts config found"),
+    ],
+)
+def test_no_verdict_ends_with_exactly_one_full_stop(error: str, wrapped: str):
+    assert no_verdict("`archy check --contracts`", error) == (
+        f"`archy check --contracts` produced no transitive verdict ({wrapped})."
+    )
+
+
 @pytest.mark.parametrize("command", ["check", "brief"])
 def test_the_command_line_reason_names_its_own_command(project: Path, command: str):
     assert _cli_reason(command, project) == (
@@ -134,7 +148,7 @@ def test_a_pass_that_gave_no_verdict_is_named_by_its_own_flag_on_each_surface(
     """`archy_check` kept a fifth copy of this one, without the count of rules."""
     error = _without_a_verdict(project)
     still = "1 forbid rule declared and still unverified:"
-    tail = f"produced no transitive verdict ({error})."
+    tail = f"produced no transitive verdict ({error.removesuffix('.')})."
 
     on_the_command_line = _cli_reason(command, project, "--contracts")
     over_mcp = _mcp_reason(command, project, contracts=True)
@@ -150,7 +164,7 @@ def test_with_no_rule_declared_the_pass_that_gave_no_verdict_still_names_the_com
     (project / "archy.yaml").write_text('layers:\n  util:\n    modules: ["pkg.util"]\n')
     error = _without_a_verdict(project)
     opening = "no rule is declared, so no rule here can fire."
-    tail = f"produced no transitive verdict ({error})."
+    tail = f"produced no transitive verdict ({error.removesuffix('.')})."
 
     assert _cli_reason("check", project, "--contracts") == (
         f"{opening} `archy check --contracts` {tail}"

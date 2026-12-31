@@ -15,6 +15,13 @@ on:
 permissions:
   contents: read
 
+# A second push to a pull request cancels the first push's run (#1887). Every
+# other run (a push to main, the schedule) is alone in its group, so none is
+# cancelled and none waits: GitHub keeps only one pending run per group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   fast:
     # Layers 1 (unit) + 2 (snapshot). Pure renders + mocked detection, so one
@@ -22,6 +29,7 @@ jobs:
     name: unit + snapshot (ubuntu)
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -44,6 +52,7 @@ jobs:
     # path resolution, and Windows file-locking must run on each OS itself.
     name: integration + contract (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
