@@ -42,10 +42,13 @@ def _dotted(node: ast.expr) -> str:
 def _base_name(base: ast.expr) -> str:
     """The dotted name of the class a base expression derives from.
 
-    `Repository` for `Repository[User]`: a parameterised generic is still that
-    class (#1859). Every reader of `cls.bases` goes through here.
+    `Repository` for `Repository[User]`, and for `Repository[K, V][str]`: a
+    parameterised generic is still that class (#1859). Every reader of
+    `cls.bases` goes through here.
     """
-    return _dotted(base.value if isinstance(base, ast.Subscript) else base)
+    while isinstance(base, ast.Subscript):
+        base = base.value
+    return _dotted(base)
 
 
 class Namespace(BaseModel):

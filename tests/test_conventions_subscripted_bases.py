@@ -64,5 +64,53 @@ def test_a_subscripted_base_is_counted_as_declared(report):
 
     assert counts["Plain"] == 2
     assert counts["Repository"] == 3
-    # `Repository(Generic[T])` declares `Generic`, once.
-    assert counts["Generic"] == 1
+    # `Repository(Generic[T])` takes a parameter; that is not a kind of class.
+    assert "Generic" not in counts
+
+
+def _models(tmp_path: Path, source: str):
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("")
+    (tmp_path / "shop" / "base.py").write_text(
+        "from typing import Generic, TypeVar\n"
+        "from pydantic import BaseModel\n"
+        'T = TypeVar("T")\n'
+        "class Page(BaseModel, Generic[T]):\n    items: list[T]\n"
+    )
+    (tmp_path / "shop" / "pages.py").write_text(source)
+    return compute_conventions(tmp_path).models
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from shop.base import Page\nclass Users(Page[int]): pass\n",
+        "import shop.base\nclass Users(shop.base.Page[int]): pass\n",
+    ],
+    ids=["by name", "through the module"],
+)
+def test_a_class_on_an_imported_generic_model_is_a_value_class(tmp_path: Path, source: str):
+    """`Page` is a value class through `BaseModel`, and `Users(Page[int])` through `Page`."""
+    assert _models(tmp_path, source).value_classes == 2
+
+
+def test_the_fixture_counts_one_value_class_without_the_subclass(tmp_path: Path):
+    """The control for the test above: `Page` alone is one."""
+    assert _models(tmp_path, "class Users: pass\n").value_classes == 1
+
+
+def test_a_generic_parameterised_twice_is_still_its_class(tmp_path: Path):
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "__init__.py").write_text("")
+    (tmp_path / "shop" / "pairs.py").write_text(
+        "from typing import Generic, TypeVar\n"
+        'K = TypeVar("K")\nV = TypeVar("V")\n'
+        "class Pair(Generic[K, V]): pass\n"
+        "class Names(Pair[str, V][int]): pass\n"
+        "class Ages(Pair[str, V][float]): pass\n"
+    )
+
+    report = compute_conventions(tmp_path)
+
+    assert {f.base: sorted(f.members) for f in report.bases} == {"Pair": ["Ages", "Names", "Pair"]}
+    assert dict(report.models.base_counts) == {"Pair": 2}
