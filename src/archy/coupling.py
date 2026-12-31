@@ -42,7 +42,7 @@ resolutions are invisible under the default `git log` (which shows no diff for
 merges), so co-change that happens only in an evil merge is undercounted.
 
 archy:owns        CoChangeData, CoChangeHint, CouplingPair, co_changed_with,
-                  compute_coupling, git_cochange, internal_module_paths
+                  compute_coupling, git_cochange, internal_module_paths, link_rank
 archy:mirrored-by compute_coupling -> archy.cli_git, bench.coupling_sweep,
                   internal_module_paths -> archy.cli_git, archy.mcp_runs_graph,
                   bench.coupling_sweep
@@ -71,6 +71,7 @@ from archy.gitlog import (
     resolve_repo_root,
     resolve_since_log_args,
 )
+from archy.path_kinds import is_test_path
 
 # Placeholder defaults; calibrated on the bench (bench/coupling_sweep.py ->
 # bench/coupling_results.md) before shipping, mirroring how the duplicate
@@ -286,18 +287,26 @@ def internal_module_paths(graph: nx.DiGraph) -> dict[str, tuple[str, ...]]:
 
     Keyed by `str(Path(path).resolve())` so it joins directly against the
     resolved paths `git_cochange` emits. External nodes and nodes without a
-    path are skipped. The module that sits at the file is the one named. When
-    only links to it are modules (two packages whose `__init__.py` link to one
-    file), all of them are (#1820).
+    path are skipped. Links can give one file several modules (#1820); the
+    ones `link_rank` puts first are named: the module that sits at the file,
+    or every package whose `__init__.py` links to it.
     """
-    # {file: {whether the module sits at the file: its modules}}
-    found: dict[str, dict[bool, list[str]]] = {}
+    found: dict[str, dict[tuple[bool, bool], list[str]]] = {}
     for node, data in sorted(graph.nodes(data=True)):
         path = data.get("path")
         if path and not data.get("external"):
             key = str(Path(path).resolve())
-            found.setdefault(key, {}).setdefault(str(path) == key, []).append(node)
-    return {key: tuple(at.get(True) or at[False]) for key, at in found.items()}
+            found.setdefault(key, {}).setdefault(link_rank(path, key), []).append(node)
+    return {key: tuple(at[min(at)]) for key, at in found.items()}
+
+
+def link_rank(path: str | Path, real: str) -> tuple[bool, bool]:
+    """Where a module at `path` stands among those of the file `real`; lowest names the file.
+
+    First the module that sits at the file, then a link to it, and last a link
+    named as a test: that one is the file under a name pytest collects.
+    """
+    return str(path) != real, is_test_path(Path(path).name)
 
 
 def compute_coupling(
@@ -381,16 +390,17 @@ def co_changed_with(
     pairs = compute_coupling(
         graph, cochange, min_support=min_support, min_confidence=min_confidence
     )
-    found = (_hint(pair, targets) for pair in pairs)
-    hints = [hint for hint in found if hint is not None and hint.module not in exclude]
-    hints.sort(key=lambda h: (-h.confidence, -h.support, h.module))
-    # One hint a module: a file that is two targets pairs with it twice (#1820).
-    first = {hint.module: hint for hint in reversed(hints)}
-    return [hint for hint in hints if first[hint.module] is hint]
+    found = [hint for hint in (_hint(pair, targets) for pair in pairs) if hint is not None]
+    hints = [(hint, file) for hint, file in found if hint.module not in exclude]
+    hints.sort(key=lambda found: (-found[0].confidence, -found[0].support, found[0].module))
+    # One hint for a module and a target file: a file that is two targets (two
+    # packages sharing an `__init__`) pairs with the module once for each (#1820).
+    first = {(hint.module, file): hint for hint, file in reversed(hints)}
+    return [hint for hint, file in hints if first[hint.module, file] is hint]
 
 
-def _hint(pair: CouplingPair, targets: frozenset[str]) -> CoChangeHint | None:
-    """The end of `pair` outside `targets`, when exactly one end is inside.
+def _hint(pair: CouplingPair, targets: frozenset[str]) -> tuple[CoChangeHint, str] | None:
+    """The end of `pair` outside `targets` and the file of the end inside, when one is.
 
     Both inside is two modules already edited together, and neither is no hint.
     """
@@ -399,11 +409,12 @@ def _hint(pair: CouplingPair, targets: frozenset[str]) -> CoChangeHint | None:
     outside = [end for end in ends if end[0] not in targets]
     if len(inside) != 1:
         return None
-    (target, _), (partner, partner_path) = inside[0], outside[0]
-    return CoChangeHint(
+    (target, target_path), (partner, partner_path) = inside[0], outside[0]
+    hint = CoChangeHint(
         module=partner,
         path=partner_path,
         coupled_to=target,
         confidence=pair.confidence,
         support=pair.support,
     )
+    return hint, target_path

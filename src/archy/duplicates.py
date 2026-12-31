@@ -83,7 +83,7 @@ from archy.complexity import (
     extract_function_features,
     extract_token_bags,
 )
-from archy.coupling import git_cochange
+from archy.coupling import git_cochange, link_rank
 from archy.graph_models import Module
 from archy.parse_models import FunctionComplexity, ParseResult
 from archy.path_kinds import is_test_path, project_relative_path
@@ -235,12 +235,12 @@ def _one_module_per_file(modules: list[Module]) -> dict[str, str]:
     """`{module: its file, links followed}`, one module for each file.
 
     Links can make one file several modules (#1820), and it is no copy of
-    itself. The module that sits at the file is the one named; when all of them
-    are links, the first by name.
+    itself. The one `link_rank` puts first is named, the module that sits at
+    the file if there is one; among equals, the first by name.
     """
     # Resolved, as git names a symlinked file by its target.
     at = [(str(m.path.resolve()), m) for m in modules]
-    at.sort(key=lambda found: (str(found[1].path) != found[0], found[1].qualname))
+    at.sort(key=lambda found: (link_rank(found[1].path, found[0]), found[1].qualname))
     owner: dict[str, str] = {}
     for path, module in at:
         owner.setdefault(path, module.qualname)

@@ -28,8 +28,9 @@ outside the project, which is named for where it sits and whose source is not re
 such links to one outside file are one module, and the second its alias).
 
 A file that is several modules is still one file: `duplicates` and `coupling` report it
-once, as the module that sits at it, and `score` counts its functions once for each
-module.
+as the module that sits at it. When only links to it are modules, they report the
+package (each package, in `coupling`, when two share an `__init__.py`) before a
+test-named link. `score` counts its functions once for each module.
 
 Known limits:
 

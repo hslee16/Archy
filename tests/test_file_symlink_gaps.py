@@ -289,24 +289,33 @@ def test_a_real_test_file_behind_a_package_link_is_still_a_test(linked_test: Pat
     assert _quiet_paths(linked_test, str(linked_test / "pkg" / "m.py")) == ["pkg/sub/test_impl.py"]
 
 
-@pytest.mark.parametrize("link", ["tests/test_x.py", "a_tests/test_x.py"])
-def test_a_file_with_a_test_link_is_not_a_copy_of_itself(linked_test: Path, link: str):
-    """`work` is written in two files, `suites/checks.py` and `pkg/t.py`.
+@pytest.mark.parametrize(
+    ("real", "link"),
+    [
+        ("suites/checks.py", "tests/test_x.py"),
+        ("suites/checks.py", "a_tests/test_x.py"),
+        ("suites/test_checks.py", "a_tests/test_x.py"),
+    ],
+)
+def test_a_file_with_a_test_link_is_not_a_copy_of_itself(linked_test: Path, real: str, link: str):
+    """`work` is written in two files, the `real` one and `pkg/t.py`.
 
     The link is the first of them under another name, not a third copy, and the
-    file is reported as the module that sits at it, whichever name sorts first.
+    file is reported as the module that sits at it, whichever name sorts first
+    and whether or not the file is itself named as a test.
     """
     body = "def work(items, k):\n    out = []\n    for i in items:\n"
     body += "        out.append(i * k if i > k else i + k)\n    return out\n"
-    _write(linked_test, "suites/checks.py", body)
+    _write(linked_test, real, body)
     _write(linked_test, "pkg/t.py", body)
-    _link(linked_test, link, "../suites/checks.py")
+    _link(linked_test, link, f"../{real}")
     assert link.removesuffix(".py").replace("/", ".") in build_graph(linked_test)
 
     out = _cli("duplicates", str(linked_test), "--min-nodes", "5", "--format", "json")
 
     (group,) = json.loads(out)["duplicates"]
-    assert [member["module"] for member in group["members"]] == ["pkg.t", "suites.checks"]
+    at_real = real.removesuffix(".py").replace("/", ".")
+    assert [member["module"] for member in group["members"]] == ["pkg.t", at_real]
 
 
 def test_a_module_with_no_parse_result_has_nothing_to_compare(linked_test: Path):
@@ -333,6 +342,61 @@ def test_co_change_names_the_file_and_not_the_test_links_to_it(linked_test: Path
     pairs = compute_coupling(graph, cochange, min_support=3, min_confidence=0.5)
 
     assert [(p.module_a, p.module_b) for p in pairs] == [("pkg.n", "suites.checks")]
+
+
+@pytest.fixture
+def three_names(linked_test: Path) -> Path:
+    """`core/impl.py` is also the `__init__` of `pkg.sub` and a test file, both by links.
+
+    The package is the module kept (the real file is its alias), and the test
+    link is a module too, so no module sits at the file itself.
+    """
+    body = "def work(items, k):\n    out = []\n    for i in items:\n"
+    body += "        out.append(i * k if i > k else i + k)\n    return out\n"
+    _write(linked_test, "core/impl.py", body)
+    _write(linked_test, "pkg/t.py", body)
+    _write(linked_test, "pkg/n.py", "W = 1\n")
+    _link(linked_test, "pkg/sub/__init__.py", "../../core/impl.py")
+    _link(linked_test, "a_tests/test_impl.py", "../core/impl.py")
+    graph = build_graph(linked_test)
+    assert {"pkg.sub", "a_tests.test_impl"} <= set(graph)
+    assert "core.impl" not in graph
+    return linked_test
+
+
+def test_co_change_names_the_package_link_before_the_test_link(three_names: Path):
+    graph = build_graph(three_names)
+    cochange = _changed_together(
+        graph, three_names / "core" / "impl.py", three_names / "pkg" / "n.py"
+    )
+
+    pairs = compute_coupling(graph, cochange, min_support=3, min_confidence=0.5)
+
+    assert [(p.module_a, p.module_b) for p in pairs] == [("pkg.n", "pkg.sub")]
+
+
+def test_duplicates_names_the_package_link_before_the_test_link(three_names: Path):
+    out = _cli("duplicates", str(three_names), "--min-nodes", "5", "--format", "json")
+
+    (group,) = json.loads(out)["duplicates"]
+    assert [member["module"] for member in group["members"]] == ["pkg.sub", "pkg.t"]
+
+
+def test_a_module_that_changes_with_two_edited_files_is_a_hint_for_each(linked_test: Path):
+    """No links here: `pkg.p` changed with `pkg/t1.py` and with `pkg/t2.py`, two hints."""
+    for name in ("t1", "t2", "p"):
+        _write(linked_test, f"pkg/{name}.py", "W = 1\n")
+    graph = build_graph(linked_test)
+    at = {name: str((linked_test / "pkg" / f"{name}.py").resolve()) for name in ("t1", "t2", "p")}
+    pairs = {(min(at["p"], at[t]), max(at["p"], at[t])): 3 for t in ("t1", "t2")}
+    cochange = CoChangeData(counts=dict.fromkeys(at.values(), 3), pair_support=pairs)
+
+    hints = co_changed_with(graph, cochange, frozenset({"pkg.t1", "pkg.t2"}), min_support=3)
+
+    assert [(hint.module, hint.coupled_to) for hint in hints] == [
+        ("pkg.p", "pkg.t1"),
+        ("pkg.p", "pkg.t2"),
+    ]
 
 
 def test_an_ordinary_link_to_a_real_test_file_is_its_alias(linked_test: Path):
