@@ -207,9 +207,9 @@ def _or_deleted(content: str | None, path: Path) -> str | None:
     A link is written through instead: deleting it would remove the link and
     leave archy's entry in the file it points at.
     """
-    if content is None or path.is_symlink() or not nothing_left(content, path.suffix):
+    if content is None or path.is_symlink():
         return content
-    return None
+    return None if nothing_left(content, path.suffix) else content
 
 
 def _render_uninstall(
