@@ -40,8 +40,11 @@ from pathlib import Path
 
 import yaml  # type: ignore[import-untyped]
 from _common import REPO_ROOT, git
+from _study import archy as _archy
+from _study import archy_identity
+from _study import measurable as _measurable
+from _study import must as _must
 from _supervise import Ledger, run_ledgered
-from affected_recall import _archy, _measurable, _must, archy_identity
 
 PACKAGE_URL = "https://github.com/bachan48/github-context-mining"
 PACKAGE_PIN = "04b8605826f667b687e7019bc4d5324340313c15"

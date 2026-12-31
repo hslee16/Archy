@@ -136,6 +136,23 @@ def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch
     assert not (state / "ledger_one.jsonl").exists()
 
 
+def test_a_run_stops_when_archy_changes_between_two_projects(monkeypatch, state):
+    """`one` (c1, c2) is measured at IDENTITY, with one look before and one after
+    each commit. The look that opens `two` finds another commit: nothing of `two`
+    is measured, though its ledger is empty and so has no row to disagree with."""
+    looks = [IDENTITY] * 3 + [{**IDENTITY, "commit": "moved"}]
+    seen = iter(looks)
+    monkeypatch.setattr(ar, "archy_identity", lambda: next(seen))
+    tried = []
+    monkeypatch.setattr(
+        ar, "measure", lambda unit, identity: tried.append(unit["current"]) or answered(unit)
+    )
+    assert "archy changed" in str(run_exits(["one", "two"]))
+    assert tried == ["c1", "c2"]
+    assert ledger_rows(state / "ledger_one.jsonl") == [("one@c1", "ok"), ("one@c2", "ok")]
+    assert not (state / "ledger_two.jsonl").exists()
+
+
 @pytest.mark.parametrize("identity", [{**IDENTITY, "dirty": True}, {**IDENTITY, "on_main": False}])
 def test_a_run_refuses_an_archy_that_is_dirty_or_not_on_main(monkeypatch, state, identity):
     monkeypatch.setattr(ar, "archy_identity", lambda: identity)

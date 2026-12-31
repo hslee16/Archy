@@ -27,8 +27,7 @@ when interrupted; run it again for both.
 archy:owns        Wanted, deleted_imports, doubted, focused, in_a_cycle,
                   internal_imports, key, labels, main, matching_commits, measure,
                   outcome, pairs, projects, report, run, sample, scan, units
-archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
-                  non-zero exit (param:identity), non-zero exit (param:kinds)
+archy:gates       non-zero exit (param:kinds)
 """
 
 from __future__ import annotations
@@ -37,15 +36,17 @@ import argparse
 import json
 import re
 import subprocess
-import sys
 from collections import Counter
 from collections.abc import Iterator
 from itertools import islice
 from pathlib import Path
 
 from _common import REPO_ROOT, git, load_manifest, worktree_at
-from _supervise import Ledger
-from affected_recall import _archy, _measurable, _must, archy_identity
+from _study import archy as _archy
+from _study import archy_identity
+from _study import measurable as _measurable
+from _study import must as _must
+from _supervise import Ledger, run_ledgered
 from pydantic import BaseModel, ConfigDict
 
 STATE = REPO_ROOT / "bench" / "cache" / "cycle_fix"
@@ -645,43 +646,17 @@ def _ledger() -> Ledger:
     return Ledger(STATE / "ledger.jsonl")
 
 
-def _record(ledger: Ledger, unit: dict, identity: dict) -> str:
-    """One ledger row for the commit. A refusal, a crash or a timeout of archy is a
-    result and is "ok"; an exception here is an "error" row and is tried again."""
-    try:
-        row, status = measure(unit, identity), "ok"
-    except Exception as crash:  # one bad commit must not end the batch
-        row, status = {"error": repr(crash)}, "error"
-    if archy_identity() != identity:
-        raise SystemExit(f"archy changed under the run at {key(unit)}; it is not recorded")
-    ledger.record(key(unit), row, status=status)
-    print(f"{status} {key(unit)} {row.get('error', '')}".rstrip(), flush=True)
-    return status
-
-
-def _done(ledger: Ledger, unit: dict, identity: dict) -> bool:
-    """Whether the commit has an "ok" row. Stops the run if another archy wrote it."""
-    row = ledger.get(key(unit))
-    if row is not None and row["archy"] != identity:
-        raise SystemExit(f"{key(unit)} was measured with another archy ({row['archy']})")
-    return row is not None
-
-
 def run() -> None:
-    """Measure every sampled commit without an "ok" row."""
-    identity = _measurable(archy_identity())
-    ledger = _ledger()
-    errors = 0
-    try:
-        for unit in units():
-            if not _done(ledger, unit, identity):
-                errors += _record(ledger, unit, identity) == "error"
-    except KeyboardInterrupt:
-        print("interrupted; run the same command again to resume", file=sys.stderr)
-        raise SystemExit(130) from None
-    if errors:
-        print(f"{errors} commits left with an error; run again to retry them", file=sys.stderr)
-        raise SystemExit(1)
+    """Measure every sampled commit without an "ok" row. A refusal, a crash or a
+    timeout of archy is a result and is "ok"; an exception here is an "error" row
+    and is tried again."""
+    run_ledgered(
+        units(),
+        _ledger(),
+        key=key,
+        measure=measure,
+        identity=lambda: _measurable(archy_identity()),
+    )
 
 
 def _sample_stage() -> None:
