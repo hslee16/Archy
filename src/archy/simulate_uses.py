@@ -6,8 +6,10 @@ of `pkg.b` rewrites imports, so neither use is rewritten and the graph has no ed
 for either. They are found here, in the source text, and listed as places left to
 do by hand, so that a move with such a use does not read as complete.
 
-Reads names only: a local variable that shadows an imported name is taken for the
-import. That errs toward listing a place, which is the safe direction.
+Reads names only: a local variable, parameter or class attribute that shadows an
+imported name is taken for the import. That errs toward listing a place, which is
+the safe direction. Not found: a name inside a string annotation, `getattr(pkg,
+"b")`, and a use through another name the package was assigned to.
 
 archy:owns        Binding, Unshown, Uses, bindings_of, unshown_uses
 """
@@ -43,6 +45,13 @@ class Binding(BaseModel):
     module: str
     imports: str = ""
 
+    def after(self, moves: tuple[Rename, ...]) -> Binding:
+        """The same binding once `moves` have renamed what it stands for."""
+        module, imports = self.module, self.imports
+        for move in moves:
+            module, imports = move.apply(module), move.apply(imports)
+        return self.model_copy(update={"module": module, "imports": imports})
+
 
 class Uses(BaseModel):
     """What one module's text is checked against: a move and the names its imports bind."""
@@ -68,14 +77,18 @@ class Uses(BaseModel):
         """Why the dotted name `chain` is left to do by hand and the module the
         hand edit will import, or None when nothing is left."""
         held = [b for b in self.bindings if b.local == chain[0]]
-        if not held:
+        # One name can be bound twice (`try: import a as m` / `except: import b as m`).
+        reached = [".".join([b.module, *chain[1:]]) for b in held]
+        moved = [used for used in reached if self.rename.covers(used)]
+        if moved:
+            return self._through_parent(held, moved[0])
+        return self._lost(held)
+
+    def _lost(self, held: list[Binding]) -> tuple[str, str] | None:
+        """The parent's name, when every statement that bound it is rewritten away."""
+        if not held or not all(self._child(b) for b in held):
             return None
-        used = ".".join([held[0].module, *chain[1:]])
-        if self.rename.covers(used):
-            return self._through_parent(held, used)
-        if all(self._child(b) for b in held) and self._renamed_away(held[0]):
-            return (LOST_BINDING, held[0].module)
-        return None
+        return (LOST_BINDING, held[0].module) if self._renamed_away(held[0]) else None
 
     def _through_parent(self, held: list[Binding], used: str) -> tuple[str, str] | None:
         """The moved module reached by attribute. An import of it under the same

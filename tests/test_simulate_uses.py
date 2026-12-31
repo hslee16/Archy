@@ -146,13 +146,121 @@ def test_a_file_the_reader_cannot_parse_is_said_and_not_passed_as_clean(tmp_path
     assert places == [("app.one", 0, UNREAD)]
 
 
-def test_the_second_of_two_moves_still_reads_the_files_where_they_are(tmp_path: Path):
-    files = {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"}
+def _two_moves(root: Path, files: dict[str, str], *moves: tuple[str, str]):
     for name, body in {**BASE, **files}.items():
-        path = tmp_path / name
+        path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(body, encoding="utf-8")
-    before = internal_subgraph(build_graph(tmp_path))
-    _, [first, second] = move_graph(before, [("app.one", "app.uno"), ("pkg.b", "zz")], tmp_path)
-    assert first.unresolved == ()
-    assert [(s.module, s.line, s.reason) for s in second.unresolved] == [("app.uno", 3, PARENT_USE)]
+    before = internal_subgraph(build_graph(root))
+    full, applied = move_graph(before, list(moves), root)
+    places = [[(s.module, s.line, s.reason) for s in move.unresolved] for move in applied]
+    return internal_subgraph(full), places
+
+
+def test_the_second_of_two_moves_still_reads_the_files_where_they_are(tmp_path: Path):
+    files = {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"}
+    _, places = _two_moves(tmp_path, files, ("app.one", "app.uno"), ("pkg.b", "zz"))
+    assert places == [[], [("app.uno", 3, PARENT_USE)]]
+
+
+@pytest.mark.parametrize(
+    ("source", "reason", "edge"),
+    [
+        ("import pkg\n\nprint(pkg.b.X)\n", PARENT_USE, "zz"),
+        ("import pkg.c\n\nprint(pkg.b.X)\n", PARENT_USE, "zz"),
+        ("import pkg.b\n\nprint(pkg.Y)\n", LOST_BINDING, "newpkg"),
+    ],
+    ids=["parent", "sibling", "lost"],
+)
+def test_a_name_the_first_move_renamed_is_still_read_as_the_text_spells_it(
+    tmp_path: Path, source: str, reason: str, edge: str
+):
+    """The file says `pkg`, and after the first move that package is `newpkg`.
+    The second move takes `newpkg.b`, which the text reaches as `pkg.b`."""
+    files = {"app/one.py": source, "app/other.py": "import pkg.b\nimport pkg.c\n"}
+    after, places = _two_moves(tmp_path, files, ("pkg", "newpkg"), ("newpkg.b", "zz"))
+    assert places == [[], [("app.one", 3, reason)]]
+    assert edge in after.successors("app.one")
+
+
+def test_the_import_a_hand_edit_will_write_follows_a_later_move_and_is_not_a_statement(
+    tmp_path: Path,
+):
+    """In a package `__init__`, where a rewritten import statement is itself a
+    place. The use on line 2 is named once, by the move that found it."""
+    files = {"app/__init__.py": "import pkg\nv = pkg.b.X\n"}
+    after, places = _two_moves(tmp_path, files, ("pkg.b", "zz"), ("zz", "yy"))
+    assert places == [[("app", 2, PARENT_USE)], []]
+    assert {"pkg", "yy"} <= set(after.successors("app"))
+
+
+def test_a_name_bound_twice_is_read_as_either(tmp_path: Path):
+    source = "try:\n    import alt as m\nexcept ImportError:\n    import pkg as m\nprint(m.b.X)\n"
+    _, _, places = _moved(tmp_path, {"alt/__init__.py": "", "app/one.py": source})
+    assert places == [("app.one", 5, PARENT_USE)]
+
+
+@pytest.mark.parametrize(
+    ("source", "move", "line"),
+    [
+        ("import pkg.b\n\nprint(pkg.Y)\n", ("pkg.b", "pkgx"), 3),
+        ("import pkg.b\n\nprint(pkg)\n", ("pkg.b", "zz"), 3),
+        ("import pkg.sub.mod\n\nprint(pkg.Y)\n", ("pkg.sub", "other"), 3),
+    ],
+    ids=[
+        "a target that only starts like the parent",
+        "the bare name",
+        "a module under a moved package",
+    ],
+)
+def test_the_parent_is_lost_whenever_the_rewritten_import_stops_binding_it(
+    tmp_path: Path, source: str, move: tuple[str, str], line: int
+):
+    files = {"pkg/sub/__init__.py": "", "pkg/sub/mod.py": "", "app/three.py": source}
+    _, _, places = _moved(tmp_path, files, move)
+    assert places == [("app.three", line, LOST_BINDING)]
+
+
+def test_two_uses_on_one_line_are_one_place(tmp_path: Path):
+    _, _, places = _moved(tmp_path, {"app/one.py": "import pkg\n\nprint(pkg.b.X, pkg.b.f)\n"})
+    assert places == [("app.one", 3, PARENT_USE)]
+
+
+def test_a_file_that_cannot_be_parsed_and_binds_nothing_near_the_move_is_not_listed(
+    tmp_path: Path,
+):
+    _, _, places = _moved(tmp_path, {"app/one.py": "import os\n\nprint(os.sep\n"})
+    assert places == []
+
+
+@pytest.mark.parametrize("fault", [OSError("gone"), ValueError("cannot decode")])
+def test_a_file_that_cannot_be_read_is_said(tmp_path: Path, monkeypatch, fault):
+    def refuse(path, **_):
+        raise fault
+
+    monkeypatch.setattr("archy.simulate_move.read_source_text", refuse)
+    _, _, places = _moved(tmp_path, {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"})
+    assert places == [("app.one", 0, UNREAD)]
+
+
+def test_a_null_byte_is_unread_and_a_warning_about_the_project_s_code_is_not_printed(
+    tmp_path: Path, recwarn
+):
+    """`ast` raises ValueError on a null byte, and warns of `"\\d"`: neither is archy's."""
+    odd = 'import pkg\n\nprint(pkg.b.X, "\\d")\n'
+    _, _, places = _moved(tmp_path, {"app/one.py": odd, "app/nul.py": "import pkg\nx = 1\x00\n"})
+    assert ("app.one", 3, PARENT_USE) in places
+    assert ("app.nul", 0, UNREAD) in places
+    assert not [w for w in recwarn if issubclass(w.category, SyntaxWarning)]
+
+
+@pytest.mark.parametrize("fault", [ValueError("null bytes"), RecursionError("too deep")])
+def test_every_way_the_reader_gives_up_is_unread(tmp_path: Path, monkeypatch, fault):
+    """Before Python 3.12 a null byte is a ValueError, and deep nesting overflows."""
+
+    def refuse(text):
+        raise fault
+
+    monkeypatch.setattr("archy.simulate_uses.ast.parse", refuse)
+    _, _, places = _moved(tmp_path, {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"})
+    assert places == [("app.one", 0, UNREAD)]
