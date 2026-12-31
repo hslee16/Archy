@@ -18,6 +18,7 @@ from archy.conventions_namespace import _dotted
 # (argparse, exits 2) is left out on purpose: `.error` is what a logger's
 # method is called too, and that is far the more common call.
 _EXIT_CALLS = frozenset({"sys.exit", "os._exit", "exit", "quit"})
+_NO_CODE_KEYWORD = frozenset({"SystemExit", "sys.exit", "os._exit"})
 
 # A site and the condition its own expression puts on it, if any.
 _Site = tuple[tuple[str, str, int | None], ast.expr | None]
@@ -82,7 +83,8 @@ def _status_argument(kind: str, call: ast.Call) -> ast.expr | None:
     """
     if len(call.args) == 1 and not call.keywords:
         return call.args[0]
-    if kind == "SystemExit" or kind in _EXIT_CALLS:
+    # `sys.exit`, `os._exit` and `SystemExit` take no `code=`; the builtins do.
+    if kind in _NO_CODE_KEYWORD:
         return None
     if not call.args and len(call.keywords) == 1 and call.keywords[0].arg == "code":
         return call.keywords[0].value
@@ -115,29 +117,38 @@ def _exit_sites(node: ast.stmt) -> Iterator[_Site]:
 
 
 def _expression_sites(value: ast.expr) -> Iterator[_Site]:
-    """The exit calls a statement's expression makes: whole, short-circuited or chosen."""
-    for operand, condition in _operands(value):
-        site = _call_site(operand) if isinstance(operand, ast.Call) else None
-        if site is not None:
-            yield site, condition
-
-
-def _operands(value: ast.expr) -> list[tuple[ast.expr, ast.expr | None]]:
-    """Each expression `value` may evaluate, with what decides whether it does.
+    """The exit calls a statement's expression makes: whole, short-circuited or chosen.
 
     `return sys.exit(4)` exits like the bare call. In `ok or sys.exit(5)` the
     operands before the call decide whether it runs, and in
     `sys.exit(1) if bad else None` the test does.
     """
     if isinstance(value, ast.BoolOp):
-        return [
-            (operand, _all_of(value.values[:i]))
-            for i, operand in enumerate(value.values)
-            if isinstance(operand, ast.Call)
-        ]
-    if isinstance(value, ast.IfExp):
-        return [(branch, value.test) for branch in (value.body, value.orelse)]
-    return [(value, None)]
+        yield from _first_exit(value.values)
+    elif isinstance(value, ast.IfExp):
+        for branch in (value.body, value.orelse):
+            yield from _site_under(branch, value.test)
+    else:
+        yield from _site_under(value, None)
+
+
+def _site_under(value: ast.expr, condition: ast.expr | None) -> Iterator[_Site]:
+    site = _call_site(value) if isinstance(value, ast.Call) else None
+    if site is not None:
+        yield site, condition
+
+
+def _first_exit(operands: list[ast.expr]) -> Iterator[_Site]:
+    """The first operand that exits, under the operands before it.
+
+    Nothing after it is evaluated, so `a and sys.exit(2) and sys.exit(3)` has
+    one exit.
+    """
+    for i, operand in enumerate(operands):
+        sites = list(_site_under(operand, _all_of(operands[:i])))
+        if sites:
+            yield from sites
+            return
 
 
 def _all_of(conditions: list[ast.expr]) -> ast.expr | None:
@@ -195,9 +206,15 @@ def _config_lever(condition: ast.expr, roots: set[str] | None = None) -> str | N
     the field a caller sets, where `param:config` only names the object it
     is reached through, which is not a lever anybody can turn.
 
-    With `roots`, only an attribute of one of those names counts.
+    With `roots`, only an attribute of one of those names counts, and only one
+    that is read: `path.exists()` and `log.warning("x")` are calls, and name
+    no field a caller sets.
     """
-    attrs = [_dotted(n) for n in ast.walk(condition) if isinstance(n, ast.Attribute) and _dotted(n)]
+    reads = [n for n in ast.walk(condition) if isinstance(n, ast.Attribute)]
+    if roots is not None:
+        called = {id(n.func) for n in ast.walk(condition) if isinstance(n, ast.Call)}
+        reads = [n for n in reads if id(n) not in called]
+    attrs = [_dotted(n) for n in reads if _dotted(n)]
     if roots is not None:
         attrs = [attr for attr in attrs if attr.partition(".")[0] in roots]
     return f"config:{min(attrs)}" if attrs else None
@@ -247,10 +264,16 @@ class _Levers:
 
 @dataclass
 class _Block:
-    """One statement list being walked, and the lever on its next statement."""
+    """One statement list being walked, and what governs its next statement.
+
+    `lever` is the one the enclosing `if` or `case` names, `guard` the one the
+    nearest guard clause above names. They are kept apart because the first
+    wins: a guard inside `if strict:` does not take the exit from `--strict`.
+    """
 
     statements: Iterator[ast.stmt]
     lever: str | None
+    guard: str | None = None
 
 
 def _scan_gates(
@@ -258,12 +281,14 @@ def _scan_gates(
 ) -> list[tuple[tuple[str, str, int | None], str]]:
     """Each exit in `body` with its control: the nearest test that names a lever.
 
-    Nearest is the exit's own short-circuit, then the guard clauses above it in
-    its statement list from the last one up, then what already governed that
-    list. An enclosing `if` or `case` starts over with its own test alone.
+    Nearest is the exit's own short-circuit, then the `if` or `case` it sits
+    under, then the guard clauses above it from the last one up. An enclosing
+    `if` or `case` starts over with its own test alone, so one that names no
+    lever leaves the exit `hardcoded` whatever stands above it.
 
     A guard clause (`if not strict: return`) governs every statement after it
-    in its list, exactly as if they sat in its `else:`.
+    in its list and in the loops, `try` and `with` blocks there. It is read
+    more strictly than an `else:` would be (see `_Levers.beside`).
     """
     found: list[tuple[tuple[str, str, int | None], str]] = []
     pending = [_Block(iter(body), None)]
@@ -273,13 +298,10 @@ def _scan_gates(
         if node is None:
             pending.pop()
         elif sites := list(_exit_sites(node)):
-            found.extend(_controlled(sites, block.lever, levers))
+            found.extend(_controlled(sites, block.lever or block.guard, levers))
         else:
-            inner = [
-                _Block(iter(b), lever) for b, lever in _nested_blocks(node, block.lever, levers)
-            ]
-            pending.extend(reversed(inner))
-            block.lever = _lever_after(node, block.lever, levers)
+            pending.extend(reversed(list(_nested_blocks(node, block, levers))))
+            block.guard = _guard_after(node, block.guard, levers)
     return found
 
 
@@ -291,11 +313,11 @@ def _controlled(
         yield site, levers.beside(own) or lever or "hardcoded"
 
 
-def _lever_after(node: ast.stmt, lever: str | None, levers: _Levers) -> str | None:
-    """The lever on the statements that follow `node` in its list."""
+def _guard_after(node: ast.stmt, guard: str | None, levers: _Levers) -> str | None:
+    """The guard's lever on the statements that follow `node` in its list."""
     if not _is_guard_clause(node):
-        return lever
-    return levers.beside(node.test) or lever
+        return guard
+    return levers.beside(node.test) or guard
 
 
 def _is_guard_clause(node: ast.stmt) -> TypeGuard[ast.If]:
@@ -313,16 +335,14 @@ def _is_guard_clause(node: ast.stmt) -> TypeGuard[ast.If]:
     return isinstance(last, ast.Return) and not list(_exit_sites(last))
 
 
-def _nested_blocks(
-    node: ast.stmt, lever: str | None, levers: _Levers
-) -> Iterator[tuple[list[ast.stmt], str | None]]:
-    """Each statement list inside `node`, with the lever that governs it."""
+def _nested_blocks(node: ast.stmt, outer: _Block, levers: _Levers) -> Iterator[_Block]:
+    """Each statement list inside `node`, with what governs it."""
     if isinstance(node, ast.If):
         # The same test decides the `else:` branch; a lever is read from its
         # names and attributes, not its polarity, so it is named either way.
         inner = levers.enclosing(node.test)
-        yield node.body, inner
-        yield node.orelse, inner
+        yield _Block(iter(node.body), inner)
+        yield _Block(iter(node.orelse), inner)
     elif isinstance(node, ast.Match):
         yield from _match_blocks(node, levers)
     # A nested def is scanned as its own function by the caller's `ast.walk`;
@@ -330,10 +350,10 @@ def _nested_blocks(
     # directly inside the enclosing function while its methods are scanned on
     # their own.
     elif isinstance(node, ast.ClassDef):
-        yield node.body, lever
+        yield _Block(iter(node.body), outer.lever, outer.guard)
     elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         for block in _statement_lists(node):
-            yield block, lever
+            yield _Block(iter(block), outer.lever, outer.guard)
 
 
 def _statement_lists(node: ast.stmt) -> Iterator[list[ast.stmt]]:
@@ -346,7 +366,7 @@ def _statement_lists(node: ast.stmt) -> Iterator[list[ast.stmt]]:
         yield handler.body
 
 
-def _match_blocks(node: ast.Match, levers: _Levers) -> Iterator[tuple[list[ast.stmt], str | None]]:
+def _match_blocks(node: ast.Match, levers: _Levers) -> Iterator[_Block]:
     """Each `case` body; `ast.Match` keeps no `body` the generic walk reads.
 
     The test is the case guard and the subject together, guard first, so a
@@ -356,7 +376,7 @@ def _match_blocks(node: ast.Match, levers: _Levers) -> Iterator[tuple[list[ast.s
         test: ast.expr = node.subject
         if case.guard is not None:
             test = ast.BoolOp(op=ast.And(), values=[case.guard, node.subject])
-        yield case.body, levers.enclosing(test)
+        yield _Block(iter(case.body), levers.enclosing(test))
 
 
 def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Gate]:

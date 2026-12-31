@@ -154,16 +154,20 @@ class Gate(BaseModel):
     `control` is the lever: `flag:--strict` (a CLI option feeds the guard),
     `config:<attr>` (a config/result attribute does), `param:<name>` (a
     function argument does, with no flag found), or `hardcoded` (the exit
-    is unconditional or guarded by something with no named lever). A guard
-    clause above the exit (`if not strict: return`) is a guard too, and so
-    are the operands that short-circuit it; from those only a flag, a
-    parameter or an attribute of a parameter is taken, and the nearest one
-    that names a lever wins.
+    is unconditional or guarded by something with no named lever). The
+    nearest test that names a lever wins: the operands that short-circuit
+    the exit, then the `if` or `case` it sits under, then a guard clause
+    above it (`if not strict: return`). A short circuit and a guard clause
+    are read more strictly than an `if`: only a flag, a parameter other than
+    `self` and `cls`, or a field read from such a parameter is taken, so
+    `self.strict and sys.exit(1)` is `hardcoded` where `if self.strict:`
+    names `config:self.strict`.
 
     `code` is the literal exit status when the source states one. `None`
     means it is not a literal -- either computed
-    (`sys.exit(0 if ok else 1)`) or left to the framework, which is itself
-    the answer to "what code does this project fail with".
+    (`sys.exit(0 if ok else 1)`), left to the framework, which is itself
+    the answer to "what code does this project fail with", or `os.abort()`,
+    which ends the process on a signal and has no status.
     """
 
     model_config = ConfigDict(frozen=True)

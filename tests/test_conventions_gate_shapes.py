@@ -90,6 +90,20 @@ def test_quit_is_an_exit_and_a_bare_quit_is_success(tmp_path: Path):
     assert _gates(tmp_path, body) == [("f", "quit", 3, "param:bad")]
 
 
+def test_the_builtins_take_the_status_by_keyword(tmp_path: Path):
+    """`quit(code=0)` is a clean exit, where it was listed with an unknown code."""
+    body = "def f():\n    quit(code=2)\n    exit(code=3)\ndef clean():\n    quit(code=0)\n"
+
+    assert _gates(tmp_path, body) == [("f", "exit", 3, "hardcoded"), ("f", "quit", 2, "hardcoded")]
+
+
+def test_sys_exit_takes_no_keyword(tmp_path: Path):
+    """`sys.exit(code=0)` is a TypeError at run time, so it is not read as clean."""
+    body = "def f():\n    sys.exit(code=0)\n"
+
+    assert _gates(tmp_path, body) == [("f", "sys.exit", None, "hardcoded")]
+
+
 def test_os_abort_is_a_gate_with_no_code(tmp_path: Path):
     """`os.abort()` takes no status and never ends clean. A method that happens to be
     called `abort` is something else."""
@@ -247,6 +261,38 @@ NEAREST = {
         "    log.warning('x') or sys.exit(4)\n",
         "param:strict",
     ),
+    # The `if` the exit sits under is nearer than a guard, wherever the guard is.
+    "the enclosing if before a guard inside it": (
+        "def f(strict, path):\n"
+        "    if strict:\n"
+        "        if not path:\n            return\n"
+        "        sys.exit(4)\n",
+        "param:strict",
+    ),
+    "the enclosing if before a guard inside a loop in it": (
+        "def f(cfg, path):\n"
+        "    if cfg.strict:\n"
+        "        for _ in [1]:\n"
+        "            if not path:\n                return\n"
+        "            sys.exit(4)\n",
+        "config:cfg.strict",
+    ),
+    "the guard inside a loop under no if": (
+        "def f(strict, path):\n"
+        "    if not strict:\n        return\n"
+        "    for _ in [1]:\n"
+        "        if not path:\n            return\n"
+        "        sys.exit(4)\n",
+        "param:path",
+    ),
+    "the enclosing case before a guard inside it": (
+        "def f(mode, path):\n"
+        "    match mode:\n"
+        "        case 1:\n"
+        "            if not path:\n                return\n"
+        "            sys.exit(4)\n",
+        "param:mode",
+    ),
     # A loop's `continue` on its item does not displace the `if` round the loop.
     "past a loop's own skip": (
         "def f(strict):\n"
@@ -290,6 +336,34 @@ BESIDE = {
         "def f():\n    opts = [1]\n    if not opts.report:\n        return\n    sys.exit(4)\n",
         "hardcoded",
     ),
+    "the class's own state": (
+        "class C:\n"
+        "    @classmethod\n"
+        "    def f(cls):\n"
+        "        if cls.done:\n            return\n"
+        "        sys.exit(4)\n",
+        "hardcoded",
+    ),
+    # `path.exists` is a method, not a field the caller set: the parameter is the lever.
+    "a method called on a parameter, in a guard": (
+        "def f(path):\n    if not path.exists():\n        return\n    sys.exit(4)\n",
+        "param:path",
+    ),
+    "a method called on a parameter, in a short circuit": (
+        "def f(path):\n    path.exists() or sys.exit(4)\n",
+        "param:path",
+    ),
+    "a field read beside a method call": (
+        "def f(cfg):\n    if cfg.check() and not cfg.strict:\n        return\n    sys.exit(4)\n",
+        "config:cfg.strict",
+    ),
+    "a flag, in a guard": (
+        "import click\n"
+        "@click.command()\n"
+        "@click.option('--strict', 'on')\n"
+        "def f(on):\n    if not on:\n        return\n    sys.exit(4)\n",
+        "flag:--strict",
+    ),
     "a call that is not the exit, in a short circuit": (
         "import logging\nlog = logging.getLogger()\n"
         "def f(ok):\n    ok or log.warning('x') or sys.exit(4)\n",
@@ -314,12 +388,17 @@ def test_an_enclosing_if_still_reads_any_attribute(tmp_path: Path):
 
 
 def test_an_exit_is_not_a_lever_on_the_exit_after_it(tmp_path: Path):
+    """Nor an exit at all: nothing after the first exit is evaluated."""
     body = "def f(a):\n    a and sys.exit(2) and sys.exit(3)\n"
 
-    assert _gates(tmp_path, body) == [
-        ("f", "sys.exit", 2, "param:a"),
-        ("f", "sys.exit", 3, "param:a"),
-    ]
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 2, "param:a")]
+
+
+def test_the_first_exit_of_a_short_circuit_is_the_one_read(tmp_path: Path):
+    """An operand that is a call but no exit does not end the reading."""
+    body = "def f(a):\n    a and print(1) and sys.exit(3) and sys.exit(5)\n"
+
+    assert _gates(tmp_path, body) == [("f", "sys.exit", 3, "param:a")]
 
 
 NOT_READ = {
