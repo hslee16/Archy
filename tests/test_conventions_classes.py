@@ -556,6 +556,8 @@ def test_version_arms_that_cannot_disagree_still_link(tmp_path: Path, body: str)
             id="function-local-anywhere",
         ),
         pytest.param("def f(Error):\n    class C(Error): pass\n", id="parameter"),
+        # A subscripted base is shadowed by the same binding as the plain one (#1859).
+        pytest.param("def f(Error):\n    class C(Error[int]): pass\n", id="parameter-subscripted"),
         pytest.param(
             "def f():\n    global Error\n    from .b import Error\n    class C(Error): pass\n",
             id="rebound-through-global",
