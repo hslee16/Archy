@@ -46,8 +46,9 @@ def points(rows: str) -> list[Point]:
     """The newest row of each day. Runs can append out of order, so sort first."""
     days: dict[dt.date, Point] = {}
     parsed = (json.loads(line) for line in rows.splitlines() if line.strip())
-    for row in sorted(parsed, key=lambda row: row["timestamp"]):
-        day = dt.date.fromisoformat(row["timestamp"][:10])
+    for row in sorted(parsed, key=lambda row: row.get("committed_at") or row["timestamp"]):
+        when = row.get("committed_at") or row["timestamp"]
+        day = dt.date.fromisoformat(when[:10])
         days[day] = Point(
             day=day, overall=row["score"]["overall"], backfilled=bool(row.get("backfilled"))
         )

@@ -33,7 +33,7 @@ def badge(rows: str) -> str:
     """The shields.io endpoint document for the newest recorded score."""
     newest = max(
         (json.loads(line) for line in rows.splitlines() if line.strip()),
-        key=lambda row: row["timestamp"],
+        key=lambda row: row.get("committed_at") or row["timestamp"],
     )
     message = f"{newest['score']['overall']:.3f}"
     return json.dumps(
