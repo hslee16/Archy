@@ -143,7 +143,7 @@ def hold_toml_mcp(existing: str, uninstalling: bool) -> str | None:
 
 def _parsed(text: str, suffix: str) -> object:
     """A client file as data, by the format its name gives. Garbage is no data."""
-    loaders = {".toml": tomli.loads, ".yaml": yaml.safe_load, ".yml": yaml.safe_load}
+    loaders = {".toml": tomli.loads, ".yaml": yaml.safe_load}
     try:
         return loaders.get(suffix, json.loads)(text)
     except (ValueError, RecursionError, yaml.YAMLError):
@@ -158,8 +158,11 @@ def _archy_entry(document: object) -> object:
     """The `archy` server in any of the shapes the clients keep it in."""
     for table_key in ("mcpServers", "mcp", "mcp_servers"):
         table = _as_obj(document).get(table_key)
-        if isinstance(table, list):  # Continue: a list of named servers
-            return next((s for s in table if _as_obj(s).get("name") == SERVER_KEY), None)
+        if isinstance(table, list):
+            # Continue: a list of named servers, in a file that is archy's alone,
+            # so a server the user renamed is still the one.
+            named = [s for s in table if _as_obj(s).get("name") == SERVER_KEY]
+            return next(iter(named or table), None)
         if SERVER_KEY in _as_obj(table):
             return _as_obj(table)[SERVER_KEY]
     return None

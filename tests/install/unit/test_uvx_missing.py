@@ -19,8 +19,9 @@ from archy.install.registry import adapter_ids
 
 WARNING = (
     "Warning: `uvx` is not on PATH, so the `uvx archy mcp` entry cannot start the server. "
-    "Install uv (https://docs.astral.sh/uv/), or change the entry's command to an `archy` "
-    "you have installed; a re-run keeps an entry you changed.\n"
+    "Install uv (https://docs.astral.sh/uv/), or change the entry to run an `archy` you "
+    "have installed (`archy mcp`: the command `archy`, the one argument `mcp`); a re-run "
+    "keeps an entry you changed.\n"
 )
 
 
@@ -102,7 +103,7 @@ def _edit(path: Path, old: str, new: str) -> None:
 
 
 def _use_my_own_archy(home) -> None:
-    _edit(home / ".cursor" / "mcp.json", '"uvx"', '"/opt/tools/archy-mcp"')
+    _edit(home / ".cursor" / "mcp.json", '"uvx"', '"/opt/tools/not-uvx"')
 
 
 def test_a_re_run_still_warns_while_the_uvx_entry_is_in_place(simulate_os, monkeypatch):
@@ -124,7 +125,7 @@ def test_every_client_warns_until_its_entry_runs_something_else(simulate_os, mon
 
     first = _target(agent)
     assert first.stderr == WARNING
-    _edit(_entry_file(first), "uvx", "/opt/tools/archy-mcp")
+    _edit(_entry_file(first), "uvx", "/opt/tools/not-uvx")
     again = _target(agent)
 
     assert "left it as it is" in again.stdout  # the fixture reached the kept branch
@@ -171,7 +172,7 @@ def test_one_client_still_on_uvx_is_enough_to_warn(simulate_os, monkeypatch, fix
     """Whichever of the two comes first in the run."""
     simulate_os("linux")
     _without_uvx(monkeypatch)
-    _edit(_entry_file(_target(fixed)), "uvx", "/opt/tools/archy-mcp")
+    _edit(_entry_file(_target(fixed)), "uvx", "/opt/tools/not-uvx")
 
     both = _target("cursor,codex")
 
@@ -201,7 +202,14 @@ def test_claude_with_the_plugin_has_no_entry_to_warn_about(simulate_os, monkeypa
         ('{"mcp": {"archy": {"command": ["/bin/a", "mcp"]}}}', ".json", "/bin/a"),
         ('[mcp_servers.archy]\ncommand = "a"\n', ".toml", "a"),
         ("mcpServers:\n- name: other\n  command: x\n- name: archy\n  command: b\n", ".yaml", "b"),
+        ("mcpServers:\n- name: renamed\n  command: c\n", ".yaml", "c"),
+        (
+            '{"mcp": {"archy": {"command": ["n"]}}, "mcpServers": {"x": {"command": "y"}}}',
+            ".json",
+            "n",
+        ),
         ('{"mcpServers": {"other": {"command": "uvx"}}}', ".json", None),
+        ("mcpServers: [unclosed", ".yaml", None),
         ('{"mcp": {"archy": {"command": []}}}', ".json", None),
         ('{"mcpServers": {"archy": "uvx"}}', ".json", None),
         ("[1, 2]", ".json", None),
@@ -212,3 +220,15 @@ def test_claude_with_the_plugin_has_no_entry_to_warn_about(simulate_os, monkeypa
 )
 def test_the_command_an_entry_runs_is_read_from_each_format(text, suffix, command):
     assert mcp_entry_command(text, suffix) == command
+
+
+def test_a_continue_file_that_is_not_yaml_is_kept_without_a_traceback(simulate_os, monkeypatch):
+    simulate_os("linux")
+    _without_uvx(monkeypatch)
+    _edit(_entry_file(_target("continue")), "mcpServers:", "mcpServers: [unclosed")
+
+    again = _target("continue")
+
+    assert again.exception is None or isinstance(again.exception, SystemExit), again.exception
+    assert "left it as it is" in again.stdout
+    assert again.stderr == ""

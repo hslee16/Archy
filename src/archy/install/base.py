@@ -66,8 +66,9 @@ def unrunnable_entry_note() -> str | None:
     entry = " ".join((MCP_COMMAND, *MCP_ARGS))
     return (
         f"Warning: `{MCP_COMMAND}` is not on PATH, so the `{entry}` entry cannot start "
-        "the server. Install uv (https://docs.astral.sh/uv/), or change the entry's "
-        "command to an `archy` you have installed; a re-run keeps an entry you changed."
+        "the server. Install uv (https://docs.astral.sh/uv/), or change the entry to run "
+        "an `archy` you have installed (`archy mcp`: the command `archy`, the one "
+        "argument `mcp`); a re-run keeps an entry you changed."
     )
 
 
