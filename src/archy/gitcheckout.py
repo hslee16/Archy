@@ -90,7 +90,7 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
         top.mkdir(parents=True)
         try:
             _extract(repo, ref, top)
-            overlay_unarchived(repo, ref, top)
+            overlay_unarchived(repo, ref, top, root.resolve().relative_to(repo.resolve()))
             _drop_absent_sparse_paths(repo, top)
         except OSError as exc:
             # A link loop in the ref's tree, for one.
