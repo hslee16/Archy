@@ -12,11 +12,13 @@ from archy.scan_caveats import NamespaceGap, ScanCaveats, record_scan_caveats, s
 
 SRC = Path(__file__).resolve().parent.parent / "src" / "archy"
 KEYS = ("unreadable_dirs", "unparsed_files", "namespace_gaps")
-# A read or a write of one of the keys on a graph's metadata dict, in either
-# quote style: `g.graph.get("unparsed_files", ())` or `g.graph['unparsed_files']`.
-DIRECT_ACCESS = re.compile(
-    r"""\.graph\s*(?:\.get\(|\[)\s*["'](?:""" + "|".join(KEYS) + r""")["']"""
-)
+# A read or a write of one of the keys, on any receiver and in either quote
+# style: `g.graph.get("unparsed_files", ())`, `scan['unparsed_files']`,
+# `attrs.get("unparsed_files")`. A graph's metadata is often held under another
+# name, so the receiver is not part of the pattern.
+DIRECT_ACCESS = re.compile(r"""(?:\.get\(|\[)\s*["'](?:""" + "|".join(KEYS) + r""")["']""")
+# The one owner of the keys, and a reader of a saved DSM file's JSON.
+ALLOWED = {"scan_caveats.py", "dsm_io.py"}
 
 
 def test_a_scan_s_unparsed_file_is_read_back_by_name(tmp_path: Path):
@@ -65,6 +67,8 @@ def test_the_guard_pattern_sees_the_forms_it_is_there_to_refuse():
         "x = g.graph['unreadable_dirs']",
         'graph.graph["namespace_gaps"] = gaps',
         'x = tuple(graph.graph.get( "unparsed_files" ))',
+        'x = scan.get("unreadable_dirs", ())',
+        'x = base.graph_attrs.get("unparsed_files", ())',
     ):
         assert DIRECT_ACCESS.search(line), line
     assert not DIRECT_ACCESS.search('x = graph.graph.get("root")')
@@ -80,7 +84,7 @@ def test_no_other_module_reads_or_writes_the_caveat_keys_directly():
     offenders = {
         str(path.relative_to(SRC)): DIRECT_ACCESS.findall(path.read_text(encoding="utf-8"))
         for path in modules
-        if path.name != "scan_caveats.py" and DIRECT_ACCESS.search(path.read_text(encoding="utf-8"))
+        if path.name not in ALLOWED and DIRECT_ACCESS.search(path.read_text(encoding="utf-8"))
     }
 
     assert offenders == {}

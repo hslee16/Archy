@@ -38,7 +38,7 @@ from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph_assemble import zero_modules_reason
 from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.layers_config import discover_config, load_config
-from archy.scan_caveats import namespace_gap_reason, scan_caveats
+from archy.scan_caveats import ScanCaveats, namespace_gap_reason, scan_caveats
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.score_compare_models import AxisScores, ScoreComparison, fell, rose
 from archy.score_thresholds import TOLERANCE as TOLERANCE  # kept importable from here
@@ -99,7 +99,7 @@ class _Base(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     snapshot: Snapshot
-    graph_attrs: dict
+    caveats: ScanCaveats
     sdp: object
 
 
@@ -170,7 +170,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
 
     def _load(folder: Path) -> tuple:
         graph, full = surface.load_pair(folder)
-        seen["attrs"] = dict(graph.graph)
+        seen["caveats"] = scan_caveats(graph)
         seen["sdp"] = _sdp_settings(folder)
         return graph, full
 
@@ -185,7 +185,7 @@ def _base_at(path: Path, ref: str, surface: Surface) -> tuple[_Base | None, str 
             f"no Python module was found in the project folder at {ref!r} (it may not "
             "have existed there), so the base has no score"
         )
-    return _Base(snapshot=snapshot, graph_attrs=seen["attrs"], sdp=seen["sdp"]), None
+    return _Base(snapshot=snapshot, caveats=seen["caveats"], sdp=seen["sdp"]), None
 
 
 def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
@@ -208,8 +208,8 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
         "delta": delta,
         "verdict": verdict,
         "base_modules": before.inputs.module_count,
-        "base_unparsed_files": tuple(base.graph_attrs.get("unparsed_files", ())),
-        "base_unreadable_dirs": tuple(base.graph_attrs.get("unreadable_dirs", ())),
+        "base_unparsed_files": base.caveats.unparsed_files,
+        "base_unreadable_dirs": base.caveats.unreadable_dirs,
     }
 
 

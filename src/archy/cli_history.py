@@ -279,14 +279,14 @@ class _GateView(BaseModel):
 def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
     """`graph` is the scanned one `s` was computed from."""
     scan = graph.graph
+    caveats = scan_caveats(graph)
     depth_chain = find_depth_chain(graph)
-    namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
         payload = _score_to_dict(
             s,
-            namespace_gaps,
-            unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
-            unparsed_files=tuple(scan.get("unparsed_files", ())),
+            caveats.namespace_gaps,
+            unreadable_dirs=caveats.unreadable_dirs,
+            unparsed_files=caveats.unparsed_files,
         )
         root = Path(scan["root"])
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
@@ -296,7 +296,7 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph) -> None:
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    click.echo(_score_to_text(s, namespace_gaps, depth_chain))
+    click.echo(_score_to_text(s, caveats.namespace_gaps, depth_chain))
     if gate is not None:
         click.echo("")
         click.echo(gate.as_text())
