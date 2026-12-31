@@ -89,10 +89,18 @@ def _scripts(tmp_path: Path, files: dict[str, str]) -> Path:
     by their bare names. The package beside it is what makes the scan read the tree."""
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
-    (tmp_path / "tools").mkdir()
     for name, text in files.items():
-        (tmp_path / "tools" / name).write_text(text)
+        path = tmp_path / "tools" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
     return tmp_path
+
+
+def _importers(root: Path, statement: str) -> None:
+    """`pkg.a` and `pkg.b`, both starting with `statement`: in a package, so neither is
+    beside anything under `tools/`."""
+    for name in ("a", "b"):
+        (root / "pkg" / f"{name}.py").write_text(statement)
 
 
 def _consumer_families(root: Path) -> list[tuple[str, str, set[str]]]:
@@ -142,20 +150,48 @@ def test_a_bare_name_that_ends_one_module_is_that_module(tmp_path: Path):
     assert _consumer_families(root) == [("walk", "tools._helpers", {"pkg.a", "pkg.b"})]
 
 
-def test_a_bare_dotted_name_that_ends_one_module_is_that_module(tmp_path: Path):
-    """`from app.core import helper` where the tree holds `pkg/app/core.py`."""
-    files = {
-        "app/__init__.py": "",
-        "app/core.py": "def helper():\n    return 1\n",
-        "other.py": "def helper():\n    return 2\n",
-        # Not beside `app`, so only the dotted tail can find it.
-        "sub/__init__.py": "",
-        "sub/a.py": "from app.core import helper\n",
-        "sub/b.py": "from app.core import helper\n",
-    }
+TAILS = {
+    # `tools/app/core.py` is `tools.app.core`; `tools/` on the path makes it `app.core`.
+    "a dotted tail": ("app/core.py", "from app.core import helper\n", "tools.app.core"),
+    # And `tools/app/` on the path makes it `core`: every tail is tried, not the longest.
+    "the last segment": ("app/core.py", "from core import helper\n", "tools.app.core"),
+}
 
-    assert _consumer_families(_new_project(tmp_path, files)) == [
-        ("helper", "pkg.app.core", {"pkg.sub.a", "pkg.sub.b"})
+
+@pytest.mark.parametrize(("path", "statement", "home"), TAILS.values(), ids=TAILS.keys())
+def test_a_bare_name_that_ends_one_script_module_is_that_module(
+    tmp_path: Path, path: str, statement: str, home: str
+):
+    """`other.py` defines `helper` too, so the name alone settles nothing."""
+    files = {path: "def helper():\n    return 1\n", "other.py": "def helper():\n    return 2\n"}
+    root = _scripts(tmp_path, files)
+    _importers(root, statement)
+
+    assert _consumer_families(root) == [("helper", home, {"pkg.a", "pkg.b"})]
+
+
+THIRD_PARTY = {
+    "beside the importers": ("yaml.py", "a.py", "b.py"),
+    "elsewhere in the package": ("vendor/yaml.py", "a.py", "b.py"),
+}
+
+
+@pytest.mark.parametrize("layout", THIRD_PARTY.values(), ids=THIRD_PARTY.keys())
+def test_a_bare_name_is_not_a_module_inside_a_package(tmp_path: Path, layout: tuple[str, ...]):
+    """`pkg/yaml.py` is `pkg.yaml`. `from yaml import dump` is the installed `yaml`,
+    which is #1858 again when a project file is named like its dependency. The control
+    names the module in full and is a family."""
+    module, *importers = layout
+    files = {module: "def dump(value):\n    return value\n", "vendor/__init__.py": ""}
+    bare = files | dict.fromkeys(importers, "from yaml import dump\n")
+    dotted = "pkg." + module.removesuffix(".py").replace("/", ".")
+    named = files | dict.fromkeys(importers, f"from {dotted} import dump\n")
+    (tmp_path / "bare").mkdir()
+    (tmp_path / "named").mkdir()
+
+    assert _consumer_families(_new_project(tmp_path / "bare", bare)) == []
+    assert _consumer_families(_new_project(tmp_path / "named", named)) == [
+        ("dump", dotted, {"pkg.a", "pkg.b"})
     ]
 
 
@@ -189,15 +225,21 @@ def test_a_module_named_in_full_is_itself_whatever_sits_beside_the_importer(tmp_
 
 def test_a_bare_name_that_ends_two_modules_is_neither(tmp_path: Path):
     files = {
-        "x/__init__.py": "",
         "x/core.py": "def helper():\n    return 1\n",
-        "y/__init__.py": "",
         "y/core.py": "def helper():\n    return 2\n",
-        "a.py": "from core import helper\n",
-        "b.py": "from core import helper\n",
     }
+    root = _scripts(tmp_path, files)
+    _importers(root, "from core import helper\n")
 
-    assert _consumer_families(_new_project(tmp_path, files)) == []
+    assert _consumer_families(root) == []
+
+
+def test_a_dotted_standard_library_name_is_the_standard_library(tmp_path: Path):
+    """`tools/email/utils.py` ends in `email.utils`, and so does the library's."""
+    root = _scripts(tmp_path, {"email/utils.py": "def parseaddr(text):\n    return text\n"})
+    _importers(root, "from email.utils import parseaddr\n")
+
+    assert _consumer_families(root) == []
 
 
 def test_a_standard_library_name_is_never_a_file_of_the_project(tmp_path: Path):
@@ -312,6 +354,69 @@ def test_an_import_inside_a_function_hands_nothing_on(tmp_path: Path):
     assert _consumer_families(_new_project(tmp_path / "module", files | {"m.py": module})) == [
         ("walk", "pkg.tree", {"pkg.a", "pkg.b", "pkg.m"})
     ]
+
+
+SCOPES = {
+    "an if": ("if True:\n    {}\n", True),
+    "a with": ("with open('x'):\n    {}\n", True),
+    "a for": ("for _ in [1]:\n    {}\n", True),
+    "a while": ("while True:\n    {}\n    break\n", True),
+    "a match": ("match 1:\n    case 1:\n        {}\n", True),
+    "a class": ("class C:\n    {}\n", False),
+    "an async function": ("async def f():\n    {}\n", False),
+}
+
+
+@pytest.mark.parametrize(("around", "module_scope"), SCOPES.values(), ids=SCOPES.keys())
+def test_an_import_binds_in_the_module_under_a_statement_and_not_in_a_body(
+    tmp_path: Path, around: str, module_scope: bool
+):
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "m.py": around.format("from pkg.tree import walk"),
+        "a.py": "from pkg.m import walk\n",
+        "b.py": "from pkg.m import walk\n",
+    }
+    expected = [("walk", "pkg.tree", {"pkg.a", "pkg.b", "pkg.m"})] if module_scope else []
+
+    assert _consumer_families(_new_project(tmp_path, files)) == expected
+
+
+def test_a_function_import_does_not_borrow_a_module_import_of_the_same_name(tmp_path: Path):
+    """`pkg.m` binds `walk` from `os`. Its function also imports a `walk`, from
+    `pkg.tree`, and that one is not what `from pkg.m import walk` gets."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "m.py": "from os import walk\ndef f():\n    from pkg.tree import walk\n    return walk\n",
+        "a.py": "from pkg.m import walk\n",
+        "b.py": "from pkg.m import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == []
+
+
+def test_an_importer_that_reaches_two_definitions_leaves_the_name_out(tmp_path: Path):
+    """`a` gets `walk` from `pkg.tree` or `pkg.bush`. `pkg.tree`'s set would read
+    `d1, d2, either` and be missing it, so the name is left out. Without `a` the same
+    tree does report that set."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "either.py": (
+            "try:\n    from pkg.tree import walk\n"
+            "except ImportError:\n    from pkg.bush import walk\n"
+        ),
+        "d1.py": "from pkg.tree import walk\n",
+        "d2.py": "from pkg.tree import walk\n",
+    }
+    root = _new_project(tmp_path, files)
+
+    assert ("walk", "pkg.tree", {"pkg.d1", "pkg.d2", "pkg.either"}) in _consumer_families(root)
+
+    (root / "pkg" / "a.py").write_text("from pkg.either import walk\n")
+    assert _consumer_families(root) == []
 
 
 def test_a_module_that_defines_the_name_is_its_home_though_it_imports_it_too(tmp_path: Path):

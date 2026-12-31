@@ -8,7 +8,12 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 
 from archy.conventions_classes import ClassIndex, ClassKey
-from archy.conventions_collect import _assign_targets, _assigned_names, _ModuleFacts
+from archy.conventions_collect import (
+    _assign_targets,
+    _assigned_names,
+    _ModuleFacts,
+    _resolve_relative,
+)
 from archy.conventions_models import (
     BaseFamily,
     NamingFamily,
@@ -395,36 +400,39 @@ def _definition_homes(facts: list[_ModuleFacts]) -> dict[str, set[str]]:
     return defined_in
 
 
-def _module_scope_imports(body: list[ast.stmt]) -> set[str]:
-    """The names `from x import name` binds in the module's own scope.
+def _module_scope_imports(body: list[ast.stmt]) -> Iterator[ast.ImportFrom]:
+    """The `from x import name` statements that bind in the module's own scope.
 
-    Under an `if` or a `try` counts; inside a function or a class does not. A
-    `from .tree import walk` in a function body gives the module no `walk`.
+    Under an `if`, a `try`, a `with`, a loop or a `match` counts; inside a
+    function or a class does not. A `from .tree import walk` in a function body
+    gives the module no `walk`.
     """
-    names: set[str] = set()
     pending: list[ast.AST] = list(body)
     while pending:
         node = pending.pop()
         if isinstance(node, ast.ImportFrom):
-            names.update(alias.asname or alias.name for alias in node.names)
+            yield node
         elif not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
             pending.extend(
                 child
                 for child in ast.iter_child_nodes(node)
                 if isinstance(child, ast.stmt | ast.excepthandler | ast.match_case)
             )
-    return names
 
 
 def _passed_on(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
-    """`(module, name) -> sources`: what each module binds at module scope by
-    `from source import name`, under that same name, and so hands to its importers."""
+    """`(module, name) -> sources`: the `from source import name` statements at
+    module scope that bind `name` under that same name, and so hand it to the
+    module's importers. A later rebinding of the name is not read."""
     passed: dict[tuple[str, str], set[str]] = defaultdict(set)
     for f in facts:
-        bound = _module_scope_imports(f.body)
-        for base, names, _relative in f.import_froms:
-            for name in (name for name, local in names if name == local and name in bound):
-                passed[(f.qualname, name)].add(base)
+        # As `_collect_imports` has it: a package's `__init__` is its own package.
+        package = f.qualname if f.is_package else f.qualname.rpartition(".")[0]
+        for node in _module_scope_imports(f.body):
+            base = _resolve_relative(node.module, node.level, package)
+            for alias in node.names if base else ():
+                if alias.asname in (None, alias.name) and alias.name != "*":
+                    passed[(f.qualname, alias.name)].add(base)
     return passed
 
 
@@ -446,28 +454,32 @@ class _Homes:
         self._modules = {f.qualname for f in facts}
         self._passes_on = _passed_on(facts)
         self._tails = _by_tail(self._modules)
-        # Names some importer takes from a project module that hands them on
-        # unread, when more than one module defines the name: any of those
-        # definitions may have an importer this reading cannot see.
+        # Names some importer reaches without its definition being settled: two
+        # definitions reached, or a module that hands the name on unread when
+        # more than one defines it. Any of those definitions may have an
+        # importer this reading cannot place.
         self.uncounted: set[str] = set()
 
     def _named(self, source: str, importer: str) -> str:
         """The project module `source` means in `importer`.
 
-        Itself when it is one. Otherwise a name the project can only reach by a
-        `sys.path` entry: the file beside the importer that a script imports
-        bare (`from _helpers import x`), or the one module whose name ends in
-        `source` (a test that puts `bench/` on the path and says `from q1b_score
-        import x`). Never a standard-library name: `from json import dumps` means
-        the standard library whatever file sits beside it.
+        Itself when it is one. Otherwise a file the project reaches by a
+        `sys.path` entry: the one beside the importer that a script imports bare
+        (`from _helpers import x`), or the one module whose name ends in `source`
+        (a test that puts `bench/` on the path and says `from q1b_score import
+        x`). Only a file in a directory that is not a package is read that way:
+        `pkg/yaml.py` is `pkg.yaml`, and `from yaml import dump` is the installed
+        `yaml`. And never a standard-library name, which is a policy and not
+        Python's rule: a script's own `json.py` does shadow the library, and a
+        project that means that is rarer than one that does not.
         """
         if source in self._modules or source.partition(".")[0] in sys.stdlib_module_names:
             return source
         beside = f"{importer.rpartition('.')[0]}.{source}"
-        if beside in self._modules:
-            return beside
-        ending = self._tails.get(source, [])
-        return ending[0] if len(ending) == 1 else source
+        ending = [beside] if beside in self._modules else self._tails.get(source, [])
+        if len(ending) != 1 or ending[0].rpartition(".")[0] in self._modules:
+            return source
+        return ending[0]
 
     def of(self, source: str, name: str, importer: str) -> str | None:
         """The module that defines the `name` that `importer` imports from `source`, or None.
@@ -477,14 +489,16 @@ class _Homes:
         the end of every such chain. An import from `os` or `pathlib` is no import
         of the project's own `walk` or `Path`, however unambiguous that name is
         project-wide (#1858). A chain that stops at a project module which hands
-        the name on unread is settled by `_unfollowed`. An unclear answer is None:
-        saying nothing beats naming the wrong module, which is the failure this
-        section causes most.
+        the name on unread is settled by `_unfollowed`, and a bare name by
+        `_named`; both are readings of what the code most likely means, not
+        proofs. Where neither settles it the answer is None: saying nothing beats
+        naming the wrong module, which is the failure this section causes most.
         """
         found, ends = self._reached(self._named(source, importer), name)
-        if found:
-            return next(iter(found)) if len(found) == 1 else None
-        return self._unfollowed(name, ends)
+        if len(found) > 1:
+            self.uncounted.add(name)
+            return None
+        return next(iter(found)) if found else self._unfollowed(name, ends)
 
     def _reached(self, start: str, name: str) -> tuple[set[str], set[str]]:
         """`(homes, ends)`: the definitions of `name` the chains from `start` reach,
