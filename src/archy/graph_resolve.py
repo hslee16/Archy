@@ -164,15 +164,22 @@ def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) ->
     project resolves beside the importer. Only a directory that is not itself a package
     gets it, and only when the name's first part is a module that directory holds; a
     name the project already defines keeps its meaning.
+
+    Not read as a sibling (#1928): a standard-library name, and the importer itself
+    (`from redis import Redis` in `redis.py` means the installed one).
     """
     head = module.partition(".")[0]
+    if head in sys.stdlib_module_names:
+        return module
     if not _is_bare_foreign_head(head, module, internal_qualnames):
         return module
     folder = source.rpartition(".")[0]
     if not folder or folder in internal_qualnames:
         return module
     sibling = f"{folder}.{head}"
-    return f"{folder}.{module}" if sibling in internal_qualnames else module
+    if sibling == source or sibling not in internal_qualnames:
+        return module
+    return f"{folder}.{module}"
 
 
 def resolve_from_import(
