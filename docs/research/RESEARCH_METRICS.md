@@ -1220,8 +1220,8 @@ tasks built from a shared OpenAPI spec (RealWorld Conduit). The
 headline result is **Constraint Decay**: as structural requirements
 accumulate from baseline (L0) to fully specified (L3), assertion pass
 rates fall 27.5 percentage points on average across the nine capable
-configurations (the most resilient one, OpenHands + MiniMax-M2.5, drops
-95.6% to 78.6%), and
+configurations (the one the paper calls most resilient, OpenHands +
+MiniMax-M2.5, drops 95.6% to 78.6%), and
 the single most expensive *architectural* constraint is **Clean
 Architecture layering at -8.8±1.7 pp** in isolation (specifying a
 database engine costs more, -20.4 pp for PostgreSQL and -16.1 pp for
@@ -1229,10 +1229,10 @@ SQLite; the ORM effects are smaller and neither sign is established,
 -4.8±2.6 pp for SQLAlchemy and +1.8±2.2 pp for Sequelize). These are the
 figures of the paper's second version (v2, September 2026); v1 gave
 ~30 pp over eight configurations, -9.1±1.6, -19.3, and -0.6 to -1.5 for
-the ORMs, and earlier revisions of this section quoted those. v2 is not
-consistent with itself on the headline: its abstract says 27.28 points
-and its body says 27.48 twice, which is what its Table 2 gives for the
-nine configurations. The failures persist on
+the ORMs, and earlier revisions of this section quoted those. v2 gives
+two averages from the same table: 27.28 points over all eleven
+configurations (the abstract's figure) and 27.48 over the nine capable
+ones, which is the one used here. The failures persist on
 feature-implementation tasks against existing codebases, so they are
 not an artifact of building from scratch. Crucially, the agents
 received static prompts describing the architecture but **no dynamic
