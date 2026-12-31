@@ -150,6 +150,24 @@ def test_a_pyproject_section_holding_nothing_and_no_other_file_is_not_archy_yaml
         run_contracts(project)
 
 
+@pytest.mark.parametrize("pyproject", EMPTY_SECTIONS, ids=["empty", "not a table"])
+def test_nor_is_it_archy_yaml_beside_an_importlinter_toml_that_is_another_tool_s(
+    tmp_path: Path, pyproject: str
+):
+    files = {"pyproject__toml": pyproject, "importlinter__toml": "[tool.ruff]\nline-length = 9\n"}
+    project = _project(tmp_path, archy__yaml=ARCHY_YAML, **files)
+    with pytest.raises(ContractsConfigError, match=r"pyproject\.toml"):
+        run_contracts(project)
+
+
+@pytest.mark.filterwarnings("ignore:deriving transitive contracts")
+def test_a_pyproject_whose_tool_is_not_a_table_has_no_section(tmp_path: Path):
+    project = _project(tmp_path, pyproject__toml="tool = 1\n", archy__yaml=ARCHY_YAML)
+    assert [contract.name for contract in run_contracts(project).contracts] == [
+        "hi layer must not reach lo layer"
+    ]
+
+
 @pytest.mark.usefixtures("an_older_import_linter")
 def test_root_packages_at_the_top_level_marks_the_file_as_import_linters(tmp_path: Path):
     flat = FLAT.replace('root_package = "pkg"', 'root_packages = ["pkg"]')
