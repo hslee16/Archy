@@ -44,7 +44,24 @@ def _sandbox():
         repo.mkdir()
         with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CONFIG_HOME": str(home)}):
             _git(repo, "init", "-q")
+            _no_background_git(repo)
             yield repo
+
+
+def _no_background_git(repo: Path) -> None:
+    """Keep git from leaving a process behind that still writes into the repository.
+
+    After a commit git may start `gc --auto` or `maintenance run --auto` detached. One
+    still running when the sandbox is removed makes the removal fail with "Directory
+    not empty" (#1780, seen once in 38 replays). The settings are the repository's
+    own, so the git that archy runs in it reads them too.
+    """
+    for name, value in (
+        ("gc.auto", "0"),
+        ("gc.autoDetach", "false"),
+        ("maintenance.auto", "false"),
+    ):
+        _git(repo, "config", name, value)
 
 
 def _git(repo: Path, *args: str) -> str:
