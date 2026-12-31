@@ -692,7 +692,7 @@ def test_runtime_subprocesses_are_read_only_git(sandbox):
     "spawn",
     [
         lambda: os.system("true"),
-        lambda: os.spawnvp(os.P_WAIT, "true", ["true"]),
+        lambda: os.spawnvp(os.P_WAIT, "true", ["true"]),  # ty: ignore[deprecated]
         lambda: asyncio.run(asyncio.create_subprocess_exec("true")),
         lambda: subprocess.check_output(["true"]),
         lambda: subprocess.Popen(["true"]).wait(),

@@ -10,7 +10,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import split_module  # ty: ignore[unresolved-import]  (added to sys.path above)
+import split_module  # ty: ignore[import-not-found]  (added to sys.path above)
 
 SOURCE = '''"""The original."""
 

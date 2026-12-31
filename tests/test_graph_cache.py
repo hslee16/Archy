@@ -301,7 +301,7 @@ def test_a_file_only_assembly_reads_is_part_of_the_key(project, work):
     assert _view(_warm(project)) == _view(_cold(project))
 
 
-def _package_marker(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+def _package_marker(root: Path) -> tuple[Callable[[], object], Callable[[], object]]:
     """`app.yaml` is a package; without its marker, `import yaml` is a namespace gap."""
     _write(root, "app/__init__.py", "")
     _write(root, "app/main.py", "import yaml\n")
@@ -310,11 +310,11 @@ def _package_marker(root: Path) -> tuple[Callable[[], None], Callable[[], None]]
     return marker.unlink, lambda: marker.write_text("", encoding="utf-8")
 
 
-def _new_pyproject(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+def _new_pyproject(root: Path) -> tuple[Callable[[], object], Callable[[], object]]:
     return lambda: _add_script(root), (root / "pyproject.toml").unlink
 
 
-def _edited_pyproject(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+def _edited_pyproject(root: Path) -> tuple[Callable[[], object], Callable[[], object]]:
     _add_script(root)
     before = (root / "pyproject.toml").read_text(encoding="utf-8")
     return (
@@ -323,7 +323,7 @@ def _edited_pyproject(root: Path) -> tuple[Callable[[], None], Callable[[], None
     )
 
 
-def _repository_marker(root: Path) -> tuple[Callable[[], None], Callable[[], None]]:
+def _repository_marker(root: Path) -> tuple[Callable[[], object], Callable[[], object]]:
     """The marker above the scan root is what lets the walk reach this `pyproject.toml`."""
     _write(root.parent, "pyproject.toml", '[project.scripts]\nrun = "pkg.a:f"\n')
     marker = root.parent / ".hg"
@@ -332,7 +332,7 @@ def _repository_marker(root: Path) -> tuple[Callable[[], None], Callable[[], Non
 
 
 def _during_assembly(
-    monkeypatch: pytest.MonkeyPatch, before: Callable[[], None], after: Callable[[], None]
+    monkeypatch: pytest.MonkeyPatch, before: Callable[[], object], after: Callable[[], object]
 ) -> None:
     """Once, run `before` as soon as the inputs are read and `after` as assembly ends.
 

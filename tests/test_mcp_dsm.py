@@ -64,6 +64,7 @@ def test_tool_result_conforms_to_output_schema(
     schema = {t.name: _output_schema(t) for t in asyncio.run(server.list_tools())}[name]
     content, structured = _call_tool(server, name, {"path": str(acyclic_project), **extra_args})
     assert isinstance(structured, dict)
+    assert schema is not None
     errors = sorted(
         Draft202012Validator(schema).iter_errors(structured), key=lambda e: list(e.path)
     )

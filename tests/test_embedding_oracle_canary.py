@@ -35,9 +35,9 @@ np = pytest.importorskip("numpy")  # bench-only dependency: skip where it is abs
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from diff_duplicates_precision import MIN_NODES  # ty: ignore[unresolved-import]  (sys.path above)
-from embedding_oracle_generate import b_pairs, score_pr  # ty: ignore[unresolved-import]
-from embedding_oracle_units import PrUnits, UnitFn  # ty: ignore[unresolved-import]
+from diff_duplicates_precision import MIN_NODES  # ty: ignore[import-not-found]  (sys.path above)
+from embedding_oracle_generate import b_pairs, score_pr  # ty: ignore[import-not-found]
+from embedding_oracle_units import PrUnits, UnitFn  # ty: ignore[import-not-found]
 
 from archy.complexity import compute_function_complexity
 from archy.duplicates import compute_duplicates, compute_near_duplicates

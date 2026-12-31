@@ -12,7 +12,7 @@ from archy.complexity import compute_function_complexity
 # shadow stdlib/installed imports, mirroring tests/test_embedding_oracle_pairs.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+from embedding_oracle_extract import (  # ty: ignore[import-not-found]  (added to sys.path above)
     normalise,
     text_id,
 )

@@ -18,7 +18,7 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, TypedDict
 
@@ -80,7 +80,7 @@ def git_env() -> dict[str, str]:
 
 
 @contextlib.contextmanager
-def scratch_index(repo: Path, *, submodule: bool = False) -> Iterator[dict[str, str]]:
+def scratch_index(repo: Path, *, submodule: bool = False) -> Generator[dict[str, str]]:
     """The environment for a `git diff` against the working tree that must leave
     the repository as it found it.
 

@@ -156,9 +156,9 @@ Each adapter's `detect()` is a layered probe across three signals; any hit retur
 
 ```python
 def detect(self) -> bool:
-    if shutil.which(self.cli_name):                       # CLI on PATH (all OSes)
+    if shutil.which(self.cli_name):  # CLI on PATH (all OSes)
         return True
-    if any(p.exists() for p in self.config_paths()):      # platform-aware config dirs
+    if any(p.exists() for p in self.config_paths()):  # platform-aware config dirs
         return True
     if sys.platform == "darwin" and any(p.exists() for p in self.mac_app_bundles):
         return True
@@ -222,11 +222,12 @@ CodeGraph took the registry approach (their installer ships adapters for Claude/
 
 ```python
 class AgentAdapter(Protocol):
-    id: str                       # "claude", "cursor", ...
+    id: str  # "claude", "cursor", ...
     name: str
-    cli_name: str                 # binary name probed via shutil.which
-    def config_paths(self) -> list[Path]: ...       # platform-aware (Linux/macOS/Windows)
-    def mac_app_bundles(self) -> list[Path]: ...    # macOS fallback, may be empty
+    cli_name: str  # binary name probed via shutil.which
+
+    def config_paths(self) -> list[Path]: ...  # platform-aware (Linux/macOS/Windows)
+    def mac_app_bundles(self) -> list[Path]: ...  # macOS fallback, may be empty
     def windows_install_dirs(self) -> list[Path]: ...  # Windows fallback, may be empty
     def detect(self) -> bool: ...
     def write_mcp_config(self, scope: Scope) -> None: ...

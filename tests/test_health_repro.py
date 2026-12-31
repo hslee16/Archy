@@ -20,7 +20,7 @@ import pytest
 # or installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import health_repro as hr  # ty: ignore[unresolved-import]  (added to sys.path above)
+import health_repro as hr  # ty: ignore[import-not-found]  (added to sys.path above)
 
 COMPLEX = "Complex Method"
 ARGS = "Excess Number of Function Arguments"

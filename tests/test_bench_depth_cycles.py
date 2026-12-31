@@ -17,9 +17,9 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import depth_cycles as dc  # ty: ignore[unresolved-import]  (added to sys.path above)
-import depth_cycles_candidates as cand  # ty: ignore[unresolved-import]
-import depth_cycles_report as report  # ty: ignore[unresolved-import]
+import depth_cycles as dc  # ty: ignore[import-not-found]  (added to sys.path above)
+import depth_cycles_candidates as cand  # ty: ignore[import-not-found]
+import depth_cycles_report as report  # ty: ignore[import-not-found]
 
 
 def random_graph(seed: int) -> nx.DiGraph:

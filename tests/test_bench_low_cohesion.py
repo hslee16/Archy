@@ -13,7 +13,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import low_cohesion as lc  # ty: ignore[unresolved-import]  (added to sys.path above)
+import low_cohesion as lc  # ty: ignore[import-not-found]  (added to sys.path above)
 
 SOURCE = """
 import os
