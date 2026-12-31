@@ -28,8 +28,8 @@ in `SmellDiff.possibly_moved`. Nothing is paired off or dropped: both findings s
 `gained` and `cleared`, so the totals are what they were, and the label claims no
 identity (no similarity threshold is involved).
 
-archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, compare_smells,
-                  smells_from_raw, unreadable_baseline
+archy:owns        PossibleMove, SmellDiff, SmellInventory, SmellRecord, WorsenedSmell,
+                  compare_smells, smells_from_raw, unreadable_baseline
 archy:mirrored-by SmellDiff -> archy.diff, archy.diff_summary,
                   archy.score_compare_models, archy.strict_smells,
                   SmellInventory -> archy.diff, archy.smell_diff
@@ -114,6 +114,21 @@ class PossibleMove(BaseModel):
     gained_path: str
 
 
+class WorsenedSmell(BaseModel):
+    """A carried finding whose measured value went up. Over its threshold
+    before and after, so it is neither gained nor cleared (#1910)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    path: str
+    line: int
+    function: str
+    smell: str
+    unit: str
+    before: int | float
+    after: int | float
+
+
 class SmellDiff(BaseModel):
     """Smells gained and cleared since the baseline. Empty lists mean "none" only
     when `compared` is true."""
@@ -131,6 +146,8 @@ class SmellDiff(BaseModel):
     # Gained and cleared findings that look like one function moved to another file
     # and edited. A label only: both stay in `gained` and `cleared` (#1467).
     possibly_moved: tuple[PossibleMove, ...] = ()
+    # Carried findings whose value rose. Reported only: no flag fails on them.
+    worsened: tuple[WorsenedSmell, ...] = ()
     # Files unreadable on either side. A finding is not called gained or cleared
     # when the other side could not read its file.
     skipped: tuple[SkippedFile, ...] = ()
@@ -187,6 +204,7 @@ def compare_smells(
         gained=_findings(gained),
         cleared=_findings(cleared),
         possibly_moved=_possibly_moved(cleared, gained),
+        worsened=_worsened(pairs),
         newly_suppressed=_findings([*hidden, *(r for r in new if r.suppressed)]),
         newly_unsuppressed=_findings(exposed),
         skipped=_by_path(*baseline.skipped, *current.skipped),
@@ -201,6 +219,32 @@ def _suppression_changes(
     hidden = [now for before, now in pairs if now.suppressed and not before.suppressed]
     exposed = [now for before, now in pairs if before.suppressed and not now.suppressed]
     return hidden, exposed
+
+
+def _worsened(pairs: list[tuple[SmellRecord, SmellRecord]]) -> tuple[WorsenedSmell, ...]:
+    """Every smell is flagged above a limit, so a higher value is a worse one.
+    A suppressed finding is left out: it is not acted on, or is listed as exposed."""
+    rose = sorted(
+        (
+            (before.finding, now.finding)
+            for before, now in pairs
+            if not (before.suppressed or now.suppressed)
+            and now.finding.value > before.finding.value
+        ),
+        key=lambda pair: _finding_order(pair[1]),
+    )
+    return tuple(
+        WorsenedSmell(
+            path=now.path,
+            line=now.line,
+            function=now.function,
+            smell=now.smell,
+            unit=now.unit,
+            before=before.value,
+            after=now.value,
+        )
+        for before, now in rose
+    )
 
 
 def _possibly_moved(

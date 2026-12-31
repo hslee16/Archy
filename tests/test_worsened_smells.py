@@ -1,0 +1,85 @@
+"""A carried smell whose value rose is listed, not silently carried (#1910)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.mcp import create_server
+from tests.git_helpers import git, init_git_repo
+from tests.mcp_helpers import call_tool
+from tests.smell_diff_helpers import compare, wide
+
+SIX = "def f(a, b, c, d, e, g):\n    return a\n"
+FIVE = wide("f")
+
+
+def test_a_carried_finding_that_rose_is_listed_with_both_values(tmp_path: Path):
+    """5 parameters before, 6 after: over the threshold both times."""
+    diff = compare(tmp_path, {"m.py": FIVE}, {"m.py": SIX})
+
+    assert diff.gained == diff.cleared == ()
+    [w] = diff.worsened
+    assert (w.path, w.line, w.function, w.before, w.after) == ("m.py", 1, "f", 5, 6)
+    assert diff.model_dump()["worsened"][0]["after"] == 6
+
+
+def test_an_unchanged_or_shrunk_finding_is_not_worsened(tmp_path: Path):
+    assert compare(tmp_path / "same", {"m.py": FIVE}, {"m.py": FIVE}).worsened == ()
+    assert compare(tmp_path / "less", {"m.py": SIX}, {"m.py": FIVE}).worsened == ()
+
+
+def test_a_suppressed_finding_that_rose_is_not_listed(tmp_path: Path):
+    hidden = "# archy: disable=Excess Number of Function Arguments\n"
+
+    diff = compare(tmp_path, {"m.py": hidden + FIVE}, {"m.py": hidden + SIX})
+
+    assert diff.worsened == ()
+
+
+def _grown_repo(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    (root / "pkg").mkdir(parents=True)
+    init_git_repo(root)
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "m.py").write_text(FIVE)
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "base")
+    (root / "pkg" / "m.py").write_text(SIX)
+    return root
+
+
+def _diff(root: Path, *args: str) -> str:
+    result = CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD", *args])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_every_surface_says_it_and_the_verdict_is_unchanged(tmp_path: Path):
+    root = _grown_repo(tmp_path)
+
+    text = _diff(root, "--strict", "--strict-smells")
+    payload = json.loads(_diff(root, "--strict", "--strict-smells", "--format", "json"))
+    arguments = {"path": str(root), "since": "HEAD", "strict": True, "strict_smells": True}
+    _content, mcp = call_tool(create_server(), "archy_diff", arguments)
+    assert mcp is not None
+    mcp = mcp.get("result", mcp)
+
+    assert "# smells: +0 gained, -0 cleared, 1 worsened\n" in text
+    assert "  * pkg/m.py:1 f: Excess Number of Function Arguments 5 -> 6 " in text
+    assert "never fails the diff" not in text
+    assert "smells worsened 1" in payload["summary"]["headline"]
+    for data in (payload, mcp):
+        assert data["strict"]["passed"] is True
+        assert data["strict"]["smells_gated"] is True
+        assert [(w["before"], w["after"]) for w in data["smells"]["worsened"]] == [(5, 6)]
+
+
+def test_without_the_smell_gate_the_line_still_says_report_only(tmp_path: Path):
+    root = _grown_repo(tmp_path)
+
+    for args in ((), ("--strict",)):
+        assert "1 worsened (report only, never fails the diff)" in _diff(root, *args)

@@ -128,6 +128,9 @@ class StrictVerdict(BaseModel):
     # Set under `--strict-smells` when the smells could not be compared, so the
     # verdict does not read as "no new smell" for a gate that never looked (#1511).
     smells_unchecked: str | None = None
+    # Whether gained smells were made findings, so no report calls them
+    # advisory beside a verdict they can fail (#1910).
+    smells_gated: bool = False
 
     @computed_field
     @property

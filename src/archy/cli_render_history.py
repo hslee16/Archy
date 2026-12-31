@@ -323,10 +323,14 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
     changed = (f", {hidden} newly suppressed" if hidden else "") + (
         f", {exposed} no longer suppressed" if exposed else ""
     )
+    if smells.worsened:
+        changed += f", {len(smells.worsened)} worsened"
+    gated = result.strict is not None and result.strict.smells_gated
+    advisory = "" if gated else " (report only, never fails the diff)"
     lines = [
         "",
-        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed} "
-        "(report only, never fails the diff)",
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared"
+        f"{changed}{advisory}",
     ]
     moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
     moved_out = {(m.cleared_path, m.function, m.smell) for m in smells.possibly_moved}
@@ -341,6 +345,10 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
             + ("  (possibly moved)" if (f.path, f.function, f.smell) in moved else "")
             for f in findings
         )
+    lines.extend(
+        f"  * {w.path}:{w.line} {w.function}: {w.smell} {w.before} -> {w.after} {w.unit}  worsened"
+        for w in smells.worsened
+    )
     lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
 
