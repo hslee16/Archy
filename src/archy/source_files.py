@@ -5,7 +5,8 @@ machine, so `read_source` opens nothing before it is known to be an ordinary fil
 of a bounded size. `read_capped` only bounds how much is read, for callers that
 vouch for the file type or accept a pipe.
 
-archy:owns        RefusedFileError, read_capped, read_source, read_source_text, refusal
+archy:owns        RefusedFileError, parse_expression, parse_python, read_capped,
+                  read_source, read_source_text, refusal
 archy:mirrored-by RefusedFileError -> archy.conventions_collect,
                   archy.gitcheckout_overlay, archy.state_paths,
                   read_capped -> archy.layers_config, archy.state_paths,
@@ -15,6 +16,7 @@ archy:mirrored-by RefusedFileError -> archy.conventions_collect,
 
 from __future__ import annotations
 
+import ast
 import io
 import os
 import stat
@@ -91,3 +93,37 @@ def _within(data: bytes, limit: int) -> bytes:
     if len(data) > limit:
         raise RefusedFileError(_too_large(limit))
     return data
+
+
+TOO_DEEP = "too deeply nested or too large to parse"
+
+
+def parse_python(source: str | bytes) -> ast.Module:
+    """`ast.parse`, with every way CPython gives up on a file as a `SyntaxError` (#1871).
+
+    A very long flat expression is not a syntax error to CPython: `1 + 1 + ...`
+    with 10,000 terms is a `RecursionError` while the tree is built on 3.11 to
+    3.13, and 3,000 nested `lambda:` a `MemoryError` on every version (with
+    "Parser stack overflowed" from 3.12 on, and no text before). Each reader of
+    Python source already treats a `SyntaxError` as "this file is not read", so
+    they are turned into one here and no reader names them itself: three rounds
+    of adding the names reader by reader each left some out (#650, #1571, #1751).
+
+    The `MemoryError` is caught round this one call and nowhere wider, so a real
+    shortage of memory elsewhere in a scan is not taken for a file's fault. A real
+    shortage inside the call cannot be told from the parser's own limit on every
+    version, which is why the reason names both: a flat file costs the parser
+    several hundred times its size.
+    """
+    try:
+        return ast.parse(source)
+    except (RecursionError, MemoryError) as exc:
+        raise SyntaxError(TOO_DEEP) from exc
+
+
+def parse_expression(text: str) -> ast.expr:
+    """`parse_python` for one expression."""
+    try:
+        return ast.parse(text, mode="eval").body
+    except (RecursionError, MemoryError) as exc:
+        raise SyntaxError(TOO_DEEP) from exc

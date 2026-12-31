@@ -93,7 +93,7 @@ from archy.smell_thresholds import (
     HealthRules,
     Thresholds,
 )
-from archy.source_files import read_source_text
+from archy.source_files import parse_python, read_source_text
 
 TESTS_NOTE = "Test files are left out of a whole-project scan; pass include_tests to scan them too."
 
@@ -387,7 +387,7 @@ def file_findings(
     directive-shaped text inside a string is not a directive at all.
     """
     limits = thresholds or Thresholds()
-    tree = ast.parse(source)
+    tree = parse_python(source)
     lines = _physical_lines(source)
     directives = directives_in(source, SMELLS, path)
     kept = _module_findings(tree, path, limits)
