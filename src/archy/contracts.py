@@ -8,7 +8,7 @@ for `archy contracts` (CLI) or `archy_check(contracts=True)` (MCP, which
 nests the result under `CheckPayload.contracts`) to consume.
 
 Config resolution order:
-  1. Explicit `config_filename` argument (.importlinter or pyproject.toml).
+  1. Explicit `config_filename` argument (any file import-linter reads).
   2. A `[importlinter]` section in `setup.cfg`, else `.importlinter`, else
      `[tool.importlinter]` in `pyproject.toml`, else `importlinter.toml` (read by
      import-linter 2.18 and later), in the project root (#1227, #1584, #1792): the
@@ -229,7 +229,7 @@ def run_contracts(
     user_options = _derive_user_options(archy_yaml_path, project_dir, notes, graph)
     warnings.warn(
         "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
-        "fallback and cannot express ignore_imports / whitelisted edges. For any "
+        "fallback and cannot express ignored_imports / whitelisted edges. For any "
         "project that needs to allow legitimate transitive paths, add a "
         ".importlinter file (the canonical contracts config). See "
         f"{_CONTRACT_TYPES_URL}",
@@ -268,14 +268,23 @@ def _discovered_config(project_dir: Path) -> Path | None:
     candidate = project_dir / ".importlinter"
     if _is_config_file(candidate, project_dir):
         return candidate
+    return _discovered_toml(project_dir)
+
+
+def _discovered_toml(project_dir: Path) -> Path | None:
+    """`pyproject.toml`, else `importlinter.toml`. A `pyproject.toml` whose
+    `tool.importlinter` holds nothing is passed over for an `importlinter.toml`,
+    as `lint-imports` does, and is the answer only when there is no such file:
+    import-linter then says it could read no configuration."""
     pyproject = project_dir / "pyproject.toml"
-    if _is_config_file(pyproject, project_dir) and _toml_has_section(pyproject):
+    section = _is_config_file(pyproject, project_dir) and _toml_section(pyproject)
+    if section:
         return pyproject
     own = project_dir / "importlinter.toml"
     if _is_config_file(own, project_dir) and _own_toml_is_config(own):
         _require_reader_of(own)
         return own
-    return None
+    return pyproject if section is not False else None
 
 
 def _own_toml_is_config(own: Path) -> bool:
@@ -303,7 +312,8 @@ def _require_reader_of(own: Path) -> None:
         raise ContractsConfigError(
             f"contracts not run: {own} holds import-linter contracts, but import-linter "
             f"{metadata.version('import-linter')} does not read that file. "
-            "Upgrade import-linter to 2.18 or later."
+            "Upgrade import-linter to 2.18 or later (it needs Python 3.11), or move "
+            "the contracts to .importlinter or pyproject.toml."
         )
 
 
@@ -329,12 +339,18 @@ def _cfg_has_section(path: Path) -> bool:
     return "importlinter" in parser.sections()
 
 
-def _toml_has_section(path: Path) -> bool:
+def _toml_section(path: Path) -> object:
+    """What `tool.importlinter` holds in a TOML file; False when the file has no
+    such key. A table with contracts is truthy, and an empty one is not."""
     try:
         data = tomli.loads(path.read_text(encoding="utf-8"))
     except (ValueError, RecursionError):
         return False
-    return _names_importlinter(data)
+    tool = data.get("tool")
+    if not isinstance(tool, dict) or "importlinter" not in tool:
+        return False
+    held = tool["importlinter"]
+    return held if isinstance(held, dict) else None
 
 
 def _names_importlinter(data: dict[str, object]) -> bool:

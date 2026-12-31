@@ -73,6 +73,7 @@ def test_an_import_linter_that_does_not_read_the_file_is_a_refusal_and_not_archy
     assert str(project / "importlinter.toml") in said
     assert f"import-linter {metadata.version('import-linter')} does not read that file" in said
     assert "2.18 or later" in said
+    assert "move the contracts to .importlinter or pyproject.toml" in said
 
 
 @pytest.mark.usefixtures("an_older_import_linter")
@@ -112,6 +113,59 @@ def test_pyproject_toml_comes_before_importlinter_toml(tmp_path: Path):
     pyproject = NESTED.replace("no a from b", "from pyproject")
     project = _project(tmp_path, pyproject__toml=pyproject, importlinter__toml=FLAT)
     assert [contract.name for contract in run_contracts(project).contracts] == ["from pyproject"]
+
+
+EMPTY_SECTIONS = ["[tool.importlinter]\n", "[tool]\nimportlinter = 1\n"]
+
+
+@pytest.mark.usefixtures("an_older_import_linter")
+@pytest.mark.parametrize("pyproject", EMPTY_SECTIONS, ids=["empty", "not a table"])
+def test_a_pyproject_section_holding_nothing_is_passed_over_for_importlinter_toml(
+    tmp_path: Path, pyproject: str
+):
+    """As `lint-imports` 2.18 does. That the next file was asked about shows in the
+    refusal an older import-linter gets for it, on any version."""
+    project = _project(tmp_path, pyproject__toml=pyproject, importlinter__toml=FLAT)
+    with pytest.raises(ContractsConfigError, match=r"importlinter\.toml holds import-linter"):
+        run_contracts(project)
+
+
+@needs_2_18
+@pytest.mark.parametrize("pyproject", EMPTY_SECTIONS, ids=["empty", "not a table"])
+def test_the_contract_after_a_pyproject_section_holding_nothing_is_evaluated(
+    tmp_path: Path, pyproject: str
+):
+    project = _project(tmp_path, pyproject__toml=pyproject, importlinter__toml=FLAT)
+    assert run_contracts(project).broken == 1
+
+
+@pytest.mark.parametrize("pyproject", EMPTY_SECTIONS, ids=["empty", "not a table"])
+def test_a_pyproject_section_holding_nothing_and_no_other_file_is_not_archy_yaml(
+    tmp_path: Path, pyproject: str
+):
+    """The section says the project meant import-linter to read it, so the run
+    refuses on that file and does not check `archy.yaml` in its place."""
+    project = _project(tmp_path, pyproject__toml=pyproject, archy__yaml=ARCHY_YAML)
+    with pytest.raises(ContractsConfigError, match=r"pyproject\.toml"):
+        run_contracts(project)
+
+
+@pytest.mark.usefixtures("an_older_import_linter")
+def test_root_packages_at_the_top_level_marks_the_file_as_import_linters(tmp_path: Path):
+    flat = FLAT.replace('root_package = "pkg"', 'root_packages = ["pkg"]')
+    project = _project(tmp_path, importlinter__toml=flat, archy__yaml=ARCHY_YAML)
+    with pytest.raises(ContractsConfigError, match="does not read that file"):
+        run_contracts(project)
+
+
+def test_a_toml_nested_too_deep_to_parse_is_refused(tmp_path: Path, monkeypatch):
+    def too_deep(text: str):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr("archy.contracts.tomli.loads", too_deep)
+    project = _project(tmp_path, importlinter__toml=FLAT, archy__yaml=ARCHY_YAML)
+    with pytest.raises(ContractsConfigError, match=r"importlinter\.toml is not valid TOML"):
+        run_contracts(project)
 
 
 def test_the_missing_config_error_names_importlinter_toml(tmp_path: Path):
