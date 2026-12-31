@@ -65,12 +65,12 @@ def test_near_miss_clusters_gapped_clone(tmp_path: Path):
     assert len(near) == 1
     g = near[0]
     assert g.category == "near_miss"
-    # beta's token bag is alpha's 52 tokens plus the 9 the inserted statement
+    # beta's token bag is alpha's 51 tokens plus the 9 the inserted statement
     # folds to, and a multiset superset makes the intersection alpha's bag and
-    # the union beta's, so Jaccard is 52 / 61. Pinned, because `>= 0.8` is what
+    # the union beta's, so Jaccard is 51 / 60. Pinned, because `>= 0.8` is what
     # `min_similarity=0.8` already guarantees about every group the scan can
     # return: a containment score would read 1.0 here and still pass (#440).
-    assert g.similarity == pytest.approx(52 / 61)
+    assert g.similarity == pytest.approx(51 / 60)
     assert {m.qualified_name for m in g.members} == {"alpha", "beta"}
 
 
@@ -119,7 +119,7 @@ def test_near_miss_groups_rank_by_similarity_before_size(tmp_path: Path):
     assert sim_a > sim_b
     assert by_name["a_one"].redundancy < by_name["b_one"].redundancy
     assert [g.members[0].qualified_name for g in groups] == ["a_one", "b_one"]
-    assert by_name["a_one"].similarity == pytest.approx(52 / 61)
+    assert by_name["a_one"].similarity == pytest.approx(51 / 60)
     # a near-miss is never byte-identical, and `_near_miss_group` never sets the flag
     assert [g.exact for g in groups] == [False, False]
 
@@ -185,7 +185,7 @@ def test_a_second_exact_copy_does_not_hide_the_gapped_clone(tmp_path: Path):
     assert [m.qualified_name for m in exact.members] == ["alpha", "beta"]
     assert [m.qualified_name for m in near.members] == ["alpha", "beta", "gamma"]
     assert near.member_count == 3
-    assert near.similarity == pytest.approx(52 / 61)
+    assert near.similarity == pytest.approx(51 / 60)
     # The middle of the three sizes, one of the two copies', not the gapped one's.
     assert near.size == exact.size
     assert near.redundancy == exact.size * 2

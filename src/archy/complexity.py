@@ -140,16 +140,21 @@ def _walk_function_defs(node, source: bytes, visit, scope: tuple[str, ...] = ())
 # Leaf/literal node types folded to a single placeholder token so that two
 # functions differing only by names or literal values share a shape. Strings
 # are collapsed whole (their internal string_start/content/end structure is not
-# emitted); identifiers and the literal keywords map to fixed tokens.
+# emitted); identifiers map to one token, numbers and the literal keywords to another.
 _STR_TYPES = frozenset({"string", "concatenated_string"})
 _TOKEN = {
     "identifier": "ID",
-    "integer": "INT",
-    "float": "FLOAT",
-    "true": "BOOL",
-    "false": "BOOL",
-    "none": "NONE",
+    "integer": "LIT",
+    "float": "LIT",
+    "true": "LIT",
+    "false": "LIT",
+    "none": "LIT",
 }
+# Punctuation a formatter adds or removes without changing what the code does.
+_SEPARATORS = frozenset({",", ";"})
+_PARENS = frozenset({"(", ")"})
+# Nodes whose own parentheses are optional grouping.
+_GROUPED_TYPES = frozenset({"parenthesized_expression", "with_clause"})
 
 
 def _analyze_body(func_node) -> tuple[int, int, str]:
@@ -160,7 +165,8 @@ def _analyze_body(func_node) -> tuple[int, int, str]:
     parse or walk is added. The token stream is the pre-order sequence of
     `node.type` over every child (anonymous children included, so `a + b` and
     `a - b` differ), with identifiers/literals folded to placeholders, comments
-    dropped, and strings collapsed to one token. Nested `function_definition` /
+    dropped, and strings collapsed to one token. Layout is left out: commas,
+    semicolons, optional parentheses and the docstring. Nested `function_definition` /
     `class_definition` subtrees are skipped (they get their own row/hash),
     exactly as the CC count excludes them.
 
@@ -187,6 +193,7 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
         return 1, []
     count = 1
     tokens: list[str] = []
+    docstring = _docstring_statement(body)
     stack = [body]
     while stack:
         n = stack.pop()
@@ -195,7 +202,7 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             # Nested definitions get their own row; their branches and shape
             # must not inflate the enclosing function.
             continue
-        if t == "comment":
+        if t == "comment" or t in _SEPARATORS or n == docstring:
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
@@ -203,9 +210,22 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             continue
         if t in _BRANCH_NODE_TYPES and not (t == "case_clause" and _is_irrefutable_case(n)):
             count += 1
-        tokens.append(_TOKEN.get(t, t))
-        stack.extend(reversed(n.children))
+        children = n.children
+        if t in _GROUPED_TYPES:
+            children = [c for c in children if c.type not in _PARENS]
+        if t != "parenthesized_expression":
+            tokens.append(_TOKEN.get(t, t))
+        stack.extend(reversed(children))
     return count, tokens
+
+
+def _docstring_statement(body: Node) -> Node | None:
+    """The statement holding the function's docstring, if it has one."""
+    first = next((c for c in body.named_children if c.type != "comment"), None)
+    if first is None or first.type != "expression_statement":
+        return None
+    value = first.named_children
+    return first if len(value) == 1 and value[0].type in _STR_TYPES else None
 
 
 def _is_irrefutable_case(node: Node) -> bool:

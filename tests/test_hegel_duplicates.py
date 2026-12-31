@@ -285,8 +285,8 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
 
 
 def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> None:
-    short = "def f(a):\n    return a, a\n"
-    long = "def g(a):\n    a, a, a, a\n    a, a, a, a, a\n    return a, a\n"
+    short = "def f(a):\n    return a + a\n"
+    long = "def g(a):\n" + "    a\n" * 9 + "    return a + a\n"
     _write_modules(tmp_path, [[short, long]])
     modules, results = _parsed(tmp_path)
     bags = extract_token_bags((tmp_path / "app" / "m0.py").read_bytes())

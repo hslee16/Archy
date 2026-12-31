@@ -2,8 +2,9 @@
 
 Clusters functions whose *normalized* body shape is identical: identifiers and
 literals are folded to placeholders before hashing (see
-`archy.complexity._analyze_body`), so two functions that differ only by names or
-literal values land in the same cluster. A minimum `size` (normalized AST-node
+`archy.complexity._analyze_body`), so two functions that differ only by names,
+literal values or layout (commas, semicolons, optional parentheses, comments, the
+docstring) land in the same cluster. A minimum `size` (normalized AST-node
 count) threshold skips trivial getters and stubs, whose shapes collide but are
 not duplication in the refactor-this sense.
 
