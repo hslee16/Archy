@@ -4,8 +4,6 @@ archy:owns        EmptyLayerHint, ExactPatternHint, ForbidRule, LayerConfig,
                   LayerCoverage, ReachViolation, RequiredRule, SdpConfig, SdpViolation,
                   Violation
 archy:mirrored-by ExactPatternHint -> archy.layers, archy.layers_check,
-                  ForbidRule -> archy.cli_render_check, archy.contracts_spellings,
-                  archy.diff, archy.layers, archy.layers_config,
                   RequiredRule -> archy.cli_render_check, archy.diff, archy.layers,
                   archy.layers_check, archy.layers_config
 """

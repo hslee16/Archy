@@ -194,7 +194,7 @@ Returns direct layer-rule violations from `archy.yaml` plus Stable Dependencies 
 archy_check(path=".", contracts=True)
 ```
 
-This nests the import-linter contract results under the `contracts` field (requires `pip install archy[contracts]`; degrades to `available=false` with an advisory if the extra is absent). A failed contract means the new import violates the declared architecture; revert or restructure rather than weakening the rule. A contract that did not fail is not automatically protection: check `contracts.verified`, which is false when any contract could not have failed because its patterns matched no module, and when the config defines no contract at all (`contracts.unverified_reason` then names the config).
+This nests the import-linter contract results under the `contracts` field (requires `pip install archy[contracts]`; degrades to `available=false` with an advisory if the extra is absent). A failed contract means the new import violates the declared architecture; revert or restructure rather than weakening the rule. A contract derived from an `archy.yaml` `forbid` rule carries that rule's `reason`; quote it when the contract is broken. A contract that did not fail is not automatically protection: check `contracts.verified`, which is false when any contract could not have failed because its patterns matched no module, and when the config defines no contract at all (`contracts.unverified_reason` then names the config).
 
 ### 5. Diff against the baseline
 
