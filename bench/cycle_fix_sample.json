@@ -748,18 +748,6 @@
    "project": "pytorch"
   },
   {
-   "commit": "d144382dc96f109a6254c38734779e0a09fb7134",
-   "deleted": {
-    "fx/experimental/_config.py": [
-     103
-    ],
-    "fx/graph_module.py": [
-     865
-    ]
-   },
-   "project": "pytorch"
-  },
-  {
    "commit": "a1df0b42ce72f69b19b97b0fbd0581164814372b",
    "deleted": {
     "utils/debug_mode.py": [
@@ -1108,20 +1096,6 @@
     ]
    },
    "for": "694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c",
-   "project": "pytorch"
-  },
-  {
-   "commit": "78827c5e002581f8305f03759ff6aa8579b2062a",
-   "control": true,
-   "deleted": {
-    "_inductor/compile_fx.py": [
-     107
-    ],
-    "_inductor/kernel/mm.py": [
-     22
-    ]
-   },
-   "for": "d144382dc96f109a6254c38734779e0a09fb7134",
    "project": "pytorch"
   },
   {

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.affected_recall_helpers import IDENTITY, git_in
+from tests.affected_recall_helpers import IDENTITY, answer, git_in
 
 # `bench/` is put on `sys.path` by the helpers imported above.
 cf = importlib.import_module("cycle_fix")
@@ -98,10 +98,39 @@ def test_a_deleted_line_that_looks_like_a_file_header_is_read_as_a_line(repo, tm
     assert cf.deleted_imports(clone, gone, "src") == {"pkg/n.py": [1, 3]}
 
 
-def test_the_diff_is_read_the_same_whatever_the_clone_is_configured_to_print(repo, tmp_path):
+@pytest.mark.parametrize(
+    ("setting", "value"),
+    [("diff.noprefix", "true"), ("diff.srcPrefix", "zz/"), ("diff.external", "false")],
+)
+def test_the_diff_is_read_the_same_whatever_the_clone_is_configured_to_print(
+    repo, tmp_path, setting, value
+):
     clone = tmp_path / "clones" / "demo"
-    git_in(clone, "config", "diff.noprefix", "true")
+    git_in(clone, "config", setting, value)
     assert cf.deleted_imports(clone, repo["removed"], "src") == {"pkg/b.py": [2]}
+
+
+def test_a_file_whose_name_has_a_space_or_an_accent_is_read_by_its_name(repo, tmp_path):
+    """git ends such a header with a tab, and quotes the second kind unless told not to."""
+    clone = tmp_path / "clones" / "demo"
+    names = ("src/pkg/my file.py", "src/pkg/caf\u00e9.py")
+    _commit(clone, "odd names", dict.fromkeys(names, "import os\n"))
+    gone = _commit(clone, "import cycle", dict.fromkeys(names, "X = 1\n"))
+    assert cf.deleted_imports(clone, gone, "src") == {
+        "pkg/my file.py": [1],
+        "pkg/caf\u00e9.py": [1],
+    }
+
+
+def test_a_renamed_file_loses_only_the_import_lines_the_commit_took_out(repo, tmp_path):
+    """`m.py` becomes `n.py` and loses the second of its three imports. Read as a
+    deletion and an addition, all three would be deleted lines."""
+    clone = tmp_path / "clones" / "demo"
+    body = "import os\nimport sys\nimport json\n" + "".join(f"V{n} = {n}\n" for n in range(20))
+    _commit(clone, "a module", {"src/pkg/m.py": body})
+    git_in(clone, "mv", "src/pkg/m.py", "src/pkg/n.py")
+    moved = _commit(clone, "circular import", {"src/pkg/n.py": body.replace("import sys\n", "")})
+    assert cf.deleted_imports(clone, moved, "src") == {"pkg/m.py": [2]}
 
 
 def test_one_line_replaced_in_each_of_two_files_keeps_each_import_with_its_file(repo, tmp_path):
@@ -143,6 +172,7 @@ def test_each_focused_fix_gets_the_nearest_older_focused_commit_not_yet_taken(re
         return iter(fixes if matching else others)
 
     monkeypatch.setattr(cf, "_deleting", deleting)
+    monkeypatch.setattr(cf, "_landed_once", lambda project, found: found)
     controls = [
         {**_unit("o2", 1), "control": True, "for": "f1"},
         {**_unit("o3", 5), "control": True, "for": "f3"},
@@ -165,6 +195,52 @@ def test_the_sample_keeps_only_commits_that_delete_an_import_and_caps_each_proje
     assert cf.sample() == [removed, control]
     monkeypatch.setattr(cf, "FOCUSED_AT_MOST", 0)
     assert cf.sample() == [removed], "no focused fix commit, so no control"
+
+
+def test_a_change_landed_twice_is_sampled_once_as_its_newer_commit(repo, tmp_path):
+    """A fix, its revert, and the same fix again under the same subject line. The
+    reland deletes the same line and is kept; the first landing is dropped, with
+    the cap counted before that, so no older commit takes its place."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "bring the cycle back", {"src/pkg/b.py": TOP})
+    first = _commit(clone, "Fix circular import in b", {"src/pkg/b.py": INSIDE})
+    _commit(clone, "Revert the fix", {"src/pkg/b.py": TOP})
+    again = _commit(clone, "Fix circular import in b", {"src/pkg/b.py": INSIDE})
+    project = {"name": "demo", "sha": again, "src_dir": "src"}
+    listed = list(cf._deleting(project, again, matching=True))
+    assert [unit["commit"] for unit in listed[:2]] == [again, first]
+    kept = [unit["commit"] for unit in cf._landed_once(project, listed)]
+    assert again in kept
+    assert first not in kept
+    assert repo["deferred"] not in kept, "the fixture's own fix has that subject and line too"
+    assert repo["removed"] in kept, "another subject"
+
+
+def test_only_the_same_subject_deleting_the_same_lines_is_a_change_landed_twice(
+    repo, tmp_path, monkeypatch
+):
+    """Four commits delete an import from `b`. `renamed` deletes line 1 as the
+    fixture's fix does, under another subject. `shifted` has the fixture fix's
+    subject and deletes line 2. Both are their own change, and so the sample has
+    all of them but the fixture's fix, which `again` lands a second time."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "bring the cycle back", {"src/pkg/b.py": TOP})
+    again = _commit(clone, "Fix circular import in b", {"src/pkg/b.py": INSIDE})
+    _commit(clone, "bring it back again", {"src/pkg/b.py": TOP})
+    renamed = _commit(clone, "Defer the circular import", {"src/pkg/b.py": INSIDE})
+    _commit(clone, "a line above", {"src/pkg/b.py": "import os\n" + TOP})
+    shifted = _commit(clone, "Fix circular import in b", {"src/pkg/b.py": "import os\n" + INSIDE})
+    project = {"name": "demo", "sha": shifted, "src_dir": "src"}
+    monkeypatch.setattr(cf, "projects", lambda: [project])
+
+    fixes = [unit for unit in cf.sample() if not unit.get("control")]
+
+    assert [unit["commit"] for unit in fixes] == [shifted, renamed, again, repo["removed"]]
+    assert [unit["deleted"] for unit in fixes[:3]] == [
+        {"pkg/b.py": [2]},
+        {"pkg/b.py": [1]},
+        {"pkg/b.py": [1]},
+    ]
 
 
 def test_a_control_is_older_than_its_fix(repo, tmp_path, monkeypatch):
@@ -246,15 +322,10 @@ def test_an_import_moved_under_type_checking_is_gone_only_without_those_imports(
     assert cf.outcome(after) == "parent_type_checking_only"
 
 
-class _Done:
-    def __init__(self, returncode: int, stdout: str = "", stderr: str = "") -> None:
-        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
-
-
 @pytest.mark.parametrize(("code", "status"), [(2, "refused"), (1, "crashed"), (-9, "crashed")])
 def test_a_scan_tells_a_refusal_from_a_crash(monkeypatch, tmp_path, code, status):
-    monkeypatch.setattr(cf, "_archy", lambda *args: _Done(code, stderr="Error: why"))
-    assert cf.scan(tmp_path, set()) == {"status": status, "reason": "Error: why"}
+    monkeypatch.setattr(cf, "_archy", lambda *args: answer(code, err="Error: why"))
+    assert cf.scan(tmp_path, cf.Wanted()) == {"status": status, "reason": "Error: why"}
 
 
 def test_a_scan_that_passes_its_time_limit_is_a_result_of_its_own(monkeypatch, tmp_path):
@@ -262,12 +333,12 @@ def test_a_scan_that_passes_its_time_limit_is_a_result_of_its_own(monkeypatch, t
         raise subprocess.TimeoutExpired(args, 1800)
 
     monkeypatch.setattr(cf, "_archy", slow)
-    assert cf.scan(tmp_path, set())["status"] == "timed_out"
+    assert cf.scan(tmp_path, cf.Wanted())["status"] == "timed_out"
 
 
 def test_a_scan_of_a_directory_with_no_module_is_not_a_clean_scan(tmp_path):
     """Real `archy cycles`: it exits 0 with no cycle, which a clean tree does too."""
-    assert cf.scan(tmp_path, set()) == {"status": "empty", "reason": cf.NOTHING_SCANNED}
+    assert cf.scan(tmp_path, cf.Wanted()) == {"status": "empty", "reason": cf.NOTHING_SCANNED}
 
 
 def test_a_file_archy_could_not_parse_voids_the_scan_only_if_an_import_was_deleted_from_it(
@@ -281,15 +352,64 @@ def test_a_file_archy_could_not_parse_voids_the_scan_only_if_an_import_was_delet
     (pkg / "__init__.py").write_text("")
     (pkg / "a.py").write_text("from pkg import b\n")
     (pkg / "b.py").write_text(TOP)
-    clean = cf.scan(tmp_path, {"pkg/b.py"})
+    clean = cf.scan(tmp_path, cf.Wanted(frozenset({"pkg/b.py"})))
     assert clean["status"] == "ok"
     (pkg / "c.py").write_text("def (:\n")
-    assert cf.scan(tmp_path, {"pkg/b.py"}) == clean
-    assert cf.scan(tmp_path, {"pkg/b.py", "pkg/c.py"}) == {
-        "status": "unparsed",
-        "reason": "pkg/c.py",
-    }
+    assert cf.scan(tmp_path, cf.Wanted(frozenset({"pkg/b.py"}))) == clean
+    both = cf.Wanted(frozenset({"pkg/b.py", "pkg/c.py"}))
+    assert cf.scan(tmp_path, both) == {"status": "unparsed", "reason": "pkg/c.py"}
+    by_module = cf.scan(tmp_path, cf.Wanted(modules=frozenset({"pkg.a"})))
+    assert [e["path"] for cycle in by_module["cycles"] for e in cycle["edges"]] == ["pkg/a.py"]
     assert [edge["path"] for cycle in clean["cycles"] for edge in cycle["edges"]] == ["pkg/b.py"]
+
+
+RING = {
+    "src/ring/__init__.py": "",
+    "src/ring/a.py": "from ring import b\n",
+    "src/ring/b.py": "from ring import a\nfrom ring import c\n",
+    "src/ring/c.py": "from ring import a\n",
+}
+TYPED_B = (
+    "from typing import TYPE_CHECKING\n\nfrom ring import c\n\n"
+    "if TYPE_CHECKING:\n    from ring import a\n"
+)
+
+
+def test_inside_a_larger_cycle_a_move_under_type_checking_is_still_told_apart(repo, tmp_path):
+    """Real `archy cycles`. `a -> b -> c -> a` keeps all three modules in one cycle
+    whatever becomes of `b -> a`. Moving that import under `TYPE_CHECKING` is gone
+    without those imports, and deleting it from there afterwards is a commit whose
+    import archy had already set aside."""
+    clone = tmp_path / "clones" / "demo"
+    _commit(clone, "a ring", RING)
+    repo["typed"] = _commit(clone, "circular import", {"src/ring/b.py": TYPED_B})
+    row = _measured(repo, "typed", {"ring/b.py": [1]})
+    assert cf._hits(row) == [("ring.b", "ring.a")]
+    assert len(row["child_no_type_checking"]["cycles"][0]["modules"]) == 3
+    assert cf.outcome(row) == "gone_without_type_checking"
+    repo["untyped"] = _commit(clone, "import cycle", {"src/ring/b.py": "from ring import c\n"})
+    after = _measured(repo, "untyped", {"ring/b.py": [6]})
+    assert cf._hits(after) == [("ring.b", "ring.a")]
+    assert len(after["parent_no_type_checking"]["cycles"][0]["modules"]) == 3
+    assert cf.outcome(after) == "parent_type_checking_only"
+
+
+def test_an_import_kept_in_a_file_the_commit_renames_is_still_followed(repo, tmp_path):
+    """Real `archy cycles`. `b.py` becomes `b/__init__.py` and its import of `a`
+    moves to the last line: the module and the import are the same, the path is
+    not, and the edge is kept."""
+    clone = tmp_path / "clones" / "demo"
+    filler = "".join(f"V{n} = {n}\n" for n in range(20))
+    _commit(clone, "bring the cycle back", {"src/pkg/b.py": TOP + filler})
+    git_in(clone, "mv", "src/pkg/b.py", "src/pkg/b_init.py")
+    (clone / "src/pkg/b").mkdir()
+    git_in(clone, "mv", "src/pkg/b_init.py", "src/pkg/b/__init__.py")
+    repo["renamed"] = _commit(clone, "import cycle", {"src/pkg/b/__init__.py": filler + TOP})
+    assert cf.deleted_imports(clone, repo["renamed"], "src") == {"pkg/b.py": [1]}
+    row = _measured(repo, "renamed", {"pkg/b.py": [1]})
+    kept = [edge["path"] for cycle in row["child"]["cycles"] for edge in cycle["edges"]]
+    assert kept == ["pkg/b/__init__.py"]
+    assert cf.outcome(row) == "kept"
 
 
 def test_a_deleted_line_that_was_no_edge_of_a_cycle_is_undetected(repo):
@@ -423,26 +543,26 @@ def committed() -> dict:
 
 
 def test_the_committed_sample_has_the_fix_commits_the_pre_registration_counts(committed):
-    """94 fix commits of 12 repositories, at most 20 each, every one deleting an
-    import line; 70 delete five or fewer."""
+    """93 fix commits of 12 repositories, at most 20 each, every one deleting an
+    import line; 69 delete five or fewer."""
     fixes = [unit for unit in committed["units"] if not unit.get("control")]
     per_project = Counter(unit["project"] for unit in fixes)
     assert (committed["message"], committed["per_project"]) == (cf.MESSAGE, cf.PER_PROJECT)
-    assert (len(fixes), len(per_project), max(per_project.values())) == (94, 12, 20)
+    assert (len(fixes), len(per_project), max(per_project.values())) == (93, 12, 20)
     assert all(unit["deleted"] and all(unit["deleted"].values()) for unit in fixes)
-    assert sum(map(cf.focused, fixes)) == 70
+    assert sum(map(cf.focused, fixes)) == 69
 
 
 def test_the_committed_sample_has_one_older_focused_control_for_each_focused_fix(committed):
-    """70 controls, all focused, none of them also a fix commit, each named for a
+    """69 controls, all focused, none of them also a fix commit, each named for a
     different focused fix commit of its own repository."""
     controls = [unit for unit in committed["units"] if unit.get("control")]
     fixes = {cf.key(unit) for unit in committed["units"] if not unit.get("control")}
-    assert len(controls) == 70
+    assert len(controls) == 69
     assert all(map(cf.focused, controls))
-    assert len({cf.key(unit) for unit in committed["units"]}) == 164
+    assert len({cf.key(unit) for unit in committed["units"]}) == 162
     paired = {f"{unit['project']}@{unit['for']}" for unit in controls}
-    assert len(paired) == 70
+    assert len(paired) == 69
     assert paired <= fixes
 
 
@@ -452,4 +572,20 @@ def test_every_focused_fix_commit_has_a_label_and_forty_are_real_cycle_fixes(com
     kinds = cf.labels()
     assert set(kinds) == {cf.key(unit) for unit in fixes if cf.focused(unit)}
     assert set(kinds.values()) <= set(cf.KINDS)
-    assert Counter(kinds.values())[cf.REAL] == 40
+    assert Counter(kinds.values()) == {
+        cf.REAL: 40,
+        "preventive": 12,
+        "not_a_cycle_fix": 8,
+        "outside_scan": 5,
+        "not_static": 2,
+        "python2_implicit": 2,
+    }
+
+
+def test_a_label_says_whether_it_was_given_in_doubt_and_only_a_real_fix_can_be():
+    """The doubt rule sends a doubtful commit to `cycle_fix`, so no other label
+    carries doubt: 14 of the 40."""
+    entries = json.loads(cf.LABELS.read_text()).values()
+    assert all(isinstance(entry["doubt"], bool) and entry["why"] for entry in entries)
+    kinds = cf.labels()
+    assert Counter(kinds[name] for name in cf.doubted()) == {cf.REAL: 14}
