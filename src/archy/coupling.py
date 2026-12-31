@@ -62,7 +62,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import run_git_text
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
@@ -177,14 +177,7 @@ def git_cochange(
         return None
 
     try:
-        log_proc = subprocess.run(
-            _log_command(repo_root, since),
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env=git_env(),
-        )
+        log_proc = run_git_text(repo_root, *_log_args(repo_root, since), check=True)
     except subprocess.CalledProcessError:
         return None
 
@@ -203,24 +196,23 @@ def git_cochange(
     )
 
 
-def _log_command(repo_root: Path, since: str | None) -> list[str]:
-    """The `git log` call whose output `_group_commits` reads."""
+def _log_args(repo_root: Path, since: str | None) -> list[str]:
+    """The arguments of the `git log` call whose output `_group_commits` reads."""
     # `-M` forces rename detection regardless of the user's `diff.renames` config
     # so the `R` records the rename-folding relies on are always present. `-z`
     # keeps quotes, tabs, backslashes and newlines in paths raw; without it git
     # C-quotes them and they never join to a graph node (#1628).
-    cmd = git_command(
-        repo_root,
+    args = [
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",
-    )
+    ]
     if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
-    return cmd
+        args.extend(resolve_since_log_args(repo_root, since))
+    return args
 
 
 def _group_commits(

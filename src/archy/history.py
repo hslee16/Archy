@@ -29,7 +29,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from archy import __version__
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import run_git_text
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
@@ -259,14 +259,7 @@ def record_warning(path: Path, commit: str | None) -> str | None:
 
 def _git(path: Path, *args: str) -> str | None:
     try:
-        result = subprocess.run(
-            git_command(path, *args),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=2.0,
-            env=git_env(),
-        )
+        result = run_git_text(path, *args, timeout=2.0, errors="strict")
     except (FileNotFoundError, subprocess.SubprocessError):
         return None
 

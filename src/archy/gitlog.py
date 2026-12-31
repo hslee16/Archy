@@ -56,7 +56,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env, scratch_index
+from archy.gitcmd import git_env, run_git_text, scratch_index
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -135,14 +135,7 @@ def _run_git(
     contract every caller degrades on. ``check=False`` is for the callers that
     read the exit code themselves.
     """
-    return subprocess.run(
-        git_command(repo, *args),
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=check,
-        env=git_env() if env is None else env,
-    )
+    return run_git_text(repo, *args, check=check, env=env)
 
 
 def is_shallow_history(root: Path) -> bool:
@@ -181,14 +174,7 @@ def git_failure(repo: Path, *args: str) -> str | None:
     else (`safe.directory`, a broken config, a corrupt object) is git's to explain.
     """
     try:
-        proc = subprocess.run(
-            git_command(repo, *args),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            env={**git_env(), "LC_ALL": "C"},
-        )
+        proc = run_git_text(repo, *args, errors="replace", env={**git_env(), "LC_ALL": "C"})
     except FileNotFoundError:
         return None
     if proc.returncode == 0 or "not a git repository (or any" in proc.stderr:
@@ -744,26 +730,18 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
     # NUL-delimited paths: without it, git C-quotes a path containing a quote,
     # backslash, tab or newline, and that quoted name never joins to a graph
     # node (#1628).
-    cmd = git_command(
-        repo_root,
+    args = [
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",  # The commit of each entry, for `_link_commits`.
-    )
+    ]
     if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
+        args.extend(resolve_since_log_args(repo_root, since))
     try:
-        return subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env=git_env(),
-        ).stdout
+        return run_git_text(repo_root, *args, check=True).stdout
     except subprocess.CalledProcessError as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git
         # fails with exit 128 and "does not have any commits yet", which used

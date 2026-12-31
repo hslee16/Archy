@@ -61,8 +61,6 @@ NETWORK_MODULES = frozenset(
 SUBPROCESS_MODULES = frozenset(
     {
         "coupling.py",
-        "gitcheckout.py",
-        "gitcheckout_overlay.py",
         "gitcmd.py",
         "gitlog.py",
         "hotspots.py",
@@ -471,6 +469,58 @@ def test_only_git_modules_use_subprocess():
             users.add(path.relative_to(SRC).as_posix())
         assert _banned_process_uses(tree) == [], path
     assert users == SUBPROCESS_MODULES
+
+
+# What starts a process and waits for it. Only `gitcmd.py` may: it applies `git_env()`,
+# which two call sites of their own once left out (#1875).
+_RUNS_A_PROCESS = frozenset({"run", "call", "check_call", "check_output", "getoutput"})
+
+
+def _process_runs(tree: ast.AST) -> list[str]:
+    """Each reference to a `subprocess` function that runs a program, however spelled."""
+    aliases = {
+        a.asname or a.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for a in node.names
+        if a.name == "subprocess"
+    }
+    found: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in _RUNS_A_PROCESS:
+            if isinstance(node.value, ast.Name) and node.value.id in aliases:
+                found.append(f"subprocess.{node.attr}")
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            found += [
+                f"from subprocess import {a.name}" for a in node.names if a.name in _RUNS_A_PROCESS
+            ]
+    return found
+
+
+@pytest.mark.parametrize(
+    "source, expected",
+    [
+        ("import subprocess\nsubprocess.run(['git'])\n", ["subprocess.run"]),
+        ("import subprocess as sp\nsp.check_output(['git'])\n", ["subprocess.check_output"]),
+        ("import subprocess\nstart = subprocess.run\n", ["subprocess.run"]),
+        ("from subprocess import run\n", ["from subprocess import run"]),
+        # Naming what a run raises or returns starts nothing.
+        ("import subprocess\nerr = subprocess.CalledProcessError\nasyncio.run(x)\n", []),
+    ],
+)
+def test_the_run_detector_sees_each_spelling(source: str, expected: list[str]):
+    assert _process_runs(ast.parse(source)) == expected
+
+
+def test_only_the_gateway_runs_a_process():
+    by_file = {
+        path.relative_to(SRC).as_posix(): _process_runs(ast.parse(path.read_text(encoding="utf-8")))
+        for path in sorted(SRC.rglob("*.py"))
+    }
+    # The gateway's own calls are found, so an empty rest is not a detector that sees nothing.
+    assert set(by_file["gitcmd.py"]) == {"subprocess.run"}
+    elsewhere = {name: runs for name, runs in by_file.items() if runs and name != "gitcmd.py"}
+    assert elsewhere == {}, "start git with archy.gitcmd.run_git or run_git_text"
 
 
 @pytest.mark.parametrize(

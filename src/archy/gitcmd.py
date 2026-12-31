@@ -4,7 +4,11 @@ archy runs git inside the repository it analyses, and that repository's own
 `.git/config` can tell git to start another program. Every call is built here so
 those settings are switched off in one place.
 
-archy:owns        git_command, git_env, scratch_index
+archy:owns        git_command, git_env, run_git, run_git_text, scratch_index
+archy:mirrored-by git_env -> archy.gitlog, archy.hotspots,
+                  run_git -> archy.gitcheckout, archy.gitcheckout_overlay,
+                  archy.state_paths, run_git_text -> archy.coupling, archy.gitcheckout,
+                  archy.gitlog, archy.history, archy.hotspots
 """
 
 from __future__ import annotations
@@ -14,8 +18,9 @@ import os
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from typing import IO
 
 # Command-line `-c` outranks every config file.
 _CONFIG = (
@@ -89,14 +94,7 @@ def scratch_index(repo: Path, *, submodule: bool = False) -> Iterator[dict[str, 
     env = git_env()
     if submodule:
         env.pop("GIT_INDEX_FILE", None)
-    found = subprocess.run(
-        git_command(repo, "rev-parse", "--git-path", "index"),
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=False,
-        env=env,
-    )
+    found = run_git_text(repo, "rev-parse", "--git-path", "index", env=env)
     with tempfile.TemporaryDirectory(prefix="archy-index-") as scratch:
         copy = Path(scratch) / "index"
         if found.returncode == 0 and _copied(repo / found.stdout.rstrip("\n"), copy):
@@ -138,6 +136,52 @@ def git_command(repo: Path, *args: str) -> list[str]:
         *_AFTER_SUBCOMMAND.get(subcommand, ()),
         *args[at + 1 :],
     ]
+
+
+def run_git(
+    repo: Path, *args: str, check: bool = False, env: Mapping[str, str] | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    """Run `git -C repo args` and capture its output as bytes.
+
+    Every git archy starts is started by this or by `run_git_text`. The
+    environment is `git_env()` unless the caller passes one made from it: what
+    `scratch_index` yields, or `git_env()` with a locale added.
+    """
+    return subprocess.run(
+        git_command(repo, *args),
+        capture_output=True,
+        check=check,
+        env=git_env() if env is None else env,
+    )
+
+
+def run_git_text(
+    repo: Path,
+    *args: str,
+    check: bool = False,
+    env: Mapping[str, str] | None = None,
+    timeout: float | None = None,
+    encoding: str | None = None,
+    errors: str = "surrogateescape",
+    stdout: IO[bytes] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run `git -C repo args` and capture its output as text; `run_git` for the rest.
+
+    `surrogateescape` keeps the bytes of a path that is not UTF-8 instead of
+    failing the decode. `stdout` sends the output to a file as bytes, and only
+    stderr is then captured.
+    """
+    return subprocess.run(
+        git_command(repo, *args),
+        stdout=subprocess.PIPE if stdout is None else stdout,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding=encoding,
+        errors=errors,
+        check=check,
+        timeout=timeout,
+        env=git_env() if env is None else env,
+    )
 
 
 def _base(repo: Path) -> list[str]:
