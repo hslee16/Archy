@@ -42,6 +42,7 @@ from archy.dsm_models import (
 )
 from archy.dsm_render import render_ascii, render_diff_text
 from archy.dsm_scope import DsmScope, narrow_to_scope
+from archy.scan_caveats import scan_caveats
 
 # Cell-count ceiling for a full-mode DSM dump. Mirrors archy_graph's
 # max_nodes guard: above this, the full matrix is refused with a pointer to
@@ -179,7 +180,7 @@ def build_dsm(
         cells=tuple(cells),
         group_by=group_by,
         weight=weight,
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
     )
 
 

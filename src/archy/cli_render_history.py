@@ -27,9 +27,9 @@ from archy.diff import (
 )
 from archy.diff_models import removed_of
 from archy.diff_sdp import sdp_not_compared
-from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
+from archy.scan_caveats import NamespaceGap, namespace_gap_reason
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate_models import SimulateReport
 

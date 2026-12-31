@@ -43,6 +43,7 @@ from archy.impact import (
 )
 from archy.reach import with_package_init_edges
 from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
+from archy.scan_caveats import scan_caveats
 
 DELETED_OR_RENAMED_REASON = (
     "deleted or renamed; archy scans the current tree, so its dependents are not selected"
@@ -236,8 +237,8 @@ def find_affected(
     outside, outside_omitted = opaque_sites_outside(graph, changed, seen)
 
     return Affected(
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         opaque_sites_outside=outside,

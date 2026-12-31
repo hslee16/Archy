@@ -12,11 +12,7 @@ It detects and never infers: the suggested `roots:` are the namespace directorie
 themselves, which is what `roots:` expects (a root names the package directory,
 not the directory that contains it).
 
-archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason,
-                  read_package_dirs
-archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
-                  archy.cycles, archy.mcp_payloads,
-                  namespace_gap_reason -> archy.cli_render_history, archy.score_compare
+archy:owns        find_namespace_gaps, read_package_dirs
 """
 
 from __future__ import annotations
@@ -26,40 +22,8 @@ from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
 
-
-class NamespaceGap(BaseModel):
-    """An external import target that is really a namespace directory inside the scan."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    """The imported top-level name, for example `acme`."""
-    directories: tuple[str, ...]
-    """Every directory named `name` with no `__init__.py` holding scanned modules, root-relative."""
-    packages: tuple[str, ...]
-    """The names directly under those directories that hold scanned modules."""
-    importers: int
-    """How many internal modules import `name`."""
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def reason(self) -> str:
-        return namespace_gap_reason(self)
-
-
-def namespace_gap_reason(gap: NamespaceGap) -> str:
-    """One line that says what is wrong and what to set, for every surface to print."""
-    n = gap.importers
-    imports = "1 import targets" if n == 1 else f"{n} modules import"
-    roots = ", ".join(gap.directories)
-    return (
-        f"{imports} `{gap.name}`, a directory with no __init__.py that contains scanned "
-        f"packages ({', '.join(gap.packages)}); it is a PEP 420 namespace, so those imports "
-        f"resolve to nothing and cycles through it are invisible. Set `roots:` in archy.yaml "
-        f"to the namespace directories themselves, not their parents: `roots: [{roots}]`"
-    )
+from archy.scan_caveats import NamespaceGap
 
 
 def read_package_dirs(paths: Iterable[Path]) -> frozenset[str]:

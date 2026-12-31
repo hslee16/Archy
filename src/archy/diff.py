@@ -77,6 +77,7 @@ from archy.ratchet import (
     module_paths_for,
     refuse_empty_ref,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_receipt import (
     ScanReceipt,
     current_receipt,
@@ -263,7 +264,7 @@ def take_snapshot(
         internal_edges=SnapshotEdges.of(graph, modules),
         rules=rules,
         receipt=current_receipt(),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
     )
 
 

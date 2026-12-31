@@ -59,6 +59,7 @@ from archy.mcp_tools_common import _inside_project, _project_dir
 from archy.risk import (
     compute_edit_risk,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
 )
@@ -187,8 +188,8 @@ def _compare(
         update={
             "summary": summarize_diff(report, graph),
             "depth_chain": find_depth_chain(graph) if depth_moved(report.score_delta) else None,
-            "unreadable_dirs": tuple(graph.graph.get("unreadable_dirs", ())),
-            "unparsed_files": tuple(graph.graph.get("unparsed_files", ())),
+            "unreadable_dirs": scan_caveats(graph).unreadable_dirs,
+            "unparsed_files": scan_caveats(graph).unparsed_files,
         }
     )
     report = with_stale_baseline(report, baseline, root=path, target=target)

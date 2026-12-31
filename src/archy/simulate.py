@@ -43,6 +43,7 @@ from archy.graph_hints import hint_unresolved, resolve_modules
 from archy.graph_models import Module
 from archy.parse_models import ParseResult
 from archy.reach import compute_propagation_cost
+from archy.scan_caveats import scan_caveats
 from archy.score import Score
 from archy.simulate_models import AppliedDelta, EdgeRef, PropagationDelta, SimulateReport
 from archy.simulate_move import move_graph
@@ -234,7 +235,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     prop_after = compute_propagation_cost(hypo)[0]
 
     return SimulateReport(
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
         applied=applied,
         # Both sides are live captures, so both have a score; `report`'s own
         # delta is optional only because a findings-only baseline has none.
