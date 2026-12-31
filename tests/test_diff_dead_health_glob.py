@@ -5,11 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from archy.cli import main
 from archy.layers_config import health_rules
 from archy.mcp import create_server
+from archy.mcp_runs import run_diff
 from archy.smell_diff import collect_smells
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
@@ -138,3 +139,41 @@ def test_a_working_section_the_ref_did_not_have_is_still_only_not_compared(no_se
 
     assert result.exit_code == 0, result.output
     assert "smells not compared" in result.output
+
+
+# The check walks the tree with the scan options of `archy.yaml`, as `health` does.
+
+
+def _since_head(root: Path) -> Result:
+    return CliRunner().invoke(main, ["diff", str(root), "--since", "HEAD"])
+
+
+def test_a_new_section_under_a_declared_hidden_root_is_not_refused(no_sections: Path):
+    (no_sections / ".hid").mkdir()
+    (no_sections / ".hid" / "m.py").write_text("X = 1\n")
+    (no_sections / "archy.yaml").write_text("roots: [.hid]\n" + _sections('    ".hid/**":\n'))
+
+    result = _since_head(no_sections)
+
+    assert result.exit_code == 0, result.output
+    assert "smells not compared" in result.output
+
+
+def test_a_new_section_under_an_excluded_directory_is_refused(no_sections: Path):
+    (no_sections / "sib").mkdir()
+    (no_sections / "sib" / "m.py").write_text("X = 1\n")
+    (no_sections / "archy.yaml").write_text("exclude: [sib]\n" + _sections('    "sib/**":\n'))
+
+    result = _since_head(no_sections)
+
+    assert result.exit_code == 2, result.output
+    assert "matches no Python file" in result.output
+
+
+def test_mcp_diff_against_a_baseline_file_gives_the_reason(no_sections: Path):
+    stored = CliRunner().invoke(main, ["snapshot", str(no_sections)])
+    assert stored.exit_code == 0, stored.output
+    (no_sections / "archy.yaml").write_text(_sections(NEW_SECTION["matches no Python file"]))
+
+    with pytest.raises(ValueError, match="matches no Python file"):
+        run_diff(no_sections)

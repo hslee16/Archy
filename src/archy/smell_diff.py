@@ -85,7 +85,8 @@ def measured_for(
     rules, scan_kwargs = health_rules(root), graph_kwargs(root)
     if not unreadable_baseline(baseline, rules):
         return with_smells(snapshot, root, scan_kwargs, git_visible=git_visible)
-    _refuse_dead_sections(root, python_files(root, scan_kwargs), rules, scan_kwargs)
+    if rules.sections:
+        _refuse_dead_sections(root, python_files(root, scan_kwargs), rules, scan_kwargs)
     return snapshot.model_copy(update={"smells": SmellInventory.empty(rules)})
 
 
