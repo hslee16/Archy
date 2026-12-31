@@ -73,7 +73,8 @@ def test_the_block_below_the_sentences_is_still_replaced(tmp_path: Path):
 MISALIGNED = (
     "archy:owns         one space too many",
     "archy:gates        exit 1 (hardcoded)",
-    "archy:owns       \tf",
+    "archy:owns        \tf",
+    "archy:owns        ",
     "archy:mirrored-byzq -> pkg.a",
     "archy:mirrored-by  -> pkg.a",
     "archy:mirrored-by walk ->pkg.a",
