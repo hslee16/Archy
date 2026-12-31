@@ -64,6 +64,39 @@ def test_an_untouched_twin_does_not_hide_the_one_that_grew(tmp_path: Path):
     assert [(w.before, w.after) for w in diff.worsened] == [(7, 8)]
 
 
+def _stubs(*counts: int) -> str:
+    """One function of one name and one body per parameter count."""
+    return "".join(f"def f({', '.join(f'a{i}' for i in range(n))}):\n    ...\n\n\n" for n in counts)
+
+
+def test_deleting_one_of_several_stubs_lists_no_growth(tmp_path: Path):
+    diff = compare(tmp_path, {"m.py": _stubs(6, 8, 10)}, {"m.py": _stubs(8, 10)})
+
+    assert [f.value for f in diff.cleared] == [6]
+    assert diff.worsened == ()
+
+
+def test_reordering_stubs_lists_no_growth(tmp_path: Path):
+    diff = compare(tmp_path, {"m.py": _stubs(6, 9)}, {"m.py": _stubs(9, 6)})
+
+    assert diff.worsened == ()
+
+
+def test_stubs_that_all_changed_their_parameters_list_no_growth(tmp_path: Path):
+    """Neither side has a parameter list in common, so pairing would be by position."""
+    diff = compare(tmp_path, {"m.py": _stubs(6, 10)}, {"m.py": _stubs(9, 7)})
+
+    assert diff.worsened == ()
+
+
+def test_a_twin_added_beside_one_lists_no_growth(tmp_path: Path):
+    one = "def f(a, b, c, d, e, g, h):\n    return 3\n"
+
+    diff = compare(tmp_path, {"m.py": one}, {"m.py": _twins(9, 8)})
+
+    assert diff.worsened == ()
+
+
 def _grown_repo(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
     (root / "pkg").mkdir(parents=True)

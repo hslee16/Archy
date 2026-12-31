@@ -222,17 +222,17 @@ def _suppression_changes(
 
 
 def _worsened(
-    pairs: list[tuple[SmellRecord, SmellRecord]], guessed: set[Hashable]
+    pairs: list[tuple[SmellRecord, SmellRecord]], guessed: set[int]
 ) -> tuple[WorsenedSmell, ...]:
     """Every smell is flagged above a limit, so a higher value is a worse one.
     A suppressed finding is left out: it is not acted on, or is listed as exposed.
-    So is a `guessed` key, where two values would not be of one function."""
+    So is a `guessed` record, where two values would not be of one function."""
     rose = sorted(
         (
             (before.finding, now.finding)
             for before, now in pairs
             if not (before.suppressed or now.suppressed)
-            and _edited(now) not in guessed
+            and id(now) not in guessed
             and now.finding.value > before.finding.value
         ),
         key=lambda pair: _finding_order(pair[1]),
@@ -334,6 +334,12 @@ def _renamed(r: SmellRecord) -> Hashable:
     return (r.finding.smell, r.fingerprint, r.signature)
 
 
+def _identical(r: SmellRecord) -> Hashable:
+    """`_unchanged` with the parameter names: tells apart twins of one body, such
+    as `@overload` stubs, however they are ordered."""
+    return (_unchanged(r), r.signature)
+
+
 def _edited(r: SmellRecord) -> Hashable:
     f = r.finding
     return (f.smell, f.path, f.function)
@@ -355,24 +361,30 @@ def _suppressed_same_function(r: SmellRecord) -> Hashable:
 # Strongest evidence first: a renamed function must claim its old finding before
 # a new function that took over the old name can. Suppressed records pair last,
 # on the weaker identity, because only they can hide a finding without adding one.
-_PASSES: tuple[_Key, ...] = (_unchanged, _moved, _renamed, _edited, _suppressed_same_function)
+_PASSES: tuple[_Key, ...] = (
+    _identical,
+    _unchanged,
+    _moved,
+    _renamed,
+    _edited,
+    _suppressed_same_function,
+)
 
 
 def _pair(
     old: list[SmellRecord], new: list[SmellRecord]
-) -> tuple[
-    list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord], set[Hashable]
-]:
+) -> tuple[list[tuple[SmellRecord, SmellRecord]], list[SmellRecord], list[SmellRecord], set[int]]:
     """`(pairs, unmatched old, unmatched new, guessed)`, each record used at most once.
 
-    `guessed` holds the edited-in-place keys that several leftovers share, such as two
-    functions of one name in a file: their pairs are by position alone.
+    `guessed` holds the `id` of each current record that a pass could only pair by
+    position: several leftovers shared its key, as two functions of one name do.
     """
     pairs: list[tuple[SmellRecord, SmellRecord]] = []
-    guessed: set[Hashable] = set()
+    guessed: set[int] = set()
     for key in _PASSES:
-        if key is _edited:
-            guessed = _shared(old) | _shared(new)
+        if key in (_unchanged, _edited):
+            shared = _shared(key, old) | _shared(key, new)
+            guessed |= {id(r) for r in new if key(r) in shared}
         matched, new = _pair_by(key, old, new)
         taken = {id(before) for before, _ in matched}
         old = [r for r in old if id(r) not in taken]
@@ -380,8 +392,8 @@ def _pair(
     return pairs, old, new, guessed
 
 
-def _shared(records: list[SmellRecord]) -> set[Hashable]:
-    return {key for key, n in Counter(map(_edited, records)).items() if n > 1}
+def _shared(key: _Key, records: list[SmellRecord]) -> set[Hashable]:
+    return {k for k, n in Counter(map(key, records)).items() if n > 1}
 
 
 def _pair_by(
