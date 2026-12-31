@@ -139,6 +139,11 @@ runs that marker, which `tests/conftest.py` puts on every test file that touches
 MCP surface (`tests/mcp_selection.py`), so nobody has to list a new file; the
 hand-written list it replaced let #843's MCP test fail on 2.x unseen.
 
+**The `import-linter range top` legs run `pytest -m import_linter`** (#1887), set
+the same way by `tests/import_linter_selection.py` on every test file that says
+"contracts". Keep code that imports import-linter or grimp in a `contracts*`
+module, or a test could reach it without being selected; a test pins that.
+
 **Bump `GRAPH_SEMANTICS` (`src/archy/scan_receipt.py`) when a change alters which
 edges or cycles an unchanged tree produces, or how those are scored.** Baselines
 record it, and `diff` tells the reader when the two differ so a change in archy is

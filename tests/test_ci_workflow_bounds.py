@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-FILES = sorted(WORKFLOWS.glob("*.yml"))
+FILES = sorted(WORKFLOWS.glob("*.y*ml"))
 CANCELLING = ("ci.yml", "install.yml", "smoke.yml", "score-delta.yml")
 GROUP = "${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}"
 
@@ -51,4 +51,7 @@ def test_a_second_push_to_a_pull_request_cancels_the_first(name):
 
 def test_the_history_workflow_still_drops_no_run():
     """It appends one row per commit to a branch; a cancelled run is a lost row."""
-    assert "concurrency" not in _load("history.yml")
+    workflow = _load("history.yml")
+
+    assert "concurrency" not in workflow
+    assert all("concurrency" not in job for job in workflow["jobs"].values())

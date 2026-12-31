@@ -10,11 +10,12 @@ from pathlib import Path
 import pytest
 
 from tests.import_linter_selection import uses_import_linter
+from tests.mcp_selection import uses_mcp_sdk
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
-# The lines are assembled so this file is not itself selected by them.
+# Assembled, so a search for the real spellings does not land on this table.
 @pytest.mark.parametrize(
     "line",
     [
@@ -57,6 +58,10 @@ def test_only_the_modules_the_selection_names_import_it():
     assert [name for name in importers if not name.startswith(word)] == []
 
 
+def test_the_file_told_apart_from_the_mcp_marker_is_not_an_mcp_file():
+    assert not uses_mcp_sdk(ROOT / "tests" / "test_cli_check.py")
+
+
 def test_the_marker_reaches_pytest_selection():
     files = ["tests/test_contracts_zero.py", "tests/test_cli_check.py", "tests/test_dsm.py"]
     out = subprocess.run(
@@ -68,6 +73,9 @@ def test_the_marker_reaches_pytest_selection():
     ).stdout
 
     assert "test_contracts_zero.py::" in out
+    # Reaches import-linter and not the MCP surface, so the other marker's
+    # predicate would leave it out.
+    assert "test_cli_check.py::" in out
     assert "test_dsm.py::" not in out
 
 
