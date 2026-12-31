@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import tokenize
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
@@ -620,17 +621,25 @@ def _extract_alias(node, source: bytes) -> str | None:
 
 
 def _extract_module_name(node: Node, source: bytes) -> str:
-    """Build the module name from tokens so spacing and continuations are ignored."""
+    """The module name an import means, built from tokens so spacing and continuations
+    are ignored. Python reads an identifier in NFKC, so however the source composes
+    `pké`, it names one module (#1840).
+    """
+    name = _spelled_module_name(node, source)
+    return name if name.isascii() else unicodedata.normalize("NFKC", name)
+
+
+def _spelled_module_name(node: Node, source: bytes) -> str:
     if node.type == "aliased_import":
         inner = node.child_by_field_name("name")
-        return _extract_module_name(inner, source) if inner is not None else ""
+        return _spelled_module_name(inner, source) if inner is not None else ""
     if node.type == "dotted_name":
         return ".".join(
             _node_text(child, source) for child in node.named_children if child.type == "identifier"
         )
     if node.type == "relative_import":
         return "".join(
-            _extract_module_name(child, source)
+            _spelled_module_name(child, source)
             for child in node.named_children
             if child.type in ("import_prefix", "dotted_name")
         )

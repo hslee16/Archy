@@ -24,6 +24,8 @@ import difflib
 import errno
 import os
 import stat
+import sys
+import unicodedata
 import warnings
 from collections.abc import Iterable, Iterator
 from fnmatch import fnmatch
@@ -646,7 +648,23 @@ def _qualname_under_roots(
     # leaf_parts already carries the module stem (or is empty for
     # __init__.py → package), so a bare `".".join` is enough.
     parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaf_parts]
-    return ".".join(parts) if parts else pkg_root.name
+    return _as_committed(".".join(parts) if parts else pkg_root.name)
+
+
+def _as_committed(name: str) -> str:
+    """`name`, read from the disk, as git holds it and an import spells it (#1840).
+
+    macOS can hold a name decomposed (NFD) that git, with its default
+    `core.precomposeunicode`, commits composed (NFC). Every other checkout of that
+    commit, a `--since` ref included, then has the composed name, which is also what an
+    import statement means. Elsewhere the bytes on disk are the bytes committed.
+    """
+    if name.isascii() or not _DISK_MAY_DECOMPOSE:
+        return name
+    return unicodedata.normalize("NFC", name)
+
+
+_DISK_MAY_DECOMPOSE = sys.platform == "darwin"
 
 
 def _naming_root(abs_path: Path, package_roots: list[Path]) -> Path | None:
