@@ -353,6 +353,15 @@ def _report_skipped(skipped: tuple[str, ...]) -> None:
         raise click.exceptions.Exit(1)
 
 
+def _echo_install_closing() -> None:
+    from archy.install.base import unrunnable_entry_note
+
+    click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+    note = unrunnable_entry_note()
+    if note:
+        click.echo(note, err=True)
+
+
 def _echo_result(result, *, installing: bool) -> None:
     if result.results:
         verb = "Wrote" if installing else "Cleaned up"
@@ -363,7 +372,7 @@ def _echo_result(result, *, installing: bool) -> None:
         for note in result.all_notes():
             click.echo(note)
         if installing:
-            click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+            _echo_install_closing()
     _report_skipped(result.skipped)
 
 
