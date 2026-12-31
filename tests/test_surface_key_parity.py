@@ -332,7 +332,6 @@ CASES: list[Case] = [
         only={
             "cli:edges[].call_count": "MCP edges carry `call_lines`, whose length is the count",
             "cli:edges[].deferred": "not on MCP `GraphEdge`",
-            "cli:edges[].names": "#1811: `include_names` has no effect on a full dump",
             "cli:nodes[].cc_max": _NO_COMPLEXITY,
             "cli:nodes[].cc_mean": _NO_COMPLEXITY,
             "cli:nodes[].cc_sum": _NO_COMPLEXITY,

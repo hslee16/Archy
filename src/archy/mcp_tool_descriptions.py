@@ -439,8 +439,8 @@ ARCHY_GRAPH_DESCRIPTION = (
     "carries the source line numbers of the import statements. "
     "`include_names=true` adds each edge's `names`, what the link takes from "
     "the target (null when unknown, as for `import x`); it is off by default "
-    "for size, applies only with `focus`, and the full dump never carries "
-    "them. With "
+    'for size, works with `focus` and with `response_format="full"`, and is '
+    "refused with the summary, which lists no edges. With "
     "`focus` set, `response_format`/`max_nodes`/`top_n` do not apply (the "
     "neighborhood is already bounded)."
 )

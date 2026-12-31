@@ -391,8 +391,8 @@ class GraphEdge(BaseModel):
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
     # The names the link takes from `target`, None when unknown (#1720). Sent only
-    # for `focus` with `include_names`: by default both views were over the size
-    # budget with them. The key is then left out, since a null would claim they
+    # with `include_names`: by default both views were over the size budget with
+    # them. The key is then left out, since a null would claim they
     # are unknown.
     names: tuple[str, ...] | None = None
 
