@@ -47,18 +47,19 @@ jobs:
         env:
           UV_PYTHON: ${{ matrix.python }}
         run: |
-          cp uv.lock "$RUNNER_TEMP/uv.lock.before"
-          uv sync --upgrade --extra contracts
-          if cmp -s uv.lock "$RUNNER_TEMP/uv.lock.before"; then
-            echo "uv.lock is already at the newest versions" >> "$GITHUB_STEP_SUMMARY"
-          else
-            {
-              echo "### Versions newer than uv.lock"
-              echo '```diff'
-              diff -U0 "$RUNNER_TEMP/uv.lock.before" uv.lock | grep -E '^[-+](name|version) = ' || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+          # pipefail: a failed resolve must fail the step, not pass through tee
+          # and leave the old lock to be installed and tested.
+          set -o pipefail
+          # `uv lock --upgrade` names each package it moved ("Updated click
+          # v8.3.3 -> v8.5.1"); the job summary keeps those lines.
+          uv lock --upgrade 2>&1 | tee "$RUNNER_TEMP/upgrade.txt"
+          {
+            echo "### Newer than uv.lock (Python $UV_PYTHON)"
+            echo '```'
+            grep -E '^(Updated|Added|Removed) ' "$RUNNER_TEMP/upgrade.txt" || echo "nothing"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          uv sync --extra contracts
 
       - name: Run the suite
         run: uv run --no-sync pytest -q

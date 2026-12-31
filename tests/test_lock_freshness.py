@@ -30,8 +30,29 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
     runs = [step.get("run", "") for step in job["steps"]]
 
     assert triggers["schedule"], "nothing would run it"
-    assert any("uv sync --upgrade --extra contracts" in run for run in runs)
+    resolve = next(step for step in job["steps"] if "uv lock --upgrade" in step.get("run", ""))
+    # The lock is rewritten to the newest versions, then installed as rewritten.
+    assert resolve["run"].index("uv lock --upgrade") < resolve["run"].index("uv sync --extra")
+    assert "git checkout" not in resolve["run"] and "--frozen" not in resolve["run"]
+    # The resolve is piped to tee: without pipefail its failure would be lost.
+    assert resolve["run"].index("set -o pipefail") < resolve["run"].index("uv lock --upgrade")
+    # Each leg resolves for its own interpreter, or both would test one.
+    assert resolve["env"] == {"UV_PYTHON": "${{ matrix.python }}"}
     # The whole suite, on the environment just resolved: no marker, no re-sync.
     assert runs[-1] == "uv run --no-sync pytest -q"
+    assert "continue-on-error" not in job and "if" not in job
     assert all("continue-on-error" not in step for step in job["steps"])
     assert set(job["strategy"]["matrix"]["python"]) == {"3.10", "3.12"}
+    assert workflow["permissions"] == {"contents": "read"}
+
+
+def test_dependabot_leaves_alone_the_two_packages_ci_needs_where_the_lock_has_them():
+    """The lock is the only run on the bottom of the import-linter range and
+    the only full run on mcp 1.x; a refresh of everything would end both."""
+    [entry] = [e for e in _load("dependabot.yml")["updates"] if e["package-ecosystem"] == "uv"]
+    ignored = {rule["dependency-name"]: rule.get("update-types") for rule in entry["ignore"]}
+
+    assert ignored["import-linter"] is None  # every update
+    assert ignored["mcp"] == ["version-update:semver-major"]
+    assert entry["allow"] == [{"dependency-type": "all"}]
+    assert entry["directory"] == "/"

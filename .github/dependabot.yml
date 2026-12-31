@@ -8,6 +8,20 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # Transitive packages too: the lock holds them, and a new install resolves
+    # them fresh.
+    allow:
+      - dependency-type: "all"
+    # Two packages stay where the lock has them, because CI relies on it:
+    # the lock is the only run on the bottom of the import-linter range (the
+    # `import-linter range top` job covers the top, #765), and the only run of
+    # the whole suite on mcp 1.x (the `mcp 2.x` jobs cover the other major).
+    # Moving either here would drop that coverage without a word (#1889).
+    ignore:
+      - dependency-name: "import-linter"
+      - dependency-name: "grimp"
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
     groups:
       python-dependencies:
         patterns:
