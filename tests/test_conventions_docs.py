@@ -259,8 +259,11 @@ def test_an_import_that_reaches_the_definition_is_a_consumer(tmp_path: Path, sta
     """The control for the test above, and a re-export followed to its source."""
     files = {
         "__init__.py": "from .again import walk\n",
-        "tree.py": "def walk(node):\n    return node\n",
+        # Imports its own definition back, which makes it no consumer of itself.
+        "tree.py": "def walk(node):\n    return node\nfrom pkg.tree import walk\n",
         "again.py": "from pkg.tree import walk\n",
+        # `pkg.pkg`, beside the importers: `from pkg import walk` still means the package.
+        "pkg.py": "X = 1\n",
         "a.py": statement + "def use_a():\n    return walk\n",
         "b.py": statement + "def use_b():\n    return walk\n",
     }
@@ -270,6 +273,7 @@ def test_an_import_that_reaches_the_definition_is_a_consumer(tmp_path: Path, sta
 
     assert (fam.stem, fam.module) == ("walk", "pkg.tree")
     assert {"pkg.a", "pkg.b"} <= set(fam.surfaces)
+    assert "pkg.tree" not in fam.surfaces
 
 
 def test_a_reexport_under_another_name_is_not_followed(tmp_path: Path):
@@ -301,6 +305,43 @@ def test_a_script_importing_the_file_beside_it_is_a_consumer(tmp_path: Path):
     ]
 
     assert (fam.stem, fam.module, set(fam.surfaces)) == ("walk", "pkg._helpers", {"pkg.a", "pkg.b"})
+
+
+def test_a_reexport_from_one_of_two_definitions_names_neither(tmp_path: Path):
+    """`pkg.either` takes `walk` from whichever of two modules imports, and both define
+    it, so which one an importer of `pkg.either` gets is not known."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "either.py": (
+            "try:\n    from pkg.tree import walk\n"
+            "except ImportError:\n    from pkg.bush import walk\n"
+        ),
+        "a.py": "from pkg.either import walk\n",
+        "b.py": "from pkg.either import walk\n",
+    }
+
+    report = compute_conventions(_new_project(tmp_path, files))
+
+    assert not [s for s in report.surfaces if s.kind == "consumer" and "pkg.a" in s.surfaces]
+
+
+def test_a_script_reexport_is_followed_to_the_file_beside_it(tmp_path: Path):
+    files = {
+        "_helpers.py": "def walk(node):\n    return node\n",
+        "shim.py": "from _helpers import walk\n",
+        "a.py": "from pkg.shim import walk\n",
+        "b.py": "from pkg.shim import walk\n",
+    }
+
+    [fam] = [
+        s
+        for s in compute_conventions(_new_project(tmp_path, files)).surfaces
+        if s.kind == "consumer"
+    ]
+
+    assert (fam.stem, fam.module) == ("walk", "pkg._helpers")
+    assert set(fam.surfaces) == {"pkg.a", "pkg.b", "pkg.shim"}
 
 
 def test_import_cycles_between_reexports_end(tmp_path: Path):
