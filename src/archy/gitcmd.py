@@ -141,14 +141,23 @@ def git_command(repo: Path, *args: str) -> list[str]:
     ]
 
 
+# What a run raises and returns, named here so that no other module has a reason
+# to import `subprocess`: one that cannot name it cannot start git around `git_env()`.
+GitFailed = subprocess.CalledProcessError
+# `GitFailed`, and a run that outlived its `timeout`.
+GitRunError = subprocess.SubprocessError
+TextDone = subprocess.CompletedProcess[str]
+
+
 def run_git(
     repo: Path, *args: str, check: bool = False, env: Mapping[str, str] | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     """Run `git -C repo args` and capture its output as bytes.
 
-    Every git archy starts is started by this or by `run_git_text`. The
-    environment is `git_env()` unless the caller passes one made from it: what
-    `scratch_index` yields, or `git_env()` with a locale added.
+    Every git a caller asks for is started by this or by `run_git_text`; the one
+    other start is `_config_keys`, which `git_command` needs before there is a
+    command line to run. The environment is `git_env()` unless the caller passes
+    one made from it: what `scratch_index` yields, or `git_env()` with a locale added.
     """
     return subprocess.run(
         git_command(repo, *args),
@@ -159,7 +168,8 @@ def run_git(
 
 
 class TextRun(TypedDict, total=False):
-    """How `run_git_text` runs git: `subprocess.run`'s keywords of the same names."""
+    """How `run_git_text` runs git. Named after `subprocess.run`'s keywords, with
+    the two differences noted below."""
 
     check: bool
     timeout: float | None
@@ -167,7 +177,8 @@ class TextRun(TypedDict, total=False):
     # `surrogateescape` unless given: it keeps the bytes of a path that is not
     # UTF-8 instead of failing the decode.
     errors: str
-    # A file the output goes to as bytes; only stderr is then captured.
+    # A file the output goes to as bytes; only stderr is then captured. Without
+    # one the output is captured, where `subprocess.run` would let it through.
     stdout: IO[bytes] | None
 
 

@@ -16,11 +16,10 @@ archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
 
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import TypeVar
 
-from archy.gitcmd import run_git
+from archy.gitcmd import GitFailed, run_git
 from archy.source_files import RefusedFileError, read_capped, read_source
 
 STATE_DIR = ".archy"
@@ -184,7 +183,7 @@ def _tracked_by_git(path: Path) -> bool | None:
         listed = run_git(
             path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}", check=True
         ).stdout
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, GitFailed):
         project = path.parent.parent.resolve()
         inside = any((above / ".git").exists() for above in (project, *project.parents))
         return None if inside else False

@@ -45,14 +45,13 @@ archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
-from archy.gitcmd import git_env, run_git_text
+from archy.gitcmd import GitFailed, git_env, run_git_text
 from archy.gitlog import (
     fatal_line,
     no_history_phrase,
@@ -157,7 +156,7 @@ def _blame_commits(root: Path, file: str) -> dict[int, str]:
         out = run_git_text(
             root, "blame", "-w", "-p", "--", file, check=True, env={**git_env(), "LC_ALL": "C"}
         ).stdout
-    except subprocess.CalledProcessError as exc:
+    except GitFailed as exc:
         why = _blame_refusal(exc.stderr)
         raise ValueError(f"`git blame` could not read {file}: {why}") from exc
     by_line: dict[int, str] = {}

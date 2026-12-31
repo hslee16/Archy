@@ -23,13 +23,12 @@ import datetime as dt
 import json
 import math
 import shlex
-import subprocess
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, StrictBool
 
 from archy import __version__
-from archy.gitcmd import run_git_text
+from archy.gitcmd import GitRunError, run_git_text
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
@@ -260,7 +259,7 @@ def record_warning(path: Path, commit: str | None) -> str | None:
 def _git(path: Path, *args: str) -> str | None:
     try:
         result = run_git_text(path, *args, timeout=2.0, errors="strict")
-    except (FileNotFoundError, subprocess.SubprocessError):
+    except (FileNotFoundError, GitRunError):
         return None
 
     if result.returncode != 0:

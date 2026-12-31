@@ -50,7 +50,6 @@ archy:mirrored-by compute_coupling -> archy.cli_git, bench.coupling_sweep,
 
 from __future__ import annotations
 
-import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import cache
@@ -62,7 +61,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import run_git_text
+from archy.gitcmd import GitFailed, run_git_text
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
@@ -178,7 +177,7 @@ def git_cochange(
 
     try:
         log_proc = run_git_text(repo_root, *_log_args(repo_root, since), check=True)
-    except subprocess.CalledProcessError:
+    except GitFailed:
         return None
 
     commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))

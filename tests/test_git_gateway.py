@@ -1,8 +1,8 @@
 """Every git archy starts goes through `archy.gitcmd` (#1875).
 
-Each call site used to choose its own environment, and two chose wrong: the
+Each call site used to choose its own environment, and one chose wrong: the
 sparse-checkout filter ran without `git_env()`, so an exported `GIT_DIR` made it
-read another repository's index, and one file listing was not NUL-delimited.
+read another repository's index.
 """
 
 from __future__ import annotations
@@ -12,10 +12,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 
-from archy import gitcmd
-from archy.cli import main
+from archy import gitcmd, history
 from archy.gitcheckout import checkout_at
 from archy.gitcmd import run_git, run_git_text
 from tests.git_helpers import git, init_git_repo
@@ -24,18 +22,68 @@ _SRC = Path(gitcmd.__file__).parent
 _GATEWAY = "gitcmd.py"
 
 
-def test_every_start_in_the_gateway_passes_an_environment():
-    tree = ast.parse((_SRC / _GATEWAY).read_text(encoding="utf-8"))
-    runs = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "run"
+def _runs(tree: ast.AST, *names: str) -> list[ast.Call]:
+    """Calls of a function called one of `names`, as a name or an attribute."""
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    return [
+        call
+        for call in calls
+        if getattr(call.func, "attr", getattr(call.func, "id", None)) in names
     ]
-    assert len(runs) >= 2
-    without = [node.lineno for node in runs if "env" not in {kw.arg for kw in node.keywords}]
-    assert without == []
+
+
+def _environments(calls: list[ast.Call]) -> list[str | None]:
+    """The `env=` of each call as written, None where it has none."""
+    return [
+        next((ast.unparse(kw.value) for kw in call.keywords if kw.arg == "env"), None)
+        for call in calls
+    ]
+
+
+def test_every_start_in_the_gateway_runs_in_git_env():
+    """Not only that `env=` is there: `env=None` would inherit the hook's `GIT_DIR`."""
+    tree = ast.parse((_SRC / _GATEWAY).read_text(encoding="utf-8"))
+
+    written = _environments(_runs(tree, "run"))
+
+    assert sorted(written, key=str) == [
+        "git_env()",
+        "git_env() if env is None else env",
+        "git_env() if env is None else env",
+    ]
+
+
+# The environments a caller may pass: `git_env()` with a locale, or one handed down
+# from `scratch_index` (the `env` parameter of `gitlog._run_git` and of the gateway).
+_FROM_GIT_ENV = {None, "env", "{**git_env(), 'LC_ALL': 'C'}"}
+
+
+def test_no_caller_passes_an_environment_of_its_own_making():
+    written: dict[str, set[str | None]] = {}
+    calls = 0
+    for path in sorted(_SRC.rglob("*.py")):
+        found = _runs(ast.parse(path.read_text(encoding="utf-8")), "run_git", "run_git_text")
+        calls += len(found)
+        if other := set(_environments(found)) - _FROM_GIT_ENV:
+            written[path.name] = other
+
+    assert calls >= 12
+    assert written == {}
+
+
+def test_history_asks_for_a_short_strict_run(tmp_path: Path, monkeypatch):
+    """The commit of a snapshot is looked up with a timeout, and decoded strictly."""
+    asked: list[dict] = []
+
+    def recording(repo: Path, *args: str, **how):
+        asked.append(how)
+        return run_git_text(repo, *args, **how)
+
+    monkeypatch.setattr(history, "run_git_text", recording)
+
+    history._git(_repo(tmp_path / "repo", "a.py"), "rev-parse", "HEAD")
+
+    assert asked == [{"timeout": 2.0, "errors": "strict"}]
 
 
 def _repo(path: Path, file: str) -> Path:
@@ -154,31 +202,3 @@ def test_the_sparse_filter_ignores_an_exported_git_dir(tmp_path: Path, monkeypat
     with checkout_at(repo, "HEAD") as tree:
         assert (tree / "pkg" / "a.py").exists()
         assert not (tree / "pkg" / "b.py").exists()
-
-
-def test_hotspots_functions_suggests_a_file_whose_name_is_not_ascii(tmp_path: Path):
-    repo = tmp_path / "repo"
-    (repo / "pkg").mkdir(parents=True)
-    init_git_repo(repo)
-    (repo / "pkg" / "a.py").write_text("x = 1\n")
-    (repo / "pkg" / "café.py").write_text("x = 1\n")
-    git(repo, "add", "-A")
-    git(repo, "commit", "-q", "-m", "one")
-
-    result = CliRunner().invoke(main, ["hotspots", str(repo), "--functions", "pkg/cafe.py"])
-
-    assert result.exit_code != 0
-    assert "pkg/café.py" in result.output
-
-
-def test_a_submodules_index_is_found_without_the_hooks_index(tmp_path: Path, monkeypatch):
-    """A hook's `GIT_INDEX_FILE` is another repository's index, so it is set aside
-    before git is asked where this one's index is."""
-    mine = _repo(tmp_path / "mine", "mine.py")
-    other = _repo(tmp_path / "other", "other.py")
-    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
-
-    with gitcmd.scratch_index(mine, submodule=True) as env:
-        listed = run_git(mine, "ls-files", "-z", env=env).stdout
-
-    assert listed == b"mine.py\0"

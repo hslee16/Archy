@@ -58,16 +58,8 @@ NETWORK_MODULES = frozenset(
 )
 
 # The only modules allowed to run a subprocess, and the only program they run.
-SUBPROCESS_MODULES = frozenset(
-    {
-        "coupling.py",
-        "gitcmd.py",
-        "gitlog.py",
-        "hotspots.py",
-        "history.py",
-        "state_paths.py",
-    }
-)
+# The gateway: it applies `git_env()` to every git it starts (#1875).
+SUBPROCESS_MODULES = frozenset({"gitcmd.py"})
 GIT_SUBCOMMANDS = frozenset(
     {"rev-parse", "log", "archive", "blame", "config", "diff", "ls-files", "ls-tree", "show"}
 )
@@ -471,56 +463,73 @@ def test_only_git_modules_use_subprocess():
     assert users == SUBPROCESS_MODULES
 
 
-# What starts a process and waits for it. Only `gitcmd.py` may: it applies `git_env()`,
-# which two call sites of their own once left out (#1875).
-_RUNS_A_PROCESS = frozenset({"run", "call", "check_call", "check_output", "getoutput"})
+def _names_subprocess(tree: ast.AST) -> list[str]:
+    """Each place the word `subprocess` is used as a name, an attribute, an import or a
+    string. Any of them is a way to reach the module, so none is allowed outside the
+    gateway: `import subprocess`, `from archy.gitcmd import subprocess`,
+    `gitcmd.subprocess.run`, `getattr(x, "subprocess")`, `import_module("subprocess")`."""
+    return [found for node in ast.walk(tree) for found in _subprocess_named_by(node)]
 
 
-def _subprocess_names(tree: ast.AST) -> set[str]:
-    imports = [node for node in ast.walk(tree) if isinstance(node, ast.Import)]
-    return {a.asname or a.name for node in imports for a in node.names if a.name == "subprocess"}
+# The field of each node kind that holds a name, and what to call a match.
+_NAMED_IN = (
+    (ast.Name, "id", "name"),
+    (ast.Attribute, "attr", "attribute"),
+    (ast.Constant, "value", "string"),
+)
 
 
-def _process_run(node: ast.AST, names: set[str]) -> list[str]:
-    """What `node` refers to, if that is a `subprocess` function that runs a program."""
-    if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-        return [f"from subprocess import {a.name}" for a in node.names if a.name in _RUNS_A_PROCESS]
-    if not isinstance(node, ast.Attribute) or node.attr not in _RUNS_A_PROCESS:
-        return []
-    named = isinstance(node.value, ast.Name) and node.value.id in names
-    return [f"subprocess.{node.attr}"] if named else []
+def _subprocess_named_by(node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        return ["import"] * _imports_of_subprocess(node)
+    return [
+        label
+        for kind, field, label in _NAMED_IN
+        if isinstance(node, kind) and getattr(node, field) == "subprocess"
+    ]
 
 
-def _process_runs(tree: ast.AST) -> list[str]:
-    """Each reference to a `subprocess` function that runs a program, however spelled."""
-    names = _subprocess_names(tree)
-    return [found for node in ast.walk(tree) for found in _process_run(node, names)]
+def _imports_of_subprocess(node: ast.Import | ast.ImportFrom) -> int:
+    module = getattr(node, "module", None) or ""
+    spellings = [module, *(alias.name for alias in node.names)]
+    return sum("subprocess" in spelling.split(".") for spelling in spellings)
 
 
 @pytest.mark.parametrize(
     "source, expected",
     [
-        ("import subprocess\nsubprocess.run(['git'])\n", ["subprocess.run"]),
-        ("import subprocess as sp\nsp.check_output(['git'])\n", ["subprocess.check_output"]),
-        ("import subprocess\nstart = subprocess.run\n", ["subprocess.run"]),
-        ("from subprocess import run\n", ["from subprocess import run"]),
-        # Naming what a run raises or returns starts nothing.
-        ("import subprocess\nerr = subprocess.CalledProcessError\nasyncio.run(x)\n", []),
+        ("import subprocess\n", ["import"]),
+        ("import subprocess as sp\nsp.run(['git'])\n", ["import"]),
+        ("from subprocess import run\n", ["import"]),
+        ("from subprocess import *\n", ["import"]),
+        ("from archy.gitcmd import subprocess\n", ["import"]),
+        ("from archy import gitcmd\ngitcmd.subprocess.run(['git'])\n", ["attribute"]),
+        ("sp = subprocess\n", ["name"]),
+        ("import importlib\nimportlib.import_module('subprocess')\n", ["string"]),
+        ("__import__('subprocess')\n", ["string"]),
+        ("getattr(gitcmd, 'subprocess')\n", ["string"]),
+        # Prose about it, and git's own failure under the gateway's name, reach nothing.
+        ('"""Runs no subprocess of its own."""\nfrom archy.gitcmd import GitFailed\n', []),
     ],
 )
-def test_the_run_detector_sees_each_spelling(source: str, expected: list[str]):
-    assert _process_runs(ast.parse(source)) == expected
+def test_the_detector_sees_each_way_of_naming_subprocess(source: str, expected: list[str]):
+    assert _names_subprocess(ast.parse(source)) == expected
 
 
-def test_only_the_gateway_runs_a_process():
+def test_only_the_gateway_names_subprocess():
+    """A module that cannot name `subprocess` cannot start git without `git_env()`."""
     by_file = {
-        path.relative_to(SRC).as_posix(): _process_runs(ast.parse(path.read_text(encoding="utf-8")))
+        path.relative_to(SRC).as_posix(): _names_subprocess(
+            ast.parse(path.read_text(encoding="utf-8"))
+        )
         for path in sorted(SRC.rglob("*.py"))
     }
-    # The gateway's own calls are found, so an empty rest is not a detector that sees nothing.
-    assert set(by_file["gitcmd.py"]) == {"subprocess.run"}
-    elsewhere = {name: runs for name, runs in by_file.items() if runs and name != "gitcmd.py"}
-    assert elsewhere == {}, "start git with archy.gitcmd.run_git or run_git_text"
+    # The gateway's own uses are found, so an empty rest is not a detector that sees nothing.
+    assert "import" in by_file["gitcmd.py"]
+    assert "name" in by_file["gitcmd.py"]
+    assert {name: found for name, found in by_file.items() if found} == {
+        "gitcmd.py": by_file["gitcmd.py"]
+    }
 
 
 @pytest.mark.parametrize(
