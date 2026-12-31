@@ -114,11 +114,18 @@ def scan_cycles(
     )
 
 
-def _has_eager_cycle(modules: set[str], edges: list[CycleEdge]) -> bool:
-    """Is there a cycle among `modules` made only of edges that run at import time?"""
+def _has_eager_cycle(graph: nx.DiGraph, modules: set[str], edges: list[CycleEdge]) -> bool:
+    """Is there a cycle among `modules` made only of edges that run at import time?
+
+    Neither a function-level import nor one under `if TYPE_CHECKING:` does.
+    """
     eager = nx.DiGraph()
     eager.add_nodes_from(modules)
-    eager.add_edges_from((e.source, e.target) for e in edges if not e.deferred)
+    eager.add_edges_from(
+        (e.source, e.target)
+        for e in edges
+        if not (e.deferred or graph[e.source][e.target].get("type_checking_only"))
+    )
     return not nx.is_directed_acyclic_graph(eager)
 
 
@@ -159,7 +166,7 @@ def _cycle(graph: nx.DiGraph, component: set[str]) -> Cycle:
         edges=tuple(edges),
         type_checking_edges=guarded,
         deferred_edges=sum(1 for e in edges if e.deferred),
-        import_time=_has_eager_cycle(component_set, edges),
+        import_time=_has_eager_cycle(graph, component_set, edges),
     )
 
 

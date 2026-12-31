@@ -509,7 +509,9 @@ def _edge_lines(e: CycleEdge) -> str:
 
 def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
     """One cycle's block of `archy cycles` text: modules, edges, and the notes on them."""
-    kind = "" if c.import_time else " (deferred: no import-time path)"
+    kind = ""
+    if not c.import_time:
+        kind = f" ({'deferred: ' if c.deferred_edges else ''}no import-time path)"
     lines = [f"\nCycle of {len(c.modules)} module(s){kind}:"]
     lines.extend(f"  - {m}" for m in c.modules)
     lines.append("Edges:")
