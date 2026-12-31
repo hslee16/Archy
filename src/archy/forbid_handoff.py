@@ -93,17 +93,32 @@ class Handoff(NamedTuple):
         )
 
 
-def _what(subject: Literal["check", "brief"], declared: str, coverage: LayerCoverage) -> str:
-    """Name the coverage gap instead of calling every unlayered module too little."""
-    if coverage.governs_nothing or coverage.governs_no_edges or coverage.exact_pattern_hints:
-        return f"{declared}, but {_TOO_LITTLE[subject]}"
+def _governs_too_little(coverage: LayerCoverage) -> bool:
+    return bool(
+        coverage.governs_nothing or coverage.governs_no_edges or coverage.exact_pattern_hints
+    )
+
+
+def _unread_edges_phrase(count: int) -> str:
+    noun = "edge" if count == 1 else "edges"
+    verb = "is" if count == 1 else "are"
+    return f"{count} internal {noun} {verb} read by no rule"
+
+
+def _unlayered_modules_phrase(count: int) -> str:
+    noun = "module" if count == 1 else "modules"
+    return f"{count} {noun} match no layer"
+
+
+def _coverage_gap(coverage: LayerCoverage) -> str:
     ungoverned = coverage.edges_total - coverage.edges_governed
     if ungoverned:
-        noun = "edge" if ungoverned == 1 else "edges"
-        verb = "is" if ungoverned == 1 else "are"
-        detail = f"{ungoverned} internal {noun} {verb} read by no rule"
-    else:
-        count = len(coverage.unlayered_modules)
-        noun = "module" if count == 1 else "modules"
-        detail = f"{count} {noun} match no layer"
-    return f"{declared}, but {detail}"
+        return _unread_edges_phrase(ungoverned)
+    return _unlayered_modules_phrase(len(coverage.unlayered_modules))
+
+
+def _what(subject: Literal["check", "brief"], declared: str, coverage: LayerCoverage) -> str:
+    """Name the coverage gap instead of calling every unlayered module too little."""
+    if _governs_too_little(coverage):
+        return f"{declared}, but {_TOO_LITTLE[subject]}"
+    return f"{declared}, but {_coverage_gap(coverage)}"
