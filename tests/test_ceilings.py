@@ -49,6 +49,7 @@ def test_the_ceilings_are_the_exclusive_upper_bounds_and_the_highest_per_package
         ((2, 18, 9), (2, 19), False),
         ((2, 19), (2, 19), True),  # `<2.19` leaves 2.19 itself out
         ((2, 19, 0), (2, 19), True),
+        ((3,), (3, 0), True),  # a shorter number is padded: 3 is 3.0
         ((3,), (2, 19), True),
         ((2, 4, 1), (3,), False),
         ((3, 0, 0), (3,), True),
