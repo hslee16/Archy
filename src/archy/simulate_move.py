@@ -12,6 +12,7 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 from __future__ import annotations
 
 import keyword
+from itertools import takewhile
 from pathlib import Path
 
 import networkx as nx
@@ -493,36 +494,39 @@ def carry_layers(
     carried: list[AppliedMove] = []
     for move in moves:
         rename = Rename(source=move.source, target=move.target)
-        sites: list[UnrewritableSite] = []
+        # One site a layer: a moved package has one pattern to edit, not one a module.
+        sites: dict[str, UnrewritableSite] = {}
         for old in move.modules:
-            layers, site = _carry(layers, old, rename)
-            sites.extend(site)
-        carried.append(move.model_copy(update={"unresolved": (*move.unresolved, *sites)}))
+            layers, name = _carry(layers, old, rename)
+            if name is not None:
+                reason = f"archy.yaml layer `{name}` names the module by its old name"
+                sites.setdefault(name, UnrewritableSite(module=old, line=0, reason=reason))
+        unresolved = (*move.unresolved, *sites.values())
+        carried.append(move.model_copy(update={"unresolved": unresolved}))
     return config.model_copy(update={"layers": layers}), tuple(carried)
 
 
 def _carry(
     layers: tuple[LayerSpec, ...], old: str, rename: Rename
-) -> tuple[tuple[LayerSpec, ...], list[UnrewritableSite]]:
-    """`layers` with `old`'s new name added where only its old name put it."""
+) -> tuple[tuple[LayerSpec, ...], str | None]:
+    """`layers` with `old`'s new name added where only its old name put it, and
+    the layer it was added to."""
     new = rename.apply(old)
     name = match_layer(old, layers)
     if name is None or match_layer(new, layers) is not None:
-        return layers, []
+        return layers, None
     layer = next(x for x in layers if x.name == name)
-    if not any(_names_moved(pattern, old, rename) for pattern in layer.patterns):
-        return layers, []
+    if not any(_names_moved(layer, pattern, old, rename) for pattern in layer.patterns):
+        return layers, None
     kept = layer.model_copy(update={"patterns": (*layer.patterns, new)})
-    reason = f"archy.yaml layer `{name}` names the module by its old name"
-    site = UnrewritableSite(module=old, line=0, reason=reason)
-    return tuple(kept if x.name == name else x for x in layers), [site]
+    return tuple(kept if x.name == name else x for x in layers), name
 
 
-def _names_moved(pattern: str, qualname: str, rename: Rename) -> bool:
-    literal = pattern.removesuffix(".**")
-    if "*" in literal or not rename.covers(literal):
-        return False
-    return qualname == literal or (pattern != literal and qualname.startswith(f"{literal}."))
+def _names_moved(layer: LayerSpec, pattern: str, qualname: str, rename: Rename) -> bool:
+    """True if `pattern` puts `qualname` in `layer` and starts inside what moved."""
+    literal = ".".join(takewhile(lambda part: "*" not in part, pattern.split(".")))
+    alone = layer.model_copy(update={"patterns": (pattern,)})
+    return rename.covers(literal) and match_layer(qualname, (alone,)) is not None
 
 
 def _check(before: nx.DiGraph, after: nx.DiGraph, found: _Found) -> tuple[AppliedMove, ...]:

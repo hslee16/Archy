@@ -98,3 +98,27 @@ def test_a_moved_package_keeps_the_layer_its_own_pattern_gives_it(tmp_path: Path
 
     assert report.violations.resolved == report.violations.added == ()
     assert report.applied.coverage == "partial"
+
+
+def test_a_pattern_for_the_children_of_a_moved_package_is_carried_once(tmp_path: Path):
+    _project(tmp_path, "shop.util.*")
+    (tmp_path / "shop" / "util.py").unlink()
+    (tmp_path / "shop" / "util").mkdir()
+    (tmp_path / "shop" / "util" / "__init__.py").write_text("")
+    for name in ("one", "two"):
+        (tmp_path / "shop" / "util" / f"{name}.py").write_text("from shop.core import models\n")
+
+    report = _moved(tmp_path, "shop.util", "shop.helpers")
+
+    assert report.violations.resolved == report.violations.added == ()
+    reasons = [site.reason for site in report.applied.moves[0].unresolved]
+    assert reasons == ["archy.yaml layer `util` names the module by its old name"]
+
+
+def test_a_floating_pattern_selects_by_location_and_is_not_carried(tmp_path: Path):
+    _project(tmp_path, "**.util")
+
+    report = _moved(tmp_path, "shop.util", "shop.helpers")
+
+    assert [v.source for v in report.violations.resolved] == ["shop.util"]
+    assert report.applied.coverage == "complete"
