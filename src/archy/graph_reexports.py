@@ -7,6 +7,7 @@ archy:mirrored-by _build_reexports -> archy.conventions_collect, archy.graph_ass
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from types import MappingProxyType
 from typing import NamedTuple
 
 from archy.graph_bindings import Namespaces
@@ -37,7 +38,8 @@ def _build_reexports(
         lambda ref, module: _base_of(ref, module, internal_qualnames),
         lambda ref, module: _reexport_source(ref, module, internal_qualnames),
     )
-    chains = _Chains(maps, internal_qualnames, spaces)
+    copies = _self_copies(modules, parse_results, internal_qualnames)
+    chains = _Chains(maps, internal_qualnames, spaces, copies=copies)
     targets: dict[str, dict[str, str]] = {}
     names: dict[str, dict[str, str | None]] = {}
     for package, name in _reexported_names(maps, spaces):
@@ -59,6 +61,23 @@ def _package_maps(
         if m.is_package and m.qualname in parse_results
     }
     return {package: pkg_map for package, pkg_map in maps.items() if pkg_map}
+
+
+def _self_copies(
+    modules: list[Module],
+    parse_results: Mapping[str, ParseResult],
+    internal_qualnames: set[str],
+) -> dict[tuple[str, str], int]:
+    """The line of each `from . import x as y` in a package: `y` is what `x` was there."""
+    return {
+        (module.qualname, local): ref.line
+        for module in modules
+        if module.is_package and module.qualname in parse_results
+        for ref in parse_results[module.qualname].imports
+        if _reexport_source(ref, module, internal_qualnames) == module.qualname
+        for name, local in _local_bindings(ref)
+        if name != local
+    }
 
 
 def _reexported_names(
@@ -124,9 +143,14 @@ class _Chains(NamedTuple):
     modules: set[str] | frozenset[str]
     spaces: Namespaces | None
     max_depth: int = 8
+    copies: Mapping[tuple[str, str], int] = MappingProxyType({})
 
     def final(
-        self, package: str, name: str, seen: frozenset[tuple[str, str]] = frozenset()
+        self,
+        package: str,
+        name: str,
+        seen: frozenset[tuple[str, str]] = frozenset(),
+        before: int | None = None,
     ) -> tuple[str, str | None] | None:
         """Where `from package import name` lands, or None for the default rule.
 
@@ -136,7 +160,7 @@ class _Chains(NamedTuple):
         # If pkg/__init__.py re-exports name X from pkg.sub, and pkg.sub/__init__.py
         # re-exports X from pkg.sub.impl, the consumer's `from pkg import X`
         # should land on pkg.sub.impl, following source names through any aliases.
-        step = self._step(package, name)
+        step = self._step(package, name) if before is None else self._copied(package, name, before)
         if step is None:
             return None
         source, source_name = step
@@ -147,7 +171,13 @@ class _Chains(NamedTuple):
             return package, name
         if len(seen) > self.max_depth:
             return step
-        return self.final(source, source_name, seen) or self._module(source, source_name) or step
+        copied_at = self.copies.get((package, name)) if source == package else None
+        final = self.final(source, source_name, seen, copied_at)
+        return final or self._module(source, source_name) or step
+
+    def _copied(self, package: str, name: str, before: int) -> tuple[str, str | None] | None:
+        """`_step` as of line `before` of the `__init__`, where the copy was taken."""
+        return self.spaces and self.spaces.binding(package, name, before=before)
 
     def _step(self, package: str, name: str) -> tuple[str, str | None] | None:
         """One hop: what `package`'s `__init__` takes `name` from."""
