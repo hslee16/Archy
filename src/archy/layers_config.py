@@ -34,6 +34,7 @@ _TOP_LEVEL_KEYS = (
     "forbid",
     "required",
     "exclude",
+    "exclude_if_present",
     "roots",
     "sdp",
     "max_modules",
@@ -100,12 +101,12 @@ def _with_hint(key: object, allowed: tuple[str, ...]) -> str:
     return f"`{key}`{hint}"
 
 
-def _reject_path_like_excludes(exclude: list[str], path: Path) -> None:
+def _reject_path_like_excludes(exclude: list[str], key: str, path: Path) -> None:
     for entry in exclude:
         bad = next((ch for ch in _EXCLUDE_NOT_A_NAME if ch in entry), None)
         if bad is not None:
             raise LayerConfigError(
-                f"`exclude` entry {entry!r} in {path} contains {bad!r}, but `exclude` "
+                f"`{key}` entry {entry!r} in {path} contains {bad!r}, but `{key}` "
                 "matches whole directory names only (for example `generated`), never "
                 "paths or globs, so this entry could never match."
             )
@@ -150,7 +151,11 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
     layers = _parse_layers(raw.get("layers", {}), path)
     forbid = _parse_forbid(raw.get("forbid", []), {layer.name for layer in layers}, path)
     required = _parse_required(raw.get("required", []), path)
-    exclude = _parse_exclude(raw.get("exclude", []), path)
+    exclude = _parse_exclude(raw.get("exclude", []), "exclude", path)
+    exclude_if_present = _parse_exclude(
+        raw.get("exclude_if_present", []), "exclude_if_present", path
+    )
+    _reject_excluded_both_ways(exclude, exclude_if_present, path)
     roots = _parse_str_list(raw.get("roots", []), "roots", path)
     sdp = _parse_sdp(raw.get("sdp"), path)
     max_modules = _parse_max_modules(raw.get("max_modules"), path)
@@ -167,6 +172,7 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
         forbid=tuple(forbid),
         required=tuple(required),
         exclude=tuple(exclude),
+        exclude_if_present=tuple(exclude_if_present),
         roots=tuple(roots),
         sdp=sdp,
         max_modules=max_modules,
@@ -240,10 +246,22 @@ def _marked_problem(exc: yaml.MarkedYAMLError) -> str:
     return ", ".join(part for part in (said, where) if part)
 
 
-def _parse_exclude(raw: object, path: Path) -> list[str]:
-    exclude = _parse_str_list(raw, "exclude", path)
-    _reject_path_like_excludes(exclude, path)
+def _parse_exclude(raw: object, key: str, path: Path) -> list[str]:
+    exclude = _parse_str_list(raw, key, path)
+    _reject_path_like_excludes(exclude, key, path)
     return exclude
+
+
+def _reject_excluded_both_ways(exclude: list[str], if_present: list[str], path: Path) -> None:
+    """One name in both lists says two things about whether its absence is a mistake."""
+    both = sorted(set(exclude) & set(if_present))
+    if both:
+        named = ", ".join(repr(name) for name in both)
+        raise LayerConfigError(
+            f"{named} in {path} is in both `exclude` and `exclude_if_present`. Keep it in "
+            "`exclude` if the directory should always be there (a missing one is then "
+            "reported), in `exclude_if_present` if it may be absent."
+        )
 
 
 def _parse_health(raw: object, path: Path) -> HealthRules:

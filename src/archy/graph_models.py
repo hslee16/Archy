@@ -1,8 +1,9 @@
 """What a scan shares: Module, the scan-size and collision errors, and the ignored directories.
 
-archy:owns        LayerConfigError, Module, QualnameCollisionError, ScanTooLargeError,
-                  UnresolvedHint, effective_max_modules
-archy:mirrored-by QualnameCollisionError -> archy.cli_app, archy.graph,
+archy:owns        IfPresent, LayerConfigError, Module, QualnameCollisionError,
+                  ScanTooLargeError, UnresolvedHint, effective_max_modules
+archy:mirrored-by IfPresent -> archy.graph_discovery, archy.layers_models,
+                  QualnameCollisionError -> archy.cli_app, archy.graph,
                   archy.graph_discovery, bench.edge_names_budget,
                   effective_max_modules -> archy.graph, archy.scan_config
 """
@@ -52,6 +53,18 @@ SOFT_IGNORED_DIRS = frozenset({"build", "dist", "venv", "site-packages"})
 
 
 DEFAULT_IGNORED_DIRS = HARD_IGNORED_DIRS | SOFT_IGNORED_DIRS
+
+
+class IfPresent(str):
+    """A directory name from `exclude_if_present:`, in a set of ignored names (#1868).
+
+    It compares and hashes as the name, so every reader of the set skips the
+    directory as it would for an `exclude:` entry. Only the check for an entry
+    that matches nothing tells the two apart: a cache directory that exists on
+    one machine and not on the next is not a typo.
+    """
+
+    __slots__ = ()
 
 
 # Soft ceiling on how many modules a single scan may discover before archy

@@ -162,6 +162,16 @@ exclude:
 
 A name you exclude yourself is an explicit choice and is skipped unconditionally, whether or not the directory is a package.
 
+A directory that is not always there (a gitignored cache a script creates, a clone a benchmark makes) goes in `exclude_if_present:` instead. It is excluded in the same way when it exists, and nothing is said when it does not, so a clean checkout and CI do not warn about it:
+
+```yaml
+exclude_if_present:
+  - .bench_cache
+  - repo_cache
+```
+
+Use `exclude:` for a directory that should exist, so that a typo in it is still reported. A name cannot be in both lists. `diff` reads the two lists as one: a name added to either is reported as a rule change (`exclude <name> added since ...`), and a name moved from one to the other is not.
+
 `exclude:` applies to every analysis (`graph`, `cycles`, `score`, `check`) and the equivalent MCP tools, and the `archy mcp` watcher uses the same predicate as a cold scan, so the two cannot disagree about what is in the project.
 
 **Scan-size guard (`max_modules:`).** archy refuses to *start* a scan of a tree with more modules than a ceiling, so a stray vendored, cache, or generated directory that the named `exclude:` skips do not cover cannot silently wedge a scan for minutes. The default (10,000) sits well above the largest real projects; a scan that trips it stops with a message pointing at `exclude:` / a narrower path. `conventions` (including `--module` and `--emit-headers`), `brief`, and their MCP tools apply this ceiling before parsing too. Override or disable it:

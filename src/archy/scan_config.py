@@ -25,7 +25,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from archy.graph_models import DEFAULT_IGNORED_DIRS, effective_max_modules
+from archy.graph_models import effective_max_modules
 from archy.layers_config import discover_config, load_config, load_health_config
 from archy.layers_models import LayerConfig
 from archy.run_all import RunAllRule
@@ -78,7 +78,7 @@ def scan_kwargs(config: LayerConfig) -> dict:
 
 def _dir_kwargs(config: LayerConfig) -> dict:
     return {
-        "ignored_dirs": DEFAULT_IGNORED_DIRS | frozenset(config.exclude),
+        "ignored_dirs": config.ignored_dirs(),
         "extra_roots": config.roots,
     }
 

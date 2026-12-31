@@ -36,6 +36,7 @@ from archy.graph_models import (
     DEFAULT_IGNORED_DIRS,
     HARD_IGNORED_DIRS,
     SOFT_IGNORED_DIRS,
+    IfPresent,
     LayerConfigError,
     Module,
     QualnameCollisionError,
@@ -315,7 +316,9 @@ def unmatched_excludes(
 def _unmatched_messages(
     root: Path, ignored: frozenset[str], names: frozenset[str]
 ) -> tuple[str, ...]:
-    missing = sorted(ignored - DEFAULT_IGNORED_DIRS - names)
+    # An `exclude_if_present:` entry may match nothing; that is what it is for.
+    required = (name for name in ignored if not isinstance(name, IfPresent))
+    missing = sorted(set(required) - DEFAULT_IGNORED_DIRS - names)
     # Entries are written for the config's directory: a scan of a part of it, or of
     # a ref's checkout, need not hold them all.
     if not missing or current_ref() is not None:
@@ -346,9 +349,17 @@ def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
     return [] if refused else sorted(entries)
 
 
+# How alike an entry and a directory name must be for the name to be offered. At
+# difflib's default of 0.6, `cache` was answered with "Did you mean 'archy'?", the
+# package itself (#1868); a transposition or a dropped letter scores 0.8 and up.
+_NEAR_ENOUGH = 0.75
+
+
 def _unmatched_message(entry: str, names: frozenset[str]) -> str:
     by_lower = {name.lower(): name for name in sorted(names) if not name.startswith(".")}
-    near = difflib.get_close_matches(entry.rsplit(".", 1)[-1].lower(), by_lower, n=1)
+    near = difflib.get_close_matches(
+        entry.rsplit(".", 1)[-1].lower(), by_lower, n=1, cutoff=_NEAR_ENOUGH
+    )
     hint = f" Did you mean {by_lower[near[0]]!r}?" if near else ""
     return (
         f"`exclude:` entry {entry!r} matches no directory, so it leaves nothing out; "
