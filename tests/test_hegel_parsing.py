@@ -32,6 +32,7 @@ BLOCKS = (
     ("if not TYPE_CHECKING:", ""),
     ("if TYPE_CHECKING:\n{pad}    pass\n{pad}else:", ""),
     ("if flag:\n{pad}    pass\n{pad}elif TYPE_CHECKING:", ""),
+    ("if not TYPE_CHECKING:\n{pad}    pass\n{pad}else:", ""),
     ("if flag:\n{pad}    pass\n{pad}else:", ""),
     ("try:", "except ImportError:\n{pad}    pass"),
     ("try:\n{pad}    pass\nX{pad}except ImportError:", ""),
@@ -130,11 +131,8 @@ class ImportWalk:
         self.lines = source.splitlines()
         self.out: list[tuple] = []
 
-    def is_guard(self, node: ast.If) -> bool:
-        # An `elif` is an `ast.If` too; only a written `if` is a guard.
-        if not self.lines[node.lineno - 1].encode()[node.col_offset :].startswith(b"if "):
-            return False
-        return ast.unparse(node.test) in ("TYPE_CHECKING", "typing.TYPE_CHECKING")
+    def never_true(self, test: ast.expr) -> bool:
+        return ast.unparse(test) in ("TYPE_CHECKING", "typing.TYPE_CHECKING")
 
     def walk(self, node: ast.AST, deferred: bool, guarded: bool) -> None:
         self.record(node, deferred, guarded)
@@ -146,13 +144,19 @@ class ImportWalk:
     ) -> tuple[bool, bool]:
         """(deferred, guarded) for the statements under `field` of `node`."""
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            return True, False
+            # A `def` under a guard is never made, so its body never runs either (#1827).
+            return True, guarded
         return deferred, guarded or self.guards(node, field)
 
     def guards(self, node: ast.AST, field: str) -> bool:
-        if field != "body" or not isinstance(node, ast.If):
+        """Whether the branch `field` of `node` never runs. An `elif` is an `ast.If`
+        in the `orelse` of the one above, so its body is judged like any `if` (#1827)."""
+        if not isinstance(node, ast.If):
             return False
-        return self.is_guard(node)
+        if field == "body":
+            return self.never_true(node.test)
+        always = isinstance(node.test, ast.UnaryOp) and isinstance(node.test.op, ast.Not)
+        return field == "orelse" and always and self.never_true(node.test.operand)
 
     def record(self, node: ast.AST, deferred: bool, guarded: bool) -> None:
         if isinstance(node, ast.Import):
@@ -221,7 +225,8 @@ def test_imports_match_cpython_ast() -> None:
     wanted = {"plain", "relative", "absolute_from", "star", "parens", "backslash", "semicolon"}
     wanted |= {"spaced_dots", repr("\n"), repr("\r\n"), repr("\r")}
     assert wanted | {head for head, _ in BLOCKS} <= set(shapes), shapes
-    assert set(flags) == {(False, False), (True, False), (False, True)}, flags
+    # (True, True) is an import in a `def` under a guard: deferred and never run (#1827).
+    assert set(flags) == {(False, False), (True, False), (False, True), (True, True)}, flags
 
 
 def check_lazy(tc: hegel.TestCase, shapes: Counter[str]) -> None:
