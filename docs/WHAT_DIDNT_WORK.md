@@ -863,8 +863,8 @@ Full results are in
 
 ## Study 16: does `cycles` report a circular import before its fix, and stop after?
 
-A paper reports that Pylint flagged 14 of 30 circular imports that had crashed and cleared
-4 of 30 after the fix, and nothing had measured `archy cycles` the same way
+A paper reports that Pylint flagged the circular import in 14 of 30 packages where one had
+crashed, and cleared its warning in 4 of 30 after the fix, and nothing had measured `archy cycles` the same way
 ([#1262](https://github.com/hslee16/archy/issues/1262)). The sample is 162 commits of 12
 repositories: 46 labelled, under a written rule checked by a trace of the parent's imports,
 as fixes of a real circular import, plus controls taken from just before each. The bars
@@ -875,15 +875,17 @@ archy still reports that import as able to fail after the fix.
 **Both bars failed.** archy missed **5 of 44** measured fixes (11.4%) and still reported
 the removed import on **8 of 26** creditable ones (30.8%).
 
+Two of the five labels turned out wrong when read against the scans (one circle needs a
+Python 2 implicit import, one was never found); they stay in the numbers, as the rule says.
 Three of the five misses are one cause, and two of them were named before the run:
 importing `pkg.sub` runs `pkg/__init__.py`, archy draws no edge to `pkg`, and a circle that
 closes only there is not a cycle in its graph. On a five-file tree Python raises "most
 likely due to a circular import" and `archy cycles` prints "No cycles found"
 ([#2135](https://github.com/hslee16/archy/issues/2135)).
 
-The eight kept commits were read one by one. Five are the sample's own rule counting an
-edited import line as a deleted one, so the import was still there and archy was right. One
-is a reorder, one rewrites `from x import y` as `import x`, and one is a known defect
+The eight kept commits were read one by one. Four are the sample's own rule counting an
+edited import line as a deleted one, so the import was still there and archy was right. Two
+are reorders, one rewrites `from x import y` as `import x`, and one is a known defect
 ([#2132](https://github.com/hslee16/archy/issues/2132)). The share is not recomputed
 without them: those kinds were listed in advance and the bar was set knowing them.
 

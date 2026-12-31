@@ -37,7 +37,8 @@ a failure leads to.
 | **missed** | **5 (11.4%)** | **3 (12.5%)** |
 
 The larger share, 12.5%, is the one read against the 5% bar. Reading: **archy
-does not report the import a real fix removes**, on one fix in nine.
+does not report the import a real fix removes**, on one fix in eight of those
+labelled without doubt.
 
 The two unmeasured commits are the two the pre-registration named: mypy
 `7c820a52` (archy's parser reports errors in `types.py`, the file the import
@@ -55,8 +56,8 @@ importing one.
 | ansible `49e17b8f` | no | **package `__init__`.** `parsing.vault` imports `constants`, which imports `parsing.splitter`. Importing `ansible.parsing.splitter` runs `ansible/parsing/__init__.py`, which imports `parsing.vault`. archy has no edge from `constants` to `ansible.parsing`. Named as a likely miss before the run. |
 | django `9c687928` | no | **package `__init__`.** `utils.choices` imports `db.models.enums`. Importing it runs `django/db/models/__init__.py`, which imports `fields`, which imports `utils.choices`. archy has no edge from `utils.choices` to `django.db.models`. Named as a likely miss before the run. |
 | home-assistant `2e8bc56b` | yes | **package `__init__`, behind a re-export.** `zha/__init__.py` imports `zha.repairs`; four imports on, `silabs_multiprotocol_addon` has `from homeassistant.components.zha import DOMAIN` inside a function. archy follows `DOMAIN` to `zha.const`, where it is defined, and draws no edge to `zha`. archy does report a cycle of 11 modules around `zha.repairs`; the `zha` package is not in it. The closing import is inside a function, so this circle would not have failed at import time. |
-| django `0b8fafc7` | no | **Python 2 implicit relative import.** `db/models/sql/__init__.py` has `from subqueries import *`. archy draws no edge for it, so nothing in its graph imports `django.db.models.sql.subqueries`. The circle also needs the package `__init__` step above. Python 3 has no such import; not a defect of archy. |
-| mypy `a794ae3e` | yes | **No circle found by any reading.** The message says the move breaks an import cycle. The reader could not close one, the trace found none, and archy's graph has no path from `mypy.checker` back to `mypy.plugins.enums` by any import, deferred ones included. The label was given in doubt on the message alone. |
+| django `0b8fafc7` | no | **Python 2 implicit relative import; the label is wrong.** `db/models/sql/__init__.py` has `from subqueries import *`. archy draws no edge for it, so nothing in its graph imports `django.db.models.sql.subqueries`; its graph does have a path from `contenttypes.generic` to the `sql` package, so this is the only step missing. By the pre-registration's rule the commit belongs in `python2_implicit`, not `cycle_fix`. The label stays as it is in the numbers. Python 3 has no such import; not a defect of archy. |
+| mypy `a794ae3e` | yes | **No circle found by any reading; the label is wrong on this evidence.** The message says the move breaks an import cycle. The reader could not close one, the trace found none, and archy's graph has no path from `mypy.checker` back to `mypy.plugins.enums` by any import, deferred ones included. The label was given in doubt on the message alone, and stays as it is in the numbers. |
 
 Three of the five are one cause, and it is a property of archy's graph:
 importing `pkg.sub` runs `pkg/__init__.py`, and archy draws no edge to `pkg`.
@@ -68,9 +69,9 @@ cause; #1263 proposes a label on a cycle edge that lands on a package, and on
 these three commits there is no such edge to label, so it would not have
 changed any of them.
 
-Had the three been reported, the misses would be 2 of 44, one of them without
-doubt, which is what the bar allows. That is arithmetic about a tool that does not
-exist, and the reading above stands.
+Two of the five labels are wrong by the reading above, one of them given
+without doubt. The pre-registration keeps a label as it is in the numbers and
+has it called wrong here, so the shares above are not recomputed.
 
 ### Is detection specific to the fixes?
 
@@ -96,8 +97,8 @@ nothing.
 
 A real fix is creditable when archy had reported the removed import as able to
 fail at import time on the parent. 26 of the 39 detected fixes were; on the
-other 13 archy had already set the import aside (12 labelled deferred, 1 under
-type checking only), so the fix is neither credited nor blamed.
+other 13 archy had already set the import aside (on 12 it did not say the
+import could fail, and 1 was in a cycle only through type-checking imports), so the fix is neither credited nor blamed.
 
 | What became of the import | Real fixes (26) | Without doubt (15) |
 |---|---|---|
@@ -108,16 +109,15 @@ type checking only), so the fix is neither credited nor blamed.
 
 26 is over the floor of 20, so the reading is not inconclusive. Kept share
 30.8% against a bar of 20%: **after a real fix, archy still reports the import
-it removed as able to fail, on three fixes in ten.** The paper's Pylint figure
-for "cleared" is 4 of 30.
+it removed as able to fail, on three fixes in ten.** The gone share is 8 of 26;
+the paper's Pylint figure for "cleared" is 4 of 30 packages.
 
 The labelled share is 30.8%, over its 10% line: the deferred label of
 [#1191](https://github.com/hslee16/archy/issues/1191) is doing work on real
 fixes. As many fixes end labelled as end gone.
 
-The controls' kept share is 8 of 11 (72.7%). An ordinary commit that deletes
-an import line on a cycle mostly leaves the import in place, so 30.8% is well
-below what an unrelated edit gives.
+The controls' kept share is 8 of 11 (72.7%), published beside the real fixes'
+as the pre-registration says. Eleven commits carry no comparison.
 
 ### The eight kept commits
 
@@ -128,16 +128,16 @@ pre-registration named. None is of another kind, so none gets a ticket.
 |---|---|---|---|
 | django `f6363bc6` | no | reorder | `from django.contrib.sessions.models import Session` moves to the bottom of `backends/db.py`. It still runs when the module is imported. |
 | mypy `2e9c9b4e` | no | `from x import y` to `import x` | `from mypy.type_visitor import TypeTranslator` becomes `import mypy.type_visitor`, which Python tolerates in a circle and archy does not tell apart. |
-| pytorch `48011be5` | no | function import with a `TYPE_CHECKING` copy | The import of `torch._inductor.dependencies` moves into two functions and a copy stays under `if TYPE_CHECKING:`. This is [#2132](https://github.com/hslee16/archy/issues/2132), a defect of archy. |
+| pytorch `48011be5` | no | function import with a `TYPE_CHECKING` copy | The import of `torch._inductor.dependencies` moves into two functions and the commit adds a copy under `if TYPE_CHECKING:`. This is [#2132](https://github.com/hslee16/archy/issues/2132), a defect of archy. |
 | pytorch `4090cf24` | no | edited line | Two `from . import ...` statements at the bottom of `lowering.py` are joined into one. The fix was moving a registration call into `mkldnn_lowerings`; both imports are still there. |
 | dagster `c92f467c` | yes | edited line | The line in `handle.py` imports a renamed function from the same module. |
 | django `b355e98a` | yes | edited line | `import_by_path` is dropped from a line that still imports `module_has_submodule` from the same module. The cycles of the parent and of the commit are identical, edges included: the fourth artifact check, and this is its explanation. |
 | home-assistant `12632052` | yes | edited line | `typing as zha_typing` is dropped from `from . import const, registries, typing`; `registries` stays. |
-| pytorch `694592ac` | yes | edited line | The import of `torch.utils._config_module` moves up the file and gains a name. |
+| pytorch `694592ac` | yes | reorder, and an edited line | The import of `torch.utils._config_module` moves from line 104 to line 5 and gains a name. It still runs when the module is imported. |
 
-Five of the eight are the sample's rule 3 counting an edited import line as a
+Four of the eight are the sample's rule 3 counting an edited import line as a
 deleted one: the import was never removed, and archy is right to keep reporting
-it. One is a reorder and one a rewrite that archy cannot tell from the
+it. Two are reorders (one of them also edited) and one a rewrite that archy cannot tell from the
 original, both known limits and not defects. One is #2132.
 
 So one kept commit of eight is a defect of archy. The pre-registered share
@@ -183,9 +183,13 @@ and three are refusals over module names that map to more than one file.
   labelled, 3 labelled, 3 kept, 3 gone), no repository has every real fix
   unmeasured, and the detected share is neither 0 nor 1.
 - Identical cycles on parent and commit where a matched edge was "deleted":
-  checked by hand on the eight kept commits. One has it, django `b355e98a`, and
-  the cause is the edited line described above. On the other seven the
-  cycles' edges differ.
+  checked by hand on the eight kept commits. Five have the same edges on
+  both sides (same modules, same direction, same deferred mark): django
+  `b355e98a`, whose lines are the same too, and django `f6363bc6`, mypy
+  `2e9c9b4e`, pytorch `48011be5` and pytorch `4090cf24`, where only the line
+  numbers moved. Each is explained by its kind in the table above: the import
+  is still in the module. The other three (dagster `c92f467c`, home-assistant
+  `12632052`, pytorch `694592ac`) change an edge.
 
 ## What this licenses
 
@@ -194,8 +198,8 @@ and three are refusals over module names that map to more than one file.
 - It does not report a circle that closes only through a package `__init__`.
   That is three of the five misses and is filed as #2135.
 - After a fix, the removed import was gone from every cycle or labelled
-  deferred on 16 of 26 creditable fixes. The "kept" remainder is mostly the
-  sample counting edited lines, plus one known defect (#2132).
+  deferred on 16 of 26 creditable fixes. Of the eight kept, one is a known
+  defect (#2132) and the other seven still have the import in the module.
 
 It does not license a rate over circular imports in general (the sample is
 commits that say so in four phrases, in 12 repositories, three of which give
@@ -213,5 +217,5 @@ most of it), a claim that the labels are right (two readers disagreed on 20 of
   edge that exists, and the misses here are edges that do not.
 - [#1192](https://github.com/hslee16/archy/issues/1192) (does a nominated cut
   name the edge maintainers removed) can use this sample's 26 creditable fixes;
-  the five edited-line commits should be set aside there, since no edge was
-  removed.
+  the kept commits where the import is still in the module should be set aside
+  there, since no edge was removed.
