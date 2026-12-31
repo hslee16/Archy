@@ -896,7 +896,7 @@ the 26 creditable fixes, as many ended with the import labelled deferred (8) as 
 Full results are in
 [`research/CYCLE_FIX_RESULT.md`](research/CYCLE_FIX_RESULT.md).
 
-## Study 17: does `check` agree with people on rules that projects wrote down?
+## Study 17: does `check` agree with a paper's labels on rules that projects wrote down?
 
 Everything `archy check` had been tested on was a rule archy's own authors wrote. A paper's
 replication package has dependency rules that projects put into their agent context files

@@ -1,4 +1,4 @@
-# Does `archy check` agree with human-labelled dependency rules? Result (#1265)
+# Does `archy check` agree with a paper's labels on dependency rules? Result (#1265)
 
 Judged by [`CHECK_LABELS_PREREG.md`](CHECK_LABELS_PREREG.md) (merged in #2131),
 on translations frozen in #2137 before any row of the result existed. Produced
@@ -179,9 +179,17 @@ opened and all 28 were sorted by a script.
   other called it broken, and the final label is broken. archy's violations
   are in the file that reason names
   (`aglib/nearpc.py:15 import pwndbg.commands.comments`) and others.
+- Two more of the 13 split the labellers the same way, and each was settled as
+  broken. On `R-15e39d03` (overfast) one labeller said `FALSE_MAPPING`: "all
+  flagged imports are the logger", which the project's own context file tells
+  code to import. Nine of archy's 15 violations are that logger import
+  (`app.infrastructure.logger`, the sheet's only examples). The verdict stands
+  on the other six, which the sheet does not show, for example
+  `app/domain/services/hero_service.py:8`, an import of `app.api.helpers`. The
+  third split is `R-c3c4297b`, next.
 - On `R-c3c4297b` (hopsworks) the sheet's three examples are imports under
   `TYPE_CHECKING`, which the codebook does not count and archy does (14 of its
-  36 violations). The verdict does not rest on them: 22 violations run, for
+  36 violations); one labeller said `FALSE_MAPPING` for that. The verdict does not rest on them: 22 violations run, for
   example `hopsworks_common/core/type_systems.py:31 from hsfs.client.exceptions
   import FeatureStoreException`. The same holds for the other two hopsworks
   rules (1 of 5 and 1 of 6 violations are type-checking only).
@@ -285,7 +293,7 @@ not match. It is the same resolution that hides a package `__init__` from
    the prompt had read the labels, viu's among them.
 3. **`R-458ab236` names the canary's own module in a layer**, so its canary
    does not show that the 14 real module names of that config resolve. A
-   reviewer checked the names against the tree. The rule is `FALSE_MAPPING`
+   reviewer of this result checked the names against the tree. The rule is `FALSE_MAPPING`
    and in no share.
 4. **`R-ad5be39b` leaves `scripts` out of `exclude:` with no note**, where the
    brief asks for one or the other. Neither `scripts` directory of that
