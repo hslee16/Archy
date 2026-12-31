@@ -65,6 +65,12 @@ sample can introduce a real cycle or layer violation in a directory that is not
 archy's code. Add such trees to `exclude:` in `archy.yaml`
 with the reason, rather than weakening a rule.
 
+**A new module goes in a layer in `archy.yaml` in the same change.** The layers
+list archy's modules by name, so a new file is in none of them and no `forbid`
+rule reads its imports. `archy check .` only remarks on that and exits 0: twenty
+modules, two CLI renderers among them, sat outside every rule that way (#1874).
+`tests/test_own_layers.py` fails until the module is placed.
+
 **Some failures only appear in CI's environment.** The bench caches under
 `bench/cache/` are gitignored, so a test that depends on one passes locally and
 fails on the runner. Before pushing a test that touches one, run
