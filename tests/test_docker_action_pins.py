@@ -52,6 +52,48 @@ def test_dockerfile_trusts_a_mounted_checkout_owned_by_another_user():
     )
 
 
+# The pages that tell a user which version to pin. `docs/SCORE_TREND_CI.md`
+# names an old release on purpose (the first with `command: history`).
+PINNED_PAGES = ("README.md", "docs/CI.md")
+PIN = re.compile(r"hslee16/archy@v(\S+)|^\s*rev: v(\S+)", re.MULTILINE)
+
+
+def _doc_pins() -> list[tuple[str, str]]:
+    found = []
+    for page in PINNED_PAGES:
+        text = (REPO_ROOT / page).read_text(encoding="utf-8")
+        found += [(page, action or rev) for action, rev in PIN.findall(text)]
+    return found
+
+
+def test_the_docs_tell_users_to_pin_the_version_being_released():
+    """A release bumps these lines by hand; one forgotten ships docs that
+    install the previous version (#1891)."""
+    pins = _doc_pins()
+
+    # One `uses:` in the README, one in docs/CI.md, and the pre-commit `rev:` there.
+    assert sorted(page for page, _ in pins) == ["README.md", "docs/CI.md", "docs/CI.md"]
+    stale = [(page, pin) for page, pin in pins if pin != _pyproject_version()]
+    assert stale == [], f"bump these with the release: {stale}"
+
+
+def test_the_package_says_it_is_typed_and_ships_the_marker():
+    project = tomli.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    assert (REPO_ROOT / "src" / "archy" / "py.typed").is_file()
+    assert "Typing :: Typed" in project["classifiers"]
+
+
+def test_the_licence_is_an_spdx_expression_with_its_file():
+    """PEP 639. A `License ::` classifier may not sit beside the expression."""
+    project = tomli.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+
+    assert project["license"] == "MIT"
+    assert project["license-files"] == ["LICENSE"]
+    assert (REPO_ROOT / "LICENSE").is_file()
+    assert [c for c in project["classifiers"] if c.startswith("License ::")] == []
+
+
 def test_action_description_names_every_command_input_choice():
     """The Marketplace shows `description`; it must list each command `command` accepts."""
     action = yaml.safe_load((REPO_ROOT / "action.yml").read_text(encoding="utf-8"))

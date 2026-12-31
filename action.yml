@@ -69,9 +69,9 @@ inputs:
     required: false
     default: ${{ github.token }}
   python-version:
-    description: Python version to install when running archy.
+    description: The Python archy is installed on and runs with.
     required: false
-    default: "3.10"
+    default: "3.12"
 
 runs:
   using: composite
@@ -105,12 +105,16 @@ runs:
       env:
         ACTION_REF: ${{ github.action_ref }}
         ACTION_PATH: ${{ github.action_path }}
+        INPUT_PYTHON_VERSION: ${{ inputs.python-version }}
       run: |
         set -euo pipefail
+        # `--python`, or uv builds the tool on whichever interpreter it prefers
+        # on this machine, which is the one just installed only when it is the
+        # only one uv manages (#1890). The step above validated the value.
         if [[ "$ACTION_REF" =~ ^v([0-9]+\.[0-9]+\.[0-9]+.*)$ ]]; then
-          uv tool install "archy==${BASH_REMATCH[1]}"
+          uv tool install --python "$INPUT_PYTHON_VERSION" "archy==${BASH_REMATCH[1]}"
         else
-          uv tool install "$ACTION_PATH"
+          uv tool install --python "$INPUT_PYTHON_VERSION" "$ACTION_PATH"
         fi
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
