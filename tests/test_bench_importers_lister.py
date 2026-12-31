@@ -148,6 +148,7 @@ def test_a_relative_import_that_names_another_package_is_not_listed():
         ("from pkg import mod\n\nmod.gone()\n", 3),
         ("from pkg import mod as m\n\nx = [m.gone]\n", 3),
         ("import importlib\nm = importlib.import_module('pkg.mod')\nm.gone()\n", 3),
+        ("from importlib import import_module\nm = import_module('pkg.mod')\nm.gone()\n", 3),
         ("def f():\n    import pkg.mod as m\n    return m.gone()\n", 3),
         ("from pkg import mod\n\nmod.gone.cache_clear()\n", 3),
     ],

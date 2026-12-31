@@ -67,7 +67,9 @@ the same place.
 - **`grep`**: every statement with a line that has the name as a word, in the
   same files. This is what an agent has today.
 
-Neither lister is given the definition itself, and it is not a broken place.
+Neither lister is given the definition itself, and it is not a broken place:
+the harness drops the definition's statement from what the checker and the
+tests report.
 
 ## The sample
 
@@ -87,7 +89,14 @@ something: that would choose the sample by the answer.
 Both are read on the places pooled over the 30 names, and only once every name
 has a row; the harness gives nothing but the count of rows until then.
 
-**Recall.** `broken places the prototype lists as certain or likely / broken places`.
+**Recall.** `broken places the prototype lists as certain or likely / broken places`,
+taken twice: over every broken place, and over the broken places outside the
+module that defines the name. **The bar is read on the smaller of the two.** A
+use inside the defining module is found by matching the name, as `grep` finds
+it, and a move repairs all of them with one import; in the pilot 13 of the 29
+listed places were of that kind, and 43 of the 119 the prototype lists for the
+study names are. They must not carry a list that misses importers. Both shares
+are published. The comparisons are made on the counts, not on rounded shares.
 
 | Recall | Reading | Consequence |
 |---|---|---|
@@ -104,6 +113,15 @@ has a row; the harness gives nothing but the count of rows until then.
 |---|---|---|
 | beats | the list is worth having beside `grep` | with recall at the bar, #1722 may be built, wired to CLI text, CLI JSON and MCP together |
 | does not | `grep` already does this | #1722 is closed, with this result |
+
+**The second condition is already decided, and this is said before the run.**
+The listers read the files as they are, so their counts for the 30 study names
+are known without taking any name away: the prototype lists 119 places
+(119 certain, none likely, 21 more as possible) and `grep` lists 1,204, which
+is 10%. Two names (`mcp` and `_write`) give 762 of `grep`'s places; without
+them it is 117 against 442, 26%. So "at most half" cannot fail, and of this
+reading only the first condition is open. **What the run can decide is recall.
+It is a test that can kill #1722 and cannot by itself approve it.**
 
 Both bars must pass for the feature to be built. Recall alone is not enough,
 because a list as long as `grep`'s would pass it; brevity alone is not enough,
@@ -126,6 +144,15 @@ third figure is read on the broken places that only the tests saw:
 The pilot below is why this reading exists: in it the tests saw no place the
 checker had not.
 
+This reading cannot come out in the prototype's favour either, and that too is
+said before the run. The kinds the checker cannot see are strings, and the
+prototype lists no string place for any of the 30 study names (none likely). If
+the tests find 10 such places, the prototype will have listed few of them. So
+the reading will be "not shown" or "misses", and with "not shown" the decision
+to build goes to the owner, on a result that says the list is shorter than
+`grep`'s, and has not been shown to tell a mover with a type checker anything
+the checker does not.
+
 A place the prototype lists that did not break is not counted against it
 beyond the second condition. Some of them are real references that neither the
 checker nor a test reaches, so "listed and not broken" is an upper bound on its
@@ -136,7 +163,8 @@ false places and is reported as that.
 For each name, in a checkout of archy at the sample's commit that is used for
 nothing else, with its own environment:
 
-1. the checkout is refused if any tracked file differs;
+1. the checkout is refused if any tracked file differs or any file is there
+   that git neither tracks nor ignores;
 2. both listers are run on the files as they are;
 3. the definition is renamed;
 4. `ty check` and the whole test suite are run;
@@ -144,9 +172,12 @@ nothing else, with its own environment:
 
 Before the first name the checker and the suite are run on the checkout as it
 is, and the run is refused unless both are clean. One ledger row is written for
-each name; a name that errors in the harness (a stalled suite is killed after
-an hour, with everything under it) is run again; a run stops if the checkout's
-commit changes.
+each name; a name that errors in the harness is run again (a stalled suite is
+killed after an hour, with everything under it, and a type checker that exits
+with anything but "no errors" or "errors" is an error of the harness and never
+"nothing broke"). Every row carries the checkout's commit and a hash of the
+harness and the prototype; a run stops if either changes, and the report gives
+no reading for rows that do not all carry the same pair.
 
 ## The pilot
 
@@ -178,9 +209,9 @@ What the pilot changed and what it settled:
 
 - **The bars are kept as drafted**: 95% recall, within 2 points of `grep`, at
   most half of `grep`'s places. `grep`'s recall was 100% in the pilot, so the
-  first condition against `grep` asks for 98% there, and the half is not out of
-  reach nor already decided: on the three names where something broke the
-  prototype listed 19% of what `grep` did.
+  first condition against `grep` asks for 98% there. The half was 19% on the
+  three names where something broke, and for the study names it is already
+  known (see "Against `grep`" above): that condition cannot fail.
 - **A floor.** Fewer than 50 broken places over the 30 names, or fewer than 10
   names where something broke: inconclusive, the table is published and nothing
   is claimed. The pilot's rate (29 places and 3 names of 5) would give about
@@ -224,6 +255,36 @@ Checked before any number is believed:
   whether "did not break" means "not a reference" or "a reference nothing
   exercises".
 
+## What the prototype is known to get wrong
+
+Found by reading it and by a review, before the run. None was repaired first:
+the prototype is the thing under test, and the run counts what these cost.
+
+Uses it does not list:
+
+- the name inside a string annotation (`"list[name]"`);
+- the name reached through the package (`import pkg`, then `pkg.mod.name`);
+- the module bound by an assignment (`m = pkg.mod`, then `m.name`);
+- a star import (`from pkg.mod import *`);
+- a patch target built by an f-string;
+- `sys.modules["pkg.mod"].name` and `__import__("pkg.mod")`.
+
+Places it marks certain that are not uses of the name: a parameter or a local of
+the same name inside the defining module, and an alias of the module that a
+later assignment has replaced.
+
+## What the comparison is against
+
+- **`grep` here is the bare word.** An agent would search for
+  `import name` or `mod.name` and read fewer lines than these counts. The
+  1,204 is what a search with no thought returns, and a list a tenth as long is
+  no surprise.
+- **`grep`'s unit is uneven.** A name such as `mcp` or `_write` is a common
+  word and gives hundreds of statements; the pooled count is mostly those two.
+- **The tests' half of the truth is thin.** In the pilot the failures that
+  named the missing name gave about one place a name, each already reported by
+  the checker. Recall here is, in practice, recall against `ty`.
+
 ## What this cannot show
 
 - Anything about a codebase other than archy. These are archy's own modules and
@@ -247,5 +308,6 @@ Checked before any number is believed:
 ## Which run is the result
 
 The first complete run of the 30 study names at the sample's commit, every name
-with an "ok" row. The report's JSON is committed with the result as
+with an "ok" row written by one harness. The pilot's rows were written before
+rows carried the harness's hash and are the pilot's only. The report's JSON is committed with the result as
 `bench/importers_by_name_report.json`.

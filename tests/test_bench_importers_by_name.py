@@ -154,6 +154,33 @@ def test_the_type_checker_is_read_one_place_a_diagnostic(tmp_path, monkeypatch):
     assert asked == [(["uv", "run", "ty", "check", "--output-format", "concise"], tmp_path)]
 
 
+def test_a_warning_of_the_type_checker_is_no_broken_place(tmp_path, monkeypatch):
+    said = "src/archy/n.py:4:1: warning[possibly-unresolved] maybe\n"
+    done = subprocess.CompletedProcess([], 0, said, "")
+    monkeypatch.setattr(ib.subprocess, "run", lambda command, **how: done)
+    assert ib.typed(tmp_path) == []
+
+
+@pytest.mark.parametrize("code", [2, 101, -9])
+def test_a_type_checker_that_crashed_is_an_error_and_not_a_clean_checkout(
+    tmp_path, monkeypatch, code
+):
+    done = subprocess.CompletedProcess([], code, "", "panicked at the disco")
+    monkeypatch.setattr(ib.subprocess, "run", lambda command, **how: done)
+    with pytest.raises(RuntimeError, match=f"no verdict \\(exit {code}\\): panicked"):
+        ib.typed(tmp_path)
+
+
+def test_a_failure_is_read_with_its_message_as_well_as_its_text(tmp_path):
+    """pytest puts a collection error's exception in `message` alone."""
+    report = tmp_path / "report.xml"
+    report.write_text(
+        '<testsuite><testcase name="a"><error message="ImportError: no shown">frames</error>'
+        "</testcase></testsuite>"
+    )
+    assert ib.failures(report) == ["ImportError: no shown\nframes"]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -323,13 +350,33 @@ def test_the_sources_are_the_tracked_python_files(tree):
     (tree / "untracked.py").write_text("x = 1\n")
     (tree / "notes.txt").write_text("shown\n")
     assert ib.sources(tree) == FILES
-    assert ib.identity(tree) == {"commit": git_in(tree, "rev-parse", "HEAD")}
-    ib._clean(tree)  # a file git does not track is not a change
+    assert ib.commit_of(tree) == {"commit": git_in(tree, "rev-parse", "HEAD")}
+
+
+def test_a_row_is_marked_with_the_commit_and_with_the_harness_that_wrote_it(tree, monkeypatch):
+    """The mark changes when the harness or the lister does, so rows written by
+    two versions of either are never pooled."""
+    first = ib.identity(tree)
+    assert first == {**ib.commit_of(tree), "harness": first["harness"]}
+    assert len(first["harness"]) == 12
+    real = Path.read_bytes
+    for changed in ("importers_by_name.py", "importers_lister.py"):
+        monkeypatch.setattr(
+            Path, "read_bytes", lambda self, c=changed: real(self) + b"#" * (self.name == c)
+        )
+        assert ib.identity(tree)["harness"] != first["harness"], changed
+
+
+def test_a_file_git_does_not_track_is_a_change_too(tree):
+    ib._clean(tree)
+    (tree / "untracked.py").write_text("x = 1\n")
+    with pytest.raises(RuntimeError, match="has changed files"):
+        ib._clean(tree)
 
 
 def test_a_directory_that_is_no_checkout_is_an_error_that_names_git(tmp_path):
     with pytest.raises(RuntimeError, match="git rev-parse HEAD failed in"):
-        ib.identity(tmp_path)
+        ib.commit_of(tmp_path)
 
 
 def test_places_are_given_as_the_statements_they_belong_to():
@@ -349,11 +396,11 @@ def broken(tree, monkeypatch) -> dict:
 
     def typed(root: Path) -> list[list]:
         seen["typed"] = (root / PATH).read_text()
-        return [["src/archy/n.py", 1]]
+        return [["src/archy/n.py", 1], [PATH, UNIT["line"]]]
 
     def tested(root: Path, name: str) -> dict:
         seen["tested"] = ((root / PATH).read_text(), name)
-        places = [["src/archy/n.py", 5], ["src/archy/n.py", 1]]
+        places = [["src/archy/n.py", 5], ["src/archy/n.py", 1], [PATH, UNIT["line"]]]
         return {
             "places": places,
             "aborted": False,
@@ -369,7 +416,8 @@ def broken(tree, monkeypatch) -> dict:
 
 def test_a_row_has_both_listers_on_the_files_as_they_were_and_what_broke(tree, broken):
     """The listers run before the name is taken away; the checker and the tests
-    after. `n.py` line 5 is inside the function, a statement of its own."""
+    after. `n.py` line 5 is inside the function, a statement of its own. Both
+    also report the definition itself: that is the edit, and no place a list of users could give."""
     row = ib.measure(tree, UNIT, WHO)
     assert row == {
         "archy": WHO,
@@ -392,11 +440,12 @@ def test_a_row_has_both_listers_on_the_files_as_they_were_and_what_broke(tree, b
 
 
 def test_the_checkout_is_put_back_after_a_row_and_after_a_crash(tree, broken, monkeypatch):
-    stale = tree / "src" / "archy" / "__pycache__"
-    stale.mkdir()
+    stale = [tree / "src" / "__pycache__", tree / "src" / "archy" / "__pycache__"]
+    for cache in stale:
+        cache.mkdir()
     ib.measure(tree, UNIT, WHO)
     assert (tree / PATH).read_text() == MODULE
-    assert not stale.exists(), "a stale .pyc could outlive the restore"
+    assert not any(cache.exists() for cache in stale), "a stale .pyc could outlive the restore"
 
     def crash(root: Path, name: str) -> dict:
         raise RuntimeError("the tests stalled")
@@ -522,6 +571,8 @@ def test_each_name_is_listed_with_its_counts_and_what_was_missed():
             "only_tests_saw_and_listed": 0,
             "listed": 3,
             "listed_and_broken": 3,
+            "broken_outside": 5,
+            "listed_and_broken_outside": 3,
             "grepped": 7,
             "grepped_and_broken": 3,
             "missed": [["missed.py", 0], ["theirs.py", 0]],
@@ -540,7 +591,6 @@ def test_until_every_name_has_a_row_nothing_is_read():
         "names": 2,
         "rows": 1,
         "complete": False,
-        "tests_aborted": [],
         "archy": [WHO],
         "reading": "withheld",
     }
@@ -640,7 +690,57 @@ def test_the_report_names_each_archy_once():
     other = {"commit": "def"}
     listed, rows = _study(_row(both=1), _row(both=1), _row(both=1))
     rows["archy.m:n1"]["archy"] = other
-    assert ib.report(listed, rows)["archy"] == [WHO, other]
+    result = ib.report(listed, rows)
+    assert result == {
+        "names": 3,
+        "rows": 3,
+        "complete": True,
+        "archy": [WHO, other],
+        "reading": "withheld",
+    }
+
+
+def _inside(row: dict, listed: int, missed: int) -> dict:
+    """The row with `listed` more broken places in the name's own module that
+    the lister gives, and `missed` more that it does not."""
+    ours = [["src/archy/m.py", 100 + number] for number in range(listed)]
+    theirs = [["src/archy/m.py", 200 + number] for number in range(missed)]
+    row["listed"] += [[*place, "name", "certain"] for place in ours]
+    row["typed"] += ours + theirs
+    return row
+
+
+@pytest.mark.usefixtures("small_samples_are_read")
+def test_recall_is_read_on_the_places_outside_the_module_when_that_share_is_smaller():
+    """38 of 40 broken places are listed (0.95, at the bar), but 20 of the 38 are
+    in the module that defines the name. Outside it 18 of 20 are listed: 0.90,
+    and that is the share the bar is read on."""
+    result = ib.report(*_study(_inside(_row(both=18, missed=2), listed=20, missed=0)))
+    assert (result["recall_share"], result["recall_outside_share"]) == (0.95, 0.9)
+    assert result["recall"] == "misses"
+
+
+@pytest.mark.usefixtures("small_samples_are_read")
+def test_recall_is_read_on_every_place_when_the_module_itself_is_where_it_misses():
+    """19 of 19 outside the module, 19 of 21 with the two missed inside it."""
+    result = ib.report(*_study(_inside(_row(both=19), listed=0, missed=2)))
+    assert (result["recall_share"], result["recall_outside_share"]) == (0.9048, 1.0)
+    assert result["recall"] == "misses"
+
+
+@pytest.mark.usefixtures("small_samples_are_read")
+def test_a_name_that_broke_only_its_own_module_has_no_share_outside_it():
+    result = ib.report(*_study(_inside(_row(noise=2), listed=2, missed=0)))
+    assert (result["recall_share"], result["recall_outside_share"]) == (1.0, None)
+    assert result["recall"] == "lists_what_breaks"
+
+
+@pytest.mark.usefixtures("small_samples_are_read")
+def test_the_bars_are_read_on_the_counts_and_not_on_the_rounded_shares():
+    """10,001 places listed against 20,001 from `grep` is over half, and prints
+    as 0.5."""
+    over_half = ib.report(*_study(_row(both=10_001, noise=10_000)))
+    assert (over_half["listed_of_grepped"], over_half["against_grep"]) == (0.5, "does_not")
 
 
 # --- stages --------------------------------------------------------------------------
@@ -675,7 +775,7 @@ def _args(tree: Path | None, group: str = "study") -> argparse.Namespace:
 def test_the_sample_stage_writes_the_draw_with_the_commit_it_was_drawn_at(tree, staged, capsys):
     ib._sample_stage(_args(tree))
     written = json.loads(ib.SAMPLE.read_text())
-    assert written["archy"] == ib.identity(tree)
+    assert written["archy"] == ib.commit_of(tree)
     assert sorted(ib.key(unit) for group in ("study", "pilot") for unit in written[group]) == [
         "archy.m:Kept",
         "archy.m:shown",
@@ -728,6 +828,12 @@ def test_the_baseline_is_what_the_checker_and_the_tests_say_of_the_checkout_as_i
     (tree / "src/archy/n.py").write_text("changed = 1\n")
     with pytest.raises(RuntimeError, match="has changed files"):
         ib.baseline(tree)
+
+
+def test_the_baseline_says_when_the_tests_left_no_report(tree, staged, monkeypatch):
+    lost = {"places": [], "aborted": True, "failures": 0, "about_the_name": 0, "unplaced": 0}
+    monkeypatch.setattr(ib, "tested", lambda root, name: lost)
+    assert ib.baseline(tree) == {"typed": [], "failures": 0, "aborted": True}
 
 
 def test_the_report_stage_prints_the_report_of_its_group(tree, staged, capsys):
