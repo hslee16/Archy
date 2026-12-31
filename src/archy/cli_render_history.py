@@ -25,7 +25,7 @@ from archy.diff import (
     CapturedSnapshot,
     DiffReport,
 )
-from archy.diff_models import removed_of
+from archy.diff_models import CycleSetDiff, removed_of
 from archy.diff_sdp import sdp_not_compared
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
@@ -251,7 +251,33 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}{gone}")
     for c in cycles.grown:
         lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
+    for note, _, changed in _import_time_changes(cycles):
+        lines.extend(f"  ! cycle {note}: {', '.join(c.modules)}" for c in changed)
     return lines
+
+
+def _simulate_import_time_lines(cycles: CycleSetDiff) -> list[str]:
+    return [
+        line
+        for _, heading, changed in _import_time_changes(cycles)
+        for line in _added_block(heading, [f"  ! {', '.join(c.modules)}" for c in changed])
+    ]
+
+
+def _import_time_changes(cycles: CycleSetDiff) -> tuple[tuple[str, str, tuple[Cycle, ...]], ...]:
+    """What `diff` says of a changed cycle, what `simulate` heads them with, and them."""
+    return (
+        (
+            "can now fail at import time",
+            "# cycles that could then fail at import time:",
+            cycles.became_import_time,
+        ),
+        (
+            "no longer has an import-time path",
+            "# cycles that would have no import-time path:",
+            cycles.became_deferred,
+        ),
+    )
 
 
 def _diff_violation_lines(result: DiffReport) -> list[str]:
@@ -454,6 +480,7 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
             "# now part of a larger cycle:",
             [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
+        *_simulate_import_time_lines(result.cycles),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",
             [f"  + {e.source} -> {e.target}" for e in back],
@@ -482,7 +509,9 @@ def _edge_lines(e: CycleEdge) -> str:
 
 def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
     """One cycle's block of `archy cycles` text: modules, edges, and the notes on them."""
-    kind = "" if c.import_time else " (deferred: no import-time path)"
+    kind = ""
+    if not c.import_time:
+        kind = f" ({'deferred: ' if c.deferred_edges else ''}no import-time path)"
     lines = [f"\nCycle of {len(c.modules)} module(s){kind}:"]
     lines.extend(f"  - {m}" for m in c.modules)
     lines.append("Edges:")

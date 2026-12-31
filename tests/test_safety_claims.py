@@ -113,7 +113,17 @@ GIT_GLOBAL_ARGS = [
     "core.splitIndex=false",
 ]
 GIT_LS_FILES_ARGS = frozenset(
-    {"--cached", "--others", "--ignored", "--exclude-standard", "-v", "-z", "--", "*.py"}
+    {
+        "--cached",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--directory",
+        "-v",
+        "-z",
+        "--",
+        "*.py",
+    }
 )
 # `ls-tree` lists a tree and `show REF:PATH` prints one blob: neither writes.
 GIT_LS_TREE_ARGS = frozenset({"-r", "-z", "HEAD"})

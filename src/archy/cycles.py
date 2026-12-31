@@ -9,7 +9,7 @@ archy:mirrored-by CycleEdge -> archy.cli_render_history, archy.diff,
 from __future__ import annotations
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from archy.scan_caveats import NamespaceGap, scan_caveats
 
@@ -44,10 +44,13 @@ class Cycle(BaseModel):
     # is what `exclude_type_checking` does (#520).
     type_checking_edges: int = 0
     # How many of `edges` are deferred, and whether the cycle can fail at import
-    # time: False only when dropping the deferred edges leaves no cycle (#1191).
+    # time: False only when dropping the deferred and TYPE_CHECKING-only edges
+    # leaves no cycle (#1191, #1919).
     # A label and an ordering; the cycle still counts.
     deferred_edges: int = 0
     import_time: bool = True
+    # False for a cycle read from a baseline that did not record `import_time`.
+    import_time_known: bool = Field(default=True, exclude=True)
 
 
 class CycleScan(BaseModel):
@@ -112,11 +115,18 @@ def scan_cycles(
     )
 
 
-def _has_eager_cycle(modules: set[str], edges: list[CycleEdge]) -> bool:
-    """Is there a cycle among `modules` made only of edges that run at import time?"""
+def _has_eager_cycle(graph: nx.DiGraph, modules: set[str], edges: list[CycleEdge]) -> bool:
+    """Is there a cycle among `modules` made only of edges that run at import time?
+
+    Neither a function-level import nor one under `if TYPE_CHECKING:` does.
+    """
     eager = nx.DiGraph()
     eager.add_nodes_from(modules)
-    eager.add_edges_from((e.source, e.target) for e in edges if not e.deferred)
+    eager.add_edges_from(
+        (e.source, e.target)
+        for e in edges
+        if not (e.deferred or graph[e.source][e.target].get("type_checking_only"))
+    )
     return not nx.is_directed_acyclic_graph(eager)
 
 
@@ -157,7 +167,7 @@ def _cycle(graph: nx.DiGraph, component: set[str]) -> Cycle:
         edges=tuple(edges),
         type_checking_edges=guarded,
         deferred_edges=sum(1 for e in edges if e.deferred),
-        import_time=_has_eager_cycle(component_set, edges),
+        import_time=_has_eager_cycle(graph, component_set, edges),
     )
 
 
