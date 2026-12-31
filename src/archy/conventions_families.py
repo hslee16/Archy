@@ -468,7 +468,7 @@ class _Homes:
         """
         homes = self._defined_in.get(name, set())
         inside = all(m in self._modules and f"{m}.{name}" not in self._modules for m in ends)
-        return next(iter(homes)) if inside and len(homes) == 1 else None
+        return next(iter(homes)) if ends and inside and len(homes) == 1 else None
 
 
 def _from_imports(
