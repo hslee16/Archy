@@ -24,6 +24,7 @@ archy:gates       non-zero exit (hardcoded)
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import statistics
 import subprocess
@@ -687,10 +688,12 @@ def run(projects: list[str]) -> None:
     """Measure every sampled commit of `projects` that has no "ok" row, each in its
     project's ledger. Exits 1 when any commit is left with an error."""
     _check_dataset()
-    ledgers = {project: _ledger(project) for project in projects}
+    # A project's ledger is read when its first commit is reached, not before:
+    # another process may be finishing that project while this one is on an earlier.
+    ledger_of = functools.cache(_ledger)
     run_ledgered(
         _sampled(projects),
-        lambda unit: ledgers[unit["project"]],
+        lambda unit: ledger_of(unit["project"]),
         key=key,
         measure=_judged,
         # A lambda, so that the name is looked up when called: the tests stand in for it.

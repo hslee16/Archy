@@ -139,6 +139,27 @@ def test_a_run_stops_and_records_nothing_when_archy_changes_under_it(monkeypatch
     assert not (state / "ledger_one.jsonl").exists()
 
 
+def test_a_projects_ledger_is_read_when_the_run_reaches_it(monkeypatch, state):
+    """While this run is on `one`, another process finishes d1 of `two`. The run
+    finds that row when it gets to `two`, and measures d2 and d3 only."""
+    tried = []
+
+    def fake(unit: dict, identity: dict) -> dict:
+        tried.append(unit["current"])
+        if unit["current"] == "c2":
+            ar._ledger("two").record("two@d1", answered({"current": "d1"}))
+        return answered(unit)
+
+    monkeypatch.setattr(ar, "measure", fake)
+    ar.run(["one", "two"])
+    assert tried == ["c1", "c2", "d2", "d3"]
+    assert [key for key, _ in ledger_rows(state / "ledger_two.jsonl")] == [
+        "two@d1",
+        "two@d2",
+        "two@d3",
+    ]
+
+
 def test_one_archy_is_held_to_across_the_projects_of_a_run(monkeypatch, state):
     """`one` (c1, c2) is measured at IDENTITY: one look when the run starts and one
     after each commit. The look after d1, the first commit of `two`, finds another

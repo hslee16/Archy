@@ -33,6 +33,7 @@ archy:gates       non-zero exit (param:kinds)
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import subprocess
@@ -645,13 +646,20 @@ def _ledger() -> Ledger:
     return Ledger(STATE / "ledger.jsonl")
 
 
+def _sampled() -> Iterator[dict]:
+    """The sample, read once the run has looked at archy and inside the run, so a
+    checkout that cannot be measured is refused first and an interrupt is the run's."""
+    yield from units()
+
+
 def run() -> None:
     """Measure every sampled commit without an "ok" row. A refusal, a crash or a
     timeout of archy is a result and is "ok"; an exception here is an "error" row
     and is tried again."""
+    ledger = functools.cache(_ledger)
     run_ledgered(
-        units(),
-        _ledger(),
+        _sampled(),
+        lambda unit: ledger(),
         key=key,
         measure=measure,
         # A lambda, so that the name is looked up when called: the tests stand in for it.

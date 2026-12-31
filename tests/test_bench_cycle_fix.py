@@ -500,6 +500,31 @@ def test_a_run_stops_without_recording_when_archy_changes_under_it(monkeypatch, 
     assert not (tmp_path / "state" / "ledger.jsonl").exists()
 
 
+def _no_sample(error: BaseException):
+    def units() -> list[dict]:
+        raise error
+
+    return units
+
+
+def test_archy_is_looked_at_before_the_sample_is_read(monkeypatch, tmp_path):
+    """A dirty checkout with no sample file is refused for the checkout."""
+    _run_setup(monkeypatch, tmp_path, [])
+    monkeypatch.setattr(cf, "units", _no_sample(FileNotFoundError("cycle_fix_sample.json")))
+    monkeypatch.setattr(cf, "archy_identity", lambda: {**IDENTITY, "dirty": True})
+    with pytest.raises(SystemExit, match="clean checkout"):
+        cf.run()
+
+
+def test_an_interrupt_while_the_sample_is_read_exits_130(monkeypatch, tmp_path, capsys):
+    _run_setup(monkeypatch, tmp_path, [])
+    monkeypatch.setattr(cf, "units", _no_sample(KeyboardInterrupt()))
+    with pytest.raises(SystemExit) as stopped:
+        cf.run()
+    assert stopped.value.code == 130
+    assert "run the same command again to resume" in capsys.readouterr().err
+
+
 def test_a_checkout_that_turns_dirty_under_the_run_is_a_change(monkeypatch, tmp_path):
     """Only the look that starts the run has to be a clean checkout on main."""
     _run_setup(monkeypatch, tmp_path, [{"project": "p", "commit": "c1", "deleted": {}}])

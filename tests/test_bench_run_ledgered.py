@@ -124,7 +124,7 @@ def test_a_row_that_is_no_result_is_kept_as_an_error_row_and_measured_again(tmp_
 
 def test_a_study_with_more_than_one_ledger_says_where_each_row_goes(tmp_path):
     """`a` and `c` belong in one ledger and `b` in another; a row already in `b`'s
-    is found there, and the opening look is inside the run like the rest."""
+    is found there."""
     odd, even = Ledger(tmp_path / "odd.jsonl"), Ledger(tmp_path / "even.jsonl")
     even.record("b", _row({"name": "b"}, IDENTITY))
     seen = []
