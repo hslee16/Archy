@@ -62,8 +62,10 @@ from archy.state_paths import guard_cache_file
 # validate with False and label every function-level import import-time. v10
 # added `ParseResult.bindings` and `star_names`: a v9 row would validate with none and route a
 # name `__init__` defines to the same-named submodule.
-# v11 adds the optional prefix hint to the persisted opaque import sites.
-SCHEMA_VERSION = 11
+# v11 adds the optional prefix hint to the persisted opaque import sites. v12: `CallRef` gains
+# `type_checking` and more guards set `ImportRef.type_checking` (#1827, #1828); a v11 row would
+# make an edge only a type checker follows a runtime one.
+SCHEMA_VERSION = 12
 
 # A vacuum rewrites the live rows, so save it for a large cache whose pages are
 # mostly free. Below this floor the freelist is cheaper to reuse on later edits.

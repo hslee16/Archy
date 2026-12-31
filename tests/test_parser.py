@@ -344,6 +344,10 @@ NEVER_RUNS = {
     "a renamed flag among others": "from typing import (Any, TYPE_CHECKING as TC)\nif TC:\n"
     + GUARD,
     "parentheses": "if (TYPE_CHECKING):\n" + GUARD,
+    "renamed the same way twice": "import typing as t\nimport typing as t\nif t.TYPE_CHECKING:\n"
+    + GUARD,
+    "renamed under a try": "try:\n    import typing as t\nexcept ImportError:\n    pass\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
     "and, flag first": "if TYPE_CHECKING and sys:\n" + GUARD,
     "and, flag second": "if sys and TYPE_CHECKING:\n" + GUARD,
     "or of two flags": "if TYPE_CHECKING or typing.TYPE_CHECKING:\n" + GUARD,
@@ -390,6 +394,19 @@ CAN_RUN = {
     "else of a loop": "for a in b:\n    if not TYPE_CHECKING:\n        break\nelse:\n" + GUARD,
     "else of a try": "try:\n    pass\nexcept OSError:\n    pass\nelse:\n" + GUARD,
     "after the guard": "if TYPE_CHECKING:\n    pass\nimport x\n",
+    # A renamed flag is believed only when the module itself binds it, once (#2165 review).
+    "typing from elsewhere": "from six.moves import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "a relative typing": "from . import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "renamed in a function": "def g():\n    from typing import TYPE_CHECKING as TC\nif TC:\n"
+    + GUARD,
+    "renamed in a class": "class C:\n    import typing as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the name renamed twice": "import typing as t\nimport os as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the name imported too": "import typing as t\nimport t.sub\nif t.TYPE_CHECKING:\n" + GUARD,
+    "the flag imported too": "from typing import TYPE_CHECKING as T\nfrom other import T\nif T:\n"
+    + GUARD,
+    # Too deep to read answers "it runs" and does not end the scan.
+    "a test of 3,000 operands": "if " + " or ".join(["other"] * 3000) + ":\n" + GUARD,
+    "a test of 1,500 nots": "if " + "not " * 1500 + "TYPE_CHECKING:\n" + GUARD,
 }
 
 

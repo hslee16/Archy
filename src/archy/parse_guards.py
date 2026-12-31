@@ -49,10 +49,21 @@ class Guards:
         """The branches of one `if` that never run."""
         skipped = False  # a test above is always true, so nothing below it is reached
         for branch in (statement, *statement.children_by_field_name("alternative")):
-            test = branch.child_by_field_name("condition")
-            if skipped or self._never(test):
+            never, always = self._reading(branch.child_by_field_name("condition"))
+            if skipped or never:
                 yield from _body(branch)
-            skipped = skipped or self._always(test)
+            skipped = skipped or always
+
+    def _reading(self, test: Node | None) -> tuple[bool, bool]:
+        """Whether `test` is never true, and whether it is always true.
+
+        A test nested too deep to read is neither, so its branches run: `_never` and
+        `_always` descend once per operand, and `a or b or ...` nests to the left.
+        """
+        try:
+            return self._never(test), self._always(test)
+        except RecursionError:
+            return False, False
 
     def _never(self, test: Node | None) -> bool:
         """Whether `test` is false whenever the program runs."""
@@ -109,26 +120,58 @@ def _spans(parts: Iterable[Node]) -> tuple[list[int], list[int]]:
 
 
 def guards_of(root: Node, imports: Iterable[Node], source: bytes) -> Guards:
-    """The guards of the file parsed to `root`, given its import statements."""
-    spellings = {_FLAG, *(f"{home}.{_FLAG}" for home in _HOMES)}
+    """The guards of the file parsed to `root`, given its import statements.
+
+    A renamed flag (`import typing as t`, `from typing import TYPE_CHECKING as TC`)
+    counts only when the module imports it at its top level and no other import in
+    the file binds that name: a test not proven false is one that runs.
+    """
+    bound: dict[str, set[str | None]] = {}
     for statement in imports:
-        spellings.update(_renamed_flags(statement, source))
-    return Guards(frozenset(spellings), source, root)
+        local = _in_a_scope(statement)
+        for name, spelling in _bindings(statement, source):
+            bound.setdefault(name, set()).add(None if local else spelling)
+    renamed = {
+        spelling for found in bound.values() if len(found) == 1 for spelling in found if spelling
+    }
+    return Guards(
+        frozenset({_FLAG, *(f"{home}.{_FLAG}" for home in _HOMES), *renamed}), source, root
+    )
 
 
-def _renamed_flags(statement: Node, source: bytes) -> Iterable[str]:
-    """What `import typing as t` or `from typing import TYPE_CHECKING as TC` call the flag."""
+def _in_a_scope(statement: Node) -> bool:
+    """Whether `statement` binds its names in a function or class, not in the module."""
+    above = statement.parent
+    while above is not None and above.type not in _SCOPES:
+        above = above.parent
+    return above is not None
+
+
+_SCOPES = ("function_definition", "class_definition", "lambda")
+
+
+def _bindings(statement: Node, source: bytes) -> Iterator[tuple[str, str | None]]:
+    """Each name an import statement binds, with how it spells the flag if it does."""
     home = statement.child_by_field_name("module_name")
-    for renamed in statement.named_children:
-        if renamed.type != "aliased_import":
-            continue
-        name, alias = (
-            _text(renamed.child_by_field_name(field), source) for field in ("name", "alias")
-        )
-        if home is None and name in _HOMES:
-            yield f"{alias}.{_FLAG}"
-        elif _text(home, source) in _HOMES and name == _FLAG:
-            yield alias
+    for child in statement.children_by_field_name("name"):
+        if child.type == "aliased_import":
+            name, alias = (
+                _text(child.child_by_field_name(field), source) for field in ("name", "alias")
+            )
+            yield alias, _spelling(home and _text(home, source), name, alias)
+        elif home is None:
+            yield _text(child, source).partition(".")[0], None  # `import a.b` binds `a`
+        else:
+            yield _text(child, source), None
+
+
+def _spelling(home: str | None, name: str, alias: str) -> str | None:
+    """What `import typing as t` (`t.TYPE_CHECKING`) or
+    `from typing import TYPE_CHECKING as TC` (`TC`) calls the flag; None for another import.
+    """
+    if home is None:
+        return f"{alias}.{_FLAG}" if name in _HOMES else None
+    return alias if home in _HOMES and name == _FLAG else None
 
 
 def _text(node: Node | None, source: bytes) -> str:
