@@ -210,6 +210,7 @@ def take_snapshot(
     reach_graph=None,
     call_weighted: bool = True,
     score: Score | None = None,
+    config: LayerConfig | None = None,
 ) -> CapturedSnapshot:
     """Capture score, cycles, layer, SDP, and required-reach violations from a graph.
 
@@ -234,6 +235,8 @@ def take_snapshot(
     `score` is that graph's score when the caller already has it (the MCP server
     keeps one per index generation, #814); it is used as given, so it must have
     been computed from `graph` with call-weighting on.
+
+    `config` is used in place of the one read from `config_path`.
     """
     if score is None:
         score = compute_score(graph, call_weighted=call_weighted)
@@ -241,7 +244,8 @@ def take_snapshot(
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()
     reach_violations: tuple[ReachViolation, ...] = ()
-    config = _load_config_if_present(config_path, scan_root)
+    if config is None:
+        config = _load_config_if_present(config_path, scan_root)
     rules = None
     if config is not None:
         # The graph with externals, as `check` judges it: a `forbid` into an external

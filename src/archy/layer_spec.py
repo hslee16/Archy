@@ -3,9 +3,7 @@
 A leaf, so the matcher and the pattern checks need not load the whole config model.
 
 archy:owns        LayerSpec, is_floating_pattern
-archy:mirrored-by LayerSpec -> archy.layers, archy.layers_config, archy.layers_match,
-                  archy.layers_models, bench.greenfield_eval,
-                  is_floating_pattern -> archy.contracts, archy.layers,
+archy:mirrored-by is_floating_pattern -> archy.contracts, archy.layers,
                   archy.layers_check, archy.layers_match, archy.layers_patterns
 """
 
