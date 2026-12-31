@@ -1515,7 +1515,7 @@ on messier). It runs no significance test. By track the figure is
 +0.1 pp on the 13 hotspot tasks and -2.6 pp on the 14 multi-module
 tasks, the same tasks where the footprint gain is concentrated, and the
 paper does not comment on that. A separate study found no significant
-healthy-vs-unhealthy difference in break rate for Claude, 3.81% vs
+healthy-vs-unhealthy difference in break rate for the Claude Code agent, 3.81% vs
 5.19%, risk difference -1.38 pp, Holm-corrected p=0.439
 [ai-friendliness][ai-friendliness]. So cleanliness moves
 *cost*, and nothing here shows it moving *capability*. Any archy claim here must be scoped to
