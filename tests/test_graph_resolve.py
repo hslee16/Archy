@@ -321,7 +321,7 @@ def test_call_edge_attached_to_existing_import_edge(tmp_path: Path, pkg: Path):
 def test_call_edge_resolves_deeper_than_import_edge(tmp_path: Path, pkg: Path):
     # `import pkg; pkg.sub.foo()` imports the top-level package only, but
     # the call resolves to pkg.sub when that submodule is internal - the
-    # depth differential LocAgent (ACL 2025) cites as the invoke-edge signal.
+    # deeper call edge stays tied to the module that defines the called symbol.
     sub = pkg / "sub"
     sub.mkdir()
     (sub / "__init__.py").write_text("")

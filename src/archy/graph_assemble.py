@@ -281,8 +281,8 @@ def _add_call_edges(
     # routing first. Call edges land on the longest internal qualname prefix
     # of (alias_target + chain), which can be deeper than the import edge
     # (e.g. `import pkg; pkg.sub.foo()` adds a call edge to pkg.sub even
-    # when imports only edged to pkg) - that depth differential is the
-    # whole point of LocAgent's invoke-edges signal.
+    # when imports only edged to pkg) - resolving the call to the deepest
+    # internal qualname keeps the call edge tied to the module that defines it.
     for m in modules:
         result = parse_results[m.qualname]
         if result.calls:
