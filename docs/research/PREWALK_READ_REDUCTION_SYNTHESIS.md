@@ -129,7 +129,7 @@ reads*. The correct next artifact is therefore a bench, not a surface.
 capability*, and that its largest single effect was **file revisitation -34%**.
 That is the same shape as the (A) claim here: the addressable win is on
 navigation / revisitation, not on the irreducible target read, and it is a *cost*
-effect with *no* pass-rate effect (-0.9 pp across the dataset; +0.1 pp on the hotspot track, -2.6 pp on the multi-module track). Any archy read-reduction claim must
+effect with *no* pass-rate gain (-0.9 pp across the dataset; +0.1 pp on the hotspot track, -2.6 pp on the multi-module track). Any archy read-reduction claim must
 inherit that scoping verbatim: footprint only, never correctness.
 
 ## 3. The concrete measurable claim (research task 3)

@@ -43,11 +43,12 @@ publication. Where a document corrected itself, I say so.
 ## Experiment 1: does refactoring for cleanliness reduce an agent's footprint?
 
 A 2026 SonarSource paper ran a controlled minimal-pair study on code
-cleanliness and coding agents. There was **no pass-rate effect** (-0.9 pp across the
-dataset; +0.1 pp on the hotspot track, -2.6 pp on the multi-module track), but
+cleanliness and coding agents. It reported **no pass-rate gain** (-0.9 pp across the
+dataset, untested for significance; +0.1 pp on the hotspot track, -2.6 pp on the
+multi-module track), but
 the agent's *footprint* shrank on the clean side: input tokens -7.1%, output
 -8.5%, reasoning -11.1%, and file revisitation **-34%**, the largest effect,
-concentrated on multi-module tasks. So cleanliness moved cost, not capability.
+concentrated on multi-module tasks. So cleanliness moved cost, and nothing showed it moving capability.
 
 That is a claim about the effect of cleanliness in general. My question was
 narrower and more self-interested: **if you apply archy's own top

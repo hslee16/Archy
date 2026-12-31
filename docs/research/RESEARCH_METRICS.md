@@ -1021,7 +1021,7 @@ unreachable code are already solved using deterministic linters").
   methodology is also contested in the same thread.
 
 So the supportable wording is "reported by practitioners and consistent with
-observed context-misalignment failure modes", not "shown to cause".
+agents being misled by lexically noisy search results", not "shown to cause".
 
 **What this does and does not license.** It is a reason a reader of
 `archy duplicates` output might be an agent, and a reason the near-miss tier
@@ -1435,7 +1435,7 @@ the embeddings-RAG stack generally. And the RAG-for-code literature is
 blunt that naive similarity retrieval is *net-negative* if quality
 isn't controlled: retrieved similar code "often introduces noise,
 degrading results by up to 15%" ([What to Retrieve...][what-to-retrieve],
-`arxiv:2503.20589`), there is a "[When More Retrieval Hurts][more-hurts]"
+`arxiv:2503.20589`), and there is a "[When More Retrieval Hurts][more-hurts]"
 result (`arxiv:2511.05302`). (An earlier version of this paragraph
 also quoted a finding about example quality and diversity-aware
 selection; neither cited paper contains it, and it is removed.) archy
@@ -1508,14 +1508,17 @@ a reusable anti-theater template.
 aggregate, the *cleaner* variant **shrinks** the agent's footprint:
 input tokens -7.1%, output -8.5%, reasoning -11.1%, and file
 revisitation **-34%** (the largest effect), concentrated on
-**multi-module** tasks. Crucially, **there is no pass-rate effect**
-(-0.9 pp across the dataset, 0.913 on cleaner code against 0.921 on
-messier; by track, +0.1 pp on the 13 hotspot tasks and -2.6 pp on the 14
-multi-module tasks. On Claude Code specifically a separate study found
-no significant health-vs-unhealth difference in break rate, 3.81% vs
-5.19%, risk difference -1.38 pp, p=0.439
-[ai-friendliness][ai-friendliness]). So cleanliness moves
-*cost*, not *capability*. Any archy claim here must be scoped to
+**multi-module** tasks. Crucially, **the paper reports no pass-rate
+gain**: "the pass rate changes by less than a percentage point between
+sides" (-0.9 pp across the dataset, 0.913 on cleaner code against 0.921
+on messier). It runs no significance test. By track the figure is
++0.1 pp on the 13 hotspot tasks and -2.6 pp on the 14 multi-module
+tasks, the same tasks where the footprint gain is concentrated, and the
+paper does not comment on that. A separate study found no significant
+healthy-vs-unhealthy difference in break rate for Claude, 3.81% vs
+5.19%, risk difference -1.38 pp, Holm-corrected p=0.439
+[ai-friendliness][ai-friendliness]. So cleanliness moves
+*cost*, and nothing here shows it moving *capability*. Any archy claim here must be scoped to
 footprint, never correctness.
 
 **Why the change-spread metric is theater (four failures).**
