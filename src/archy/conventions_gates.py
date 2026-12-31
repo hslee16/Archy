@@ -272,18 +272,30 @@ def _scan_gates(
         node = next(block.statements, None)
         if node is None:
             pending.pop()
-            continue
-        sites = list(_exit_sites(node))
-        found.extend(
-            (site, levers.beside(own) or block.lever or "hardcoded") for site, own in sites
-        )
-        if sites:
-            continue
-        for nested, lever in reversed(list(_nested_blocks(node, block.lever, levers))):
-            pending.append(_Block(iter(nested), lever))
-        if _is_guard_clause(node):
-            block.lever = levers.beside(node.test) or block.lever
+        elif sites := list(_exit_sites(node)):
+            found.extend(_controlled(sites, block.lever, levers))
+        else:
+            inner = [
+                _Block(iter(b), lever) for b, lever in _nested_blocks(node, block.lever, levers)
+            ]
+            pending.extend(reversed(inner))
+            block.lever = _lever_after(node, block.lever, levers)
     return found
+
+
+def _controlled(
+    sites: list[_Site], lever: str | None, levers: _Levers
+) -> Iterator[tuple[tuple[str, str, int | None], str]]:
+    """Each site with its control: its own short-circuit's lever, else the block's."""
+    for site, own in sites:
+        yield site, levers.beside(own) or lever or "hardcoded"
+
+
+def _lever_after(node: ast.stmt, lever: str | None, levers: _Levers) -> str | None:
+    """The lever on the statements that follow `node` in its list."""
+    if not _is_guard_clause(node):
+        return lever
+    return levers.beside(node.test) or lever
 
 
 def _is_guard_clause(node: ast.stmt) -> TypeGuard[ast.If]:
@@ -312,8 +324,7 @@ def _nested_blocks(
         yield node.body, inner
         yield node.orelse, inner
     elif isinstance(node, ast.Match):
-        for body, test in _match_blocks(node):
-            yield body, levers.enclosing(test)
+        yield from _match_blocks(node, levers)
     # A nested def is scanned as its own function by the caller's `ast.walk`;
     # descending here would double-count it. A class body, though, executes
     # directly inside the enclosing function while its methods are scanned on
@@ -335,17 +346,17 @@ def _statement_lists(node: ast.stmt) -> Iterator[list[ast.stmt]]:
         yield handler.body
 
 
-def _match_blocks(node: ast.Match) -> Iterator[tuple[list[ast.stmt], ast.expr]]:
+def _match_blocks(node: ast.Match, levers: _Levers) -> Iterator[tuple[list[ast.stmt], str | None]]:
     """Each `case` body; `ast.Match` keeps no `body` the generic walk reads.
 
-    The condition is the case guard and the subject together, guard first, so
-    a lever in either one is named.
+    The test is the case guard and the subject together, guard first, so a
+    lever in either one is named.
     """
     for case in node.cases:
-        condition: ast.expr = node.subject
+        test: ast.expr = node.subject
         if case.guard is not None:
-            condition = ast.BoolOp(op=ast.And(), values=[case.guard, node.subject])
-        yield case.body, condition
+            test = ast.BoolOp(op=ast.And(), values=[case.guard, node.subject])
+        yield case.body, levers.enclosing(test)
 
 
 def _function_exits(module: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Gate]:
