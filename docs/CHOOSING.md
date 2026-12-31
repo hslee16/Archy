@@ -45,3 +45,12 @@ With tach, `tach init` walks you through marking module boundaries interactively
 ## You need to enforce public interfaces
 
 Use tach. archy has no rule that says which names a module exposes. You can run both: tach for interfaces, archy for the score, cycles and agent tools.
+
+## Other tools you may meet
+
+Two more tools check Python layer rules and are not in the table above, because they were read but not run for this page (READMEs read on 2026-12-31):
+
+- [deply](https://github.com/vashkatsi/deply) declares layers in a `deply.yaml` and enforces them, with a violation baseline and inline ignore comments. It is closest to import-linter and tach: rules only, no score.
+- [pyscn](https://github.com/ludo-technologies/pyscn) is a Go binary that scores a Python codebase from 0 to 100, reports circular imports, layer rule violations from presets, duplicated code and complexity, and ships an MCP server. It is closest to archy. The difference found from its README is that archy records the score over time and gates on a change against that record.
+
+If you have used either next to archy, [an issue](https://github.com/hslee16/archy/issues) saying how they compare would improve this page.

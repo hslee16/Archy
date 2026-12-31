@@ -242,7 +242,7 @@ Sentrux was the inspiration and is treated as a peer throughout this document, b
 
 ### What this implies for archy's design
 
-The only tools sharing **all** of {Python-native, import-graph, layer rules, trended score, MCP server} are archy and the generic Claude Code `architect` plugin. Cross-referenced against the most-cited competitors:
+As surveyed in May 2026, the only tools sharing **all** of {Python-native, import-graph, layer rules, trended score, MCP server} were archy and the generic Claude Code `architect` plugin. That sentence missed pyscn, which has four of the five and lacks, as far as its README shows, only the trended score: see the December update below. Cross-referenced against the most-cited competitors:
 
 | Capability | archy | sentrux | tach | import-linter | pytest-archon | CodeScene |
 |---|---|---|---|---|---|---|
@@ -284,6 +284,16 @@ What the May survey does not have:
 
 - **[pytest-impacted](https://github.com/promptromp/pytest-impacted):** a pytest plugin selecting tests from a static import graph, including `conftest.py`, dependency-file and mock-patch-string changes. In our judgement it is the closest thing to `archy affected`.
 - **[snob](https://github.com/alexpasmantier/snob):** a Rust test selector for Python with a run-all-on-change list, labelled alpha by its author.
+
+**Added 2026-12-31: five tools the survey and the update above had missed.** Each README and the GitHub API were read on that day. Star counts and versions date quickly and are given only to show scale.
+
+- **[pyscn](https://github.com/ludo-technologies/pyscn)** (MIT, written in Go, analyses Python only; about 1,100 stars, v1.35.0). The closest tool to archy's shape that these notes had not named. Its README says "One command scores your whole codebase (0-100 with an A-F grade)", lists "circular imports, layer rule violations (clean / layered / hexagonal / MVC presets)", gates with `pyscn check --select deps .`, and says "the bundled `pyscn-mcp` server exposes the same analyses as MCP tools". That is four of the five properties in the "only tools sharing all of" sentence above. The fifth, a recorded and trended score, was not found: "trend", "history" and "baseline" do not occur in the README. That is weaker than confirmed absent, since its `docs/` directory was not read. It also covers clone detection and complexity, which the import-graph tools here do not. Its closed issues are worth reading when working on archy's resolver, because they are cases any Python import-graph tool has to decide: [#827](https://github.com/ludo-technologies/pyscn/issues/827) (imports under `if __name__ == "__main__":` counted as load-time cycles), [#828](https://github.com/ludo-technologies/pyscn/issues/828) (a bare stdlib import resolving to a same-named project module) and [#829](https://github.com/ludo-technologies/pyscn/issues/829) (cycles through a package `__init__` missed).
+- **[deply](https://github.com/vashkatsi/deply)** (BSD-3-Clause, Python; about 170 stars, v1.3.3). "Keep your python architecture clean." Layer rules in a `deply.yaml`, with `disallow_external_imports`, a violation baseline and inline `# deply:ignore` comments. Its README mentions no score and no MCP server. Same bucket as import-linter and tach.
+- **[fensu](https://github.com/sqlstack-io/fensu)** (Apache-2.0, Rust; 7 stars, v0.33.4). Describes itself as "A structural linter that enforces layers, module roles, and function shape in Python", and its init command "installs agent guidance". New and small.
+- **[repowise](https://github.com/repowise-dev/repowise)** (AGPL-3.0, Python; about 8,700 stars, v0.66.0). An index for coding agents with "ten MCP tools" that also reports a per-file health score. Same bucket as code-review-graph (a librarian), with more judging features than that bucket had in May. Its comparison figures are its own.
+- **[ImpactGate](https://github.com/officefloor/ImpactGate)** (Apache-2.0, Python; about 70 stars, v0.4.2). "A merge gate that flags changes piling complexity onto code that is already complex". Adjacent to `archy health` and `archy diff`, not to the import graph.
+
+One figure in the May text has moved: code-review-graph is at about 33,000 stars and v2.4.0.1, against the "~18k" and v2.3.5 recorded above.
 
 **The threats as they stand now:** a commercial tool that already combines rules, a ratchet and MCP for Python (Zügel), a large vendor adding architecture tools to an MCP server agents may already run (Sonar), and focused single-purpose tools covering one archy command each (pytest-impacted, uncycle).
 
