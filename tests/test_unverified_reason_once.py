@@ -120,7 +120,10 @@ def test_the_two_surfaces_differ_only_in_how_they_spell_the_flag(project: Path, 
 def test_check_text_prints_the_reason_as_two_lines(project: Path):
     out = _cli("check", str(project))
 
-    assert f"#   {CHECK_WHAT}.\n#   `archy check --contracts` {REMEDY}\n" in out
+    assert (
+        f"#   {UTIL_HINT}\n#   {API_HINT}\n"
+        f"#   {CHECK_WHAT}.\n#   `archy check --contracts` {REMEDY}\n"
+    ) in out
 
 
 def test_brief_text_speaks_of_the_brief_and_its_own_flag(project: Path):
