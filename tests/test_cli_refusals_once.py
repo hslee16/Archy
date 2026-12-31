@@ -73,6 +73,16 @@ def _project(root: Path, config: str) -> Path:
     return root
 
 
+def _project_with_bad_head(root: Path, config: str) -> Path:
+    """The config is good in the working tree and `config` at `HEAD`."""
+    _project(root, config)
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "the config"], check=True)
+    (root / "archy.yaml").write_text(LAYERS)
+    return root
+
+
 def _run(command: str, root: Path, monkeypatch: pytest.MonkeyPatch) -> Result:
     monkeypatch.chdir(root)
     return CliRunner().invoke(main, [command, ".", *ARGUMENTS.get(command, [])])
@@ -143,3 +153,35 @@ def test_every_exception_list_names_a_registered_command():
     )
 
     assert listed - set(main.commands) == set(), "a listed command no longer exists"
+
+
+AT_THE_REF = {
+    "a config that cannot be used": "layers: [oops\n",
+    "the size guard": LAYERS + "max_modules: 1\n",
+}
+
+
+@pytest.mark.parametrize("config", AT_THE_REF.values(), ids=AT_THE_REF.keys())
+def test_a_base_ref_that_cannot_be_scanned_is_reported_not_refused(
+    tmp_path: Path, monkeypatch, config: str
+):
+    """`score --compare-to` takes the error as the reason it did not compare. It is
+    the one place a refusal is caught below the group for a reason of its own."""
+    monkeypatch.chdir(_project_with_bad_head(tmp_path, config))
+
+    result = CliRunner().invoke(main, ["score", ".", "--compare-to", "HEAD"])
+
+    assert result.exit_code == 0, result.output
+    assert "NOT COMPARED" in result.stdout
+
+
+@pytest.mark.parametrize("config", AT_THE_REF.values(), ids=AT_THE_REF.keys())
+def test_diff_since_a_ref_that_cannot_be_scanned_is_refused(
+    tmp_path: Path, monkeypatch, config: str
+):
+    monkeypatch.chdir(_project_with_bad_head(tmp_path, config))
+
+    result = CliRunner().invoke(main, ["diff", ".", "--since", "HEAD"])
+
+    assert _is_one_line_refusal(result), (result.exit_code, result.exception, result.output)
+    assert "the project at 'HEAD' could not be scanned" in result.stderr
