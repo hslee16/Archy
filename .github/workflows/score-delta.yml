@@ -10,9 +10,17 @@ on:
 permissions:
   contents: read
 
+# A second push to a pull request cancels the first push's run (#1887). Every
+# other run (a push to main, the schedule) is alone in its group, so none is
+# cancelled and none waits: GitHub keeps only one pending run per group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   score-delta:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
