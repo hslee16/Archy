@@ -1139,17 +1139,32 @@ empirical results worth citing as direct support.
 ([arxiv:2602.20048][nav-paradox]). The paper introduces an
 MCP-based graph navigation tool (CodeCompass) shaped almost
 identically to archy's `archy_graph_*` family: static AST extraction
-of structural edges, queryable from an MCP client. The headline
-finding is that **larger LLM context windows do not eliminate the
-need for structural navigation**: failure shifts from retrieval
-capacity to *navigational salience*, where architecturally critical
-but semantically distant files are absent from the model's
-attention. The implication for archy is that `archy_graph(focus=...)`
-(bounded local neighborhood with edge metadata) and `archy_impact`
-(blast radius) are not redundant with a long-context model; they
-solve a distinct failure mode the model can't budget its way out
-of. This is direct external validation of archy's MCP surface and
-its category, not just its individual metrics.
+of structural edges, queryable from an MCP client.
+
+**Corrected after a full read (#1896).** This paragraph used to say the
+paper's headline finding was that larger context windows do not
+eliminate the need for structural navigation, and called it "direct
+external validation of archy's MCP surface". The paper does not show
+that. Context-window size was never varied ("All trials use
+claude-sonnet-4-5"); the "Navigation Paradox" is the hypothesis the
+paper sets out from, not a result.
+
+What it measured, on one repository and one model (30 tasks, 258
+trials): on its hidden-dependency task group the graph condition
+reached 99.4% file coverage against 76.2% (Vanilla) and 78.2% (BM25),
+and "When the tool was used, mean ACS was 99.5%"; when it was skipped,
+coverage was "indistinguishable from the Vanilla baseline". The agent
+skipped it often: "58.0% of Condition C trials made zero MCP calls",
+and the paper's own judgment is that "The 61% tool-ignore rate is the
+most practically significant finding in this study" (it carries both
+figures). The outcome is coverage, not correctness: "ACS does not
+measure implementation correctness".
+
+So the paper is evidence that a graph helps find non-obvious files
+*if something makes the agent use it*, and evidence against a pull
+surface being used unprompted. The second half is archy's own result
+(§14c.7 and [`WHAT_DIDNT_WORK.md`](../WHAT_DIDNT_WORK.md)): archy's
+pull surfaces went unused in its own runs too.
 
 **c.2. LocAgent ablation (ACL 2025)**
 ([aclanthology:2025.acl-long.426][locagent]). The paper builds a
@@ -1202,9 +1217,9 @@ since shipped: (1) call graph as a second edge type (LocAgent
 ablation §14c.2; shipped v0.16.0); (2) NCCD/propagation cost as a
 diagnostic and as a weighting input for `archy_impact` (MacCormack
 literature plus §c.3 mapping above; shipped v0.13.3); (3) a
-per-module risk composite that surfaces the "navigational salience"
-the Navigation Paradox paper §c.1 names as the residual failure mode
-after large context windows (shipped v0.14.0 as
+per-module risk composite, motivated at the time by the "navigational
+salience" the Navigation Paradox paper §c.1 hypothesises (the paper
+does not establish it; see the correction in §c.1) (shipped v0.14.0 as
 `archy_what_to_refactor_next(lens='structural')` / `edit_risk`). Detailed roadmap entries in
 [`FUTURE.md`](../FUTURE.md). The §c.4 paper below
 adds two more, both low-cost and both reusing the existing layer
