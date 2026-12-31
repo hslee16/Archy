@@ -4,7 +4,7 @@ archy runs git inside the repository it analyses, and that repository's own
 `.git/config` can tell git to start another program. Every call is built here so
 those settings are switched off in one place.
 
-archy:owns        git_command, git_env, run_git, run_git_text, scratch_index
+archy:owns        TextRun, git_command, git_env, run_git, run_git_text, scratch_index
 archy:mirrored-by git_env -> archy.gitlog, archy.hotspots,
                   run_git -> archy.gitcheckout, archy.gitcheckout_overlay,
                   archy.state_paths, run_git_text -> archy.coupling, archy.gitcheckout,
