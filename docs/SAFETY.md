@@ -253,6 +253,10 @@ following, and says why:
 - **`archy.yaml`** found by discovery must be a regular file of at most 1 MiB inside
   its repository. A `--config` you name yourself may live anywhere. Layer and file
   globs are limited to 512 characters.
+- **The container image** marks every directory safe for git
+  (`safe.directory '*'`), because it runs as root and a mounted checkout is the
+  host user's. git therefore reads a mounted repository's configuration there,
+  under the same switches as everywhere else (next item).
 - **git** runs with fsmonitor, hooks, external diff, textconv, signature checks and
   git-lfs, configured hooks and the repository's own filters switched off, and never fetches. A partial clone that
   is missing an object gets an error, and files that rely on a repository filter

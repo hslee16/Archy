@@ -43,10 +43,9 @@ def test_dockerfile_installs_git_for_history_commands():
 def test_dockerfile_trusts_a_mounted_checkout_owned_by_another_user():
     """The image runs as root; a bind mount on Linux is the host user's (#1886)."""
     text = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
-    commands = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
 
-    assert any(
-        re.search(r"git config --system --add safe\.directory '\*'", line) for line in commands
+    assert re.search(
+        r"^RUN git config --system --add safe\.directory '\*'$", text, flags=re.MULTILINE
     ), (
         "The image must mark every directory safe for git, or the history "
         "commands fail on a mounted checkout with 'dubious ownership'. See #1886."
