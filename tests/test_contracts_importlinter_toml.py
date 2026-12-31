@@ -23,8 +23,6 @@ def _at_least(package: str, minor: tuple[int, int]) -> bool:
 
 
 AT_2_18 = _at_least("import-linter", (2, 18))
-# The graph library decides this one, and an older import-linter can sit on a new grimp.
-GRIMP_CHECKS_OVERLAP = _at_least("grimp", (3, 21))
 needs_2_18 = pytest.mark.skipif(not AT_2_18, reason="import-linter 2.18 added it")
 
 _CONTRACT = (
@@ -232,20 +230,22 @@ def test_each_spelling_of_an_allowed_import_is_honoured_and_the_old_one_says_so(
     assert contract.warnings == warned
 
 
-def test_a_contract_whose_sides_overlap_is_checked_from_grimp_3_21_and_refused_before(
-    tmp_path: Path,
-):
-    """`pkg` holds `pkg.b`. Before grimp 3.21 the pair is refused; from 3.21 it is
-    checked, leaving out imports inside `pkg.b`, and finds `pkg.a -> pkg.b`."""
+def test_a_contract_whose_sides_overlap_is_checked_from_2_18(tmp_path: Path):
+    """`pkg` holds `pkg.b`, and `pkg.a` imports `pkg.b`. import-linter 2.11 refuses
+    the pair, 2.12 to 2.17 report the contract kept without checking it, and 2.18
+    checks it, leaving out imports inside `pkg.b`."""
     overlapping = (
         "[importlinter]\nroot_package = pkg\n"
         "[importlinter:contract:x]\nname = nothing reaches b\ntype = forbidden\n"
         "source_modules =\n    pkg\nforbidden_modules =\n    pkg.b\n"
     )
     project = _project(tmp_path, __importlinter=overlapping)
-    if not GRIMP_CHECKS_OVERLAP:
-        with pytest.raises(ContractsConfigError, match="shared descendants"):
+    if not _at_least("import-linter", (2, 12)):
+        with pytest.raises(ContractsConfigError, match=r"\.importlinter: Modules "):
             run_contracts(project)
+        return
+    if not AT_2_18:
+        assert run_contracts(project).broken == 0
         return
     result = run_contracts(project)
     assert result.broken == 1
