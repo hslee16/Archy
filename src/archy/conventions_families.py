@@ -420,19 +420,32 @@ def _module_scope_imports(body: list[ast.stmt]) -> Iterator[ast.ImportFrom]:
             )
 
 
+def _handed_on(f: _ModuleFacts) -> Iterator[tuple[str, str]]:
+    """`(name, source)` for each name one module binds, unrenamed, at module scope."""
+    # As `_collect_imports` has it: a package's `__init__` is its own package.
+    package = f.qualname if f.is_package else f.qualname.rpartition(".")[0]
+    for node in _module_scope_imports(f.body):
+        base = _resolve_relative(node.module, node.level, package)
+        yield from ((name, base) for name in _unrenamed(node) if base)
+
+
+def _unrenamed(node: ast.ImportFrom) -> list[str]:
+    """The names a `from x import ...` binds as they are spelt there; a star binds none."""
+    return [
+        alias.name
+        for alias in node.names
+        if alias.asname in (None, alias.name) and alias.name != "*"
+    ]
+
+
 def _passed_on(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
     """`(module, name) -> sources`: the `from source import name` statements at
     module scope that bind `name` under that same name, and so hand it to the
     module's importers. A later rebinding of the name is not read."""
     passed: dict[tuple[str, str], set[str]] = defaultdict(set)
     for f in facts:
-        # As `_collect_imports` has it: a package's `__init__` is its own package.
-        package = f.qualname if f.is_package else f.qualname.rpartition(".")[0]
-        for node in _module_scope_imports(f.body):
-            base = _resolve_relative(node.module, node.level, package)
-            for alias in node.names if base else ():
-                if alias.asname in (None, alias.name) and alias.name != "*":
-                    passed[(f.qualname, alias.name)].add(base)
+        for name, base in _handed_on(f):
+            passed[(f.qualname, name)].add(base)
     return passed
 
 
