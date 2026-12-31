@@ -181,6 +181,19 @@ def test_more_than_one_page_of_runs_is_read():
     assert rc.gate(rc.Repo(get, BASE), "abc", "main", rc.Pace(0, 1)) == []
 
 
+def test_a_commit_with_more_runs_than_are_read_is_an_error_not_a_pass():
+    """Or the required check could sit on a page that was never asked for."""
+    asked: list[str] = []
+
+    def get(url: str) -> object:
+        asked.append(url)
+        return RULES if "rules" in url else {"check_runs": [_run("other", "success")] * 100}
+
+    with pytest.raises(rc.ChecksError, match="more than 1000"):
+        rc.gate(rc.Repo(get, BASE), "abc", "main", rc.Pace(0, 1))
+    assert len(asked) == 11  # the rules, then ten pages
+
+
 @pytest.fixture(autouse=True)
 def _api_url(monkeypatch):
     monkeypatch.setenv("GITHUB_API_URL", "https://api.example")
