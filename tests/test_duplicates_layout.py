@@ -53,6 +53,8 @@ def test_the_variant_has_the_same_shape_and_size(old: str, new: str):
         ("(a,)", "a"),
         ('g(a, "k")', "g(a, 1)"),
         ("not (a and b)", "not a and b"),
+        ("a[b]", "a[b,]"),
+        ("g(a)(b)", "g(a, b)"),
     ],
 )
 def test_parentheses_that_change_meaning_still_change_the_shape(one: str, other: str):
@@ -66,3 +68,31 @@ def test_a_string_statement_that_is_not_first_still_counts():
     later = BASE.replace("    return x\n", '    """Words."""\n    return x\n')
 
     assert _shape(later) != _shape(BASE)
+
+
+@pytest.mark.parametrize(
+    ("one", "other"),
+    [
+        ("    case a:\n", "    case a,:\n"),
+        ("    case (1):\n", "    case (1,):\n"),
+    ],
+)
+def test_a_comma_that_makes_a_sequence_pattern_counts(one: str, other: str):
+    def shape(case: str) -> str:
+        return _shape(f"def f(a, b):\n    match b:\n    {case}            return 1\n")[0]
+
+    assert shape(one) != shape(other)
+
+
+@pytest.mark.parametrize("first", ['f"{a.save()}"', 'b"x"', 'F"{a}" "y"', '"x", b', "a.save()"])
+def test_a_first_statement_that_is_not_a_docstring_counts(first: str):
+    plain = "def f(a, b):\n    return b\n"
+
+    assert _shape(plain.replace("    return", f"    {first}\n    return")) != _shape(plain)
+
+
+@pytest.mark.parametrize("docstring", ['r"""Words."""', '"a" "b"'])
+def test_every_plain_string_form_of_a_docstring_is_skipped(docstring: str):
+    plain = "def f(a, b):\n    return b\n"
+
+    assert _shape(plain.replace("    return", f"    {docstring}\n    return")) == _shape(plain)

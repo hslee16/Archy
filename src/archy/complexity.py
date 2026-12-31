@@ -202,7 +202,7 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
             # Nested definitions get their own row; their branches and shape
             # must not inflate the enclosing function.
             continue
-        if n == docstring or _is_layout(n):
+        if n == docstring or t == "comment":
             continue
         if t in _STR_TYPES:
             tokens.append("STR")
@@ -216,15 +216,23 @@ def _walk_body_tokens(func_node) -> tuple[int, list[str]]:
     return count, tokens
 
 
-def _is_layout(node: Node) -> bool:
-    return node.type == "comment" or node.type in _SEPARATORS
-
-
 def _shape_children(node: Node) -> list[Node]:
-    """`node`'s children, without parentheses that only group."""
-    if node.type not in _GROUPED_TYPES:
-        return node.children
-    return [c for c in node.children if c.type not in _PARENS]
+    """`node`'s children, without the punctuation that only lays it out."""
+    dropped = _SEPARATORS
+    if node.type in _GROUPED_TYPES:
+        dropped = dropped | _PARENS
+    if _comma_makes_a_sequence(node):
+        dropped = dropped - {","}
+    return [c for c in node.children if c.type not in dropped]
+
+
+def _comma_makes_a_sequence(node: Node) -> bool:
+    """True where a lone element's comma changes the meaning: `x[a,]`, `case a,:`."""
+    if node.type == "subscript":
+        return len(node.children_by_field_name("subscript")) == 1
+    if node.type == "case_clause":
+        return sum(c.type == "case_pattern" for c in node.children) == 1
+    return node.type == "tuple_pattern" and len(node.named_children) == 1
 
 
 def _docstring_statement(body: Node) -> Node | None:
@@ -233,7 +241,17 @@ def _docstring_statement(body: Node) -> Node | None:
     if first is None or first.type != "expression_statement":
         return None
     value = first.named_children
-    return first if len(value) == 1 and value[0].type in _STR_TYPES else None
+    return first if len(value) == 1 and _is_plain_string(value[0]) else None
+
+
+def _is_plain_string(node: Node) -> bool:
+    """A string that runs no code when evaluated and is not bytes."""
+    if node.type == "concatenated_string":
+        return all(_is_plain_string(part) for part in node.named_children)
+    if node.type != "string":
+        return False
+    prefix = (node.children[0].text or b"").lower()
+    return not any(letter in prefix for letter in (b"b", b"f", b"t"))
 
 
 def _is_irrefutable_case(node: Node) -> bool:
