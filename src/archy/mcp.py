@@ -106,7 +106,7 @@ from collections.abc import Callable
 from functools import wraps
 
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, TypeAdapter, create_model
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from archy import __version__
 from archy.gitlog import argument_message
@@ -188,10 +188,18 @@ def _forbid_unknown_tool_arguments(server: Server) -> None:
     for tool in server._tool_manager.list_tools():
         meta = tool.fn_metadata
         old_model = meta.arg_model
-        strict_model = create_model(
+        # A plain subclass, not `create_model(__base__=..., __config__=...)`:
+        # pydantic refuses that pair before 2.11.4, and `mcp` admits 2.11.0,
+        # so the server died at startup on four releases the metadata allows
+        # (#1879).
+        strict_model = type(
             old_model.__name__,
-            __base__=old_model,
-            __config__=ConfigDict(arbitrary_types_allowed=True, extra="forbid"),
+            (old_model,),
+            {
+                # `type()` would otherwise record the metaclass's module, `abc`.
+                "__module__": __name__,
+                "model_config": ConfigDict(arbitrary_types_allowed=True, extra="forbid"),
+            },
         )
         meta.arg_model = strict_model
 

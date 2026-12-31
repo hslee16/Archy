@@ -9,10 +9,14 @@
 #   cli       the command modules and their renderers
 #   mcp       the MCP server, its tools and payloads; neither it nor cli imports the other
 #   entry     `archy.cli`, which registers the commands and launches the server
-#   install   the agent-config installer; imported only by the CLI
+#   install   the agent-config installer; imported only by the CLI (`cli_install`),
+#             so `entry` reaches it through that module and `mcp` not at all
 #
 # Lower layers must not depend on higher ones. `metrics` is the lowest layer
 # and `parser` may import it, so `parser -> metrics` is deliberately not forbidden.
+#
+# Every module is listed by name, so a new one is in no layer until it is added
+# here. `tests/test_own_layers.py` fails until it is (#1874).
 #
 # The root `archy` module (`__init__`, which holds `__version__`) is left out on
 # purpose: import-linter treats it as the parent of every other module, so a
@@ -68,6 +72,7 @@ layers:
       - "archy.history"
       - "archy.trend"
       - "archy.index"
+      - "archy.graph_ref_scan"
   policy:
     modules:
       - "archy.layer_spec"
@@ -137,6 +142,23 @@ layers:
       - "archy.smell_compare"
       - "archy.smell_diff"
       - "archy.watcher"
+      - "archy.affected_since"
+      - "archy.affected_workspace"
+      - "archy.contracts_copies"
+      - "archy.contracts_coverage"
+      - "archy.contracts_imports"
+      - "archy.contracts_options"
+      - "archy.contracts_sources"
+      - "archy.contracts_spellings"
+      - "archy.depth_chain"
+      - "archy.diff_score"
+      - "archy.diff_wire"
+      - "archy.gitcheckout_overlay"
+      - "archy.gitcheckout_unfiltered"
+      - "archy.scan_receipt"
+      - "archy.since_change"
+      - "archy.stale_baseline"
+      - "archy.strict_smells"
   cli:
     modules:
       - "archy.cli_app"
@@ -156,6 +178,8 @@ layers:
       - "archy.cli_render_graph"
       - "archy.cli_render_health"
       - "archy.cli_render_history"
+      - "archy.cli_render_contracts"
+      - "archy.cli_render_depth"
   mcp:
     modules:
       - "archy.mcp"
@@ -227,6 +251,8 @@ forbid:
   - {from: install,  to: cli}
   - {from: install, to: mcp}
   - {from: install, to: entry}
+  # The installer is the CLI's: `archy install` and `archy uninstall` (`cli_install`).
+  - {from: mcp, to: install}
 
 # Directories archy must not descend into -- all hold vendored external git
 # clones created by the bench harness, gitignored and absent in CI:
