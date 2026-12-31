@@ -33,7 +33,7 @@ from archy.simulate_rewrite import (
     build_scope,
     rewrite_module,
 )
-from archy.simulate_uses import UNREAD, Unshown, Uses, bindings_of, unshown_uses
+from archy.simulate_uses import UNREAD, Chain, Unshown, Uses, bindings_of, unshown_uses
 from archy.source_files import read_source_text
 
 SCRIPT_TARGET = "script or entry point target in pyproject.toml"
@@ -62,6 +62,8 @@ class _Project(BaseModel):
     # Imports the hand edits will write, kept apart from the statements that are
     # there: a later move renames them, and has nothing to say about their lines.
     added: dict[str, tuple[ImportRef, ...]] = {}
+    # The uses an earlier move listed, by the module's first name.
+    listed: dict[str, frozenset[tuple[int, Chain]]] = {}
 
     def names(self) -> set[str]:
         return {m.qualname for m in self.modules}
@@ -298,6 +300,7 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
     parses: dict[str, ParseResult] = {}
     added: dict[str, tuple[ImportRef, ...]] = {}
     sites: list[UnrewritableSite] = []
+    listed = dict(project.listed)
     for module in project.modules:
         done = rewrite_module(scope, module, project.parses[module.qualname])
         renamed = rename.apply(module.qualname)
@@ -311,6 +314,7 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
             )
         )
         unshown = _unshown(project, rename, module)
+        _keep(project, listed, module, unshown)
         parses[renamed] = done.result
         added[renamed] = (
             *_renamed(project.added.get(module.qualname, ()), rename),
@@ -338,8 +342,21 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         first_parses=project.first_parses,
         done=(*project.done, rename),
         added=added,
+        listed=listed,
     )
     return after, move
+
+
+def _keep(
+    project: _Project,
+    listed: dict[str, frozenset[tuple[int, Chain]]],
+    module: Module,
+    unshown: Unshown,
+) -> None:
+    """Remember the uses this move listed in `module`, under its first name."""
+    if unshown.listed:
+        first = project.origins[module.qualname].qualname
+        listed[first] = listed.get(first, frozenset()) | unshown.listed
 
 
 def _renamed(refs: tuple[ImportRef, ...], rename: Rename) -> tuple[ImportRef, ...]:
@@ -364,7 +381,8 @@ def _unshown(project: _Project, rename: Rename, module: Module) -> Unshown:
     if first is None or project.first is None:
         return Unshown()
     bound = bindings_of(project.first, first, project.first_parses[first.qualname])
-    uses = Uses(rename=rename, bindings=tuple(b.after(project.done) for b in bound))
+    seen = project.listed.get(first.qualname, frozenset())
+    uses = Uses(rename=rename, bindings=bound, done=project.done, listed=seen)
     if not uses.worth_reading():
         return Unshown()
     try:

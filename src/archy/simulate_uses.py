@@ -32,7 +32,8 @@ UNREAD = "source could not be read for uses through a parent package"
 
 
 class Binding(BaseModel):
-    """A local name an import statement binds, and the module it stands for.
+    """A local name an import statement binds, and the module it stands for, as
+    the file's text has it (before any move).
 
     `import a.b` binds `a`, and `imports` is then the module the statement names,
     `a.b`. It is empty for `import a.b as n` and `from a import b`, which bind the
@@ -45,40 +46,59 @@ class Binding(BaseModel):
     module: str
     imports: str = ""
 
-    def after(self, moves: tuple[Rename, ...]) -> Binding:
-        """The same binding once `moves` have renamed what it stands for."""
-        module, imports = self.module, self.imports
-        for move in moves:
-            module, imports = move.apply(module), move.apply(imports)
-        return self.model_copy(update={"module": module, "imports": imports})
+
+Chain = tuple[str, ...]
+
+
+def _head(name: str, depth: int) -> str:
+    """The first `depth` parts of a dotted name."""
+    return ".".join(name.split(".")[:depth])
 
 
 class Uses(BaseModel):
-    """What one module's text is checked against: a move and the names its imports bind."""
+    """What one module's text is checked against: the move, the moves before it,
+    the names the file's imports bind, and the uses an earlier move already listed.
+
+    The text spells every name as it was before the first move, so a dotted name
+    is read through the binding as written and then carried through `done`: that
+    is what it means when this move is made.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     rename: Rename
     bindings: tuple[Binding, ...]
+    done: tuple[Rename, ...] = ()
+    listed: frozenset[tuple[int, Chain]] = frozenset()
+
+    def _now(self, name: str) -> str:
+        for move in self.done:
+            name = move.apply(name)
+        return name
 
     def worth_reading(self) -> bool:
         """Whether any binding could give a use no import shows; most modules have none."""
-        return any(self._parent(b) or self._child(b) for b in self.bindings)
+        names = {self._now(n) for b in self.bindings for n in (b.module, b.imports) if n}
+        return any(self._near(name) for name in names)
 
-    def _parent(self, binding: Binding) -> bool:
-        """Bound to a package the moved module sits under."""
-        return self.rename.source.startswith(f"{binding.module}.")
+    def _near(self, name: str) -> bool:
+        """`name` is the moved module, above it or under it."""
+        return self.rename.covers(name) or self.rename.source.startswith(f"{name}.")
 
     def _child(self, binding: Binding) -> bool:
-        """A plain import of the moved module, binding a parent that stays behind."""
-        return self.rename.covers(binding.imports)
+        """A plain import of the moved module: the statement this move rewrites."""
+        return bool(binding.imports) and self.rename.covers(self._now(binding.imports))
 
-    def left(self, chain: list[str]) -> tuple[str, str] | None:
+    def left(self, chain: Chain, line: int) -> tuple[str, str] | None:
         """Why the dotted name `chain` is left to do by hand and the module the
-        hand edit will import, or None when nothing is left."""
+        hand edit will import, or None when nothing is left. A use an earlier
+        move listed is not left again: its hand edit wrote an import, and that
+        import is carried through the later moves."""
         held = [b for b in self.bindings if b.local == chain[0]]
+        if (line, chain) in self.listed:
+            return None
         # One name can be bound twice (`try: import a as m` / `except: import b as m`).
-        reached = [".".join([b.module, *chain[1:]]) for b in held]
+        reached = [self._now(".".join([b.module, *chain[1:]])) for b in held]
         moved = [used for used in reached if self.rename.covers(used)]
         if moved:
             return self._through_parent(held, moved[0])
@@ -88,19 +108,22 @@ class Uses(BaseModel):
         """The parent's name, when every statement that bound it is rewritten away."""
         if not held or not all(self._child(b) for b in held):
             return None
-        return (LOST_BINDING, held[0].module) if self._renamed_away(held[0]) else None
+        before, after = self._roots(held[0])
+        return (LOST_BINDING, before) if before != after else None
 
     def _through_parent(self, held: list[Binding], used: str) -> tuple[str, str] | None:
         """The moved module reached by attribute. An import of it under the same
         name is rewritten, and the use follows that import."""
-        if any(self.rename.covers(b.imports or b.module) for b in held):
+        if any(self.rename.covers(self._now(b.imports or b.module)) for b in held):
             return None
         return (PARENT_USE, self.rename.apply(used))
 
-    def _renamed_away(self, binding: Binding) -> bool:
-        """Whether the rewritten statement stops binding the parent's name."""
-        after = self.rename.apply(binding.imports)
-        return not after.startswith(f"{binding.module}.")
+    def _roots(self, binding: Binding) -> tuple[str, str]:
+        """The package the statement binds a name to, before and after this move."""
+        depth = len(binding.module.split("."))
+        now = self._now(binding.imports)
+        after = self.rename.apply(now)
+        return _head(now, depth), _head(after, depth)
 
 
 def _dotted(node: ast.expr) -> list[str]:
@@ -146,12 +169,14 @@ def _bound(ref: ImportRef, base: str) -> Iterator[Binding]:
 
 
 class Unshown(BaseModel):
-    """The places left to do by hand in one module, and the imports those edits add."""
+    """The places left to do by hand in one module, the imports those edits add,
+    and the uses they are, so that a later move does not list them again."""
 
     model_config = ConfigDict(frozen=True)
 
     sites: tuple[UnrewritableSite, ...] = ()
     imports: tuple[ImportRef, ...] = ()
+    listed: frozenset[tuple[int, Chain]] = frozenset()
 
 
 def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
@@ -165,15 +190,16 @@ def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError):
         return Unshown(sites=(UnrewritableSite(module=module, line=0, reason=UNREAD),))
-    found = {(line, uses.left(list(chain))) for chain, line in _chains(tree)}
-    left = sorted((line, *why) for line, why in found if why)
+    found = {(line, chain): uses.left(chain, line) for chain, line in _chains(tree)}
+    left = {use: why for use, why in found.items() if why}
     return Unshown(
         sites=tuple(
             UnrewritableSite(module=module, line=line, reason=reason)
-            for line, reason in sorted({(line, reason) for line, reason, _ in left})
+            for line, reason in sorted({(line, why[0]) for (line, _), why in left.items()})
         ),
         imports=tuple(
             ImportRef(module=needed, imported_names=(), is_relative=False, line=line)
-            for line, needed in sorted({(line, needed) for line, _, needed in left})
+            for line, needed in sorted({(line, why[1]) for (line, _), why in left.items()})
         ),
+        listed=frozenset(left),
     )

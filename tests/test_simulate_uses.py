@@ -9,7 +9,8 @@ import pytest
 
 from archy.graph import build_graph, internal_subgraph
 from archy.simulate_move import move_graph
-from archy.simulate_uses import LOST_BINDING, PARENT_USE, UNREAD
+from archy.simulate_rewrite import Rename
+from archy.simulate_uses import LOST_BINDING, PARENT_USE, UNREAD, Binding, Uses, unshown_uses
 
 BASE = {
     "pkg/__init__.py": "Y = 1\n",
@@ -264,3 +265,113 @@ def test_every_way_the_reader_gives_up_is_unread(tmp_path: Path, monkeypatch, fa
     monkeypatch.setattr("archy.simulate_uses.ast.parse", refuse)
     _, _, places = _moved(tmp_path, {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"})
     assert places == [("app.one", 0, UNREAD)]
+
+
+SUB = {"pkg/sub/__init__.py": "", "pkg/sub/b.py": "X = 1\n", "app/other.py": "import pkg.sub.b\n"}
+
+CHAINS = {
+    # `pkg.sub` is `other` by the second move, and `pkg.sub.b` is what it takes.
+    "under a package moved first": (
+        "import pkg.sub\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub", "other"), ("other.b", "zz")],
+        [[], [("app.one", 3, PARENT_USE)]],
+        "zz",
+    ),
+    # The hand edit of the first move wrote `import pkg.sub.d`; the second rewrites it.
+    "a move inside a package that then moves": (
+        "import pkg\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub.b", "pkg.sub.d"), ("pkg.sub", "other")],
+        [[("app.one", 3, PARENT_USE)], []],
+        "other.d",
+    ),
+    "there and back": (
+        "import pkg\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub.b", "zz"), ("zz", "pkg.sub.b")],
+        [[("app.one", 3, PARENT_USE)], []],
+        "pkg.sub.b",
+    ),
+    # Line 3 spells the module that left; only line 4 is the one now called `pkg.sub.b`.
+    "a name used again": (
+        "import pkg\n\nprint(pkg.sub.b.X)\nprint(pkg.c.X)\n",
+        [("pkg.sub.b", "zz"), ("pkg.c", "pkg.sub.b")],
+        [[("app.one", 3, PARENT_USE)], [("app.one", 4, PARENT_USE)]],
+        "pkg.sub.b",
+    ),
+    # The second move rewrites `import other.b`, and the use follows that import.
+    "its own import, under a package moved first": (
+        "import pkg.sub.b\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub", "other"), ("other.b", "zz")],
+        [[], []],
+        "zz",
+    ),
+    "two places from two moves, then the first module moves again": (
+        "import pkg\n\nprint(pkg.sub.b.X)\nprint(pkg.c.X)\n",
+        [("pkg.sub.b", "pkg.d"), ("pkg.c", "yy"), ("pkg.d", "ww")],
+        [[("app.one", 3, PARENT_USE)], [("app.one", 4, PARENT_USE)], []],
+        "ww",
+    ),
+    "the user moves, then the module moves again": (
+        "import pkg\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub.b", "pkg.d"), ("app.one", "app.uno"), ("pkg.d", "yy")],
+        [[("app.one", 3, PARENT_USE)], [], []],
+        "yy",
+    ),
+    "the user moves after its place was found": (
+        "import pkg\n\nprint(pkg.sub.b.X)\n",
+        [("pkg.sub.b", "zz"), ("app.one", "app.uno")],
+        [[("app.one", 3, PARENT_USE)], []],
+        "zz",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", CHAINS.values(), ids=CHAINS.keys())
+def test_a_dotted_name_means_what_the_moves_before_have_made_it(tmp_path: Path, case: tuple):
+    """The text never changes, so each name is read as written and carried
+    through the moves already made. A place is named once, by the move that
+    found it, and the import its hand edit writes follows the later moves."""
+    source, moves, listed, edge = case
+    after, places = _two_moves(tmp_path, {**SUB, "app/one.py": source}, *moves)
+    user = "app.uno" if ("app.one", "app.uno") in moves else "app.one"
+    assert places == listed
+    assert edge in after.successors(user)
+
+
+def test_a_lost_parent_is_named_once_however_far_the_child_then_moves(tmp_path: Path):
+    files = {"app/three.py": "import pkg.b\n\nprint(pkg.Y)\n"}
+    after, places = _two_moves(tmp_path, files, ("pkg.b", "zz"), ("zz", "yy"))
+    assert places == [[("app.three", 3, LOST_BINDING)], []]
+    assert set(after.successors("app.three")) == {"yy", "pkg"}
+
+
+def test_an_import_of_the_moved_module_beside_one_of_its_parent_covers_the_use(tmp_path: Path):
+    """`import pkg` and `import pkg.b` both bind `pkg`; the second is rewritten."""
+    _, _, places = _moved(tmp_path, {"app/one.py": "import pkg\nimport pkg.b\n\nprint(pkg.b.X)\n"})
+    assert places == []
+
+
+def test_a_relative_import_is_read_from_where_the_file_first_was(tmp_path: Path):
+    """`from . import sub` in `pkg/d.py` binds `pkg.sub`, wherever `pkg.d` has gone."""
+    files = {**SUB, "other/__init__.py": "", "pkg/d.py": "from . import sub\n\nprint(sub.b.X)\n"}
+    after, places = _two_moves(tmp_path, files, ("pkg.d", "other.d"), ("pkg.sub.b", "zz"))
+    assert places[1] == [("other.d", 3, PARENT_USE)]
+    assert "zz" in after.successors("other.d")
+
+
+def test_a_moved_file_that_cannot_be_read_is_named_as_it_is_now_called(tmp_path: Path, monkeypatch):
+    def refuse(path, **_):
+        raise OSError("gone")
+
+    monkeypatch.setattr("archy.simulate_move.read_source_text", refuse)
+    files = {"app/one.py": "import pkg\n\nprint(pkg.b.X)\n"}
+    _, places = _two_moves(tmp_path, files, ("app.one", "app.uno"), ("pkg.b", "zz"))
+    assert places[1] == [("app.uno", 0, UNREAD)]
+
+
+def test_one_line_adds_one_import_of_a_module():
+    uses = Uses(
+        rename=Rename(source="pkg.b", target="zz"),
+        bindings=(Binding(local="pkg", module="pkg"), Binding(local="p", module="pkg")),
+    )
+    found = unshown_uses(uses, "app.one", "print(pkg.b, p.b)\nprint(pkg.b)\n")
+    assert [(ref.module, ref.line) for ref in found.imports] == [("zz", 1), ("zz", 2)]
