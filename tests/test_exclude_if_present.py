@@ -17,14 +17,15 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.contracts import _scanned_roots
 from archy.graph import UnmatchedExcludeWarning, build_graph, unmatched_excludes
-from archy.graph_models import LayerConfigError
+from archy.graph_models import IfPresent, LayerConfigError
 from archy.layers_config import load_config
 from archy.mcp_runs_check import run_check, run_score
+from archy.mcp_runs_core import _manager_cache_key
 from archy.ratchet import RulesFingerprint, weakened_rules
 from archy.scan_config import graph_kwargs
 
-REPO = Path(__file__).resolve().parent.parent
 LAYERS = "layers:\n  app:\n    modules: [pkg.**]\n"
 TYPO = "'migraitons' matches no directory"
 
@@ -185,9 +186,51 @@ def test_the_package_is_not_offered_for_an_entry_it_merely_resembles(tmp_path: P
     assert "Did you mean" not in message
 
 
-def test_archys_own_config_names_no_missing_directory():
-    """The bench caches are gitignored, so a clean checkout has none of them."""
-    config = load_config(REPO / "archy.yaml")
+def test_a_transposed_short_name_is_still_offered(tmp_path: Path):
+    """`scr` against `src` scores 0.667: under the old bar's reach, and kept."""
+    root = _project(tmp_path, exclude=("scr",))
+    (root / "src").mkdir()
 
-    assert {"replay_cache", "repo_cache", "cache"} <= set(config.exclude_if_present)
-    assert unmatched_excludes(REPO, **graph_kwargs(REPO)) == ()
+    (message,) = unmatched_excludes(root, **graph_kwargs(root))
+
+    assert "Did you mean 'src'?" in message
+
+
+def test_the_warning_names_the_other_list(tmp_path: Path):
+    root = _project(tmp_path)
+
+    (message,) = unmatched_excludes(root, **graph_kwargs(root))
+
+    assert "`exclude_if_present:`" in message
+
+
+@pytest.mark.parametrize("value", ["", "[]"])
+def test_an_empty_list_excludes_nothing(tmp_path: Path, value: str):
+    (tmp_path / "archy.yaml").write_text(f"{LAYERS}exclude_if_present: {value}\n")
+
+    assert load_config(tmp_path / "archy.yaml").exclude_if_present == ()
+
+
+def test_the_contracts_scan_leaves_the_directory_out(tmp_path: Path):
+    """`contracts` builds its own scan arguments from the config."""
+    root = _project(tmp_path, "vendored_cache")
+    (root / "vendored_cache").mkdir()
+    (root / "vendored_cache" / "__init__.py").write_text("")
+    scanned, _graph = _scanned_roots(root, load_config(root / "archy.yaml"), None)
+    (root / "archy.yaml").write_text(_yaml((), ()))
+    unexcluded, _graph = _scanned_roots(root, load_config(root / "archy.yaml"), None)
+
+    assert scanned == {"pkg"}
+    assert unexcluded == {"pkg", "vendored_cache"}
+
+
+def test_a_name_moved_between_the_lists_gets_its_own_mcp_manager(tmp_path: Path):
+    """An `IfPresent` equals its name, so the key has to carry which names are optional:
+    a reused manager would go on warning, or go on not warning, about the absence."""
+    required = _manager_cache_key(tmp_path, {"ignored_dirs": frozenset({"ghost"})})
+    optional = _manager_cache_key(tmp_path, {"ignored_dirs": frozenset({IfPresent("ghost")})})
+
+    assert required != optional
+    assert optional == _manager_cache_key(
+        tmp_path, {"ignored_dirs": frozenset({IfPresent("ghost")})}
+    )

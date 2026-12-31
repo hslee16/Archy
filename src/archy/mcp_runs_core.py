@@ -27,7 +27,7 @@ from archy.entrypoints import repo_root
 from archy.graph import build_graph, parse_project
 from archy.graph_assemble import internal_subgraph
 from archy.graph_discovery import discover_modules
-from archy.graph_models import DEFAULT_IGNORED_DIRS
+from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_ref_scan import is_scanning_ref
 from archy.layers_config import discover_config
 from archy.mcp_payloads import ScoreComponents
@@ -84,7 +84,7 @@ def _validate_weight(weight: str) -> None:
         raise ValueError(f"weight must be 'imports' or 'calls'; got {weight!r}")
 
 
-_ManagerKey = tuple[str, frozenset[str], tuple[str, ...]]
+_ManagerKey = tuple[str, frozenset[str], frozenset[str], tuple[str, ...]]
 
 
 _MANAGERS: dict[_ManagerKey, IndexManager] = {}
@@ -101,10 +101,16 @@ def _manager_cache_key(root: Path, kwargs: dict) -> _ManagerKey:
     them, so two calls with the same effective config share a manager while a
     call with a *different* config gets its own. Keying on ``root`` alone would
     pin the first config seen and silently ignore later kwargs.
+
+    Which names are `exclude_if_present:` entries is in the key too. An
+    `IfPresent` compares equal to its name, so without it a name moved from
+    one list to the other would reuse the manager that still warns, or still
+    stays quiet, about its absence.
     """
     ignored = frozenset(kwargs.get("ignored_dirs", DEFAULT_IGNORED_DIRS))
+    optional = frozenset(name for name in ignored if isinstance(name, IfPresent))
     extra = tuple(kwargs.get("extra_roots", ()))
-    return (str(root), ignored, extra)
+    return (str(root), ignored, optional, extra)
 
 
 def _project_root(path: Path) -> Path:

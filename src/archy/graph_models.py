@@ -3,8 +3,8 @@
 archy:owns        IfPresent, LayerConfigError, Module, QualnameCollisionError,
                   ScanTooLargeError, UnresolvedHint, effective_max_modules
 archy:mirrored-by IfPresent -> archy.graph_discovery, archy.layers_models,
-                  QualnameCollisionError -> archy.cli_app, archy.graph,
-                  archy.graph_discovery, bench.edge_names_budget,
+                  archy.mcp_runs_core, QualnameCollisionError -> archy.cli_app,
+                  archy.graph, archy.graph_discovery, bench.edge_names_budget,
                   effective_max_modules -> archy.graph, archy.scan_config
 """
 

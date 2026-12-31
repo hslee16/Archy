@@ -259,8 +259,8 @@ def _reject_excluded_both_ways(exclude: list[str], if_present: list[str], path: 
         named = ", ".join(repr(name) for name in both)
         raise LayerConfigError(
             f"{named} in {path} is in both `exclude` and `exclude_if_present`. Keep it in "
-            "`exclude` if the directory should always be there (a missing one is then "
-            "reported), in `exclude_if_present` if it may be absent."
+            "`exclude` if the directory should always be there, in `exclude_if_present` "
+            "if it may be absent."
         )
 
 

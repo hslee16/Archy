@@ -349,10 +349,11 @@ def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
     return [] if refused else sorted(entries)
 
 
-# How alike an entry and a directory name must be for the name to be offered. At
-# difflib's default of 0.6, `cache` was answered with "Did you mean 'archy'?", the
-# package itself (#1868); a transposition or a dropped letter scores 0.8 and up.
-_NEAR_ENOUGH = 0.75
+# How alike an entry and a directory name must be for the name to be offered.
+# `cache` against `archy` scores exactly 0.6, difflib's default bar, and was answered
+# with "Did you mean 'archy'?", the package itself (#1868). A transposition in a
+# three-letter name (`scr` for `src`) scores 0.667 and is still offered.
+_NEAR_ENOUGH = 0.65
 
 
 def _unmatched_message(entry: str, names: frozenset[str]) -> str:
@@ -363,7 +364,8 @@ def _unmatched_message(entry: str, names: frozenset[str]) -> str:
     hint = f" Did you mean {by_lower[near[0]]!r}?" if near else ""
     return (
         f"`exclude:` entry {entry!r} matches no directory, so it leaves nothing out; "
-        f"entries are directory names.{hint}"
+        f"entries are directory names.{hint} A directory that is only sometimes there "
+        "goes under `exclude_if_present:`."
     )
 
 
