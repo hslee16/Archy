@@ -323,7 +323,7 @@ def test_the_install_step_reads_the_same_input_the_python_step_validated():
 def test_the_default_python_is_one_ci_runs_the_suite_on():
     """3.10 is past its end of life; `ci.yml` passes 3.12 to this action."""
     assert ACTION["inputs"]["python-version"]["default"] == "3.12"
-    assert "| `python-version` | `3.12` |" in (ROOT / "docs" / "CI.md").read_text(encoding="utf-8")
+    assert "| `python-version` | `3.12` | " in (ROOT / "docs" / "CI.md").read_text(encoding="utf-8")
 
 
 def test_setup_uv_is_pinned_to_a_full_commit_sha():
