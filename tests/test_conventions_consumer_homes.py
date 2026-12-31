@@ -223,6 +223,48 @@ def test_a_module_named_in_full_is_itself_whatever_sits_beside_the_importer(tmp_
     ]
 
 
+def test_a_project_module_named_in_full_wins_over_the_script_beside(tmp_path: Path):
+    """`from pkg import walk` in `tools/a.py`, with a `tools/pkg.py` beside it: the
+    project's `pkg` is what the name says."""
+    files = {
+        "pkg.py": "def walk(node):\n    return None\n",
+        "a.py": "from pkg import walk\n",
+        "b.py": "from pkg import walk\n",
+    }
+    root = _scripts(tmp_path, files)
+    (root / "pkg" / "__init__.py").write_text("def walk(node):\n    return node\n")
+
+    assert _consumer_families(root) == [("walk", "pkg", {"tools.a", "tools.b"})]
+
+
+RELATIVE = {
+    # `from .tree` in `pkg/again.py` is `pkg.tree`.
+    "in a module": {"again.py": "from .tree import walk\n", "tree.py": "def walk(): pass\n"},
+    # `from .tree` in `pkg/again/__init__.py` is `pkg.again.tree`.
+    "in a package": {
+        "again/__init__.py": "from .tree import walk\n",
+        "again/tree.py": "def walk(): pass\n",
+    },
+}
+
+
+@pytest.mark.parametrize("files", RELATIVE.values(), ids=RELATIVE.keys())
+def test_a_relative_reexport_is_followed_from_where_it_is_written(
+    tmp_path: Path, files: dict[str, str]
+):
+    """`bush.py` defines `walk` too, so only following the re-export names a home."""
+    home = "pkg.again.tree" if "again/tree.py" in files else "pkg.tree"
+    files = files | {
+        "bush.py": "def walk(): pass\n",
+        "a.py": "from pkg.again import walk\n",
+        "b.py": "from pkg.again import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("walk", home, {"pkg.a", "pkg.again", "pkg.b"})
+    ]
+
+
 def test_a_bare_name_that_ends_two_modules_is_neither(tmp_path: Path):
     files = {
         "x/core.py": "def helper():\n    return 1\n",
