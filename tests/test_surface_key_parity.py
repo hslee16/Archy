@@ -538,6 +538,7 @@ CASES: list[Case] = [
                 "since_change",
                 "smells.not_compared",
                 "smells.worsened",
+                "strict.grown_cycles",  # no carried cycle took in a module
                 "strict.findings[].edges[].names",
                 "strict.layers_not_checked",
                 "strict.refused",
