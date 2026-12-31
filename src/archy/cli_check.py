@@ -45,6 +45,7 @@ from archy.contracts import (
     ContractsNotAvailable,
     run_contracts,
 )
+from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import LayerConfigError, ScanTooLargeError
@@ -266,7 +267,7 @@ def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
         return False, f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
-            reason = f"`--contracts` produced no transitive verdict ({error})."
+            reason = no_verdict(cli_handoff("check").flag, error)
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     return checked, reason
 

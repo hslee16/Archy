@@ -154,10 +154,16 @@ class StrictVerdict(BaseModel):
         return "\n".join([*lines, *(line for line in extra if line)])
 
     def _pattern_hints(self, scope: str | None) -> list[str]:
-        """Why the coverage line is as low as it is, under that line (#1876)."""
-        if scope is None or self.coverage is None:
+        """A pattern that matches a package and none of its modules (#1876).
+
+        Indented under the coverage line it explains. Without a `forbid` rule
+        there is no such line, and the hints stand on their own: the payload
+        carries them either way, and text must not say less than it does.
+        """
+        if self.coverage is None:
             return []
-        return [f"  {hint.advice()}" for hint in self.coverage.exact_pattern_hints]
+        indent = "  " if scope else ""
+        return [f"{indent}{hint.advice()}" for hint in self.coverage.exact_pattern_hints]
 
     def _pass_line(self, carried: str) -> str:
         not_checked = self.layers_not_checked

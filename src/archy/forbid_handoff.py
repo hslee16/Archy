@@ -2,10 +2,13 @@
 
 It was written once per surface, four times in all, and the copies drifted:
 `archy brief` said "this check" though brief runs no check, and pointed at
-`archy check --contracts` (#1876). Every surface now builds it here.
+`archy check --contracts` (#1876). `check` and `brief` build it here, on the
+command line and over MCP, and so does the variant for a transitive pass that
+was asked for and produced no verdict.
 
-archy:owns        Handoff, UnverifiedForbid
+archy:owns        Handoff, UnverifiedForbid, no_verdict
 archy:mirrored-by Handoff -> archy.cli_render_check, archy.mcp_runs_brief,
+                  archy.mcp_runs_check, no_verdict -> archy.cli_check,
                   archy.mcp_runs_check
 """
 
@@ -24,6 +27,11 @@ _TOO_LITTLE = {
         "of the graph to verify them"
     ),
 }
+
+
+def no_verdict(flag: str, error: str | None) -> str:
+    """That `flag` was passed and answered nothing, with what stopped it."""
+    return f"{flag} produced no transitive verdict ({error})."
 
 
 class UnverifiedForbid(NamedTuple):
@@ -48,10 +56,7 @@ class UnverifiedForbid(NamedTuple):
         Naming the flag as the remedy to a caller who just used it sends them
         round a loop they have been through, so this says what stopped it.
         """
-        return (
-            f"{self.declared} and still unverified: {self.flag} produced no "
-            f"transitive verdict ({error})."
-        )
+        return f"{self.declared} and still unverified: {no_verdict(self.flag, error)}"
 
 
 class Handoff(NamedTuple):

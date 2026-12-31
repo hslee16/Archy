@@ -17,10 +17,12 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.diff import DiffReport
 from archy.layers_models import ExactPatternHint
 from archy.mcp_runs_brief import archy_brief
 from archy.mcp_runs_check import archy_check
 from archy.mcp_runs_diff import run_diff
+from archy.ratchet import StrictVerdict
 from tests.git_helpers import git, init_git_repo
 
 CHECK_WHAT = "1 forbid rule declared, but this check governs too little of the graph to verify them"
@@ -75,10 +77,10 @@ def _cli(*argv: str) -> str:
     return result.stdout
 
 
-def _cli_reason(command: str, project: Path) -> str:
+def _cli_reason(command: str, project: Path, *flags: str) -> str:
     """The reason from a separate process, so it shares no state with the MCP call."""
     done = subprocess.run(
-        [sys.executable, "-m", "archy", command, str(project), "--format", "json"],
+        [sys.executable, "-m", "archy", command, str(project), "--format", "json", *flags],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -87,9 +89,17 @@ def _cli_reason(command: str, project: Path) -> str:
     return json.loads(done.stdout)["transitive_unverified_reason"]
 
 
-def _mcp_reason(command: str, project: Path) -> str:
+def _mcp_reason(command: str, project: Path, *, contracts: bool = False) -> str:
     tool = {"check": archy_check, "brief": archy_brief}[command]
-    return tool(str(project)).model_dump()["transitive_unverified_reason"]
+    return tool(str(project), contracts=contracts).model_dump()["transitive_unverified_reason"]
+
+
+def _without_a_verdict(project: Path) -> str:
+    """Give the project a contracts config import-linter cannot use; what it then says."""
+    pytest.importorskip("importlinter")
+    config = project / ".importlinter"
+    config.write_text("[importlinter]\nroot_package = nosuchpkg\n")
+    return f"{config}: Could not find package 'nosuchpkg' in your Python path."
 
 
 @pytest.mark.parametrize("command", ["check", "brief"])
@@ -114,6 +124,39 @@ def test_the_two_surfaces_differ_only_in_how_they_spell_the_flag(project: Path, 
     assert flag in on_the_command_line
     assert on_the_command_line.replace(flag, f"archy_{command}(contracts=True)") == _mcp_reason(
         command, project
+    )
+
+
+@pytest.mark.parametrize("command", ["check", "brief"])
+def test_a_pass_that_gave_no_verdict_is_named_by_its_own_flag_on_each_surface(
+    project: Path, command: str
+):
+    """`archy_check` kept a fifth copy of this one, without the count of rules."""
+    error = _without_a_verdict(project)
+    still = "1 forbid rule declared and still unverified:"
+    tail = f"produced no transitive verdict ({error})."
+
+    on_the_command_line = _cli_reason(command, project, "--contracts")
+    over_mcp = _mcp_reason(command, project, contracts=True)
+
+    assert Path(error.split(": ")[0]).is_file()
+    assert on_the_command_line == f"{still} `archy {command} --contracts` {tail}"
+    assert over_mcp == f"{still} archy_{command}(contracts=True) {tail}"
+
+
+def test_with_no_rule_declared_the_pass_that_gave_no_verdict_still_names_the_command(
+    project: Path,
+):
+    (project / "archy.yaml").write_text('layers:\n  util:\n    modules: ["pkg.util"]\n')
+    error = _without_a_verdict(project)
+    opening = "no rule is declared, so no rule here can fire."
+    tail = f"produced no transitive verdict ({error})."
+
+    assert _cli_reason("check", project, "--contracts") == (
+        f"{opening} `archy check --contracts` {tail}"
+    )
+    assert _mcp_reason("check", project, contracts=True) == (
+        f"{opening} archy_check(contracts=True) {tail}"
     )
 
 
@@ -162,6 +205,51 @@ def test_a_strict_diff_without_such_a_pattern_prints_no_hint(project: Path):
     assert f"  {API_HINT}\n" in out
 
 
+def test_without_a_forbid_rule_the_hints_stand_without_a_coverage_line(project: Path):
+    """The payload carries them in that case too, so text must not say less."""
+    (project / "archy.yaml").write_text('layers:\n  util:\n    modules: ["pkg.util"]\n')
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "no rule")
+
+    out = _cli("diff", str(project), "--since", "HEAD", "--strict")
+
+    assert "layer coverage:" not in out
+    assert f"\n{UTIL_HINT}\n" in out
+
+
+def test_the_hints_sit_between_the_coverage_line_and_the_other_notes(project: Path):
+    measured = run_diff(project, since="HEAD", strict=True)
+    assert isinstance(measured, DiffReport)
+    assert measured.strict is not None
+
+    verdict = StrictVerdict(
+        baseline="base",
+        coverage=measured.strict.coverage,
+        forbid_rules=1,
+        forbid_rules_checkable=1,
+        rules_hint="RULES",
+        smells_unchecked="SMELLS",
+    )
+
+    assert verdict.model_dump()["reason"].split("\n")[1:] == [
+        "layer coverage: 0 of 4 internal edges governed",
+        f"  {UTIL_HINT}",
+        f"  {API_HINT}",
+        "RULES",
+        "SMELLS",
+    ]
+
+
+def test_a_refused_verdict_carries_no_hint(project: Path):
+    measured = run_diff(project, since="HEAD", strict=True)
+    assert isinstance(measured, DiffReport)
+    assert measured.strict is not None
+
+    refused = StrictVerdict(baseline="base", coverage=measured.strict.coverage, refused="why")
+
+    assert refused.model_dump()["reason"] == "strict diff refused against base: why"
+
+
 def _hint(*descendants: str) -> ExactPatternHint:
     return ExactPatternHint(
         layer="core",
@@ -182,6 +270,15 @@ def test_advice_names_three_descendants_in_full():
     assert _hint("app.core.a", "app.core.b", "app.core.c").advice() == (
         "layer 'core' matches app.core exactly; 3 descendant modules are unlayered "
         '(app.core.a, app.core.b, app.core.c). Did you mean "app.core.**"?'
+    )
+
+
+def test_advice_counts_one_beyond_the_three_it_shows():
+    advice = _hint("app.core.a", "app.core.b", "app.core.c", "app.core.d").advice()
+
+    assert advice == (
+        "layer 'core' matches app.core exactly; 4 descendant modules are unlayered "
+        '(app.core.a, app.core.b, app.core.c, ... (+1 more)). Did you mean "app.core.**"?'
     )
 
 
