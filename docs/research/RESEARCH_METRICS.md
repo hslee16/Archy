@@ -1164,8 +1164,8 @@ an explicit system prompt instruction to call get_architectural_context
 before editing any file, 58.0% of Condition C trials made zero MCP
 calls". The non-use is all in two groups. Adoption was 22.2% (6/27) on
 G1, 0.0% (0/30) on G2 and, after the prompt change, 100% (31/31) on G3,
-the hidden-dependency group and the only one where the tool raised
-coverage. The paper reads the G1 and G2 behaviour as "a rational
+the hidden-dependency group, which the headline coverage figure comes
+from. The paper reads the G1 and G2 behaviour as "a rational
 heuristic", since search alone already reaches about 80% there, and it
 marks the G2 zero as the problem, those tasks being what the tool was
 designed for. Over the whole condition, "When the tool was used, mean ACS was
