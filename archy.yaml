@@ -235,7 +235,10 @@ forbid:
 # Scoring them pollutes archy's self-score and spins for minutes on the ~40k
 # vendored `.py` files, and races the harness's concurrent `git checkout`s
 # (FileNotFoundError on files that vanish mid-scan). Matched by basename, so any
-# nested copy is skipped. Harmless in CI, where the directories do not exist.
+# nested copy is skipped. They exist only after a bench has run, so in CI each is
+# reported as an entry that matches no directory (#1577). They belong under
+# `exclude_if_present:` (#1868) and move there once a release that reads that key
+# is published: the installer E2E runs the published archy on this file.
 exclude:
   - replay_cache
   - repo_cache
