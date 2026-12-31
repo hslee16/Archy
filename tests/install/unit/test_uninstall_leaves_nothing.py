@@ -1,0 +1,188 @@
+"""Uninstall takes out what install put in: files, directories, keys and layout (#1885)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.install.merge import nothing_left
+from archy.install.writer import DryRunWriteSystem, RealWriteSystem
+
+
+@pytest.fixture
+def project(simulate_os, tmp_path) -> Path:
+    simulate_os("linux")
+    root = tmp_path / "project"
+    root.mkdir()
+    return root
+
+
+def _run(command: str, project: Path, *more: str) -> str:
+    args = [command, "--location", "local", "--project-root", str(project), "--yes", *more]
+    result = CliRunner().invoke(main, args, catch_exceptions=False)
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def _round_trip(project: Path, target: str = "all") -> None:
+    _run("install", project, "--target", target)
+    _run("uninstall", project, "--target", target)
+
+
+def _tree(root: Path) -> list[str]:
+    return sorted(str(p.relative_to(root)) for p in root.rglob("*"))
+
+
+def test_a_clean_project_is_empty_again_after_install_and_uninstall(project):
+    _run("install", project, "--target", "all")
+    made = _tree(project)
+    # The fixture has to make the leftovers the ticket lists, or this proves nothing.
+    assert {".mcp.json", ".codex/config.toml", ".cursor/rules", ".continue/mcpServers"} <= set(made)
+
+    _run("uninstall", project, "--target", "all")
+
+    assert _tree(project) == []
+
+
+def test_a_clean_home_keeps_no_config_file_after_a_global_round_trip(simulate_os):
+    home = simulate_os("linux").home
+    for command in ("install", "uninstall"):
+        result = CliRunner().invoke(main, [command, "--target", "all", "--yes"])
+        assert result.exit_code == 0, result.output
+        if command == "install":
+            assert (home / ".claude.json").exists()
+
+    assert [p for p in home.rglob("*") if p.is_file()] == []
+
+
+FOUR_SPACES = '{\n    "model": "x"\n}\n'
+TABS = '{\n\t"model": "x"\n}\n'
+NO_FINAL_NEWLINE = '{\n  "model": "x"\n}'
+
+
+@pytest.mark.parametrize("before", [FOUR_SPACES, TABS, NO_FINAL_NEWLINE])
+def test_a_file_that_was_there_comes_back_byte_for_byte(project, before):
+    settings = project / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(before, encoding="utf-8")
+
+    _run("install", project, "--target", "claude")
+    installed = settings.read_text(encoding="utf-8")
+    assert "mcp__archy__" in installed  # install did edit this file
+    indent = before.split('"model"')[0].split("\n")[1]
+    assert f'\n{indent}"permissions"' in installed  # and in the file's own indent
+    _run("uninstall", project, "--target", "claude")
+
+    assert settings.read_text(encoding="utf-8") == before
+
+
+def test_another_server_keeps_its_file_and_its_indent(project):
+    before = json.dumps({"mcpServers": {"other": {"command": "true"}}}, indent=4) + "\n"
+    (project / ".mcp.json").write_text(before, encoding="utf-8")
+
+    _round_trip(project, "claude")
+
+    assert (project / ".mcp.json").read_text(encoding="utf-8") == before
+
+
+def test_the_users_other_permission_keys_keep_the_table(project):
+    settings = project / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{\n  "permissions": {\n    "deny": [\n      "Bash"\n    ]\n  }\n}\n')
+
+    _round_trip(project, "claude")
+
+    assert json.loads(settings.read_text()) == {"permissions": {"deny": ["Bash"]}}
+
+
+def test_the_users_own_allow_rule_keeps_the_list(project):
+    settings = project / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{\n  "permissions": {\n    "allow": [\n      "Bash(ls)"\n    ]\n  }\n}\n')
+
+    _round_trip(project, "claude")
+
+    assert json.loads(settings.read_text()) == {"permissions": {"allow": ["Bash(ls)"]}}
+
+
+def test_a_toml_comment_keeps_the_codex_file(project):
+    config = project / ".codex" / "config.toml"
+    config.parent.mkdir()
+    config.write_text("# my notes\n", encoding="utf-8")
+
+    _round_trip(project, "codex")
+
+    assert config.read_text(encoding="utf-8").strip() == "# my notes"
+
+
+def test_a_directory_that_still_holds_something_stays(project):
+    mine = project / ".cursor" / "rules" / "mine.mdc"
+    mine.parent.mkdir(parents=True)
+    mine.write_text("my rule\n", encoding="utf-8")
+
+    _round_trip(project, "cursor")
+
+    assert _tree(project) == [".cursor", ".cursor/rules", ".cursor/rules/mine.mdc"]
+
+
+def test_the_project_directory_itself_is_never_removed(project):
+    """Nothing else is in it, so it is empty once uninstall is done, and it stays."""
+    _round_trip(project)
+
+    assert project.is_dir()
+    assert project.parent.is_dir()
+
+
+def test_a_dry_run_removes_no_file_and_no_directory(project):
+    _run("install", project, "--target", "all")
+    made = _tree(project)
+
+    _run("uninstall", project, "--target", "all", "--dry-run")
+
+    assert _tree(project) == made
+
+
+@pytest.mark.parametrize(
+    ("text", "suffix", "empty"),
+    [
+        ("{}", ".json", True),
+        ('{"mcpServers": {}}', ".json", True),
+        ('{"mcp": {}}', ".json", True),
+        ("", ".toml", True),
+        (" \n", ".toml", True),
+        ("# a comment\n", ".toml", False),
+        ('{"mcpServers": {"other": {}}}', ".json", False),
+        ('{"mcpServers": {}, "model": "x"}', ".json", False),
+        ('{"permissions": {}}', ".json", False),
+        ("[]", ".json", False),
+        ("not json", ".json", False),
+    ],
+)
+def test_only_an_empty_shell_counts_as_nothing_left(text, suffix, empty):
+    assert nothing_left(text, suffix) is empty
+
+
+def test_only_an_empty_directory_is_removed(tmp_path):
+    empty, full = tmp_path / "empty", tmp_path / "full"
+    empty.mkdir()
+    full.mkdir()
+    (full / "file").write_text("x")
+    real = RealWriteSystem()
+
+    assert real.remove_empty_dir(empty) is True
+    assert real.remove_empty_dir(full) is False
+    assert real.remove_empty_dir(tmp_path / "absent") is False
+    assert not empty.exists()
+    assert (full / "file").exists()
+
+
+def test_a_dry_run_write_system_removes_no_directory(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+
+    assert DryRunWriteSystem().remove_empty_dir(empty) is False
+    assert empty.is_dir()

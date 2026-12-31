@@ -197,9 +197,7 @@ def test_uninstall_after_shared_instruction_target_was_removed(simulate_os, entr
     assert claude.is_symlink()
     assert claude.readlink() == Path("AGENTS.md")
     assert not agents.exists()
-    assert (
-        "archy" not in json.loads((project / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]
-    )
+    assert not (project / ".mcp.json").exists()
 
 
 @pytest.mark.parametrize("entry", ["runner", "cli"])

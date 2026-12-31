@@ -22,6 +22,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from archy.install import paths
 from archy.install.base import (
     AgentAdapter,
     FileAction,
@@ -31,7 +32,7 @@ from archy.install.base import (
     render_plan,
     write_rendered,
 )
-from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command
+from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command, nothing_left
 from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import (
     DryRunWriteSystem,
@@ -201,6 +202,13 @@ def forced(adapters: list[AgentAdapter]) -> list[AgentAdapter]:
     return [_Forced(adapter) for adapter in adapters]
 
 
+def _or_deleted(content: str | None, path: Path) -> str | None:
+    """``content``, or none (delete) when only the shell install made is left (#1885)."""
+    if content is not None and nothing_left(content, path.suffix):
+        return None
+    return content
+
+
 def _render_uninstall(
     plan: list[FileAction],
     write_system: WriteSystem,
@@ -230,6 +238,7 @@ def _render_uninstall(
             continue
         if content == existing:
             continue  # nothing of archy's here: neither write nor list it (#1251)
+        content = _or_deleted(content, action.path)
         write_rendered([(action.path, content)], pending)
         rendered.append((action.path, content))
     return rendered
@@ -430,15 +439,38 @@ def run_uninstall(
     install seeded are the ones uninstall removes (pass it through unchanged).
     Reports the paths touched (stripped or deleted) in the same result shape.
     """
-    return _run_for_adapters(
+    ws = write_system if write_system is not None else RealWriteSystem()
+    result = _run_for_adapters(
         adapters,
         scope,
         project_root=project_root,
         seed_permissions=seed_permissions,
-        write_system=write_system,
+        write_system=ws,
         skip_refused=skip_refused,
         for_uninstall=True,
     )
+    root = local_root(project_root) if scope is Scope.LOCAL else paths.home()
+    _remove_emptied_dirs(result.all_paths(), Path(os.path.abspath(root)), ws)
+    return result
+
+
+def _remove_emptied_dirs(touched: list[Path], root: Path, write_system: WriteSystem) -> None:
+    """Remove the directories uninstall emptied, up to but never including ``root``.
+
+    Install makes `.cursor/rules` or `.continue/mcpServers` to hold a file, and
+    in a project an empty one left behind is clutter (#1885). Only a directory
+    below the project (or the home directory, for a global install) is tried,
+    and only an empty one goes.
+    """
+    for path in touched:
+        if not write_system.exists(path):
+            _remove_empty_parents(path, root, write_system)
+
+
+def _remove_empty_parents(path: Path, root: Path, write_system: WriteSystem) -> None:
+    for parent in Path(os.path.abspath(path)).parents:
+        if root not in parent.parents or not write_system.remove_empty_dir(parent):
+            break
 
 
 def print_config(

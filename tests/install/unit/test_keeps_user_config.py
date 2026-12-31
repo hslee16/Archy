@@ -34,11 +34,12 @@ def _put(path: Path, data: object) -> None:
 
 
 def _get(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    """The file as data; none when uninstall removed a file it had emptied (#1885)."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
 
 def _allow(home: Path) -> list[str]:
-    return _get(home / ".claude" / "settings.json")["permissions"]["allow"]
+    return _get(home / ".claude" / "settings.json").get("permissions", {}).get("allow", [])
 
 
 def _record(home: Path) -> Path:
@@ -112,7 +113,7 @@ def test_a_stanza_archy_wrote_for_either_shape_is_still_its_own(home, stanza):
 
     assert "--force" not in _run("install", "--target", "copilot", "--yes")
     _run("uninstall", "--target", "copilot", "--yes")
-    assert _get(home / ".copilot" / "mcp-config.json") == {"mcpServers": {}}
+    assert not (home / ".copilot" / "mcp-config.json").exists()
 
 
 def test_reinstalling_leaves_the_record_as_it_was(home):
@@ -146,7 +147,7 @@ def test_installing_over_an_older_install_adopts_its_rules(home):
     _run("install", "--target", "claude", "--yes")
     _run("uninstall", "--target", "claude", "--yes")
 
-    assert _allow(home) == []
+    assert not (home / ".claude" / "settings.json").exists()
 
 
 @pytest.mark.parametrize(
@@ -242,7 +243,7 @@ def test_a_bad_record_is_never_touched_and_the_rest_goes_ahead(home, make):
         assert output.count(f"{_record(home)}: not a permission record") == 1
         assert _state(home) == before
         assert _allow(home) == allowed
-        servers = _get(home / ".claude.json")["mcpServers"]
+        servers = _get(home / ".claude.json").get("mcpServers", {})
         assert ("archy" in servers) == (command == "install")
     assert "not a permission record" in _run("install", "--print-config", "claude", "--force")
     assert _state(home) == before
@@ -254,7 +255,7 @@ def test_the_entry_claude_mcp_add_writes_is_archys(home, extra):
 
     assert "--force" not in _run("install", "--target", "claude", "--yes")
     _run("uninstall", "--target", "claude", "--yes")
-    assert _get(home / ".claude.json") == {"mcpServers": {}}
+    assert not (home / ".claude.json").exists()
 
 
 def test_a_record_cannot_name_another_servers_rule(home):

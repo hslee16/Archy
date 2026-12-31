@@ -24,7 +24,7 @@ def _seed(path, text: str):
     return path
 
 
-def _claude_json(home, *, indent: int = 2, extra: str = "") -> None:
+def _claude_json(home, *, indent: int | None = 2, extra: str = "") -> None:
     """The other server's flat `apiKey` is its last line, so it sits directly
     above archy's inserted entry: any context line at all would carry it."""
     config = {
@@ -57,10 +57,10 @@ def test_print_config_shows_archys_entry_and_not_the_neighbouring_secret(simulat
 
 
 def test_a_file_the_writer_reformats_still_shows_only_archys_lines(simulate_os):
-    """4-space indent and a non-ASCII value: the writer rewrites both lines,
-    which a plain on-disk diff printed twice. They are counted, not shown."""
+    """A one-line file has no indent to keep (#1885), so the writer lays it out
+    again and the user's line is rewritten. That is counted, not shown."""
     fake = simulate_os("linux")
-    _claude_json(fake.home, indent=4, extra="-café")
+    _claude_json(fake.home, indent=None, extra="-café")
 
     out = _print_config()
 
@@ -197,13 +197,13 @@ def test_an_installed_entry_in_a_reformatted_file_prints_archy_not_the_user(simu
     path = fake.home / ".claude.json"
     config = json.loads(path.read_text())
     config["note"] = "rewritten by the client, not by archy"
-    path.write_text(json.dumps(config, indent=4) + "\n")
+    path.write_text(json.dumps(config) + "\n")
 
     out = _print_config()
 
     assert '+    "archy": {' in out
     assert "note" not in out
-    assert "install also changes" in out  # re-indenting every line changes more
+    assert "install also changes" in out  # laying one line out again changes more
 
 
 def test_raw_non_ascii_written_by_the_client_is_not_reported_as_a_change(simulate_os):

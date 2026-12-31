@@ -115,7 +115,7 @@ def test_auto_uninstall_skips_even_the_refused_clients_instructions(simulate_os,
     if dry_run:
         assert cursor.read_bytes() == installed
     else:
-        assert json.loads(cursor.read_bytes()) == {"mcpServers": {}}
+        assert not cursor.exists()
 
 
 @pytest.mark.parametrize("target", ["cursor,gemini", "all"])

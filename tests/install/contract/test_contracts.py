@@ -127,7 +127,7 @@ def _strip_each(adapter_id: str, simulate_os, scope: Scope = Scope.GLOBAL) -> di
 def test_stripped_claude_configs_parse_without_archy(simulate_os):
     files = _strip_each("claude", simulate_os)
     assert "archy" not in json.loads(files[".claude.json"]).get("mcpServers", {})
-    allow = json.loads(files["settings.json"])["permissions"]["allow"]
+    allow = json.loads(files["settings.json"]).get("permissions", {}).get("allow", [])
     assert not any(p in allow for p in permission_patterns())
 
 
