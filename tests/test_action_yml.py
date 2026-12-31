@@ -8,6 +8,7 @@ bash with a fake `archy` on PATH that records its argv.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -59,13 +60,24 @@ def _fake_bin(tmp_path: Path) -> Path:
         script = bin_dir / tool
         script.write_text(f'#!/bin/bash\nprintf \'%s\\n\' "$@" >> "{tmp_path}/{tool}.argv"\n')
         script.chmod(0o755)
-    # `gh` logs one call per line, and answers the comment listing with the id
-    # in FAKE_GH_EXISTING_ID (nothing when unset) and fails when FAKE_GH_FAIL is set.
+    # `gh` logs one call per line and fails when FAKE_GH_FAIL is set. `api user`
+    # answers FAKE_GH_LOGIN, and is refused when that is unset, as an installation
+    # token is. The comment listing answers the id in FAKE_GH_EXISTING_ID (nothing
+    # when unset), or, with FAKE_GH_COMMENTS naming a JSON file, what the real jq
+    # in FAKE_JQ selects from it with the filter the step passed.
     gh = bin_dir / "gh"
     gh.write_text(
         "#!/bin/bash\n"
         f'echo "$*" >> "{tmp_path}/gh.calls"\n'
         '[[ -n "${FAKE_GH_FAIL:-}" ]] && exit 1\n'
+        'if [[ "$*" == "api user"* ]]; then\n'
+        '  [[ -n "${FAKE_GH_LOGIN:-}" ]] || exit 1\n'
+        '  echo "$FAKE_GH_LOGIN"; exit 0\n'
+        "fi\n"
+        'if [[ "$*" == *--paginate* && -n "${FAKE_GH_COMMENTS:-}" ]]; then\n'
+        '  while (( $# )); do [[ "$1" == --jq ]] && filter="$2"; shift; done\n'
+        '  "$FAKE_JQ" -r "$filter" "$FAKE_GH_COMMENTS"; exit\n'
+        "fi\n"
         '[[ "$*" == *--paginate* ]] && { echo "${FAKE_GH_EXISTING_ID:-}"; exit 0; }\n'
         '[[ -n "${FAKE_GH_FAIL_WRITE:-}" ]] && exit 1\n'
         "exit 0\n"
@@ -209,9 +221,10 @@ def _comment(
 def test_the_comment_is_posted_once_when_none_exists(tmp_path: Path):
     result, calls = _comment(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert len(calls) == 2, calls
-    assert "--paginate repos/owner/repo/issues/7/comments" in calls[0]
-    assert calls[1].startswith("api -X POST repos/owner/repo/issues/7/comments")
+    assert len(calls) == 3, calls
+    assert calls[0] == "api user --jq .login"
+    assert "--paginate repos/owner/repo/issues/7/comments" in calls[1]
+    assert calls[2].startswith("api -X POST repos/owner/repo/issues/7/comments")
     body = (tmp_path / "runner" / "archy-score-comment.md").read_text()
     assert body.splitlines()[0] == "<!-- archy-score-compare -->"
     assert "the report" in body
@@ -220,8 +233,70 @@ def test_the_comment_is_posted_once_when_none_exists(tmp_path: Path):
 def test_the_existing_comment_is_updated_in_place(tmp_path: Path):
     result, calls = _comment(tmp_path, FAKE_GH_EXISTING_ID="4242")
     assert result.returncode == 0, result.stderr
-    assert len(calls) == 2, calls
-    assert calls[1].startswith("api -X PATCH repos/owner/repo/issues/comments/4242")
+    assert len(calls) == 3, calls
+    assert calls[2].startswith("api -X PATCH repos/owner/repo/issues/comments/4242")
+
+
+MARKER = "<!-- archy-score-compare -->"
+# Four comments on the pull request. Two start with the marker and were written
+# by an account a token could be (3 by a person, 4 by an App's bot). The other
+# two are the ones that must never be edited: a person who pasted the marker,
+# and a bot that only quotes it.
+COMMENTS = [
+    {"id": 1, "user": {"login": "alice", "type": "User"}, "body": f"{MARKER}\nmine"},
+    {"id": 2, "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": f"see {MARKER}"},
+    {"id": 3, "user": {"login": "octo-dev", "type": "User"}, "body": f"{MARKER}\nreport"},
+    {"id": 4, "user": {"login": "my-app[bot]", "type": "Bot"}, "body": f"{MARKER}\nreport"},
+]
+requires_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
+
+
+def _comment_among(
+    tmp_path: Path, comments: list[dict], login: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """Run the step against real comments, filtered by real jq; the write it made."""
+    listing = tmp_path / "comments.json"
+    listing.write_text(json.dumps(comments))
+    env = {"FAKE_GH_COMMENTS": str(listing), "FAKE_JQ": str(shutil.which("jq"))}
+    result, calls = _comment(tmp_path, FAKE_GH_LOGIN=login, **env)
+    assert result.returncode == 0, result.stderr
+    assert len(calls) == 3, calls
+    return result, calls[2]
+
+
+@requires_jq
+def test_a_personal_token_finds_the_comment_its_own_account_wrote(tmp_path: Path):
+    # #1892: the author was pinned to github-actions[bot], so with a personal
+    # token the earlier comment was never found and every push posted another.
+    _, write = _comment_among(tmp_path, COMMENTS, "octo-dev")
+    assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/3 ")
+
+
+@requires_jq
+def test_an_installation_token_finds_the_comment_a_bot_wrote(tmp_path: Path):
+    # No login: the token cannot name itself. Comment 4 is an App's, not the
+    # Actions bot's, and comment 2 (a bot quoting the marker) is passed over.
+    _, write = _comment_among(tmp_path, COMMENTS, "")
+    assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/4 ")
+
+
+@requires_jq
+def test_a_personal_token_never_edits_another_account_s_comment(tmp_path: Path):
+    _, write = _comment_among(tmp_path, COMMENTS, "someone-else")
+    assert write.startswith("api -X POST repos/owner/repo/issues/7/comments")
+
+
+@requires_jq
+def test_a_person_s_or_a_quoting_comment_is_never_edited(tmp_path: Path):
+    _, write = _comment_among(tmp_path, COMMENTS[:2], "")
+    assert write.startswith("api -X POST repos/owner/repo/issues/7/comments")
+
+
+@requires_jq
+def test_a_login_that_is_not_a_login_cannot_rewrite_the_filter(tmp_path: Path):
+    # Were it pasted into the filter, this one would select every comment (id 1).
+    _, write = _comment_among(tmp_path, COMMENTS, 'x" or true or "')
+    assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/4 ")
 
 
 @pytest.mark.parametrize("pr", ["", "7; id", "abc"])
@@ -250,7 +325,7 @@ def test_a_write_that_fails_warns_and_does_not_fail_the_job(tmp_path: Path, exis
     result, calls = _comment(tmp_path, FAKE_GH_FAIL_WRITE="1", FAKE_GH_EXISTING_ID=existing)
     assert result.returncode == 0, result.stderr
     assert "::warning::" in result.stdout
-    assert len(calls) == 2, "the write must have been attempted"
+    assert len(calls) == 3, "the write must have been attempted"
 
 
 def test_the_comment_step_runs_only_for_score_with_compare_to_and_comment_true():
