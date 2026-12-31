@@ -6,11 +6,12 @@ came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
                   guard_state_dir, guard_state_file, guard_state_output,
-                  is_unusable_path, printable, read_saved, reject_forging_strings,
-                  unusable_path_message
+                  is_unusable_path, loads_finite, printable, read_saved,
+                  reject_forging_strings, unusable_path_message
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
                   archy.mcp_runs_core, is_unusable_path -> archy.cli_app, archy.mcp,
+                  loads_finite -> archy.diff, archy.dsm_io,
                   printable -> archy.cli_render_common, archy.trend,
                   read_saved -> archy.diff, archy.dsm_io, archy.history,
                   reject_forging_strings -> archy.diff, archy.dsm_io,
@@ -20,6 +21,8 @@ archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
 from __future__ import annotations
 
 import errno
+import json
+import math
 from pathlib import Path
 from typing import TypeVar
 
@@ -104,6 +107,19 @@ def _forges_output(value: str) -> bool:
 def printable(value: str) -> str:
     """`value` as one inert piece of a text report: escaped when it could forge output."""
     return repr(value).replace("##[", "## [") if _forges_output(value) else value
+
+
+def loads_finite(text: str | bytes) -> object:
+    """`json.loads` that refuses `NaN`, `Infinity` and a literal too large for a
+    float, which would be computed with and printed as `+nan` or `-inf` (#1925)."""
+    return json.loads(text, parse_constant=_finite, parse_float=_finite)
+
+
+def _finite(literal: str) -> float:
+    value = float(literal)
+    if not math.isfinite(value):
+        raise ValueError(f"`{literal}` is not a finite number")
+    return value
 
 
 def reject_forging_strings(path: Path, payload: _Payload) -> _Payload:

@@ -56,7 +56,13 @@ from archy.diff_sets import (
     sdp_violation_set_diff,
     violation_set_diff,
 )
-from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
+from archy.diff_wire import (
+    canonical,
+    expect_dict,
+    expect_float,
+    expect_int,
+    expect_list,
+)
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
 from archy.layers_match import match_layer
@@ -90,7 +96,7 @@ from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
 from archy.source_files import exists_or_refuse
-from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
+from archy.state_paths import guard_state_output, loads_finite, read_saved, reject_forging_strings
 from archy.strict_coverage import scope_fields
 
 
@@ -388,7 +394,7 @@ def _read_text(path: Path) -> str:
 
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
-        payload = json.loads(text)
+        payload = loads_finite(text)
     except (ValueError, RecursionError) as exc:
         # An integer past the str-digit limit is a bare ValueError; nesting too
         # deep to parse is a RecursionError (#1751).
