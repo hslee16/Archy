@@ -463,8 +463,8 @@ def _remove_emptied_dirs(touched: list[Path], root: Path, write_system: WriteSys
     and only an empty one goes.
     """
     for path in touched:
-        if not write_system.exists(path):
-            _remove_empty_parents(path, root, write_system)
+        # A file that is still there keeps its directory: only an empty one goes.
+        _remove_empty_parents(path, root, write_system)
 
 
 def _remove_empty_parents(path: Path, root: Path, write_system: WriteSystem) -> None:
