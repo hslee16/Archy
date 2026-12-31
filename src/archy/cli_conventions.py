@@ -118,8 +118,9 @@ from archy.scan_config import graph_kwargs, resolve_max_modules
     "check_headers",
     is_flag=True,
     default=False,
-    help="With --emit-headers, exit 1 if any header is missing or stale. For CI, so a "
-    "derived block cannot rot into a lie the way hand-written docs do.",
+    help="With --emit-headers, exit 1 if any header is missing or stale, and 2 if "
+    "there is no module to check. For CI, so a derived block cannot rot into a lie "
+    "the way hand-written docs do.",
 )
 @format_option()
 def conventions(
@@ -149,7 +150,8 @@ def conventions(
 
     Advisory on content. A bad `--top`/`--min-family`, a malformed
     archy.yaml or an oversized scan is a refusal and exits 2, as does a usage
-    error; `--emit-headers --check` exits 1 on stale headers.
+    error; `--emit-headers --check` exits 1 on stale headers and 2 when it
+    finds no module to check.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(min_family >= 2, "min-family", ">= 2", min_family)
@@ -426,13 +428,13 @@ def _emit_headers(
 
     `--check` exits 1 on a stale header and says which module, because a CI
     failure whose only content is "something drifted" costs a reader the same
-    investigation the check was supposed to save.
+    investigation the check was supposed to save. It refuses a tree with no
+    module to check: a wrong path in a workflow would otherwise pass for ever.
     """
     headers = _derive_headers_or_exit(report, path, include_tests=include_tests)
-    run = _sync_headers(headers, path, write=write, check=check)
-    if write or check:
-        errors = {**_unreadable(report, path), **run.errors}
-        run = run.model_copy(update={"errors": errors})
+    run = _header_run(report, path, headers, write=write, check=check)
+    if check:
+        _require_censused(run, report, path)
     if fmt == "json":
         click.echo(json.dumps(_headers_payload(run), indent=2, sort_keys=True))
     else:
@@ -449,6 +451,37 @@ def _derive_headers_or_exit(
         return compute_headers(report, path, modules, include_tests=include_tests)
     except (ScanTooLargeError, LayerConfigError) as exc:
         raise Refusal(str(exc)) from exc
+
+
+def _header_run(
+    report: ConventionsReport,
+    path: Path,
+    headers: tuple[ModuleHeader, ...],
+    *,
+    write: bool,
+    check: bool,
+) -> _HeaderRun:
+    """`_sync_headers`, with the modules the census could not open and how many it read."""
+    run = _sync_headers(headers, path, write=write, check=check)
+    errors = {**_unreadable(report, path), **run.errors} if write or check else run.errors
+    return run.model_copy(update={"errors": errors, "censused": report.modules_scanned})
+
+
+def _require_censused(run: _HeaderRun, report: ConventionsReport, path: Path) -> None:
+    """Refuse a check that read no module. One it could not open is an error, named later."""
+    if not (run.censused or run.errors):
+        raise Refusal(_nothing_censused(report, path))
+
+
+def _nothing_censused(report: ConventionsReport, path: Path) -> str:
+    """Why `--check` had nothing to check, and how to give it something when it can."""
+    reason = f"0 modules censused under {path}; no header was checked"
+    tests = report.partition.tests if report.partition else 0
+    if tests:
+        reason += f" ({tests} test module(s) set aside; --include-tests reads them)"
+    if report.unparsed_modules:
+        reason += f" ({len(report.unparsed_modules)} module(s) could not be parsed)"
+    return reason
 
 
 def _headers_failed(run: _HeaderRun, *, check: bool) -> bool:
@@ -478,6 +511,9 @@ class _HeaderRun(BaseModel):
     stale: tuple[str, ...]
     written: tuple[str, ...]
     errors: dict[str, str]
+    # Modules the census read. `headers` holds only those with something to
+    # derive or a block to remove, so it cannot say how much was looked at.
+    censused: int = 0
 
 
 def _sync_headers(
@@ -524,6 +560,7 @@ def _headers_payload(run: _HeaderRun) -> dict:
             for h in run.headers
             if not h.is_empty()
         ],
+        "censused": run.censused,
         "stale": list(run.stale),
         "written": list(run.written),
         "errors": run.errors,
@@ -542,12 +579,19 @@ def _echo_check_text(run: _HeaderRun) -> None:
             click.echo(f"#   {module}")
         click.echo("# `archy conventions --emit-headers --write` regenerates them.")
     elif not run.errors:
-        click.echo(f"# {len(run.headers)} header(s) match the tree.")
+        click.echo(_all_current_line(run))
     _echo_header_errors(run)
 
 
+def _all_current_line(run: _HeaderRun) -> str:
+    """A pass, saying how much it covered: no header to derive is not headers that match."""
+    if not run.headers:
+        return f"# {run.censused} module(s) censused, 0 need a header."
+    return f"# {run.censused} module(s) censused; {len(run.headers)} header(s) match the tree."
+
+
 def _echo_write_text(run: _HeaderRun) -> None:
-    click.echo(f"# wrote {len(run.written)} header(s) into {len(run.headers)} scanned module(s).")
+    click.echo(f"# wrote {len(run.written)} header(s) into {run.censused} scanned module(s).")
     _echo_header_errors(run)
 
 

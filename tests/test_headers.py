@@ -402,7 +402,7 @@ def test_write_names_refused_modules_and_continues(tmp_path: Path, fmt: str, doc
         assert payload["written"] == ["pkg.good"]
     else:
         assert f"#   pkg.bad: {reason}" in result.output
-        assert "wrote 1 header(s) into 2 scanned module(s)" in result.output
+        assert "wrote 1 header(s) into 3 scanned module(s)" in result.output
     assert (pkg / "bad.py").read_text() == source
     assert existing_block((pkg / "good.py").read_text()) == "archy:owns        good_fn"
 
