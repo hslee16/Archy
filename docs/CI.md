@@ -47,7 +47,7 @@ Inputs (all optional unless noted):
 | `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
 | `record` | `false` | `score`: append result to `.archy/history.jsonl`. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
 | `config` | (auto) | `check`: path to `archy.yaml` |
-| `python-version` | `3.10` | Python to install |
+| `python-version` | `3.12` | The Python archy is installed on and runs with. It must be one archy supports (3.10 or newer). What counts as a standard-library import follows this interpreter, so pin it if your score must not move when the default does |
 
 ## Pre-commit hook
 
