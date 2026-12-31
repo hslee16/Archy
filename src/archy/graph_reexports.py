@@ -106,7 +106,9 @@ def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
 ) -> dict[str, tuple[str, str]]:
     pkg_map: dict[str, tuple[str, str]] = {}
-    for ref in result.imports:
+    # A name bound both ways is the runtime import's, whichever is written last:
+    # the one under `if TYPE_CHECKING:` never runs (#1829).
+    for ref in sorted(result.imports, key=lambda ref: not ref.type_checking):
         source = _reexport_source(ref, package, internal_qualnames)
         if source is None:
             continue

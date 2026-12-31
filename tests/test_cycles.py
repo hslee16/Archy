@@ -280,16 +280,70 @@ def test_scan_cycles_leaves_out_a_type_checking_only_edge_and_counts_it(tmp_path
     assert on.excluded_type_checking_edges == 1
 
 
-def test_a_call_across_a_guarded_import_makes_the_edge_a_runtime_dependency(tmp_path: Path):
-    """A resolved call is a runtime reference, so the edge is not TYPE_CHECKING-only."""
-    g = _guarded_pair(
-        tmp_path,
-        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg import a\n"
-        "def f():\n    return a.go()\n",
-    )
+_GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from pkg import a\n"
+# Calls that cannot reach `pkg.a` when the program runs: nothing binds `a` then (#1828).
+NO_RUNTIME_CALL = {
+    "a call inside the guard": _GUARDED + "    a.go()\n",
+    "a call through a name only the guard binds": _GUARDED + "def f():\n    return a.go()\n",
+    "a runtime fallback that is no import": _GUARDED + "else:\n    a = object()\na.go()\n",
+}
+
+
+@pytest.mark.parametrize("b_source", NO_RUNTIME_CALL.values(), ids=NO_RUNTIME_CALL.keys())
+def test_a_call_only_a_type_checker_follows_leaves_the_edge_type_checking_only(
+    tmp_path: Path, b_source: str
+):
+    edge = _guarded_pair(tmp_path, b_source)["pkg.b"]["pkg.a"]
+    assert "call" in edge["kinds"], "fixture must reach the call edge"
+    assert edge["type_checking_only"] is True
+
+
+# Calls that do run against `pkg.a`: a runtime import binds the name they start from.
+RUNTIME_CALL = {
+    "a runtime import beside the guarded one": _GUARDED + "from pkg import a\na.go()\n",
+    "a runtime import written first": "from pkg import a\n" + _GUARDED + "a.go()\n",
+    "a call under the else of the guard": _GUARDED + "else:\n    from pkg import a\n    a.go()\n",
+    "the package is bound at runtime": "import pkg\n" + _GUARDED + "pkg.a.go()\n",
+}
+
+
+@pytest.mark.parametrize("b_source", RUNTIME_CALL.values(), ids=RUNTIME_CALL.keys())
+def test_a_call_that_runs_makes_the_edge_a_runtime_dependency(tmp_path: Path, b_source: str):
+    g = _guarded_pair(tmp_path, b_source)
     assert "call" in g["pkg.b"]["pkg.a"]["kinds"], "fixture must reach the call edge"
     assert g["pkg.b"]["pkg.a"]["type_checking_only"] is False
+    assert g["pkg.b"]["pkg.a"]["call_count"] == 1
     assert len(scan_cycles(g, exclude_type_checking=True).cycles) == 1
+
+
+def test_a_guarded_call_on_a_runtime_import_keeps_the_edge_a_runtime_one(tmp_path: Path):
+    """The import runs, so the edge does; the call under the guard is still counted on it."""
+    g = _guarded_pair(tmp_path, "from pkg import a\nif TYPE_CHECKING:\n    a.go()\n")
+    edge = g["pkg.b"]["pkg.a"]
+    assert (edge["type_checking_only"], edge["call_count"]) == (False, 1)
+
+
+def test_a_call_only_edge_under_the_guard_is_type_checking_only(tmp_path: Path):
+    """`import pkg` runs; `pkg.a.go()` under the guard is the only thing that names `pkg.a`."""
+    g = _guarded_pair(tmp_path, "import pkg\nif TYPE_CHECKING:\n    pkg.a.go()\n")
+    edge = g["pkg.b"]["pkg.a"]
+    assert (edge["kinds"], edge["type_checking_only"]) == (("call",), True)
+
+
+def test_a_name_bound_both_ways_is_called_where_the_runtime_import_points(tmp_path: Path):
+    """`X` is `real.X` when the program runs, though the guarded import is written last."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "real.py").write_text("def X(): ...\n")
+    (pkg / "stub.py").write_text("def X(): ...\n")
+    (pkg / "main.py").write_text(
+        "from pkg import real as m\nif TYPE_CHECKING:\n    from pkg import stub as m\nm.X()\n"
+    )
+    g = build_graph(tmp_path)
+    flags = {end: g["pkg.main"][end]["type_checking_only"] for end in ("pkg.real", "pkg.stub")}
+    assert flags == {"pkg.real": False, "pkg.stub": True}
+    assert g["pkg.main"]["pkg.real"]["call_count"] == 1
 
 
 def test_find_cycles_is_unchanged_by_type_checking_edges(tmp_path: Path):

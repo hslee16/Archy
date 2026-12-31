@@ -354,7 +354,13 @@ NEVER_RUNS = {
     "else after an elif not": "if other:\n    pass\nelif not TYPE_CHECKING:\n    pass\nelse:\n"
     + GUARD,
     "else of not, or": "if not TYPE_CHECKING or other:\n    pass\nelse:\n" + GUARD,
-    "else of while not": "while not TYPE_CHECKING:\n    pass\nelse:\n" + GUARD,
+    "else after not and an elif": "if not TYPE_CHECKING:\n    pass\nelif other:\n    pass\nelse:\n"
+    + GUARD,
+    "after a guard inside a guard": "if TYPE_CHECKING:\n    if TYPE_CHECKING:\n        pass\n"
+    + GUARD,
+    "a guard inside a branch above a guarded one": "if other:\n    if TYPE_CHECKING:\n    "
+    + GUARD
+    + "elif TYPE_CHECKING:\n    pass\n",
     "else of not and": "if not (TYPE_CHECKING and other):\n    pass\nelse:\n" + GUARD,
 }
 
@@ -379,6 +385,8 @@ CAN_RUN = {
     "elif before a later not": "if other:\n    pass\nelif other:\n"
     + GUARD
     + "elif not TYPE_CHECKING:\n    pass\n",
+    # Never reached either, but only an `if` is read: unsure answers "it runs".
+    "else of while not": "while not TYPE_CHECKING:\n    pass\nelse:\n" + GUARD,
     "else of a loop": "for a in b:\n    if not TYPE_CHECKING:\n        break\nelse:\n" + GUARD,
     "else of a try": "try:\n    pass\nexcept OSError:\n    pass\nelse:\n" + GUARD,
     "after the guard": "if TYPE_CHECKING:\n    pass\nimport x\n",
@@ -404,6 +412,12 @@ def test_a_local_import_under_the_guard_is_both_deferred_and_never_run():
     source = b"if TYPE_CHECKING:\n    def f():\n        import x\n"
     [ref] = parse_source(source).imports
     assert (ref.type_checking, ref.deferred) == (True, True)
+
+
+def test_a_call_is_flagged_when_its_branch_never_runs():
+    source = b"import m\nif TYPE_CHECKING:\n    m.a()\nelse:\n    m.b()\nm.c()\n"
+    flags = {call.chain: call.type_checking for call in parse_source(source).calls}
+    assert flags == {("a",): True, ("b",): False, ("c",): False}
 
 
 def test_a_name_bound_under_a_renamed_guard_is_not_a_module_binding():

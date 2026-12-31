@@ -13,6 +13,7 @@ import io
 import tokenize
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 from tree_sitter import Node, Query, QueryCursor
 
@@ -151,12 +152,13 @@ def parse_source(source: bytes) -> ParseResult:
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)
 
-    imports, guards = _marked_imports(captures, source)
+    imports, guards = _marked_imports(tree.root_node, captures, source)
 
     call_cursor = QueryCursor(_CALL_QUERY)
     call_captures = call_cursor.captures(tree.root_node)
     bound = _import_bound_names(imports)
-    found = ((node, _handle_call(node, source, bound)) for node in call_captures.get("call", []))
+    spots = _Spots(source, guards)
+    found = ((node, spots.call(node, bound)) for node in call_captures.get("call", []))
     # Type-checking imports too: a call resolves through those, though they bind nothing.
     named = frozenset(name for ref in imports for name in _names_bound_by(ref))
     calls = list(Shadowing(named).visible(tree.root_node, found))
@@ -180,11 +182,11 @@ def parse_source(source: bytes) -> ParseResult:
 
 
 def _marked_imports(
-    captures: dict[str, list[Node]], source: bytes
+    root: Node, captures: dict[str, list[Node]], source: bytes
 ) -> tuple[list[ImportRef], Guards]:
     """The import statements in line order, and the guards they spell out."""
     plain, froms = captures.get("import", []), captures.get("from_import", [])
-    guards = guards_of([*plain, *froms], source)
+    guards = guards_of(root, [*plain, *froms], source)
     found = [(node, _handle_import(node, source)) for node in plain]
     found += [(node, _handle_from_import(node, source)) for node in froms]
     imports = [marked for node, refs in found for marked in _mark_import(refs, node, guards)]
@@ -203,9 +205,7 @@ def _module_bindings(root: Node, source: bytes, guards: Guards) -> Iterator[tupl
         for name in _bound_here(node, source):
             yield name, node.start_point[0] + 1
         if node.type not in _NOT_THIS_NAMESPACE:
-            pending += reversed(
-                [child for child in node.named_children if not guards.switch_off(node, child)]
-            )
+            pending += reversed([child for child in node.named_children if not guards.cover(child)])
 
 
 def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
@@ -787,6 +787,20 @@ def _from_import_names(ref: ImportRef) -> tuple[str, ...]:
 def _plain_import_name(ref: ImportRef) -> str:
     alias = ref.imported_aliases[0] if ref.imported_aliases else None
     return alias or ref.module.split(".")[0]
+
+
+class _Spots(NamedTuple):
+    """What reading one site of a file needs: its bytes and its guards."""
+
+    source: bytes
+    guards: Guards
+
+    def call(self, node: Node, bound: frozenset[str]) -> CallRef | None:
+        """`_handle_call`, flagged `type_checking` when the call never runs."""
+        ref = _handle_call(node, self.source, bound)
+        if ref is None or not self.guards.cover(node):
+            return ref
+        return ref.model_copy(update={"type_checking": True})
 
 
 def _handle_call(node, source: bytes, bound: frozenset[str] = frozenset()) -> CallRef | None:

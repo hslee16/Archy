@@ -101,6 +101,9 @@ class CallRef(BaseModel):
     `('sub','foo')`. Calls whose function expression doesn't start with a
     bare identifier (subscript, lambda, nested call result, etc.) are
     dropped at parse time and never appear here. The line is 1-indexed.
+
+    `type_checking` is True when the call sits in a branch that never runs,
+    as `ImportRef.type_checking` is for an import (#1828).
     """
 
     model_config = ConfigDict(frozen=True)
@@ -108,6 +111,7 @@ class CallRef(BaseModel):
     head: str
     chain: tuple[str, ...]
     line: int
+    type_checking: bool = False
 
 
 class OpaqueImport(BaseModel):

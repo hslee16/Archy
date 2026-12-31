@@ -15,56 +15,44 @@ archy:owns        Guards, guards_of
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Iterator
 
-from tree_sitter import Node
+from tree_sitter import Node, Query, QueryCursor
+
+from archy.complexity import PY_LANGUAGE
 
 _FLAG = "TYPE_CHECKING"
 _HOMES = ("typing", "typing_extensions")
+_IFS = Query(PY_LANGUAGE, "(if_statement) @if")
 
 
 class Guards:
     """The spellings one file gives the flag, and the branches they switch off."""
 
-    def __init__(self, spellings: frozenset[str], source: bytes) -> None:
+    def __init__(self, spellings: frozenset[str], source: bytes, root: Node) -> None:
         self._spellings = spellings
         self._source = source
+        # Found once: asking each call's ancestors would cost its depth each time.
+        ifs = QueryCursor(_IFS).captures(root).get("if", [])
+        self._starts, self._ends = _spans(part for found in ifs for part in self._dead(found))
 
     def cover(self, node: Node) -> bool:
         """Whether `node` sits in a branch that never runs.
 
         A `def` in such a branch is never made, so its body never runs either.
         """
-        child, parent = node, node.parent
-        while parent is not None:
-            if self.switch_off(parent, child):
-                return True
-            child, parent = parent, parent.parent
-        return False
+        at = bisect_right(self._starts, node.start_byte) - 1
+        return at >= 0 and node.end_byte <= self._ends[at]
 
-    def switch_off(self, parent: Node, child: Node) -> bool:
-        """Whether `child` is a branch of `parent` that never runs."""
-        if parent.type == "else_clause":
-            return self._taken_before(parent)
-        if parent.type not in ("if_statement", "elif_clause"):
-            return False
-        if child != parent.child_by_field_name("consequence"):
-            return False
-        return self._never(parent.child_by_field_name("condition")) or self._taken_before(parent)
-
-    def _taken_before(self, clause: Node) -> bool:
-        """Whether a test above `clause` in its `if` is always true, so it is never reached."""
-        owner = clause.parent
-        if owner is None:
-            return False
-        # A loop or a `try` has an `else` too: only `while` has a test, and its
-        # `else` is not reached either while that test is always true.
-        above = [owner]
-        for other in owner.children_by_field_name("alternative"):
-            if other == clause:
-                break
-            above.append(other)
-        return any(self._always(branch.child_by_field_name("condition")) for branch in above)
+    def _dead(self, statement: Node) -> Iterator[Node]:
+        """The branches of one `if` that never run."""
+        skipped = False  # a test above is always true, so nothing below it is reached
+        for branch in (statement, *statement.children_by_field_name("alternative")):
+            test = branch.child_by_field_name("condition")
+            if skipped or self._never(test):
+                yield from _body(branch)
+            skipped = skipped or self._always(test)
 
     def _never(self, test: Node | None) -> bool:
         """Whether `test` is false whenever the program runs."""
@@ -101,12 +89,31 @@ class Guards:
 _COMPOUND = ("parenthesized_expression", "not_operator", "boolean_operator")
 
 
-def guards_of(imports: Iterable[Node], source: bytes) -> Guards:
-    """The guards of a file, given its import statements."""
+def _body(branch: Node) -> list[Node]:
+    """What a branch of an `if` runs: an `else` clause whole, or the block under a test."""
+    if branch.type == "else_clause":
+        return [branch]
+    body = branch.child_by_field_name("consequence")
+    return [] if body is None else [body]
+
+
+def _spans(parts: Iterable[Node]) -> tuple[list[int], list[int]]:
+    """The byte ranges of `parts` as starts and ends, one inside another dropped."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for part in sorted(parts, key=lambda part: part.start_byte):
+        if not ends or part.start_byte >= ends[-1]:
+            starts.append(part.start_byte)
+            ends.append(part.end_byte)
+    return starts, ends
+
+
+def guards_of(root: Node, imports: Iterable[Node], source: bytes) -> Guards:
+    """The guards of the file parsed to `root`, given its import statements."""
     spellings = {_FLAG, *(f"{home}.{_FLAG}" for home in _HOMES)}
     for statement in imports:
         spellings.update(_renamed_flags(statement, source))
-    return Guards(frozenset(spellings), source)
+    return Guards(frozenset(spellings), source, root)
 
 
 def _renamed_flags(statement: Node, source: bytes) -> Iterable[str]:
