@@ -15,6 +15,7 @@ from archy.graph import build_graph, internal_subgraph
 from archy.mcp_runs import run_simulate
 from archy.simulate import EdgeSpec, SimulateOptions, find_simulate_with_moves
 from archy.simulate_move import MoveRefused, move_graph
+from archy.simulate_uses import LOST_BINDING
 
 
 def _project(root: Path, files: dict[str, str]) -> Path:
@@ -336,13 +337,32 @@ def test_a_file_an_earlier_move_left_is_free_and_case_only_renames_work(tmp_path
 
 
 def test_edge_through_a_parent_the_import_bound_is_reported(tmp_path: Path):
+    """`pkg.g()` gave `u -> pkg`, and `import other.m` no longer binds `pkg`. The
+    place is named with its line (#1798), and the edge is kept for the hand edit."""
     files = {
         "pkg/__init__.py": "def g():\n    pass\n",
         "pkg/m.py": "",
         "u.py": "import pkg.m\npkg.g()\n",
     }
 
-    _, [move] = _moved(_project(tmp_path, files), ("pkg.m", "other.m"))
+    g, [move] = _moved(_project(tmp_path, files), ("pkg.m", "other.m"))
+
+    assert [(s.module, s.line, s.reason) for s in move.unresolved] == [("u", 2, LOST_BINDING)]
+    assert _out(g, "u") == {"other.m", "pkg"}
+
+
+def test_an_edge_lost_with_no_place_to_name_is_still_reported(tmp_path: Path):
+    """The same use in a file whose uses cannot be read (an unclosed bracket): the
+    edge `u -> pkg` is in the graph before and not after, and that alone is said."""
+    files = {
+        "pkg/__init__.py": "def g():\n    pass\n",
+        "pkg/m.py": "",
+        "u.py": "import pkg.m\npkg.g()\nprint(\n",
+    }
+    root = _project(tmp_path, files)
+    assert internal_subgraph(build_graph(root)).has_edge("u", "pkg")
+
+    _, [move] = _moved(root, ("pkg.m", "other.m"))
 
     assert ("u", "an import edge the rewrite could not carry over (an attribute path, say)") in (
         _reasons(move)

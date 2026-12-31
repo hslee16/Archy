@@ -28,10 +28,13 @@ from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
     AppliedMove,
     Rename,
+    Scope,
     UnrewritableSite,
     build_scope,
     rewrite_module,
 )
+from archy.simulate_uses import UNREAD, Unshown, Uses, bindings_of, unshown_uses
+from archy.source_files import read_source_text
 
 SCRIPT_TARGET = "script or entry point target in pyproject.toml"
 NOT_CARRIED = "an import edge the rewrite could not carry over (an attribute path, say)"
@@ -50,6 +53,8 @@ class _Project(BaseModel):
     parses: dict[str, ParseResult]
     # Files and directories the moves so far have taken away, free to move onto.
     freed: frozenset[Path] = frozenset()
+    # Where each module's source is on disk, whatever the moves so far renamed it to.
+    sources: dict[str, Path] = {}
 
     def names(self) -> set[str]:
         return {m.qualname for m in self.modules}
@@ -89,7 +94,8 @@ def move_graph(
     inputs = assembly_inputs(
         root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
     )
-    project = _Project(modules=modules, parses=parses)
+    sources = {m.qualname: m.path for m in modules if m.skipped is None}
+    project = _Project(modules=modules, parses=parses, sources=sources)
     applied: list[AppliedMove] = []
     for source, target in moves:
         project, move = _apply(project, _rename(project, (source, target), scan))
@@ -291,8 +297,10 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
                 }
             )
         )
-        parses[renamed] = done.result
-        sites.extend(done.sites)
+        unshown = _unshown(project, scope, module)
+        imports = (*done.result.imports, *unshown.imports)
+        parses[renamed] = done.result.model_copy(update={"imports": imports})
+        sites.extend((*done.sites, *unshown.sites))
     sites.extend(_all_names(project, rename))
     sites.extend(_bare_dirs(project, rename))
     packages = _new_packages(project, rename, paths)
@@ -309,8 +317,24 @@ def _apply(project: _Project, rename: Rename) -> tuple[_Project, AppliedMove]:
         modules=(*modules, *packages),
         parses=parses,
         freed=project.freed | _files_of(project, rename),
+        sources={rename.apply(name): path for name, path in project.sources.items()},
     )
     return after, move
+
+
+def _unshown(project: _Project, scope: Scope, module: Module) -> Unshown:
+    """Uses of the moved module in `module` that no import statement shows (#1798)."""
+    bindings = bindings_of(scope, module, project.parses[module.qualname])
+    uses = Uses(rename=scope.rename, bindings=bindings)
+    path = project.sources.get(module.qualname)
+    if path is None or not uses.worth_reading():
+        return Unshown()
+    try:
+        text = read_source_text(path, python_source=True)
+    except (OSError, ValueError, SyntaxError):
+        site = UnrewritableSite(module=module.qualname, line=0, reason=UNREAD)
+        return Unshown(sites=(site,))
+    return unshown_uses(uses, module.qualname, text)
 
 
 def _all_names(project: _Project, rename: Rename) -> list[UnrewritableSite]:
