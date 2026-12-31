@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 
 from archy.conventions_classes import ClassIndex, ClassKey
 from archy.conventions_collect import _assign_targets, _assigned_names, _ModuleFacts
@@ -394,18 +394,57 @@ def _definition_homes(facts: list[_ModuleFacts]) -> dict[str, set[str]]:
     return defined_in
 
 
-def _import_home(source: str, candidates: set[str]) -> str | None:
-    """The module a ``from source import name`` resolves to, or None if unclear."""
-    if source in candidates:
-        return source
-    if len(candidates) == 1:
-        # A relative import, or one written through a re-export. The
-        # name has one definition project-wide, so there is nothing to
-        # get wrong.
-        return next(iter(candidates))
-    # Ambiguous and unresolved. Saying nothing beats naming the
-    # wrong module, which is the failure this section causes most.
-    return None
+class _Homes:
+    """Where a ``from source import name`` leads, read from the project's own modules."""
+
+    def __init__(self, facts: list[_ModuleFacts]) -> None:
+        self._defined_in = _definition_homes(facts)
+        self._modules = {f.qualname for f in facts}
+        # What each module binds by `from X import name`, under that same name.
+        self._passes_on: dict[tuple[str, str], set[str]] = defaultdict(set)
+        for module, name, base in _from_imports(facts, renamed=False):
+            self._passes_on[(module, name)].add(base)
+
+    def _named(self, source: str, importer: str) -> str:
+        """The project module `source` means in `importer`: itself, or the file beside
+        the importer that a script imports by its bare name (`from _helpers import x`)."""
+        beside = f"{importer.rpartition('.')[0]}.{source}"
+        return beside if source not in self._modules and beside in self._modules else source
+
+    def of(self, source: str, name: str, importer: str) -> str | None:
+        """The module that defines the `name` that `importer` imports from `source`, or None.
+
+        `source` is followed only through modules of this project: itself if it
+        defines the name, else whatever it imports the name from (a re-export). An
+        import from `os` or `pathlib` is no import of the project's own `walk` or
+        `Path`, however unambiguous that name is project-wide (#1858). An unclear
+        answer is None: saying nothing beats naming the wrong module, which is the
+        failure this section causes most.
+        """
+        homes = self._defined_in.get(name, set())
+        seen: set[str] = set()
+        at = {self._named(source, importer)}
+        while at - seen:
+            seen |= at
+            if found := at & homes:
+                return next(iter(found)) if len(found) == 1 else None
+            at = {
+                self._named(base, module)
+                for module in at
+                for base in self._passes_on.get((module, name), ())
+            }
+        return None
+
+
+def _from_imports(
+    facts: list[_ModuleFacts], *, renamed: bool = True
+) -> Iterator[tuple[str, str, str]]:
+    """(module, name, source) for each `from source import name`, optionally leaving
+    out the ones an `as` renames."""
+    for f in facts:
+        for base, names, _relative in f.import_froms:
+            kept = (name for name, local in names if renamed or name == local)
+            yield from ((f.qualname, name, base) for name in kept)
 
 
 def _consumers(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
@@ -415,15 +454,13 @@ def _consumers(facts: list[_ModuleFacts]) -> dict[tuple[str, str], set[str]]:
     imported unambiguously; merging them into one family reports half its
     consumers against the wrong home, which is the same wrong answer one level up.
     """
-    defined_in = _definition_homes(facts)
+    homes = _Homes(facts)
     consumers: dict[tuple[str, str], set[str]] = defaultdict(set)
-    for f in facts:
-        for source, name in f.internal_imports:
-            candidates = defined_in.get(name)
-            home = _import_home(source, candidates) if candidates else None
-            # A module importing from itself is not a surface.
-            if home is not None and home != f.qualname:
-                consumers[(home, name)].add(f.qualname)
+    for importer, name, base in _from_imports(facts):
+        home = homes.of(base, name, importer)
+        # A module importing from itself is not a surface.
+        if home is not None and home != importer:
+            consumers[(home, name)].add(importer)
     return consumers
 
 

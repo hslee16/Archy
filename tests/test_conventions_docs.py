@@ -202,11 +202,10 @@ def test_consumer_family_reads_the_module_an_import_names(tmp_path: Path):
     assert set(fam.surfaces) == {"pkg.c", "pkg.d"}
 
 
-def test_consumer_family_stays_silent_when_the_home_is_ambiguous(tmp_path: Path):
-    """A relative import does not say which module it reached, so a colliding
-    name cannot be resolved. Saying nothing beats naming the wrong module:
-    this section exists to tell an agent what to wire, and a confident wrong
-    answer sends it to edit the wrong file."""
+def test_consumer_family_reads_the_module_a_relative_import_names(tmp_path: Path):
+    """A relative import says which module it reached once it is resolved, so a
+    name two modules define is no longer left out (it was, while the relative
+    form went unread; #1858)."""
     root = _new_project(
         tmp_path,
         {
@@ -216,7 +215,106 @@ def test_consumer_family_stays_silent_when_the_home_is_ambiguous(tmp_path: Path)
             "d.py": "from .b import foo\n",
         },
     )
-    assert not [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
+    [fam] = [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
+    assert (fam.stem, fam.module, set(fam.surfaces)) == ("foo", "pkg.b", {"pkg.c", "pkg.d"})
+
+
+OUTSIDE = {
+    "the standard library": "from os import walk\n",
+    "a third-party package": "from somewhere.else import walk\n",
+    "a project module that does not have it": "from pkg.other import walk\n",
+    "a project module that got it from outside": "from pkg.shim import walk\n",
+}
+
+
+@pytest.mark.parametrize("statement", OUTSIDE.values(), ids=OUTSIDE.keys())
+def test_an_import_of_the_same_name_from_elsewhere_is_no_consumer(tmp_path: Path, statement: str):
+    """`walk` is defined once in the project, and neither importer imports it from
+    there. Matching on the name alone made them a co-update set of `pkg.tree`, and
+    `--emit-headers` wrote that into the module (#1858)."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "other.py": "X = 1\n",
+        "shim.py": "from os import walk\n",
+        "a.py": statement + "def use_a():\n    return walk\n",
+        "b.py": statement + "def use_b():\n    return walk\n",
+    }
+    root = _new_project(tmp_path, files)
+
+    report = compute_conventions(root)
+
+    assert not [s for s in report.surfaces if s.kind == "consumer"]
+
+
+REACHES = {
+    "by its module": "from pkg.tree import walk\n",
+    "relatively": "from .tree import walk\n",
+    "through a module that passes it on": "from pkg.again import walk\n",
+    "through the package": "from pkg import walk\n",
+}
+
+
+@pytest.mark.parametrize("statement", REACHES.values(), ids=REACHES.keys())
+def test_an_import_that_reaches_the_definition_is_a_consumer(tmp_path: Path, statement: str):
+    """The control for the test above, and a re-export followed to its source."""
+    files = {
+        "__init__.py": "from .again import walk\n",
+        "tree.py": "def walk(node):\n    return node\n",
+        "again.py": "from pkg.tree import walk\n",
+        "a.py": statement + "def use_a():\n    return walk\n",
+        "b.py": statement + "def use_b():\n    return walk\n",
+    }
+    root = _new_project(tmp_path, files)
+
+    [fam] = [s for s in compute_conventions(root).surfaces if s.kind == "consumer"]
+
+    assert (fam.stem, fam.module) == ("walk", "pkg.tree")
+    assert {"pkg.a", "pkg.b"} <= set(fam.surfaces)
+
+
+def test_a_reexport_under_another_name_is_not_followed(tmp_path: Path):
+    """`pkg.again` binds `stroll`, not `walk`, so `from pkg.again import walk` finds none."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "again.py": "from pkg.tree import walk as stroll\n",
+        "a.py": "from pkg.again import walk\n",
+        "b.py": "from pkg.again import walk\n",
+    }
+
+    report = compute_conventions(_new_project(tmp_path, files))
+
+    assert not [s for s in report.surfaces if s.kind == "consumer"]
+
+
+def test_a_script_importing_the_file_beside_it_is_a_consumer(tmp_path: Path):
+    """A script run from its own directory imports its sibling by the bare name."""
+    files = {
+        "_helpers.py": "def walk(node):\n    return node\n",
+        "a.py": "from _helpers import walk\n",
+        "b.py": "from _helpers import walk\n",
+    }
+
+    [fam] = [
+        s
+        for s in compute_conventions(_new_project(tmp_path, files)).surfaces
+        if s.kind == "consumer"
+    ]
+
+    assert (fam.stem, fam.module, set(fam.surfaces)) == ("walk", "pkg._helpers", {"pkg.a", "pkg.b"})
+
+
+def test_import_cycles_between_reexports_end(tmp_path: Path):
+    files = {
+        "x.py": "from pkg.y import walk\n",
+        "y.py": "from pkg.x import walk\n",
+        "tree.py": "def walk(node):\n    return node\n",
+        "a.py": "from pkg.x import walk\n",
+        "b.py": "from pkg.x import walk\n",
+    }
+
+    report = compute_conventions(_new_project(tmp_path, files))
+
+    assert not [s for s in report.surfaces if s.kind == "consumer"]
 
 
 def test_consumer_family_ignores_a_widely_used_utility(tmp_path: Path):
