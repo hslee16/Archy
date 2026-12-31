@@ -19,11 +19,12 @@ fraction of the project that depends on `n`. This is the per-module
 "blast radius" for editing `n`, useful as an agent-facing diagnostic. The
 project-level value equals the mean of the per-module values.
 
-Empirically the most-validated single architectural metric in the
-defect-prediction literature: multiple Spearman-significant studies
-linking low propagation cost to lower bug rate and lower maintenance
-cost, starting with MacCormack-Rusnak-Baldwin (2006) and replicated in
-the 2026 architectural-technical-debt literature.
+Propagation cost is MacCormack, Rusnak and Baldwin's (2006) measure of how
+far a change can spread. That paper compares designs and has no defect or
+maintenance outcome. The evidence that coupling of this kind tracks
+maintenance effort is correlational and per component (MacCormack and
+Sturtevant 2016, two systems); archy reports the number as a diagnostic
+and makes no defect claim.
 
 See `docs/research/RESEARCH_METRICS.md` section 3 for the relationship to Lakos's
 NCCD (same metric family, different normalization).
