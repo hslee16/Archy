@@ -575,3 +575,34 @@ def test_cycles_archy_yaml_key_turns_exclusion_on_and_the_flag_overrides_it(tmp_
     assert on.exit_code == 0
     off = CliRunner().invoke(main, ["cycles", str(project), "--strict", "--include-type-checking"])
     assert off.exit_code == 1
+
+
+@pytest.mark.parametrize(("off", "said"), [(1e-9, "dropped by less"), (-1e-9, "improved by less")])
+def test_a_change_too_small_to_print_is_not_shown_as_a_signed_zero(
+    tmp_path: Path, off: float, said: str
+):
+    project = _make_acyclic_project(tmp_path)
+    first = CliRunner().invoke(main, ["score", str(project), "--format", "json"])
+    _seed_history(project, overall=json.loads(first.stdout)["overall"] + off)
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict"])
+
+    assert f"({said} than 0.001, tolerance" in result.output
+    assert "0.000," not in result.output
+
+
+def test_a_failing_legacy_baseline_does_not_claim_the_run_records_one(tmp_path: Path):
+    """A row with no scope is compared, the run fails, and so nothing is seeded."""
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    history = project / ".archy" / "history.jsonl"
+    row = json.loads(history.read_text())
+    row.pop("internal_only", None)
+    history.write_text(json.dumps(row) + "\n")
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict", "--record"])
+
+    assert result.exit_code == 1, result.output
+    assert "scope unknown" in result.output
+    assert "This run records one." not in result.output
+    assert "archy score --internal-only --record" in result.output

@@ -104,7 +104,13 @@ def _gate_to_text(gate: dict, tolerance: float) -> str:
         return f"# strict: {verdict}  {gate['reason']}"
     delta = gate["delta"]
     direction = "improved" if delta > 0 else "dropped"
-    change = "no change" if delta == 0 else f"{direction} {delta:+.3f}"
+    shown = f"{delta:+.3f}"
+    if delta == 0:
+        change = "no change"
+    elif shown in ("+0.000", "-0.000"):
+        change = f"{direction} by less than 0.001"
+    else:
+        change = f"{direction} {shown}"
     prev_label = printable(gate.get("previous_commit") or "?")[:7]
     return (
         f"# strict: {verdict}  "

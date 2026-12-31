@@ -118,7 +118,10 @@ from archy.trend import render_text as render_trend
 @click.option(
     "--record",
     is_flag=True,
-    help="Append this score to .archy/history.jsonl for archy trend.",
+    help=(
+        "Append this score to .archy/history.jsonl for archy trend; "
+        "with --strict, only if it passes."
+    ),
 )
 @click.option(
     "--strict",
