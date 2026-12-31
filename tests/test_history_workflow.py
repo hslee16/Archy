@@ -26,6 +26,20 @@ def test_no_concurrency_group_can_cancel_a_merges_run():
     assert "concurrency" not in DOC["jobs"]["history"]
 
 
+def test_the_workflow_users_copy_has_no_concurrency_group_either():
+    """The page recommended the group after archy's own workflow dropped it (#1881)."""
+    page = (WORKFLOW.parents[2] / "docs" / "SCORE_TREND_CI.md").read_text(encoding="utf-8")
+    blocks = [part.split("```", 1)[0] for part in page.split("```yaml\n")[1:]]
+    workflows = [doc for doc in map(yaml.safe_load, blocks) if "jobs" in doc]
+
+    assert workflows, "the page shows a workflow to copy"
+    for copied in workflows:
+        steps = copied["jobs"]["history"]["steps"]
+        assert any(step.get("with", {}).get("command") == "history" for step in steps)
+        assert "concurrency" not in copied
+        assert "concurrency" not in copied["jobs"]["history"]
+
+
 def test_it_records_with_the_local_action():
     steps = DOC["jobs"]["history"]["steps"]
     action = [s for s in steps if s.get("uses") == "./"]

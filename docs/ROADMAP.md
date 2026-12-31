@@ -24,25 +24,22 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 
 ## Now
 
-- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)), and close the remaining cases where a run that could not evaluate reads as a clean pass ([#1185](https://github.com/hslee16/archy/issues/1185): [#1260](https://github.com/hslee16/archy/issues/1260), [#1264](https://github.com/hslee16/archy/issues/1264)).
+- **Verdicts that are right, or say what they did not check.** Fix the reproduced defects ([#1200](https://github.com/hslee16/archy/issues/1200)).
 - **Findings a reader can act on.** Make `archy health` and the PR comment separate new findings from inherited ones, rank them, and give a next step for each ([#1460](https://github.com/hslee16/archy/issues/1460)).
 
 ## Next
 
 - **Facts for design decisions** ([#1718](https://github.com/hslee16/archy/issues/1718)): importers by name. Names on import edges and the longest chain have shipped; the suggested cut that would shorten it failed its precision bar and is not shown ([result](research/DEPTH_CHAIN_RESULT.md)). The agent proposes the design; no pattern is inferred from the graph ([research](research/ARCHITECTURE_GUIDANCE.md)).
 - **Testing a design before writing it** ([#1719](https://github.com/hslee16/archy/issues/1719)): `simulate` new modules and moved definitions. It now says why an axis did not move.
-- **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)).
-- **Keeping up with the ecosystem** ([#1193](https://github.com/hslee16/archy/issues/1193)): admit newer import-linter releases ([#1194](https://github.com/hslee16/archy/issues/1194)).
-- **The installed instruction block:** drop the pre-edit directive ([#1258](https://github.com/hslee16/archy/issues/1258)) and version the block ([#1259](https://github.com/hslee16/archy/issues/1259)).
+- **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)); decide first whether a circle that closes only through a package `__init__` should be a cycle at all ([#2135](https://github.com/hslee16/archy/issues/2135)), which the cycle-fix study found missed on 3 of 44 real fixes.
+- **Rules about one part of an external package** ([#2140](https://github.com/hslee16/archy/issues/2140)): `check` cannot forbid `torch.distributed` while allowing `torch`. Three of 29 rules that projects wrote down needed it, in the study where `check` could state 19 of 24 judged rules and agreed with a paper's labels on those 19 (13 broken, 6 held) ([result](research/CHECK_LABELS_RESULT.md), [#1265](https://github.com/hslee16/archy/issues/1265)).
 - **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)). Reporting low cohesion ([#923](https://github.com/hslee16/archy/issues/923)) was measured and is not built: the candidate detector failed both pre-registered bars ([result](research/LOW_COHESION_RESULT.md)).
 
 ## Research
 
 Open questions, not promises. Each needs its thresholds committed before it runs, and a null is a normal outcome.
 
-- How often does `affected` miss a test? ([#1177](https://github.com/hslee16/archy/issues/1177))
-- Does a nominated cycle cut name the edge maintainers removed ([#1192](https://github.com/hslee16/archy/issues/1192)), and how often does `cycles` report a circular-import bug before its fix ([#1262](https://github.com/hslee16/archy/issues/1262))?
-- Does `check` agree with human-labelled dependency rules? ([#1265](https://github.com/hslee16/archy/issues/1265))
+- Does a nominated cycle cut name the edge maintainers removed ([#1192](https://github.com/hslee16/archy/issues/1192))? The sample of [#1262](https://github.com/hslee16/archy/issues/1262) is there to use; that study is done, and both its bars failed ([result](research/CYCLE_FIX_RESULT.md)).
 - Can embeddings find duplicates ([#993](https://github.com/hslee16/archy/issues/993)) or the code to edit ([#994](https://github.com/hslee16/archy/issues/994)) well enough to ship?
 
 ## Deferred (needs more thought)

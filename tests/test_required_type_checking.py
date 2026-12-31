@@ -40,8 +40,11 @@ def _project(tmp_path: Path, files: dict[str, str]) -> Path:
         {"app/cmd/b.py": _TYPED},
         {"app/cmd/b.py": "import app.mid\n", "app/mid.py": _TYPED},
         {"app/cmd/b.py": "", "app/cmd/__init__.py": _TYPED},
+        {"app/cmd/b.py": "import typing as t\nif t.TYPE_CHECKING:\n    import app.audit\n"},
+        {"app/cmd/b.py": "if not TYPE_CHECKING:\n    pass\nelse:\n    import app.audit\n"},
+        {"app/cmd/b.py": _TYPED + "def f():\n    return app.audit.go()\n"},
     ],
-    ids=["direct", "transitive", "package-init"],
+    ids=["direct", "transitive", "package-init", "renamed-typing", "else-of-not", "called"],
 )
 def test_a_type_checking_import_does_not_satisfy_the_rule(tmp_path: Path, files: dict[str, str]):
     project = _project(tmp_path, files)

@@ -9,9 +9,15 @@ archy:owns        CloneFailure, cache_refusal, checkout_pin, clone_or_update,
                   discard_unusable, git, git_env, is_usable_clone, load_manifest,
                   prepare_cache, worktree_at, write_excludes
 archy:mirrored-by cache_refusal -> bench.pattern_detection, bench.run,
+                  clone_or_update -> bench.duplicates_recall_experiment,
+                  bench.duplicates_sweep, bench.hotspots_sweep,
+                  bench.orphan_modules_precision, bench.pattern_detection,
                   discard_unusable -> bench.pattern_detection, bench.run,
+                  git_env -> bench._study, bench.equivalence, bench.facade_depth,
                   is_usable_clone -> bench.pattern_detection, bench.run,
-                  prepare_cache -> bench.pattern_detection, bench.run
+                  prepare_cache -> bench.pattern_detection, bench.run,
+                  worktree_at -> bench.affected_recall, bench.code_health,
+                  bench.cycle_fix, bench.equivalence, bench.facade_depth
 """
 
 from __future__ import annotations

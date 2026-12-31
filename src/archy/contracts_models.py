@@ -1,7 +1,8 @@
 """The result of one contract, readable without the import-linter wrap.
 
 archy:owns        ContractCheck
-archy:mirrored-by ContractCheck -> archy.contracts, archy.mcp_payloads
+archy:mirrored-by ContractCheck -> archy.contracts, archy.contracts_spellings,
+                  archy.mcp_payloads
 """
 
 from __future__ import annotations
@@ -21,6 +22,9 @@ class ContractCheck(BaseModel):
     kept: bool
     metadata: dict[str, object]
     warnings: tuple[str, ...]
+    # The `reason` of the archy.yaml `forbid` rule a derived contract came from
+    # (#1796). A contract read from an import-linter config has none.
+    reason: str = ""
     # Module expressions the contract declares that match no module in the
     # graph. Usually a typo or a pattern written in archy's dialect rather
     # than import-linter's; either way the author believes something is

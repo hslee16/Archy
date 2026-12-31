@@ -142,9 +142,11 @@ def _sources() -> dict[str, str]:
         "pkg/commands/__init__.py": "",
         "pkg/commands/run.py": (
             "import importlib\nfrom pkg.core import engine\n"
-            "def load(name):\n    return importlib.import_module(name)\n"
+            'def load(name):\n    return importlib.import_module("pkg." + name)\n'
         ),
-        "pkg/registry.py": "import nsp.inner\nX = 1\n",
+        "pkg/registry.py": (
+            'import nsp.inner\nX = 1\ndef load(name):\n    return __import__("pkg.core." + name)\n'
+        ),
         "nsp/inner/__init__.py": "",
         "pkg/broken.py": "def (:\n",
         # No `__init__.py`: a namespace gap.

@@ -21,12 +21,16 @@ ARCHY_SCORE_DESCRIPTION = (
     "import chain, how many tie and how many of those start in a test; null at "
     "depth 0. `compare_to=REF` (a git ref) adds `comparison`: "
     "findings added and resolved since REF (cycles, rule violations, function "
-    "smells), then the score change. It reports and never gates, so it takes "
+    "smells), then the score change. `comparison.cycles.removed_modules` and "
+    "`comparison.violations.removed_modules` name the modules of resolved "
+    "findings that are no longer scanned. It reports and never gates, so it takes "
     "no strict, no non-default strict_tolerance, no record and no "
     "internal_only=False. `comparison.verdict_caveat`, when set, says why the "
     "verdict and counts may be wrong. When "
     "`comparison.compared` is false, `not_compared` says why and the empty "
     "lists mean nothing; a ref that is not a commit is an error. "
+    "`comparison.sdp_enabled` false means no SDP check ran now, so nothing was compared; "
+    "`baseline_sdp_enabled` says the same of the ref. "
     "Pass record=True to record a "
     "baseline at session start (replaces the removed archy_record_baseline). "
     "`view='history'` instead reads the recent score history "
@@ -77,7 +81,8 @@ ARCHY_CHECK_DESCRIPTION = (
     "archy.yaml edges - nested under the `contracts` field; a failed "
     "contract means an indirect import path violates the architecture, so "
     "restructure rather than weaken the rule. That path reads .importlinter "
-    "(or setup.cfg or pyproject.toml, override with `contracts_config_path`, relative to `path`), "
+    "(or setup.cfg, pyproject.toml or importlinter.toml, override with "
+    "`contracts_config_path`, relative to `path`), "
     "else derives them from the `forbid:` rules of the config this check used, "
     "and needs "
     "`pip install archy[contracts]`; if the extra is absent, `contracts` "
@@ -102,7 +107,8 @@ ARCHY_SNAPSHOT_DESCRIPTION = (
     "baseline score per axis, and the top load-bearing / highest-risk "
     "modules). Read it up front to avoid proposing a cross-layer or "
     "cycle-introducing edit, rather than being told after the diff. "
-    "See the `loop` prompt for full usage."
+    "See the `loop` prompt for full usage. "
+    "`sdp_enabled` false means no SDP check ran, so an empty `sdp_violations` says nothing."
 )
 
 ARCHY_DIFF_DESCRIPTION = (
@@ -112,7 +118,10 @@ ARCHY_DIFF_DESCRIPTION = (
     "improvements), per-component score deltas, and the cycles and "
     "layer violations that have been added or resolved since the "
     "baseline (`cycles.grown` lists old cycles now inside a larger added "
-    "one, which are not resolved). `smells` lists the function smells (as `archy_health`) "
+    "one, which are not resolved; `removed_modules` on `cycles` and `violations` names "
+    "the modules of resolved items that are no longer scanned, since deleting a "
+    "module clears its cycles and layer violations too). `smells` lists the function "
+    "smells (as `archy_health`) "
     "`gained` and `cleared`, a report that changes `strict` only with "
     "`strict_smells=True` (needs `strict=True`; a baseline whose smells cannot be "
     "compared says so in `strict.smells_unchecked`); a moved "
@@ -141,7 +150,9 @@ ARCHY_DIFF_DESCRIPTION = (
     "`scan_mismatch` lists how the baseline was built differently "
     "from this scan (the graph-semantics number): an added cycle or a score "
     "delta may then come from archy, not the code. A note only. `depth_chain` (as in "
-    "`archy_score`) is set only when the depth axis moved."
+    "`archy_score`) is set only when the depth axis moved. "
+    "`sdp_enabled` false means no SDP check ran on the current tree and `sdp_violations` "
+    "was not compared; `baseline_sdp_enabled` says the same of the baseline (null: unknown)."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
@@ -175,7 +186,8 @@ ARCHY_SIMULATE_DESCRIPTION = (
     "axis), and one submodule import (`a.b.c`) also implies edges to its "
     "ancestor packages -- include them in `add` to model it exactly (a "
     "lone submodule edge is a lower bound; see "
-    "docs/research/SIMULATE_ORACLE_EMPIRICS.md)."
+    "docs/research/SIMULATE_ORACLE_EMPIRICS.md). "
+    "`sdp_enabled` false means no SDP check ran, so an empty `sdp_violations` says nothing."
 )
 
 ARCHY_BRIEF_DESCRIPTION = (
@@ -434,8 +446,9 @@ ARCHY_GRAPH_DESCRIPTION = (
     "carries the source line numbers of the import statements. "
     "`include_names=true` adds each edge's `names`, what the link takes from "
     "the target (null when unknown, as for `import x`); it is off by default "
-    "for size, applies only with `focus`, and the full dump never carries "
-    "them. With "
+    'for size, works with `focus` and with `response_format="full"`, and is '
+    "refused with the summary when no `focus` is given, since the summary "
+    "lists no edges. With "
     "`focus` set, `response_format`/`max_nodes`/`top_n` do not apply (the "
     "neighborhood is already bounded)."
 )

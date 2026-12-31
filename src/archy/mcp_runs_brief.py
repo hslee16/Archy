@@ -19,8 +19,9 @@ from archy.conventions_models import (
     RankedConventions,
     ranked,
 )
+from archy.forbid_handoff import Handoff
 from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
-from archy.layers_check import compute_coverage, contracts_unverified
+from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage
 from archy.mcp_payloads import (
@@ -71,6 +72,8 @@ def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleVi
         **graph_kwargs(path),
         max_modules=resolve_max_modules(path),
         include_tests=include_tests,
+        # This caller passed an argument, not a flag (#1804).
+        tests_option="include_tests=True",
     )
 
 
@@ -149,19 +152,13 @@ def _brief_coverage(
 def _unverified_forbid_reason(
     config: LayerConfig, coverage: LayerCoverage, contracts: ContractsPayload | None
 ) -> str | None:
-    if not contracts_unverified(config, coverage, []):
+    handoff = Handoff(subject="brief", flag="archy_brief(contracts=True)")
+    unverified = handoff.unverified(config, coverage, [])
+    if unverified is None:
         return None
-    stem = config.forbid_declared()
     if contracts is not None:
-        return (
-            f"{stem} and still unverified: archy_brief(contracts=True) "
-            f"produced no transitive verdict ({contracts.error})."
-        )
-    return (
-        f"{stem}, but this brief runs no direct-edge check and the layers "
-        "govern too little of the graph to verify them; "
-        "archy_brief(contracts=True) evaluates them transitively via import-linter."
-    )
+        return unverified.without_verdict(contracts.error)
+    return unverified.sentence
 
 
 def archy_brief(

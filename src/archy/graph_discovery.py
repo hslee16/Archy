@@ -36,6 +36,7 @@ from archy.graph_models import (
     DEFAULT_IGNORED_DIRS,
     HARD_IGNORED_DIRS,
     SOFT_IGNORED_DIRS,
+    IfPresent,
     LayerConfigError,
     Module,
     QualnameCollisionError,
@@ -86,6 +87,10 @@ def _resolve_extra_root(entry: str, project: Path, label: str) -> Path:
         ) from None
     except OSError as exc:
         raise LayerConfigError(f"could not resolve {label}: {candidate}: {exc}") from exc
+    except ValueError as exc:
+        # A NUL in the entry is a `ValueError` from the path call, not an
+        # `OSError` (#1873). The label already quotes the entry.
+        raise LayerConfigError(f"could not resolve {label}: {exc}") from exc
 
 
 def discover_modules(
@@ -315,7 +320,9 @@ def unmatched_excludes(
 def _unmatched_messages(
     root: Path, ignored: frozenset[str], names: frozenset[str]
 ) -> tuple[str, ...]:
-    missing = sorted(ignored - DEFAULT_IGNORED_DIRS - names)
+    # An `exclude_if_present:` entry may match nothing; that is what it is for.
+    required = (name for name in ignored if not isinstance(name, IfPresent))
+    missing = sorted(set(required) - DEFAULT_IGNORED_DIRS - names)
     # Entries are written for the config's directory: a scan of a part of it, or of
     # a ref's checkout, need not hold them all.
     if not missing or current_ref() is not None:
@@ -346,13 +353,23 @@ def _nowhere_under(root: Path, entries: set[str]) -> list[str]:
     return [] if refused else sorted(entries)
 
 
+# How alike an entry and a directory name must be for the name to be offered.
+# `cache` against `archy` scores exactly 0.6, difflib's default bar, and was answered
+# with "Did you mean 'archy'?", the package itself (#1868). A transposition in a
+# three-letter name (`scr` for `src`) scores 0.667 and is still offered.
+_NEAR_ENOUGH = 0.65
+
+
 def _unmatched_message(entry: str, names: frozenset[str]) -> str:
     by_lower = {name.lower(): name for name in sorted(names) if not name.startswith(".")}
-    near = difflib.get_close_matches(entry.rsplit(".", 1)[-1].lower(), by_lower, n=1)
+    near = difflib.get_close_matches(
+        entry.rsplit(".", 1)[-1].lower(), by_lower, n=1, cutoff=_NEAR_ENOUGH
+    )
     hint = f" Did you mean {by_lower[near[0]]!r}?" if near else ""
     return (
         f"`exclude:` entry {entry!r} matches no directory, so it leaves nothing out; "
-        f"entries are directory names.{hint}"
+        f"entries are directory names.{hint} A directory that is only sometimes there "
+        "goes under `exclude_if_present:`."
     )
 
 
@@ -482,12 +499,20 @@ def _fold_group(group: list[Module]) -> list[Module]:
     """The modules one file makes, the others' names held as aliases of the first.
 
     A package is never an alias: it has submodules and relative imports of its own.
+    Nor is a file pytest collects by its own name, so `affected` can select it (#1820).
     """
     kept = [m for m in group if m.is_package] or group[:1]
+    kept += [m for m in group if m not in kept and _pytest_collects(m)]
     aliases = tuple(m.qualname for m in group if m not in kept)
     if not aliases:
         return kept
     return [kept[0].model_copy(update={"aliases": aliases}), *kept[1:]]
+
+
+def _pytest_collects(module: Module) -> bool:
+    """Whether the file is named `test_*.py`, `*_test.py` or `conftest.py`, as pytest looks for."""
+    name = module.path.name
+    return name.startswith("test_") or name.endswith("_test.py") or name == "conftest.py"
 
 
 def _warn_skipped(modules: list[Module], resolved_root: Path) -> None:

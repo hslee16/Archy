@@ -42,7 +42,7 @@ resolutions are invisible under the default `git log` (which shows no diff for
 merges), so co-change that happens only in an evil merge is undercounted.
 
 archy:owns        CoChangeData, CoChangeHint, CouplingPair, co_changed_with,
-                  compute_coupling, git_cochange, internal_module_paths
+                  compute_coupling, git_cochange, internal_module_paths, link_rank
 archy:mirrored-by compute_coupling -> archy.cli_git, bench.coupling_sweep,
                   internal_module_paths -> archy.cli_git, archy.mcp_runs_graph,
                   bench.coupling_sweep
@@ -50,7 +50,6 @@ archy:mirrored-by compute_coupling -> archy.cli_git, bench.coupling_sweep,
 
 from __future__ import annotations
 
-import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterable
 from functools import cache
@@ -62,7 +61,7 @@ import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import GitFailed, run_git_text
 from archy.gitlog import (
     NameStatusEntry,
     fold_rename,
@@ -71,6 +70,7 @@ from archy.gitlog import (
     resolve_repo_root,
     resolve_since_log_args,
 )
+from archy.path_kinds import is_test_path
 
 # Placeholder defaults; calibrated on the bench (bench/coupling_sweep.py ->
 # bench/coupling_results.md) before shipping, mirroring how the duplicate
@@ -176,15 +176,8 @@ def git_cochange(
         return None
 
     try:
-        log_proc = subprocess.run(
-            _log_command(repo_root, since),
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env=git_env(),
-        )
-    except subprocess.CalledProcessError:
+        log_proc = run_git_text(repo_root, *_log_args(repo_root, since), check=True)
+    except GitFailed:
         return None
 
     commits, renames = _group_commits(parse_name_status_z(log_proc.stdout))
@@ -202,24 +195,23 @@ def git_cochange(
     )
 
 
-def _log_command(repo_root: Path, since: str | None) -> list[str]:
-    """The `git log` call whose output `_group_commits` reads."""
+def _log_args(repo_root: Path, since: str | None) -> list[str]:
+    """The arguments of the `git log` call whose output `_group_commits` reads."""
     # `-M` forces rename detection regardless of the user's `diff.renames` config
     # so the `R` records the rename-folding relies on are always present. `-z`
     # keeps quotes, tabs, backslashes and newlines in paths raw; without it git
     # C-quotes them and they never join to a graph node (#1628).
-    cmd = git_command(
-        repo_root,
+    args = [
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",
-    )
+    ]
     if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
-    return cmd
+        args.extend(resolve_since_log_args(repo_root, since))
+    return args
 
 
 def _group_commits(
@@ -281,21 +273,31 @@ def _count_cochanges(
     return CoChangeData(counts=dict(counts), pair_support=dict(pair_support))
 
 
-def internal_module_paths(graph: nx.DiGraph) -> dict[str, str]:
-    """Map each internal module's resolved file path to its qualname.
+def internal_module_paths(graph: nx.DiGraph) -> dict[str, tuple[str, ...]]:
+    """Map each internal module's resolved file path to the qualnames it has.
 
     Keyed by `str(Path(path).resolve())` so it joins directly against the
     resolved paths `git_cochange` emits. External nodes and nodes without a
-    path are skipped.
+    path are skipped. Links can give one file several modules (#1820); the
+    ones `link_rank` puts first are named: the module that sits at the file,
+    or every package whose `__init__.py` links to it.
     """
-    out: dict[str, str] = {}
-    for node, data in graph.nodes(data=True):
-        if data.get("external"):
-            continue
+    found: dict[str, dict[tuple[bool, bool], list[str]]] = {}
+    for node, data in sorted(graph.nodes(data=True)):
         path = data.get("path")
-        if path:
-            out[str(Path(path).resolve())] = node
-    return out
+        if path and not data.get("external"):
+            key = str(Path(path).resolve())
+            found.setdefault(key, {}).setdefault(link_rank(path, key), []).append(node)
+    return {key: tuple(at[min(at)]) for key, at in found.items()}
+
+
+def link_rank(path: str | Path, real: str) -> tuple[bool, bool]:
+    """Where a module at `path` stands among those of the file `real`; lowest names the file.
+
+    First the module that sits at the file, then a link to it, and last a link
+    named as a test: that one is the file under a name pytest collects.
+    """
+    return str(path) != real, is_test_path(Path(path).name)
 
 
 def compute_coupling(
@@ -312,15 +314,11 @@ def compute_coupling(
     coupling), `support >= min_support`, and `confidence >= min_confidence`.
     Ranked by `(-confidence, -support, module_a, module_b)`.
     """
-    path_to_module = internal_module_paths(graph)
+    path_to_modules = internal_module_paths(graph)
     out: list[CouplingPair] = []
     for (path_a, path_b), support in cochange.pair_support.items():
         if support < min_support:
             continue
-        modules = _unconnected_modules(graph, path_to_module, (path_a, path_b))
-        if modules is None:
-            continue
-        module_a, module_b = modules
         count_a = cochange.counts.get(path_a, 0)
         count_b = cochange.counts.get(path_b, 0)
         denom = min(count_a, count_b)
@@ -329,35 +327,37 @@ def compute_coupling(
         confidence = support / denom
         if confidence < min_confidence:
             continue
-        # Order the two endpoints so output is deterministic and each pair
-        # appears once; carry each module's own path and count alongside it.
-        first, second = sorted([(module_a, path_a, count_a), (module_b, path_b, count_b)])
-        out.append(
-            CouplingPair(
-                module_a=first[0],
-                module_b=second[0],
-                path_a=first[1],
-                path_b=second[1],
-                support=support,
-                confidence=confidence,
-                count_a=first[2],
-                count_b=second[2],
+        for module_a, module_b in _unconnected_modules(graph, path_to_modules, (path_a, path_b)):
+            # Order the two endpoints so output is deterministic and each pair
+            # appears once; carry each module's own path and count alongside it.
+            first, second = sorted([(module_a, path_a, count_a), (module_b, path_b, count_b)])
+            out.append(
+                CouplingPair(
+                    module_a=first[0],
+                    module_b=second[0],
+                    path_a=first[1],
+                    path_b=second[1],
+                    support=support,
+                    confidence=confidence,
+                    count_a=first[2],
+                    count_b=second[2],
+                )
             )
-        )
     out.sort(key=lambda c: (-c.confidence, -c.support, c.module_a, c.module_b))
     return out
 
 
 def _unconnected_modules(
-    graph: nx.DiGraph, path_to_module: dict[str, str], paths: tuple[str, str]
-) -> tuple[str, str] | None:
-    """The modules at `paths`, when both are internal and neither imports the other."""
-    module_a, module_b = (path_to_module.get(path) for path in paths)
-    if module_a is None or module_b is None:
-        return None
-    if graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a):
-        return None
-    return module_a, module_b
+    graph: nx.DiGraph, path_to_modules: dict[str, tuple[str, ...]], paths: tuple[str, str]
+) -> list[tuple[str, str]]:
+    """Each module at one of `paths` with each at the other, where neither imports the other."""
+    at_a, at_b = (path_to_modules.get(path, ()) for path in paths)
+    return [
+        (module_a, module_b)
+        for module_a in at_a
+        for module_b in at_b
+        if not (graph.has_edge(module_a, module_b) or graph.has_edge(module_b, module_a))
+    ]
 
 
 def co_changed_with(
@@ -378,27 +378,34 @@ def co_changed_with(
     or itself a target is dropped, so hints surface only the *hidden* couplings.
     Ranked by `(-confidence, -support, module)`.
     """
-    hints: list[CoChangeHint] = []
-    for pair in compute_coupling(
+    pairs = compute_coupling(
         graph, cochange, min_support=min_support, min_confidence=min_confidence
-    ):
-        a_in, b_in = pair.module_a in targets, pair.module_b in targets
-        if a_in == b_in:  # both edited, or neither a target: not a hint
-            continue
-        if a_in:
-            target, partner, partner_path = pair.module_a, pair.module_b, pair.path_b
-        else:
-            target, partner, partner_path = pair.module_b, pair.module_a, pair.path_a
-        if partner in targets or partner in exclude:
-            continue
-        hints.append(
-            CoChangeHint(
-                module=partner,
-                path=partner_path,
-                coupled_to=target,
-                confidence=pair.confidence,
-                support=pair.support,
-            )
-        )
-    hints.sort(key=lambda h: (-h.confidence, -h.support, h.module))
-    return hints
+    )
+    found = [hint for hint in (_hint(pair, targets) for pair in pairs) if hint is not None]
+    hints = [(hint, file) for hint, file in found if hint.module not in exclude]
+    hints.sort(key=lambda found: (-found[0].confidence, -found[0].support, found[0].module))
+    # One hint for a module and a target file: a file that is two targets (two
+    # packages sharing an `__init__`) pairs with the module once for each (#1820).
+    first = {(hint.module, file): hint for hint, file in reversed(hints)}
+    return [hint for hint, file in hints if first[hint.module, file] is hint]
+
+
+def _hint(pair: CouplingPair, targets: frozenset[str]) -> tuple[CoChangeHint, str] | None:
+    """The end of `pair` outside `targets` and the file of the end inside, when one is.
+
+    Both inside is two modules already edited together, and neither is no hint.
+    """
+    ends = [(pair.module_a, pair.path_a), (pair.module_b, pair.path_b)]
+    inside = [end for end in ends if end[0] in targets]
+    outside = [end for end in ends if end[0] not in targets]
+    if len(inside) != 1:
+        return None
+    (target, target_path), (partner, partner_path) = inside[0], outside[0]
+    hint = CoChangeHint(
+        module=partner,
+        path=partner_path,
+        coupled_to=target,
+        confidence=pair.confidence,
+        support=pair.support,
+    )
+    return hint, target_path

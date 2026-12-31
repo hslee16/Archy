@@ -13,6 +13,7 @@ from archy.diff import DiffReport
 from archy.graph import build_graph
 from archy.index import build_graph_cached
 from archy.mcp import create_server
+from archy.mcp_compat import ToolError
 from archy.mcp_runs_check import run_check, run_cycles
 from archy.mcp_runs_diff import run_diff
 from archy.mcp_runs_graph import run_graph, run_graph_focus
@@ -131,10 +132,9 @@ def test_graph_shows_names_in_text_json_and_mcp(project: Path) -> None:
     ("focus", "include_names"),
     [
         (["pkg.named"], False),
-        # The full dump never carries them, whether or not they were asked for.
         (None, False),
-        (None, True),
     ],
+    ids=["focus", "full dump"],
 )
 def test_the_graph_leaves_the_names_key_out(
     project: Path, focus: list[str] | None, include_names: bool
@@ -158,6 +158,55 @@ def test_the_registered_tool_passes_include_names_through(
     edges = wire["result"]["edges"]
     assert edges
     assert all(("names" in edge) is include_names for edge in edges)
+
+
+def test_the_full_dump_carries_the_names_when_asked(project: Path) -> None:
+    """`include_names` used to do nothing here, and nothing said so (#1811)."""
+    arguments = {"path": str(project), "response_format": "full", "include_names": True}
+    _content, wire = call_tool(create_server(), "archy_graph", arguments)
+    assert wire is not None
+    sent = {(e["source"], e["target"]): e["names"] for e in wire["result"]["edges"]}
+    assert sent["pkg.named", "pkg.mid.impl"] == ["A", "B"]
+    # A statement that hides its names sends null, not an absent key.
+    assert sent["pkg.plain", "pkg.sub"] is None
+
+
+SUMMARY_HAS_NO_EDGES = (
+    "include_names adds names to edges, and the summary lists no edges. "
+    "Pass focus=[...] or response_format='full' to get them, or drop include_names."
+)
+
+
+def test_the_summary_refuses_include_names(project: Path, monkeypatch) -> None:
+    """It has no edges to put names on; ignoring the argument would read as none found.
+    The refusal comes before the scan: a call that cannot be answered costs nothing."""
+
+    def scanned(*args, **kwargs):
+        pytest.fail("the project was scanned before the refusal")
+
+    monkeypatch.setattr("archy.mcp_runs_graph._load_graph", scanned)
+    with pytest.raises(ValueError, match="include_names") as direct:
+        run_graph(
+            project,
+            response_format="summary",
+            internal_only=True,
+            max_nodes=500,
+            top_n=20,
+            include_names=True,
+        )
+    assert str(direct.value) == SUMMARY_HAS_NO_EDGES
+
+    with pytest.raises(ToolError) as caught:
+        call_tool(create_server(), "archy_graph", {"path": str(project), "include_names": True})
+    assert str(caught.value).removeprefix("Error executing tool archy_graph: ") == (
+        SUMMARY_HAS_NO_EDGES
+    )
+
+
+def test_the_summary_without_the_argument_is_unchanged(project: Path) -> None:
+    _content, wire = call_tool(create_server(), "archy_graph", {"path": str(project)})
+    assert wire is not None
+    assert wire["result"]["module_count"] > 0
 
 
 def test_include_names_is_off_unless_asked_for(project: Path) -> None:

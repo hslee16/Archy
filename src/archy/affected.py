@@ -29,14 +29,17 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from archy.disk_names import on_disk
 from archy.graph_hints import hint_unresolved, suggest_modules
 from archy.graph_models import UnresolvedHint
 from archy.impact import (
+    OPAQUE_OUTSIDE_CAVEAT,
     RUNTIME_EDGES_CAVEAT,
     STATIC_ONLY_CAVEAT,
     OpaqueSite,
     _index_by_path,
     opaque_sites_in,
+    opaque_sites_outside,
 )
 from archy.reach import with_package_init_edges
 from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
@@ -104,6 +107,8 @@ class Affected(BaseModel):
     # As `Impact.opaque_sites`, over `changed` and everything impacted.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
+    opaque_sites_outside: tuple[OpaqueSite, ...] = ()
+    opaque_sites_outside_omitted: int = 0
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187): tests behind them may be unselected.
     unparsed_files: tuple[str, ...] = ()
@@ -115,6 +120,13 @@ class Affected(BaseModel):
 
     # `computed_field` for the same reason as `Impact.empty_caveat`: a plain
     # property is dropped by `model_dump()` and so never reaches the MCP wire.
+    @computed_field
+    @property
+    def opaque_sites_caveat(self) -> str | None:
+        if not self.whole_suite_reason and self.opaque_sites_outside:
+            return OPAQUE_OUTSIDE_CAVEAT
+        return None
+
     @computed_field
     @property
     def empty_caveat(self) -> str | None:
@@ -221,12 +233,15 @@ def find_affected(
     # where plugin loading usually sits.
     seen = impacted | tests | modules
     opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, seen)
+    outside, outside_omitted = opaque_sites_outside(graph, changed, seen)
 
     return Affected(
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
+        opaque_sites_outside=outside,
+        opaque_sites_outside_omitted=outside_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
         unresolved_hints=unresolved_hints,
@@ -266,15 +281,15 @@ def _resolve_files(
     graph: nx.DiGraph, files: list[Path], project_root: Path
 ) -> tuple[set[str], list[str], list[str]]:
     """`files` as (changed modules, unresolved paths, deleted or renamed paths)."""
-    path_to_qualname = _index_by_path(graph)
+    modules_at = _index_by_path(graph)
     changed: set[str] = set()
     unresolved: list[str] = []
     deleted: list[str] = []
     for f in files:
         resolved = f.resolve()
-        qualname = path_to_qualname.get(resolved)
-        if qualname is not None:
-            changed.add(qualname)
+        qualnames = modules_at.get(resolved)
+        if qualnames:
+            changed.update(qualnames)
         elif _is_deleted_or_renamed(resolved, project_root):
             deleted.append(str(f))
         else:
@@ -473,7 +488,7 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     if path.suffix != ".py":
         return False
     resolved = path.resolve()
-    if resolved.exists():
+    if on_disk(resolved):
         return False
     return _rel_to_root(resolved, project_root.resolve()) is not None
 

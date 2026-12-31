@@ -109,13 +109,13 @@ def test_empty_window_note(source_tree: Path):
     assert git_churn(source_tree, since="HEAD") == {}
     assert since_window_empty(source_tree, "HEAD")
     cli, mcp = _notes(source_tree, since="HEAD")
-    assert (
-        cli
-        == mcp
-        == (
-            "No commits in the --since window (HEAD). "
-            "Widen the window or omit --since to use full history."
-        )
+    # The same fact, each naming the argument as its own caller passes it (#1804).
+    assert cli == (
+        "No commits in the --since window (HEAD). "
+        "Widen the window or omit --since to use full history."
+    )
+    assert mcp == (
+        "No commits in the since window (HEAD). Widen the window or omit since to use full history."
     )
 
 

@@ -166,9 +166,12 @@ def test_cli_refactor_empty_lens_note_matches_mcp(lens_project: Path, lens: str)
     cli = json.loads(result.output)
     tool_args = {"path": str(lens_project), "lens": lens, "min_risk": 1.0, "since": since}
     _, mcp = call_tool(create_server(), "archy_what_to_refactor_next", tool_args)
-    assert cli == mcp
+    assert mcp is not None
+    assert {**cli, "note": None} == {**mcp, "note": None}
     assert cli["priorities"] == []
     assert cli["note"] == _EMPTY_LENS_NOTES[lens]
+    # The same note, naming the tool's argument where the CLI names its flag (#1804).
+    assert mcp["note"] == _EMPTY_LENS_NOTES[lens].replace("--since", "since")
     text = CliRunner().invoke(main, args)
     assert text.exit_code == 0, text.output
     assert text.output == f"# {cli['note']}\n"

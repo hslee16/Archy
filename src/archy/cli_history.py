@@ -17,11 +17,9 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.cli_app import (
     Refusal,
-    _layer_config_errors,
     _load_graph,
     _load_graph_pair,
     _require,
-    _scan_args_or_exit,
     format_option,
     main,
     path_argument,
@@ -66,7 +64,6 @@ from archy.graph_assemble import (
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import ScanTooLargeError
 from archy.history import (
     _strict_record_skipped,
     git_metadata,
@@ -77,10 +74,11 @@ from archy.history import (
     score_gate,
 )
 from archy.history import append as append_history
-from archy.layers_config import discover_config, health_rules
+from archy.layers_config import discover_config
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
+    scan_args,
 )
 from archy.score import compute_score
 from archy.score_compare import Surface, compare_to_ref
@@ -144,7 +142,6 @@ from archy.trend import render_text as render_trend
     help="Maximum allowed drop in overall score before --strict fails.",
 )
 @click.pass_context
-@_layer_config_errors
 def score(
     ctx: click.Context,
     path: Path,
@@ -226,7 +223,7 @@ def _refuse_with_compare_to(given: dict[str, bool]) -> None:
 def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     try:
         surface = Surface(
-            load_pair=_ref_graph_pair,
+            load_pair=_load_graph_pair,
             scan=graph_kwargs,
             option="--compare-to",
             load_baseline=baseline_at_ref,
@@ -254,14 +251,6 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
         click.echo(_compare_to_markdown(comparison))
     else:
         click.echo(_compare_to_text(comparison))
-
-
-def _ref_graph_pair(path: Path):
-    """`_load_graph_pair`, raising what `compare_to_ref` reports when the base cannot be scanned."""
-    try:
-        return _load_graph_pair(path)
-    except click.ClickException as exc:
-        raise ValueError(exc.message) from exc
 
 
 def _refuse_vacuous_score(path: Path, s, *, record: bool, strict: bool) -> None:
@@ -423,7 +412,6 @@ def _remember_shrink_only(ctx: click.Context, _param: click.Parameter, value: bo
         "fix: a finding left in the file would pass as carried if it came back."
     ),
 )
-@_layer_config_errors
 def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells: bool) -> None:
     """Capture score, cycles, and layer violations as a baseline for `archy diff`."""
     if with_smells and not findings_only:
@@ -466,12 +454,7 @@ def _capture_current(path: Path) -> CapturedSnapshot:
 def _measured_or_exit(baseline, current, path: Path, *, since: str | None):
     """`measured_for` with a bad `health.paths` section reported as the CLI refusal."""
     try:
-        return measured_for(
-            baseline.smells,
-            current,
-            lambda snap: with_smells(snap, path, graph_kwargs(path), git_visible=since is not None),
-            health_rules(path),
-        )
+        return measured_for(baseline.smells, current, path, git_visible=since is not None)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -521,7 +504,7 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
             "--since reads the baseline from git, so it cannot be combined with --baseline."
         )
     try:
-        return baseline_at_ref(path, ref, _ref_graph_pair, graph_kwargs)
+        return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -640,7 +623,6 @@ class _DiffRequest(BaseModel):
         "and the other gates decide."
     ),
 )
-@_layer_config_errors
 def diff(
     path: Path,
     baseline_path: Path | None,
@@ -748,7 +730,6 @@ def _echo_diff(result, fmt: str, path: Path, *, strict: bool) -> None:
         "With it on, JSON output becomes an object carrying the excluded-edge count."
     ),
 )
-@_layer_config_errors
 def cycles(
     path: Path,
     fmt: str,
@@ -830,7 +811,6 @@ def _exit_for_cycles(found: list, no_modules: str | None, *, strict: bool) -> No
     "new module name. Applied before --add/--remove. Repeatable.",
 )
 @format_option()
-@_layer_config_errors
 def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
     """Predict the structural consequence of an import-edge delta or move, no files written.
 
@@ -850,7 +830,7 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:
     try:
         return find_simulate_with_moves(*_simulation_inputs(path, specs))
-    except (MoveRefused, ScanTooLargeError) as err:
+    except MoveRefused as err:
         raise Refusal(str(err)) from err
 
 
@@ -861,7 +841,7 @@ def _simulation_inputs(
     parsed = None
     if specs["move_specs"]:
         # A move rewrites imports in the parse results, which the graph alone loses.
-        modules, results, unreadable = _parse_project(path, **_scan_args_or_exit(path))
+        modules, results, unreadable = _parse_project(path, **scan_args(path))
         full = assemble_graph(path, modules, results, unreadable_dirs=unreadable)
         g = internal_subgraph(full)
         parsed = (tuple(modules), results)

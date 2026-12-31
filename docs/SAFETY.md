@@ -191,9 +191,10 @@ the system temp directory and deletes abandoned ones, as described above.
 call asks for it, appends one row to `.archy/history.jsonl`. A client that
 auto-approves read-only tools will not ask before that append.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
-not annotated read-only. One more write happens in a git project: a comparison
-with a ref runs `git diff`, which may refresh the cached file times in
-`.git/index` without changing what is staged
+not annotated read-only. A comparison with a ref runs `git diff` against a
+copy of the index in the system temp directory (`archy-index-*`, removed when
+the command ends; a killed run can leave it), so `.git/index` is left byte for
+byte as it was; a copy that cannot be made is a refusal
 ([#1803](https://github.com/hslee16/archy/issues/1803)). Apart from those, no tool writes anywhere in the
 project or your home directory. Deleting `.archy/` is always safe.
 

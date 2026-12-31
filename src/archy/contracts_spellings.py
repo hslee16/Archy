@@ -8,16 +8,18 @@ share modules, which a literal does by taking in everything below it.
 That also makes a contract wider than a rule whose pattern takes in no
 submodules, which the contract says in a warning (#1586).
 
-archy:owns        Translation, forbidden_contracts, translate, trim_descendants
+archy:owns        Translation, annotated, derived_name, forbidden_contracts, translate,
+                  trim_descendants, with_reasons
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 
 from pydantic import BaseModel, ConfigDict
 
+from archy.contracts_models import ContractCheck
 from archy.graph_models import LayerConfigError
 from archy.layers_models import ForbidRule, LayerConfig
 
@@ -80,6 +82,43 @@ def _covered_by_patterns(patterns: Iterable[str], modules: Collection[str]) -> s
     return _covered(spellings, modules)
 
 
+def derived_name(rule: ForbidRule) -> str:
+    """What the contract derived from a `forbid` rule is called."""
+    return f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
+
+
+def annotated(
+    checks: tuple[ContractCheck, ...],
+    notes: dict[str, tuple[str, ...]],
+    rules: Sequence[ForbidRule],
+) -> tuple[ContractCheck, ...]:
+    """Each derived contract with its own warnings and its rule's reason on it, so
+    every surface shows them."""
+    noted = tuple(
+        check.model_copy(update={"warnings": check.warnings + notes.get(check.name, ())})
+        for check in checks
+    )
+    return with_reasons(noted, rules)
+
+
+def with_reasons(
+    checks: tuple[ContractCheck, ...], rules: Sequence[ForbidRule]
+) -> tuple[ContractCheck, ...]:
+    """Each rule's `reason` on the contract derived from it (#1796).
+
+    One contract is derived per rule, in the rules' order, and two rules can share
+    a name, so the pairing is by position. Results that are not one contract per
+    rule, name for name, are left as they are: a reason on the wrong rule is worse
+    than none.
+    """
+    if [check.name for check in checks] != [derived_name(rule) for rule in rules]:
+        return checks
+    return tuple(
+        check.model_copy(update={"reason": rule.reason})
+        for check, rule in zip(checks, rules, strict=True)
+    )
+
+
 def forbidden_contracts(
     config: LayerConfig, modules: Collection[str], notes: dict[str, tuple[str, ...]]
 ) -> list[dict[str, object]]:
@@ -93,7 +132,7 @@ def forbidden_contracts(
         _reject_shared(rule, sources, targets, modules)
         # No "id": 2.17 rejects a repeated one, or one holding ":", which a
         # repeated rule or a layer name can produce, and archy never reads it.
-        name = f"{rule.from_layer} layer must not reach {rule.to_layer} layer"
+        name = derived_name(rule)
         said = sources.notes + targets.notes
         said += _wider_notes(source, sources, modules) + _wider_notes(forbidden, targets, modules)
         if said:
@@ -112,8 +151,13 @@ def forbidden_contracts(
 def _reject_shared(
     rule: ForbidRule, sources: Translation, targets: Translation, modules: Collection[str]
 ) -> None:
-    """import-linter refuses a contract whose sides share a module, and says neither
-    which module nor which rule (#1586).
+    """Refuse a rule whose sides share a module, naming the module and the rule.
+
+    import-linter 2.11 refuses such a contract and says neither (#1586). 2.12 to
+    2.17 report it kept without checking the pair. From 2.18 the pair is checked,
+    leaving out imports inside the part they share. archy refuses on every version,
+    so the verdict of a derived contract does not depend on which import-linter is
+    installed (#1793).
     """
     shared = _covered(sources.expressions, modules) & _covered(targets.expressions, modules)
     if shared:

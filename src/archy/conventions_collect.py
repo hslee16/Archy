@@ -28,7 +28,7 @@ from archy.graph_resolve import (
 )
 from archy.parse_models import ParseResult
 from archy.parser import parse_file
-from archy.source_files import RefusedFileError, read_source
+from archy.source_files import RefusedFileError, parse_python, read_source
 
 
 class _ModuleFacts:
@@ -55,16 +55,9 @@ class _ModuleFacts:
         # `__all__` as written, without the redundant-alias convention: what
         # `import *` actually obeys.
         self.declared: Exports | None = None
-        # Names this module pulls in by `from ... import X`. Kept unfiltered;
-        # `_surface_families` decides which of them this project defines.
-        # (source module, name). The module is "" for a relative import, which
-        # is not resolved here: a name that is unambiguous project-wide does not
-        # need it, and one that is not must not be guessed at. See
-        # `_surface_families`.
-        self.internal_imports: set[tuple[str, str]] = set()
         # The MODULES this one imports, dotted and absolute, with relative form
-        # resolved. Deliberately separate from `internal_imports` above, which
-        # holds SYMBOLS and leaves `from . import x` unresolved on purpose:
+        # resolved. Deliberately separate from `import_froms` below, which
+        # holds SYMBOLS whose meaning is not decided here:
         # "does `risk` import `hotspots`" is a question about modules, and
         # answering it from symbols alone would miss both `import pkg.mod` and
         # every relative import in the project.
@@ -150,10 +143,6 @@ def _collect_imports(
 
 
 def _collect_import_from(node: ast.ImportFrom, facts: _ModuleFacts, pkg: str) -> None:
-    source = "" if node.level else (node.module or "")
-    for alias in node.names:
-        if alias.name != "*":
-            facts.internal_imports.add((source, alias.name))
     base = _resolve_relative(node.module, node.level, pkg)
     if base:
         # `from X import a, b` is statically ambiguous: the names may be
@@ -380,7 +369,7 @@ def _try_collect_detailed(
         # (#649).
         if module.skipped:
             raise RefusedFileError(module.skipped)
-        tree = ast.parse(read_source(module.path))
+        tree = parse_python(read_source(module.path))
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
         rel: str
         if root is not None:
@@ -403,7 +392,11 @@ def _try_collect_detailed(
 
 
 def _classify_module(
-    qualname: str, shadows: frozenset[str], *, include_tests: bool
+    qualname: str,
+    shadows: frozenset[str],
+    *,
+    include_tests: bool,
+    tests_option: str = "--include-tests",
 ) -> tuple[str, str]:
     """Which partition bucket `qualname` falls in, and why, in ONE check order.
 
@@ -418,7 +411,8 @@ def _classify_module(
     if _is_nonsource_module(qualname):
         return "nonsource", "set aside: under a dot-directory, not library source"
     if not include_tests and _is_test_module(qualname):
-        return "test", "set aside: a test module -- pass --include-tests to census it"
+        # `tests_option` is the caller's own spelling: a CLI flag or an MCP argument.
+        return "test", f"set aside: a test module -- pass {tests_option} to census it"
     if shadows:
         # _inner_names_by_prefix groups shadows by the first two components.
         root_of = ".".join(qualname.split(".", 2)[:2])

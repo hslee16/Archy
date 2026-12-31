@@ -67,6 +67,10 @@ class ScoreComparison(BaseModel):
     cycles: CycleSetDiff = CycleSetDiff()
     violations: ViolationSetDiff = ViolationSetDiff()
     sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
+    # False means no SDP check ran, so an empty `sdp_violations` says nothing (#1836).
+    sdp_enabled: bool | None = None
+    # The same of the ref; None when it does not say.
+    baseline_sdp_enabled: bool | None = None
     required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
     smells: SmellDiff | None = None
     current: AxisScores

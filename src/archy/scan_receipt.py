@@ -31,7 +31,13 @@ from pydantic import BaseModel, ConfigDict
 # 6: the modularity axis numbers modules by structure, not name (#1592).
 # 7: a `.py` link leading outside the scan, or a file that is not an ordinary one, is
 # a module whose source is not read.
-GRAPH_SEMANTICS = 7
+# 8: a `.py` link named as a test file or `conftest.py` is a module of its own, even when
+# its target is scanned too (#1820).
+# 9: more spellings of the `TYPE_CHECKING` guard are read (#1827); a call only a type
+# checker follows leaves an edge TYPE_CHECKING-only (#1828); a re-export bound at runtime
+# and again under the guard is the runtime one (#1829).
+# 10: an import's name is read in NFKC, as Python reads an identifier (#1840).
+GRAPH_SEMANTICS = 10
 
 
 class ScanReceipt(BaseModel):

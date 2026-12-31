@@ -50,7 +50,8 @@ def simulate_os(monkeypatch, tmp_path):
 
     All four `paths` accessors are patched here and nowhere else, so adapters
     that resolve via `paths.*` behave as if running on the requested platform.
-    `shutil.which` is forced to miss so detection exercises the config probes.
+    `shutil.which` is forced to miss for every client CLI so detection exercises
+    the config probes, and to find `uvx`.
     Client directory overrides are cleared so a variable set on the machine
     cannot move paths off the fake home.
     """
@@ -69,7 +70,13 @@ def simulate_os(monkeypatch, tmp_path):
         monkeypatch.setattr(paths, "home", lambda: home)
         monkeypatch.setattr(paths, "appdata", lambda: appdata)
         monkeypatch.setattr(paths, "local_appdata", lambda: local_appdata)
-        monkeypatch.setattr(base.shutil, "which", lambda _name: None)
+        # No client CLI is on PATH; `uvx`, the command install writes, is, so the
+        # warning for a machine without it (#1883) is the business of its own test.
+        monkeypatch.setattr(
+            base.shutil,
+            "which",
+            lambda name: "/usr/bin/uvx" if name == base.MCP_COMMAND else None,
+        )
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
         monkeypatch.delenv("COPILOT_HOME", raising=False)
         monkeypatch.delenv("GEMINI_CLI_HOME", raising=False)

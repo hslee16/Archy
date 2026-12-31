@@ -10,10 +10,11 @@ exception: reserializing drops every comment, so archy's table is edited as text
 and the result parsed to confirm it (#1251).
 
 archy:owns        denied_archy_permission_patterns, hold_continue_yaml, hold_json_mcp,
-                  hold_opencode_mcp, hold_toml_mcp, render_claude_permissions,
-                  render_continue_yaml, render_copilot_mcp, render_json_mcp,
-                  render_opencode_mcp, render_toml_mcp, strip_claude_permissions,
-                  strip_json_mcp, strip_opencode_mcp, strip_toml_mcp
+                  hold_opencode_mcp, hold_toml_mcp, mcp_entry_command,
+                  render_claude_permissions, render_continue_yaml, render_copilot_mcp,
+                  render_json_mcp, render_opencode_mcp, render_toml_mcp,
+                  strip_claude_permissions, strip_json_mcp, strip_opencode_mcp,
+                  strip_toml_mcp
 archy:mirrored-by denied_archy_permission_patterns -> archy.install.permission_record,
                   archy.install.runner, hold_json_mcp -> archy.install.adapters.claude,
                   archy.install.adapters.copilot, archy.install.adapters.cursor,
@@ -138,6 +139,46 @@ def hold_opencode_mcp(existing: str, uninstalling: bool) -> str | None:
 def hold_toml_mcp(existing: str, uninstalling: bool) -> str | None:
     """:func:`_custom_entry_reason` for Codex's `config.toml`."""
     return _custom_entry_reason(_load_toml_obj(existing), "mcp_servers", uninstalling)
+
+
+def _parsed(text: str, suffix: str) -> object:
+    """A client file as data, by the format its name gives. Garbage is no data."""
+    loaders = {".toml": tomli.loads, ".yaml": yaml.safe_load}
+    try:
+        return loaders.get(suffix, json.loads)(text)
+    except (ValueError, RecursionError, yaml.YAMLError):
+        return None
+
+
+def _as_obj(value: object) -> JsonObj:
+    return cast(JsonObj, value) if isinstance(value, dict) else {}
+
+
+def _archy_entry(document: object) -> object:
+    """The `archy` server in any of the shapes the clients keep it in."""
+    for table_key in ("mcpServers", "mcp", "mcp_servers"):
+        table = _as_obj(document).get(table_key)
+        if isinstance(table, list):
+            # Continue: a list of named servers, in a file that is archy's alone,
+            # so a server the user renamed is still the one.
+            named = [s for s in table if _as_obj(s).get("name") == SERVER_KEY]
+            return next(iter(named or table), None)
+        if SERVER_KEY in _as_obj(table):
+            return _as_obj(table)[SERVER_KEY]
+    return None
+
+
+def mcp_entry_command(text: str | None, suffix: str) -> str | None:
+    """The program a client file's `archy` server entry runs, or None.
+
+    Read from the file as install leaves it, so it answers for an entry archy
+    wrote and for one of the user's that it kept (#1883). opencode keeps the
+    program as the first item of a list.
+    """
+    command = _as_obj(_archy_entry(_parsed(text or "", suffix))).get("command")
+    if isinstance(command, list):
+        command = command[0] if command else None
+    return command if isinstance(command, str) else None
 
 
 def _dump_json(obj: JsonObj) -> str:

@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import time
 import unicodedata
 from collections import Counter
@@ -55,8 +54,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env
+from archy.disk_names import DiskNames, on_disk
+from archy.gitcmd import GitFailed, TextDone, git_env, run_git_text, scratch_index
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -124,7 +123,9 @@ class InvalidSinceError(ArgumentRefusal):
         )
 
 
-def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+def _run_git(
+    repo: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
+) -> TextDone:
     """Run `git -C repo args`, capturing text output.
 
     ``surrogateescape`` round-trips non-UTF8 path bytes instead of crashing the
@@ -133,14 +134,7 @@ def _run_git(repo: Path, *args: str, check: bool = True) -> subprocess.Completed
     contract every caller degrades on. ``check=False`` is for the callers that
     read the exit code themselves.
     """
-    return subprocess.run(
-        git_command(repo, *args),
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=check,
-        env=git_env(),
-    )
+    return run_git_text(repo, *args, check=check, env=env)
 
 
 def is_shallow_history(root: Path) -> bool:
@@ -164,7 +158,7 @@ def resolve_repo_root(root: Path) -> Path | None:
     """
     try:
         proc = _run_git(root, "rev-parse", "--show-toplevel")
-    except (FileNotFoundError, subprocess.CalledProcessError):
+    except (FileNotFoundError, GitFailed):
         return None
     repo = Path(proc.stdout.removesuffix("\n"))
     # Keep the scan's spelling for paths relative to the checkout, including diff --since.
@@ -179,14 +173,7 @@ def git_failure(repo: Path, *args: str) -> str | None:
     else (`safe.directory`, a broken config, a corrupt object) is git's to explain.
     """
     try:
-        proc = subprocess.run(
-            git_command(repo, *args),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            env={**git_env(), "LC_ALL": "C"},
-        )
+        proc = run_git_text(repo, *args, errors="replace", env={**git_env(), "LC_ALL": "C"})
     except FileNotFoundError:
         return None
     if proc.returncode == 0 or "not a git repository (or any" in proc.stderr:
@@ -242,7 +229,7 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     including when git is unavailable or PATH is outside a work tree.
     """
     resolved = [path / f for f in files]
-    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not resolved[i].exists()]
+    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not on_disk(resolved[i])]
     if not missing:
         return resolved
     project = path.resolve()
@@ -265,7 +252,7 @@ def _fallback_roots(path: Path) -> list[Path]:
 def _first_inside(project: Path, candidates: list[Path]) -> Path | None:
     """The first candidate that exists and lies inside `project`, else `None`."""
     for candidate in candidates:
-        if candidate.exists() and candidate.resolve().is_relative_to(project):
+        if on_disk(candidate) and candidate.resolve().is_relative_to(project):
             return candidate
     return None
 
@@ -279,10 +266,10 @@ def refuse_files_outside(path: Path, files: list[Path]) -> None:
     """
     project = path.resolve()
     for f in files:
-        if f.is_absolute() or (path / f).exists():
+        if f.is_absolute() or on_disk(path / f):
             continue
         here = Path.cwd() / f
-        if here.exists() and not here.resolve().is_relative_to(project):
+        if on_disk(here) and not here.resolve().is_relative_to(project):
             raise ValueError(
                 f"{f} exists but is outside {path}; pass a file inside the project, "
                 "or point PATH at a directory that contains it."
@@ -404,7 +391,7 @@ def _since_max_age(repo_root: Path, since: str) -> int:
     """The epoch git resolves `--since=<since>` to, or raise `InvalidSinceError`."""
     try:
         parsed = _run_git(repo_root, "rev-parse", f"--since={since}")
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+    except (FileNotFoundError, GitFailed) as exc:
         raise InvalidSinceError(since) from exc
     # `git rev-parse --since=X` prints `--max-age=<epoch>`.
     token = parsed.stdout.strip()
@@ -432,7 +419,7 @@ def since_window_empty(repo_root: Path, since: str) -> bool:
     args = resolve_since_log_args(repo_root, since)
     try:
         proc = _run_git(repo_root, "log", "--format=%H", "-1", *args)
-    except (FileNotFoundError, subprocess.CalledProcessError):
+    except (FileNotFoundError, GitFailed):
         return True
     return not proc.stdout.strip()
 
@@ -563,8 +550,10 @@ def changed_files_since(root: Path, ref: str) -> ChangedPython:
 
 def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
     repo = require_commit(root, ref)
-    diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--")
-    untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    with scratch_index(repo) as env:
+        diff = _git_z(repo, "diff", "--name-status", "-z", "-M", ref, "--", env=env)
+        # The listing reads the same copy, so both answers come from one index.
+        untracked = _git_z(repo, "ls-files", "--others", "--exclude-standard", "-z", env=env)
     present, removed = _status_paths(iter(diff))
     present.update(untracked)
     for path, old in _gitlinks(repo, ref).items():
@@ -575,7 +564,7 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
             present.update(expanded)
             removed.update(gone)
     # `git rm --cached` reports a deletion but leaves the file on disk.
-    removed = {path for path in removed if not (repo / path).exists()}
+    removed = {path for path in removed if not on_disk(repo / path)}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
@@ -621,25 +610,24 @@ def _submodule_changes(repo: Path, path: str, old: str) -> tuple[set[str], set[s
     new = head.stdout.strip()
     # Committed since the recorded gitlink, then in the working tree, then staged.
     committed = [("--name-status", "-z", "-M", old, new)] if new != old else []
-    for args in (
-        *committed,
-        ("--name-status", "-z", "-M", "HEAD"),
-        ("--cached", "--name-status", "-z", "-M", "HEAD"),
-    ):
-        moved, gone = _status_paths(iter(_git_z_optional(sub, "diff", *args)))
-        present.update(f"{path}/{name}" for name in moved)
-        removed.update(f"{path}/{name}" for name in gone)
-    present.update(
-        f"{path}/{name}"
-        for name in _git_z_optional(sub, "ls-files", "--others", "--exclude-standard", "-z")
-    )
+    with scratch_index(sub, submodule=True) as env:
+        for args in (
+            *committed,
+            ("--name-status", "-z", "-M", "HEAD"),
+            ("--cached", "--name-status", "-z", "-M", "HEAD"),
+        ):
+            moved, gone = _status_paths(iter(_git_z_optional(sub, "diff", *args, env=env)))
+            present.update(f"{path}/{name}" for name in moved)
+            removed.update(f"{path}/{name}" for name in gone)
+        untracked = ("ls-files", "--others", "--exclude-standard", "-z")
+        present.update(f"{path}/{name}" for name in _git_z_optional(sub, *untracked, env=env))
     return present, removed
 
 
-def _git_z_optional(repo: Path, *args: str) -> list[str]:
+def _git_z_optional(repo: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
     """`git -C repo args` as NUL-delimited fields, or [] when git refuses."""
     try:
-        proc = _run_git(repo, *args, check=False)
+        proc = _run_git(repo, *args, check=False, env=env)
     except FileNotFoundError:
         return []
     if proc.returncode != 0:
@@ -658,25 +646,47 @@ def git_visible_python(root: Path) -> frozenset[str]:
     return frozenset(names.spell(name) for name in _git_z(root, *listed))
 
 
-def _git_z(repo: Path, *args: str) -> list[str]:
-    return [part for part in _run_git(repo, *args).stdout.split("\0") if part]
+def _git_z(repo: Path, *args: str, env: dict[str, str] | None = None) -> list[str]:
+    return [part for part in _run_git(repo, *args, env=env).stdout.split("\0") if part]
 
 
 def _project_relative(repo: Path, root: Path, paths: set[str], suffix: str) -> tuple[str, ...]:
-    """Repo-relative paths ending in `suffix`, made relative to `root`; outside it, dropped."""
+    """Repo-relative paths ending in `suffix`, made relative to `root`; outside it, dropped.
+
+    A link is named by its target. One whose target is outside `root` is named by
+    where it sits: the scan has a module there, and the link is what changed (#1820).
+    """
     base = root.resolve()
     names = DiskNames(base)
     kept: set[str] = set()
     for rel in paths:
         if not rel.endswith(suffix):
             continue
-        try:
-            # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
-            real = Path(os.path.realpath(repo / rel))
-            kept.add(names.locate(real).relative_to(base).as_posix())
-        except ValueError:
-            continue
+        places = (_below(names, base, path) for path in _real_then_in_tree(repo / rel))
+        # The first that is inside the project, so one changed path is one entry.
+        kept.update(list(filter(None, places))[:1])
     return tuple(sorted(kept))
+
+
+def _real_then_in_tree(path: Path) -> tuple[Path, ...]:
+    """`path` with every link followed and, when it is a link to a file, as it sits there too.
+
+    A link to a directory or to nothing is no module wherever it leads, so it
+    has the one place.
+    """
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    real = Path(os.path.realpath(path))
+    in_tree = Path(os.path.realpath(path.parent)) / path.name
+    # `on_disk` first: a link can name a target too long for the disk (#1873).
+    is_file = on_disk(real) and real.is_file()
+    return (real, in_tree) if real != in_tree and is_file else (real,)
+
+
+def _below(names: DiskNames, base: Path, path: Path) -> str | None:
+    try:
+        return names.locate(path).relative_to(base).as_posix()
+    except ValueError:
+        return None
 
 
 class NoCommitsError(Exception):
@@ -721,27 +731,19 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
     # NUL-delimited paths: without it, git C-quotes a path containing a quote,
     # backslash, tab or newline, and that quoted name never joins to a graph
     # node (#1628).
-    cmd = git_command(
-        repo_root,
+    args = [
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",  # The commit of each entry, for `_link_commits`.
-    )
+    ]
     if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
+        args.extend(resolve_since_log_args(repo_root, since))
     try:
-        return subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env=git_env(),
-        ).stdout
-    except subprocess.CalledProcessError as exc:
+        return run_git_text(repo_root, *args, check=True).stdout
+    except GitFailed as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git
         # fails with exit 128 and "does not have any commits yet", which used
         # to collapse into the same "not a git repository" message. Surface it

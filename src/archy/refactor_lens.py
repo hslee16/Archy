@@ -51,6 +51,8 @@ class RefactorNoteInputs(BaseModel):
     no_commits: bool = False
     # Set only when git ran and the --since window held no commits at all.
     empty_window_since: str | None = None
+    # How the caller spells that argument: the CLI flag, or the MCP argument.
+    since_option: str = "--since"
     git_reason: str | None = None
 
 
@@ -91,13 +93,14 @@ def refactor_note(note: RefactorNoteInputs) -> str | None:
                 git_available=bool(note.git_available),
                 no_commits=note.no_commits,
                 window_since=note.empty_window_since,
+                since_option=note.since_option,
                 git_reason=note.git_reason,
             )
         )
     if note.has_rows:
         return None
     if note.empty_window_since:
-        return empty_window_note(note.empty_window_since)
+        return empty_window_note(note.empty_window_since, note.since_option)
     return _empty_lens_note(note.lens, note.git_available, note.missing_git, note.min_risk)
 
 

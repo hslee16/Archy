@@ -4,26 +4,28 @@ They live apart from `archy.diff` so that a module needing only the shapes does
 not import the scan and comparison behind them.
 
 archy:owns        CycleSetDiff, DiffSummary, DiffSummaryItem, ReachViolationSetDiff,
-                  ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved
-archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_summary,
+                  ScoreDelta, SdpViolationSetDiff, ViolationSetDiff, depth_moved,
+                  removed_of
+archy:mirrored-by CycleSetDiff -> archy.diff, archy.diff_sets, archy.diff_summary,
                   archy.score_compare_models, archy.simulate_models,
                   DiffSummary -> archy.cli_render_common, archy.diff,
                   archy.diff_summary, archy.simulate, archy.simulate_models,
-                  ReachViolationSetDiff -> archy.diff, archy.diff_summary,
-                  archy.score_compare_models, archy.simulate_models,
-                  ScoreDelta -> archy.cli_render_common, archy.diff,
+                  ReachViolationSetDiff -> archy.diff, archy.diff_sets,
                   archy.diff_summary, archy.score_compare_models,
+                  archy.simulate_models, ScoreDelta -> archy.cli_render_common,
+                  archy.diff, archy.diff_summary, archy.score_compare_models,
                   archy.simulate_models, SdpViolationSetDiff -> archy.diff,
-                  archy.diff_summary, archy.score_compare_models,
+                  archy.diff_sets, archy.diff_summary, archy.score_compare_models,
                   archy.simulate_models, ViolationSetDiff -> archy.diff,
-                  archy.diff_summary, archy.score_compare_models,
+                  archy.diff_sets, archy.diff_summary, archy.score_compare_models,
                   archy.simulate_models, depth_moved -> archy.cli_history,
-                  archy.mcp_runs_diff
+                  archy.mcp_runs_diff, removed_of -> archy.cli_render_compare,
+                  archy.cli_render_history, archy.diff_summary
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -63,6 +65,11 @@ class CycleSetDiff(BaseModel):
     # Baseline cycles whose modules all sit in a larger `added` cycle. They got
     # worse, so they are not `resolved` (#1560).
     grown: tuple[Cycle, ...] = ()
+    # Members of the `resolved` cycles that the baseline scanned and the current
+    # scan does not (deleted, renamed, moved or newly excluded). Losing a module
+    # also makes its cycle read as resolved; this says which did (#1264). Empty
+    # when the baseline recorded no module list, and always for `simulate`.
+    removed_modules: tuple[str, ...] = ()
 
 
 class ViolationSetDiff(BaseModel):
@@ -70,6 +77,15 @@ class ViolationSetDiff(BaseModel):
 
     added: tuple[Violation, ...] = ()
     resolved: tuple[Violation, ...] = ()
+    # Sources and targets of the `resolved` violations that the baseline scanned
+    # and the current scan does not (#1264), as `CycleSetDiff.removed_modules`.
+    removed_modules: tuple[str, ...] = ()
+
+
+def removed_of(modules: Iterable[str], removed: Iterable[str]) -> tuple[str, ...]:
+    """Which of a resolved finding's `modules` are among the `removed` ones."""
+    gone = set(removed)
+    return tuple(m for m in modules if m in gone)
 
 
 class SdpViolationSetDiff(BaseModel):

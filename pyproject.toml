@@ -37,8 +37,12 @@ dependencies = [
     # ceiling moves again.
     "mcp>=1.28.1,<3",
     # Pydantic is already pulled in transitively by `mcp`; declared
-    # explicitly because all archy value types are pydantic models.
-    "pydantic>=2.0",
+    # explicitly because all archy value types are pydantic models. The floor
+    # is the lowest `mcp` admits (1.28.1 below Python 3.14; it and mcp 2.x ask
+    # for 2.12 elsewhere): a lower one here could never be installed, and read
+    # as a promise nothing tested (#1879). The `lowest direct dependencies` CI
+    # job starts the server on exactly it.
+    "pydantic>=2.11.0",
     # PyJWT is pulled in transitively by `mcp`; pinned here to close
     # CVE-2026-49202 and related advisories fixed in 2.14.0/2.15.0.
     "pyjwt>=2.15.1",
@@ -67,7 +71,7 @@ contracts = [
     # runs the suite on the newest one this range admits, so widening the
     # range tests what it adds. Split by Python because 2.16 dropped 3.10.
     "import-linter>=2.11,<2.16 ; python_version < '3.11'",
-    "import-linter>=2.11,<2.18 ; python_version >= '3.11'",
+    "import-linter>=2.11,<2.19 ; python_version >= '3.11'",
 ]
 
 [project.scripts]
@@ -85,7 +89,7 @@ dev = [
     "ruff>=0.6",
     "ty>=0.0.1a1",
     "import-linter>=2.11,<2.16 ; python_version < '3.11'",
-    "import-linter>=2.11,<2.18 ; python_version >= '3.11'",
+    "import-linter>=2.11,<2.19 ; python_version >= '3.11'",
     # Used by tests/test_mcp_*.py to validate each tool's returned
     # `structuredContent` against its declared `outputSchema` (the 2025-06-18
     # MCP structured-output contract). Ships transitively with `mcp` already;

@@ -31,7 +31,7 @@ from archy.install.base import (
     render_plan,
     write_rendered,
 )
-from archy.install.merge import denied_archy_permission_patterns
+from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command
 from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import (
     DryRunWriteSystem,
@@ -66,6 +66,10 @@ class AdapterResult(BaseModel):
     adapter_id: str
     written: tuple[Path, ...] = ()
     notes: tuple[str, ...] = ()
+    # The program this client's `archy` server entry runs once install is done,
+    # whether archy wrote the entry or kept the user's. None when the client has
+    # no entry of its own (Claude with the archy plugin) or on uninstall.
+    entry_command: str | None = None
 
 
 class InstallResult(BaseModel):
@@ -83,6 +87,10 @@ class InstallResult(BaseModel):
         `AGENTS.md`), and more than one of them can report it (#1041).
         """
         return list(dict.fromkeys(p for r in self.results for p in r.written))
+
+    def runs(self, command: str) -> bool:
+        """Whether any client's `archy` server entry runs `command`."""
+        return any(r.entry_command == command for r in self.results)
 
     def all_notes(self) -> list[str]:
         """Each note once: clients sharing a file each report what was left in it."""
@@ -273,6 +281,16 @@ def _held_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str,
     return tuple(f"{path}: {reason}" for path, reason in reasons if reason is not None)
 
 
+def _entry_command(plan: list[FileAction], write_system: WriteSystem) -> str | None:
+    """What the client's `archy` server entry runs, read from the file as it will be."""
+    commands = (
+        mcp_entry_command(write_system.read_text(a.path), a.path.suffix)
+        for a in plan
+        if a.kind == "mcp"
+    )
+    return next((command for command in commands if command), None)
+
+
 def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
     """Say which permissions the user already denies, so install leaves them out."""
     notes: list[str] = []
@@ -335,7 +353,7 @@ def _run_for_adapters(
     ws = write_system if write_system is not None else RealWriteSystem()
     pending = PendingWrites(ws)
     prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
-    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]]]] = []
+    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], str | None]] = []
     errors: list[str] = []
     for adapter in adapters:
         plan = plan_for(
@@ -356,7 +374,9 @@ def _run_for_adapters(
             errors.append(f"{adapter.id}: {'; '.join(refusals)}")
             continue
         write_rendered(pairs, pending)
-        prepared.append((adapter.id, notes, pairs))
+        # After the writes: the entry as this run leaves it, written or kept.
+        command = None if for_uninstall else _entry_command(plan, pending)
+        prepared.append((adapter.id, notes, pairs, command))
 
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
@@ -368,8 +388,9 @@ def _run_for_adapters(
                 adapter_id=adapter_id,
                 written=tuple(write_rendered(pairs, ws)),
                 notes=notes,
+                entry_command=command,
             )
-            for adapter_id, notes, pairs in prepared
+            for adapter_id, notes, pairs, command in prepared
         ),
     )
 

@@ -37,25 +37,31 @@ from __future__ import annotations
 
 import ast
 import io
+import re
 import tokenize
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from itertools import accumulate
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from archy.conventions_collect import censused_modules
 from archy.conventions_models import ConventionsReport, Gate, SurfaceFamily
 from archy.graph_models import Module
-from archy.source_files import read_source
+from archy.source_files import parse_python, read_source
 
 MARKER = "archy:"
 
 # Field order is the order a reader needs them, not alphabetical: what does this
 # module own, what moves with it, and does a finding here fail a build.
 _FIELDS = ("owns", "mirrored-by", "gates")
-_FIELD_PREFIXES = tuple(f"{MARKER}{field}" for field in _FIELDS)
+# Every label is padded to one column, so the three fields line up.
+_LABEL_WIDTH = max(len(field) for field in _FIELDS) + len(MARKER) + 1
+_LABELS = tuple(f"{MARKER}{field}".ljust(_LABEL_WIDTH) for field in _FIELDS)
+# The longest label is padded by one space, which a sentence also has after its
+# first word, so that field is told from prose by what `_mirror_lines` writes.
+_MIRRORED_VALUE = re.compile(r"\S+ (-> |also in )")
 
 
 class ModuleHeader(BaseModel):
@@ -68,6 +74,15 @@ class ModuleHeader(BaseModel):
     owns: tuple[str, ...] = ()
     mirrored_by: tuple[str, ...] = ()
     gates: tuple[str, ...] = ()
+
+    @field_validator("mirrored_by")
+    @classmethod
+    def _mirrored_as_written(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        """A value the reader would not know for a field could never be replaced."""
+        for value in values:
+            if not _MIRRORED_VALUE.match(value):
+                raise ValueError(f"not `name -> modules` or `name also in modules`: {value!r}")
+        return values
 
     def is_empty(self) -> bool:
         """Nothing derived means nothing to say.
@@ -88,7 +103,7 @@ def _try_parse(source: str) -> ast.Module | None:
     other seventy-five from being written.
     """
     try:
-        return ast.parse(source)
+        return parse_python(source)
     except SyntaxError:
         return None
 
@@ -237,13 +252,12 @@ def render_header(header: ModuleHeader, *, width: int = 88) -> str:
     Fixed-width label column so the three fields line up under each other: this
     is read in a source file next to code, not in a terminal.
     """
-    label = max(len(f) for f in _FIELDS) + len(MARKER) + 1
-    fields = zip(_FIELDS, (header.owns, header.mirrored_by, header.gates), strict=True)
+    fields = zip(_LABELS, (header.owns, header.mirrored_by, header.gates), strict=True)
     return "\n".join(
         line
-        for field, values in fields
+        for label, values in fields
         if values
-        for line in _wrap_field(f"{MARKER}{field}".ljust(label), ", ".join(values), width)
+        for line in _wrap_field(label, ", ".join(values), width)
     )
 
 
@@ -297,12 +311,19 @@ def existing_block(source: str) -> str | None:
 
 
 def _is_header_field_line(line: str) -> bool:
-    """Whether `line` starts one of archy's own derived header fields."""
-    # The renderer starts fields in column zero. An indented example is prose.
-    return any(
-        line == prefix or line.startswith((f"{prefix} ", f"{prefix}\t"))
-        for prefix in _FIELD_PREFIXES
-    )
+    """Whether `line` is a field line as `render_header` writes one.
+
+    The label in column zero, padded to the shared column, then a value. A
+    sentence that begins `archy:owns is the field that ...` is prose: one space
+    after the name is not the padding, and `--write` once deleted such a
+    sentence for matching the name alone (#1864). An indented example is prose
+    too.
+    """
+    owns, mirrored_by, gates = _LABELS
+    value = line[_LABEL_WIDTH:]
+    if line.startswith(mirrored_by):
+        return _MIRRORED_VALUE.match(value) is not None
+    return line.startswith((owns, gates)) and value[:1].strip() != ""
 
 
 def _is_continuation(line: str) -> bool:

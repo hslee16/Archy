@@ -1,0 +1,714 @@
+{
+  "against_grep": "beats",
+  "archy": [
+    {
+      "commit": "6a61787ffd55968b8a9ef3373a94086c8ba457a2",
+      "harness": "f06d8e3c287c"
+    }
+  ],
+  "beyond_the_checker": {
+    "listed": 0,
+    "places": 7,
+    "reading": "not_shown"
+  },
+  "broken": 105,
+  "complete": true,
+  "failed_with_no_place": [
+    "archy.cli:mcp"
+  ],
+  "found_only_as_possible": 0,
+  "gave_up": [],
+  "gave_up_errors": {},
+  "grep_precision": 0.0854,
+  "grep_recall_share": 0.9333,
+  "grepped": 1148,
+  "lines": [
+    {
+      "broken": 5,
+      "broken_outside": 0,
+      "found_only_as_possible": 0,
+      "grepped": 53,
+      "grepped_and_broken": 5,
+      "kind": "definition",
+      "listed": 5,
+      "listed_and_broken": 5,
+      "listed_and_broken_outside": 0,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.parse_shadowing:_text",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 74,
+        "failures": 97,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 2,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 4,
+      "grepped_and_broken": 2,
+      "kind": "definition",
+      "listed": 2,
+      "listed_and_broken": 2,
+      "listed_and_broken_outside": 1,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.since_change:config_changed",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 199,
+        "failures": 265,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 7,
+      "broken_outside": 5,
+      "found_only_as_possible": 0,
+      "grepped": 51,
+      "grepped_and_broken": 7,
+      "kind": "definition",
+      "listed": 8,
+      "listed_and_broken": 7,
+      "listed_and_broken_outside": 5,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.health:file_findings",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 201,
+        "failures": 267,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 4,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 1,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.graph_resolve:_absolute_import",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 259,
+        "failures": 324,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 4,
+      "broken_outside": 2,
+      "found_only_as_possible": 0,
+      "grepped": 3,
+      "grepped_and_broken": 2,
+      "kind": "definition",
+      "listed": 2,
+      "listed_and_broken": 2,
+      "listed_and_broken_outside": 0,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ],
+        [
+          "tests/test_duplicates_truncation.py",
+          156
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ],
+        [
+          "tests/test_duplicates_truncation.py",
+          156
+        ]
+      ],
+      "name": "archy.duplicates:_sized_functions",
+      "only_tests_saw": 2,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 30,
+        "failures": 70,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 14,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 3,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.mcp_payloads:DSMTooLargePayload",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 149,
+        "failures": 161,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 7,
+      "broken_outside": 2,
+      "found_only_as_possible": 0,
+      "grepped": 11,
+      "grepped_and_broken": 7,
+      "kind": "definition",
+      "listed": 7,
+      "listed_and_broken": 7,
+      "listed_and_broken_outside": 2,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.mcp_payloads:GraphSummaryEntry",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 149,
+        "failures": 161,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 321,
+      "grepped_and_broken": 2,
+      "kind": "definition",
+      "listed": 2,
+      "listed_and_broken": 2,
+      "listed_and_broken_outside": 0,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "name": "archy.gitcheckout_overlay:_write",
+      "only_tests_saw": 1,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 2,
+        "failures": 21,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 19,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 3,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.headers:render_header",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 173,
+        "failures": 232,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 5,
+      "broken_outside": 4,
+      "found_only_as_possible": 0,
+      "grepped": 22,
+      "grepped_and_broken": 5,
+      "kind": "assignment",
+      "listed": 5,
+      "listed_and_broken": 5,
+      "listed_and_broken_outside": 4,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.score_thresholds:TOLERANCE",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 209,
+        "failures": 275,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 4,
+      "broken_outside": 4,
+      "found_only_as_possible": 0,
+      "grepped": 5,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 3,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "name": "archy.contracts_copies:foreign_location",
+      "only_tests_saw": 1,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 187,
+        "failures": 246,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 1,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 3,
+      "grepped_and_broken": 1,
+      "kind": "definition",
+      "listed": 1,
+      "listed_and_broken": 1,
+      "listed_and_broken_outside": 1,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.smell_diff:collect_smells_at_ref",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 199,
+        "failures": 265,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 5,
+      "broken_outside": 2,
+      "found_only_as_possible": 0,
+      "grepped": 36,
+      "grepped_and_broken": 5,
+      "kind": "assignment",
+      "listed": 5,
+      "listed_and_broken": 5,
+      "listed_and_broken_outside": 2,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.headers:MARKER",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 174,
+        "failures": 233,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 0,
+      "broken_outside": 0,
+      "found_only_as_possible": 0,
+      "grepped": 441,
+      "grepped_and_broken": 0,
+      "kind": "definition",
+      "listed": 0,
+      "listed_and_broken": 0,
+      "listed_and_broken_outside": 0,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.cli:mcp",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 0,
+        "failures": 3,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 1,
+      "broken_outside": 0,
+      "found_only_as_possible": 0,
+      "grepped": 5,
+      "grepped_and_broken": 1,
+      "kind": "definition",
+      "listed": 1,
+      "listed_and_broken": 1,
+      "listed_and_broken_outside": 0,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.health_directives:_checked",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 37,
+        "failures": 51,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 10,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 15,
+      "grepped_and_broken": 10,
+      "kind": "definition",
+      "listed": 10,
+      "listed_and_broken": 10,
+      "listed_and_broken_outside": 3,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.duplicates:_Candidate",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 13,
+        "failures": 21,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 4,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 3,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.install.paths:copilot_home",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 47,
+        "failures": 84,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 1,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 3,
+      "grepped_and_broken": 1,
+      "kind": "definition",
+      "listed": 1,
+      "listed_and_broken": 1,
+      "listed_and_broken_outside": 1,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.dsm_scope:narrow_to_scope",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 206,
+        "failures": 272,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 2,
+      "broken_outside": 2,
+      "found_only_as_possible": 0,
+      "grepped": 6,
+      "grepped_and_broken": 2,
+      "kind": "definition",
+      "listed": 2,
+      "listed_and_broken": 2,
+      "listed_and_broken_outside": 2,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.cli_render_common:_distribution",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 176,
+        "failures": 235,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 6,
+      "grepped_and_broken": 2,
+      "kind": "definition",
+      "listed": 2,
+      "listed_and_broken": 2,
+      "listed_and_broken_outside": 0,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "name": "archy.health_bumps:_branches",
+      "only_tests_saw": 1,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 53,
+        "failures": 62,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 4,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 20,
+      "grepped_and_broken": 3,
+      "kind": "definition",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 2,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "name": "archy.contracts_copies:find_spec",
+      "only_tests_saw": 1,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 187,
+        "failures": 246,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 2,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 4,
+      "grepped_and_broken": 1,
+      "kind": "definition",
+      "listed": 1,
+      "listed_and_broken": 1,
+      "listed_and_broken_outside": 0,
+      "missed": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "missed_by_grep": [
+        [
+          "src/archy/mcp_compat.py",
+          71
+        ]
+      ],
+      "name": "archy.diff:_read_text",
+      "only_tests_saw": 1,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 69,
+        "failures": 202,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 8,
+      "broken_outside": 8,
+      "found_only_as_possible": 0,
+      "grepped": 36,
+      "grepped_and_broken": 8,
+      "kind": "definition",
+      "listed": 8,
+      "listed_and_broken": 8,
+      "listed_and_broken_outside": 8,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.cli_app:path_argument",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 175,
+        "failures": 235,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 6,
+      "broken_outside": 5,
+      "found_only_as_possible": 0,
+      "grepped": 16,
+      "grepped_and_broken": 6,
+      "kind": "definition",
+      "listed": 6,
+      "listed_and_broken": 6,
+      "listed_and_broken_outside": 5,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.gitlog:NoCommitsError",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 203,
+        "failures": 269,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 9,
+      "broken_outside": 8,
+      "found_only_as_possible": 0,
+      "grepped": 36,
+      "grepped_and_broken": 9,
+      "kind": "definition",
+      "listed": 9,
+      "listed_and_broken": 9,
+      "listed_and_broken_outside": 8,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.parse_models:FunctionComplexity",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 269,
+        "failures": 353,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 1,
+      "broken_outside": 1,
+      "found_only_as_possible": 0,
+      "grepped": 4,
+      "grepped_and_broken": 1,
+      "kind": "definition",
+      "listed": 1,
+      "listed_and_broken": 1,
+      "listed_and_broken_outside": 1,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.gitcheckout_unfiltered:unpack_unfiltered",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 201,
+        "failures": 267,
+        "unplaced": 0
+      }
+    },
+    {
+      "broken": 3,
+      "broken_outside": 3,
+      "found_only_as_possible": 0,
+      "grepped": 6,
+      "grepped_and_broken": 3,
+      "kind": "assignment",
+      "listed": 3,
+      "listed_and_broken": 3,
+      "listed_and_broken_outside": 3,
+      "missed": [],
+      "missed_by_grep": [],
+      "name": "archy.health_models:MODULE_SCOPE",
+      "only_tests_saw": 0,
+      "only_tests_saw_and_listed": 0,
+      "tests": {
+        "aborted": false,
+        "about_the_name": 209,
+        "failures": 275,
+        "unplaced": 0
+      }
+    }
+  ],
+  "listed": 99,
+  "listed_of_grepped": 0.0862,
+  "names": 30,
+  "names_where_nothing_broke": 1,
+  "only_tests_saw": 7,
+  "precision": 0.9899,
+  "recall": "misses",
+  "recall_outside_share": 0.8971,
+  "recall_share": 0.9333,
+  "rows": 30,
+  "tests_aborted": [
+    "archy.layers_models:ENTRYPOINTS_SOURCE",
+    "archy.smell_thresholds:HealthRules",
+    "archy.smell_thresholds:SMELL_BUMPY"
+  ],
+  "where_something_broke": {
+    "against_grep": "beats",
+    "grep_precision": 0.1386,
+    "grep_recall_share": 0.9333,
+    "listed_of_grepped": 0.14,
+    "precision": 0.9899,
+    "recall": "misses",
+    "recall_outside_share": 0.8971,
+    "recall_share": 0.9333
+  }
+}

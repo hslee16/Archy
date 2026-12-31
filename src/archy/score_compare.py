@@ -24,8 +24,15 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.diff import CapturedSnapshot, DiffReport, Snapshot, compute_diff, take_snapshot
+from archy.diff import (
+    CapturedSnapshot,
+    DiffReport,
+    Snapshot,
+    compute_diff,
+    take_snapshot,
+)
 from archy.diff_models import LoadPair, ScanOptions
+from archy.diff_sdp import sdp_not_compared
 from archy.gitcheckout import RefScanError
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph_assemble import zero_modules_reason
@@ -149,6 +156,7 @@ def compare_to_ref(path: Path, ref: str, surface: Surface) -> Compared:
         *_rule_notes(base, current, path),
         *notes,
         *_smell_notes(report),
+        *_sdp_notes(report),
     ]
     if report.added_imports_note:
         notes.append(report.added_imports_note)
@@ -192,6 +200,8 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
         "cycles": report.cycles,
         "violations": report.violations,
         "sdp_violations": report.sdp_violations,
+        "sdp_enabled": report.sdp_enabled,
+        "baseline_sdp_enabled": report.baseline_sdp_enabled,
         "required_violations": report.required_violations,
         "smells": report.smells,
         "base": _axes(before),
@@ -201,6 +211,11 @@ def _two_sided(base: _Base, report: DiffReport) -> dict[str, object]:
         "base_unparsed_files": tuple(base.graph_attrs.get("unparsed_files", ())),
         "base_unreadable_dirs": tuple(base.graph_attrs.get("unreadable_dirs", ())),
     }
+
+
+def _sdp_notes(report: DiffReport) -> list[str]:
+    why = sdp_not_compared(report)
+    return [] if why is None else [f"SDP violations were not compared: {why}."]
 
 
 def _smell_notes(report: DiffReport) -> list[str]:

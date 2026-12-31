@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from archy.mcp import (
     create_server,
@@ -80,6 +81,32 @@ def test_output_schema_advertises_every_computed_field():
     assert ("RankedConventions", "gate_modules") in seen
     assert ("LayerCoverage", "layers_present") in seen
     assert missing == []
+
+
+def test_every_tool_argument_model_refuses_an_unknown_key():
+    """The strict model itself, apart from the server's own key check (#662).
+
+    The model is built as a subclass with its own config, because the
+    `create_model` spelling cannot start on pydantic 2.11.0 to 2.11.3 (#1879).
+    A subclass that lost `extra="forbid"` would still start, so this pins it.
+    """
+    tools = create_server()._tool_manager.list_tools()
+    assert tools
+
+    for tool in tools:
+        model = tool.fn_metadata.arg_model
+        (generated,) = model.__bases__
+        assert issubclass(generated, BaseModel)
+        # Still the generated model in every other respect: its fields, the name
+        # the advertised schema uses as its title, and a module of archy's own.
+        assert "path" in model.model_fields, tool.name
+        assert list(model.model_fields) == list(generated.model_fields), tool.name
+        assert model.__name__ == generated.__name__ == f"{tool.name}Arguments"
+        assert model.__module__ == "archy.mcp"
+        with pytest.raises(ValidationError) as refused:
+            model.model_validate({"no_such_argument": 1})
+        kinds = {(error["type"], error["loc"]) for error in refused.value.errors()}
+        assert ("extra_forbidden", ("no_such_argument",)) in kinds, tool.name
 
 
 def test_project_path_guard_covers_every_registered_tool():

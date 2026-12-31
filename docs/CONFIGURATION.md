@@ -17,6 +17,58 @@ Unreadable or oversized sources are skipped and listed as unparsed, a discovered
 must be a regular file of at most 1 MiB inside its repository, and globs are limited to 512
 characters: see [SAFETY.md](SAFETY.md#repositories-you-do-not-trust).
 
+### Symlinked `.py` files
+
+A `.py` symlink to a file the scan also reads is another name for that file's module,
+not a module of its own. `pkg/alias.py -> real.py` adds no `pkg.alias`, and an import of
+`pkg.alias` is an edge to `pkg.real`. Three kinds of link stay modules: a package's
+`__init__.py`, a link named `test_*.py`, `*_test.py` or `conftest.py` (pytest collects
+those by name, so `archy affected` selects them at their own path), and a link to a file
+outside the project, which is named for where it sits and whose source is not read (two
+such links to one outside file are one module, and the second its alias).
+
+A file that is several modules is still one file: `duplicates` and `coupling` report it
+as the module that sits at it. When only links to it are modules, they report the
+package (each package, in `coupling`, when two share an `__init__.py`) before a
+test-named link. Links of equal standing (two test-named links to one outside file) are
+each reported. `score` counts its functions once for each module.
+
+Known limits:
+
+- **Use the module's name in `archy.yaml` and `simulate`, not the link's.** A layer
+  pattern that names only the link (`pkg.alias`) matches nothing, and `check` reports
+  that layer as empty. `simulate --add app.x:pkg.alias` reports `pkg.alias` as
+  unresolved. A path (`pkg/alias.py`) works in `simulate`, because a path is followed to
+  the file.
+- **Relative imports are read where the file is, not where the link is.** With
+  `svc/base.py -> ../common/base.py` and `from . import config` in it, Python gives
+  `import svc.base` the module `svc.config`, and archy records `common.config`. A change
+  to `svc/config.py` then selects no test through `svc.base`. Test-named links and
+  linked `__init__.py` files are read where they sit, so they do not have this limit.
+- **A link that is a test only by its directory or by `affected --filter` is still an
+  alias.** `tests/case.py -> ../suites/checks.py` is not selected, though an ordinary
+  file `tests/case.py` would be: only the file name decides, as it does for pytest, and
+  module names are decided before any filter is read. Name such a link `test_*.py` or
+  `*_test.py`.
+- **An edit to a file outside the project is not a change to the link.** With
+  `pkg/linked.py -> ../../shared/real.py`, `affected --since` lists `pkg.linked` when the
+  link itself is added or pointed elsewhere. It does not when only `shared/real.py` is
+  edited, even in the same repository, because that path is outside the project.
+- **One file that is two packages gets two headers.** When `a/__init__.py` and
+  `b/__init__.py` link to one file, `conventions --emit-headers` has a header for each
+  and the file holds one. Where the two differ, `--write` puts in one of them and
+  `--check` then reports the other as stale, so headers cannot be kept on such a file.
+  `affected`, `impact` and `coupling` treat a change to that file as a change to both
+  packages.
+
+### Names that are not ASCII
+
+An import's name is read the way Python reads an identifier (NFKC), so however a source
+file composes `pké`, or if it writes a name in fullwidth letters, it names one module. A
+module is named from its path exactly as the disk holds it. On macOS a directory can be
+decomposed on disk while git commits it, and imports spell it, composed; the scan then
+sees two different names, as Python on that machine does (#1840).
+
 ## Layer rules (`archy check`)
 
 Drop an `archy.yaml` at the repo root declaring layers and forbidden directions:
@@ -49,7 +101,7 @@ forbid:
     reason: domain code must run without a database
 ```
 
-`archy contracts` does not show it. Editing a `reason` does not weaken the rule, so `diff --strict` does not report it.
+`archy contracts` and `check --contracts` show it under a broken contract derived from the rule, and every derived contract carries it as `reason` in the JSON and MCP output. Editing a `reason` does not weaken the rule, so `diff --strict` does not report it.
 
 **Unknown keys are errors.** A key `archy.yaml` does not read, at any level, is refused rather than ignored: `forbidden:` for `forbid:` used to print "No layer violations" and exit 0, because a rule that cannot fire looks exactly like a clean codebase. The error names the key, the closest allowed spelling when there is one, and the allowed keys. Top level: `layers`, `forbid`, `required`, `exclude`, `roots`, `sdp`, `max_modules`, `min_layers_present`, `exclude_type_checking_imports`, `affected` (see [Affected tests](CLI.md#affected-tests-ci-gating)); `affected` takes `run_all_when_changed`; a layer takes `modules`; a forbid entry `from`, `to` and `reason`; a required entry `source`, `must_reach`, `reason` and `within`; `sdp` takes `enabled`, `tolerance` and `mode`. `exclude:` matches whole directory names (`generated`), never paths or globs, so an entry containing `/`, `\`, `*`, `?` or `[` is refused too.
 
@@ -109,6 +161,16 @@ exclude:
 ```
 
 A name you exclude yourself is an explicit choice and is skipped unconditionally, whether or not the directory is a package.
+
+A directory that is not always there (a gitignored cache a script creates, a clone a benchmark makes) goes in `exclude_if_present:` instead. It is excluded in the same way when it exists, and nothing is said when it does not, so a clean checkout and CI do not warn about it:
+
+```yaml
+exclude_if_present:
+  - bench_cache
+  - repo_cache
+```
+
+Use `exclude:` for a directory that should exist, so that a typo in it is still reported. A name cannot be in both lists. `diff` reads the two lists as one: a name added to either is reported as a rule change (`exclude <name> added since ...`), and a name moved from one to the other is not.
 
 `exclude:` applies to every analysis (`graph`, `cycles`, `score`, `check`) and the equivalent MCP tools, and the `archy mcp` watcher uses the same predicate as a cold scan, so the two cannot disagree about what is in the project.
 
@@ -225,7 +287,7 @@ sdp:
   mode: error      # 'error' fails the gate (default); 'warn' reports but exits 0
 ```
 
-A block that sets `mode` or `tolerance` without `enabled` is refused. `archy check` JSON and `archy_check` carry `sdp_enabled`, so an empty `sdp_violations` can be told from a check that never ran.
+A block that sets `mode` or `tolerance` without `enabled` is refused. `archy check` JSON and `archy_check` carry `sdp_enabled`, so an empty `sdp_violations` can be told from a check that never ran. So do a full snapshot file (a `--findings-only` file records no SDP at all), `archy diff`, `archy simulate` and `archy score --compare-to` in JSON, and `archy_snapshot`, `archy_diff`, `archy_simulate` and `archy_score`'s `comparison`. `diff` and `score --compare-to` also carry `baseline_sdp_enabled` (null when the baseline does not say), and when the baseline checked SDP and `archy.yaml` no longer does, they compare nothing and say so rather than calling every baseline violation resolved.
 
 When enabled, `archy check` flags every internal import edge whose target's `I` strictly exceeds the source's (plus tolerance). Per-module `I` is also surfaced in `archy graph --format json` whether or not `sdp:` is enabled, so you can audit before turning enforcement on.
 
@@ -241,7 +303,7 @@ archy contracts path/to/project
 archy contracts path/to/project --format json
 ```
 
-On Python 3.11 and later this installs import-linter up to 2.17. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
+On Python 3.11 and later this installs import-linter up to 2.18. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
 
 A contract whose options import-linter rejects (a missing `source_modules`, a malformed module name, and from 2.16 an option it does not recognise) is a config error naming the contract, not a skipped contract. Upgrading to 2.16 can therefore turn a config that ran before into a refusal.
 
@@ -254,7 +316,7 @@ A contract whose options import-linter rejects (a missing `source_modules`, a ma
 **Config resolution.** `archy contracts` reads, in order:
 
 1. The `--config` argument if passed.
-2. In the project root, a `[importlinter]` section in `setup.cfg`, else `.importlinter`, else `[tool.importlinter]` in `pyproject.toml` (the same order as `lint-imports`): the **canonical** contracts config.
+2. In the project root, a `[importlinter]` section in `setup.cfg`, else `.importlinter`, else `[tool.importlinter]` in `pyproject.toml`, else `importlinter.toml` (the same order as `lint-imports`; import-linter reads `importlinter.toml` from 2.18, and with an older one installed archy refuses the file with that reason instead of passing over it): the **canonical** contracts config.
 3. `archy.yaml`: best-effort fallback. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
 
 Whichever config is used, the run is refused when import-linter would load a root package from somewhere other than the copy under PATH (an install, another checkout), since that verdict would be about other code. With a config file (1 and 2), a copy loaded from under PATH (not from a virtualenv there) is accepted. One loaded from elsewhere is refused when PATH is inside that package, or holds a top-level package of that name (a folder with `__init__.py`, so a namespace package is not compared this way) outside virtualenvs, hidden folders and `tests`, `fixtures`, `vendor` or `examples` folders; a root PATH does not hold is left to import-linter.

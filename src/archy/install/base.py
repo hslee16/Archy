@@ -15,8 +15,8 @@ archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
                   delete_file, instruction_blocks, instructions_action,
                   instructions_block, is_current_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  scoped_dot_dir, stamped_version, upsert_instructions, windows_dirs,
-                  write_rendered
+                  scoped_dot_dir, stamped_version, unrunnable_entry_note,
+                  upsert_instructions, windows_dirs, write_rendered
 archy:mirrored-by Scope also in archy.simulate_rewrite,
                   delete_file -> archy.install.adapters.continue_,
                   archy.install.permission_record,
@@ -50,6 +50,27 @@ from archy.install.writer import InstallError, PendingWrites, WriteSystem, check
 # the spec's "manual MCP config" block.
 MCP_COMMAND = "uvx"
 MCP_ARGS: tuple[str, ...] = ("archy", "mcp")
+
+
+def unrunnable_entry_note() -> str | None:
+    """What to tell someone whose machine cannot run the entry install writes.
+
+    The entry is `uvx archy mcp` whatever installed archy, so with `pip` or
+    `pipx` and no uv every client is handed a server it cannot start, and each
+    shows that in its own way (#1883). Install does not change the entry on its
+    own (the default is documented, and a customised entry is kept on a re-run),
+    so this names the two ways out.
+    """
+    if shutil.which(MCP_COMMAND):
+        return None
+    entry = " ".join((MCP_COMMAND, *MCP_ARGS))
+    return (
+        f"Warning: `{MCP_COMMAND}` is not on PATH, so the `{entry}` entry cannot start "
+        "the server. Install uv (https://docs.astral.sh/uv/), or change the entry to run "
+        "an `archy` you have installed (`archy mcp`: the command `archy`, the one "
+        "argument `mcp`); a re-run keeps an entry you changed."
+    )
+
 
 # The tools the server exposes. Kept as a flat tuple so the Claude permission
 # seed and any future allowlist stay in lockstep with the server. tests/install
@@ -85,25 +106,31 @@ INSTRUCTIONS_END = "<!-- archy:end -->"
 INSTRUCTIONS_BODY = """\
 ## archy (architectural sensor)
 
-archy is wired in as an MCP server. Ask it before you decide, not only after
-you edit: most of what it answers is cheaper to look up than to work out from
-file names, and a question you answer by reading is a question you may answer
-wrong.
+archy is wired in as an MCP server. Using it while you work is optional. The
+step that gives a verdict is the check after your edits.
 
-- Before editing, call `archy_impact` (or `archy_impact(mode='affected')` on a
-  set of changed files) to see what a module change reaches.
-- To settle whether one part of the codebase can reach another, including
-  through intermediaries, call `archy_check(contracts=True)`. Plain
-  `archy_check` reports DIRECT edges only, so a clean pass from it does not
-  answer a reachability question.
-- To settle "does this module import that one", "what imports this", or "was
-  this module even analysed", call `archy_module_view`. Every list it returns
-  is complete for that module, so an absence is an answer.
-- To settle "what do I call this, which module does it go in, what has to be
-  updated alongside it", call `archy_conventions` instead of inferring the
-  house style from whichever files you happen to have open.
-- Take a baseline with `archy_snapshot` at the start of a task; after edits,
-  call `archy_diff` and read `summary.headline` first.
+After edits, call `archy_diff` with `strict=True` and `since` set to a git ref
+(or `baseline` set to a committed baseline file); `strict=True` needs one of
+the two. Read `summary.headline` first, then `strict.passed` and
+`strict.reason`. A call without `strict` gives no verdict, and with neither
+`since` nor `baseline` it compares against the last `archy_snapshot`.
+
+What each lookup answers:
+
+- `archy_impact`: the modules that import a changed file by static imports,
+  directly or through others. With `mode='affected'`, the tests a set of
+  changed files reaches.
+- `archy_check(contracts=True)`: whether the project's import-linter contracts
+  are met through intermediaries too, or, where it has none, the `forbid`
+  rules in `archy.yaml` (`contracts.derived_from_archy_yaml` says which). Plain
+  `archy_check` tests `forbid` rules on DIRECT edges only, so a clean pass
+  from it does not answer a reachability question.
+- `archy_module_view`: what a module imports from within the project, what in
+  the project imports it, and whether it was analysed at all. The two lists
+  cover static imports, so while `census_complete` is true an absence there
+  is an answer.
+- `archy_conventions`: what to name something, which module it goes in, and
+  what has to be updated alongside it.
 
 Outputs are structured JSON meant for you to act on, not dashboards for humans.
 """

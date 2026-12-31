@@ -16,9 +16,10 @@ from typing import TYPE_CHECKING
 import click
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import _graph_kwargs_or_exit, _scan_args_or_exit, main, path_argument
+from archy.cli_app import main, path_argument
 from archy.graph_discovery import discover_modules
 from archy.graph_models import ScanTooLargeError
+from archy.scan_config import graph_kwargs, scan_args
 from archy.state_paths import guard_state_dir
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ def index_sync(path: Path) -> None:
     db = default_db_path(path)
     conn = _open_index_or_exit(db, path)
     try:
-        scan = _scan_args_or_exit(path)
+        scan = scan_args(path)
         limit = scan.pop("max_modules")
         modules = discover_modules(path, **scan)
         # Apply the same scan-size backstop as the graph commands: `index sync`
@@ -115,7 +116,7 @@ def index_status(path: Path) -> None:
     if not db.exists():
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
         return
-    modules = discover_modules(path, **_graph_kwargs_or_exit(path))
+    modules = discover_modules(path, **graph_kwargs(path))
     rows = _read_cache_rows(db, path)
     cached = {
         row["path"]: (row["mtime_ns"], row["ctime_ns"], row["ino"], row["size"]) for row in rows
@@ -352,6 +353,18 @@ def _report_skipped(skipped: tuple[str, ...]) -> None:
         raise click.exceptions.Exit(1)
 
 
+def _echo_install_closing(result) -> None:
+    from archy.install.base import MCP_COMMAND, unrunnable_entry_note
+
+    click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+    # Only while some client's entry runs it. Pointing the entry at another
+    # program is what the warning tells them to do, so it must end the warning;
+    # an entry they only pinned or gave an environment still needs it.
+    note = unrunnable_entry_note() if result.runs(MCP_COMMAND) else None
+    if note:
+        click.echo(note, err=True)
+
+
 def _echo_result(result, *, installing: bool) -> None:
     if result.results:
         verb = "Wrote" if installing else "Cleaned up"
@@ -362,7 +375,7 @@ def _echo_result(result, *, installing: bool) -> None:
         for note in result.all_notes():
             click.echo(note)
         if installing:
-            click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+            _echo_install_closing(result)
     _report_skipped(result.skipped)
 
 

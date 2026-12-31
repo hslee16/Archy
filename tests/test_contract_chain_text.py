@@ -94,6 +94,7 @@ def _contract(metadata: dict) -> SimpleNamespace:
         matched_nothing=False,
         unmatched_expressions=(),
         warnings=(),
+        reason="",
         metadata=metadata,
     )
 

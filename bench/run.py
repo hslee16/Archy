@@ -14,6 +14,11 @@ The report itself and the axis-independence gate live in `run_report.py`.
 
 archy:owns        archy_score, clone_or_update, fetch_head_sha, load_manifest, loc,
                   main, update_shas, vulture_count
+archy:mirrored-by clone_or_update -> bench.call_weighted_modularity,
+                  bench.conventions_bench, bench.dsm, bench.typehint_coverage,
+                  load_manifest -> bench.call_weighted_modularity,
+                  bench.conventions_bench, bench.depth_chain_oracle, bench.dsm,
+                  bench.typehint_coverage
 """
 
 from __future__ import annotations

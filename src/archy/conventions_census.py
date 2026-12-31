@@ -13,7 +13,8 @@ from collections.abc import Iterable, Iterator
 from archy.conventions_classes import ClassIndex, ClassKey
 from archy.conventions_collect import _assign_targets, _ModuleFacts
 from archy.conventions_models import ModelCensus
-from archy.conventions_namespace import _dotted
+from archy.conventions_namespace import _base_name, _dotted
+from archy.source_files import parse_expression
 
 # Matched on the last dotted segment, so `pydantic.BaseModel` and a re-exported
 # `BaseModel` are the same family.
@@ -89,7 +90,7 @@ def _own_frozen(cls: ast.ClassDef) -> bool | None:
 
 def _parsed(text: str) -> ast.expr | None:
     try:
-        return ast.parse(text, mode="eval").body
+        return parse_expression(text)
     except (SyntaxError, ValueError):
         return None
 
@@ -130,8 +131,12 @@ def _declared_bases(cls: ast.ClassDef) -> list[str]:
 
     A list, so a base named twice is counted twice by the census. Which class a
     base means is a different question: see `conventions_classes`.
+
+    `Generic[T]` is left out. It says a class takes a parameter, not what kind
+    of class it is, and counted it would outrank the bases that do say.
     """
-    return [name for b in cls.bases if (name := _last_segment(b))]
+    names = (_base_name(b).rsplit(".", 1)[-1] for b in cls.bases)
+    return [name for name in names if name and name != "Generic"]
 
 
 def _unsubscripted(base: ast.expr) -> ast.expr:
@@ -159,7 +164,7 @@ class _Lineage:
                 continue
             seen.add(key)
             found.append(current)
-            bases = (self._index.base_of(key[0], current, _unsubscripted(b)) for b in current.bases)
+            bases = (self._index.base_of(key[0], current, b) for b in current.bases)
             stack.extend((base, self._index.nodes[base]) for base in bases if base is not None)
         return found
 
@@ -167,7 +172,7 @@ class _Lineage:
 def _is_value_class(lineage: list[ast.ClassDef]) -> bool:
     return any(
         _dataclass_decorator(cls) is not None
-        or any(_last_segment(_unsubscripted(base)) in _VALUE_BASES for base in cls.bases)
+        or any(_base_name(base).rsplit(".", 1)[-1] in _VALUE_BASES for base in cls.bases)
         for cls in lineage
     )
 

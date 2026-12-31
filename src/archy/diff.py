@@ -33,9 +33,8 @@ from __future__ import annotations
 
 import json
 import shlex
-from collections.abc import Callable, Hashable
+from collections.abc import Callable
 from pathlib import Path
-from typing import TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -50,6 +49,13 @@ from archy.diff_models import (
     ViolationSetDiff,
 )
 from archy.diff_score import SnapshotEdges, score_fields, score_from_payload
+from archy.diff_sets import (
+    cycle_set_diff,
+    reach_violation_set_diff,
+    same_name,
+    sdp_violation_set_diff,
+    violation_set_diff,
+)
 from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
@@ -95,6 +101,10 @@ class Snapshot(BaseModel):
     cycles: tuple[Cycle, ...]
     violations: tuple[Violation, ...]
     sdp_violations: tuple[SdpViolation, ...] = ()
+    # Whether the SDP check ran at capture (#1836): False makes an empty
+    # `sdp_violations` "not checked", not "clean". None on a file written before it
+    # was recorded and on a findings-only file, which records no SDP at all.
+    sdp_enabled: bool | None = None
     required_violations: tuple[ReachViolation, ...] = ()
     # Every internal module at capture time. `diff --strict` needs it to tell
     # a new file joining a tangle (carried) from an existing module pulled
@@ -154,6 +164,11 @@ class DiffReport(BaseModel):
     cycles: CycleSetDiff
     violations: ViolationSetDiff
     sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
+    # Whether the SDP check ran on the current tree, and for the baseline (#1836).
+    # With the first False nothing was compared, so an empty `sdp_violations` is
+    # "not checked". The second is None when the baseline does not say.
+    sdp_enabled: bool | None = None
+    baseline_sdp_enabled: bool | None = None
     required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
     # Set only by `--strict`: the no-new-cycles, no-new-violations verdict.
     strict: StrictVerdict | None = None
@@ -241,6 +256,7 @@ def take_snapshot(
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
+        sdp_enabled=config is not None and config.sdp.enabled,
         required_violations=reach_violations,
         modules=modules,
         internal_edges=SnapshotEdges.of(graph, modules),
@@ -292,11 +308,27 @@ def _findings_only_payload(
     return out
 
 
+def _sdp_ran(baseline: Snapshot) -> bool | None:
+    """Whether the SDP check ran for `baseline`; None when it does not say.
+
+    A file from before `sdp_enabled` was stored says so only by holding a violation,
+    and a findings-only file holds neither.
+    """
+    return True if baseline.sdp_violations else baseline.sdp_enabled
+
+
+def _stored_flag(payload: dict[str, object], key: str) -> bool | None:
+    value = payload.get(key)
+    return value if isinstance(value, bool) else None
+
+
 def _full_only(snap: Snapshot) -> dict[str, object]:
     """What only a full snapshot records. Smells stay out of a findings-only file
     unless `--with-smells` asks for them: body fingerprints change on every edit of
     a flagged function, which would churn a committed baseline."""
     out = score_fields(snap.score, snap.internal_edges)
+    if snap.sdp_enabled is not None:
+        out["sdp_enabled"] = snap.sdp_enabled
     if snap.smells is not None:
         out["smells"] = snap.smells.model_dump(mode="json")
     return out
@@ -398,8 +430,20 @@ def _added_imports_note(before: Snapshot, after: Snapshot, delta: ScoreDelta | N
     )
 
 
-def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
+def compute_diff(
+    baseline: Snapshot,
+    current: Snapshot,
+    *,
+    hypothetical: bool = False,
+    renamed: Callable[[str], str] = same_name,
+) -> DiffReport:
     """Compute per-component score deltas plus added/resolved cycles & violations.
+
+    `hypothetical` is for a `current` nobody wrote (`simulate`): a module that a
+    planned move renames is not reported as gone from the scan. `renamed` gives
+    a baseline module's name in `current`, when the caller knows it (`simulate
+    --move` does, `diff` does not): a cycle or a violation is then the same
+    finding under its new names, and not one resolved and one added (#1818).
 
     Cycle identity = the frozenset of member modules; violation identity =
     (rule.from_layer, rule.to_layer, source, target). A cycle that gains a module
@@ -411,20 +455,25 @@ def compute_diff(baseline: Snapshot, current: Snapshot) -> DiffReport:
         if empty or baseline.score is None or current.score is None
         else score_delta(baseline.score, current.score)
     )
+    removed = (
+        frozenset() if hypothetical else frozenset(baseline.modules) - frozenset(current.modules)
+    )
     return DiffReport(
         base_unparsed_files=baseline.unparsed_files,
         score_delta=delta,
         added_imports_note=_added_imports_note(baseline, current, delta),
         baseline_empty=empty,
-        cycles=_cycle_set_diff(baseline.cycles, current.cycles),
-        violations=_violation_set_diff(baseline.violations, current.violations),
+        cycles=cycle_set_diff(baseline.cycles, current.cycles, removed, renamed),
+        violations=violation_set_diff(baseline.violations, current.violations, removed, renamed),
         sdp_violations=(
             SdpViolationSetDiff()
-            if baseline.findings_only
-            else _sdp_violation_set_diff(baseline.sdp_violations, current.sdp_violations)
+            if baseline.findings_only or current.sdp_enabled is False
+            else sdp_violation_set_diff(baseline.sdp_violations, current.sdp_violations, renamed)
         ),
-        required_violations=_reach_violation_set_diff(
-            baseline.required_violations, current.required_violations
+        sdp_enabled=current.sdp_enabled,
+        baseline_sdp_enabled=_sdp_ran(baseline),
+        required_violations=reach_violation_set_diff(
+            baseline.required_violations, current.required_violations, renamed
         ),
         baseline_findings_only=baseline.findings_only,
         scan_mismatch=receipt_mismatches(baseline.receipt, current.receipt),
@@ -558,7 +607,7 @@ def strict_verdict(
             edges=(),
             detail=v.detail,
         )
-        for v in _reach_violation_set_diff(
+        for v in reach_violation_set_diff(
             baseline.required_violations, current.required_violations
         ).added
     )
@@ -675,6 +724,7 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
+        sdp_enabled=_stored_flag(payload, "sdp_enabled"),
         required_violations=reach_violations,
         modules=tuple(str(m) for m in expect_list(payload.get("modules", []))),
         internal_edges=SnapshotEdges.from_payload(payload),
@@ -869,70 +919,3 @@ def score_delta(baseline: Score, current: Score) -> ScoreDelta:
         equality=current.equality - baseline.equality,
         complexity=current.complexity - baseline.complexity,
     )
-
-
-_T = TypeVar("_T")
-
-
-def _added_resolved(
-    baseline: tuple[_T, ...],
-    current: tuple[_T, ...],
-    key: Callable[[_T], Hashable],
-    *,
-    resolvable: Callable[[_T], bool] = lambda _: True,
-) -> tuple[tuple[_T, ...], tuple[_T, ...]]:
-    """Split two snapshots into (added, resolved) by identity ``key``.
-
-    ``resolvable`` lets a caller veto a "resolved" row it cannot vouch for.
-    """
-    baseline_keys = {key(v) for v in baseline}
-    current_keys = {key(v) for v in current}
-    return (
-        tuple(v for v in current if key(v) not in baseline_keys),
-        tuple(v for v in baseline if key(v) not in current_keys and resolvable(v)),
-    )
-
-
-def _cycle_set_diff(baseline: tuple[Cycle, ...], current: tuple[Cycle, ...]) -> CycleSetDiff:
-    added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules))
-    larger = [set(c.modules) for c in added]
-    grown = tuple(c for c in gone if any(set(c.modules) < members for members in larger))
-    return CycleSetDiff(added=added, resolved=tuple(c for c in gone if c not in grown), grown=grown)
-
-
-def _violation_set_diff(
-    baseline: tuple[Violation, ...], current: tuple[Violation, ...]
-) -> ViolationSetDiff:
-    added, resolved = _added_resolved(
-        baseline,
-        current,
-        lambda v: (v.rule.from_layer, v.rule.to_layer, v.source, v.target),
-    )
-    return ViolationSetDiff(added=added, resolved=resolved)
-
-
-def _reach_violation_set_diff(
-    baseline: tuple[ReachViolation, ...], current: tuple[ReachViolation, ...]
-) -> ReachViolationSetDiff:
-    # Identity is (rule, offending module). `detail` is derived text, so keying
-    # on it would make a reworded message read as resolved-plus-added.
-    def _key(v: ReachViolation) -> tuple[str, str, str, str]:
-        return (v.rule.source, v.rule.within or "", v.rule.must_reach, v.module or "")
-
-    # A rule that is dead NOW (one `module=None` row) evaluated no module, so
-    # its baseline failures are unknown, not fixed. Reporting them as resolved
-    # would tell the reader an unreadable pyproject.toml repaired the code. The
-    # reverse needs no guard: a rule coming back to life reports its failures as
-    # added, which over-reports and is the safe direction.
-    dead_now = {_key(v)[:3] for v in current if v.module is None}
-    added, resolved = _added_resolved(
-        baseline, current, _key, resolvable=lambda v: _key(v)[:3] not in dead_now
-    )
-    return ReachViolationSetDiff(added=added, resolved=resolved)
-
-
-def _sdp_violation_set_diff(
-    baseline: tuple[SdpViolation, ...], current: tuple[SdpViolation, ...]
-) -> SdpViolationSetDiff:
-    added, resolved = _added_resolved(baseline, current, lambda v: (v.source, v.target))
-    return SdpViolationSetDiff(added=added, resolved=resolved)

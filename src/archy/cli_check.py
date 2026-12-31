@@ -12,12 +12,13 @@ import json
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Literal
 
 import click
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
-from archy.cli_app import Refusal, _layer_config_errors, format_option, main, path_argument
+from archy.cli_app import Refusal, format_option, main, path_argument
 from archy.cli_render_check import (
     ContractsOutcome,
     _contracts_handoff_to_text,
@@ -33,9 +34,9 @@ from archy.cli_render_check import (
     _reach_violations_to_text,
     _sdp_violations_to_json,
     _sdp_violations_to_text,
-    _unverified_forbid_rules,
     _violations_to_json,
     _violations_to_text,
+    cli_handoff,
 )
 from archy.cli_render_github import check_annotations, github_lines, inert_text
 from archy.cli_render_history import _namespace_gap_lines, _namespace_gaps_to_json
@@ -44,9 +45,10 @@ from archy.contracts import (
     ContractsNotAvailable,
     run_contracts,
 )
+from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
-from archy.graph_models import LayerConfigError, ScanTooLargeError
+from archy.graph_models import LayerConfigError
 from archy.graph_namespace import NamespaceGap
 from archy.layers_check import (
     compute_coverage,
@@ -101,7 +103,6 @@ from archy.scan_config import (
     help="Explicit import-linter config path for --contracts (default: discovered, else derived "
     "from the `forbid:` rules of the config being checked).",
 )
-@_layer_config_errors
 def check(
     path: Path,
     config_path: Path | None,
@@ -208,11 +209,8 @@ def _check_scan(
     with_contracts: bool,
     contracts_config: Path | None,
 ) -> _CheckRun:
-    try:
-        scan = scan_kwargs(config)
-        g = build_graph(path, **scan)
-    except ScanTooLargeError as exc:
-        raise Refusal(str(exc)) from exc
+    scan = scan_kwargs(config)
+    g = build_graph(path, **scan)
     violations = find_violations(g, config)
     reach_violations = find_reach_violations(g, config)
 
@@ -265,7 +263,7 @@ def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
         return False, f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
-            reason = f"`--contracts` produced no transitive verdict ({error})."
+            reason = no_verdict(cli_handoff("check").flag, error)
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     return checked, reason
 
@@ -361,9 +359,9 @@ def _check_fails(run: _CheckRun) -> bool:
     type=click.Path(path_type=Path),
     default=None,
     help=(
-        "Path to setup.cfg, .importlinter or pyproject.toml. Defaults to the first of "
-        "PATH/setup.cfg, PATH/.importlinter, PATH/pyproject.toml holding import-linter "
-        "contracts."
+        "Path to setup.cfg, .importlinter, pyproject.toml or importlinter.toml. Defaults "
+        "to the first of PATH/setup.cfg, PATH/.importlinter, PATH/pyproject.toml, "
+        "PATH/importlinter.toml holding import-linter contracts."
     ),
 )
 @format_option()
@@ -374,8 +372,9 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     as `archy check` / `archy score`. Requires `pip install archy[contracts]`.
 
     Config resolution: `--config` wins; otherwise checks `setup.cfg`,
-    `.importlinter`, then `pyproject.toml` in PATH for import-linter contracts
-    (canonical, supports every import-linter contract type and ignore_imports whitelists);
+    `.importlinter`, `pyproject.toml`, then `importlinter.toml` in PATH for
+    import-linter contracts (canonical, supports every import-linter contract type
+    and ignored_imports whitelists);
     falls back to translating `archy.yaml`'s `forbid:` rules to Forbidden
     contracts (best-effort, no whitelists).
     """
@@ -485,6 +484,7 @@ def _transitive_unverified_reason(
     no_verdict_error: str | None = None,
     unverifiable: int = 0,
     no_contracts: str | None = None,
+    command: Literal["check", "brief"] = "check",
 ) -> str | None:
     """The text handoff's reason, for a reader that cannot parse prose.
 
@@ -516,15 +516,9 @@ def _transitive_unverified_reason(
         )
     if config is None or coverage is None:
         return None
-    stem = _unverified_forbid_rules(config, coverage, violations)
-    if stem is None:
+    unverified = cli_handoff(command).unverified(config, coverage, violations)
+    if unverified is None:
         return None
     if no_verdict_error is not None:
-        return (
-            f"{stem} and still unverified: `--contracts` produced no transitive verdict "
-            f"({no_verdict_error})."
-        )
-    return (
-        f"{stem}, but this check governs too little of the graph to verify them; "
-        "`--contracts` evaluates them transitively via import-linter."
-    )
+        return unverified.without_verdict(no_verdict_error)
+    return unverified.sentence

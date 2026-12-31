@@ -116,6 +116,8 @@ class SimulateReport(BaseModel):
     cycles: CycleSetDiff
     violations: ViolationSetDiff
     sdp_violations: SdpViolationSetDiff
+    # False means no SDP check ran, so an empty `sdp_violations` says nothing (#1836).
+    sdp_enabled: bool = False
     # "Would removing this import break a required-reach rule?" is one of the
     # few questions simulate can answer that reading the diff cannot: deleting a
     # seemingly-unused bootstrap import is invisible in every other view.

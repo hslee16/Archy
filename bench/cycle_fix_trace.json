@@ -1,0 +1,1857 @@
+{
+ "commits": {
+  "ansible@0d67a49d5a7a4f8c0ca90cb373ea4ef6b48067eb": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 8
+  },
+  "ansible@24aac5036934f65e2cb0b0e1a30f306c6b1f24e6": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "ansible@49e17b8ff67ff4d645c4ad2d0e80500d20579f8c": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 26
+  },
+  "ansible@4d409888762ca9ca0ae2d67153be5f21a77f5149": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "ansible@58f387a6dd7f53770c50c788ff083184bd9ea682": {
+   "chain": [
+    [
+     "ansible.utils.display",
+     "ansible.utils.encrypt",
+     "top"
+    ],
+    [
+     "ansible.utils.encrypt",
+     "ansible.utils.display",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 18
+  },
+  "ansible@5b0b1f8da6d713410037584679ebe99a0ce099f7": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 26
+  },
+  "ansible@6e825e8c227c815d75804fad9f32739a7f3c9ebd": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 33
+  },
+  "ansible@79a1bca0108d74f421875d38678e5988630ffd9c": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 33
+  },
+  "ansible@8068f23bad4d0fb8891e5dc1855f8b39e8935e88": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 18
+  },
+  "ansible@a5d6d3b9afe87542967c98a8ff5a54354ecf3de8": {
+   "chain": [
+    [
+     "ansible.utils.listify",
+     "ansible.template",
+     "top"
+    ],
+    [
+     "ansible.template",
+     "ansible.utils.listify",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 8
+  },
+  "ansible@a79ca57d228c7ae6871ce87075e63ffa50777e69": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "ansible@af3603f9eefc881f4cffb110fe26568c215d2866": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "dagster@067413d85e00ce61c0d18fc5290c5535368142c1": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "dagster@42a8f5f837307dd3edce2bc7f798438e3d2ba8b8": {
+   "chain": [
+    [
+     "dagster.core.types.loadable_target_origin",
+     "dagster.core.code_pointer",
+     "top"
+    ],
+    [
+     "dagster.core.code_pointer",
+     "dagster.utils",
+     "top"
+    ],
+    [
+     "dagster.utils",
+     "dagster.core.test_utils",
+     "function"
+    ],
+    [
+     "dagster.core.test_utils",
+     "dagster.core.launcher.grpc_run_launcher",
+     "top"
+    ],
+    [
+     "dagster.core.launcher.grpc_run_launcher",
+     "dagster.core.host_representation.handle",
+     "top"
+    ],
+    [
+     "dagster.core.host_representation.handle",
+     "dagster.core.types.loadable_target_origin",
+     "top"
+    ]
+   ],
+   "internal": 3,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@559fd22e64fe77fdcd8cdfa4276af994c707cf82": {
+   "chain": [
+    [
+     "dagster._core.definitions.metadata",
+     "dagster._core.definitions.events",
+     "type_checking"
+    ],
+    [
+     "dagster._core.definitions.events",
+     "dagster._core.definitions.metadata",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@5f961bf949c9f78a2a67ae81346fe227defa7add": {
+   "chain": [
+    [
+     "dagster._core.definitions.metadata",
+     "dagster._core.definitions.asset_key",
+     "top"
+    ],
+    [
+     "dagster._core.definitions.asset_key",
+     "dagster._core.definitions.assets",
+     "type_checking"
+    ],
+    [
+     "dagster._core.definitions.assets",
+     "dagster._core.definitions.metadata",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@7cf2056dee3ac6ad0b572a944006c5d883d4a6d0": {
+   "chain": [
+    [
+     "dagster.core.definitions.pipeline",
+     "dagster.core.system_config.types",
+     "function"
+    ],
+    [
+     "dagster.core.system_config.types",
+     "dagster.core.definitions",
+     "top"
+    ],
+    [
+     "dagster.core.definitions",
+     "dagster.core.definitions.pipeline",
+     "top"
+    ]
+   ],
+   "internal": 4,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@7d6bc5a19c7ba708171841b5f798ce8937ce320f": {
+   "chain": [
+    [
+     "dagster.utils",
+     "dagster.utils.alert",
+     "top"
+    ],
+    [
+     "dagster.utils.alert",
+     "dagster.core.definitions.run_status_sensor_definition",
+     "type_checking"
+    ],
+    [
+     "dagster.core.definitions.run_status_sensor_definition",
+     "dagster.utils",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@7e727515db4e33c4c22bd529065037957db56cc2": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "dagster@9186c7e0a07af89c3d83c1a8108984e1d600bb97": {
+   "chain": [
+    [
+     "dagster.core.storage.intermediate_store",
+     "dagster.core.instance",
+     "top"
+    ],
+    [
+     "dagster.core.instance",
+     "dagster.core.definitions.environment_configs",
+     "top"
+    ],
+    [
+     "dagster.core.definitions.environment_configs",
+     "dagster.core.definitions.mode",
+     "top"
+    ],
+    [
+     "dagster.core.definitions.mode",
+     "dagster.core.storage.system_storage",
+     "function"
+    ],
+    [
+     "dagster.core.storage.system_storage",
+     "dagster.core.storage.intermediate_store",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@95d57364142065f860d478e85123d9ff130d79f5": {
+   "chain": [
+    [
+     "dagster._core.definitions.declarative_automation.operators.dep_operators",
+     "dagster._core.definitions.asset_selection",
+     "top"
+    ],
+    [
+     "dagster._core.definitions.asset_selection",
+     "dagster._core.definitions.asset_graph",
+     "top"
+    ],
+    [
+     "dagster._core.definitions.asset_graph",
+     "dagster._core.definitions.auto_materialize_policy",
+     "top"
+    ],
+    [
+     "dagster._core.definitions.auto_materialize_policy",
+     "dagster._core.definitions.declarative_automation.operators",
+     "function"
+    ],
+    [
+     "dagster._core.definitions.declarative_automation.operators",
+     "dagster._core.definitions.declarative_automation.operators.dep_operators",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@a3d98bfb8b626b1464cf7bbe2c132724e36d9f8b": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "dagster@c6654f41418ccb489f68105094e38470bbc2e165": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "dagster@c92f467c137adcce522073067f55bb5ed83b445b": {
+   "chain": [
+    [
+     "dagster.api.snapshot_repository",
+     "dagster.core.host_representation",
+     "function"
+    ],
+    [
+     "dagster.core.host_representation",
+     "dagster.core.host_representation.handle",
+     "top"
+    ],
+    [
+     "dagster.core.host_representation.handle",
+     "dagster.api.snapshot_repository",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@d8474c4ef84e999d61bd4894be111a3a3a8e4e72": {
+   "chain": [
+    [
+     "dagster.core.definitions.pipeline",
+     "dagster.core.storage.output_manager",
+     "top"
+    ],
+    [
+     "dagster.core.storage.output_manager",
+     "dagster.core.definitions.definition_config_schema",
+     "top"
+    ],
+    [
+     "dagster.core.definitions.definition_config_schema",
+     "dagster.core.errors",
+     "top"
+    ],
+    [
+     "dagster.core.errors",
+     "dagster",
+     "function"
+    ],
+    [
+     "dagster",
+     "dagster.core.definitions.pipeline",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "dagster@fdae88bce5465e69d89b09d5b0dcd8f73606b3bc": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@0324151bece5ab413250ada14428e41b6b59bf0b": {
+   "chain": null,
+   "internal": 3,
+   "on_circle": null,
+   "unparsed": 99
+  },
+  "django@0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": null,
+   "unparsed": 102
+  },
+  "django@232181d1c5307d9af5fc292682661e91439a9289": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@3de70a10c0668ad7f2f1da335ab515faea90b5fb": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 102
+  },
+  "django@4c4536f7442a3ed1218f5b1dc791295d65c24f4c": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@83677faf860f1a25acd667131275307abaa23fc4": {
+   "chain": null,
+   "internal": 4,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@8c775391b78b2a4a2b57c5e89ed4888f36aada4b": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@8f04f53dd847896f49a9bc367bb7269984ebdb6e": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@8f4eee177785cba27d6181840206ff2f164f2960": {
+   "chain": [
+    [
+     "django.db.migrations.serializer",
+     "django.db.migrations.writer",
+     "function"
+    ],
+    [
+     "django.db.migrations.writer",
+     "django.db.migrations.serializer",
+     "top"
+    ]
+   ],
+   "internal": 3,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "django@99b3ab2781e8f8da2ce77a07627da862d3c450dd": {
+   "chain": [
+    [
+     "django.db.models.functions.comparison",
+     "django.db.models",
+     "top"
+    ],
+    [
+     "django.db.models",
+     "django.db.models.query",
+     "top"
+    ],
+    [
+     "django.db.models.query",
+     "django.db.models.functions",
+     "top"
+    ],
+    [
+     "django.db.models.functions",
+     "django.db.models.functions.comparison",
+     "top"
+    ]
+   ],
+   "internal": 5,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "django@9c6879284315d5119942355c340c3e48f6c65882": {
+   "chain": [
+    [
+     "django.utils.choices",
+     "django.db.models",
+     "top, package"
+    ],
+    [
+     "django.db.models",
+     "django.db.models.fields",
+     "top"
+    ],
+    [
+     "django.db.models.fields",
+     "django.utils.choices",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "django@b355e98a5091a76ad4b8657a6a971e7e0595aa26": {
+   "chain": [
+    [
+     "django.apps.base",
+     "django.utils.module_loading",
+     "top"
+    ],
+    [
+     "django.utils.module_loading",
+     "django.apps",
+     "function"
+    ],
+    [
+     "django.apps",
+     "django.apps.base",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "django@b9e50e47742f67dcf3c37aad989b350e8255154e": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "django@f6363bc62849f44df655bd9a7723fc30849ee915": {
+   "chain": [
+    [
+     "django.contrib.sessions.backends.db",
+     "django.contrib.sessions.models",
+     "top"
+    ],
+    [
+     "django.contrib.sessions.models",
+     "django.contrib.sessions.backends.db",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 99
+  },
+  "home-assistant@126320529e2153c11c2b3897689180a103e25712": {
+   "chain": [
+    [
+     "homeassistant.components.zha.core.discovery",
+     "homeassistant.components.zha.core.const",
+     "top"
+    ],
+    [
+     "homeassistant.components.zha.core.const",
+     "homeassistant.components.zha.core.typing",
+     "top"
+    ],
+    [
+     "homeassistant.components.zha.core.typing",
+     "homeassistant.components.zha.core.channels",
+     "type_checking"
+    ],
+    [
+     "homeassistant.components.zha.core.channels",
+     "homeassistant.components.zha.core.discovery",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@13dfd27b7ee581dbe24294eec02486268b2de435": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 10
+  },
+  "home-assistant@167fb37929122507d60bc128bd171de610d6889a": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 10
+  },
+  "home-assistant@1a38b9f66597703c12eaf891f9db1749d367b965": {
+   "chain": [
+    [
+     "homeassistant.components.mqtt.device_trigger",
+     "homeassistant.components.mqtt.discovery",
+     "top"
+    ],
+    [
+     "homeassistant.components.mqtt.discovery",
+     "homeassistant.components.mqtt.models",
+     "top"
+    ],
+    [
+     "homeassistant.components.mqtt.models",
+     "homeassistant.components.mqtt.device_trigger",
+     "type_checking"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@1de83140ab8592d927c5bafd7ae2aefd5eafb99a": {
+   "chain": [
+    [
+     "homeassistant.helpers.storage",
+     "homeassistant.helpers.event",
+     "function"
+    ],
+    [
+     "homeassistant.helpers.event",
+     "homeassistant.core",
+     "top"
+    ],
+    [
+     "homeassistant.core",
+     "homeassistant.helpers.storage",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@2a11c413c7678a8e4e6c8c7abe3f8deb14727e78": {
+   "chain": null,
+   "internal": 5,
+   "on_circle": null,
+   "unparsed": 10
+  },
+  "home-assistant@2e8bc56be430d19a12651cef75a5468e7136a105": {
+   "chain": [
+    [
+     "homeassistant.components.zha",
+     "homeassistant.components.zha.repairs",
+     "top"
+    ],
+    [
+     "homeassistant.components.zha.repairs",
+     "homeassistant.components.zha.repairs.wrong_silabs_firmware",
+     "top"
+    ],
+    [
+     "homeassistant.components.zha.repairs.wrong_silabs_firmware",
+     "homeassistant.components.homeassistant_hardware.util",
+     "top"
+    ],
+    [
+     "homeassistant.components.homeassistant_hardware.util",
+     "homeassistant.components.homeassistant_hardware.silabs_multiprotocol_addon",
+     "top"
+    ],
+    [
+     "homeassistant.components.homeassistant_hardware.silabs_multiprotocol_addon",
+     "homeassistant.components.zha",
+     "function"
+    ]
+   ],
+   "internal": 4,
+   "on_circle": true,
+   "unparsed": 10
+  },
+  "home-assistant@410ef8ce1447f91c87fc0404b92d35cfebf60f6e": {
+   "chain": null,
+   "internal": 3,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@59ade9cf933cafabc030738d263a35f964233d20": {
+   "chain": [
+    [
+     "homeassistant.components.spotify.browse_media",
+     "homeassistant.components.spotify",
+     "type_checking"
+    ],
+    [
+     "homeassistant.components.spotify",
+     "homeassistant.components.spotify.browse_media",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@5c4e47c127d3d8c0b1a9a609233f93cc2bceed68": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@7516db3600af10c04954b19ffae836c80ac2208c": {
+   "chain": null,
+   "internal": 3,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@7bf0fb9e489c76086c16fa32eaf2efed0f88dac4": {
+   "chain": [
+    [
+     "homeassistant.helpers.device_registry",
+     "homeassistant.helpers.area_registry",
+     "function"
+    ],
+    [
+     "homeassistant.helpers.area_registry",
+     "homeassistant.helpers.device_registry",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@8ccb3b715199d690c9a11200a8aa7b3207296f4f": {
+   "chain": [
+    [
+     "homeassistant.helpers.entity",
+     "homeassistant.helpers.entity_platform",
+     "top"
+    ],
+    [
+     "homeassistant.helpers.entity_platform",
+     "homeassistant.helpers.entity",
+     "type_checking"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@904b89df808d7a53cb5c70c67e0a43a905399a7d": {
+   "chain": [
+    [
+     "homeassistant.helpers.typing",
+     "homeassistant.core",
+     "top"
+    ],
+    [
+     "homeassistant.core",
+     "homeassistant.const",
+     "top"
+    ],
+    [
+     "homeassistant.const",
+     "homeassistant.helpers.typing",
+     "type_checking"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "home-assistant@a27d483009a969cedd6156071811674c1e19b62a": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@ba6ce28d3c068be4a0c949e879f742603f2dd72b": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 10
+  },
+  "home-assistant@bb73ecc1f4d7fe2d997b1d1a8424f0076ab61d61": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 10
+  },
+  "home-assistant@c6157d55208017a03cc209e950e51776ac146be8": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@ce35324e7391f0e06c415f414e7a52276ff4d1d9": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@e0b577f8bd6def01d91227b4960b051636f465d9": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@f52876c7f6120cac5ffc68e910376d561fc0f8fa": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "home-assistant@fc915dc1bf341b27f90925df5749278789218822": {
+   "chain": [
+    [
+     "homeassistant.components.group.sensor",
+     "homeassistant.core",
+     "top"
+    ],
+    [
+     "homeassistant.core",
+     "homeassistant.util.unit_system",
+     "top"
+    ],
+    [
+     "homeassistant.util.unit_system",
+     "homeassistant.components.sensor",
+     "type_checking"
+    ],
+    [
+     "homeassistant.components.sensor",
+     "homeassistant.components.sensor.group",
+     "top"
+    ],
+    [
+     "homeassistant.components.sensor.group",
+     "homeassistant.components.group",
+     "type_checking"
+    ],
+    [
+     "homeassistant.components.group",
+     "homeassistant.components.group.config_flow",
+     "top"
+    ],
+    [
+     "homeassistant.components.group.config_flow",
+     "homeassistant.components.group.sensor",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mkdocs@21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd": {
+   "chain": [
+    [
+     "mkdocs.config",
+     "mkdocs.config.defaults",
+     "top"
+    ],
+    [
+     "mkdocs.config.defaults",
+     "mkdocs.config.config_options",
+     "top"
+    ],
+    [
+     "mkdocs.config.config_options",
+     "mkdocs.config.base",
+     "top"
+    ],
+    [
+     "mkdocs.config.base",
+     "mkdocs.config",
+     "function"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mkdocs@269ec0857a7b613a66e0634b7b68606f21bbacca": {
+   "chain": null,
+   "internal": 5,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@0b7597cebcfdbe038f02c1c123c164712ab47cd1": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@127eb5a2e2bb4ece83e2c4eb1015018cb4117a80": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 51
+  },
+  "mypy@13bd201586e837962239dbdca8eda1f9966ebfc2": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@259c822938c4d3461ba80e8162faf082d487162a": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3": {
+   "chain": [
+    [
+     "mypy.expandtype",
+     "mypy.type_visitor",
+     "top"
+    ],
+    [
+     "mypy.type_visitor",
+     "mypy.types",
+     "top"
+    ],
+    [
+     "mypy.types",
+     "mypy.expandtype",
+     "top"
+    ]
+   ],
+   "internal": 3,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mypy@34e63a1a73210715f96480117022d379f869a4a9": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@3518f2499f5677792888bc97484cc53404472fca": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@39570250e35151e387e6e1daf08b4f4e4262726e": {
+   "chain": null,
+   "internal": 2,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@409d294dc1745d30f958631b2ddebdc9a7d262ff": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@4471c7e76f27ee51eb8d47a4803097ec15c62128": {
+   "chain": [
+    [
+     "mypy.expandtype",
+     "mypy.typeops",
+     "function"
+    ],
+    [
+     "mypy.typeops",
+     "mypy.expandtype",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mypy@5d59e4340446a5bd187ae9388bb1cb6c706bbb0a": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@668256364bc320a371e0a705436f1a700a724edc": {
+   "chain": [
+    [
+     "mypy.meet",
+     "mypy.join",
+     "function"
+    ],
+    [
+     "mypy.join",
+     "mypy.meet",
+     "function"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mypy@78706b6e19439349b9b50a631d3d3ccbfa6e551e": {
+   "chain": [
+    [
+     "mypy.maptype",
+     "mypy.typeops",
+     "top"
+    ],
+    [
+     "mypy.typeops",
+     "mypy.maptype",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "mypy@7c820a5264c3660e7681be491d2cc43743e50a31": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 51
+  },
+  "mypy@885e361b1cf97260d80e9dfa4e494ff362f0edff": {
+   "chain": null,
+   "internal": 4,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6": {
+   "chain": null,
+   "internal": 3,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@985dc7f5b03f384066d91e54065d21cfbc063edd": {
+   "chain": null,
+   "internal": 3,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@9a92899e7c8416d43196d8bf424e7e2d86f27f0d": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@a702c401a6d1aa21b3575a18f7432328d52a9963": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@a794ae3eebfb1c36efd1fa5207cf072a1725b8d0": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@ae374af9c3f79c8f8c077687dde5ba30f742d8d8": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@dc42e288cc8eb8ae409a6e678873353a84dabc59": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@ece4d41e2c1b8e67fd099291c54562020d24ae7e": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@f656efc07c3d1e167d2d6873ffbfe254aa7225ff": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "mypy@ffd78df93d058962f9a2007f54412783bc760550": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "numpy@026e0d2910ac89220ee7554debbf5fdaec5e621f": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 100
+  },
+  "numpy@10985dc3458acd9d3286988dec1a27ece5cac25d": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 99
+  },
+  "numpy@77f8ea3de6190178e78669d235c90c91bfee5e61": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 99
+  },
+  "numpy@b69609b1e2d236bb03a4c6e616783a0a19be7f9b": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 100
+  },
+  "pydantic@421c2fb67d30eea8529198ef3f892830d9f5e653": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pydantic@7a06736eadc79dd743bb01ff9530792bdf2d03ad": {
+   "chain": null,
+   "internal": 4,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pydantic@94706bc834b0e451708c45db598345a504915b21": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pydantic@96876ef7c81999b0cdb8a1edf7599e754e14a78c": {
+   "chain": [
+    [
+     "pydantic._internal._generate_schema",
+     "pydantic._internal._validate_call",
+     "top"
+    ],
+    [
+     "pydantic._internal._validate_call",
+     "pydantic._internal._generate_schema",
+     "top"
+    ]
+   ],
+   "internal": 3,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@0104ac0f6f32652d6299001709fd4aa2bff35a35": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@08d254024f3c23448e7702f0bcec6ad6016c9658": {
+   "chain": [
+    [
+     "torch._dynamo.variables.torch",
+     "torch._dynamo.variables.builder",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables.builder",
+     "torch._dynamo.variables.torch",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@1199af79fdea02dde42c021ad5c37c0794dd4dc1": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@13339ce08690547f3da76d89bf15325de2bd6d46": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@1a56609e75a31f92c55f5f74c7af92b6f1531aa5": {
+   "chain": [
+    [
+     "torch.onnx._internal.exporter._torchlib.ops",
+     "torch.onnx._internal.exporter._torchlib.ops.core",
+     "top"
+    ],
+    [
+     "torch.onnx._internal.exporter._torchlib.ops.core",
+     "torch.onnx._internal.exporter._torchlib._torchlib_registry",
+     "top"
+    ],
+    [
+     "torch.onnx._internal.exporter._torchlib._torchlib_registry",
+     "torch.onnx._internal.exporter._torchlib.ops",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@1f5cf19f56734aa92f1757b1afdbdbbdb198b807": {
+   "chain": [
+    [
+     "torch._inductor.codegen.cuda.cuda_cpp_scheduling",
+     "torch._inductor.utils",
+     "top"
+    ],
+    [
+     "torch._inductor.utils",
+     "torch._inductor.codegen.common",
+     "type_checking"
+    ],
+    [
+     "torch._inductor.codegen.common",
+     "torch._inductor.codegen.cuda_combined_scheduling",
+     "function"
+    ],
+    [
+     "torch._inductor.codegen.cuda_combined_scheduling",
+     "torch._inductor.codegen.cuda.cuda_cpp_scheduling",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@2a308c7dee73fa248629201ac2245042190cac56": {
+   "chain": [
+    [
+     "torch._inductor.utils",
+     "torch._inductor.analysis.device_info",
+     "top"
+    ],
+    [
+     "torch._inductor.analysis.device_info",
+     "torch",
+     "top"
+    ],
+    [
+     "torch",
+     "torch._inductor",
+     "function"
+    ],
+    [
+     "torch._inductor",
+     "torch._inductor.utils",
+     "type_checking"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@2aee18e06e6b2e51e30a6967bdf24ed865648725": {
+   "chain": [
+    [
+     "torch._dynamo.variables.user_defined",
+     "torch._dynamo.variables.builder",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables.builder",
+     "torch._dynamo.variables.user_defined",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@3406ac24d935e9bcbd7bf138435d0633d722baca": {
+   "chain": [
+    [
+     "torch.distributed.utils",
+     "torch.nn.parallel._functions",
+     "top"
+    ],
+    [
+     "torch.nn.parallel._functions",
+     "torch",
+     "top"
+    ],
+    [
+     "torch",
+     "torch.nn",
+     "top"
+    ],
+    [
+     "torch.nn",
+     "torch.nn.parallel",
+     "top"
+    ],
+    [
+     "torch.nn.parallel",
+     "torch.nn.parallel.distributed",
+     "top"
+    ],
+    [
+     "torch.nn.parallel.distributed",
+     "torch.distributed.utils",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@3bc073d7280d36eec2af3b1969c165b336a8ecae": {
+   "chain": [
+    [
+     "torch._inductor.codegen.cpp_wrapper_gpu",
+     "torch",
+     "top"
+    ],
+    [
+     "torch",
+     "torch._inductor.compile_fx",
+     "function"
+    ],
+    [
+     "torch._inductor.compile_fx",
+     "torch._inductor.utils",
+     "top"
+    ],
+    [
+     "torch._inductor.utils",
+     "torch._inductor.codegen.common",
+     "function"
+    ],
+    [
+     "torch._inductor.codegen.common",
+     "torch._inductor.codegen.cpp_wrapper_gpu",
+     "function"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@3f0d46c8b0035a9c17419601ed7412d294f2c56f": {
+   "chain": [
+    [
+     "torch._inductor.codegen.cuda.gemm_template",
+     "torch._inductor.config",
+     "top"
+    ],
+    [
+     "torch._inductor.config",
+     "torch._inductor.choices",
+     "type_checking"
+    ],
+    [
+     "torch._inductor.choices",
+     "torch._inductor.template_heuristics.triton",
+     "top"
+    ],
+    [
+     "torch._inductor.template_heuristics.triton",
+     "torch._inductor.kernel.bmm",
+     "top"
+    ],
+    [
+     "torch._inductor.kernel.bmm",
+     "torch._inductor.codegen.cuda.gemm_template",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@4090cf24808c16d7b1bc17c49197214206b57971": {
+   "chain": [
+    [
+     "torch._inductor.lowering",
+     "torch._inductor.mkldnn_lowerings",
+     "top"
+    ],
+    [
+     "torch._inductor.mkldnn_lowerings",
+     "torch._inductor.lowering",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@48011be5b3a440077fa100b0bccbe0a56cd4f0e4": {
+   "chain": [
+    [
+     "torch._higher_order_ops.triton_kernel_wrap",
+     "torch._inductor.dependencies",
+     "top"
+    ],
+    [
+     "torch._inductor.dependencies",
+     "torch._inductor.ir",
+     "function"
+    ],
+    [
+     "torch._inductor.ir",
+     "torch._higher_order_ops.triton_kernel_wrap",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@58274e465535ce43008e8222cf662c2fa5ac7b3f": {
+   "chain": [
+    [
+     "torch._dynamo.variables.higher_order_ops",
+     "torch.onnx.operators",
+     "top"
+    ],
+    [
+     "torch.onnx.operators",
+     "torch",
+     "top"
+    ],
+    [
+     "torch",
+     "torch.fx.experimental.symbolic_shapes",
+     "function"
+    ],
+    [
+     "torch.fx.experimental.symbolic_shapes",
+     "torch._dynamo.variables.builder",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables.builder",
+     "torch._dynamo.variables.higher_order_ops",
+     "top"
+    ]
+   ],
+   "internal": 4,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@63b4ebb4e5c2c07d961d4fd0b511a7701f43a263": {
+   "chain": [
+    [
+     "torch.utils._debug_mode",
+     "torch.distributed._functional_collectives",
+     "function"
+    ],
+    [
+     "torch.distributed._functional_collectives",
+     "torch.fx.experimental.proxy_tensor",
+     "top"
+    ],
+    [
+     "torch.fx.experimental.proxy_tensor",
+     "torch._higher_order_ops.invoke_subgraph",
+     "function"
+    ],
+    [
+     "torch._higher_order_ops.invoke_subgraph",
+     "torch.utils._debug_mode",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@652243aabbd382e051e11664aae0339381876f54": {
+   "chain": [
+    [
+     "torch._dynamo.symbolic_convert",
+     "torch._guards",
+     "top"
+    ],
+    [
+     "torch._guards",
+     "torch._dynamo.codegen",
+     "type_checking"
+    ],
+    [
+     "torch._dynamo.codegen",
+     "torch._dynamo.symbolic_convert",
+     "type_checking"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c": {
+   "chain": [
+    [
+     "torch.fx.experimental._config",
+     "torch.utils._config_module",
+     "top"
+    ],
+    [
+     "torch.utils._config_module",
+     "torch._dynamo.utils",
+     "function"
+    ],
+    [
+     "torch._dynamo.utils",
+     "torch.fx.experimental.symbolic_shapes",
+     "top"
+    ],
+    [
+     "torch.fx.experimental.symbolic_shapes",
+     "torch.fx.experimental._config",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@72755a4b7a3499f31b2959eeaa7beebd214e7a80": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@76b044d7cb987081aaaf5b381b74c93543023f7f": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@783f8998b7d09f8e63aa79da2e56c9388a2e4dbe": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@7e0863f7938e17bc330c2d6f1e2f6dc8999768c7": {
+   "chain": [
+    [
+     "torch._inductor.sizevars",
+     "torch.utils._sympy.functions",
+     "top"
+    ],
+    [
+     "torch.utils._sympy.functions",
+     "torch.fx.experimental.symbolic_shapes",
+     "function"
+    ],
+    [
+     "torch.fx.experimental.symbolic_shapes",
+     "torch._inductor.sizevars",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@9fc721d22b21aa547c522c3645417f848fa34ff8": {
+   "chain": [
+    [
+     "torch._inductor.codecache",
+     "torch._inductor",
+     "function"
+    ],
+    [
+     "torch._inductor",
+     "torch._inductor.compile_fx",
+     "function"
+    ],
+    [
+     "torch._inductor.compile_fx",
+     "torch._inductor.codecache",
+     "top"
+    ]
+   ],
+   "internal": 4,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@a1df0b42ce72f69b19b97b0fbd0581164814372b": {
+   "chain": [
+    [
+     "torch.utils.debug_mode",
+     "torch.distributed.tensor",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor",
+     "torch.distributed.tensor._api",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor._api",
+     "torch.distributed.tensor._dispatch",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor._dispatch",
+     "torch.utils.debug_mode",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@aded2ebb90fe8ed6835fec65bf3c122548abb66f": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@bb0af84c16c79f24102636f59774afa398298f24": {
+   "chain": [
+    [
+     "torch._dynamo.exc",
+     "torch._dynamo.variables",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables",
+     "torch._dynamo.variables.base",
+     "top"
+    ],
+    [
+     "torch._dynamo.variables.base",
+     "torch._dynamo.exc",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@bfeb111c2a53a2d773be657e4f4b66b928fb39ea": {
+   "chain": [
+    [
+     "torch._dynamo.variables.lists",
+     "torch._dynamo.variables.builtin",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables.builtin",
+     "torch._dynamo.variables.lists",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79": {
+   "chain": [
+    [
+     "torch.distributed.tensor._ops._conv_ops",
+     "torch.distributed.tensor._ops.utils",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor._ops.utils",
+     "torch.distributed.tensor._api",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor._api",
+     "torch.distributed.checkpoint.planner_helpers",
+     "function"
+    ],
+    [
+     "torch.distributed.checkpoint.planner_helpers",
+     "torch.distributed.tensor",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor",
+     "torch.distributed.tensor._ops",
+     "top"
+    ],
+    [
+     "torch.distributed.tensor._ops",
+     "torch.distributed.tensor._ops._conv_ops",
+     "top"
+    ]
+   ],
+   "internal": 4,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@cd021d048e4645d1bf9f193587ca0eda377a2721": {
+   "chain": [
+    [
+     "torch._dynamo.pgo",
+     "torch.compiler._cache",
+     "top"
+    ],
+    [
+     "torch.compiler._cache",
+     "torch._dynamo.pgo",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@d4f6bea5b7558201161a42b00cd194a255e4b899": {
+   "chain": [
+    [
+     "torch._functorch._aot_autograd.runtime_wrappers",
+     "torch._library.fake_class_registry",
+     "top"
+    ],
+    [
+     "torch._library.fake_class_registry",
+     "torch._higher_order_ops.utils",
+     "function"
+    ],
+    [
+     "torch._higher_order_ops.utils",
+     "torch._functorch.aot_autograd",
+     "function"
+    ],
+    [
+     "torch._functorch.aot_autograd",
+     "torch._functorch._aot_autograd.runtime_wrappers",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@e20736bf1d41bbe6c262b71cd795f7a914fa89a6": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": false,
+   "unparsed": 0
+  },
+  "pytorch@e3b89ca1242796666c522115dfb937d9ec528297": {
+   "chain": [
+    [
+     "torch.functional",
+     "torch._torch_docs",
+     "top"
+    ],
+    [
+     "torch._torch_docs",
+     "torch",
+     "top"
+    ],
+    [
+     "torch",
+     "torch.functional",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@e97896a1ee43135b1580d0ab227f0de4d9bd7d28": {
+   "chain": [
+    [
+     "torch._dynamo.utils",
+     "torch._inductor.virtualized",
+     "function"
+    ],
+    [
+     "torch._inductor.virtualized",
+     "torch._inductor.debug",
+     "type_checking"
+    ],
+    [
+     "torch._inductor.debug",
+     "torch._dynamo.utils",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@efc810c7d02f492eed5f1393ffd8c0b35b52e46f": {
+   "chain": [
+    [
+     "torch._dynamo.variables.builtin",
+     "torch._dynamo.variables.torch_function",
+     "function"
+    ],
+    [
+     "torch._dynamo.variables.torch_function",
+     "torch._dynamo.variables.builtin",
+     "function"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "pytorch@f84f94741d9e50ea301c5d0b08670a4bd0241cf6": {
+   "chain": [
+    [
+     "torch._dynamo.variables.higher_order_ops",
+     "torch._dynamo.variables.builtin",
+     "top"
+    ],
+    [
+     "torch._dynamo.variables.builtin",
+     "torch._dynamo.variables",
+     "top"
+    ],
+    [
+     "torch._dynamo.variables",
+     "torch._dynamo.variables.higher_order_ops",
+     "top"
+    ]
+   ],
+   "internal": 5,
+   "on_circle": true,
+   "unparsed": 0
+  },
+  "scrapy@59e504a003b034b157c8ed8297b9992c79d62769": {
+   "chain": [
+    [
+     "scrapy.link",
+     "scrapy.contrib.linkextractors.sgml",
+     "top"
+    ],
+    [
+     "scrapy.contrib.linkextractors.sgml",
+     "scrapy.link",
+     "top"
+    ]
+   ],
+   "internal": 1,
+   "on_circle": true,
+   "unparsed": 44
+  },
+  "scrapy@7b34e08392b264c9c373dfaae7c334157dab46ca": {
+   "chain": null,
+   "internal": 0,
+   "on_circle": null,
+   "unparsed": 44
+  },
+  "scrapy@a593af5f530500040cbece93f2e0221ef885bd46": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 83
+  },
+  "scrapy@f59f1c8bc07dc378e7898ee94079d1def964d2fd": {
+   "chain": null,
+   "internal": null,
+   "on_circle": null,
+   "unparsed": 82
+  },
+  "sqlalchemy@5b00c6555f67d0837ae64a33077dd87571fc1e0e": {
+   "chain": [
+    [
+     "sqlalchemy.dialects.postgresql.base",
+     "sqlalchemy.dialects.postgresql.hstore",
+     "top"
+    ],
+    [
+     "sqlalchemy.dialects.postgresql.hstore",
+     "sqlalchemy.dialects.postgresql.base",
+     "top"
+    ]
+   ],
+   "internal": 2,
+   "on_circle": true,
+   "unparsed": 27
+  },
+  "sqlalchemy@8550a4c38629373baad853b3c37ca3bd92a2fe54": {
+   "chain": null,
+   "internal": 1,
+   "on_circle": null,
+   "unparsed": 26
+  }
+ },
+ "python": "3.12"
+}

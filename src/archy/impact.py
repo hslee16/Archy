@@ -13,7 +13,7 @@ in any package) are reported as `unresolved` rather than silently
 dropped, so callers can tell why a file produced no impact.
 
 archy:owns        CausalChain, CausalHop, Impact, OpaqueSite, find_impact,
-                  opaque_sites_in
+                  opaque_sites_in, opaque_sites_outside
 archy:mirrored-by Impact -> archy.cli_render_graph, archy.mcp_runs_graph,
                   OpaqueSite -> archy.affected, archy.cli_render_graph,
                   find_impact -> archy.cli_graph, archy.mcp_runs_graph
@@ -45,6 +45,10 @@ RUNTIME_EDGES_CAVEAT = (
     "__getattr__ hooks, string-keyed factories. Search for those with rg "
     "before deleting."
 )
+OPAQUE_OUTSIDE_CAVEAT = (
+    "This static selection is a lower bound: runtime imports outside it may reach "
+    "the changed modules and hide additional dependents."
+)
 STATIC_ONLY_CAVEAT = (
     "Empty means no statically resolvable import or call edge reaches the "
     "changed module(s); it does not mean safe to remove. "
@@ -60,6 +64,7 @@ class OpaqueSite(BaseModel):
     path: str
     line: int
     function: str | None = None
+    prefix: str | None = None
 
 
 class CausalHop(BaseModel):
@@ -113,6 +118,8 @@ class Impact(BaseModel):
     # module is not here. Capped, never silently.
     opaque_sites: tuple[OpaqueSite, ...] = ()
     opaque_sites_omitted: int = 0
+    opaque_sites_outside: tuple[OpaqueSite, ...] = ()
+    opaque_sites_outside_omitted: int = 0
     # Directories the scan could not list (#1032): dependents there are unseen.
     unreadable_dirs: tuple[str, ...] = ()
     # Files that did not parse cleanly (#1187): dependents through them may be unseen.
@@ -125,6 +132,13 @@ class Impact(BaseModel):
     def nothing_resolved(self) -> bool:
         """No file resolved to a module, so the empty blast radius answers nothing."""
         return bool(self.unresolved) and not self.changed
+
+    @computed_field
+    @property
+    def opaque_sites_caveat(self) -> str | None:
+        if self.opaque_sites_outside:
+            return OPAQUE_OUTSIDE_CAVEAT
+        return None
 
     # Present only when there is a zero to qualify.
     @computed_field
@@ -170,12 +184,15 @@ def find_impact(
 
     chains, chains_omitted = _build_chains(graph, changed, impacted, max_chains)
     opaque_sites, opaque_sites_omitted = opaque_sites_in(graph, changed, impacted)
+    outside, outside_omitted = opaque_sites_outside(graph, changed, impacted)
 
     return Impact(
         unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
         unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
+        opaque_sites_outside=outside,
+        opaque_sites_outside_omitted=outside_omitted,
         changed=tuple(sorted(changed)),
         unresolved=tuple(sorted(unresolved)),
         unresolved_hints=suggest_files(graph, sorted(unresolved)),
@@ -188,10 +205,10 @@ def find_impact(
 
 def _resolve_files(graph: nx.DiGraph, files: list[Path]) -> tuple[set[str], list[str]]:
     """The modules `files` name, and the ones that name none."""
-    path_to_qualname = _index_by_path(graph)
-    found = [(f, path_to_qualname.get(f.resolve())) for f in files]
-    changed = {qualname for _, qualname in found if qualname is not None}
-    return changed, [str(f) for f, qualname in found if qualname is None]
+    modules_at = _index_by_path(graph)
+    found = [(f, modules_at.get(f.resolve(), ())) for f in files]
+    changed = {qualname for _, qualnames in found for qualname in qualnames}
+    return changed, [str(f) for f, qualnames in found if not qualnames]
 
 
 def _internal_dependents(graph: nx.DiGraph, changed: set[str]) -> set[str]:
@@ -213,6 +230,31 @@ def opaque_sites_in(
         if name in graph
         for site in graph.nodes[name].get("opaque_imports", ())
     ]
+    return tuple(sites[:MAX_OPAQUE_SITES]), max(0, len(sites) - MAX_OPAQUE_SITES)
+
+
+def opaque_sites_outside(
+    graph: nx.DiGraph, changed: set[str], dependents: set[str]
+) -> tuple[tuple[OpaqueSite, ...], int]:
+    """Unreadable sites that may hide dependencies on the changed set.
+
+    Prefix matches are ranked ahead of other sites, but no site is excluded
+    on the basis of its prefix and no graph edge is added.
+    """
+    if not changed:
+        return (), 0
+    sites = [
+        OpaqueSite(module=name, path=data["path"], **site)
+        for name, data in sorted(graph.nodes(data=True))
+        if name not in changed and name not in dependents and not data.get("external")
+        for site in data.get("opaque_imports", ())
+    ]
+
+    def priority(site: OpaqueSite) -> bool:
+        prefix = site.prefix
+        return not (prefix and any(name.startswith(prefix) for name in changed))
+
+    sites.sort(key=priority)
     return tuple(sites[:MAX_OPAQUE_SITES]), max(0, len(sites) - MAX_OPAQUE_SITES)
 
 
@@ -271,12 +313,17 @@ def _edge_lines(graph: nx.DiGraph, src: str, dst: str) -> tuple[int, ...]:
     return tuple(sorted(set(lines)))
 
 
-def _index_by_path(graph: nx.DiGraph) -> dict[Path, str]:
-    out: dict[Path, str] = {}
+def _index_by_path(graph: nx.DiGraph) -> dict[Path, list[str]]:
+    """The internal modules at each file, links followed.
+
+    More than one when links give a file several modules: two packages whose
+    `__init__.py` link to it, or a test file that is a link to it (#1820).
+    """
+    out: dict[Path, list[str]] = {}
     for qualname, data in graph.nodes(data=True):
         if data.get("external"):
             continue
         raw = data.get("path")
         if raw:
-            out[Path(raw).resolve()] = qualname
+            out.setdefault(Path(raw).resolve(), []).append(qualname)
     return out

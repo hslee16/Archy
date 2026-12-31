@@ -106,7 +106,7 @@ from collections.abc import Callable
 from functools import wraps
 
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, TypeAdapter, create_model
+from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from archy import __version__
 from archy.gitlog import argument_message
@@ -146,6 +146,7 @@ from archy.mcp_tool_descriptions import (
     ARCHY_SNAPSHOT_DESCRIPTION,
     ARCHY_WHAT_TO_REFACTOR_NEXT_DESCRIPTION,
 )
+from archy.state_paths import is_unusable_path, unusable_path_message
 
 _READ_ONLY_ANNOTATIONS = ToolAnnotations(
     readOnlyHint=True,
@@ -188,10 +189,18 @@ def _forbid_unknown_tool_arguments(server: Server) -> None:
     for tool in server._tool_manager.list_tools():
         meta = tool.fn_metadata
         old_model = meta.arg_model
-        strict_model = create_model(
+        # A plain subclass, not `create_model(__base__=..., __config__=...)`:
+        # pydantic refuses that pair before 2.11.4, and `mcp` admits 2.11.0,
+        # so the server died at startup on four releases the metadata allows
+        # (#1879).
+        strict_model = type(
             old_model.__name__,
-            __base__=old_model,
-            __config__=ConfigDict(arbitrary_types_allowed=True, extra="forbid"),
+            (old_model,),
+            {
+                # `type()` would otherwise record the metaclass's module, `abc`.
+                "__module__": __name__,
+                "model_config": ConfigDict(arbitrary_types_allowed=True, extra="forbid"),
+            },
         )
         meta.arg_model = strict_model
 
@@ -240,6 +249,11 @@ def _with_expected_refusal_as_tool_error(fn):
     `archy.yaml`, a tree over `max_modules`). They subclass bare `Exception`, not
     `ValueError`, so they are named here rather than caught by accident; making
     them `ValueError`s would also change every `except ValueError` elsewhere (#793).
+
+    An `OSError` about the path is one too (`is_unusable_path`: a name too long,
+    no permission, a read-only disk). It is a fact about the arguments, and the
+    CLI refuses it in the same words (#1873). Any other `OSError` is left to
+    escape, as a bug would.
     """
 
     @wraps(fn)
@@ -249,6 +263,10 @@ def _with_expected_refusal_as_tool_error(fn):
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
             # A shared validator names a CLI flag; this caller passed an argument (#1565).
             raise ToolError(argument_message(exc)) from exc
+        except OSError as exc:
+            if not is_unusable_path(exc):
+                raise
+            raise ToolError(unusable_path_message(exc)) from exc
 
     return wrapped
 

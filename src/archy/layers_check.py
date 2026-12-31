@@ -4,8 +4,7 @@ archy:owns        check_external_patterns, compute_coverage, contracts_unverifie
                   find_reach_violations, find_sdp_violations, find_violations,
                   governed_roots
 archy:mirrored-by check_external_patterns -> archy.contracts, archy.layers,
-                  contracts_unverified -> archy.cli_render_check, archy.layers,
-                  archy.mcp_runs_brief, archy.mcp_runs_check,
+                  contracts_unverified -> archy.forbid_handoff, archy.layers,
                   find_reach_violations -> archy.cli_check, archy.diff, archy.layers,
                   archy.mcp_runs_check, find_sdp_violations -> archy.cli_check,
                   archy.diff, archy.layers, archy.mcp_runs_check

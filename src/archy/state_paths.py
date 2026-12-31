@@ -5,22 +5,25 @@ trusted: a link there would send a write somewhere else, and a parse cache that
 came with the checkout would be read back as archy's own work.
 
 archy:owns        UnsafeStatePathError, guard_cache_file, guard_output_link,
-                  guard_state_dir, guard_state_file, guard_state_output, printable,
-                  read_saved, reject_forging_strings
+                  guard_state_dir, guard_state_file, guard_state_output,
+                  is_unusable_path, printable, read_saved, reject_forging_strings,
+                  unusable_path_message
 archy:mirrored-by UnsafeStatePathError -> archy.cli_app, archy.dsm_io,
                   guard_state_file -> archy.cli_history, archy.history,
-                  archy.mcp_runs_core, printable -> archy.cli_render_common,
-                  archy.trend, read_saved -> archy.diff, archy.dsm_io, archy.history,
-                  reject_forging_strings -> archy.diff, archy.dsm_io
+                  archy.mcp_runs_core, is_unusable_path -> archy.cli_app, archy.mcp,
+                  printable -> archy.cli_render_common, archy.trend,
+                  read_saved -> archy.diff, archy.dsm_io, archy.history,
+                  reject_forging_strings -> archy.diff, archy.dsm_io,
+                  unusable_path_message -> archy.cli_app, archy.mcp
 """
 
 from __future__ import annotations
 
-import subprocess
+import errno
 from pathlib import Path
 from typing import TypeVar
 
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import GitFailed, run_git
 from archy.source_files import RefusedFileError, read_capped, read_source
 
 STATE_DIR = ".archy"
@@ -33,6 +36,52 @@ _SQLITE_SIDECARS = ("-journal", "-wal", "-shm")
 _rebuilt: set[Path] = set()
 
 _Payload = TypeVar("_Payload")
+
+
+_PATH_ERROR_LABELS: dict[type[OSError], str] = {
+    # Such as a scan root that can be listed but not entered (#1099).
+    PermissionError: "permission denied",
+    # A file can occupy the .archy directory needed by snapshot or score --record.
+    FileExistsError: "path already exists",
+    IsADirectoryError: "is a directory",
+}
+
+
+# What the path or the disk under it is, as opposed to what archy did. Read with
+# `getattr` because Windows lacks some of the names.
+_PATH_ERRNOS = frozenset(
+    getattr(errno, name)
+    for name in ("ENAMETOOLONG", "ELOOP", "ENOTDIR", "EROFS", "ENOSPC", "EDQUOT", "ESTALE")
+    if hasattr(errno, name)
+)
+
+
+def is_unusable_path(exc: OSError) -> bool:
+    """Whether `exc` says the system would not let archy use a path.
+
+    The three labelled kinds, and the errnos that describe a path or its disk: a
+    name too long, a link loop, a file where a directory was meant, a read-only
+    or full disk, a stale mount (#1873). Not every `OSError`: "argument list too
+    long" from running git, a bad descriptor or too many open files is archy's
+    own doing, and a one-line refusal would hide where it happened.
+    """
+    return isinstance(exc, tuple(_PATH_ERROR_LABELS)) or exc.errno in _PATH_ERRNOS
+
+
+def unusable_path_message(exc: OSError) -> str:
+    """One line for a path the system would not let archy use.
+
+    For the errors `is_unusable_path` accepts. Three were given a label one
+    ticket at a time (#1099, #1620); the rest use the system's own words, and
+    the error's own text when it names no path.
+    """
+    labels = (text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
+    label = next(labels, None)
+    if label is not None:
+        return f"{label}: {exc.filename or exc}"
+    if exc.strerror is None or not exc.filename:
+        return str(exc)
+    return f"{exc.strerror}: {exc.filename}"
 
 
 class UnsafeStatePathError(ValueError):
@@ -181,13 +230,10 @@ def _tracked_by_git(path: Path) -> bool | None:
     None when the project is in a repository and git could not say.
     """
     try:
-        listed = subprocess.run(
-            git_command(path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}"),
-            capture_output=True,
-            env=git_env(),
-            check=True,
+        listed = run_git(
+            path.parent.parent, "ls-files", "-z", "--", f":(icase){STATE_DIR}", check=True
         ).stdout
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, GitFailed):
         project = path.parent.parent.resolve()
         inside = any((above / ".git").exists() for above in (project, *project.parents))
         return None if inside else False

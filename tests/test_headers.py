@@ -131,7 +131,7 @@ def test_modules_with_nothing_derived_get_no_header(tmp_path: Path):
         # Each of the other two alone is enough to say something. Both used to
         # be reachable only through a header that also owned a symbol, so a
         # module with just a mirror or just a gate was untested (#1396).
-        ({"mirrored_by": ("m",)}, False),
+        ({"mirrored_by": ("m -> a.b",)}, False),
         ({"gates": ("g",)}, False),
     ],
 )
@@ -402,7 +402,7 @@ def test_write_names_refused_modules_and_continues(tmp_path: Path, fmt: str, doc
         assert payload["written"] == ["pkg.good"]
     else:
         assert f"#   pkg.bad: {reason}" in result.output
-        assert "wrote 1 header(s) into 2 scanned module(s)" in result.output
+        assert "wrote 1 header(s) into 3 scanned module(s)" in result.output
     assert (pkg / "bad.py").read_text() == source
     assert existing_block((pkg / "good.py").read_text()) == "archy:owns        good_fn"
 
@@ -621,7 +621,9 @@ def test_a_first_value_longer_than_the_width_is_kept_whole_with_the_rest_on_its_
         # prose that opens with a blank line keeps it
         ("\nProse\n", [], ["", "Prose"]),
         # Only a real field loses its trailing whitespace.
-        ("archy:owns a   ", ["archy:owns a"], []),
+        ("archy:owns        a   ", ["archy:owns        a"], []),
+        # One space after the name is a sentence, not the padded label (#1864).
+        ("archy:owns a   ", [], ["archy:owns a   "]),
         ("    archy:owns a   ", [], ["    archy:owns a   "]),
     ],
 )

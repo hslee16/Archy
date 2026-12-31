@@ -158,7 +158,8 @@ def _added_block(header: str, rows: list[str]) -> list[str]:
 
 
 def _gate_row(gate: Gate) -> str:
-    code = "?" if gate.code is None else str(gate.code)
+    # `os.abort()` takes no status, so there is none to be unknown.
+    code = "" if gate.kind == "os.abort" else "?" if gate.code is None else str(gate.code)
     where = f"{gate.module}:{gate.function}"
     suffix = "  [command]" if gate.is_command else ""
     call = f"{gate.kind}({code})"

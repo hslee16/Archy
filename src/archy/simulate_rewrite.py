@@ -9,7 +9,10 @@ an `UnrewritableSite` so the reader knows what is left to do by hand.
 archy:owns        AppliedMove, Rename, Rewritten, Scope, UnrewritableSite, build_scope,
                   rewrite_module
 archy:mirrored-by AppliedMove -> archy.simulate, archy.simulate_models,
-                  archy.simulate_move, Scope also in archy.install.base
+                  archy.simulate_move, Rename -> archy.simulate, archy.simulate_move,
+                  archy.simulate_uses, Scope -> archy.simulate_move,
+                  archy.simulate_uses, Scope also in archy.install.base,
+                  UnrewritableSite -> archy.simulate_move, archy.simulate_uses
 """
 
 from __future__ import annotations

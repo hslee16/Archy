@@ -830,6 +830,145 @@ says nothing about a split someone designed.
 Full results are in
 [`research/FACADE_DEPTH_RESULT.md`](research/FACADE_DEPTH_RESULT.md).
 
+## Study 15: how often does `affected` leave a test out?
+
+`archy affected` prints the tests a change reaches, and nothing had measured how often
+that list misses one ([#1177](https://github.com/hslee16/archy/issues/1177)). The NameRTS
+replication package has 500 commits of ten Python projects with, for each, the test files
+that execute a modified function. The rule was fixed first
+([`research/AFFECTED_RECALL_PREREG.md`](research/AFFECTED_RECALL_PREREG.md)): 99% of
+selections safe to "agree with the reference", read a second time on the selections that
+are under half the suite, because a whole-suite selection is safe by construction.
+
+**The headline rate passed and the claim was withheld anyway.** The selection held every
+truth file on **405 of 407** commits (99.5%). But 419 of the 450 selections were the whole
+suite. Of the 13 narrow ones with a truth set, **2 left tests out**, and the rule says a
+miss among fewer than 30 withholds both claims of safety. Both misses are one cause:
+matplotlib loads its PDF backend from a table of strings with a computed
+`importlib.import_module` call, archy has no edge for it, and three test files that save
+PDFs were not selected when the backend changed. archy said nothing about it
+([#1911](https://github.com/hslee16/archy/issues/1911)).
+
+Hold next to it: `affected` **refused all 50 pylint commits**, because pylint's example and
+fixture trees hold files whose invented module names collide
+([#1932](https://github.com/hslee16/archy/issues/1932)). On one project in ten, as cloned,
+an agent gets no list. And where the reference tool narrowed on a commit with a truth
+set (17 commits), `affected`
+selected the whole suite on 14, so on this sample it is mostly a safe way to run
+everything. The three files the paper names as missed by another import-graph selector
+were all selected.
+
+Full results are in
+[`research/AFFECTED_RECALL_RESULT.md`](research/AFFECTED_RECALL_RESULT.md).
+
+## Study 16: does `cycles` report a circular import before its fix, and stop after?
+
+A paper reports that Pylint flagged the circular import in 14 of 30 packages where one had
+crashed, and cleared its warning in 4 of 30 after the fix, and nothing had measured `archy cycles` the same way
+([#1262](https://github.com/hslee16/archy/issues/1262)). The sample is 162 commits of 12
+repositories: 46 labelled, under a written rule checked by a trace of the parent's imports,
+as fixes of a real circular import, plus controls taken from just before each. The bars
+were fixed first ([`research/CYCLE_FIX_PREREG.md`](research/CYCLE_FIX_PREREG.md)): at most
+5% of real fixes with no cycle reported through the removed import, and at most 20% where
+archy still reports that import as able to fail after the fix.
+
+**Both bars failed.** archy missed **5 of 44** measured fixes (11.4%) and still reported
+the removed import on **8 of 26** creditable ones (30.8%).
+
+Two of the five labels turned out wrong when read against the scans (one circle needs a
+Python 2 implicit import, one was never found); they stay in the numbers, as the rule says.
+Three of the five misses are one cause, and two of them were named before the run:
+importing `pkg.sub` runs `pkg/__init__.py`, archy draws no edge to `pkg`, and a circle that
+closes only there is not a cycle in its graph. On a five-file tree Python raises "most
+likely due to a circular import" and `archy cycles` prints "No cycles found"
+([#2135](https://github.com/hslee16/archy/issues/2135)).
+
+The eight kept commits were read one by one. Four are the sample's own rule counting an
+edited import line as a deleted one, so the import was still there and archy was right. Two
+are reorders, one rewrites `from x import y` as `import x.y`, and one is a known defect
+([#2132](https://github.com/hslee16/archy/issues/2132)). The share is not recomputed
+without them: those kinds were listed in advance and the bar was set knowing them.
+
+What held: 39 of 44 fixes were detected against 14 of 33 comparable ordinary commits, 46
+points apart, so detection is not only a matter of how much code sits in a cycle. And of
+the 26 creditable fixes, as many ended with the import labelled deferred (8) as gone (8).
+
+Full results are in
+[`research/CYCLE_FIX_RESULT.md`](research/CYCLE_FIX_RESULT.md).
+
+## Study 17: does `check` agree with a paper's labels on rules that projects wrote down?
+
+Everything `archy check` had been tested on was a rule archy's own authors wrote. A paper's
+replication package has dependency rules that projects put into their agent context files
+("`pwndbg/lib/` only imports `pwndbg/lib/`"), each read against the code and labelled broken
+or held: two LLM labellers proposed, the first author set the label, a second reviewer
+verified ([#1265](https://github.com/hslee16/archy/issues/1265)). The 29
+Python ones were translated into archy configurations by an agent that saw the sentence and
+the code and was given no label (it did list two checkouts of one project side by side, which
+the pre-registration names as a way to learn one; the result gives the figures without them),
+each of the 22 it could write was proved live by a canary import, and the translations were
+frozen before the run. The bars came first
+([`research/CHECK_LABELS_PREREG.md`](research/CHECK_LABELS_PREREG.md)): 75% of the 24 judged
+rules checkable, and on those 90% agreement with the label, read only if at least four held
+rules were among them.
+
+**Both bars passed.** archy could state **19 of 24** rules
+and agreed with the label on **19 of 19**: 13 broken, 6 held. Answering "broken" every
+time would have scored 68%.
+
+The size of that is smaller than it sounds, and the result says so first. On 18 of the 19
+the paper's own import checker had already given the same verdict: it flagged twelve of the
+13 broken rules, and the six held ones are rules where it found nothing. Those six have no
+candidate import anywhere in their source directories: `grep` would pass them. Coverage rests on one
+project (without pwndbg's five rules it is 73.7%, under the bar). And on the two rules whose
+exception lives in a lint configuration, which the labelling had set aside, archy reported
+exactly the imports it ruled out.
+
+What it does show is thin: on one of the two rules the paper's checker missed (the other could
+not be written), archy reports the imports the labelling found, and that miss was a wrong path
+in the paper's rule, not something an import checker cannot see. Three of the seven rules that could not be written
+forbid one submodule of an external package (`torch.distributed`), which archy cannot name
+([#2140](https://github.com/hslee16/archy/issues/2140)).
+
+Full results are in
+[`research/CHECK_LABELS_RESULT.md`](research/CHECK_LABELS_RESULT.md).
+
+## Study 18: does a list of a name's importers say what breaks when the name moves?
+
+A ticket asked for a command that lists every place importing one name, so that an agent
+moving a function knows what to edit ([#1722](https://github.com/hslee16/archy/issues/1722)).
+Before building it, a prototype was run on 30 of archy's own names chosen in advance: each
+definition was renamed, and the type checker and the whole test suite said what broke. The
+bars came first
+([`research/IMPORTERS_BY_NAME_PREREG.md`](research/IMPORTERS_BY_NAME_PREREG.md)): 95% of
+the broken places listed, read on the places outside the defining module if that share is
+smaller; a list at most half as long as `grep`'s with recall no more than 2 points under it;
+and, for the list to add anything to a type checker, at least 10 broken places that only the
+tests saw.
+
+**The recall bar failed, and the ticket is closed.** Over the 27 names that could be
+measured the prototype listed **98 of 105** broken places and **61 of 68** outside the
+defining module (89.7%).
+
+The seven it missed are not uses of the name. Six are one line, the call into the MCP SDK's
+dispatcher, counted once for each of six unrelated names: the SDK raises a tool's error again
+as its own. The seventh is the `with pytest.warns` line of a test, where pytest raised a
+second error while the first was passing through. `grep` misses the same seven. The
+pre-registration had described the first kind, said it would count against both listers, and
+looked for it only in archy's own code, where there is none; it also said a tool error gives
+no place, which was wrong. The bar is not moved for it: without the seven the figure would be
+98 of 98, and that is not the result.
+
+The third reading came out "not shown" and would have left the decision open either way. Of
+the 50 places the tests reported, 43 were also the type checker's and the other 7 are these.
+So the tests found no use the checker had not, but the sample held no string use to find (a
+patch target, a `getattr` by name), which is the only thing such a list could add for someone
+with a checker. What the list had beyond `ty`'s 98 was one import in `bench/`, which `ty` is
+not set to check, at a twelfth the length of `grep`'s.
+
+Full results are in
+[`research/IMPORTERS_BY_NAME_RESULT.md`](research/IMPORTERS_BY_NAME_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the

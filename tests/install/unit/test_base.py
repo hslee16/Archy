@@ -8,6 +8,7 @@ import pytest
 
 from archy.install.base import (
     INSTRUCTIONS_BEGIN,
+    INSTRUCTIONS_BODY,
     INSTRUCTIONS_END,
     AgentAdapter,
     FileAction,
@@ -16,6 +17,7 @@ from archy.install.base import (
     apply_uninstall,
     delete_file,
     instructions_block,
+    is_current_block,
     remove_instructions,
     upsert_instructions,
 )
@@ -299,3 +301,98 @@ def test_remove_instructions_leaves_an_empty_file_alone():
     """Nothing of archy's is in it, so it is not archy's to delete (#1106)."""
     assert remove_instructions("") == ""
     assert remove_instructions(None) is None
+
+
+PROSE = [
+    "## archy (architectural sensor)",
+    "archy is wired in as an MCP server. Using it while you work is optional. The step that "
+    "gives a verdict is the check after your edits.",
+    "After edits, call `archy_diff` with `strict=True` and `since` set to a git ref (or "
+    "`baseline` set to a committed baseline file); `strict=True` needs one of the two. Read "
+    "`summary.headline` first, then `strict.passed` and `strict.reason`. A call without "
+    "`strict` gives no verdict, and with neither `since` nor `baseline` it compares against "
+    "the last `archy_snapshot`.",
+    "What each lookup answers:",
+    "Outputs are structured JSON meant for you to act on, not dashboards for humans.",
+]
+LOOKUPS = [
+    "- `archy_impact`: the modules that import a changed file by static imports, directly or "
+    "through others. With `mode='affected'`, the tests a set of changed files reaches.",
+    "- `archy_check(contracts=True)`: whether the project's import-linter contracts are met "
+    "through intermediaries too, or, where it has none, the `forbid` rules in `archy.yaml` "
+    "(`contracts.derived_from_archy_yaml` says which). Plain `archy_check` tests `forbid` rules "
+    "on DIRECT edges only, so a clean pass from it does not answer a reachability question.",
+    "- `archy_module_view`: what a module imports from within the project, what in the project "
+    "imports it, and whether it was analysed at all. The two lists cover static imports, so "
+    "while `census_complete` is true an absence there is an answer.",
+    "- `archy_conventions`: what to name something, which module it goes in, and what has to be "
+    "updated alongside it.",
+]
+
+
+def _block_parts() -> tuple[list[str], list[str]]:
+    """The block's paragraphs and its bullets, each with its line wraps joined.
+    Every part is one or the other: a part is classified after its surrounding
+    whitespace is dropped, so an indented bullet or one after a stray blank line
+    cannot fall between the two lists."""
+    parts = [part.strip() for part in INSTRUCTIONS_BODY.split("\n\n")]
+    bullets: list[str] = [
+        "- " + " ".join(bullet.split())
+        for part in parts
+        if part.startswith("- ")
+        for bullet in part[2:].split("\n- ")
+    ]
+    return [" ".join(part.split()) for part in parts if not part.startswith("- ")], bullets
+
+
+def test_the_instruction_block_has_one_directive_and_it_comes_after_the_edit():
+    """#1258: the block is the one archy text a model reads as an instruction.
+    Every sentence outside the lookup list is pinned word for word, so its only
+    directive is the strict check after edits and a new one cannot be added
+    unseen, however it is worded or wrapped."""
+    prose, _ = _block_parts()
+    assert prose == PROSE
+
+
+def test_each_lookup_says_what_it_answers_and_nothing_about_when():
+    """The four bullets are pinned word for word as well: a list of directing
+    words missed "Check it ahead of every edit", and a changed argument name or
+    a dropped caveat is as wrong as a new directive."""
+    _, bullets = _block_parts()
+    assert bullets == LOOKUPS
+
+
+OLD_BODY = """\
+## archy (architectural sensor)
+
+archy is wired in as an MCP server. Ask it before you decide, not only after
+you edit: most of what it answers is cheaper to look up than to work out from
+file names, and a question you answer by reading is a question you may answer
+wrong.
+
+- Before editing, call `archy_impact` (or `archy_impact(mode='affected')` on a
+  set of changed files) to see what a module change reaches.
+- To settle whether one part of the codebase can reach another, including
+  through intermediaries, call `archy_check(contracts=True)`. Plain
+  `archy_check` reports DIRECT edges only, so a clean pass from it does not
+  answer a reachability question.
+- To settle "does this module import that one", "what imports this", or "was
+  this module even analysed", call `archy_module_view`. Every list it returns
+  is complete for that module, so an absence is an answer.
+- To settle "what do I call this, which module does it go in, what has to be
+  updated alongside it", call `archy_conventions` instead of inferring the
+  house style from whichever files you happen to have open.
+- Take a baseline with `archy_snapshot` at the start of a task; after edits,
+  call `archy_diff` and read `summary.headline` first.
+
+Outputs are structured JSON meant for you to act on, not dashboards for humans.
+"""
+
+
+def test_the_block_archy_wrote_before_1258_is_no_longer_current():
+    """The text an install made by v0.73.0 holds, stamped or not. It is not this
+    archy's block, so the stale-block check reports those installs as out of date."""
+    assert "Before editing, call `archy_impact`" in OLD_BODY
+    assert not is_current_block(OLD_BODY)
+    assert not is_current_block(f"<!-- archy:version 0.73.0 -->\n{OLD_BODY}")
+    assert is_current_block(f"<!-- archy:version 0.73.0 -->\n{INSTRUCTIONS_BODY}")

@@ -34,6 +34,9 @@ HUMAN = (
     "    archy:owns an indented example",
     "  indented continuation",
     "archy:ownsership is not a field",
+    "archy:owns is the field that lists public names.",
+    "archy:gates tells you whether a finding fails.",
+    "archy:mirrored-by names the modules that move with this one.",
     "owns, gates and mirrors",
     "form\x0cfeed and \u2028 separator, é",
     "",
@@ -47,6 +50,12 @@ CODE = (
 PREAMBLES = ("", "#!/usr/bin/env python\n", "# -*- coding: utf-8 -*-\n\n", "# a comment\n")
 
 
+def _mirrors(tc) -> tuple[str, ...]:
+    """Values in the two shapes a `mirrored-by` field is written in."""
+    name = gs.sampled_from(("f -> pkg.x", "Thing also in pkg.a", "g_g -> pkg.sub.module"))
+    return tuple(tc.draw(gs.lists(name, max_size=12)))
+
+
 def _values(tc) -> tuple[str, ...]:
     name = gs.sampled_from(("alpha", "beta_beta", "pkg.sub.module", "f -> pkg.x", "exit 1"))
     return tuple(tc.draw(gs.lists(name, max_size=12)))
@@ -54,7 +63,7 @@ def _values(tc) -> tuple[str, ...]:
 
 def _header(tc) -> ModuleHeader:
     return ModuleHeader(
-        module="m", path="m.py", owns=_values(tc), mirrored_by=_values(tc), gates=_values(tc)
+        module="m", path="m.py", owns=_values(tc), mirrored_by=_mirrors(tc), gates=_values(tc)
     )
 
 

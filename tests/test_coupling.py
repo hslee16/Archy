@@ -143,7 +143,7 @@ def test_internal_module_paths_skips_external_and_pathless():
     g.add_node("pkg.a", path="/a.py", external=False)
     g.add_node("ext", external=True)
     g.add_node("nopath", external=False)
-    assert internal_module_paths(g) == {str(Path("/a.py").resolve()): "pkg.a"}
+    assert internal_module_paths(g) == {str(Path("/a.py").resolve()): ("pkg.a",)}
 
 
 # --------------------------------------------------------------------------- #

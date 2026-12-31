@@ -1,12 +1,9 @@
 """The `archy` command group and the helpers every command shares.
 
 archy:owns        Refusal, format_option, main, path_argument, since_option
-archy:mirrored-by _layer_config_errors -> archy.cli_check, archy.cli_graph,
-                  archy.cli_history, _load_graph -> archy.cli_git, archy.cli_graph,
-                  archy.cli_history, _require -> archy.cli_conventions, archy.cli_git,
-                  archy.cli_graph, archy.cli_history,
-                  _scan_args_or_exit -> archy.cli_conventions, archy.cli_git,
-                  archy.cli_history, archy.cli_install
+archy:mirrored-by _load_graph -> archy.cli_git, archy.cli_graph, archy.cli_history,
+                  _require -> archy.cli_conventions, archy.cli_git, archy.cli_graph,
+                  archy.cli_history
 archy:gates       exit 141 (hardcoded)
 """
 
@@ -14,7 +11,6 @@ from __future__ import annotations
 
 import codecs
 import errno
-import functools
 import io
 import os
 import sys
@@ -32,10 +28,9 @@ from archy.graph_assemble import internal_subgraph
 from archy.graph_discovery import ScanWarning
 from archy.graph_models import LayerConfigError, QualnameCollisionError, ScanTooLargeError
 from archy.scan_config import (
-    graph_kwargs,
     scan_args,
 )
-from archy.state_paths import UnsafeStatePathError
+from archy.state_paths import UnsafeStatePathError, is_unusable_path, unusable_path_message
 
 
 class Refusal(click.ClickException):
@@ -72,22 +67,26 @@ def _scan_warnings_on_stderr() -> Iterator[None]:
         yield
 
 
-_PATH_ERROR_LABELS: dict[type[OSError], str] = {
-    # Such as a scan root that can be listed but not entered (#1099). A
-    # traceback exits 1 too, but reads as a crash in archy.
-    PermissionError: "permission denied",
-    # A file can occupy the .archy directory needed by snapshot or score --record.
-    FileExistsError: "path already exists",
-    IsADirectoryError: "is a directory",
-}
-_UNUSABLE_PATH_ERRORS = tuple(_PATH_ERROR_LABELS)
+# What a command may raise to say it could not check. Every one is archy's own type,
+# never raised by accident, so each is safe to print as its message: a `ValueError`
+# is not here, because one from a bug would then read as a refusal (#1870).
+_REFUSALS = (QualnameCollisionError, LayerConfigError, ScanTooLargeError, UnsafeStatePathError)
 
 
 class _ArchyGroup(click.Group):
     """Render an expected refusal from any command as the usual one-line `Error:`.
 
-    Module-name collisions (#531), config errors and unsafe paths can surface from
-    many commands, so catching them once here beats a handler per call site.
+    A module-name collision (#531), a bad config, a scan over the size guard and an
+    unsafe path can surface from any command, at any depth. They are converted
+    here, as the MCP server does at its tool boundary, so a command that reads the
+    config by a new route is covered without anyone remembering a handler: five
+    rounds of per-command handlers each missed the sites added since (#524, #750,
+    #821, #929, #1870). No command needs a handler whose only job is this
+    conversion. A site catches one itself to do something else with it: `brief`
+    goes on without the config, `check --format github` makes a config that does
+    not parse inert, and `score --compare-to` and `diff --since` say the failure
+    was at the ref. The collision and the unsafe path are also `ValueError`s, so a
+    site that refuses on any `ValueError` reports them first, with the same text.
     """
 
     def main(self, *args, **kwargs):
@@ -98,14 +97,14 @@ class _ArchyGroup(click.Group):
         try:
             with _scan_warnings_on_stderr():
                 return super().invoke(ctx)
-        except (QualnameCollisionError, LayerConfigError, UnsafeStatePathError) as exc:
+        except _REFUSALS as exc:
             raise Refusal(str(exc)) from exc
-        except _UNUSABLE_PATH_ERRORS as exc:
-            raise _unusable_path_refusal(exc) from exc
         except OSError as exc:
-            if exc.errno != errno.EPIPE:
+            if exc.errno == errno.EPIPE:
+                _die_of_broken_pipe()
+            if not is_unusable_path(exc):
                 raise
-            _die_of_broken_pipe()
+            raise Refusal(unusable_path_message(exc)) from exc
 
 
 def _escape_unencodable(exc: UnicodeError) -> tuple[str | bytes, int]:
@@ -131,11 +130,6 @@ def _escape_unencodable_stdout() -> None:
     if isinstance(stdout, io.TextIOWrapper) and stdout.errors in ("strict", "surrogateescape"):
         codecs.register_error("archy-escape", _escape_unencodable)
         stdout.reconfigure(errors="archy-escape")
-
-
-def _unusable_path_refusal(exc: OSError) -> Refusal:
-    label = next(text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
-    return Refusal(f"{label}: {exc.filename or exc}")
 
 
 def _die_of_broken_pipe() -> None:
@@ -192,63 +186,8 @@ def _require(ok: bool, flag: str, constraint: str, value: object) -> None:
         raise Refusal(f"--{flag} must be {constraint}; got {value}")
 
 
-def _layer_config_errors(command: Callable[..., None]) -> Callable[..., None]:
-    """Print a match-time LayerConfigError as the one-line CLI error (#750).
-
-    `match_layer` raises while the graph is being read, not while the config is
-    parsed, so the parse-time guards from #524 never see it: `check` reaches it
-    through `compute_coverage`, `snapshot`, `simulate` and `diff` through their
-    snapshot helpers. `_ArchyGroup` also catches it, for a command run through the
-    group; a command that can reach `match_layer` still carries this decorator or
-    catches `LayerConfigError` itself, as `brief` does, so it refuses on its own.
-    `tests/test_cli_layer_config_guard.py` enforces that for every command whose
-    calls reach `take_snapshot`, `compute_coverage`, `find_violations` or
-    `find_reach_violations` (#822). For `check` it also covers `load_config`'s
-    parse-time error, which `check` no longer catches inline (#826).
-    """
-
-    @functools.wraps(command)
-    def wrapper(*args: object, **kwargs: object) -> None:
-        try:
-            command(*args, **kwargs)
-        except LayerConfigError as exc:
-            raise Refusal(str(exc)) from exc
-
-    return wrapper
-
-
-def _graph_kwargs_or_exit(path: Path) -> dict:
-    """`graph_kwargs` for CLI callers: turn LayerConfigError into ClickException.
-
-    `graph_kwargs` itself stays raising so MCP can map LayerConfigError to isError.
-    Every CLI site that used to call `graph_kwargs(path)` (and `_load_graph`) goes
-    through this helper or the matching catch in `_load_graph`, so a malformed
-    archy.yaml prints a one-line Error instead of a traceback (#524, same class as #207).
-    """
-    try:
-        return graph_kwargs(path)
-    except LayerConfigError as exc:
-        raise Refusal(str(exc)) from exc
-
-
-def _scan_args_or_exit(path: Path) -> dict:
-    """`scan_args` for CLI callers: one config read, LayerConfigError as a one-line Error."""
-    try:
-        return scan_args(path)
-    except LayerConfigError as exc:
-        raise Refusal(str(exc)) from exc
-
-
 def _load_graph(path: Path, *, internal_only: bool) -> nx.DiGraph:
-    try:
-        g = build_graph(
-            path,
-            **_scan_args_or_exit(path),
-        )
-    except (ScanTooLargeError, LayerConfigError) as exc:
-        # Too large a scan, or a configured root that is not a directory
-        # (raised while scanning): both keep the same one-line Error.
-        raise Refusal(str(exc)) from exc
+    g = build_graph(path, **scan_args(path))
     if internal_only:
         external = {n for n, d in g.nodes(data=True) if d.get("external")}
         g.remove_nodes_from(external)

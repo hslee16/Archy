@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import ast
 import hashlib
-from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import TypeVar
@@ -40,9 +39,10 @@ from archy.health import (
 )
 from archy.health_models import MODULE_SCOPE, Finding, SkippedFile
 from archy.layers_config import health_rules
+from archy.scan_config import graph_kwargs
 from archy.smell_compare import SmellInventory, SmellRecord, unreadable_baseline
 from archy.smell_thresholds import HealthRules, Thresholds, as_rules
-from archy.source_files import read_source_text
+from archy.source_files import parse_python, read_source_text
 
 _CACHED_FILES = 8192
 
@@ -70,19 +70,24 @@ def with_smells(
 def measured_for(
     baseline: SmellInventory | None,
     snapshot: _Snap,
-    measure: Callable[[_Snap], _Snap],
-    thresholds: Thresholds | HealthRules | None = None,
+    root: Path,
+    *,
+    git_visible: bool = False,
 ) -> _Snap:
-    """`snapshot` ready to compare with `baseline`: `measure(snapshot)`, unless
-    `baseline` cannot be compared anyway and the tree need not be measured.
+    """`snapshot` ready to compare with `baseline`: `with_smells`, unless `baseline`
+    cannot be compared anyway and the tree need not be measured.
 
     The empty inventory it then carries is never read: `compare_smells` gives the
-    reason from the baseline alone.
+    reason from the baseline alone. A `health.paths` section that applies to no file
+    is refused either way (#1835): a config `archy health` rejects must not pass here
+    because nothing was measured.
     """
-    rules = as_rules(thresholds)
-    if unreadable_baseline(baseline, rules):
-        return snapshot.model_copy(update={"smells": SmellInventory.empty(rules)})
-    return measure(snapshot)
+    rules, scan_kwargs = health_rules(root), graph_kwargs(root)
+    if not unreadable_baseline(baseline, rules):
+        return with_smells(snapshot, root, scan_kwargs, git_visible=git_visible)
+    if rules.sections:
+        _refuse_dead_sections(root, python_files(root, scan_kwargs), rules, scan_kwargs)
+    return snapshot.model_copy(update={"smells": SmellInventory.empty(rules)})
 
 
 def collect_smells(
@@ -103,9 +108,16 @@ def collect_smells(
     """
     rules = as_rules(thresholds)
     known = python_files(root, scan_kwargs)
+    _refuse_dead_sections(root, known, rules, scan_kwargs)
+    return _inventory(root, known if only is None else _only(known, only), rules)
+
+
+def _refuse_dead_sections(
+    root: Path, known: dict[str, Path], rules: HealthRules, scan_kwargs: dict
+) -> None:
+    """Raise ValueError for a `health.paths` section whose limits reach no file."""
     if rules.sections:
         refuse_dead_sections(rules, _config_project(root, known, scan_kwargs))
-    return _inventory(root, known if only is None else _only(known, only), rules)
 
 
 def collect_smells_at_ref(
@@ -131,7 +143,7 @@ def _inventory(root: Path, known: dict[str, Path], rules: HealthRules) -> SmellI
             limits = limits_for(rules, _config_relative(root, rel, base))
             records.extend(_source_records(source, rel, limits))
         # ValueError covers a directive naming no smell and undecodable bytes;
-        # RecursionError, an expression too deep for `ast` itself.
+        # RecursionError, a tree the parser built but too deep to walk.
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             skipped.append(SkippedFile(path=rel, reason=f"{type(exc).__name__}: {exc}"))
     return SmellInventory(
@@ -205,7 +217,7 @@ def _signatures(source: str) -> dict[int, str]:
     """Each function's parameter names, keyed by its `def` line."""
     return {
         node.lineno: _parameter_names(node.args)
-        for node in ast.walk(ast.parse(source))
+        for node in ast.walk(parse_python(source))
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     }
 

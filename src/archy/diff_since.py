@@ -136,6 +136,7 @@ def _with_todays_findings(then: Snapshot, today: Callable[[], Snapshot], ref: st
             "sdp_violations": _plus_unflagged(
                 then.sdp_violations, now.sdp_violations, lambda v: (v.source, v.target)
             ),
+            "sdp_enabled": then.sdp_enabled or now.sdp_enabled,
         }
     )
 
