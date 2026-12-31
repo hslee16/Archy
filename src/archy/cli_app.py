@@ -88,13 +88,16 @@ class _ArchyGroup(click.Group):
     """Render an expected refusal from any command as the usual one-line `Error:`.
 
     A module-name collision (#531), a bad config, a scan over the size guard and an
-    unsafe path can surface from any command, at any depth. They are converted here
-    and nowhere else, as the MCP server does at its tool boundary, so a command that
-    reads the config by a new route is covered without anyone remembering a handler:
-    five rounds of per-command handlers each missed the sites added since (#524,
-    #750, #821, #929, #1870). A site catches one itself only to do something else
-    with it: `brief` goes on without the config, `check --format github` makes the
-    message inert.
+    unsafe path can surface from any command, at any depth. They are converted
+    here, as the MCP server does at its tool boundary, so a command that reads the
+    config by a new route is covered without anyone remembering a handler: five
+    rounds of per-command handlers each missed the sites added since (#524, #750,
+    #821, #929, #1870). No command needs a handler whose only job is this
+    conversion. A site catches one itself to do something else with it: `brief`
+    goes on without the config, `check --format github` makes a config that does
+    not parse inert, and `score --compare-to` and `diff --since` say the failure
+    was at the ref. The collision and the unsafe path are also `ValueError`s, so a
+    site that refuses on any `ValueError` reports them first, with the same text.
     """
 
     def main(self, *args, **kwargs):
