@@ -21,6 +21,7 @@ from archy.graph_models import Module
 from archy.graph_parse import unread_parse
 from archy.graph_reexports import _build_reexports
 from archy.graph_resolve import (
+    _initless_sibling,
     _seen_by,
     _src_layout_base,
     resolve_from_import,
@@ -324,18 +325,28 @@ def _reexport_maps(modules: list[Module], known: frozenset[str]) -> dict[str, di
 
 
 def _resolved_imports(
-    facts: _ModuleFacts, known: frozenset[str], reexports: dict[str, dict[str, str]]
+    facts: _ModuleFacts,
+    known: frozenset[str],
+    reexports: dict[str, dict[str, str]],
+    *,
+    internal: set[str],
 ) -> set[str]:
     """The project modules `facts` imports, resolved against what exists.
 
-    Absolute bases use the graph's src-layout rewrite before
-    `graph.resolve_from_import` resolves the names. Relative bases are already
-    absolute and must not be rewritten. Sharing these decisions avoids the
-    drift this lookup had before (#414, #419, #1273).
+    Absolute bases are read as an init-less sibling, then given the graph's
+    src-layout rewrite, before `graph.resolve_from_import` resolves the names.
+    Relative bases are already absolute and must not be rewritten. Sharing
+    these decisions avoids the drift this lookup had before (#414, #419,
+    #1273, #1930). `internal` is every module, parsed or not, as the graph has
+    it: an unparsed `__init__` still makes its directory a package.
     """
-    resolved = {_src_layout_base(m, known) for m in facts.imported_modules} & known
+
+    def absolute(written: str) -> str:
+        return _src_layout_base(_initless_sibling(written, facts.qualname, internal), known)
+
+    resolved = {absolute(m) for m in facts.imported_modules} & known
     for raw_base, names, is_relative in facts.import_froms:
-        base = raw_base if is_relative else _src_layout_base(raw_base, known)
+        base = raw_base if is_relative else absolute(raw_base)
         seen = {base: _seen_by(facts.qualname, base, known, reexports)}
         resolved |= set(resolve_from_import(base, (n for n, _ in names), known, seen))
     return resolved - {facts.qualname}
