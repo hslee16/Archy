@@ -46,7 +46,7 @@ def is_cycle(modules: tuple[str, ...], flags: dict, min_size: int) -> bool:
 def row(modules: tuple[str, ...], flags: dict[Edge, dict[str, bool]]) -> tuple:
     """What a scan should report for the cycle among `modules`."""
     inside = sorted(e for e in flags if e[0] in modules and e[1] in modules)
-    eager = [e for e in inside if not flags[e]["deferred"]]
+    eager = [e for e in inside if not (flags[e]["deferred"] or flags[e]["type_checking_only"])]
     import_time = any(n in reachable(eager, n) for n in modules)
     return (
         modules,
