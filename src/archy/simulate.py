@@ -41,12 +41,13 @@ from archy.dsm_diff import diff_dsm
 from archy.graph_assemble import internal_subgraph
 from archy.graph_hints import hint_unresolved, resolve_modules
 from archy.graph_models import Module
+from archy.layers_config import load_config
 from archy.parse_models import ParseResult
 from archy.reach import compute_propagation_cost
 from archy.scan_caveats import scan_caveats
 from archy.score import Score
 from archy.simulate_models import AppliedDelta, EdgeRef, PropagationDelta, SimulateReport
-from archy.simulate_move import move_graph
+from archy.simulate_move import carry_layers, move_graph
 from archy.simulate_rewrite import AppliedMove, Rename
 from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
@@ -206,6 +207,12 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     )
     applied = applied.model_copy(update={"moves": start.moves})
     config_path, before_score = inputs.config_path, inputs.before_score
+    after_config = None
+    if start.moves and config_path is not None:
+        after_config, moves = carry_layers(
+            load_config(config_path, scan_root=delta.project_root), start.moves
+        )
+        applied = applied.model_copy(update={"moves": moves})
     hypo = _apply_delta(start.graph, applied)
     hypo_reach = None if start.reach is None else _apply_delta(start.reach, applied)
 
@@ -227,6 +234,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         scan_root=delta.project_root,
         reach_graph=hypo_reach,
         call_weighted=False,
+        config=after_config,
     )
     report = compute_diff(before, after, hypothetical=True, renamed=_renamed_by(start.moves))
     summary = _simulation_summary(report, hypo, applied)

@@ -3,7 +3,7 @@
 archy:owns        match_layer
 archy:mirrored-by _compile_pattern -> archy.layers, bench.q1b_layers_check,
                   match_layer -> archy.diff, archy.layers, archy.layers_check,
-                  archy.strict_coverage
+                  archy.simulate_move, archy.strict_coverage
 """
 
 from __future__ import annotations
