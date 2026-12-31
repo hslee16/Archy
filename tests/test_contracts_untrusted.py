@@ -176,7 +176,9 @@ def test_a_root_package_is_located_but_cannot_be_imported(tmp_path: Path) -> Non
     assert importlib.util.find_spec("untrusted_pkg") is None
 
 
-@pytest.mark.parametrize("name", [".importlinter", "setup.cfg", "pyproject.toml"])
+@pytest.mark.parametrize(
+    "name", [".importlinter", "setup.cfg", "pyproject.toml", "importlinter.toml"]
+)
 def test_a_discovered_config_linked_outside_is_not_quoted(tmp_path: Path, name: str) -> None:
     project = tmp_path / "proj"
     project.mkdir()

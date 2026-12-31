@@ -241,7 +241,7 @@ archy contracts path/to/project
 archy contracts path/to/project --format json
 ```
 
-On Python 3.11 and later this installs import-linter up to 2.17. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
+On Python 3.11 and later this installs import-linter up to 2.18. On 3.10 it stops at 2.15, because import-linter 2.16 dropped 3.10, so the `private_modules` contract type needs Python 3.11 or later.
 
 A contract whose options import-linter rejects (a missing `source_modules`, a malformed module name, and from 2.16 an option it does not recognise) is a config error naming the contract, not a skipped contract. Upgrading to 2.16 can therefore turn a config that ran before into a refusal.
 
@@ -254,7 +254,7 @@ A contract whose options import-linter rejects (a missing `source_modules`, a ma
 **Config resolution.** `archy contracts` reads, in order:
 
 1. The `--config` argument if passed.
-2. In the project root, a `[importlinter]` section in `setup.cfg`, else `.importlinter`, else `[tool.importlinter]` in `pyproject.toml` (the same order as `lint-imports`): the **canonical** contracts config.
+2. In the project root, a `[importlinter]` section in `setup.cfg`, else `.importlinter`, else `[tool.importlinter]` in `pyproject.toml`, else `importlinter.toml` (the same order as `lint-imports`; import-linter reads `importlinter.toml` from 2.18, and with an older one installed archy refuses the file with that reason instead of passing over it): the **canonical** contracts config.
 3. `archy.yaml`: best-effort fallback. `archy contracts` reads the one in the project root; `check --contracts`, `brief --contracts` and the MCP tools derive from the config they checked against (`--config` / `config_path`, or the one discovered above PATH). Each `forbid:` rule becomes one Forbidden contract checked transitively. Emits a `UserWarning` because this path cannot express `ignore_imports`, so any legitimate transitive edge (e.g., a service layer reaching `psycopg` *through* a sanctioned `app.libs.db.*` module) will be reported as a violation with no way to whitelist it.
 
 Whichever config is used, the run is refused when import-linter would load a root package from somewhere other than the copy under PATH (an install, another checkout), since that verdict would be about other code. With a config file (1 and 2), a copy loaded from under PATH (not from a virtualenv there) is accepted. One loaded from elsewhere is refused when PATH is inside that package, or holds a top-level package of that name (a folder with `__init__.py`, so a namespace package is not compared this way) outside virtualenvs, hidden folders and `tests`, `fixtures`, `vendor` or `examples` folders; a root PATH does not hold is left to import-linter.

@@ -8,19 +8,21 @@ for `archy contracts` (CLI) or `archy_check(contracts=True)` (MCP, which
 nests the result under `CheckPayload.contracts`) to consume.
 
 Config resolution order:
-  1. Explicit `config_filename` argument (.importlinter or pyproject.toml).
+  1. Explicit `config_filename` argument (any file import-linter reads).
   2. A `[importlinter]` section in `setup.cfg`, else `.importlinter`, else
-     `[tool.importlinter]` in `pyproject.toml`, in the project root (#1227, #1584): the
+     `[tool.importlinter]` in `pyproject.toml`, else `importlinter.toml` (read by
+     import-linter 2.18 and later), in the project root (#1227, #1584, #1792): the
      canonical contracts config.
-     Supports every import-linter contract type and `ignore_imports` whitelists for
-     legitimate transitive edges. Recommended for any project that needs
+     Supports every import-linter contract type and `ignored_imports` whitelists
+     (`ignore_imports` before import-linter 2.18) for legitimate transitive edges.
+     Recommended for any project that needs
      more than a clean direct-edge rule.
   3. `archy.yaml`, translated to a list of Forbidden contracts (one per
      `forbid` rule): the file the caller already checked against
      (`archy_config`), else the one in the project root. Best-effort fallback so a project
      with only an archy.yaml can run `archy contracts` without extra
      config; emits a UserWarning because this path cannot express
-     `ignore_imports` (transitive false-positives are unavoidable).
+     `ignored_imports` (transitive false-positives are unavoidable).
 
 import-linter is an optional dependency. Without it installed, the public
 functions raise `ContractsNotAvailable` with an actionable message. The
@@ -45,6 +47,7 @@ import os
 import re
 import warnings
 from collections.abc import Collection, Iterable, Iterator
+from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -188,7 +191,7 @@ def run_contracts(
     Config resolution: `config_filename` (if given) wins; otherwise prefers
     import-linter's own config in `project_dir` (a `[importlinter]` section of
     `setup.cfg`, then `.importlinter`, then `[tool.importlinter]` in
-    `pyproject.toml`, #1227, #1584);
+    `pyproject.toml`, then `importlinter.toml`, #1227, #1584, #1792);
     otherwise falls back to translating
     `archy_config` (else `project_dir/archy.yaml`) into Forbidden contracts.
     A caller that ran a layer check passes the config it used, so the
@@ -212,8 +215,9 @@ def run_contracts(
         raise ContractsConfigError(
             f"no contracts config found in {project_dir}: expected `setup.cfg` "
             "(`[importlinter]`), `.importlinter`, "
-            "`pyproject.toml` (`[tool.importlinter]`) "
-            "(canonical, supports every import-linter contract type and ignore_imports whitelists) "
+            "`pyproject.toml` (`[tool.importlinter]`), `importlinter.toml` "
+            "(canonical, supports every import-linter contract type and ignored_imports "
+            "whitelists) "
             "or `archy.yaml` (best-effort fallback that translates `forbid:` rules to "
             "transitive Forbidden contracts). See "
             f"{_CONTRACT_TYPES_URL}"
@@ -225,7 +229,7 @@ def run_contracts(
     user_options = _derive_user_options(archy_yaml_path, project_dir, notes, graph)
     warnings.warn(
         "deriving transitive contracts from archy.yaml `forbid:` is a best-effort "
-        "fallback and cannot express ignore_imports / whitelisted edges. For any "
+        "fallback and cannot express ignored_imports / whitelisted edges. For any "
         "project that needs to allow legitimate transitive paths, add a "
         ".importlinter file (the canonical contracts config). See "
         f"{_CONTRACT_TYPES_URL}",
@@ -252,9 +256,11 @@ def _with_notes(result: ContractsResult, notes: dict[str, tuple[str, ...]]) -> C
 def _discovered_config(project_dir: Path) -> Path | None:
     """The first file in `project_dir` that carries import-linter contracts.
 
-    `lint-imports` reads `setup.cfg`, `.importlinter` and `pyproject.toml` in order; a
-    `setup.cfg` or `pyproject.toml` only counts when it holds the import-linter
-    section, since most projects have those files for other tools (#1227).
+    `lint-imports` reads `setup.cfg`, `.importlinter`, `pyproject.toml` and, from
+    import-linter 2.18, `importlinter.toml`, in that order. A `setup.cfg` or
+    `pyproject.toml` only counts when it holds the import-linter section, since most
+    projects have those files for other tools (#1227), and an `importlinter.toml`
+    when it holds that section or names a root package at its top level (#1792).
     """
     setup_cfg = project_dir / "setup.cfg"
     if _is_config_file(setup_cfg, project_dir) and _cfg_has_section(setup_cfg):
@@ -262,10 +268,53 @@ def _discovered_config(project_dir: Path) -> Path | None:
     candidate = project_dir / ".importlinter"
     if _is_config_file(candidate, project_dir):
         return candidate
+    return _discovered_toml(project_dir)
+
+
+def _discovered_toml(project_dir: Path) -> Path | None:
+    """`pyproject.toml`, else `importlinter.toml`. A `pyproject.toml` whose
+    `tool.importlinter` holds nothing is passed over for an `importlinter.toml`,
+    as `lint-imports` does, and is the answer only when there is no such file:
+    import-linter then says it could read no configuration."""
     pyproject = project_dir / "pyproject.toml"
-    if _is_config_file(pyproject, project_dir) and _toml_has_section(pyproject):
+    section = _is_config_file(pyproject, project_dir) and _toml_section(pyproject)
+    if section:
         return pyproject
-    return None
+    own = project_dir / "importlinter.toml"
+    if _is_config_file(own, project_dir) and _own_toml_is_config(own):
+        _require_reader_of(own)
+        return own
+    return pyproject if section is not False else None
+
+
+def _own_toml_is_config(own: Path) -> bool:
+    """Whether `importlinter.toml` is import-linter's: it holds `[tool.importlinter]`
+    or names a root package at its top level, which is how import-linter tells.
+
+    One that does not parse is refused. The name says whose it is, and passing over
+    it would check `archy.yaml` instead.
+    """
+    try:
+        data = tomli.loads(own.read_text(encoding="utf-8"))
+    except (ValueError, RecursionError) as exc:
+        raise ContractsConfigError(f"contracts not run: {own} is not valid TOML: {exc}") from exc
+    return _names_importlinter(data) or bool({"root_package", "root_packages"} & data.keys())
+
+
+def _require_reader_of(own: Path) -> None:
+    """Refuse an `importlinter.toml` the installed import-linter would not find.
+
+    Falling through to `archy.yaml` would check other rules and say nothing.
+    """
+    from importlinter.adapters.user_options import TomlFileUserOptionReader
+
+    if own.name not in TomlFileUserOptionReader.potential_config_filenames:
+        raise ContractsConfigError(
+            f"contracts not run: {own} holds import-linter contracts, but import-linter "
+            f"{metadata.version('import-linter')} does not read that file. "
+            "Upgrade import-linter to 2.18 or later (it needs Python 3.11), or move "
+            "the contracts to .importlinter or pyproject.toml."
+        )
 
 
 def _is_config_file(path: Path, project_dir: Path) -> bool:
@@ -290,11 +339,21 @@ def _cfg_has_section(path: Path) -> bool:
     return "importlinter" in parser.sections()
 
 
-def _toml_has_section(path: Path) -> bool:
+def _toml_section(path: Path) -> object:
+    """What `tool.importlinter` holds in a TOML file; False when the file has no
+    such key. A table with contracts is truthy, and an empty one is not."""
     try:
         data = tomli.loads(path.read_text(encoding="utf-8"))
     except (ValueError, RecursionError):
         return False
+    tool = data.get("tool")
+    if not isinstance(tool, dict) or "importlinter" not in tool:
+        return False
+    held = tool["importlinter"]
+    return held if isinstance(held, dict) else None
+
+
+def _names_importlinter(data: dict[str, object]) -> bool:
     tool = data.get("tool")
     return isinstance(tool, dict) and "importlinter" in tool
 

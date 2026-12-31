@@ -361,9 +361,9 @@ def _check_fails(run: _CheckRun) -> bool:
     type=click.Path(path_type=Path),
     default=None,
     help=(
-        "Path to setup.cfg, .importlinter or pyproject.toml. Defaults to the first of "
-        "PATH/setup.cfg, PATH/.importlinter, PATH/pyproject.toml holding import-linter "
-        "contracts."
+        "Path to setup.cfg, .importlinter, pyproject.toml or importlinter.toml. Defaults "
+        "to the first of PATH/setup.cfg, PATH/.importlinter, PATH/pyproject.toml, "
+        "PATH/importlinter.toml holding import-linter contracts."
     ),
 )
 @format_option()
@@ -374,8 +374,9 @@ def contracts(path: Path, config_filename: Path | None, fmt: str) -> None:
     as `archy check` / `archy score`. Requires `pip install archy[contracts]`.
 
     Config resolution: `--config` wins; otherwise checks `setup.cfg`,
-    `.importlinter`, then `pyproject.toml` in PATH for import-linter contracts
-    (canonical, supports every import-linter contract type and ignore_imports whitelists);
+    `.importlinter`, `pyproject.toml`, then `importlinter.toml` in PATH for
+    import-linter contracts (canonical, supports every import-linter contract type
+    and ignored_imports whitelists);
     falls back to translating `archy.yaml`'s `forbid:` rules to Forbidden
     contracts (best-effort, no whitelists).
     """

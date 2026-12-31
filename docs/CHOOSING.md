@@ -25,7 +25,7 @@ Keep it. Your contracts stay the source of truth, and archy runs them:
 uvx --from "archy[contracts]" archy contracts .
 ```
 
-Add archy if you want the score, the affected tests or the MCP server. Two limits: on Python 3.11 and later archy installs import-linter up to 2.17 ([#1793](https://github.com/hslee16/archy/issues/1793)), and it does not yet read `importlinter.toml` ([#1792](https://github.com/hslee16/archy/issues/1792)). On Python 3.10 it stops at 2.15. Under those versions, write `ignore_imports`: the 2.18 spelling `ignored_imports` is rejected.
+Add archy if you want the score, the affected tests or the MCP server. One limit: on Python 3.10 archy stops at import-linter 2.15, because 2.16 dropped 3.10 (on 3.11 and later it installs up to 2.18). An import-linter before 2.18 does not read `importlinter.toml`, and archy refuses the file with that reason instead of passing over it. It also does not know the 2.18 option names: write `ignore_imports` there, since 2.16 and 2.17 reject `ignored_imports` and `allowed_imports`, and 2.15 and earlier pass over them without a word, so the contract reports the imports you meant to allow.
 
 The ratchet in `diff --strict` does not cover `archy contracts` findings.
 

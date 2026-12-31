@@ -202,7 +202,7 @@ class LayerConfig(BaseModel):
         """Why a contracts run says nothing about these `forbid` rules, or None.
 
         Only contracts derived from the layer config evaluate them; a
-        `.importlinter`, `setup.cfg` or `pyproject.toml` config is a different
+        `.importlinter`, `setup.cfg`, `pyproject.toml` or `importlinter.toml` config is a different
         set of rules (#1282).
         """
         if derived or contracts_source is None:
