@@ -12,6 +12,7 @@ jobs:
   build:
     name: Build distributions
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       # Actions are pinned to full commit SHAs, not tags or branches. A mutable
       # ref lets whoever controls it run arbitrary code in the publish pipeline;
@@ -53,6 +54,7 @@ jobs:
     name: Publish to PyPI
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: pypi
       url: https://pypi.org/project/archy/
@@ -79,6 +81,7 @@ jobs:
     name: Publish to MCP registry
     needs: publish
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       id-token: write # OIDC proves this repo owns the io.github.hslee16 namespace
       contents: read
