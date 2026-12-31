@@ -933,6 +933,39 @@ forbid one submodule of an external package (`torch.distributed`), which archy c
 Full results are in
 [`research/CHECK_LABELS_RESULT.md`](research/CHECK_LABELS_RESULT.md).
 
+## Study 18: does a list of a name's importers say what breaks when the name moves?
+
+A ticket asked for a command that lists every place importing one name, so that an agent
+moving a function knows what to edit ([#1722](https://github.com/hslee16/archy/issues/1722)).
+Before building it, a prototype was run on 30 of archy's own names chosen in advance: each
+definition was renamed, and the type checker and the whole test suite said what broke. The
+bars came first
+([`research/IMPORTERS_BY_NAME_PREREG.md`](research/IMPORTERS_BY_NAME_PREREG.md)): 95% of
+the broken places listed, read on the places outside the defining module if that share is
+smaller; a list at most half as long as `grep`'s with recall no more than 2 points under it;
+and, for the list to add anything to a type checker, at least 10 broken places that only the
+tests saw.
+
+**The recall bar failed, and the ticket is closed.** Over the 27 names that could be
+measured the prototype listed **98 of 105** broken places and **61 of 68** outside the
+defining module (89.7%).
+
+The seven it missed are not uses of the name. Six are one line, the call into the MCP SDK's
+dispatcher, counted once for each of six unrelated names; the seventh is a line of a test.
+Each is where a re-raised error surfaced, and `grep` misses the same seven. The
+pre-registration had described that kind of place, said it would count against both listers,
+and said none existed in the code. It was wrong about the last part. The bar is not moved
+for it: without the seven the figure would be 98 of 98, and that is not the result.
+
+The reading that matters more would have stood either way. **Every place that really broke
+was reported by the type checker.** The uses a checker cannot see, a patch target written as
+a string or a `getattr` by name, are the only thing a list of importers could add for someone
+who has one, and the tests reached none across 27 names. The list is a twelfth the length of
+`grep`'s and as complete as `ty`'s, which for a mover with `ty` is nothing new.
+
+Full results are in
+[`research/IMPORTERS_BY_NAME_RESULT.md`](research/IMPORTERS_BY_NAME_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
