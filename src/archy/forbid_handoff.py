@@ -83,7 +83,7 @@ class Handoff(NamedTuple):
             return None
         declared = config.forbid_declared()
         return UnverifiedForbid(
-            what=f"{declared}, but {_TOO_LITTLE[self.subject]}",
+            what=_what(self.subject, declared, coverage),
             remedy=(
                 f"{self.flag} evaluates them transitively via import-linter, which "
                 "sees paths a direct-edge check cannot."
@@ -91,3 +91,19 @@ class Handoff(NamedTuple):
             declared=declared,
             flag=self.flag,
         )
+
+
+def _what(subject: Literal["check", "brief"], declared: str, coverage: LayerCoverage) -> str:
+    """Name the coverage gap instead of calling every unlayered module too little."""
+    if coverage.governs_nothing or coverage.governs_no_edges or coverage.exact_pattern_hints:
+        return f"{declared}, but {_TOO_LITTLE[subject]}"
+    ungoverned = coverage.edges_total - coverage.edges_governed
+    if ungoverned:
+        noun = "edge" if ungoverned == 1 else "edges"
+        verb = "is" if ungoverned == 1 else "are"
+        detail = f"{ungoverned} internal {noun} {verb} read by no rule"
+    else:
+        count = len(coverage.unlayered_modules)
+        noun = "module" if count == 1 else "modules"
+        detail = f"{count} {noun} match no layer"
+    return f"{declared}, but {detail}"
