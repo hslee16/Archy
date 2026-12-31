@@ -166,6 +166,17 @@ def test_the_tool_lists_it_as_well(removed_long_name: Path):
     assert name.endswith(f"pkg/{LONG}.py")
 
 
+def test_a_tracked_link_to_such_a_name_is_followed_without_raising(project: Path, monkeypatch):
+    """The link is a short name; what it points at is not."""
+    (project / "pkg" / "link.py").symlink_to(f"{LONG}.py")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "a link to a long name")
+    monkeypatch.chdir(project)
+
+    _answered(_run("affected", ".", "--since", "HEAD~1"))
+    _answered(_run("health", ".", "--since", "HEAD~1"))
+
+
 def test_health_since_answers_across_such_a_commit(removed_long_name: Path):
     _answered(_run("health", "t", "--since", "HEAD~1"))
 
@@ -277,6 +288,14 @@ def _raising(error: OSError) -> Result:
         (PermissionError(errno.EACCES, "Permission denied", "/p"), "permission denied: /p"),
         (FileExistsError(errno.EEXIST, "File exists", "/e"), "path already exists: /e"),
         (IsADirectoryError(errno.EISDIR, "Is a directory", "/d"), "is a directory: /d"),
+        (OSError(errno.EDQUOT, "Disk quota exceeded", "/q"), "Disk quota exceeded: /q"),
+        (OSError(errno.ESTALE, "Stale file handle", "/s"), "Stale file handle: /s"),
+        # A labelled kind with no path keeps the label, then the error's own text.
+        (
+            PermissionError(errno.EACCES, "Permission denied"),
+            "permission denied: [Errno 13] Permission denied",
+        ),
+        (OSError(errno.EROFS, "Read-only file system", ""), "[Errno 30] Read-only file system: ''"),
         # No path to name, or no words for it: the error's own text, whole.
         (OSError(errno.ENOSPC, "No space left on device"), "[Errno 28] No space left on device"),
         (OSError(errno.EROFS, None, "/ro"), "[Errno 30] None: '/ro'"),
@@ -290,6 +309,10 @@ def _raising(error: OSError) -> Result:
         "EACCES",
         "EEXIST",
         "EISDIR",
+        "EDQUOT",
+        "ESTALE",
+        "label, no path",
+        "empty path",
         "no path",
         "no words",
     ],

@@ -76,10 +76,12 @@ def unusable_path_message(exc: OSError) -> str:
     the error's own text when it names no path.
     """
     labels = (text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
-    label = next(labels, exc.strerror)
-    if label is None or exc.filename is None:
+    label = next(labels, None)
+    if label is not None:
+        return f"{label}: {exc.filename or exc}"
+    if exc.strerror is None or not exc.filename:
         return str(exc)
-    return f"{label}: {exc.filename}"
+    return f"{exc.strerror}: {exc.filename}"
 
 
 class UnsafeStatePathError(ValueError):

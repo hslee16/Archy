@@ -677,7 +677,9 @@ def _real_then_in_tree(path: Path) -> tuple[Path, ...]:
     # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
     real = Path(os.path.realpath(path))
     in_tree = Path(os.path.realpath(path.parent)) / path.name
-    return (real, in_tree) if real != in_tree and real.is_file() else (real,)
+    # `on_disk` first: a link can name a target too long for the disk (#1873).
+    is_file = on_disk(real) and real.is_file()
+    return (real, in_tree) if real != in_tree and is_file else (real,)
 
 
 def _below(names: DiskNames, base: Path, path: Path) -> str | None:
