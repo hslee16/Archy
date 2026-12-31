@@ -22,7 +22,6 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
-from archy.install import paths
 from archy.install.base import (
     AgentAdapter,
     FileAction,
@@ -203,10 +202,14 @@ def forced(adapters: list[AgentAdapter]) -> list[AgentAdapter]:
 
 
 def _or_deleted(content: str | None, path: Path) -> str | None:
-    """``content``, or none (delete) when only the shell install made is left (#1885)."""
-    if content is not None and nothing_left(content, path.suffix):
-        return None
-    return content
+    """``content``, or none (delete) when only the shell install made is left (#1885).
+
+    A link is written through instead: deleting it would remove the link and
+    leave archy's entry in the file it points at.
+    """
+    if content is None or path.is_symlink() or not nothing_left(content, path.suffix):
+        return content
+    return None
 
 
 def _render_uninstall(
@@ -449,8 +452,9 @@ def run_uninstall(
         skip_refused=skip_refused,
         for_uninstall=True,
     )
-    root = local_root(project_root) if scope is Scope.LOCAL else paths.home()
-    _remove_emptied_dirs(result.all_paths(), Path(os.path.abspath(root)), ws)
+    if scope is Scope.LOCAL:
+        root = Path(os.path.abspath(local_root(project_root)))
+        _remove_emptied_dirs(result.all_paths(), root, ws)
     return result
 
 
@@ -459,8 +463,9 @@ def _remove_emptied_dirs(touched: list[Path], root: Path, write_system: WriteSys
 
     Install makes `.cursor/rules` or `.continue/mcpServers` to hold a file, and
     in a project an empty one left behind is clutter (#1885). Only a directory
-    below the project (or the home directory, for a global install) is tried,
-    and only an empty one goes.
+    below the project is tried, and only an empty one goes. A global uninstall
+    removes none: a client's own directory under home, or one a variable such
+    as `CODEX_HOME` names, is not archy's to take away.
     """
     for path in touched:
         # A file that is still there keeps its directory: only an empty one goes.

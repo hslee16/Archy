@@ -48,15 +48,47 @@ def test_a_clean_project_is_empty_again_after_install_and_uninstall(project):
     assert _tree(project) == []
 
 
-def test_a_clean_home_keeps_no_config_file_after_a_global_round_trip(simulate_os):
+def test_a_global_round_trip_leaves_no_file_and_takes_no_directory(simulate_os, monkeypatch):
+    """A directory under home may be the client's own, or one the user named."""
     home = simulate_os("linux").home
+    codex_home = home / "work" / "codexhome"
+    codex_home.mkdir(parents=True)
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
     for command in ("install", "uninstall"):
         result = CliRunner().invoke(main, [command, "--target", "all", "--yes"])
         assert result.exit_code == 0, result.output
         if command == "install":
             assert (home / ".claude.json").exists()
+            assert (codex_home / "config.toml").exists()
+            made = {p for p in home.rglob("*") if p.is_dir()}
+            assert home / ".cursor" in made
 
     assert [p for p in home.rglob("*") if p.is_file()] == []
+    assert {p for p in home.rglob("*") if p.is_dir()} == made
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_a_linked_config_is_written_through_and_keeps_its_link(simulate_os, tmp_path, scope):
+    """Deleting the link would leave archy's entry in the file it points at."""
+    home = simulate_os("linux").home
+    project = tmp_path / "project"
+    base = project if scope == "local" else home
+    store = base / "dotfiles" / "mcp.json"
+    link = base / ".cursor" / "mcp.json"
+    store.parent.mkdir(parents=True)
+    link.parent.mkdir(parents=True)
+    store.write_text("{}\n", encoding="utf-8")
+    link.symlink_to(store)
+    flags = ["--target", "cursor", "--location", scope, "--project-root", str(project), "--yes"]
+
+    for command in ("install", "uninstall"):
+        result = CliRunner().invoke(main, [command, *flags], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        if command == "install":
+            assert "archy" in store.read_text(encoding="utf-8")
+
+    assert link.is_symlink()
+    assert json.loads(store.read_text(encoding="utf-8")) == {"mcpServers": {}}
 
 
 FOUR_SPACES = '{\n    "model": "x"\n}\n'
@@ -137,7 +169,7 @@ def test_the_project_directory_itself_is_never_removed(project):
     assert project.parent.is_dir()
 
 
-def test_a_dry_run_removes_no_file_and_no_directory(project):
+def test_a_dry_run_changes_nothing(project):
     _run("install", project, "--target", "all")
     made = _tree(project)
 

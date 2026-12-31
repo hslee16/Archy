@@ -150,7 +150,7 @@ def test_client_roots_apply_to_the_whole_install_cycle(
     removed = runner.invoke(main, ["uninstall", *targets])
     assert removed.exit_code == 0, removed.output
     for path in files.values():
-        assert not path.exists() or "archy" not in path.read_text(encoding="utf-8")
+        assert not path.exists()  # each held archy's entry and nothing else (#1885)
     assert _files(fake.home) == []
 
 
