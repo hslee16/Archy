@@ -353,6 +353,18 @@ def _report_skipped(skipped: tuple[str, ...]) -> None:
         raise click.exceptions.Exit(1)
 
 
+def _echo_install_closing(result) -> None:
+    from archy.install.base import MCP_COMMAND, unrunnable_entry_note
+
+    click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+    # Only while some client's entry runs it. Pointing the entry at another
+    # program is what the warning tells them to do, so it must end the warning;
+    # an entry they only pinned or gave an environment still needs it.
+    note = unrunnable_entry_note() if result.runs(MCP_COMMAND) else None
+    if note:
+        click.echo(note, err=True)
+
+
 def _echo_result(result, *, installing: bool) -> None:
     if result.results:
         verb = "Wrote" if installing else "Cleaned up"
@@ -363,7 +375,7 @@ def _echo_result(result, *, installing: bool) -> None:
         for note in result.all_notes():
             click.echo(note)
         if installing:
-            click.echo("Restart your agent client(s) to pick up the archy MCP server.")
+            _echo_install_closing(result)
     _report_skipped(result.skipped)
 
 

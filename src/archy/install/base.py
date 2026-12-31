@@ -15,8 +15,8 @@ archy:owns        AgentAdapter, FileAction, Scope, apply_plan, apply_uninstall,
                   delete_file, instruction_blocks, instructions_action,
                   instructions_block, is_current_block, local_root,
                   permission_patterns, remove_instructions, render_plan,
-                  scoped_dot_dir, stamped_version, upsert_instructions, windows_dirs,
-                  write_rendered
+                  scoped_dot_dir, stamped_version, unrunnable_entry_note,
+                  upsert_instructions, windows_dirs, write_rendered
 archy:mirrored-by Scope also in archy.simulate_rewrite,
                   delete_file -> archy.install.adapters.continue_,
                   archy.install.permission_record,
@@ -50,6 +50,27 @@ from archy.install.writer import InstallError, PendingWrites, WriteSystem, check
 # the spec's "manual MCP config" block.
 MCP_COMMAND = "uvx"
 MCP_ARGS: tuple[str, ...] = ("archy", "mcp")
+
+
+def unrunnable_entry_note() -> str | None:
+    """What to tell someone whose machine cannot run the entry install writes.
+
+    The entry is `uvx archy mcp` whatever installed archy, so with `pip` or
+    `pipx` and no uv every client is handed a server it cannot start, and each
+    shows that in its own way (#1883). Install does not change the entry on its
+    own (the default is documented, and a customised entry is kept on a re-run),
+    so this names the two ways out.
+    """
+    if shutil.which(MCP_COMMAND):
+        return None
+    entry = " ".join((MCP_COMMAND, *MCP_ARGS))
+    return (
+        f"Warning: `{MCP_COMMAND}` is not on PATH, so the `{entry}` entry cannot start "
+        "the server. Install uv (https://docs.astral.sh/uv/), or change the entry to run "
+        "an `archy` you have installed (`archy mcp`: the command `archy`, the one "
+        "argument `mcp`); a re-run keeps an entry you changed."
+    )
+
 
 # The tools the server exposes. Kept as a flat tuple so the Claude permission
 # seed and any future allowlist stay in lockstep with the server. tests/install

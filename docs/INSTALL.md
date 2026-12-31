@@ -29,6 +29,11 @@ Code plugin. Per client it writes up to three things:
    the functional wiring: the client launches the archy server on startup.
    Because it uses `uvx`, archy itself is fetched and run on demand from PyPI;
    nothing is copied onto your PATH.
+   The entry is `uvx archy mcp` however you installed archy. If `uvx` is not on
+   your PATH (archy from `pip` or `pipx`, no uv), install prints a warning with
+   what it wrote: install uv, or change the entry to run your own `archy`
+   (command `archy`, the one argument `mcp`).
+   A re-run keeps an entry you changed, unless you pass `--force`.
 2. **An instructions/rules block, local installs only.** With `--location local`
    it writes a short, marker-fenced block into the project's own rules file
    asking the agent to run a strict `archy_diff` after its edits and saying what
