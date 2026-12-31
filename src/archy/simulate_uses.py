@@ -9,7 +9,8 @@ do by hand, so that a move with such a use does not read as complete.
 Reads names only: a local variable, parameter or class attribute that shadows an
 imported name is taken for the import. That errs toward listing a place, which is
 the safe direction. Not found: a name inside a string annotation, `getattr(pkg,
-"b")`, and a use through another name the package was assigned to.
+"b")`, and a use through another name the package was assigned to. Listed though
+it may need no edit: `pkg.b` where the parent's `__init__` itself binds `b`.
 
 archy:owns        Binding, Unshown, Uses, bindings_of, unshown_uses
 """
@@ -69,7 +70,7 @@ class Uses(BaseModel):
     rename: Rename
     bindings: tuple[Binding, ...]
     done: tuple[Rename, ...] = ()
-    listed: frozenset[tuple[int, Chain]] = frozenset()
+    listed: dict[tuple[int, Chain], str] = {}
 
     def _now(self, name: str) -> str:
         for move in self.done:
@@ -82,8 +83,9 @@ class Uses(BaseModel):
         return any(self._near(name) for name in names)
 
     def _near(self, name: str) -> bool:
-        """`name` is the moved module, above it or under it."""
-        return self.rename.covers(name) or self.rename.source.startswith(f"{name}.")
+        """`name` is a package above the moved module. A name bound to the moved
+        module itself, or under it, is rewritten with its import."""
+        return self.rename.source.startswith(f"{name}.")
 
     def _child(self, binding: Binding) -> bool:
         """A plain import of the moved module: the statement this move rewrites."""
@@ -91,18 +93,44 @@ class Uses(BaseModel):
 
     def left(self, chain: Chain, line: int) -> tuple[str, str] | None:
         """Why the dotted name `chain` is left to do by hand and the module the
-        hand edit will import, or None when nothing is left. A use an earlier
-        move listed is not left again: its hand edit wrote an import, and that
-        import is carried through the later moves."""
-        held = [b for b in self.bindings if b.local == chain[0]]
-        if (line, chain) in self.listed:
+        hand edit will import, or None when nothing is left.
+
+        A use an earlier move listed as reached through a parent is not left
+        again: its hand edit imported the moved module, and that import is
+        carried through the later moves. One listed as a lost name was given an
+        import of the parent, and is read from then on as bound by that."""
+        why = self.listed.get((line, chain))
+        if why == PARENT_USE:
             return None
-        # One name can be bound twice (`try: import a as m` / `except: import b as m`).
-        reached = [self._now(".".join([b.module, *chain[1:]])) for b in held]
+        held = self._held(chain, lost=why == LOST_BINDING)
+        reached = [self._reached(b, chain) for b in held]
         moved = [used for used in reached if self.rename.covers(used)]
         if moved:
             return self._through_parent(held, moved[0])
         return self._lost(held)
+
+    def _held(self, chain: Chain, *, lost: bool) -> list[Binding]:
+        """The statements that bind the name `chain` starts with, as things stand.
+        One name can be bound twice (`try: import a as m` / `except: import b as m`)."""
+        held = [b for b in self.bindings if b.local == chain[0]]
+        if lost and held:
+            held = [Binding(local=chain[0], module=held[0].module, imports=held[0].module)]
+        return [b for b in held if self._holds(b, chain)]
+
+    def _reached(self, binding: Binding, chain: Chain) -> str:
+        """What `chain` names through `binding`, after the moves already made."""
+        return self._now(".".join([binding.module, *chain[1:]]))
+
+    def _holds(self, binding: Binding, chain: Chain) -> bool:
+        """Whether the statement still binds the name `chain` starts with. An
+        `import pkg.b` an earlier move rewrote to `import zz` no longer binds
+        `pkg`, though a use of `pkg.b` went with it and is still bound."""
+        if not binding.imports:
+            return True
+        depth = len(binding.module.split("."))
+        root = _head(self._now(binding.imports), depth)
+        used = self._reached(binding, chain)
+        return used == root or used.startswith(f"{root}.")
 
     def _lost(self, held: list[Binding]) -> tuple[str, str] | None:
         """The parent's name, when every statement that bound it is rewritten away."""
@@ -176,7 +204,7 @@ class Unshown(BaseModel):
 
     sites: tuple[UnrewritableSite, ...] = ()
     imports: tuple[ImportRef, ...] = ()
-    listed: frozenset[tuple[int, Chain]] = frozenset()
+    listed: dict[tuple[int, Chain], str] = {}
 
 
 def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
@@ -195,11 +223,16 @@ def unshown_uses(uses: Uses, module: str, text: str) -> Unshown:
     return Unshown(
         sites=tuple(
             UnrewritableSite(module=module, line=line, reason=reason)
-            for line, reason in sorted({(line, why[0]) for (line, _), why in left.items()})
+            for line, reason in _by_line(left, 0)
         ),
         imports=tuple(
             ImportRef(module=needed, imported_names=(), is_relative=False, line=line)
-            for line, needed in sorted({(line, why[1]) for (line, _), why in left.items()})
+            for line, needed in _by_line(left, 1)
         ),
-        listed=frozenset(left),
+        listed={use: why[0] for use, why in left.items()},
     )
+
+
+def _by_line(left: dict[tuple[int, Chain], tuple[str, str]], part: int) -> list[tuple[int, str]]:
+    """One entry a line and value: the reasons (part 0) or the modules to import (part 1)."""
+    return sorted({(line, why[part]) for (line, _), why in left.items()})

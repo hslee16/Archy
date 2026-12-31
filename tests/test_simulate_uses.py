@@ -299,7 +299,7 @@ CHAINS = {
     ),
     # The second move rewrites `import other.b`, and the use follows that import.
     "its own import, under a package moved first": (
-        "import pkg.sub.b\n\nprint(pkg.sub.b.X)\n",
+        "import pkg.sub\nimport pkg.sub.b\n\nprint(pkg.sub.b.X)\n",
         [("pkg.sub", "other"), ("other.b", "zz")],
         [[], []],
         "zz",
@@ -375,3 +375,36 @@ def test_one_line_adds_one_import_of_a_module():
     )
     found = unshown_uses(uses, "app.one", "print(pkg.b, p.b)\nprint(pkg.b)\n")
     assert [(ref.module, ref.line) for ref in found.imports] == [("zz", 1), ("zz", 2)]
+
+
+LOST = {
+    # `import pkg.b` stopped binding `pkg` at the first move; the second takes the last.
+    "the two imports that bound the parent go in two moves": (
+        "import pkg.b\nimport pkg.c\n\nprint(pkg.Y)\n",
+        [("pkg.b", "zz"), ("pkg.c", "yy")],
+        [[], [("app.three", 4, LOST_BINDING)]],
+        {"zz", "yy", "pkg"},
+    ),
+    "and the package they went to then moves": (
+        "import pkg.b\nimport pkg.c\n\nprint(pkg.Y)\n",
+        [("pkg.b", "zz.b"), ("pkg.c", "zz.c"), ("zz", "yy")],
+        [[], [("app.three", 4, LOST_BINDING)], []],
+        {"yy.b", "yy.c", "pkg"},
+    ),
+    # The first hand edit wrote `import pkg`, so `pkg.c.Z` is then a use through
+    # the parent; the second wrote `import pkg.d`, which the third move rewrites.
+    "the name given back reaches a module that moves next": (
+        "import pkg.b\n\nprint(pkg.c.Z)\n",
+        [("pkg.b", "zz"), ("pkg.c", "pkg.d"), ("pkg.d", "ww")],
+        [[("app.three", 3, LOST_BINDING)], [("app.three", 3, PARENT_USE)], []],
+        {"zz", "ww", "pkg"},
+    ),
+}
+
+
+@pytest.mark.parametrize("case", LOST.values(), ids=LOST.keys())
+def test_a_parent_name_is_bound_by_what_the_moves_before_have_left(tmp_path: Path, case: tuple):
+    source, moves, listed, edges = case
+    after, places = _two_moves(tmp_path, {"app/three.py": source}, *moves)
+    assert places == listed
+    assert set(after.successors("app.three")) == edges
