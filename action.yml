@@ -253,6 +253,7 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.token }}
+        DEFAULT_TOKEN: ${{ inputs.token == github.token }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         REPO: ${{ github.repository }}
         RUNNER_TEMP_DIR: ${{ runner.temp }}
@@ -266,10 +267,26 @@ runs:
         [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "Invalid repository: $REPO" >&2; exit 2; }
         body="$RUNNER_TEMP_DIR/archy-score-comment.md"
         { echo "$marker"; cat "$RUNNER_TEMP_DIR/archy-score-compare.md"; } > "$body"
-        # Our own comment only: the marker AND the Actions bot, so a comment that
-        # merely quotes the marker is never edited.
+        # Our own comment only: it starts with the marker AND the token's own
+        # account wrote it, so a comment that merely quotes the marker is never
+        # edited (#1892). Three cases:
+        #   the default token: the Actions bot, by name.
+        #   a personal token: it can name its account, and that account it is.
+        #   a GitHub App's token: it is refused that question and cannot learn
+        #   its own name, so any bot. A person's comment is still never matched.
+        author='.user.login == "github-actions[bot]"'
+        if [[ "$DEFAULT_TOKEN" != "true" ]]; then
+          login=$(gh api user --jq .login 2>/dev/null) || login=""
+          # Letters, digits, hyphens, and the underscore of a managed user's
+          # login: nothing that could end the string it is placed in.
+          if [[ "$login" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            author=".user.login == \"$login\""
+          else
+            author='.user.type == "Bot"'
+          fi
+        fi
         if ! id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
-            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id" \
+            --jq ".[] | select($author and ((.body // \"\") | startswith(\"$marker\"))) | .id" \
             | sed -n 1p); then
           echo "::warning::could not read the pull request comments; the report is in the job summary."
           exit 0
