@@ -23,8 +23,8 @@ Usage:
 No agent time is spent. `run` exits 1 when a name is left with an error and 130
 when interrupted; run it again for both.
 
-archy:owns        baseline, failures, identity, key, main, measure, pool, renamed,
-                  report, sample, sources, tested, typed, units
+archy:owns        baseline, commit_of, failures, identity, key, main, measure, pool,
+                  renamed, report, sample, sources, tested, typed, units
 archy:gates       non-zero exit (config:before.values), non-zero exit (hardcoded)
 """
 
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import hashlib
 import json
 import os
 import random
@@ -42,6 +43,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
+from fractions import Fraction
 from pathlib import Path
 
 from _common import REPO_ROOT, git
@@ -57,11 +59,11 @@ SUFFIX = "__moved"
 # A test run that takes longer than this is a stall, tried again on the next run.
 TEST_LIMIT_SECONDS = 3600
 
-RECALL_AT_LEAST = 0.95
+RECALL_AT_LEAST = Fraction(95, 100)
 # The lister beats `grep` when it finds no smaller a share of the broken places
 # than `grep` less this, and lists at most this share of what `grep` lists.
-RECALL_GIVEN_UP = 0.02
-LISTED_AT_MOST_OF_GREP = 0.5
+RECALL_GIVEN_UP = Fraction(2, 100)
+LISTED_AT_MOST_OF_GREP = Fraction(1, 2)
 # Fewer broken places than this over the sample, or fewer names where something
 # broke, and nothing is read.
 BROKEN_AT_LEAST = 50
@@ -81,9 +83,18 @@ def _git(tree: Path, *args: str) -> str:
     return done.stdout
 
 
-def identity(tree: Path) -> dict:
+def commit_of(tree: Path) -> dict:
     """Which archy the names are taken from: the commit of the run's checkout."""
     return {"commit": _git(tree, "rev-parse", "HEAD").strip()}
+
+
+def identity(tree: Path) -> dict:
+    """What wrote a row: the checkout's commit, and this harness with its lister.
+    A row made before either file changed is another study's row."""
+    made_by = hashlib.sha256()
+    for part in (Path(__file__), Path(__file__).with_name("importers_lister.py")):
+        made_by.update(part.read_bytes())
+    return {**commit_of(tree), "harness": made_by.hexdigest()[:12]}
 
 
 def sources(tree: Path) -> dict[str, str]:
@@ -93,9 +104,9 @@ def sources(tree: Path) -> dict[str, str]:
 
 
 def _clean(tree: Path) -> None:
-    """Refuse a checkout with anything changed: a name left renamed by a run that
-    was killed would break every later unit."""
-    if _git(tree, "status", "--porcelain", "--untracked-files=no").strip():
+    """Refuse a checkout with anything changed or added: a name left renamed by
+    a run that was killed would break every later unit."""
+    if _git(tree, "status", "--porcelain").strip():
         raise RuntimeError(f"{tree} has changed files; `git checkout -- .` it first")
 
 
@@ -201,7 +212,8 @@ FRAME = re.compile(
 
 def typed(tree: Path) -> list[list]:
     """The lines the type checker reports. The checkout is clean before a name is
-    taken away, so every one is new."""
+    taken away, so every one is new. A checker that crashed says nothing, and
+    that is an error of the run, never "nothing broke"."""
     done = subprocess.run(
         ["uv", "run", "ty", "check", "--output-format", "concise"],
         cwd=tree,
@@ -209,6 +221,8 @@ def typed(tree: Path) -> list[list]:
         text=True,
         check=False,
     )
+    if done.returncode not in (0, 1):
+        raise RuntimeError(f"ty gave no verdict (exit {done.returncode}): {done.stderr[-300:]}")
     found = [DIAGNOSTIC.match(line) for line in done.stdout.splitlines()]
     return sorted([hit["path"], int(hit["line"])] for hit in found if hit)
 
@@ -260,7 +274,9 @@ def _run_tests(tree: Path, report: Path) -> None:
     )
     try:
         running.wait(timeout=TEST_LIMIT_SECONDS)
-    except subprocess.TimeoutExpired:
+    except BaseException:
+        # A timeout, or an interrupt of this run: the suite is in a session of
+        # its own and would otherwise go on in a checkout the next run uses.
         os.killpg(running.pid, signal.SIGKILL)
         running.wait()
         raise
@@ -311,7 +327,8 @@ def _statements(files: dict[str, str], places: list[list]) -> list[list]:
 
 def measure(tree: Path, unit: dict, who: dict) -> dict:
     """One name's row: what each lister says of the files as they are, and what
-    breaks when the name is gone. The checkout is put back whatever happens."""
+    breaks when the name is gone. The checkout is put back whatever happens. The
+    definition's own statement is no broken place: neither lister is given it."""
     _clean(tree)
     files = sources(tree)
     target = Target(unit["path"], unit["module"], unit["name"], unit["line"])
@@ -326,10 +343,11 @@ def measure(tree: Path, unit: dict, who: dict) -> dict:
         by_test = tested(tree, unit["name"])
     finally:
         _restore(tree)
+    [definition] = _statements(files, [[unit["path"], unit["line"]]])
     return {
         **row,
-        "typed": _statements(files, by_type),
-        "tested": _statements(files, by_test["places"]),
+        "typed": [place for place in _statements(files, by_type) if place != definition],
+        "tested": [place for place in _statements(files, by_test["places"]) if place != definition],
         "tests": {name: count for name, count in by_test.items() if name != "places"},
     }
 
@@ -351,6 +369,7 @@ def _line(unit: dict, row: dict) -> dict:
     by_type, by_test = _pairs(row["typed"]), _pairs(row["tested"])
     broken = by_type | by_test
     ours, theirs = _sure(row), _pairs(row["grepped"])
+    outside = {place for place in broken if place[0] != unit["path"]}
     return {
         "name": key(unit),
         "kind": unit["kind"],
@@ -359,6 +378,8 @@ def _line(unit: dict, row: dict) -> dict:
         "only_tests_saw_and_listed": len((by_test - by_type) & ours),
         "listed": len(ours),
         "listed_and_broken": len(ours & broken),
+        "broken_outside": len(outside),
+        "listed_and_broken_outside": len(ours & outside),
         "grepped": len(theirs),
         "grepped_and_broken": len(theirs & broken),
         "missed": sorted(map(list, broken - ours)),
@@ -376,28 +397,38 @@ def _total(lines: list[dict], name: str) -> int:
     return sum(line[name] for line in lines)
 
 
-def _against_grep(recall: float, by_grep: float, of_grep: float) -> str:
-    """Whether the lister keeps up with `grep` and lists at most half as much."""
-    keeps_up = recall >= by_grep - RECALL_GIVEN_UP
-    return "beats" if keeps_up and of_grep <= LISTED_AT_MOST_OF_GREP else "does_not"
+def _recall(lines: list[dict]) -> tuple[Fraction, dict]:
+    """The recall the bar is read on: the smaller of the share over every broken
+    place and the share over those outside the module that defines the name. A
+    use inside that module is found by matching the name and is repaired by one
+    import, so it must not carry a list that misses the importers."""
+    found, broken = _total(lines, "listed_and_broken"), _total(lines, "broken")
+    apart = _total(lines, "listed_and_broken_outside"), _total(lines, "broken_outside")
+    shares = [Fraction(found, broken)] + ([Fraction(*apart)] if apart[1] else [])
+    return min(shares), {
+        "recall_share": _share(found, broken),
+        "recall_outside_share": _share(*apart),
+    }
 
 
 def _readings(lines: list[dict]) -> dict:
-    """The two pre-registered readings, from the pooled counts."""
+    """The two pre-registered readings, from the pooled counts. The bars are
+    compared as exact fractions; the shares printed beside them are rounded."""
     broken, ours, theirs = (_total(lines, name) for name in ("broken", "listed", "grepped"))
-    recall = _share(_total(lines, "listed_and_broken"), broken)
-    by_grep = _share(_total(lines, "grepped_and_broken"), broken)
-    of_grep = _share(ours, theirs)
-    if None in (recall, by_grep, of_grep):
+    if not broken or not theirs:
         return {"recall": "nothing_broke", "against_grep": "nothing_broke"}
+    read, shares = _recall(lines)
+    by_grep = Fraction(_total(lines, "grepped_and_broken"), broken)
+    keeps_up = read >= by_grep - RECALL_GIVEN_UP
+    short = Fraction(ours, theirs) <= LISTED_AT_MOST_OF_GREP
     return {
-        "recall_share": recall,
-        "recall": "lists_what_breaks" if recall >= RECALL_AT_LEAST else "misses",
-        "grep_recall_share": by_grep,
-        "listed_of_grepped": of_grep,
+        **shares,
+        "recall": "lists_what_breaks" if read >= RECALL_AT_LEAST else "misses",
+        "grep_recall_share": _share(_total(lines, "grepped_and_broken"), broken),
+        "listed_of_grepped": _share(ours, theirs),
         "precision": _share(_total(lines, "listed_and_broken"), ours),
         "grep_precision": _share(_total(lines, "grepped_and_broken"), theirs),
-        "against_grep": _against_grep(recall, by_grep, of_grep),
+        "against_grep": "beats" if keeps_up and short else "does_not",
     }
 
 
@@ -419,9 +450,14 @@ def _beyond(lines: list[dict]) -> dict:
     listed = _total(lines, "only_tests_saw_and_listed")
     if places < BEYOND_AT_LEAST:
         return {"places": places, "listed": listed, "reading": "not_shown"}
-    share = round(listed / places, 4)
-    reading = "adds_to_the_checker" if share >= RECALL_AT_LEAST else "misses"
-    return {"places": places, "listed": listed, "recall_share": share, "reading": reading}
+    adds = Fraction(listed, places) >= RECALL_AT_LEAST
+    reading = "adds_to_the_checker" if adds else "misses"
+    return {
+        "places": places,
+        "listed": listed,
+        **{"recall_share": _share(listed, places)},
+        "reading": reading,
+    }
 
 
 def _measured(listed_units: list[dict], rows: dict[str, dict]) -> dict:
@@ -432,8 +468,8 @@ def _measured(listed_units: list[dict], rows: dict[str, dict]) -> dict:
         "names": len(listed_units),
         "rows": len(have),
         "complete": len(have) == len(listed_units),
-        "tests_aborted": [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]],
         "archy": [build for index, build in enumerate(builds) if build not in builds[:index]],
+        "tests_aborted": [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]],
     }
 
 
@@ -452,13 +488,15 @@ COUNTS = ("broken", "only_tests_saw", "listed", "grepped", "found_only_as_possib
 
 def report(listed_units: list[dict], rows: dict[str, dict]) -> dict:
     """The numbers the pre-registration names, and every name with its counts.
-    Until every name has a row only the count of rows is given. A name whose test
+    Until every name has a row, and unless one checkout and one harness wrote
+    them all, only the count of rows is given. A name whose test
     run left no report is named and is in no number: what the tests would have
     said of it is not known. A name whose tests failed while neither the type
     checker nor a failure gave a place is named too: something uses it in a way
     this study cannot put on a line, and it counts as a name where nothing broke."""
     said = _measured(listed_units, rows)
-    if not said["complete"]:
+    if not said["complete"] or len(said["archy"]) != 1:
+        del said["tests_aborted"]
         return {**said, "reading": "withheld"}
     read = [unit for unit in listed_units if key(unit) not in said["tests_aborted"]]
     lines = [_line(unit, rows[key(unit)]) for unit in read]
@@ -488,7 +526,7 @@ def _rows(listed_units: list[dict]) -> dict[str, dict]:
 def _sample_stage(args: argparse.Namespace) -> None:
     tree = Path(args.tree)
     _clean(tree)
-    drawn = {"archy": identity(tree), **sample(sources(tree))}
+    drawn = {"archy": commit_of(tree), **sample(sources(tree))}
     SAMPLE.write_text(json.dumps(drawn, indent=1) + "\n")
     print(f"{len(drawn['study'])} study and {len(drawn['pilot'])} pilot names written")
 
@@ -498,7 +536,7 @@ def _run_stage(args: argparse.Namespace) -> None:
     a check that the checkout is clean for the type checker and the tests."""
     tree = Path(args.tree).resolve()
     pinned = json.loads(SAMPLE.read_text())["archy"]
-    if identity(tree) != pinned:
+    if commit_of(tree) != pinned:
         raise SystemExit(f"{tree} is not at {pinned['commit']}, where the sample was drawn")
     before = baseline(tree)
     if any(before.values()):
