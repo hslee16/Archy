@@ -420,6 +420,7 @@ def _discover(
     # fallback name that equals a real module is reported by
     # `_raise_on_qualname_collision` below rather than replacing it (#529, #531).
     modules.extend(_fallback_test_modules(outside, root))
+    modules = _rename_colliding_outsiders(modules, root.resolve())
 
     _raise_on_qualname_collision(modules, root)
     modules = _fold_file_links(modules)
@@ -455,6 +456,44 @@ def _fallback_test_modules(outside: list[Path], root: Path) -> list[Module]:
     return [
         _module_at(qualname, py_file, root) for py_file, qualname in named if qualname is not None
     ]
+
+
+def _rename_colliding_outsiders(modules: list[Module], resolved_root: Path) -> list[Module]:
+    """Give same-named files outside every package their scan-root-relative names (#1932).
+
+    archy invents these names (`tests.test_core` in each member of a flat-layout
+    workspace) and nothing imports them, so a longer one costs nothing. A name shared
+    with a file inside a package is left for the refusal (#531). Only names that
+    collide change, so such a name can change when a second member joins the scan.
+    """
+    by_name: dict[str, set[Path]] = {}
+    for m in modules:
+        by_name.setdefault(m.qualname, set()).add(m.path)
+    invented = {
+        name
+        for name, paths in by_name.items()
+        if len(paths) > 1
+        and all(p.is_relative_to(resolved_root) for p in paths)
+        and not any(_is_in_a_package(p, resolved_root) for p in paths)
+    }
+    return [
+        m.model_copy(
+            update={"qualname": ".".join(m.path.relative_to(resolved_root).with_suffix("").parts)}
+        )
+        if m.qualname in invented
+        else m
+        for m in modules
+    ]
+
+
+def _is_in_a_package(path: Path, resolved_root: Path) -> bool:
+    """Whether an `__init__.py` sits beside the file or above it, up to the scan root."""
+    for directory in path.parents:
+        if (directory / "__init__.py").is_file():
+            return True
+        if directory == resolved_root:
+            return False
+    return False
 
 
 class _ScanSpec(BaseModel):
