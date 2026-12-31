@@ -1,5 +1,6 @@
 [build-system]
-requires = ["hatchling"]
+# 1.27 is the first hatchling that writes the PEP 639 licence fields below.
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
@@ -7,16 +8,20 @@ name = "archy"
 version = "0.73.0"
 description = "Architectural sensor for Python codebases"
 readme = "README.md"
-license = { file = "LICENSE" }
+# An SPDX expression and the file, not the whole licence text in one metadata
+# header (PEP 639). The `License ::` classifier is dropped with it: the two
+# may not be declared together.
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Alex Lee" }]
 keywords = ["architecture", "static-analysis", "tree-sitter", "dependency-graph"]
 classifiers = [
     "Development Status :: 1 - Planning",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
     "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
 ]
 dependencies = [
     "tree-sitter>=0.25",
@@ -80,6 +85,8 @@ archy = "archy.cli:main"
 [project.urls]
 Homepage = "https://github.com/hslee16/archy"
 Issues = "https://github.com/hslee16/archy/issues"
+Documentation = "https://github.com/hslee16/archy/tree/main/docs"
+Changelog = "https://github.com/hslee16/archy/releases"
 
 [dependency-groups]
 dev = [
