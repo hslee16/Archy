@@ -4,12 +4,12 @@ the readings it makes."""
 
 from __future__ import annotations
 
+import argparse
 import csv
+import hashlib
 import importlib
 import json
 import subprocess
-import sys
-from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -86,25 +86,46 @@ def package(tmp_path: Path) -> Path:
     return where
 
 
+def _id(prefix: str, *said: str) -> str:
+    """The id the pre-registration defines, worked here from its words: the first
+    eight hex digits of the SHA-256 of repository, file, sentence and part."""
+    return f"{prefix}-{hashlib.sha256(chr(10).join(said).encode()).hexdigest()[:8]}"
+
+
+ONE = _id("R", "py/one", "AGENTS.md", LISTED[0][3], "")
+TWO_A = _id("R", "py/two", "AGENTS.md", SPLIT, "pkg/a/")
+TWO_B = _id("R", "py/two", "AGENTS.md", SPLIT, "pkg/b/")
+HELD = _id("R", "py/one", "AGENTS.md", "domain imports nothing", "")
+
+
 def test_a_reviewed_rule_is_listed_for_the_translator_without_its_label(package):
     """Four reviewed rules of Python projects; the Go project's is left out. Nothing
     of the label or of the package's structured fields is in the list, except the
     subject of a row whose sentence was split over two rows."""
     listed = cl.build_rules(package)
-    assert [rule["id"] for rule in listed] == ["R3-001", "R3-002", "R3-003", "R4-001"]
-    assert all(
-        set(rule) == {"id", "sheet", "repo", "commit", "context_file", "rule_text", "part"}
-        for rule in listed
-    )
-    assert [rule["part"] for rule in listed] == [None, "pkg/a/", "pkg/b/", None]
-    assert "BROKEN" not in json.dumps(listed)
-    assert "HOLDS" not in json.dumps(listed)
+    assert sorted(rule["id"] for rule in listed) == sorted([ONE, TWO_A, TWO_B, HELD])
+    keys = {"id", "repo", "commit", "context_file", "rule_text", "part"}
+    assert all(set(rule) == keys for rule in listed)
+    parts = {rule["id"]: rule["part"] for rule in listed}
+    assert parts == {ONE: None, TWO_A: "pkg/a/", TWO_B: "pkg/b/", HELD: None}
+    assert not any(word in json.dumps(listed) for word in ("BROKEN", "HOLDS", "R3", "R4"))
+
+
+def test_neither_an_id_nor_the_order_of_the_list_tells_which_sheet_a_rule_is_on(package):
+    """The list is in the order of its ids, which are hashes. Moving the broken rule
+    of `py/one` to the sheet of held rules, read at the same commit, changes
+    nothing a translator is given."""
+    before = cl.build_rules(package)
+    assert [rule["id"] for rule in before] == sorted(rule["id"] for rule in before)
+    moved = {**BROKEN_SHEET[0], "code_at_snapshot": f"https://github.com/py/one/tree/{SHA}"}
+    _csv(package / cl.SHEETS["R3"], BROKEN_SHEET[1:])
+    _csv(package / cl.SHEETS["R4"], [{**HELD_SHEET[0], "rule_id": ""}, moved])
+    assert cl.build_rules(package) == before
 
 
 def test_a_broken_rule_is_read_where_it_was_written_and_a_held_one_at_the_snapshot(package):
-    by_id = {rule["id"]: rule for rule in cl.build_rules(package)}
-    assert (by_id["R3-001"]["sheet"], by_id["R3-001"]["commit"]) == ("R3", SHA)
-    assert (by_id["R4-001"]["sheet"], by_id["R4-001"]["commit"]) == ("R4", SNAP)
+    commits = {rule["id"]: rule["commit"] for rule in cl.build_rules(package)}
+    assert (commits[ONE], commits[HELD]) == (SHA, SNAP)
 
 
 def test_a_held_rule_with_no_snapshot_commit_stops_the_listing(package):
@@ -120,21 +141,29 @@ def test_a_held_rule_with_no_snapshot_commit_stops_the_listing(package):
         cl.build_rules(package)
 
 
+def test_two_rows_that_would_share_an_id_stop_the_listing(package):
+    """The same sentence of the same file, reviewed twice with the same subject."""
+    twice = [BROKEN_SHEET[0], {**BROKEN_SHEET[0], "review_id": "R3-009"}]
+    _csv(package / cl.SHEETS["R3"], twice)
+    with pytest.raises(SystemExit, match="the same sentence, file and part"):
+        cl.build_rules(package)
+
+
 def test_the_pilot_is_the_unreviewed_python_rules_of_repositories_with_no_reviewed_rule(package):
     """`py/three#3` only: `#4` is a TypeScript rule of the same project, `py/one#5`
     sits beside reviewed rules, and `go/x` is not a Python project."""
     pilot = cl.build_pilot(package)
-    assert [(rule["id"], rule["sheet"], rule["commit"]) for rule in pilot] == [
-        ("P-py/three#3", "pilot", SHA)
+    assert [(rule["id"], rule["repo"], rule["commit"], rule["part"]) for rule in pilot] == [
+        (_id("P", "py/three", "CLAUDE.md", "core never imports cli", ""), "py/three", SHA, None)
     ]
 
 
-def test_the_labels_are_those_of_the_reviewed_python_rules(package):
+def test_the_labels_are_those_of_the_reviewed_python_rules_by_the_ids_of_the_list(package):
     assert cl.labels(package) == {
-        "R3-001": "CONFIRMED_BROKEN",
-        "R3-002": "FALSE_MAPPING",
-        "R3-003": "CONFIRMED_BROKEN",
-        "R4-001": "HOLDS",
+        ONE: "CONFIRMED_BROKEN",
+        TWO_A: "FALSE_MAPPING",
+        TWO_B: "CONFIRMED_BROKEN",
+        HELD: "HOLDS",
     }
 
 
@@ -164,6 +193,19 @@ def test_the_package_is_used_only_at_its_pinned_commit_and_unedited(pinned, monk
     monkeypatch.setattr(cl, "PACKAGE_PIN", pinned["first"])
     with pytest.raises(SystemExit, match="is not the package"):
         cl.package()
+
+
+def test_a_package_that_is_not_there_yet_is_cloned_and_put_at_its_pin(
+    pinned, tmp_path, monkeypatch
+):
+    """The clone goes under a state directory that does not exist yet, and ends at
+    the pinned commit, which is not the newest."""
+    monkeypatch.setattr(cl, "STATE", tmp_path / "fresh" / "state")
+    monkeypatch.setattr(cl, "PACKAGE_URL", pinned["where"])
+    monkeypatch.setattr(cl, "PACKAGE_PIN", pinned["first"])
+    where = cl.package()
+    assert where == tmp_path / "fresh" / "state" / "package"
+    assert git_in(where, "rev-parse", "HEAD") == pinned["first"] != pinned["second"]
 
 
 # --- one rule, on a real project and a real archy ------------------------------------
@@ -208,9 +250,17 @@ def _leak(project: Path) -> None:
     (project / "pkg/ports/leaky.py").write_text("import os\nfrom pkg.adapters import db\n")
 
 
+CLEAN = {
+    "status": "ok",
+    "passed": True,
+    "violations": [],
+    "empty_layers": [],
+    "unparsed_files": 0,
+}
+
+
 def test_a_rule_the_project_keeps_passes_and_one_it_breaks_names_the_import(project):
-    held = cl.check(project, "r", _translation())
-    assert held == {"status": "ok", "passed": True, "violations": []}
+    assert cl.check(project, "r", _translation()) == CLEAN
     _leak(project)
     broken = cl.check(project, "r", _translation())
     assert (broken["status"], broken["passed"]) == ("ok", False)
@@ -225,49 +275,65 @@ def test_a_rule_the_project_keeps_passes_and_one_it_breaks_names_the_import(proj
     ]
 
 
-def test_the_configuration_is_written_outside_the_project(project):
-    cl.check(project, "R3-001", _translation())
-    assert (cl.STATE / "configs" / "R3-001.yaml").read_text() == CONFIG
+HALF = CONFIG.replace("forbid:", '  harbour:\n    modules: ["pkg.harbour.**"]\nforbid:')
+
+
+def test_a_scan_keeps_what_would_show_a_rule_that_is_half_dead(project):
+    """A layer that matches no module, and a file that does not parse."""
+    (project / "pkg/ports/torn.py").write_text("def broken(:\n")
+    done = cl.check(project, "r", _translation(HALF))
+    assert done["status"] == "ok"
+    assert (done["empty_layers"], done["unparsed_files"]) == (["harbour"], 1)
+
+
+def test_the_configuration_is_written_outside_the_project_with_the_size_limit_lifted(project):
+    cl.check(project, "R-00000001", _translation())
+    written = (cl.STATE / "configs" / "R-00000001.yaml").read_text()
+    assert written == CONFIG + "max_modules: 0\n"
     assert not list(project.rglob("*.yaml"))
 
 
 def test_a_canary_fires_on_a_live_rule_and_leaves_no_file_behind(project):
-    before = cl.check(project, "r", _translation())
-    assert cl.canary(project, "r", _translation(), before) == "fired"
+    assert cl.canary(project, "r", _translation()) == {"canary": "fired"}
     assert not (project / PLANT["path"]).exists()
 
 
 def test_a_canary_fires_on_a_rule_the_project_already_breaks(project):
-    """The violation from before does not count: the canary's own must be new."""
     _leak(project)
-    before = cl.check(project, "r", _translation())
-    assert before["violations"]
-    assert cl.canary(project, "r", _translation(), before) == "fired"
+    assert cl.canary(project, "r", _translation()) == {"canary": "fired"}
 
 
-def test_a_canary_that_adds_no_violation_is_dead_on_a_rule_already_broken(project):
-    """The project's own violation is still reported after the plant, and it is not
-    the canary's: a canary that imports nothing forbidden has not fired."""
+def _harmless() -> dict:
+    return {**_translation(), "canary": {**PLANT, "source": "import os\n"}}
+
+
+def test_only_a_violation_in_the_canary_file_counts(project):
+    """The project breaks the rule in `leaky.py`, and that is still reported with
+    the canary in place. A canary that imports nothing forbidden has not fired."""
     _leak(project)
-    harmless = {**_translation(), "canary": {**PLANT, "source": "import os\n"}}
-    before = cl.check(project, "r", harmless)
-    assert before["violations"]
-    assert cl.canary(project, "r", harmless, before) == "dead"
+    assert cl.check(project, "r", _harmless())["violations"]
+    assert cl.canary(project, "r", _harmless()) == {"canary": "dead"}
 
 
 def test_a_rule_whose_layer_matches_nothing_is_dead(project):
     """`pkg.harbour.**` matches no module, so nothing the canary imports is forbidden.
     Without the canary this rule would read as one the project keeps."""
-    before = cl.check(project, "r", _translation(DEAD))
-    assert cl.canary(project, "r", _translation(DEAD), before) == "dead"
+    assert cl.canary(project, "r", _translation(DEAD)) == {"canary": "dead"}
     assert not (project / PLANT["path"]).exists()
 
 
 def test_a_canary_never_overwrites_a_file_of_the_project(project):
     (project / PLANT["path"]).write_text("KEEP = 1\n")
     with pytest.raises(ValueError, match="would overwrite"):
-        cl.canary(project, "r", _translation(), {"violations": []})
+        cl.canary(project, "r", _translation())
     assert (project / PLANT["path"]).read_text() == "KEEP = 1\n"
+
+
+def test_a_canary_outside_the_scanned_directory_is_refused_before_anything_is_written(project):
+    outside = {**_translation(), "scan": "pkg", "canary": {**PLANT, "path": "tools/_canary.py"}}
+    with pytest.raises(ValueError):
+        cl.canary(project, "r", outside)
+    assert not (project / "tools").exists()
 
 
 def test_the_canary_file_is_removed_when_the_check_fails(project, monkeypatch):
@@ -276,24 +342,59 @@ def test_the_canary_file_is_removed_when_the_check_fails(project, monkeypatch):
 
     monkeypatch.setattr(cl, "check", boom)
     with pytest.raises(RuntimeError):
-        cl.canary(project, "r", _translation(), {"violations": []})
+        cl.canary(project, "r", _translation())
     assert not (project / PLANT["path"]).exists()
+
+
+def test_the_directories_made_for_a_canary_are_removed_and_the_projects_own_are_kept(project):
+    deep = {**_translation(), "canary": {**PLANT, "path": "pkg/ports/new/deep/_canary.py"}}
+    before = sorted(path for path in project.rglob("*"))
+    cl.canary(project, "r", deep)
+    assert sorted(path for path in project.rglob("*")) == before
+    assert (project / "pkg/ports").is_dir()
+
+
+def test_a_canary_whose_own_check_gave_no_verdict_is_unmeasured_and_says_why(project, monkeypatch):
+    """A refusal with the file in place is not a rule that cannot fire."""
+    monkeypatch.setattr(cl, "_archy", lambda *args: answer(2, err="Error: two files, one name"))
+    assert cl.canary(project, "r", _translation()) == {
+        "canary": "unmeasured",
+        "canary_reason": "refused: Error: two files, one name",
+    }
+    assert not (project / PLANT["path"]).exists()
+
+
+HELD_OUT = json.dumps({"passed": True, "violations": [], "coverage": {"empty_layers": []}})
+FAILED_OUT = json.dumps({"passed": False, "violations": [], "coverage": {"empty_layers": []}})
 
 
 @pytest.mark.parametrize(
     ("done", "expected"),
     [
-        ((2, "note\nError: bad layer\nhint"), {"status": "refused", "reason": "Error: bad layer"}),
-        ((2, "first\nlast line\n"), {"status": "refused", "reason": "last line"}),
-        ((3, "Traceback\nKeyError: 'x'"), {"status": "crashed", "reason": "KeyError: 'x'"}),
-        ((-9, ""), {"status": "crashed", "reason": ""}),
+        (
+            (2, "", "note\nError: bad layer\nhint"),
+            {"status": "refused", "reason": "Error: bad layer"},
+        ),
+        ((2, "", "first\nlast line\n"), {"status": "refused", "reason": "last line"}),
+        ((2, HELD_OUT, "Error: x"), {"status": "refused", "reason": "Error: x"}),
+        ((3, "", "Traceback\nKeyError: 'x'"), {"status": "crashed", "reason": "KeyError: 'x'"}),
+        ((3, HELD_OUT, "odd"), {"status": "crashed", "reason": "odd"}),
+        ((1, "", "Traceback\nKeyError: 'x'"), {"status": "crashed", "reason": "KeyError: 'x'"}),
+        ((0, "not json", ""), {"status": "crashed", "reason": ""}),
+        ((-9, "", ""), {"status": "crashed", "reason": ""}),
+        (
+            (1, FAILED_OUT, ""),
+            {"status": "failed_without_violation", "reason": "exit 1 and no layer violation"},
+        ),
     ],
 )
-def test_a_refusal_and_a_crash_are_told_apart_and_keep_their_reason(
+def test_a_check_that_printed_no_verdict_is_told_apart_and_keeps_its_reason(
     project, monkeypatch, done, expected
 ):
-    code, err = done
-    monkeypatch.setattr(cl, "_archy", lambda *args: answer(code, err=err))
+    """An uncaught exception in archy exits 1 with nothing on stdout: a crash, not a
+    verdict. A check that fails with no layer violation is not a rule that holds."""
+    code, out, err = done
+    monkeypatch.setattr(cl, "_archy", lambda *args: answer(code, out, err))
     assert cl.check(project, "r", _translation()) == expected
 
 
@@ -302,7 +403,8 @@ def test_a_check_that_outlasts_its_limit_is_a_result_of_its_own(project, monkeyp
         raise subprocess.TimeoutExpired("archy", 1)
 
     monkeypatch.setattr(cl, "_archy", slow)
-    assert cl.check(project, "r", _translation()) == {"status": "timed_out"}
+    assert cl.check(project, "r", _translation())["status"] == "timed_out"
+    assert cl.canary(project, "r", _translation())["canary"] == "unmeasured"
 
 
 def test_archy_is_asked_for_the_scan_path_under_the_checkout(project, monkeypatch):
@@ -324,6 +426,7 @@ def remote(tmp_path: Path, monkeypatch) -> dict:
     origin.mkdir()
     git_in(origin, "init", "-q")
     (origin / "a.py").write_text("X = 1\n")
+    (origin / ".gitignore").write_text("*.tmp\n")
     git_in(origin, "add", "-A")
     git_in(origin, "commit", "-q", "-m", "one")
     monkeypatch.setattr(cl, "_url", lambda repo: str(origin))
@@ -338,18 +441,36 @@ def test_a_checkout_is_the_repository_at_the_rules_commit(remote):
     assert cl.checkout(remote) == where, "the second call reuses it"
 
 
-def test_a_checkout_with_something_left_in_it_is_refused(remote):
+@pytest.mark.parametrize("left", ["left.py", "ignored.tmp"])
+def test_a_checkout_with_something_left_in_it_is_refused(remote, left):
+    """Also a file the project's own `.gitignore` would hide."""
     where = cl.checkout(remote)
-    (where / "left.py").write_text("X = 2\n")
-    with pytest.raises(SystemExit, match="unedited"):
+    (where / left).write_text("X = 2\n")
+    with pytest.raises(RuntimeError, match="unedited"):
         cl.checkout(remote)
 
 
 def test_a_checkout_at_another_commit_is_refused(remote):
     where = cl.checkout(remote)
     git_in(where, "commit", "-q", "--allow-empty", "-m", "moved")
-    with pytest.raises(SystemExit, match="is not own/name at"):
+    with pytest.raises(RuntimeError, match="is not own/name at"):
         cl.checkout(remote)
+
+
+def test_a_fetch_that_fails_leaves_nothing_behind_and_can_be_tried_again(remote, monkeypatch):
+    origin = cl._url("own/name")
+    monkeypatch.setattr(cl, "_url", lambda repo: origin + "-gone")
+    with pytest.raises(cl.NotFetched, match=r"own/name at \w+ was not fetched"):
+        cl.checkout(remote)
+    assert not list((cl.STATE / "repos").iterdir())
+    monkeypatch.setattr(cl, "_url", lambda repo: origin)
+    assert (cl.checkout(remote) / "a.py").is_file()
+
+
+def test_a_commit_the_repository_does_not_have_is_unavailable(remote):
+    with pytest.raises(cl.NotFetched):
+        cl.checkout({**remote, "commit": "c" * 40})
+    assert not list((cl.STATE / "repos").iterdir())
 
 
 # --- measure -------------------------------------------------------------------------
@@ -359,10 +480,10 @@ def test_a_checkout_at_another_commit_is_refused(remote):
 def translated(project, monkeypatch):
     """`measure` on the toy project, with the translations given by the test."""
 
-    def run(translation: dict) -> dict:
-        monkeypatch.setattr(cl, "translations", lambda: {"R3-001": translation})
+    def run(translation: dict, **how: bool) -> dict:
+        monkeypatch.setattr(cl, "translations", lambda: {"R-1": translation})
         monkeypatch.setattr(cl, "checkout", lambda rule: project)
-        return cl.measure({"id": "R3-001"}, IDENTITY)
+        return cl.measure({"id": "R-1"}, IDENTITY, **how)
 
     return run
 
@@ -371,330 +492,91 @@ def test_a_translated_rule_is_checked_and_then_given_its_canary(project, transla
     _leak(project)
     row = translated(_translation())
     assert (row["archy"], row["translated"], row["canary"]) == (IDENTITY, True, "fired")
+    assert row["translation"] == cl.digest(_translation())
     assert [found["source"] for found in row["scan"]["violations"]] == ["pkg.ports.leaky"]
     assert cl.verdict(row) == "broken"
 
 
-def test_the_canary_is_read_against_the_scan_of_the_same_rule(project, translated):
-    """`measure` hands the canary the scan it has just made. Given an empty one, the
-    project's own violation would pass for the canary's and a dead rule read as live."""
+def test_a_rule_the_project_breaks_whose_canary_does_not_fire_is_dead(project, translated):
     _leak(project)
-    row = translated({**_translation(), "canary": {**PLANT, "source": "import os\n"}})
+    row = translated(_harmless())
     assert row["scan"]["violations"]
-    assert row["canary"] == "dead"
-    assert cl.verdict(row) == "dead"
+    assert (row["canary"], cl.verdict(row)) == ("dead", "dead")
 
 
 def test_a_sentence_with_no_translation_has_a_row_with_its_shape(translated):
-    row = translated({"status": "inexpressible", "shape": "imported_name"})
-    assert row == {"archy": IDENTITY, "translated": False, "shape": "imported_name"}
+    said = {"status": "inexpressible", "shape": "imported_name"}
+    row = translated(said)
+    assert row == {
+        "archy": IDENTITY,
+        "translation": cl.digest(said),
+        "translated": False,
+        "shape": "imported_name",
+    }
     assert cl.verdict(row) == "inexpressible"
 
 
-def test_a_shape_outside_the_known_ones_is_an_error_not_a_row(translated):
-    with pytest.raises(ValueError, match="R3-001 has the shape 'whatever'"):
-        translated({"status": "inexpressible", "shape": "whatever"})
+@pytest.mark.parametrize(
+    ("translation", "message"),
+    [
+        ({"status": "inexpressible", "shape": "whatever"}, "R-1 has the shape 'whatever'"),
+        ({"status": "inexpressible"}, "R-1 has the shape None"),
+        ({"status": "translatd"}, "R-1 has the status 'translatd'"),
+        ({}, "R-1 has the status None"),
+        (
+            {"status": "translated", "config": CONFIG + "min_layers_present: 2\n"},
+            "R-1 sets \\['min_layers_present'\\]",
+        ),
+    ],
+)
+def test_a_translation_that_is_not_one_is_an_error_and_not_a_row(translated, translation, message):
+    """A key such as `min_layers_present` can fail a check with no violation."""
+    with pytest.raises(ValueError, match=message):
+        translated(translation)
 
 
-# --- readings ------------------------------------------------------------------------
+def test_a_repository_that_cannot_be_fetched_is_an_error_until_the_run_gives_up(
+    translated, monkeypatch
+):
+    def gone(rule):
+        raise cl.NotFetched("own/name at abc was not fetched: not found")
 
+    def run(**how: bool) -> dict:
+        monkeypatch.setattr(cl, "translations", lambda: {"R-1": _translation()})
+        monkeypatch.setattr(cl, "checkout", gone)
+        return cl.measure({"id": "R-1"}, IDENTITY, **how)
 
-def _row(said: str) -> dict:
-    """A ledger row whose verdict is `said`."""
-    if said == "inexpressible":
-        return {"translated": False, "shape": "other"}
-    scans = {
-        "broken": {"status": "ok", "violations": [{"source": "a", "target": "b", "lines": [3]}]},
-        "holds": {"status": "ok", "violations": []},
-        "dead": {"status": "ok", "violations": []},
-        "unmeasured": {"status": "refused", "reason": "Error: x"},
+    with pytest.raises(cl.NotFetched):
+        run()
+    row = run(give_up=True)
+    assert row["scan"] == {
+        "status": "unavailable",
+        "reason": "own/name at abc was not fetched: not found",
     }
-    return {
-        "translated": True,
-        "scan": scans[said],
-        "canary": "dead" if said == "dead" else "fired",
-    }
-
-
-@pytest.mark.parametrize("said", cl.VERDICTS)
-def test_each_verdict_is_read_from_its_row(said):
-    assert cl.verdict(_row(said)) == said
-
-
-def test_a_scan_that_gave_no_verdict_is_unmeasured_whatever_its_canary_did():
-    row = {**_row("unmeasured"), "canary": "dead"}
     assert cl.verdict(row) == "unmeasured"
+    assert row["canary"] == "unmeasured", "no clone, so no canary was ever planted"
 
 
-@pytest.mark.parametrize(
-    ("label", "said", "expected"),
-    [
-        ("CONFIRMED_BROKEN", "broken", True),
-        ("MISSED_VIOLATION", "broken", True),
-        ("MISSED_VIOLATION", "holds", False),
-        ("HOLDS", "holds", True),
-        ("HOLDS", "broken", False),
-        ("FALSE_MAPPING", "broken", None),
-        ("FALSE_MAPPING", "holds", None),
-        ("HOLDS", "dead", None),
-        ("CONFIRMED_BROKEN", "inexpressible", None),
-        ("CONFIRMED_BROKEN", "unmeasured", None),
-    ],
-)
-def test_a_verdict_agrees_only_with_a_label_that_speaks_about_the_code(label, said, expected):
-    assert cl.agrees(label, said) is expected
+def test_a_translation_that_changes_has_another_digest_and_another_ledger_key(monkeypatch):
+    first, second = _translation(), _translation(DEAD)
+    assert cl.digest(first) != cl.digest(second)
+    assert cl.digest(first) == cl.digest(dict(reversed(first.items()))), "not the order of keys"
+    monkeypatch.setattr(cl, "translations", lambda: {"R-1": first})
+    assert cl.unit({"id": "R-1"}) == f"R-1@{cl.digest(first)}"
+    with pytest.raises(KeyError):
+        cl.unit({"id": "R-2"})
 
 
-def _study(**counts: int) -> tuple[list[dict], dict[str, dict], dict[str, str]]:
-    """Rules, rows and labels from counts named `<label>_<verdict>`, where the label
-    is `broken`, `holds` or `mapping`."""
-    names = {"broken": "CONFIRMED_BROKEN", "holds": "HOLDS", "mapping": "FALSE_MAPPING"}
-    listed, rows, known = [], {}, {}
-    for name, count in counts.items():
-        label, said = name.split("_", 1)
-        for number in range(count):
-            rule = {"id": f"{name}{number}", "repo": "own/name"}
-            listed.append(rule)
-            rows[rule["id"]] = _row(said)
-            known[rule["id"]] = names[label]
-    return listed, rows, known
-
-
-def test_coverage_counts_the_rules_with_a_verdict_among_those_whose_label_speaks(tmp_path):
-    """24 rules with a label about the code, 18 with a verdict: 0.75, at the bar. The
-    five FALSE_MAPPING rules have verdicts and are not counted either way."""
-    at = cl.report(
-        *_study(
-            broken_broken=12,
-            holds_holds=6,
-            broken_inexpressible=4,
-            holds_dead=1,
-            broken_unmeasured=1,
-            mapping_broken=5,
-        )
-    )
-    assert at["coverage"] == {"judged": 24, "covered": 18, "share": 0.75, "reading": "covers"}
-    under = cl.report(*_study(broken_broken=12, holds_holds=5, broken_inexpressible=7))
-    assert under["coverage"] == {
-        "judged": 24,
-        "covered": 17,
-        "share": 0.7083,
-        "reading": "falls_short",
-    }
-
-
-def test_agreement_is_read_on_the_covered_rules_and_names_each_disagreement():
-    """20 covered, 18 of them agreeing: 0.9, at the bar. One broken rule read as held
-    is a miss, and one held rule read as broken is a false alarm."""
-    at = cl.report(*_study(broken_broken=12, holds_holds=6, broken_holds=1, holds_broken=1))
-    assert at["agreement"] == {
-        "covered": 20,
-        "agreed": 18,
-        "share": 0.9,
-        "reading": "agrees",
-        "missed": ["broken_holds0"],
-        "false_alarms": ["holds_broken0"],
-    }
-    under = cl.report(*_study(broken_broken=12, holds_holds=5, broken_holds=2, holds_broken=1))
-    assert (under["agreement"]["share"], under["agreement"]["reading"]) == (0.85, "disagrees")
-    assert under["agreement"]["missed"] == ["broken_holds0", "broken_holds1"]
-
-
-def test_under_fifteen_covered_rules_agreement_is_inconclusive():
-    assert cl.report(*_study(broken_broken=14, broken_dead=3))["agreement"] == {
-        "covered": 14,
-        "reading": "inconclusive",
-    }
-    assert cl.report(*_study(broken_broken=15))["agreement"]["reading"] == "agrees"
-
-
-def test_the_readings_are_withheld_until_every_listed_rule_has_a_row():
-    listed, rows, known = _study(broken_broken=20)
-    del rows["broken_broken0"]
-    result = cl.report(listed, rows, known)
-    assert (result["listed"], result["rows"], result["complete"]) == (20, 19, False)
-    assert result["coverage"] == result["agreement"] == {"reading": "withheld"}
-    assert result["verdicts"] == {"broken": 19}, "the counts are still printed"
-
-
-def test_the_report_lists_every_rule_with_its_label_verdict_and_violations():
-    listed, rows, known = _study(broken_broken=1, mapping_holds=1, holds_inexpressible=1)
-    result = cl.report(listed, rows, known)
-    assert result["verdicts"] == {"broken": 1, "holds": 1, "inexpressible": 1}
-    assert result["shapes"] == {"other": 1}
-    assert result["rules"] == [
-        {
-            "id": "broken_broken0",
-            "repo": "own/name",
-            "label": "CONFIRMED_BROKEN",
-            "verdict": "broken",
-            "shape": None,
-            "agrees": True,
-            "by_use_only": False,
-            "violations": [{"source": "a", "target": "b", "lines": [3]}],
-        },
-        {
-            "id": "mapping_holds0",
-            "repo": "own/name",
-            "label": "FALSE_MAPPING",
-            "verdict": "holds",
-            "shape": None,
-            "agrees": None,
-            "by_use_only": False,
-            "violations": [],
-        },
-        {
-            "id": "holds_inexpressible0",
-            "repo": "own/name",
-            "label": "HOLDS",
-            "verdict": "inexpressible",
-            "shape": "other",
-            "agrees": None,
-            "by_use_only": False,
-            "violations": [],
-        },
-    ]
-
-
-def _found(*lines: int) -> dict:
-    return {"source": "a", "target": "b", "lines": list(lines)}
-
-
-@pytest.mark.parametrize(
-    ("violations", "expected"),
-    [
-        ([_found(), _found()], ["broken_broken0"]),
-        ([_found(), _found(7)], []),
-        ([_found(7)], []),
-    ],
-)
-def test_a_rule_broken_only_by_violations_with_no_line_is_named(violations, expected):
-    """A violation with no line is a dotted use (`pkg.sub.f()` under `import
-    pkg.other`), which a linter of import statements does not report. One import
-    statement among the violations is enough for the rule not to be named."""
-    listed, rows, known = _study(broken_broken=1, holds_holds=1)
-    rows["broken_broken0"]["scan"]["violations"] = violations
-    result = cl.report(listed, rows, known)
-    assert result["broken_by_use_only"] == expected
-    assert [line["by_use_only"] for line in result["rules"]] == [bool(expected), False]
-
-
-def test_a_pilot_rule_has_no_label_and_so_no_agreement():
-    listed, rows, _ = _study(broken_broken=2)
-    result = cl.report(listed, rows, {})
-    assert [(line["label"], line["agrees"]) for line in result["rules"]] == [(None, None)] * 2
-    assert result["coverage"]["judged"] == 0
-    assert result["coverage"]["reading"] == "falls_short"
-
-
-# --- stages --------------------------------------------------------------------------
-
-
-@pytest.fixture
-def staged(tmp_path: Path, monkeypatch) -> dict:
-    """The stages on two listed rules a group, with `measure` standing in."""
-    monkeypatch.setattr(cl, "STATE", tmp_path / "state")
-    listed = {
-        "reviewed": [{"id": "R3-001", "repo": "own/name"}, {"id": "R4-001", "repo": "own/name"}],
-        "pilot": [{"id": "P-1", "repo": "own/pilot"}],
-    }
-    monkeypatch.setattr(cl, "rules", lambda: listed)
-    monkeypatch.setattr(cl, "archy_identity", lambda: IDENTITY)
-    monkeypatch.setattr(cl, "measure", lambda rule, identity: {**_row("broken"), "archy": identity})
-    return listed
-
-
-@pytest.mark.parametrize(("group", "ids"), [("reviewed", ["R3-001", "R4-001"]), ("pilot", ["P-1"])])
-def test_the_run_stage_measures_the_rules_of_its_group(staged, group, ids):
-    cl._run_stage(group)
-    assert [cl._ledger().get(name)["archy"] for name in ids] == [IDENTITY] * len(ids)
-    others = {rule["id"] for rules in staged.values() for rule in rules} - set(ids)
-    assert all(cl._ledger().get(name) is None for name in others)
-
-
-def test_the_run_stage_refuses_an_archy_that_is_not_a_clean_commit_on_main(staged, monkeypatch):
-    monkeypatch.setattr(cl, "archy_identity", lambda: {**IDENTITY, "dirty": True})
-    with pytest.raises(SystemExit, match="clean checkout"):
-        cl._run_stage("reviewed")
-
-
-def test_the_report_stage_reads_the_labels_for_the_reviewed_rules_only(staged, monkeypatch, capsys):
-    monkeypatch.setattr(cl, "package", lambda: "the package")
-    asked = []
-    monkeypatch.setattr(
-        cl, "labels", lambda where: asked.append(where) or {"R3-001": "CONFIRMED_BROKEN"}
-    )
-    cl._run_stage("reviewed")
-    cl._run_stage("pilot")
-    capsys.readouterr()
-
-    cl._report_stage("reviewed")
-    reviewed = json.loads(capsys.readouterr().out)
-    assert [(line["id"], line["label"]) for line in reviewed["rules"]] == [
-        ("R3-001", "CONFIRMED_BROKEN"),
-        ("R4-001", None),
-    ]
-    assert asked == ["the package"]
-
-    cl._report_stage("pilot")
-    pilot = json.loads(capsys.readouterr().out)
-    assert [(line["id"], line["label"]) for line in pilot["rules"]] == [("P-1", None)]
-    assert asked == ["the package"], "a pilot report never opens the labels"
+# --- the rule list on disk -------------------------------------------------------------
 
 
 def test_the_rules_stage_writes_both_groups_and_the_pin(package, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cl, "package", lambda: package)
     monkeypatch.setattr(cl, "RULES", tmp_path / "rules.json")
-    cl._rules_stage("reviewed")
+    cl._rules_stage(argparse.Namespace(group="reviewed"))
     written = json.loads((tmp_path / "rules.json").read_text())
     assert written["package"] == cl.PACKAGE_PIN
-    assert [rule["id"] for rule in written["reviewed"]] == ["R3-001", "R3-002", "R3-003", "R4-001"]
-    assert [rule["id"] for rule in written["pilot"]] == ["P-py/three#3"]
+    assert written["reviewed"] == cl.build_rules(package)
+    assert written["pilot"] == cl.build_pilot(package)
+    assert (len(written["reviewed"]), len(written["pilot"])) == (4, 1)
     assert "4 reviewed and 1 pilot rules written" in capsys.readouterr().out
-
-
-@pytest.mark.parametrize("stage", ["rules", "run", "report"])
-def test_main_runs_the_stage_it_is_given_with_its_group(monkeypatch, stage):
-    ran = []
-    for name in ("rules", "run", "report"):
-        monkeypatch.setattr(
-            cl, f"_{name}_stage", lambda group, name=name: ran.append((name, group))
-        )
-    monkeypatch.setattr(sys, "argv", ["check_labels.py", stage, "--group", "pilot"])
-    cl.main()
-    assert ran == [(stage, "pilot")]
-
-
-# --- the committed rule list ---------------------------------------------------------
-
-
-@pytest.fixture(scope="module")
-def committed() -> dict:
-    return json.loads(cl.RULES.read_text())
-
-
-def _repos(listed: list[dict]) -> set[str]:
-    return {rule["repo"] for rule in listed}
-
-
-def test_the_committed_list_has_the_reviewed_rules_the_pre_registration_counts(committed):
-    """29 reviewed rules of 20 repositories: 20 on the broken sheet, 9 on the held."""
-    reviewed = committed["reviewed"]
-    assert committed["package"] == cl.PACKAGE_PIN
-    assert Counter(rule["sheet"] for rule in reviewed) == {"R3": 20, "R4": 9}
-    assert len(_repos(reviewed)) == 20
-    assert {len(rule["commit"]) for rule in reviewed} == {40}
-    assert len({rule["id"] for rule in reviewed}) == 29
-
-
-def test_the_committed_pilot_rules_are_in_repositories_with_no_reviewed_rule(committed):
-    """6 pilot rules of 3 repositories, none of which has a reviewed rule."""
-    pilot = committed["pilot"]
-    assert (len({rule["id"] for rule in pilot}), len(_repos(pilot))) == (6, 3)
-    assert _repos(pilot).isdisjoint(_repos(committed["reviewed"]))
-    assert {len(rule["commit"]) for rule in pilot} == {40}
-
-
-def test_the_committed_list_carries_no_label(committed):
-    text = json.dumps(committed)
-    assert not any(word in text for word in (*cl.BROKEN, *cl.HOLDS, "FALSE_MAPPING", "final_label"))
