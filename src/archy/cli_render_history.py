@@ -348,12 +348,16 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
             + ("  (possibly moved)" if (f.path, f.function, f.smell) in moved else "")
             for f in findings
         )
-    lines.extend(
-        f"  * {w.path}:{w.line} {w.function}: {w.smell} {w.before} -> {w.after} {w.unit}  worsened"
-        for w in smells.worsened
-    )
+    lines.extend(_worsened_lines(smells))
     lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
+
+
+def _worsened_lines(smells: SmellDiff) -> list[str]:
+    return [
+        f"  * {w.path}:{w.line} {w.function}: {w.smell} {w.before} -> {w.after} {w.unit}  worsened"
+        for w in smells.worsened
+    ]
 
 
 def _simulate_partial_line(a) -> str:
