@@ -104,7 +104,8 @@ ARCHY_SNAPSHOT_DESCRIPTION = (
     "baseline score per axis, and the top load-bearing / highest-risk "
     "modules). Read it up front to avoid proposing a cross-layer or "
     "cycle-introducing edit, rather than being told after the diff. "
-    "See the `loop` prompt for full usage."
+    "See the `loop` prompt for full usage. "
+    "`sdp_enabled` false means no SDP check ran, so an empty `sdp_violations` says nothing."
 )
 
 ARCHY_DIFF_DESCRIPTION = (
@@ -146,7 +147,9 @@ ARCHY_DIFF_DESCRIPTION = (
     "`scan_mismatch` lists how the baseline was built differently "
     "from this scan (the graph-semantics number): an added cycle or a score "
     "delta may then come from archy, not the code. A note only. `depth_chain` (as in "
-    "`archy_score`) is set only when the depth axis moved."
+    "`archy_score`) is set only when the depth axis moved. "
+    "`sdp_enabled` false means no SDP check ran on the current tree and `sdp_violations` "
+    "was not compared; `baseline_sdp_enabled` says the same of the baseline (null: unknown)."
 )
 
 ARCHY_SIMULATE_DESCRIPTION = (
@@ -180,7 +183,8 @@ ARCHY_SIMULATE_DESCRIPTION = (
     "axis), and one submodule import (`a.b.c`) also implies edges to its "
     "ancestor packages -- include them in `add` to model it exactly (a "
     "lone submodule edge is a lower bound; see "
-    "docs/research/SIMULATE_ORACLE_EMPIRICS.md)."
+    "docs/research/SIMULATE_ORACLE_EMPIRICS.md). "
+    "`sdp_enabled` false means no SDP check ran, so an empty `sdp_violations` says nothing."
 )
 
 ARCHY_BRIEF_DESCRIPTION = (

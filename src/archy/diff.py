@@ -286,8 +286,6 @@ def snapshot_to_dict(
         out = _findings_only_payload(snap, payload, with_smells=with_smells)
     else:
         payload.update(_full_only(snap))
-        if snap.sdp_enabled is not None:
-            payload["sdp_enabled"] = snap.sdp_enabled
         out = payload
     if snap.receipt is not None:
         out["scan"] = receipt_to_dict(snap.receipt)
@@ -329,6 +327,8 @@ def _full_only(snap: Snapshot) -> dict[str, object]:
     unless `--with-smells` asks for them: body fingerprints change on every edit of
     a flagged function, which would churn a committed baseline."""
     out = score_fields(snap.score, snap.internal_edges)
+    if snap.sdp_enabled is not None:
+        out["sdp_enabled"] = snap.sdp_enabled
     if snap.smells is not None:
         out["smells"] = snap.smells.model_dump(mode="json")
     return out

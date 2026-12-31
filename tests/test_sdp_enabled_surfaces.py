@@ -18,7 +18,9 @@ from archy.simulate import EdgeSpec
 from tests.git_helpers import git, init_git_repo
 
 LAYERS = "layers:\n  p: {modules: [p.**]}\n"
-CONFIGS = {"on": LAYERS + "sdp: {enabled: true}\n", "off": LAYERS, "no config": None}
+ON = LAYERS + "sdp: {enabled: true}\n"
+OFF = LAYERS
+CONFIGS = {"on": ON, "off": OFF, "no config": None}
 RAN = {"on": True, "off": False, "no config": False}
 
 
@@ -63,7 +65,7 @@ def test_a_snapshot_file_says_whether_sdp_ran(case: tuple[Path, bool]):
 
 
 def test_a_findings_only_file_records_no_sdp_at_all(tmp_path: Path):
-    stored = _stored(_project(tmp_path / "repo", CONFIGS["on"]), "--findings-only")
+    stored = _stored(_project(tmp_path / "repo", ON), "--findings-only")
 
     assert "sdp_enabled" not in stored
     assert "sdp_violations" not in stored
@@ -103,9 +105,9 @@ def test_diff_says_whether_sdp_ran_on_each_side(case: tuple[Path, bool]):
 @pytest.fixture
 def switched_off(tmp_path: Path) -> Path:
     """A baseline that checked SDP and found the violation, and a config that no longer does."""
-    root = _project(tmp_path / "repo", CONFIGS["on"])
+    root = _project(tmp_path / "repo", ON)
     assert len(_stored(root)["sdp_violations"]) == 1
-    (root / "archy.yaml").write_text(CONFIGS["off"])
+    (root / "archy.yaml").write_text(OFF)
     return root
 
 
@@ -136,7 +138,7 @@ def test_diff_text_says_sdp_was_not_compared_when_switched_off(switched_off: Pat
 
 
 def test_diff_text_is_silent_about_sdp_when_neither_side_checked_it(tmp_path: Path):
-    root = _project(tmp_path / "repo", CONFIGS["off"])
+    root = _project(tmp_path / "repo", OFF)
     _stored(root)
 
     result = CliRunner().invoke(main, ["diff", str(root), "--baseline", str(root / "base.json")])
@@ -151,7 +153,7 @@ def test_diff_text_is_silent_about_sdp_when_neither_side_checked_it(tmp_path: Pa
     ids=["a violation says it ran", "nothing says"],
 )
 def test_a_baseline_written_before_the_flag(tmp_path: Path, drop: tuple[str, ...], said: object):
-    root = _project(tmp_path / "repo", CONFIGS["on"])
+    root = _project(tmp_path / "repo", ON)
     stored = _stored(root)
     (root / "base.json").write_text(json.dumps({k: v for k, v in stored.items() if k not in drop}))
 
@@ -163,11 +165,11 @@ def test_a_baseline_written_before_the_flag(tmp_path: Path, drop: tuple[str, ...
 
 def test_since_a_ref_that_did_not_check_sdp(tmp_path: Path):
     """The ref's tree is judged by today's rules too, so SDP did run for the baseline."""
-    root = _project(tmp_path / "repo", CONFIGS["off"])
+    root = _project(tmp_path / "repo", OFF)
     init_git_repo(root)
     git(root, "add", "-A")
     git(root, "commit", "-qm", "base")
-    (root / "archy.yaml").write_text(CONFIGS["on"])
+    (root / "archy.yaml").write_text(ON)
 
     report = run_diff(root, since="HEAD").model_dump()
 
@@ -177,12 +179,12 @@ def test_since_a_ref_that_did_not_check_sdp(tmp_path: Path):
 
 def test_since_a_ref_that_did_not_check_sdp_and_had_nothing_to_find(tmp_path: Path):
     """No violation at the ref to show that SDP ran there: the flag has to say it."""
-    root = _project(tmp_path / "repo", CONFIGS["off"])
+    root = _project(tmp_path / "repo", OFF)
     (root / "p" / "b.py").write_text("")  # `b` imports nothing now, so `a -> b` is stable
     init_git_repo(root)
     git(root, "add", "-A")
     git(root, "commit", "-qm", "base")
-    (root / "archy.yaml").write_text(CONFIGS["on"])
+    (root / "archy.yaml").write_text(ON)
 
     report = run_diff(root, since="HEAD").model_dump()
 
@@ -191,7 +193,7 @@ def test_since_a_ref_that_did_not_check_sdp_and_had_nothing_to_find(tmp_path: Pa
 
 
 def test_a_findings_only_baseline_does_not_say_whether_sdp_ran(tmp_path: Path):
-    root = _project(tmp_path / "repo", CONFIGS["on"])
+    root = _project(tmp_path / "repo", ON)
     _stored(root, "--findings-only")
 
     report = run_diff(root, baseline=str(root / "base.json")).model_dump()
@@ -200,7 +202,7 @@ def test_a_findings_only_baseline_does_not_say_whether_sdp_ran(tmp_path: Path):
 
 
 def test_diff_text_has_no_not_compared_line_when_both_sides_checked_sdp(tmp_path: Path):
-    root = _project(tmp_path / "repo", CONFIGS["on"])
+    root = _project(tmp_path / "repo", ON)
     _stored(root)
 
     result = CliRunner().invoke(main, ["diff", str(root), "--baseline", str(root / "base.json")])

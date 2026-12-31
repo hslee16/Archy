@@ -223,11 +223,16 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
         lines.append("# score deltas: not available (the baseline records findings only)")
     else:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))
+    return [*lines, *_sdp_not_compared_lines(result)]
+
+
+def _sdp_not_compared_lines(result: DiffReport) -> list[str]:
+    """Why `sdp_violations` is empty without meaning "nothing changed"."""
     if result.baseline_findings_only:
-        lines.append("# sdp: not compared (the baseline records findings only)")
-    elif result.sdp_enabled is False and result.baseline_sdp_enabled:
-        lines.append("# sdp: not compared (the baseline checked it; `sdp.enabled` is off now)")
-    return lines
+        return ["# sdp: not compared (the baseline records findings only)"]
+    if result.sdp_enabled is False and result.baseline_sdp_enabled:
+        return ["# sdp: not compared (the baseline checked it; `sdp.enabled` is off now)"]
+    return []
 
 
 def _removed_suffix(removed: tuple[str, ...]) -> str:
