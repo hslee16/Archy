@@ -20,7 +20,7 @@ Exit: 0 done | 5 refused (vectors, config, incomplete ledger) | 6 a PR errored |
 
 archy:owns        cmd_calibrate, cmd_emit, cmd_freeze, cmd_score, main, run_prs,
                   universe
-archy:gates       exit 130 (hardcoded)
+archy:gates       exit 130 (config:ledger.is_done)
 """
 
 from __future__ import annotations

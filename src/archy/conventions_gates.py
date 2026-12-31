@@ -115,26 +115,25 @@ def _exit_sites(node: ast.stmt) -> Iterator[_Site]:
 
 
 def _expression_sites(value: ast.expr) -> Iterator[_Site]:
-    """The exit calls a statement's expression makes: whole, short-circuited or chosen.
+    """The exit calls a statement's expression makes: whole, short-circuited or chosen."""
+    for operand, condition in _operands(value):
+        site = _call_site(operand) if isinstance(operand, ast.Call) else None
+        if site is not None:
+            yield site, condition
+
+
+def _operands(value: ast.expr) -> list[tuple[ast.expr, ast.expr | None]]:
+    """Each expression `value` may evaluate, with what decides whether it does.
 
     `return sys.exit(4)` exits like the bare call. In `ok or sys.exit(5)` the
     operands before the call decide whether it runs, and in
     `sys.exit(1) if bad else None` the test does.
     """
-    if isinstance(value, ast.Call):
-        yield from _conditional(value, None)
-    elif isinstance(value, ast.BoolOp):
-        for index, operand in enumerate(value.values):
-            yield from _conditional(operand, _all_of(value.values[:index]))
-    elif isinstance(value, ast.IfExp):
-        for branch in (value.body, value.orelse):
-            yield from _conditional(branch, value.test)
-
-
-def _conditional(value: ast.expr, condition: ast.expr | None) -> Iterator[_Site]:
-    site = _call_site(value) if isinstance(value, ast.Call) else None
-    if site is not None:
-        yield site, condition
+    if isinstance(value, ast.BoolOp):
+        return [(operand, _all_of(value.values[:i])) for i, operand in enumerate(value.values)]
+    if isinstance(value, ast.IfExp):
+        return [(branch, value.test) for branch in (value.body, value.orelse)]
+    return [(value, None)]
 
 
 def _all_of(conditions: list[ast.expr]) -> ast.expr | None:
