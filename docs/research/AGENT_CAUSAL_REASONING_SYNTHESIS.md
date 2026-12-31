@@ -74,8 +74,8 @@ single most quotable claim.
 
 **Causal reasoning is genuinely the weak axis (supports the thesis).** A NeurIPS 2024 benchmark study finds LLMs
 perform "level-1" causal reasoning, essentially pattern recall over causal-sounding language, and
-show "a significant performance drop" on a benchmark built from text the models had not seen. The
-paper's abstract: "LLMs are only capable of performing
+show "a significant performance drop" on a benchmark whose text is, in the paper's words, "fresh
+and nearly unseen" for the models. The paper's abstract: "LLMs are only capable of performing
 shallow (level-1) causal reasoning, primarily attributed to the causal knowledge embedded in their
 parameters, but they lack the capacity for genuine human-like (level-2) causal reasoning"
 ([*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage], arXiv
@@ -87,7 +87,7 @@ transformer autoregression objective is not inherently causal. This is direct em
 Two sources argue that architecture has to be checked explicitly and is not covered by behavioural
 tests. Both are argument, not measurement. [*Architecture Without Architects*][arch-without] (arXiv
 2604.04990) is a position paper that "combines a tool survey with an illustrative case study"; it
-argues that agents make architectural decisions nobody reviews, and proposes that "a conformance
+argues that agents make architectural decisions that almost no one reviews as such, and proposes that "a conformance
 layer could compare the dependency graph of generated code against declared constraints". The
 [Architecture Fitness Function][fitness] page, a pattern-catalogue entry, puts it as "Tests verify
 behavioral correctness; fitness functions verify structural correctness." That agent-written code
@@ -227,8 +227,9 @@ the baseline score per axis, and the top-5 highest-`edit_risk` modules ("treat t
 
 ### 6.C Causal narrative on `archy_impact`  [REFRAME]
 
-The KG-grounding literature is explicit that the graph helps most when it supplies the **"because,"**
-the relationship path, not just the node set. `archy_impact` returns the impacted set; it could also
+This note's reading of the graph-grounding work (§3) is that a graph helps most when it supplies
+the **"because,"** the relationship path, not just the node set; the cited papers do not test that
+directly. `archy_impact` returns the impacted set; it could also
 return the **shortest import path** from the changed module to each high-value impacted module, with
 line numbers (the data is already on the edges). "Editing `auth.tokens` can affect `billing.invoice`
 *because* `billing.invoice -> auth.session -> auth.tokens` (lines 12, 47)." That converts a retrieval
@@ -399,8 +400,9 @@ distinction between "needs evidence" and "needs filing" stays clear.
    state). The empirical work (commit-size normalization plus a threshold sweep to drive the
    false-positive rate low) is the gate.
 3. **The KG-grounding evidence is about factual QA, not code dependency graphs.** The papers cited in
-   §3-§4 (arXiv 2502.13247, 2602.05665) ground reasoning in knowledge graphs to improve multi-hop QA
-   and reduce hallucination. The transfer to *code* dependency graphs is plausible but unverified in
+   §3-§4 are about knowledge graphs: arXiv 2502.13247 measures accuracy on a graph-reasoning
+   benchmark, and arXiv 2602.05665 is a survey that asserts, without measuring, gains in multi-hop
+   reasoning and less hallucination. The transfer to *code* dependency graphs is plausible but unverified in
    that literature; question 1 above is how archy would actually test the transfer on itself.
 
 ### Capture-able follow-ups (proposals filed as a result of this note)
@@ -435,7 +437,7 @@ Source articles:
 
 Causal reasoning in LLMs:
 
-- [*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage] (arXiv 2506.21215)
+- [*Unveiling Causal Reasoning in Large Language Models: Reality or Mirage?*][mirage] (arXiv 2506.21215, NeurIPS 2024)
 
 Grounding reasoning in external structured graphs:
 
@@ -454,12 +456,12 @@ Benchmark-to-production gap:
 
 Human review burden for AI-authored changes:
 
-- [*These Aren't the Reviews You're Looking For: How Humans Review AI-Generated Pull Requests*][reviews] (arXiv 2605.02273)
-- [*Early-Stage Prediction of Review Effort in AI-Generated Pull Requests*][effort] (arXiv 2601.00753, MSR 2026)
+- [*These Aren't the Reviews You're Looking For: How Humans Review AI-Generated Pull Requests*][reviews] (arXiv 2605.02273, EASE 2026)
+- [*Early-Stage Prediction of Review Effort in AI-Generated Pull Requests*][effort] (arXiv 2601.00753 v3, the corrected version of the MSR 2026 paper)
 
 Counter-evidence (agents can maintain systems with rigorous process):
 
-- [*Agentic Refactoring: An Empirical Study of AI Coding Agents*][agentic-refactor] (arXiv 2511.04824)
+- [*Agentic Refactoring: An Empirical Study of AI Coding Agents*][agentic-refactor] (arXiv 2511.04824 v2, TOSEM)
 - [Mason, *AI Coding Agents in 2026: Coherence Through Orchestration, Not Autonomy*][mason]
 
 archy's own prior synthesis (this note builds on, does not replace):
@@ -478,7 +480,7 @@ archy's own prior synthesis (this note builds on, does not replace):
 [fitness]: https://aipatternbook.com/architecture-fitness-function
 [tianpan]: https://tianpan.co/blog/2026-04-09-agentic-coding-production-swebench-gap
 [reviews]: https://arxiv.org/html/2605.02273v1
-[effort]: https://arxiv.org/pdf/2601.00753
+[effort]: https://arxiv.org/abs/2601.00753v3
 [agentic-refactor]: https://arxiv.org/abs/2511.04824v2
 [mason]: https://mikemason.ca/writing/ai-coding-agents-jan-2026/
 [linearb]: https://linearb.io/resources/software-engineering-benchmarks-report
