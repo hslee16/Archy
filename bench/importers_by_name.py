@@ -1,0 +1,535 @@
+#!/usr/bin/env python
+"""When a name leaves its module, does a list of its importers name what breaks (#1722)?
+
+The pre-registration is `docs/research/IMPORTERS_BY_NAME_PREREG.md`; nothing here
+decides what a number means. The sample is top-level names of archy's own
+modules, fixed in `bench/importers_by_name_sample.json`. For each one, in a
+checkout of archy that is used for nothing else:
+
+1. the prototype lister (`bench/importers_lister.py`) and a word `grep` are run
+   on the files as they are;
+2. the name is taken away from its module (its definition is renamed, which is
+   what every importer sees when a definition moves);
+3. the type checker and the whole test suite are run, and each failure that
+   names the missing name gives a broken place;
+4. the checkout is put back.
+
+Usage:
+    uv run python bench/importers_by_name.py sample --tree DIR   # rewrite the sample file
+    uv run python bench/importers_by_name.py run --tree DIR      # resumes; one ledger row a name
+    uv run python bench/importers_by_name.py run --tree DIR --group pilot
+    uv run python bench/importers_by_name.py report
+
+No agent time is spent. `run` exits 1 when a name is left with an error and 130
+when interrupted; run it again for both.
+
+archy:owns        baseline, failures, identity, key, main, measure, pool, renamed,
+                  report, sample, sources, tested, typed, units
+archy:gates       non-zero exit (config:before.values), non-zero exit (hardcoded)
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import json
+import os
+import random
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+from _common import REPO_ROOT, git
+from _supervise import Ledger, run_ledgered
+from importers_lister import CERTAIN, LIKELY, Target, grepped, listed, module_of, statement
+
+STATE = REPO_ROOT / "bench" / "cache" / "importers_by_name"
+SAMPLE = REPO_ROOT / "bench" / "importers_by_name_sample.json"
+SOURCE = "src/archy/"
+SEED = 1722
+SIZES = {"study": 30, "pilot": 5}
+SUFFIX = "__moved"
+# A test run that takes longer than this is a stall, tried again on the next run.
+TEST_LIMIT_SECONDS = 3600
+
+RECALL_AT_LEAST = 0.95
+# The lister beats `grep` when it finds no smaller a share of the broken places
+# than `grep` less this, and lists at most this share of what `grep` lists.
+RECALL_GIVEN_UP = 0.02
+LISTED_AT_MOST_OF_GREP = 0.5
+# Fewer broken places than this over the sample, or fewer names where something
+# broke, and nothing is read.
+BROKEN_AT_LEAST = 50
+NAMES_BROKEN_AT_LEAST = 10
+# Fewer broken places than this that only the tests saw, and the study has not
+# shown the list adds anything to the type checker.
+BEYOND_AT_LEAST = 10
+
+
+# --- the tree ------------------------------------------------------------------------
+
+
+def _git(tree: Path, *args: str) -> str:
+    done = git("-C", str(tree), *args)
+    if done.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed in {tree}: {done.stderr.strip()[-300:]}")
+    return done.stdout
+
+
+def identity(tree: Path) -> dict:
+    """Which archy the names are taken from: the commit of the run's checkout."""
+    return {"commit": _git(tree, "rev-parse", "HEAD").strip()}
+
+
+def sources(tree: Path) -> dict[str, str]:
+    """Every tracked Python file of the tree, by its path."""
+    paths = _git(tree, "ls-files", "*.py").split()
+    return {path: (tree / path).read_text(encoding="utf-8") for path in paths}
+
+
+def _clean(tree: Path) -> None:
+    """Refuse a checkout with anything changed: a name left renamed by a run that
+    was killed would break every later unit."""
+    if _git(tree, "status", "--porcelain", "--untracked-files=no").strip():
+        raise RuntimeError(f"{tree} has changed files; `git checkout -- .` it first")
+
+
+def _restore(tree: Path) -> None:
+    _git(tree, "checkout", "--", ".")
+    for cache in (tree / "src").rglob("__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
+
+
+# --- the sample ----------------------------------------------------------------------
+
+
+DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+
+
+def _named(node: ast.stmt) -> tuple[str, str] | None:
+    """The name a top-level statement gives, and which kind of statement it is."""
+    if isinstance(node, DEFINITIONS):
+        return node.name, "definition"
+    plain = isinstance(node, ast.Assign) and len(node.targets) == 1
+    if plain and isinstance(node.targets[0], ast.Name):
+        return node.targets[0].id, "assignment"
+    return None
+
+
+def _top_level(path: str, text: str) -> list[dict]:
+    """The functions, classes and plainly assigned names at the top of one module,
+    less a name given more than once and the dunder names."""
+    given = [(node.lineno, _named(node)) for node in ast.parse(text).body]
+    found = [(line, *named) for line, named in given if named is not None]
+    once = Counter(name for _, name, _ in found)
+    return [
+        {"path": path, "module": module_of(path), "name": name, "kind": kind, "line": line}
+        for line, name, kind in found
+        if once[name] == 1 and not name.startswith("__")
+    ]
+
+
+WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _mentions(files: dict[str, str]) -> dict[str, set[str]]:
+    """For each word, the files that have it."""
+    found: dict[str, set[str]] = {}
+    for path, text in files.items():
+        for word in set(WORD.findall(text)):
+            found.setdefault(word, set()).add(path)
+    return found
+
+
+def pool(files: dict[str, str]) -> list[dict]:
+    """Every name that could be sampled, in a fixed order: one that another file
+    has as a word. A name nobody else mentions breaks nothing and says nothing
+    about either lister."""
+    mentions = _mentions(files)
+    names = [
+        entry
+        for path, text in sorted(files.items())
+        if path.startswith(SOURCE)
+        for entry in _top_level(path, text)
+    ]
+    return [entry for entry in names if mentions[entry["name"]] - {entry["path"]}]
+
+
+def sample(files: dict[str, str]) -> dict[str, list[dict]]:
+    """A fixed draw from the pool: the study's names, then the pilot's."""
+    drawn = random.Random(SEED).sample(pool(files), sum(SIZES.values()))
+    return {"study": drawn[: SIZES["study"]], "pilot": drawn[SIZES["study"] :]}
+
+
+def units(group: str) -> list[dict]:
+    return json.loads(SAMPLE.read_text())[group]
+
+
+def key(unit: dict) -> str:
+    return f"{unit['module']}:{unit['name']}"
+
+
+# --- taking the name away ------------------------------------------------------------
+
+
+def renamed(text: str, unit: dict) -> str:
+    """The module's text with the name's definition renamed, and nothing else."""
+    lines = text.split("\n")
+    line = lines[unit["line"] - 1]
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(unit['name'])}(?![A-Za-z0-9_])")
+    changed, count = word.subn(unit["name"] + SUFFIX, line, count=1)
+    if count != 1:
+        raise ValueError(f"{key(unit)} is not defined on line {unit['line']} of {unit['path']}")
+    return "\n".join([*lines[: unit["line"] - 1], changed, *lines[unit["line"] :]])
+
+
+# --- what breaks ---------------------------------------------------------------------
+
+DIAGNOSTIC = re.compile(r"^(?P<path>[^:\s]+\.py):(?P<line>\d+):\d+: error\[")
+# A frame as Python prints it, and as pytest prints one of a module that failed
+# to import while tests were collected (always its own short form, whatever --tb says).
+FRAME = re.compile(
+    r'File "(?P<path>[^"]+)", line (?P<line>\d+)|^(?P<short>[^\s:]+\.py):(?P<at>\d+): in ',
+    re.MULTILINE,
+)
+
+
+def typed(tree: Path) -> list[list]:
+    """The lines the type checker reports. The checkout is clean before a name is
+    taken away, so every one is new."""
+    done = subprocess.run(
+        ["uv", "run", "ty", "check", "--output-format", "concise"],
+        cwd=tree,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    found = [DIAGNOSTIC.match(line) for line in done.stdout.splitlines()]
+    return sorted([hit["path"], int(hit["line"])] for hit in found if hit)
+
+
+def _names_the_missing(text: str, name: str) -> bool:
+    """Whether a failure is the missing name itself, and not a test that fails
+    because something it uses could not be imported."""
+    quoted = re.escape(name)
+    said = (
+        rf"cannot import name '{quoted}'",
+        rf"has no attribute '{quoted}'",
+        rf"does not have the attribute '{quoted}'",
+        rf"name '{quoted}' is not defined",
+    )
+    return any(re.search(pattern, text) for pattern in said)
+
+
+def _deepest(text: str, tree: Path) -> list | None:
+    """The last frame of a traceback that is a file of the checkout itself."""
+    inside = []
+    for frame in FRAME.finditer(text):
+        path = Path(os.path.normpath(tree / (frame["path"] or frame["short"])))
+        if path.is_relative_to(tree) and ".venv" not in path.parts:
+            inside.append([str(path.relative_to(tree)), int(frame["line"] or frame["at"])])
+    return inside[-1] if inside else None
+
+
+def failures(report: Path) -> list[str] | None:
+    """The text of every failure and error of a test run; None when the run left
+    no report to read (it never got as far as running a test)."""
+    try:
+        cases = list(ET.parse(report).getroot().iter("testcase"))
+    except (OSError, ET.ParseError):
+        return None
+    found = [child for case in cases for child in case if child.tag in ("failure", "error")]
+    return [f"{child.get('message', '')}\n{child.text or ''}" for child in found]
+
+
+def _run_tests(tree: Path, report: Path) -> None:
+    """The whole suite, in a process group of its own so that a stall is killed
+    whole: a timeout on `uv run` alone leaves the Python under it running."""
+    command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--tb=native"]
+    running = subprocess.Popen(
+        [*command, f"--junitxml={report}"],
+        cwd=tree,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        running.wait(timeout=TEST_LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        os.killpg(running.pid, signal.SIGKILL)
+        running.wait()
+        raise
+
+
+def tested(tree: Path, name: str) -> dict:
+    """What the test suite says: the places where the missing name itself was
+    reached, and how many other failures there were (collateral, or a failure
+    with no frame in the checkout). `aborted` when the run left no report."""
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / "report.xml"
+        _run_tests(tree, report)
+        texts = failures(report)
+    about = [text for text in texts or [] if _names_the_missing(text, name)]
+    places = [place for place in (_deepest(text, tree) for text in about) if place is not None]
+    return {
+        "places": sorted(map(list, {tuple(place) for place in places})),
+        "aborted": texts is None,
+        "failures": len(texts or []),
+        "about_the_name": len(about),
+        "unplaced": len(about) - len(places),
+    }
+
+
+def baseline(tree: Path) -> dict:
+    """The checkout before any name is taken away: it must be clean for both."""
+    _clean(tree)
+    by_test = tested(tree, "")
+    return {"typed": typed(tree), "failures": by_test["failures"], "aborted": by_test["aborted"]}
+
+
+# --- one name ------------------------------------------------------------------------
+
+
+def _statements(files: dict[str, str], places: list[list]) -> list[list]:
+    """Each place as the statement it belongs to."""
+    parsed: dict[str, ast.Module | None] = {}
+    found = set()
+    for path, line in places:
+        if path not in parsed:
+            try:
+                parsed[path] = ast.parse(files[path]) if path in files else None
+            except (SyntaxError, ValueError):
+                parsed[path] = None
+        found.add((path, statement(parsed[path], line)))
+    return sorted(map(list, found))
+
+
+def measure(tree: Path, unit: dict, who: dict) -> dict:
+    """One name's row: what each lister says of the files as they are, and what
+    breaks when the name is gone. The checkout is put back whatever happens."""
+    _clean(tree)
+    files = sources(tree)
+    target = Target(unit["path"], unit["module"], unit["name"], unit["line"])
+    row = {
+        "archy": who,
+        "listed": [list(place) for place in listed(files, target)],
+        "grepped": [list(place) for place in grepped(files, target)],
+    }
+    try:
+        (tree / unit["path"]).write_text(renamed(files[unit["path"]], unit), encoding="utf-8")
+        by_type = typed(tree)
+        by_test = tested(tree, unit["name"])
+    finally:
+        _restore(tree)
+    return {
+        **row,
+        "typed": _statements(files, by_type),
+        "tested": _statements(files, by_test["places"]),
+        "tests": {name: count for name, count in by_test.items() if name != "places"},
+    }
+
+
+# --- reading the rows ----------------------------------------------------------------
+
+
+def _pairs(places: list[list]) -> set[tuple[str, int]]:
+    return {(place[0], place[1]) for place in places}
+
+
+def _sure(row: dict) -> set[tuple[str, int]]:
+    """The listed places the bar is read on: the certain and the likely ones."""
+    return _pairs([place for place in row["listed"] if place[3] in (CERTAIN, LIKELY)])
+
+
+def _line(unit: dict, row: dict) -> dict:
+    """One name: the broken places, and what each lister made of them."""
+    by_type, by_test = _pairs(row["typed"]), _pairs(row["tested"])
+    broken = by_type | by_test
+    ours, theirs = _sure(row), _pairs(row["grepped"])
+    return {
+        "name": key(unit),
+        "kind": unit["kind"],
+        "broken": len(broken),
+        "only_tests_saw": len(by_test - by_type),
+        "only_tests_saw_and_listed": len((by_test - by_type) & ours),
+        "listed": len(ours),
+        "listed_and_broken": len(ours & broken),
+        "grepped": len(theirs),
+        "grepped_and_broken": len(theirs & broken),
+        "missed": sorted(map(list, broken - ours)),
+        "missed_by_grep": sorted(map(list, broken - theirs)),
+        "found_only_as_possible": len((broken - ours) & _pairs(row["listed"])),
+        "tests": row["tests"],
+    }
+
+
+def _share(part: int, whole: int) -> float | None:
+    return round(part / whole, 4) if whole else None
+
+
+def _total(lines: list[dict], name: str) -> int:
+    return sum(line[name] for line in lines)
+
+
+def _against_grep(recall: float, by_grep: float, of_grep: float) -> str:
+    """Whether the lister keeps up with `grep` and lists at most half as much."""
+    keeps_up = recall >= by_grep - RECALL_GIVEN_UP
+    return "beats" if keeps_up and of_grep <= LISTED_AT_MOST_OF_GREP else "does_not"
+
+
+def _readings(lines: list[dict]) -> dict:
+    """The two pre-registered readings, from the pooled counts."""
+    broken, ours, theirs = (_total(lines, name) for name in ("broken", "listed", "grepped"))
+    recall = _share(_total(lines, "listed_and_broken"), broken)
+    by_grep = _share(_total(lines, "grepped_and_broken"), broken)
+    of_grep = _share(ours, theirs)
+    if None in (recall, by_grep, of_grep):
+        return {"recall": "nothing_broke", "against_grep": "nothing_broke"}
+    return {
+        "recall_share": recall,
+        "recall": "lists_what_breaks" if recall >= RECALL_AT_LEAST else "misses",
+        "grep_recall_share": by_grep,
+        "listed_of_grepped": of_grep,
+        "precision": _share(_total(lines, "listed_and_broken"), ours),
+        "grep_precision": _share(_total(lines, "grepped_and_broken"), theirs),
+        "against_grep": _against_grep(recall, by_grep, of_grep),
+    }
+
+
+def _floored(lines: list[dict]) -> dict:
+    """The two readings, or `inconclusive` for both when the sample broke too
+    little to read them. The shares are given either way."""
+    read = _readings(lines)
+    names = sum(line["broken"] > 0 for line in lines)
+    enough = _total(lines, "broken") >= BROKEN_AT_LEAST and names >= NAMES_BROKEN_AT_LEAST
+    if enough or "recall_share" not in read:
+        return read
+    return {**read, "recall": "inconclusive", "against_grep": "inconclusive"}
+
+
+def _beyond(lines: list[dict]) -> dict:
+    """The third reading: the broken places the type checker did not report, which
+    are what a list adds for someone who already has the checker."""
+    places = _total(lines, "only_tests_saw")
+    listed = _total(lines, "only_tests_saw_and_listed")
+    if places < BEYOND_AT_LEAST:
+        return {"places": places, "listed": listed, "reading": "not_shown"}
+    share = round(listed / places, 4)
+    reading = "adds_to_the_checker" if share >= RECALL_AT_LEAST else "misses"
+    return {"places": places, "listed": listed, "recall_share": share, "reading": reading}
+
+
+def _measured(listed_units: list[dict], rows: dict[str, dict]) -> dict:
+    """Which names have a row, and which of those the tests said nothing of."""
+    have = [unit for unit in listed_units if key(unit) in rows]
+    builds = [rows[key(unit)]["archy"] for unit in have]
+    return {
+        "names": len(listed_units),
+        "rows": len(have),
+        "complete": len(have) == len(listed_units),
+        "tests_aborted": [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]],
+        "archy": [build for index, build in enumerate(builds) if build not in builds[:index]],
+    }
+
+
+def _unbroken(lines: list[dict]) -> dict:
+    """The names where nothing broke, and those of them whose tests failed all
+    the same: something uses the name in a way this study cannot put on a line."""
+    quiet = [line for line in lines if not line["broken"]]
+    return {
+        "names_where_nothing_broke": len(quiet),
+        "failed_with_no_place": [line["name"] for line in quiet if line["tests"]["failures"]],
+    }
+
+
+COUNTS = ("broken", "only_tests_saw", "listed", "grepped", "found_only_as_possible")
+
+
+def report(listed_units: list[dict], rows: dict[str, dict]) -> dict:
+    """The numbers the pre-registration names, and every name with its counts.
+    Until every name has a row only the count of rows is given. A name whose test
+    run left no report is named and is in no number: what the tests would have
+    said of it is not known. A name whose tests failed while neither the type
+    checker nor a failure gave a place is named too: something uses it in a way
+    this study cannot put on a line, and it counts as a name where nothing broke."""
+    said = _measured(listed_units, rows)
+    if not said["complete"]:
+        return {**said, "reading": "withheld"}
+    read = [unit for unit in listed_units if key(unit) not in said["tests_aborted"]]
+    lines = [_line(unit, rows[key(unit)]) for unit in read]
+    return {
+        **said,
+        **{name: _total(lines, name) for name in COUNTS},
+        **_unbroken(lines),
+        **_floored(lines),
+        "where_something_broke": _floored([line for line in lines if line["broken"]]),
+        "beyond_the_checker": _beyond(lines),
+        "lines": lines,
+    }
+
+
+# --- stages --------------------------------------------------------------------------
+
+
+def _ledger() -> Ledger:
+    return Ledger(STATE / "ledger.jsonl")
+
+
+def _rows(listed_units: list[dict]) -> dict[str, dict]:
+    ledger = _ledger()
+    return {key(unit): row for unit in listed_units if (row := ledger.get(key(unit)))}
+
+
+def _sample_stage(args: argparse.Namespace) -> None:
+    tree = Path(args.tree)
+    _clean(tree)
+    drawn = {"archy": identity(tree), **sample(sources(tree))}
+    SAMPLE.write_text(json.dumps(drawn, indent=1) + "\n")
+    print(f"{len(drawn['study'])} study and {len(drawn['pilot'])} pilot names written")
+
+
+def _run_stage(args: argparse.Namespace) -> None:
+    """Every name of the group, in the checkout the sample was drawn from, after
+    a check that the checkout is clean for the type checker and the tests."""
+    tree = Path(args.tree).resolve()
+    pinned = json.loads(SAMPLE.read_text())["archy"]
+    if identity(tree) != pinned:
+        raise SystemExit(f"{tree} is not at {pinned['commit']}, where the sample was drawn")
+    before = baseline(tree)
+    if any(before.values()):
+        raise SystemExit(f"{tree} is not clean before any name is taken away: {before}")
+    run_ledgered(
+        units(args.group),
+        _ledger(),
+        key=key,
+        measure=lambda unit, who: measure(tree, unit, who),
+        identity=lambda: identity(tree),
+    )
+
+
+def _report_stage(args: argparse.Namespace) -> None:
+    listed_units = units(args.group)
+    print(json.dumps(report(listed_units, _rows(listed_units)), indent=2, sort_keys=True))
+
+
+STAGES = {"sample": _sample_stage, "run": _run_stage, "report": _report_stage}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=sorted(STAGES))
+    parser.add_argument("--tree", help="a checkout of archy used for nothing else")
+    parser.add_argument("--group", choices=sorted(SIZES), default="study")
+    args = parser.parse_args()
+    if args.stage != "report" and args.tree is None:
+        parser.error(f"`{args.stage}` needs --tree")
+    STAGES[args.stage](args)
+
+
+if __name__ == "__main__":
+    main()

@@ -53,6 +53,7 @@ archy:owns        Ledger, StallTimeout, SupervisedResult, WallTimeout, run_ledge
                   run_supervised, with_retries
 archy:mirrored-by StallTimeout -> bench.diff_duplicates_run, bench.q1b_run,
                   WallTimeout -> bench.diff_duplicates_run, bench.q1b_run,
+                  run_ledgered -> bench.check_labels, bench.importers_by_name,
                   run_supervised -> bench.diff_duplicates_labeler,
                   bench.diff_duplicates_run, bench.greenfield_run, bench.q1b_run,
                   with_retries -> bench.diff_duplicates_labeler, bench.greenfield_run,

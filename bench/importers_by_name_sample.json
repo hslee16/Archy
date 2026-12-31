@@ -1,0 +1,254 @@
+{
+ "archy": {
+  "commit": "6a61787ffd55968b8a9ef3373a94086c8ba457a2"
+ },
+ "study": [
+  {
+   "path": "src/archy/parse_shadowing.py",
+   "module": "archy.parse_shadowing",
+   "name": "_text",
+   "kind": "definition",
+   "line": 274
+  },
+  {
+   "path": "src/archy/layers_models.py",
+   "module": "archy.layers_models",
+   "name": "ENTRYPOINTS_SOURCE",
+   "kind": "assignment",
+   "line": 47
+  },
+  {
+   "path": "src/archy/since_change.py",
+   "module": "archy.since_change",
+   "name": "config_changed",
+   "kind": "definition",
+   "line": 48
+  },
+  {
+   "path": "src/archy/health.py",
+   "module": "archy.health",
+   "name": "file_findings",
+   "kind": "definition",
+   "line": 376
+  },
+  {
+   "path": "src/archy/graph_resolve.py",
+   "module": "archy.graph_resolve",
+   "name": "_absolute_import",
+   "kind": "definition",
+   "line": 488
+  },
+  {
+   "path": "src/archy/duplicates.py",
+   "module": "archy.duplicates",
+   "name": "_sized_functions",
+   "kind": "definition",
+   "line": 221
+  },
+  {
+   "path": "src/archy/smell_thresholds.py",
+   "module": "archy.smell_thresholds",
+   "name": "HealthRules",
+   "kind": "definition",
+   "line": 140
+  },
+  {
+   "path": "src/archy/mcp_payloads.py",
+   "module": "archy.mcp_payloads",
+   "name": "DSMTooLargePayload",
+   "kind": "definition",
+   "line": 511
+  },
+  {
+   "path": "src/archy/mcp_payloads.py",
+   "module": "archy.mcp_payloads",
+   "name": "GraphSummaryEntry",
+   "kind": "definition",
+   "line": 426
+  },
+  {
+   "path": "src/archy/gitcheckout_overlay.py",
+   "module": "archy.gitcheckout_overlay",
+   "name": "_write",
+   "kind": "definition",
+   "line": 116
+  },
+  {
+   "path": "src/archy/headers.py",
+   "module": "archy.headers",
+   "name": "render_header",
+   "kind": "definition",
+   "line": 234
+  },
+  {
+   "path": "src/archy/score_thresholds.py",
+   "module": "archy.score_thresholds",
+   "name": "TOLERANCE",
+   "kind": "assignment",
+   "line": 11
+  },
+  {
+   "path": "src/archy/contracts_copies.py",
+   "module": "archy.contracts_copies",
+   "name": "foreign_location",
+   "kind": "definition",
+   "line": 29
+  },
+  {
+   "path": "src/archy/smell_diff.py",
+   "module": "archy.smell_diff",
+   "name": "collect_smells_at_ref",
+   "kind": "definition",
+   "line": 111
+  },
+  {
+   "path": "src/archy/smell_thresholds.py",
+   "module": "archy.smell_thresholds",
+   "name": "SMELL_BUMPY",
+   "kind": "assignment",
+   "line": 36
+  },
+  {
+   "path": "src/archy/headers.py",
+   "module": "archy.headers",
+   "name": "MARKER",
+   "kind": "assignment",
+   "line": 53
+  },
+  {
+   "path": "src/archy/cli.py",
+   "module": "archy.cli",
+   "name": "mcp",
+   "kind": "definition",
+   "line": 42
+  },
+  {
+   "path": "src/archy/health_directives.py",
+   "module": "archy.health_directives",
+   "name": "_checked",
+   "kind": "definition",
+   "line": 92
+  },
+  {
+   "path": "src/archy/duplicates.py",
+   "module": "archy.duplicates",
+   "name": "_Candidate",
+   "kind": "definition",
+   "line": 349
+  },
+  {
+   "path": "src/archy/install/paths.py",
+   "module": "archy.install.paths",
+   "name": "copilot_home",
+   "kind": "definition",
+   "line": 85
+  },
+  {
+   "path": "src/archy/dsm_scope.py",
+   "module": "archy.dsm_scope",
+   "name": "narrow_to_scope",
+   "kind": "definition",
+   "line": 30
+  },
+  {
+   "path": "src/archy/cli_render_common.py",
+   "module": "archy.cli_render_common",
+   "name": "_distribution",
+   "kind": "definition",
+   "line": 51
+  },
+  {
+   "path": "src/archy/health_bumps.py",
+   "module": "archy.health_bumps",
+   "name": "_branches",
+   "kind": "definition",
+   "line": 48
+  },
+  {
+   "path": "src/archy/contracts_copies.py",
+   "module": "archy.contracts_copies",
+   "name": "find_spec",
+   "kind": "definition",
+   "line": 61
+  },
+  {
+   "path": "src/archy/diff.py",
+   "module": "archy.diff",
+   "name": "_read_text",
+   "kind": "definition",
+   "line": 342
+  },
+  {
+   "path": "src/archy/cli_app.py",
+   "module": "archy.cli_app",
+   "name": "path_argument",
+   "kind": "definition",
+   "line": 162
+  },
+  {
+   "path": "src/archy/gitlog.py",
+   "module": "archy.gitlog",
+   "name": "NoCommitsError",
+   "kind": "definition",
+   "line": 682
+  },
+  {
+   "path": "src/archy/parse_models.py",
+   "module": "archy.parse_models",
+   "name": "FunctionComplexity",
+   "kind": "definition",
+   "line": 21
+  },
+  {
+   "path": "src/archy/gitcheckout_unfiltered.py",
+   "module": "archy.gitcheckout_unfiltered",
+   "name": "unpack_unfiltered",
+   "kind": "definition",
+   "line": 15
+  },
+  {
+   "path": "src/archy/health_models.py",
+   "module": "archy.health_models",
+   "name": "MODULE_SCOPE",
+   "kind": "assignment",
+   "line": 37
+  }
+ ],
+ "pilot": [
+  {
+   "path": "src/archy/graph_namespace.py",
+   "module": "archy.graph_namespace",
+   "name": "NamespaceGap",
+   "kind": "definition",
+   "line": 32
+  },
+  {
+   "path": "src/archy/cli_git.py",
+   "module": "archy.cli_git",
+   "name": "hotspots",
+   "kind": "definition",
+   "line": 195
+  },
+  {
+   "path": "src/archy/mcp_runs_check.py",
+   "module": "archy.mcp_runs_check",
+   "name": "archy_check",
+   "kind": "definition",
+   "line": 397
+  },
+  {
+   "path": "src/archy/install/base.py",
+   "module": "archy.install.base",
+   "name": "FileAction",
+   "kind": "definition",
+   "line": 355
+  },
+  {
+   "path": "src/archy/conventions_families.py",
+   "module": "archy.conventions_families",
+   "name": "_base_families",
+   "kind": "definition",
+   "line": 47
+  }
+ ]
+}
