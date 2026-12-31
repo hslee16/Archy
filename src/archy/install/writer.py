@@ -64,6 +64,10 @@ class WriteSystem(Protocol):
         """Delete the file. A missing file is a no-op (uninstall is idempotent)."""
         ...
 
+    def remove_empty_dir(self, path: Path) -> bool:
+        """Remove the directory if it is empty. Says whether it is gone."""
+        ...
+
 
 def write_target(path: Path) -> Path:
     """Return where a write to ``path`` lands: a symlink's target, else ``path``.
@@ -183,6 +187,15 @@ class RealWriteSystem:
             return
         self.removed.append(path)
 
+    def remove_empty_dir(self, path: Path) -> bool:
+        # `rmdir` is the test: it refuses a directory with anything in it, a
+        # link to one, and one this user may not change.
+        try:
+            path.rmdir()
+        except OSError:
+            return False
+        return True
+
     def write_text(self, path: Path, content: str) -> None:
         target = write_target(path)
         # A private directory keeps the temp on the target's filesystem and lets
@@ -229,6 +242,9 @@ class DryRunWriteSystem:
     def remove(self, path: Path) -> None:
         self.removed.append(path)
 
+    def remove_empty_dir(self, path: Path) -> bool:
+        return False
+
 
 def _same_file(first: str, second: str) -> bool:
     """Whether two paths are provably one file, which need not exist yet.
@@ -269,6 +285,10 @@ class PendingWrites:
     def write_text(self, path: Path, content: str) -> None:
         self.changes[self._key(path)] = content
 
+    def key(self, path: Path) -> str:
+        """The one name of the file ``path`` leads to, whatever link or case spells it."""
+        return self._key(path)
+
     def _key(self, path: Path) -> str:
         """One key per file. `realpath` keeps the case a link was spelled with,
         so on a case-insensitive disk one file can arrive under two spellings.
@@ -285,3 +305,6 @@ class PendingWrites:
         # Not hidden from later clients: one that reaches the file through its
         # own link has to find it, and decide to delete, or the link stays behind.
         return
+
+    def remove_empty_dir(self, path: Path) -> bool:
+        return False

@@ -244,7 +244,8 @@ def _restored_owned(original: str | None, current: str | None) -> None:
 
 
 def _restored_toml(original: str | None, current: str | None) -> None:
-    if original is None:
+    if original is None or not original.strip():
+        # A file that held nothing goes with archy's entry, as one install made does (#1885).
         assert current is None or not current.strip()
         return
     assert current is not None
@@ -261,7 +262,10 @@ def _restored_json(original: str | None, current: str | None) -> None:
     assert _pruned(has) == _pruned(had)
     if original is None:
         return
-    assert current is not None
+    if current is None:
+        # Only a file that held nothing but empty containers is deleted (#1885).
+        assert _pruned(had) == {}
+        return
     # Nothing to prune means the bytes come back too.
     if has == had:
         assert current == original

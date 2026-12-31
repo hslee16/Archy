@@ -223,6 +223,18 @@ only archy's contribution and keeps the rest of your content (see below for what
 can change in layout). The `archy.mdc` and
 `archy.md` rule files are treated the same way. It deletes Continue's `archy.yaml`,
 which archy owns, and any instruction file that contained nothing but archy's block.
+
+A config file left holding nothing once archy's part is out (`{}`,
+`{"mcpServers": {}}`, `{"mcp": {}}`, a blank `config.toml`) is deleted. With
+`--location local` a directory below the project that this leaves empty is
+removed too, whoever made it, so install then uninstall leaves a clean project
+clean. A global uninstall removes no directory. An emptied JSON or TOML
+config that any client reaches through a link is not deleted: it is written,
+as install does, and the link stays. Uninstall cannot tell a shell that install made from one you had
+yourself, so an empty `{"mcpServers": {}}` of yours that gained archy's entry
+goes too, as does an empty `permissions.allow` in Claude's `settings.json`. A
+file holding anything else of yours, a comment in `config.toml` included, stays.
+
 Uninstall is idempotent: running it on a clean machine does nothing.
 
 It leaves a customised `archy` server entry, or an edited Continue `archy.yaml`,
@@ -241,7 +253,10 @@ A file that would not change is neither written nor listed, by install or
 uninstall, so it stays byte-for-byte. A file that does change can differ in
 layout beyond archy's part:
 
-- A JSON file is rewritten with two-space indentation.
+- A JSON file is written with the indent of its first indented line (spaces or
+  tabs) at every level, one item per line, and keeps whether it ends in a
+  newline. One with no indented line, such as a file written on a single line,
+  is laid out again with two spaces.
 - Line endings become the platform's own, so a CRLF file becomes LF on macOS and
   Linux.
 - Codex's `config.toml` is edited in place, so its comments survive install and
