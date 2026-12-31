@@ -96,6 +96,23 @@ def overlay_unarchived(repo: Path, ref: str, into: Path, project: Path) -> None:
     )
     for name in [*ignored, *(f"{sub}/" for sub in submodules)]:
         _copy_from_disk(repo, name, into, skips)
+    for name in tracked:
+        _copy_link_target(repo, name, into)
+
+
+def _dangles(path: Path) -> bool:
+    return path.is_symlink() and not path.exists()
+
+
+def _copy_link_target(repo: Path, name: str, into: Path) -> None:
+    """Copy the file a tracked link points at when a skipped directory left the link
+    dangling, so that the scan does not report a link that is fine."""
+    link = into / name
+    if not name.endswith((".py", ".pyi")) or not _dangles(link):
+        return
+    with contextlib.suppress(OSError, ValueError, RuntimeError):
+        target = (repo / name).resolve(strict=True).relative_to(repo.resolve())
+        _copy_from_disk(repo, target.as_posix(), into)
 
 
 def _tree_entries(repo: Path, ref: str) -> tuple[list[str], list[str]]:

@@ -87,3 +87,16 @@ def test_an_excluded_directory_of_a_nested_repository_is_not_copied(tmp_path: Pa
     files, _ = _checked_out(repo, monkeypatch)
 
     assert files == {"pkg/a.py", "gen/lib/ok.py"}
+
+
+def test_a_tracked_link_into_an_excluded_directory_does_not_dangle(tmp_path: Path, monkeypatch):
+    repo = tmp_path
+    init_git_repo(repo)
+    _write(repo, {".gitignore": "cache/\n", "archy.yaml": CONFIG, "pkg/a.py": ""})
+    _write(repo, {"cache/real.py": "x = 1\n"})
+    (repo / "pkg" / "link.py").symlink_to("../cache/real.py")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+
+    with checkout_at(repo, "HEAD") as base:
+        assert (base / "pkg" / "link.py").read_text() == "x = 1\n"
