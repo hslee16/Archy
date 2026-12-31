@@ -24,9 +24,9 @@ from archy.depth_chain import DepthChain
 from archy.diff import (
     CapturedSnapshot,
     DiffReport,
-    sdp_not_compared,
 )
 from archy.diff_models import removed_of
+from archy.diff_sdp import sdp_not_compared
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names

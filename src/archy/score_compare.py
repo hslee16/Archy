@@ -29,10 +29,10 @@ from archy.diff import (
     DiffReport,
     Snapshot,
     compute_diff,
-    sdp_not_compared,
     take_snapshot,
 )
 from archy.diff_models import LoadPair, ScanOptions
+from archy.diff_sdp import sdp_not_compared
 from archy.gitcheckout import RefScanError
 from archy.gitlog import is_ancestor_of_head, require_commit
 from archy.graph_assemble import zero_modules_reason

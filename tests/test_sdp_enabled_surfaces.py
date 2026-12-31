@@ -285,3 +285,13 @@ def test_diff_text_does_not_say_an_unknown_baseline_checked_sdp(tmp_path: Path):
 
     assert result.exit_code == 0, result.output
     assert "sdp" not in result.output
+
+
+def test_diff_text_says_why_a_findings_only_baseline_has_no_sdp(tmp_path: Path):
+    root = _project(tmp_path / "repo", ON)
+    _stored(root, "--findings-only")
+
+    result = CliRunner().invoke(main, ["diff", str(root), "--baseline", str(root / "base.json")])
+
+    assert result.exit_code == 0, result.output
+    assert "# sdp: not compared (the baseline records findings only)" in result.output
