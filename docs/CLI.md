@@ -16,7 +16,7 @@ Some inputs a repository controls are refused or skipped, custom contract types 
 |---|---|
 | Inspection | `archy graph`, `archy cycles` |
 | CI governance | `archy check` (reads `archy.yaml`; `--contracts` nests the transitive import-linter verdict in the same output, reported, never gated) |
-| Transitive contracts | `archy contracts` (reads `.importlinter`, `setup.cfg` or `pyproject.toml` (canonical) or falls back to `archy.yaml`; requires `archy[contracts]`) |
+| Transitive contracts | `archy contracts` (reads `.importlinter`, `setup.cfg`, `pyproject.toml` or `importlinter.toml` (canonical) or falls back to `archy.yaml`; requires `archy[contracts]`) |
 | One-shot score | `archy score` |
 | Trended score | `archy score --record` + `archy trend` |
 | Refactor priority | `archy hotspots` (CC x git churn; `--functions FILE` ranks the functions inside one file by complexity x commits behind their lines, via `git blame`), `archy what-to-refactor-next` (`--lens fused\|behavioral\|structural`, default fused hotspots + edit-risk) |

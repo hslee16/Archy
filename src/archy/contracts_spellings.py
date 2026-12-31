@@ -112,8 +112,12 @@ def forbidden_contracts(
 def _reject_shared(
     rule: ForbidRule, sources: Translation, targets: Translation, modules: Collection[str]
 ) -> None:
-    """import-linter refuses a contract whose sides share a module, and says neither
-    which module nor which rule (#1586).
+    """Refuse a rule whose sides share a module, naming the module and the rule.
+
+    import-linter before 2.18 refuses such a contract and says neither (#1586). From
+    2.18 it checks the pair, leaving out imports inside the part they share. archy
+    refuses on every version, so the verdict of a derived contract does not depend
+    on which import-linter is installed (#1793).
     """
     shared = _covered(sources.expressions, modules) & _covered(targets.expressions, modules)
     if shared:
