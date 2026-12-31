@@ -230,7 +230,7 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     including when git is unavailable or PATH is outside a work tree.
     """
     resolved = [path / f for f in files]
-    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not _on_disk(resolved[i])]
+    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not resolved[i].exists()]
     if not missing:
         return resolved
     project = path.resolve()

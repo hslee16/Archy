@@ -110,6 +110,14 @@ def test_affected_since_lists_a_removed_name_too_long_for_the_disk(removed_long_
     assert f"pkg/{LONG}.py" in result.output
 
 
+def test_a_name_too_long_piped_in_is_refused_in_one_line(removed_long_name: Path):
+    """Only `--since` reads such a name as absent. One handed over on stdin is an
+    argument like any other, and gets the refusal an argument gets."""
+    result = CliRunner().invoke(main, ["affected", "t", "--stdin"], input=f"pkg/{LONG}.py\n")
+
+    assert _refused(result).startswith(f"Error: {TOO_LONG}: ")
+
+
 def test_health_since_answers_across_such_a_commit(removed_long_name: Path):
     result = _run("health", "t", "--since", "HEAD~1")
 
