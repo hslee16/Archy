@@ -70,6 +70,9 @@ from archy.strict_scope import checked_findings, coverage_line, layers_not_check
 
 # A new tangle can carry many edges; the reason lists this many, then a count.
 _MAX_EDGES_SHOWN = 10
+# One line carries them all, so a large tangle set must not run to thousands of
+# characters; the payload lists every one.
+_MAX_GROWN_ON_PASS_LINE = 3
 
 
 class StrictEdge(BaseModel):
@@ -112,10 +115,11 @@ class GrownCycle(BaseModel):
 
     @property
     def detail(self) -> str:
+        # The new modules first: after a rename the two sizes are the same.
         return (
-            f"a carried cycle has {len(self.modules)} modules where the baseline's had "
-            f"{self.baseline_size} (not in the baseline: "
-            f"{_shown_or_count(list(self.new_modules), 'modules')})"
+            f"a carried cycle holds {len(self.new_modules)} module(s) not in the baseline: "
+            f"{_shown_or_count(list(self.new_modules), 'modules')} "
+            f"({len(self.modules)} modules; the baseline's had {self.baseline_size})"
         )
 
 
@@ -190,7 +194,9 @@ class StrictVerdict(BaseModel):
     def _pass_line(self, carried: str) -> str:
         not_checked = self.layers_not_checked
         checked = checked_findings(layers=not_checked is None, required=bool(self.required_rules))
-        grown = [cycle.detail for cycle in self.grown_cycles]
+        grown = [cycle.detail for cycle in self.grown_cycles[:_MAX_GROWN_ON_PASS_LINE]]
+        if unsaid := len(self.grown_cycles) - len(grown):
+            grown.append(f"+{unsaid} more such cycle(s)")
         # "No new cycles" under a report listing one would be read as a
         # contradiction, so say what was carried first.
         none_new = f"no {'other ' if grown else ''}new {checked}"

@@ -109,8 +109,8 @@ def test_new_modules_in_a_carried_cycle_are_named_on_the_pass_line():
     assert grown.new_modules == ("new",)
     assert grown.baseline_size == 3
     assert verdict.reason.startswith(
-        "a carried cycle has 4 modules where the baseline's had 3 (not in the baseline: new); "
-        "no other new "
+        "a carried cycle holds 1 module(s) not in the baseline: new "
+        "(4 modules; the baseline's had 3); no other new "
     )
     assert verdict.model_dump()["grown_cycles"] == (
         {"modules": ("a", "b", "c", "new"), "new_modules": ("new",), "baseline_size": 3},
@@ -139,14 +139,40 @@ def test_a_carried_cycle_with_nothing_new_is_not_reported_as_grown(current: Cycl
     assert verdict.reason.startswith("no new ")
 
 
+@pytest.mark.parametrize(("new", "listed"), [(10, True), (11, False)])
+def test_new_modules_are_named_up_to_ten(new: int, listed: bool):
+    names = [f"n{i:02d}" for i in range(new)]
+    ring = ["a", *names]
+    grown = _cycle(*zip(ring, ring[1:] + ring[:1], strict=True))
+
+    reason = _verdict([_ABC], [grown]).reason
+
+    assert ("n00, n01" in reason) is listed
+    assert (f": {new} modules (" in reason) is not listed
+
+
+@pytest.mark.parametrize(("pairs", "unsaid"), [(3, 0), (5, 2)])
+def test_the_pass_line_names_three_grown_cycles_and_counts_the_rest(pairs: int, unsaid: int):
+    old = [_cycle((f"o{i}", f"p{i}"), (f"p{i}", f"o{i}")) for i in range(pairs)]
+    now = [_cycle((f"o{i}", f"q{i}"), (f"q{i}", f"o{i}")) for i in range(pairs)]
+    known = tuple(m for c in old for m in c.modules)
+
+    verdict = _verdict(old, now, modules=known)
+
+    assert len(verdict.grown_cycles) == pairs
+    assert verdict.reason.count("a carried cycle holds") == 3
+    assert ("more such cycle(s)" in verdict.reason) is bool(unsaid)
+    assert (f"+{unsaid} more" in verdict.reason) is bool(unsaid)
+
+
 def test_a_failing_verdict_still_names_the_grown_cycle():
     grown = _cycle(("d", "new"), ("new", "d"))
     verdict = _verdict([_DE], [grown, _cycle(("x", "y"), ("y", "x"))])
 
     assert verdict.passed is False
     assert (
-        "\n  also: a carried cycle has 2 modules where the baseline's had 2 "
-        "(not in the baseline: new)" in verdict.reason
+        "\n  also: a carried cycle holds 1 module(s) not in the baseline: new "
+        "(2 modules; the baseline's had 2)" in verdict.reason
     )
 
 
