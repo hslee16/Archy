@@ -45,6 +45,7 @@ layers:
     modules:
       - "archy.parse_models"
       - "archy.parse_shadowing"
+      - "archy.parse_strings"
       - "archy.parser"
       - "archy.complexity"
   graph:
