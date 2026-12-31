@@ -12,6 +12,7 @@ import json
 import sys
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Literal
 
 import click
 import networkx as nx
@@ -33,9 +34,9 @@ from archy.cli_render_check import (
     _reach_violations_to_text,
     _sdp_violations_to_json,
     _sdp_violations_to_text,
-    _unverified_forbid_rules,
     _violations_to_json,
     _violations_to_text,
+    cli_handoff,
 )
 from archy.cli_render_github import check_annotations, github_lines, inert_text
 from archy.cli_render_history import _namespace_gap_lines, _namespace_gaps_to_json
@@ -44,6 +45,7 @@ from archy.contracts import (
     ContractsNotAvailable,
     run_contracts,
 )
+from archy.forbid_handoff import no_verdict
 from archy.graph import build_graph
 from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import LayerConfigError
@@ -261,7 +263,7 @@ def _check_transitive(run: _CheckRun) -> tuple[bool, str | None]:
         return False, f"{reason} {skipped}" if reason else skipped
     if no_rules_reason := run.config.no_rules_reason():
         if reason is None and (error := _no_verdict_error(run.contracts)) is not None:
-            reason = f"`--contracts` produced no transitive verdict ({error})."
+            reason = no_verdict(cli_handoff("check").flag, error)
         reason = f"{no_rules_reason}." + (f" {reason}" if reason else "")
     return checked, reason
 
@@ -482,6 +484,7 @@ def _transitive_unverified_reason(
     no_verdict_error: str | None = None,
     unverifiable: int = 0,
     no_contracts: str | None = None,
+    command: Literal["check", "brief"] = "check",
 ) -> str | None:
     """The text handoff's reason, for a reader that cannot parse prose.
 
@@ -513,15 +516,9 @@ def _transitive_unverified_reason(
         )
     if config is None or coverage is None:
         return None
-    stem = _unverified_forbid_rules(config, coverage, violations)
-    if stem is None:
+    unverified = cli_handoff(command).unverified(config, coverage, violations)
+    if unverified is None:
         return None
     if no_verdict_error is not None:
-        return (
-            f"{stem} and still unverified: `--contracts` produced no transitive verdict "
-            f"({no_verdict_error})."
-        )
-    return (
-        f"{stem}, but this check governs too little of the graph to verify them; "
-        "`--contracts` evaluates them transitively via import-linter."
-    )
+        return unverified.without_verdict(no_verdict_error)
+    return unverified.sentence

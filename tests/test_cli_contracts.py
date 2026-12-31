@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from unittest.mock import Mock
 
+import pytest
 from click.testing import CliRunner
 
 from archy.cli import (
@@ -280,11 +281,11 @@ def test_brief_contracts_omits_the_contracts_handoff(tmp_path: Path, monkeypatch
 
     plain = CliRunner().invoke(main, ["brief", str(root)])
     assert plain.exit_code == 0, plain.output
-    assert "`archy check --contracts` evaluates them" in plain.output
+    assert "`archy brief --contracts` evaluates them" in plain.output
 
     with_contracts = CliRunner().invoke(main, ["brief", str(root), "--contracts"])
     assert with_contracts.exit_code == 0, with_contracts.output
-    assert "`archy check --contracts` evaluates them" not in with_contracts.output
+    assert "--contracts` evaluates them" not in with_contracts.output
     assert "# contracts: no verdict (no contracts config found)" in with_contracts.output
 
 
@@ -302,3 +303,20 @@ def test_brief_lists_empty_layers_in_blind_spots(tmp_path: Path):
     result = CliRunner().invoke(main, ["brief", str(root)])
     assert result.exit_code == 0, result.output
     assert "layers present: 2 of 3 declared; empty: workers" in result.output
+
+
+@pytest.mark.parametrize("command", ["check", "brief"])
+def test_the_no_verdict_reason_names_the_flag_that_was_passed(
+    tmp_path: Path, monkeypatch, command: str
+):
+    """Written out in full: `brief` used to borrow `check`'s sentence, which named a
+    bare `--contracts` and so never said which command had been asked (#1876)."""
+    _stub_run_contracts_raising(monkeypatch, ContractsConfigError("no contracts config found"))
+    root = _make_uncovered_forbid_project(tmp_path)
+
+    payload = _invoke_json([command, str(root), "--contracts", "--format", "json"])
+
+    assert payload["transitive_unverified_reason"] == (
+        f"1 forbid rule declared and still unverified: `archy {command} --contracts` "
+        "produced no transitive verdict (no contracts config found)."
+    )
