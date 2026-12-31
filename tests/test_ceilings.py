@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import sys
 import urllib.error
@@ -20,7 +21,12 @@ _spec.loader.exec_module(script)
 
 PROJECT = {
     "project": {
-        "dependencies": ["click>=8.1", "mcp>=1.28.1,<3", "Pinned<=4"],
+        "dependencies": [
+            "click>=8.1",
+            "mcp>=1.28.1,<3",
+            "Pinned<=4",
+            "local @ https://example.com/local-1<3.whl",
+        ],
         "optional-dependencies": {
             "contracts": [
                 "import-linter>=2.11,<2.16 ; python_version < '3.11'",
@@ -36,9 +42,10 @@ PROJECT = {
 
 
 def test_the_ceilings_are_the_exclusive_upper_bounds_and_the_highest_per_package():
-    # click has no upper bound and `<=4` is inclusive, so neither is a ceiling.
-    # import-linter: 2.19, the higher of its two declarations, and not 3.11,
-    # which is the marker's number. grimp: 4.0, the tighter bound of one line.
+    # click has no upper bound, `<=4` is inclusive, and the `<3` of `local` is
+    # part of a URL, so none of those is a ceiling.
+    # import-linter: 2.19, the highest of its declarations (the marker's quoted
+    # 3.11 is not a bound). grimp: 4.0, the tighter bound of one line.
     assert script.ceilings(PROJECT) == {"mcp": (3,), "import-linter": (2, 19), "grimp": (4, 0)}
 
 
@@ -86,11 +93,21 @@ def test_archy_s_own_ceilings_are_found():
     """Were the parse to find none, the weekly job would pass having checked nothing."""
     own = script.ceilings(script.tomllib.loads(script.PYPROJECT.read_text(encoding="utf-8")))
     assert {"mcp", "import-linter"} <= set(own)
-    assert all(len(ceiling) >= 1 for ceiling in own.values())
+    assert script.DECLINED.keys() <= own.keys(), "a declined package that has no ceiling"
 
 
 @pytest.mark.parametrize(
-    "failure", [urllib.error.URLError("down"), TimeoutError(), KeyError("info"), ValueError("x")]
+    "failure",
+    [
+        urllib.error.URLError("down"),
+        TimeoutError(),
+        ConnectionResetError(),
+        http.client.RemoteDisconnected("closed"),
+        http.client.IncompleteRead(b""),
+        KeyError("info"),
+        ValueError("x"),
+        TypeError("version is null"),
+    ],
 )
 def test_pypi_not_answering_is_its_own_exit_code_not_a_pass(failure, capsys):
     def newest(name: str) -> str:
@@ -98,3 +115,27 @@ def test_pypi_not_answering_is_its_own_exit_code_not_a_pass(failure, capsys):
 
     assert script.main(newest) == 2
     assert "PyPI" in capsys.readouterr().err
+
+
+def test_one_package_spelled_three_ways_is_one_ceiling():
+    project = {
+        "project": {"dependencies": ["Import_Linter<2", "import.linter<4", "import-linter<3"]}
+    }
+    assert script.ceilings(project) == {"import-linter": (4,)}
+
+
+def test_a_declined_release_is_passed_over_and_the_next_one_is_reported():
+    """Without this the job stays red for a ceiling kept on purpose, and a red
+    workflow hides the suite job beside it failing."""
+    newest = {"mcp": "3.0.0", "import-linter": "2.18", "grimp": "3.9"}
+    declined = {"mcp": "3.0.0"}
+
+    assert script.report(PROJECT, newest.__getitem__, declined) == []
+    newest["mcp"] = "3.0.1"
+    [line] = script.report(PROJECT, newest.__getitem__, declined)
+    assert line.startswith("mcp 3.0.1 ") and "DECLINED" in line
+
+
+def test_the_declined_table_is_what_a_run_reads(monkeypatch, capsys):
+    monkeypatch.setattr(script, "DECLINED", {"mcp": "99.0", "import-linter": "99.0"})
+    assert script.main(lambda name: "99.0") == 0

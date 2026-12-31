@@ -30,6 +30,21 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
     runs = [step.get("run", "") for step in job["steps"]]
 
     assert triggers["schedule"], "nothing would run it"
+    # A change to the job or to the script it runs is tried on its own pull request.
+    assert set(triggers["pull_request"]["paths"]) == {
+        ".github/workflows/upstream.yml",
+        "scripts/ceilings.py",
+    }
+    # The whole suite, on the environment just resolved: no marker, no re-sync.
+    assert runs[-1] == "uv run --no-sync pytest -q"
+    assert "continue-on-error" not in job and "if" not in job
+    assert all("continue-on-error" not in step for step in job["steps"])
+    assert set(job["strategy"]["matrix"]["python"]) == {"3.10", "3.12"}
+    assert workflow["permissions"] == {"contents": "read"}
+
+
+def test_the_resolve_step_upgrades_the_lock_and_installs_it_as_rewritten():
+    job = _load("workflows/upstream.yml")["jobs"]["newest"]
     [resolve] = [step for step in job["steps"] if "uv sync" in step.get("run", "")]
     # The commands only: the script's comments name these commands too, and a
     # check on the whole text passed with the upgrade itself removed.
@@ -45,12 +60,6 @@ def test_a_scheduled_job_runs_the_whole_suite_outside_the_lock():
     assert any(line.startswith("grep -E '^(Updated|Added|Removed) '") for line in commands)
     # Each leg installs for its own interpreter, or both would test one.
     assert resolve["env"] == {"UV_PYTHON": "${{ matrix.python }}"}
-    # The whole suite, on the environment just resolved: no marker, no re-sync.
-    assert runs[-1] == "uv run --no-sync pytest -q"
-    assert "continue-on-error" not in job and "if" not in job
-    assert all("continue-on-error" not in step for step in job["steps"])
-    assert set(job["strategy"]["matrix"]["python"]) == {"3.10", "3.12"}
-    assert workflow["permissions"] == {"contents": "read"}
 
 
 def test_dependabot_leaves_alone_the_two_packages_ci_needs_where_the_lock_has_them():
@@ -73,5 +82,6 @@ def test_a_release_above_a_ceiling_is_announced_by_the_weekly_workflow():
     runs = [step["run"] for step in job["steps"] if "run" in step]
 
     assert runs == ["python3 scripts/ceilings.py"]
-    assert "continue-on-error" not in job and "if" not in job
+    # Not after the suite job: a failing suite would then skip the announcement.
+    assert not {"continue-on-error", "if", "needs"} & job.keys()
     assert all("continue-on-error" not in step and "if" not in step for step in job["steps"])

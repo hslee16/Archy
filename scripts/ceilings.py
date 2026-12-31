@@ -6,6 +6,9 @@ that a release above a ceiling (`import-linter<2.19`, `mcp<3`) exists, and the
 people who install archy stay capped below it until somebody happens to look
 (#765, #1889). The weekly workflow runs this; exit 1 names each such package.
 
+A release that was tried and left outside on purpose goes in `DECLINED`, so the
+job is green again and stays quiet until the next release.
+
 Standard library only: it runs on the runner's own Python, before anything is
 installed.
 
@@ -14,10 +17,10 @@ archy:owns        ceilings, main, newest_on_pypi, outside, report
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import sys
-import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -31,6 +34,11 @@ _BELOW = re.compile(r"<\s*(\d+(?:\.\d+)*)")
 _RELEASE = re.compile(r"\d+(?:\.\d+)*")
 
 Version = tuple[int, ...]
+
+# Package (as `ceilings` names it) to the newest release that was looked at and
+# left above the ceiling, with the reason in a comment beside the entry. Only
+# that exact release is passed over: the one after it is reported again.
+DECLINED: dict[str, str] = {}
 
 
 def _version(text: str) -> Version:
@@ -59,13 +67,16 @@ def ceilings(project: dict) -> dict[str, Version]:
     """
     found: dict[str, Version] = {}
     for requirement in _requirements(project):
-        spec = requirement.split(";")[0]
-        name = _NAME.match(spec.strip())
-        bounds = [_version(bound) for bound in _BELOW.findall(spec)]
-        if name is None or not bounds:
+        name = _NAME.match(requirement.strip())
+        # A direct reference (`pkg @ https://...`) has no range at all.
+        if name is None or "@" in requirement:
             continue
-        key = name.group().lower()
-        found[key] = max(found.get(key, ()), min(bounds))
+        # A marker's own `<` is followed by a quote, so it is never read as a bound.
+        bounds = [_version(bound) for bound in _BELOW.findall(requirement)]
+        if bounds:
+            # One key however the name is spelled (PEP 503).
+            key = re.sub(r"[-_.]+", "-", name.group()).lower()
+            found[key] = max(found.get(key, ()), min(bounds))
     return found
 
 
@@ -82,16 +93,19 @@ def newest_on_pypi(name: str) -> str:
         return json.load(reply)["info"]["version"]
 
 
-def report(project: dict, newest: Callable[[str], str]) -> list[str]:
+def report(
+    project: dict, newest: Callable[[str], str], declined: dict[str, str] | None = None
+) -> list[str]:
     """One line for each package whose newest release the declared range leaves out."""
+    declined = DECLINED if declined is None else declined
     lines = []
     for name, ceiling in sorted(ceilings(project).items()):
         latest = newest(name)
-        if outside(_version(latest), ceiling):
+        if outside(_version(latest), ceiling) and declined.get(name) != latest:
             bound = ".".join(str(part) for part in ceiling)
             lines.append(
-                f"{name} {latest} is released, and pyproject.toml stops at <{bound}: "
-                "try it, then widen the range or record why not"
+                f"{name} {latest} is released, and pyproject.toml stops at <{bound}: try it, "
+                "then widen the range, or add it to DECLINED in scripts/ceilings.py with the reason"
             )
     return lines
 
@@ -100,7 +114,8 @@ def main(newest: Callable[[str], str] = newest_on_pypi) -> int:
     project = tomllib.loads(PYPROJECT.read_text(encoding="utf-8"))
     try:
         lines = report(project, newest)
-    except (urllib.error.URLError, TimeoutError, KeyError, ValueError) as error:
+    # OSError covers urllib's own errors, timeouts and dropped connections.
+    except (OSError, http.client.HTTPException, KeyError, ValueError, TypeError) as error:
         print(f"could not learn the newest releases from PyPI: {error}", file=sys.stderr)
         return 2
     for line in lines:
