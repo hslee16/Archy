@@ -54,7 +54,7 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 
-from archy.disk_names import DiskNames
+from archy.disk_names import DiskNames, on_disk
 from archy.gitcmd import GitFailed, TextDone, git_env, run_git_text, scratch_index
 
 # Relative dates that git resolves to approximately "now". A garbage string also
@@ -229,7 +229,7 @@ def resolve_changed_paths(path: Path, files: list[Path]) -> list[Path]:
     including when git is unavailable or PATH is outside a work tree.
     """
     resolved = [path / f for f in files]
-    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not resolved[i].exists()]
+    missing = [i for i, f in enumerate(files) if not f.is_absolute() and not on_disk(resolved[i])]
     if not missing:
         return resolved
     project = path.resolve()
@@ -252,7 +252,7 @@ def _fallback_roots(path: Path) -> list[Path]:
 def _first_inside(project: Path, candidates: list[Path]) -> Path | None:
     """The first candidate that exists and lies inside `project`, else `None`."""
     for candidate in candidates:
-        if candidate.exists() and candidate.resolve().is_relative_to(project):
+        if on_disk(candidate) and candidate.resolve().is_relative_to(project):
             return candidate
     return None
 
@@ -266,10 +266,10 @@ def refuse_files_outside(path: Path, files: list[Path]) -> None:
     """
     project = path.resolve()
     for f in files:
-        if f.is_absolute() or (path / f).exists():
+        if f.is_absolute() or on_disk(path / f):
             continue
         here = Path.cwd() / f
-        if here.exists() and not here.resolve().is_relative_to(project):
+        if on_disk(here) and not here.resolve().is_relative_to(project):
             raise ValueError(
                 f"{f} exists but is outside {path}; pass a file inside the project, "
                 "or point PATH at a directory that contains it."
@@ -564,7 +564,7 @@ def _changed_since(root: Path, ref: str, *, suffix: str) -> ChangedPython:
             present.update(expanded)
             removed.update(gone)
     # `git rm --cached` reports a deletion but leaves the file on disk.
-    removed = {path for path in removed if not (repo / path).exists()}
+    removed = {path for path in removed if not on_disk(repo / path)}
     return ChangedPython(
         present=_project_relative(repo, root, present, suffix),
         removed=_project_relative(repo, root, removed, suffix),
@@ -677,7 +677,9 @@ def _real_then_in_tree(path: Path) -> tuple[Path, ...]:
     # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
     real = Path(os.path.realpath(path))
     in_tree = Path(os.path.realpath(path.parent)) / path.name
-    return (real, in_tree) if real != in_tree and real.is_file() else (real,)
+    # `on_disk` first: a link can name a target too long for the disk (#1873).
+    is_file = on_disk(real) and real.is_file()
+    return (real, in_tree) if real != in_tree and is_file else (real,)
 
 
 def _below(names: DiskNames, base: Path, path: Path) -> str | None:

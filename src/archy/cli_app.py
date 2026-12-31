@@ -30,7 +30,7 @@ from archy.graph_models import LayerConfigError, QualnameCollisionError, ScanToo
 from archy.scan_config import (
     scan_args,
 )
-from archy.state_paths import UnsafeStatePathError
+from archy.state_paths import UnsafeStatePathError, is_unusable_path, unusable_path_message
 
 
 class Refusal(click.ClickException):
@@ -67,17 +67,6 @@ def _scan_warnings_on_stderr() -> Iterator[None]:
         yield
 
 
-_PATH_ERROR_LABELS: dict[type[OSError], str] = {
-    # Such as a scan root that can be listed but not entered (#1099). A
-    # traceback exits 1 too, but reads as a crash in archy.
-    PermissionError: "permission denied",
-    # A file can occupy the .archy directory needed by snapshot or score --record.
-    FileExistsError: "path already exists",
-    IsADirectoryError: "is a directory",
-}
-_UNUSABLE_PATH_ERRORS = tuple(_PATH_ERROR_LABELS)
-
-
 # What a command may raise to say it could not check. Every one is archy's own type,
 # never raised by accident, so each is safe to print as its message: a `ValueError`
 # is not here, because one from a bug would then read as a refusal (#1870).
@@ -110,12 +99,12 @@ class _ArchyGroup(click.Group):
                 return super().invoke(ctx)
         except _REFUSALS as exc:
             raise Refusal(str(exc)) from exc
-        except _UNUSABLE_PATH_ERRORS as exc:
-            raise _unusable_path_refusal(exc) from exc
         except OSError as exc:
-            if exc.errno != errno.EPIPE:
+            if exc.errno == errno.EPIPE:
+                _die_of_broken_pipe()
+            if not is_unusable_path(exc):
                 raise
-            _die_of_broken_pipe()
+            raise Refusal(unusable_path_message(exc)) from exc
 
 
 def _escape_unencodable(exc: UnicodeError) -> tuple[str | bytes, int]:
@@ -141,11 +130,6 @@ def _escape_unencodable_stdout() -> None:
     if isinstance(stdout, io.TextIOWrapper) and stdout.errors in ("strict", "surrogateescape"):
         codecs.register_error("archy-escape", _escape_unencodable)
         stdout.reconfigure(errors="archy-escape")
-
-
-def _unusable_path_refusal(exc: OSError) -> Refusal:
-    label = next(text for kind, text in _PATH_ERROR_LABELS.items() if isinstance(exc, kind))
-    return Refusal(f"{label}: {exc.filename or exc}")
 
 
 def _die_of_broken_pipe() -> None:

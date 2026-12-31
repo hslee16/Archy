@@ -29,6 +29,7 @@ from pathlib import Path
 import networkx as nx
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from archy.disk_names import on_disk
 from archy.graph_hints import hint_unresolved, suggest_modules
 from archy.graph_models import UnresolvedHint
 from archy.impact import (
@@ -487,7 +488,7 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     if path.suffix != ".py":
         return False
     resolved = path.resolve()
-    if resolved.exists():
+    if on_disk(resolved):
         return False
     return _rel_to_root(resolved, project_root.resolve()) is not None
 

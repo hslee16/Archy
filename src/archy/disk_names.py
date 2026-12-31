@@ -6,16 +6,34 @@ lies below the scanned directory is respelled: that directory keeps the caller's
 spelling, which the scanned paths share. The same applies when git reports the
 on-disk case of a directory the caller typed in another case (#1950).
 
-archy:owns        DiskNames
-archy:mirrored-by DiskNames -> archy.coupling, archy.gitlog
+archy:owns        DiskNames, on_disk
+archy:mirrored-by DiskNames -> archy.coupling, archy.gitlog, on_disk -> archy.affected,
+                  archy.gitlog
 """
 
 from __future__ import annotations
 
+import errno
 import os
 import unicodedata
 from collections.abc import Iterable
 from pathlib import Path
+
+
+def on_disk(path: Path) -> bool:
+    """Whether `path` exists, where a name too long for this filesystem does not.
+
+    git stores a path of any length. Before Python 3.14 `exists()` raises for a
+    name the filesystem could never hold; from 3.14 it answers False. This is
+    the 3.14 answer on every version, for names archy did not take from a
+    directory listing (#1873).
+    """
+    try:
+        return path.exists()
+    except OSError as exc:
+        if exc.errno != errno.ENAMETOOLONG:
+            raise
+        return False
 
 
 def _composed(parts: Iterable[str]) -> list[str]:
