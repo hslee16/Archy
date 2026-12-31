@@ -1,0 +1,4069 @@
+{
+  "archy": [
+    {
+      "commit": "dae95217088b04e21eb60d82ccf625ac41e85f26",
+      "dirty": false,
+      "on_main": true,
+      "version": "archy, version 0.73.0"
+    }
+  ],
+  "artifacts": [],
+  "by_project": {
+    "ansible": {
+      "creditable": 2,
+      "detected": 3,
+      "detected_share": 0.75,
+      "gone_share": 0.0,
+      "in_a_cycle": 3,
+      "kept_share": 0.0,
+      "labelled_share": 1.0,
+      "measured": 4,
+      "outcomes": {
+        "labelled": 2,
+        "parent_labelled": 1,
+        "undetected": 1
+      },
+      "rows": 4
+    },
+    "dagster": {
+      "creditable": 4,
+      "detected": 6,
+      "detected_share": 1.0,
+      "gone_share": 0.25,
+      "in_a_cycle": 6,
+      "kept_share": 0.25,
+      "labelled_share": 0.25,
+      "measured": 6,
+      "outcomes": {
+        "gone": 1,
+        "gone_without_type_checking": 1,
+        "kept": 1,
+        "labelled": 1,
+        "parent_labelled": 2
+      },
+      "rows": 6
+    },
+    "django": {
+      "creditable": 3,
+      "detected": 4,
+      "detected_share": 0.6667,
+      "gone_share": 0.3333,
+      "in_a_cycle": 4,
+      "kept_share": 0.6667,
+      "labelled_share": 0.0,
+      "measured": 6,
+      "outcomes": {
+        "gone": 1,
+        "kept": 2,
+        "parent_labelled": 1,
+        "undetected": 2
+      },
+      "rows": 6
+    },
+    "home-assistant": {
+      "creditable": 3,
+      "detected": 5,
+      "detected_share": 0.8333,
+      "gone_share": 0.0,
+      "in_a_cycle": 6,
+      "kept_share": 0.3333,
+      "labelled_share": 0.3333,
+      "measured": 6,
+      "outcomes": {
+        "gone_without_type_checking": 1,
+        "kept": 1,
+        "labelled": 1,
+        "parent_labelled": 1,
+        "parent_type_checking_only": 1,
+        "undetected": 1
+      },
+      "rows": 6
+    },
+    "mkdocs": {
+      "creditable": 0,
+      "detected": 1,
+      "detected_share": 1.0,
+      "gone_share": null,
+      "in_a_cycle": 1,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 1,
+      "outcomes": {
+        "parent_labelled": 1
+      },
+      "rows": 1
+    },
+    "mypy": {
+      "creditable": 2,
+      "detected": 3,
+      "detected_share": 0.75,
+      "gone_share": 0.0,
+      "in_a_cycle": 3,
+      "kept_share": 0.5,
+      "labelled_share": 0.5,
+      "measured": 4,
+      "outcomes": {
+        "kept": 1,
+        "labelled": 1,
+        "parent_labelled": 1,
+        "undetected": 1,
+        "unmeasured": 1
+      },
+      "rows": 5
+    },
+    "pydantic": {
+      "creditable": 1,
+      "detected": 1,
+      "detected_share": 1.0,
+      "gone_share": 1.0,
+      "in_a_cycle": 1,
+      "kept_share": 0.0,
+      "labelled_share": 0.0,
+      "measured": 1,
+      "outcomes": {
+        "gone": 1
+      },
+      "rows": 1
+    },
+    "pytorch": {
+      "creditable": 9,
+      "detected": 14,
+      "detected_share": 1.0,
+      "gone_share": 0.3333,
+      "in_a_cycle": 14,
+      "kept_share": 0.3333,
+      "labelled_share": 0.3333,
+      "measured": 14,
+      "outcomes": {
+        "gone": 3,
+        "kept": 3,
+        "labelled": 3,
+        "parent_labelled": 5
+      },
+      "rows": 14
+    },
+    "scrapy": {
+      "creditable": 1,
+      "detected": 1,
+      "detected_share": 1.0,
+      "gone_share": 1.0,
+      "in_a_cycle": 1,
+      "kept_share": 0.0,
+      "labelled_share": 0.0,
+      "measured": 1,
+      "outcomes": {
+        "gone": 1,
+        "unmeasured": 1
+      },
+      "rows": 2
+    },
+    "sqlalchemy": {
+      "creditable": 1,
+      "detected": 1,
+      "detected_share": 1.0,
+      "gone_share": 1.0,
+      "in_a_cycle": 1,
+      "kept_share": 0.0,
+      "labelled_share": 0.0,
+      "measured": 1,
+      "outcomes": {
+        "gone": 1
+      },
+      "rows": 1
+    }
+  },
+  "commits": [
+    {
+      "commit": "ansible@0d67a49d5a7a4f8c0ca90cb373ea4ef6b48067eb",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@1c05ed795175d89ed17d24498f792f60a2321b66",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "unparsed: executor/task_executor.py, plugins/action/__init__.py",
+        "child_no_type_checking": "unparsed: executor/task_executor.py, plugins/action/__init__.py",
+        "parent": "unparsed: executor/task_executor.py, plugins/action/__init__.py",
+        "parent_no_type_checking": "unparsed: executor/task_executor.py, plugins/action/__init__.py"
+      }
+    },
+    {
+      "commit": "ansible@24aac5036934f65e2cb0b0e1a30f306c6b1f24e6",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@49e17b8ff67ff4d645c4ad2d0e80500d20579f8c",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@4d409888762ca9ca0ae2d67153be5f21a77f5149",
+      "doubt": false,
+      "group": "outside_scan",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@58f387a6dd7f53770c50c788ff083184bd9ea682",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 2,
+          "fate": "labelled",
+          "source": "ansible.utils.display",
+          "target": "ansible.utils.encrypt"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@5b0b1f8da6d713410037584679ebe99a0ce099f7",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@6e825e8c227c815d75804fad9f32739a7f3c9ebd",
+      "doubt": false,
+      "group": "control",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "ansible.template",
+          "target": "ansible.utils.listify"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@79a1bca0108d74f421875d38678e5988630ffd9c",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 4,
+          "fate": "labelled",
+          "source": "ansible.template",
+          "target": "ansible.utils.listify"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@8068f23bad4d0fb8891e5dc1855f8b39e8935e88",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@a5d6d3b9afe87542967c98a8ff5a54354ecf3de8",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "ansible.utils.listify",
+          "target": "ansible.template"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@a79ca57d228c7ae6871ce87075e63ffa50777e69",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "ansible@af3603f9eefc881f4cffb110fe26568c215d2866",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@067413d85e00ce61c0d18fc5290c5535368142c1",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@0c5706ac3db2a918485de57d881e6d9048f6a78d",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.asset_check_spec",
+          "target": "dagster._core.definitions.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "kept",
+          "source": "dagster._core.definitions.asset_selection",
+          "target": "dagster._core.definitions.assets"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "kept",
+          "source": "dagster._core.definitions.asset_selection",
+          "target": "dagster._core.definitions.base_asset_graph"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.asset_selection",
+          "target": "dagster._core.definitions.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.events",
+          "target": "dagster._core.definitions.assets"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.events",
+          "target": "dagster._core.definitions.source_asset"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.load_asset_checks_from_modules",
+          "target": "dagster._core.definitions.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "kept",
+          "source": "dagster._core.definitions.load_assets_from_modules",
+          "target": "dagster._core.definitions.assets"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "kept",
+          "source": "dagster._core.definitions.load_assets_from_modules",
+          "target": "dagster._core.definitions.cacheable_assets"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.load_assets_from_modules",
+          "target": "dagster._core.definitions.events"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@39be9e0b84cfa664774741189471d8e51da0aa44",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 445,
+          "fate": "gone",
+          "source": "dagster._annotations",
+          "target": "dagster._core.decorator_utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 445,
+          "fate": "gone",
+          "source": "dagster._annotations",
+          "target": "dagster._utils.warnings"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@42a8f5f837307dd3edce2bc7f798438e3d2ba8b8",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 167,
+          "fate": "gone",
+          "source": "dagster.core.types.loadable_target_origin",
+          "target": "dagster.core.code_pointer"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 167,
+          "fate": "gone",
+          "source": "dagster.core.types.loadable_target_origin",
+          "target": "dagster.core.errors"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 167,
+          "fate": "gone",
+          "source": "dagster.core.types.loadable_target_origin",
+          "target": "dagster.core.origin"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@559fd22e64fe77fdcd8cdfa4276af994c707cf82",
+      "doubt": false,
+      "group": "control",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "labelled",
+          "source": "dagster._core.definitions.metadata",
+          "target": "dagster._core.definitions.events"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@5f961bf949c9f78a2a67ae81346fe227defa7add",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.metadata",
+          "target": "dagster._core.definitions.asset_key"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 331,
+          "fate": "gone",
+          "source": "dagster._core.definitions.metadata.table",
+          "target": "dagster._core.definitions.asset_key"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@7cf2056dee3ac6ad0b572a944006c5d883d4a6d0",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster.core.definitions.pipeline",
+          "target": "dagster.core.system_config.types"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster.core.system_config.types",
+          "target": "dagster.core.definitions.pipeline"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@7d6bc5a19c7ba708171841b5f798ce8937ce320f",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 224,
+          "fate": "labelled",
+          "source": "dagster.utils",
+          "target": "dagster.utils.alert"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@7e727515db4e33c4c22bd529065037957db56cc2",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@9186c7e0a07af89c3d83c1a8108984e1d600bb97",
+      "doubt": false,
+      "group": "control",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 90,
+          "fate": "gone",
+          "source": "dagster.core.storage.intermediate_store",
+          "target": "dagster.core.instance"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 90,
+          "fate": "labelled",
+          "source": "dagster.core.storage.system_storage",
+          "target": "dagster.core.storage.intermediate_store"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@95d57364142065f860d478e85123d9ff130d79f5",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "gone_without_type_checking",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 365,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.declarative_automation.operators.dep_operators",
+          "target": "dagster._core.definitions.asset_selection"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@a3d98bfb8b626b1464cf7bbe2c132724e36d9f8b",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@a9c6daad40191eb3c0520c28d718be68d1a21be8",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@bb3e44a4c11ef454bef6c3dda504d9d436dcb79b",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._api.snapshot_execution_plan",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._api.snapshot_job",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._api.snapshot_repository",
+          "target": "dagster._core.remote_representation.code_location"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._api.snapshot_repository",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.instigation_logger",
+          "target": "dagster._core.instance.instance"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.job_definition",
+          "target": "dagster._core.definitions.run_request"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.definitions.multi_asset_sensor_definition",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.all",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.identity",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.last",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.multi.base",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.partition_mapping",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.specific_partitions",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.static",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.mapping.time_window",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.partitions.snap.snap",
+          "target": "dagster._core.definitions.partitions.definition.dynamic"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.partitions.snap.snap",
+          "target": "dagster._core.definitions.partitions.definition.multi"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.definitions.partitions.snap.snap",
+          "target": "dagster._core.definitions.partitions.definition.partitions_definition"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.partitions.snap.snap",
+          "target": "dagster._core.definitions.partitions.definition.static"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.partitions.snap.snap",
+          "target": "dagster._core.definitions.partitions.definition.time_window"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.definitions.run_request",
+          "target": "dagster._core.instance.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "gone",
+          "source": "dagster._core.definitions.run_request",
+          "target": "dagster._core.types.pagination"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.definitions.sensor_definition",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.execution.backfill",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.execution.job_backfill",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.execution.retries",
+          "target": "dagster._core.storage.dagster_run"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.instance.runs.run_domain",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.remote_representation.code_location",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 462,
+          "fate": "kept",
+          "source": "dagster._core.remote_representation.external",
+          "target": "dagster._core.definitions.asset_selection"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.remote_representation.external",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.remote_representation.grpc_server_registry",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.remote_representation.handle",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.remote_representation.origin",
+          "target": "dagster._core.definitions.selector"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.scheduler.instigation",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.storage.dagster_run",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.storage.runs.base",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.storage.runs.sql_run_storage",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.test_utils",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.workspace.context",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.workspace.load",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.workspace.load_target",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 462,
+          "fate": "gone_without_type_checking",
+          "source": "dagster._core.workspace.workspace",
+          "target": "dagster._core.remote_representation.code_location"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._core.workspace.workspace",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._daemon.asset_daemon",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._grpc.client",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._grpc.impl",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._grpc.server",
+          "target": "dagster._core.remote_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "dagster._grpc.types",
+          "target": "dagster._core.remote_representation.origin"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@c6654f41418ccb489f68105094e38470bbc2e165",
+      "doubt": false,
+      "group": "outside_scan",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@c92f467c137adcce522073067f55bb5ed83b445b",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 195,
+          "fate": "gone",
+          "source": "dagster.api.snapshot_repository",
+          "target": "dagster.core.host_representation.external"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 195,
+          "fate": "labelled",
+          "source": "dagster.api.snapshot_repository",
+          "target": "dagster.core.host_representation.handle"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 195,
+          "fate": "labelled",
+          "source": "dagster.api.snapshot_repository",
+          "target": "dagster.core.host_representation.origin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 195,
+          "fate": "kept",
+          "source": "dagster.core.host_representation.handle",
+          "target": "dagster.api.snapshot_repository"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@d8474c4ef84e999d61bd4894be111a3a3a8e4e72",
+      "doubt": false,
+      "group": "control",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 195,
+          "fate": "gone",
+          "source": "dagster.core.definitions.pipeline",
+          "target": "dagster.core.storage.output_manager"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@f36a1517467ff912cfae74467ee5e3202befa135",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 364,
+          "fate": "kept",
+          "source": "dagster._core.definitions.asset_check_spec",
+          "target": "dagster._core.definitions.asset_key"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 364,
+          "fate": "kept",
+          "source": "dagster._core.definitions.assets",
+          "target": "dagster._core.definitions.asset_check_spec"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 364,
+          "fate": "gone",
+          "source": "dagster._core.definitions.assets",
+          "target": "dagster._core.definitions.base_asset_graph"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 364,
+          "fate": "kept",
+          "source": "dagster._core.definitions.assets",
+          "target": "dagster._core.definitions.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 364,
+          "fate": "kept",
+          "source": "dagster._core.definitions.base_asset_graph",
+          "target": "dagster._core.definitions.events"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "dagster@fdae88bce5465e69d89b09d5b0dcd8f73606b3bc",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "datasette@5c537e0a3e8662bca7f28ab389b2375b14310cd7",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@0324151bece5ab413250ada14428e41b6b59bf0b",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@0be14b0b9647b1662c41e7e408072ebe19f28929",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template",
+          "target": "django.template.loader"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template",
+          "target": "django.utils.formats"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template",
+          "target": "django.utils.html"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template",
+          "target": "django.utils.text"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template",
+          "target": "django.utils.translation"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.template.loader",
+          "target": "django.template"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@232181d1c5307d9af5fc292682661e91439a9289",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@3de70a10c0668ad7f2f1da335ab515faea90b5fb",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@4c4536f7442a3ed1218f5b1dc791295d65c24f4c",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@83677faf860f1a25acd667131275307abaa23fc4",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@8c775391b78b2a4a2b57c5e89ed4888f36aada4b",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@8f04f53dd847896f49a9bc367bb7269984ebdb6e",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@8f4eee177785cba27d6181840206ff2f164f2960",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 2,
+          "fate": "labelled",
+          "source": "django.db.migrations.serializer",
+          "target": "django.db.migrations.writer"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "django.db.models.fields.related",
+          "target": "django.db.migrations.writer"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@99b3ab2781e8f8da2ce77a07627da862d3c450dd",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 133,
+          "fate": "kept",
+          "source": "django.db.models.functions.comparison",
+          "target": "django.db.models.expressions"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 133,
+          "fate": "gone",
+          "source": "django.db.models.functions.datetime",
+          "target": "django.db.models"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 133,
+          "fate": "kept",
+          "source": "django.db.models.functions.datetime",
+          "target": "django.db.models.expressions"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 133,
+          "fate": "kept",
+          "source": "django.db.models.functions.datetime",
+          "target": "django.db.models.fields"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 133,
+          "fate": "kept",
+          "source": "django.db.models.functions.datetime",
+          "target": "django.db.models.lookups"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@9c6879284315d5119942355c340c3e48f6c65882",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@b355e98a5091a76ad4b8657a6a971e7e0595aa26",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 80,
+          "fate": "kept",
+          "source": "django.apps.base",
+          "target": "django.utils.module_loading"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@b9e50e47742f67dcf3c37aad989b350e8255154e",
+      "doubt": false,
+      "group": "not_static",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "django@f6363bc62849f44df655bd9a7723fc30849ee915",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 2,
+          "fate": "kept",
+          "source": "django.contrib.sessions.backends.db",
+          "target": "django.contrib.sessions.models"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@126320529e2153c11c2b3897689180a103e25712",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 37,
+          "fate": "gone_without_type_checking",
+          "source": "homeassistant.components.zha.core.discovery",
+          "target": "homeassistant.components.zha.core.const"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 37,
+          "fate": "kept",
+          "source": "homeassistant.components.zha.core.discovery",
+          "target": "homeassistant.components.zha.core.registries"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 37,
+          "fate": "gone",
+          "source": "homeassistant.components.zha.core.discovery",
+          "target": "homeassistant.components.zha.core.typing"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@13dfd27b7ee581dbe24294eec02486268b2de435",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@167fb37929122507d60bc128bd171de610d6889a",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@1768daf98cbfddbab17a9c4ed8d49491c8bdeb5f",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "refused: Error: 1 module name maps to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  homeassistant.components.overkiz.water_heater: components/overkiz/water_heater/__init__.py, components/overkiz/water_heater.py\nRun archy on each member separately, add ",
+        "child_no_type_checking": "refused: Error: 1 module name maps to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  homeassistant.components.overkiz.water_heater: components/overkiz/water_heater/__init__.py, components/overkiz/water_heater.py\nRun archy on each member separately, add ",
+        "parent": "refused: Error: 1 module name maps to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  homeassistant.components.overkiz.water_heater: components/overkiz/water_heater/__init__.py, components/overkiz/water_heater.py\nRun archy on each member separately, add ",
+        "parent_no_type_checking": "refused: Error: 1 module name maps to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  homeassistant.components.overkiz.water_heater: components/overkiz/water_heater/__init__.py, components/overkiz/water_heater.py\nRun archy on each member separately, add "
+      }
+    },
+    {
+      "commit": "home-assistant@1a38b9f66597703c12eaf891f9db1749d367b965",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 39,
+          "fate": "kept",
+          "source": "homeassistant.components.mqtt.device_trigger",
+          "target": "homeassistant.components.mqtt.discovery"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@1de83140ab8592d927c5bafd7ae2aefd5eafb99a",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 225,
+          "fate": "gone",
+          "source": "homeassistant.helpers.storage",
+          "target": "homeassistant.helpers.event"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@2a11c413c7678a8e4e6c8c7abe3f8deb14727e78",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@2e8bc56be430d19a12651cef75a5468e7136a105",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@3dac6614807808efe2b8a5464232fe5350a11e99",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@3f9dbd3e25165121934f57c7a712306489197ed5",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@410ef8ce1447f91c87fc0404b92d35cfebf60f6e",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@59ade9cf933cafabc030738d263a35f964233d20",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_type_checking_only",
+      "pairs": [
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.spotify.browse_media",
+          "target": "homeassistant.components.spotify"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@5c4e47c127d3d8c0b1a9a609233f93cc2bceed68",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@7516db3600af10c04954b19ffae836c80ac2208c",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@7bf0fb9e489c76086c16fa32eaf2efed0f88dac4",
+      "doubt": false,
+      "group": "control",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 225,
+          "fate": "labelled",
+          "source": "homeassistant.helpers.device_registry",
+          "target": "homeassistant.helpers.area_registry"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@8ccb3b715199d690c9a11200a8aa7b3207296f4f",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "gone_without_type_checking",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 164,
+          "fate": "gone_without_type_checking",
+          "source": "homeassistant.helpers.entity",
+          "target": "homeassistant.helpers.entity_platform"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@904b89df808d7a53cb5c70c67e0a43a905399a7d",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 381,
+          "fate": "labelled",
+          "source": "homeassistant.helpers.typing",
+          "target": "homeassistant.core"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@937ebb374c34b363d099913f253895cda14e7725",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@a27d483009a969cedd6156071811674c1e19b62a",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@ba6ce28d3c068be4a0c949e879f742603f2dd72b",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@bb667abd514c0246ca0bc40a7a7319f05494c566",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "parent_type_checking_only",
+      "pairs": [
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.core"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.config_validation"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.entity"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.entity_registry"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.event"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.integration_platform"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "homeassistant.components.group",
+          "target": "homeassistant.helpers.start"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@bb73ecc1f4d7fe2d997b1d1a8424f0076ab61d61",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@c1750f7c3a485714a4e2488cb4a58cb58e6ffa47",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "kept",
+          "source": "homeassistant.components.http",
+          "target": "homeassistant.components.http.request_context"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http",
+          "target": "homeassistant.components.http.view"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.auth",
+          "target": "homeassistant.components.http.request_context"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "labelled",
+          "source": "homeassistant.components.http.ban",
+          "target": "homeassistant.components.persistent_notification"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.view",
+          "target": "homeassistant.const"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.view",
+          "target": "homeassistant.core"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.view",
+          "target": "homeassistant.exceptions"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.view",
+          "target": "homeassistant.helpers.json"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.http.view",
+          "target": "homeassistant.util.json"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 227,
+          "fate": "gone",
+          "source": "homeassistant.components.websocket_api.connection",
+          "target": "homeassistant.components.http.request_context"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@c6157d55208017a03cc209e950e51776ac146be8",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@ce35324e7391f0e06c415f414e7a52276ff4d1d9",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@e0b577f8bd6def01d91227b4960b051636f465d9",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@e58531f118a0f49db747c2011341d8004ebae8d0",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 39,
+          "fate": "gone",
+          "source": "homeassistant.components.mqtt",
+          "target": "homeassistant.components.mqtt.mixins"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 39,
+          "fate": "gone",
+          "source": "homeassistant.components.mqtt.client",
+          "target": "homeassistant.components.mqtt.mixins"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 39,
+          "fate": "gone",
+          "source": "homeassistant.components.mqtt.discovery",
+          "target": "homeassistant.components.mqtt.mixins"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 39,
+          "fate": "gone_without_type_checking",
+          "source": "homeassistant.components.mqtt.mixins",
+          "target": "homeassistant.components.mqtt.client"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 39,
+          "fate": "labelled",
+          "source": "homeassistant.components.mqtt.mixins",
+          "target": "homeassistant.components.mqtt.device_trigger"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@eb469d6a2f834a7ecc90f738d911a6867428bf0b",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@f52876c7f6120cac5ffc68e910376d561fc0f8fa",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@f73754ff582e9e65c8413ffde0921892dde26747",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "home-assistant@fc915dc1bf341b27f90925df5749278789218822",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 381,
+          "fate": "kept",
+          "source": "homeassistant.components.group.sensor",
+          "target": "homeassistant.core"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mkdocs@21b3d1d431f8a9bef0450c21ee5dc60c8242c8cd",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mkdocs.config",
+          "target": "mkdocs.config.defaults"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mkdocs.config.base",
+          "target": "mkdocs.config"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mkdocs@269ec0857a7b613a66e0634b7b68606f21bbacca",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@0b7597cebcfdbe038f02c1c123c164712ab47cd1",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@127eb5a2e2bb4ece83e2c4eb1015018cb4117a80",
+      "doubt": false,
+      "group": "control",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "unparsed: build.py",
+        "child_no_type_checking": "unparsed: build.py",
+        "parent": "unparsed: build.py",
+        "parent_no_type_checking": "unparsed: build.py"
+      }
+    },
+    {
+      "commit": "mypy@13bd201586e837962239dbdca8eda1f9966ebfc2",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@23dba19098857a72e0ad2284b164e2fceaee44ac",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@259c822938c4d3461ba80e8162faf082d487162a",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@2e9c9b4ec9eece1209c6df1e559ed371cdfbd1b3",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 9,
+          "fate": "kept",
+          "source": "mypy.expandtype",
+          "target": "mypy.type_visitor"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@34e63a1a73210715f96480117022d379f869a4a9",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@3518f2499f5677792888bc97484cc53404472fca",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@39570250e35151e387e6e1daf08b4f4e4262726e",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@409d294dc1745d30f958631b2ddebdc9a7d262ff",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@4322d4f443ef7568b1c0f4fec8df9e12e90fd8b9",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@4471c7e76f27ee51eb8d47a4803097ec15c62128",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.expandtype",
+          "target": "mypy.typeops"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@4f284a3eb390d77f9d69a24c7c2a24095063ffc8",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkmember",
+          "target": "mypy.checker"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkpattern",
+          "target": "mypy.checker"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkstrformat",
+          "target": "mypy.checker"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkstrformat",
+          "target": "mypy.checkexpr"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@5cd1dabf0c0eef3acee31acbb57b51fa3d7b6b9d",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 2,
+          "fate": "kept",
+          "source": "mypy.build",
+          "target": "mypy.semanal_main"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkexpr",
+          "target": "mypy.typeops"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkmember",
+          "target": "mypy.expandtype"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkmember",
+          "target": "mypy.infer"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkmember",
+          "target": "mypy.typeops"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.checkmember",
+          "target": "mypy.typevars"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 14,
+          "fate": "kept",
+          "source": "mypy.meet",
+          "target": "mypy.typeops"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 14,
+          "fate": "kept",
+          "source": "mypy.sametypes",
+          "target": "mypy.typeops"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.subtypes",
+          "target": "mypy.checkmember"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.typeops",
+          "target": "mypy.types"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "mypy.types",
+          "target": "mypy.subtypes"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@5d59e4340446a5bd187ae9388bb1cb6c706bbb0a",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@668256364bc320a371e0a705436f1a700a724edc",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 29,
+          "fate": "kept",
+          "source": "mypy.meet",
+          "target": "mypy.join"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@78706b6e19439349b9b50a631d3d3ccbfa6e551e",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 28,
+          "fate": "labelled",
+          "source": "mypy.maptype",
+          "target": "mypy.typeops"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@7c820a5264c3660e7681be491d2cc43743e50a31",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "unparsed: types.py",
+        "child_no_type_checking": "unparsed: types.py",
+        "parent": "unparsed: types.py",
+        "parent_no_type_checking": "unparsed: types.py"
+      }
+    },
+    {
+      "commit": "mypy@885e361b1cf97260d80e9dfa4e494ff362f0edff",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@8cfcebbc3e32e6c19a7b5fdf137b6fc91e09dee6",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@985dc7f5b03f384066d91e54065d21cfbc063edd",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@9a92899e7c8416d43196d8bf424e7e2d86f27f0d",
+      "doubt": false,
+      "group": "not_a_cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@a702c401a6d1aa21b3575a18f7432328d52a9963",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@a794ae3eebfb1c36efd1fa5207cf072a1725b8d0",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@ae374af9c3f79c8f8c077687dde5ba30f742d8d8",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@dc42e288cc8eb8ae409a6e678873353a84dabc59",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@ece4d41e2c1b8e67fd099291c54562020d24ae7e",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@f656efc07c3d1e167d2d6873ffbfe254aa7225ff",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "mypy@ffd78df93d058962f9a2007f54412783bc760550",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "numpy@026e0d2910ac89220ee7554debbf5fdaec5e621f",
+      "doubt": false,
+      "group": "python2_implicit",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "numpy@10985dc3458acd9d3286988dec1a27ece5cac25d",
+      "doubt": false,
+      "group": "python2_implicit",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "numpy@77f8ea3de6190178e78669d235c90c91bfee5e61",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "numpy@b69609b1e2d236bb03a4c6e616783a0a19be7f9b",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pydantic@421c2fb67d30eea8529198ef3f892830d9f5e653",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pydantic@7a06736eadc79dd743bb01ff9530792bdf2d03ad",
+      "doubt": false,
+      "group": "preventive",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pydantic@94706bc834b0e451708c45db598345a504915b21",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pydantic@96876ef7c81999b0cdb8a1edf7599e754e14a78c",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 41,
+          "fate": "gone",
+          "source": "pydantic._internal._generate_schema",
+          "target": "pydantic._internal._validate_call"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 41,
+          "fate": "gone_without_type_checking",
+          "source": "pydantic._internal._validate_call",
+          "target": "pydantic._internal._generate_schema"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 41,
+          "fate": "gone_without_type_checking",
+          "source": "pydantic.validate_call_decorator",
+          "target": "pydantic._internal._typing_extra"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 41,
+          "fate": "gone_without_type_checking",
+          "source": "pydantic.validate_call_decorator",
+          "target": "pydantic._internal._validate_call"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@0104ac0f6f32652d6299001709fd4aa2bff35a35",
+      "doubt": false,
+      "group": "outside_scan",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@08d254024f3c23448e7702f0bcec6ad6016c9658",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.torch",
+          "target": "torch._dynamo.variables.builder"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@1199af79fdea02dde42c021ad5c37c0794dd4dc1",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@13339ce08690547f3da76d89bf15325de2bd6d46",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@1a56609e75a31f92c55f5f74c7af92b6f1531aa5",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1077,
+          "fate": "kept",
+          "source": "torch.onnx._internal.exporter._torchlib.ops",
+          "target": "torch.onnx._internal.exporter._torchlib.ops.core"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1077,
+          "fate": "kept",
+          "source": "torch.onnx._internal.exporter._torchlib.ops",
+          "target": "torch.onnx._internal.exporter._torchlib.ops.hop"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1077,
+          "fate": "kept",
+          "source": "torch.onnx._internal.exporter._torchlib.ops",
+          "target": "torch.onnx._internal.exporter._torchlib.ops.symbolic"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@1f5cf19f56734aa92f1757b1afdbdbbdb198b807",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1091,
+          "fate": "kept",
+          "source": "torch._inductor.codegen.cuda.cuda_cpp_scheduling",
+          "target": "torch._inductor.utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1091,
+          "fate": "kept",
+          "source": "torch._inductor.codegen.cuda.gemm_template",
+          "target": "torch._inductor.utils"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@2a308c7dee73fa248629201ac2245042190cac56",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1130,
+          "fate": "kept",
+          "source": "torch._inductor.utils",
+          "target": "torch._inductor.analysis.device_info"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@2aee18e06e6b2e51e30a6967bdf24ed865648725",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.user_defined",
+          "target": "torch._dynamo.variables.builder"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@3406ac24d935e9bcbd7bf138435d0633d722baca",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1010,
+          "fate": "labelled",
+          "source": "torch.distributed.utils",
+          "target": "torch.nn.parallel._functions"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1010,
+          "fate": "labelled",
+          "source": "torch.distributed.utils",
+          "target": "torch.nn.parallel.scatter_gather"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@3bc073d7280d36eec2af3b1969c165b336a8ecae",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1010,
+          "fate": "kept",
+          "source": "torch._inductor.codegen.cpp_wrapper_gpu",
+          "target": "torch"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1010,
+          "fate": "kept",
+          "source": "torch._inductor.codegen.cpp_wrapper_gpu",
+          "target": "torch._inductor.runtime.triton_heuristics"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@3f0d46c8b0035a9c17419601ed7412d294f2c56f",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1160,
+          "fate": "kept",
+          "source": "torch._inductor.codegen.cuda.gemm_template",
+          "target": "torch._inductor.config"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@4090cf24808c16d7b1bc17c49197214206b57971",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1240,
+          "fate": "kept",
+          "source": "torch._inductor.lowering",
+          "target": "torch._inductor.jagged_lowerings"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1240,
+          "fate": "kept",
+          "source": "torch._inductor.lowering",
+          "target": "torch._inductor.mkldnn_lowerings"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@48011be5b3a440077fa100b0bccbe0a56cd4f0e4",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1208,
+          "fate": "kept",
+          "source": "torch._higher_order_ops.triton_kernel_wrap",
+          "target": "torch._inductor.dependencies"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@58274e465535ce43008e8222cf662c2fa5ac7b3f",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch.onnx.operators"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.torch",
+          "target": "torch.onnx.operators"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch.onnx.operators",
+          "target": "torch"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch.onnx.operators",
+          "target": "torch.onnx"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@63b4ebb4e5c2c07d961d4fd0b511a7701f43a263",
+      "doubt": false,
+      "group": "control",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch.utils._debug_mode",
+          "target": "torch.distributed._functional_collectives"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@652243aabbd382e051e11664aae0339381876f54",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1196,
+          "fate": "kept",
+          "source": "torch._dynamo.symbolic_convert",
+          "target": "torch._guards"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@694592ac1ed5e86c3cf9bdd5f503d1ba0dfccf4c",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1151,
+          "fate": "kept",
+          "source": "torch.fx.experimental._config",
+          "target": "torch.utils._config_module"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1151,
+          "fate": "gone",
+          "source": "torch.fx.graph_module",
+          "target": "torch._dynamo.config"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@72755a4b7a3499f31b2959eeaa7beebd214e7a80",
+      "doubt": false,
+      "group": "outside_scan",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@76b044d7cb987081aaaf5b381b74c93543023f7f",
+      "doubt": false,
+      "group": "not_static",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@783f8998b7d09f8e63aa79da2e56c9388a2e4dbe",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@7e0863f7938e17bc330c2d6f1e2f6dc8999768c7",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1208,
+          "fate": "kept",
+          "source": "torch._inductor.sizevars",
+          "target": "torch.utils._sympy.functions"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@8d1eaa3da663c2bdd626ff1aafa1c5d0ff6e1bf3",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "kept",
+          "source": "torch._dynamo",
+          "target": "torch._dynamo.pgo"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "kept",
+          "source": "torch._dynamo.config",
+          "target": "torch.utils._config_module"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.convert_frame",
+          "target": "torch._dynamo.pgo"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._dynamo.config"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "kept",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._dynamo.utils"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._inductor"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._inductor.remote_cache"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._inductor.runtime.runtime_utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._logging._internal"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch._utils_internal"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch.compiler.config"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "gone",
+          "source": "torch._dynamo.pgo",
+          "target": "torch.distributed"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1021,
+          "fate": "kept",
+          "source": "torch._inductor.config",
+          "target": "torch.utils._config_module"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "torch.compiler.config",
+          "target": "torch.utils._config_module"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@9fc721d22b21aa547c522c3645417f848fa34ff8",
+      "doubt": false,
+      "group": "control",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1011,
+          "fate": "kept",
+          "source": "torch._inductor.codecache",
+          "target": "torch._inductor.remote_cache"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1011,
+          "fate": "kept",
+          "source": "torch._inductor.runtime.autotune_cache",
+          "target": "torch._inductor.remote_cache"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@a1df0b42ce72f69b19b97b0fbd0581164814372b",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1130,
+          "fate": "labelled",
+          "source": "torch.utils.debug_mode",
+          "target": "torch.distributed.tensor"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1130,
+          "fate": "labelled",
+          "source": "torch.utils.debug_mode",
+          "target": "torch.distributed.tensor._dtensor_spec"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@aded2ebb90fe8ed6835fec65bf3c122548abb66f",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@bb0af84c16c79f24102636f59774afa398298f24",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch._dynamo.exc",
+          "target": "torch._dynamo.variables.builtin"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch._dynamo.utils",
+          "target": "torch._dynamo.variables.builtin"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "labelled",
+          "source": "torch._dynamo.utils",
+          "target": "torch._dynamo.variables.constant"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@bfeb111c2a53a2d773be657e4f4b66b928fb39ea",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.lists",
+          "target": "torch._dynamo.variables.builtin"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1161,
+          "fate": "gone",
+          "source": "torch.distributed.tensor._ops._conv_ops",
+          "target": "torch.distributed.tensor._ops.utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1161,
+          "fate": "kept",
+          "source": "torch.distributed.tensor._ops._embedding_ops",
+          "target": "torch.distributed.tensor._ops.utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1161,
+          "fate": "kept",
+          "source": "torch.distributed.tensor._ops._random_ops",
+          "target": "torch.distributed.tensor._ops.utils"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1161,
+          "fate": "gone",
+          "source": "torch.distributed.tensor._ops.utils",
+          "target": "torch.distributed.tensor._api"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@cd021d048e4645d1bf9f193587ca0eda377a2721",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "labelled",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1084,
+          "fate": "labelled",
+          "source": "torch._dynamo.pgo",
+          "target": "torch.compiler._cache"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@d4f6bea5b7558201161a42b00cd194a255e4b899",
+      "doubt": false,
+      "group": "control",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1240,
+          "fate": "gone",
+          "source": "torch._functorch._aot_autograd.runtime_wrappers",
+          "target": "torch._library.fake_class_registry"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@e1c45484410c27cf18adf045aa0cb6158dacbd13",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "kept",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1008,
+          "fate": "kept",
+          "source": "torch._dynamo.symbolic_convert",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.base",
+          "target": "torch._dynamo.symbolic_convert"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.builtin",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.dicts",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.functions",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1008,
+          "fate": "kept",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.base"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.iter",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.lazy",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.lists",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.misc",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.nn_module",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_type_checking_only",
+          "cycle_size_after": 1008,
+          "fate": "kept",
+          "source": "torch._dynamo.variables.optimizer",
+          "target": "torch._dynamo.variables.base"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.optimizer",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "kept",
+          "source": "torch._dynamo.variables.sdpa",
+          "target": "torch._dynamo.source"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.sdpa",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1008,
+          "fate": "kept",
+          "source": "torch._dynamo.variables.tensor",
+          "target": "torch._dynamo.guards"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.tensor",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.torch",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.torch_function",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1008,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.user_defined",
+          "target": "torch._dynamo.variables.builder"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@e20736bf1d41bbe6c262b71cd795f7a914fa89a6",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@e3b89ca1242796666c522115dfb937d9ec528297",
+      "doubt": false,
+      "group": "control",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 1008,
+          "fate": "gone",
+          "source": "torch.functional",
+          "target": "torch._torch_docs"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@e97896a1ee43135b1580d0ab227f0de4d9bd7d28",
+      "doubt": false,
+      "group": "control",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch._dynamo.utils",
+          "target": "torch._inductor.virtualized"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@efc810c7d02f492eed5f1393ffd8c0b35b52e46f",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "parent_labelled",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1093,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.builtin",
+          "target": "torch._dynamo.variables.torch_function"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "pytorch@f84f94741d9e50ea301c5d0b08670a4bd0241cf6",
+      "doubt": true,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.builder"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1196,
+          "fate": "gone",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.builtin"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 1196,
+          "fate": "kept",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.functions"
+        },
+        {
+          "before": "parent_labelled",
+          "cycle_size_after": 1196,
+          "fate": "labelled",
+          "source": "torch._dynamo.variables.higher_order_ops",
+          "target": "torch._dynamo.variables.user_defined"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "scrapy@59e504a003b034b157c8ed8297b9992c79d62769",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "scrapy.link",
+          "target": "scrapy.contrib.linkextractors.sgml"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "scrapy@7b34e08392b264c9c373dfaae7c334157dab46ca",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "scrapy@a593af5f530500040cbece93f2e0221ef885bd46",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "child_no_type_checking": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "parent": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "parent_no_type_checking": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/"
+      }
+    },
+    {
+      "commit": "scrapy@f59f1c8bc07dc378e7898ee94079d1def964d2fd",
+      "doubt": false,
+      "group": "control",
+      "outcome": "unmeasured",
+      "pairs": [],
+      "unmeasured": {
+        "child": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "child_no_type_checking": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "parent": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/",
+        "parent_no_type_checking": "refused: Error: 202 module names map to more than one file, and archy keeps one node per name, so one file would silently replace the other:\n  scrapy: branches/cluster-refactor/scrapy/__init__.py, trunk/scrapy/__init__.py\n  scrapy.bin.scrapy-admin: branches/cluster-refactor/scrapy/bin/scrapy-admin.py, trunk/"
+      }
+    },
+    {
+      "commit": "sqlalchemy@59141d360e70d1a762719206e3cb0220b4c53fef",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "labelled",
+          "source": "sqlalchemy",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.interfaces",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.engine.interfaces",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.interfaces",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.event",
+          "target": "sqlalchemy.event.attr"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.event",
+          "target": "sqlalchemy.event.base"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.events",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.events",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.events",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "kept",
+          "source": "sqlalchemy.orm",
+          "target": "sqlalchemy.orm.properties"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "kept",
+          "source": "sqlalchemy.orm",
+          "target": "sqlalchemy.orm.strategies"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.descriptor_props",
+          "target": "sqlalchemy.orm.strategies"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.interfaces",
+          "target": "sqlalchemy.orm.deprecated_interfaces"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "kept",
+          "source": "sqlalchemy.orm.mapper",
+          "target": "sqlalchemy.orm.loading"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.mapper",
+          "target": "sqlalchemy.orm.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.persistence",
+          "target": "sqlalchemy.orm.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm.dependency"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm.descriptor_props"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm.mapper"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm.strategies"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "kept",
+          "source": "sqlalchemy.orm.properties",
+          "target": "sqlalchemy.orm.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.session",
+          "target": "sqlalchemy.orm.mapper"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 17,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.session",
+          "target": "sqlalchemy.orm.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.orm.state",
+          "target": "sqlalchemy.orm.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.pool",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.pool",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.pool",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.pool",
+          "target": "sqlalchemy.interfaces"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.pool",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.schema",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.sqltypes",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.sqltypes",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.sqltypes",
+          "target": "sqlalchemy.sql.base"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "sqlalchemy@5b00c6555f67d0837ae64a33077dd87571fc1e0e",
+      "doubt": false,
+      "group": "cycle_fix",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.dialects.postgresql.base",
+          "target": "sqlalchemy.dialects.postgresql.hstore"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.dialects.postgresql.hstore",
+          "target": "sqlalchemy.dialects.postgresql.base"
+        }
+      ],
+      "unmeasured": {}
+    },
+    {
+      "commit": "sqlalchemy@8550a4c38629373baad853b3c37ca3bd92a2fe54",
+      "doubt": false,
+      "group": "control",
+      "outcome": "undetected",
+      "pairs": [],
+      "unmeasured": {}
+    },
+    {
+      "commit": "sqlalchemy@f6198d9abf453182f4b111e0579a7a4ef1614e79",
+      "doubt": false,
+      "group": "wide",
+      "outcome": "gone",
+      "pairs": [
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.engine",
+          "target": "sqlalchemy.engine.ddl"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine",
+          "target": "sqlalchemy.engine.strategies"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine",
+          "target": "sqlalchemy.engine.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.interfaces"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.schema"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.sql.expression"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.sql.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.base",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.engine.ddl",
+          "target": "sqlalchemy.schema"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.engine.ddl",
+          "target": "sqlalchemy.sql.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.result",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.result",
+          "target": "sqlalchemy.sql.expression"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.engine.result",
+          "target": "sqlalchemy.types"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.engine.result",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.dialects"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.inspection"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.sql.expression"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.sql.visitors"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.schema",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.expression",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.expression",
+          "target": "sqlalchemy.inspection"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.expression",
+          "target": "sqlalchemy.sql.operators"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.expression",
+          "target": "sqlalchemy.sql.visitors"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.expression",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.schema"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 0,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.sql"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.sql.expression"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.sql.operators"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.sql.visitors"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "kept",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.util"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.sql.util",
+          "target": "sqlalchemy.util.topological"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.event"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.events"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.exc"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.processors"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.schema"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.sql.expression"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.sql.operators"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.sql.visitors"
+        },
+        {
+          "before": null,
+          "cycle_size_after": 44,
+          "fate": "gone",
+          "source": "sqlalchemy.types",
+          "target": "sqlalchemy.util"
+        }
+      ],
+      "unmeasured": {}
+    }
+  ],
+  "complete": true,
+  "control": {
+    "creditable": 15,
+    "detected": 20,
+    "detected_share": 0.2985,
+    "gone_share": 0.2,
+    "in_a_cycle": 35,
+    "kept_share": 0.7333,
+    "labelled_share": 0.0667,
+    "measured": 67,
+    "outcomes": {
+      "gone": 3,
+      "kept": 11,
+      "labelled": 1,
+      "parent_labelled": 5,
+      "undetected": 47,
+      "unmeasured": 2
+    },
+    "rows": 69
+  },
+  "control_of_other_kinds": {
+    "creditable": 4,
+    "detected": 5,
+    "detected_share": 0.2174,
+    "gone_share": 0.25,
+    "in_a_cycle": 12,
+    "kept_share": 0.75,
+    "labelled_share": 0.0,
+    "measured": 23,
+    "outcomes": {
+      "gone": 1,
+      "kept": 3,
+      "parent_labelled": 1,
+      "undetected": 18
+    },
+    "rows": 23
+  },
+  "control_of_real": {
+    "creditable": 11,
+    "detected": 15,
+    "detected_share": 0.3409,
+    "gone_share": 0.1818,
+    "in_a_cycle": 23,
+    "kept_share": 0.7273,
+    "labelled_share": 0.0909,
+    "measured": 44,
+    "outcomes": {
+      "gone": 2,
+      "kept": 8,
+      "labelled": 1,
+      "parent_labelled": 4,
+      "undetected": 29,
+      "unmeasured": 2
+    },
+    "rows": 46
+  },
+  "control_of_real_compared": {
+    "creditable": 11,
+    "detected": 14,
+    "detected_share": 0.4242,
+    "gone_share": 0.1818,
+    "in_a_cycle": 18,
+    "kept_share": 0.7273,
+    "labelled_share": 0.0909,
+    "measured": 33,
+    "outcomes": {
+      "gone": 2,
+      "kept": 8,
+      "labelled": 1,
+      "parent_labelled": 3,
+      "undetected": 19
+    },
+    "rows": 33
+  },
+  "credit": {
+    "kept_share": 0.3077,
+    "label": "in_use",
+    "labelled_share": 0.3077,
+    "reading": "not_credited"
+  },
+  "detection": {
+    "miss_share": 0.1136,
+    "miss_share_without_doubt": 0.125,
+    "misses": 5,
+    "misses_without_doubt": 3,
+    "reading": "misses"
+  },
+  "other_kinds": {
+    "fix_elsewhere": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": null,
+      "gone_share": null,
+      "in_a_cycle": 0,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 0,
+      "outcomes": {},
+      "rows": 0
+    },
+    "not_a_cycle_fix": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": 0.0,
+      "gone_share": null,
+      "in_a_cycle": 3,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 6,
+      "outcomes": {
+        "undetected": 6
+      },
+      "rows": 6
+    },
+    "not_static": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": 0.0,
+      "gone_share": null,
+      "in_a_cycle": 2,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 2,
+      "outcomes": {
+        "undetected": 2
+      },
+      "rows": 2
+    },
+    "outside_scan": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": 0.0,
+      "gone_share": null,
+      "in_a_cycle": 2,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 4,
+      "outcomes": {
+        "undetected": 4
+      },
+      "rows": 4
+    },
+    "preventive": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": 0.0,
+      "gone_share": null,
+      "in_a_cycle": 4,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 9,
+      "outcomes": {
+        "undetected": 9
+      },
+      "rows": 9
+    },
+    "python2_implicit": {
+      "creditable": 0,
+      "detected": 0,
+      "detected_share": 0.0,
+      "gone_share": null,
+      "in_a_cycle": 0,
+      "kept_share": null,
+      "labelled_share": null,
+      "measured": 2,
+      "outcomes": {
+        "undetected": 2
+      },
+      "rows": 2
+    }
+  },
+  "paper": {
+    "pylint_cleared": "4 of 30",
+    "pylint_reported": "14 of 30"
+  },
+  "real": {
+    "creditable": 26,
+    "detected": 39,
+    "detected_share": 0.8864,
+    "gone_share": 0.3077,
+    "in_a_cycle": 40,
+    "kept_share": 0.3077,
+    "labelled_share": 0.3077,
+    "measured": 44,
+    "outcomes": {
+      "gone": 8,
+      "gone_without_type_checking": 2,
+      "kept": 8,
+      "labelled": 8,
+      "parent_labelled": 12,
+      "parent_type_checking_only": 1,
+      "undetected": 5,
+      "unmeasured": 2
+    },
+    "rows": 46
+  },
+  "real_without_doubt": {
+    "creditable": 15,
+    "detected": 21,
+    "detected_share": 0.875,
+    "gone_share": 0.2667,
+    "in_a_cycle": 21,
+    "kept_share": 0.2667,
+    "labelled_share": 0.4,
+    "measured": 24,
+    "outcomes": {
+      "gone": 4,
+      "gone_without_type_checking": 1,
+      "kept": 4,
+      "labelled": 6,
+      "parent_labelled": 5,
+      "parent_type_checking_only": 1,
+      "undetected": 3,
+      "unmeasured": 2
+    },
+    "rows": 26
+  },
+  "rows": 162,
+  "sampled": 162,
+  "specific": true,
+  "wide": {
+    "creditable": 12,
+    "detected": 14,
+    "detected_share": 0.6364,
+    "gone_share": 0.8333,
+    "in_a_cycle": 18,
+    "kept_share": 0.1667,
+    "labelled_share": 0.0,
+    "measured": 22,
+    "outcomes": {
+      "gone": 10,
+      "kept": 2,
+      "parent_labelled": 1,
+      "parent_type_checking_only": 1,
+      "undetected": 8,
+      "unmeasured": 2
+    },
+    "rows": 24
+  }
+}
