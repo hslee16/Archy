@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from archy.gitcmd import scratch_index
 from archy.gitlog import changed_files_since, changed_python_since
 
 
@@ -75,15 +76,19 @@ def test_a_ref_comparison_leaves_the_index_and_lists_what_changed(
     assert (sorted(found.present), found.removed) == (["edited.py", "new.py"], ())
 
 
-def test_an_edit_made_in_the_second_of_the_commit_is_still_seen_a_second_later(tmp_path: Path):
-    """`edited.py` keeps its size, and its time is the commit's to the second. git
-    reads its bytes only because the index is no newer than that time. A copy of
-    the index stamped with the time of the copy would be newer, and the edit
-    would go unseen: 7 runs of 30 showed that before the copy kept its time."""
-    repo = _repo(tmp_path / "r")
-    same = _index(repo).stat().st_mtime
-    (repo / "edited.py").write_text("y = 2\n")
-    os.utime(repo / "edited.py", (same, same))
+def test_an_edit_the_recorded_times_do_not_show_is_still_seen(tmp_path: Path):
+    """`edited.py` keeps its size and its time, so only its bytes say it changed.
+    git reads them because the index is no newer than the file. A copy of the
+    index stamped with the time of the copy would be newer, and the edit would
+    go unseen: 7 runs of 30 showed that before the copy kept its time."""
+    repo = _repo(tmp_path / "r", "core.trustctime=false")
+    edited, index = repo / "edited.py", _index(repo)
+    recorded = edited.stat().st_mtime_ns
+    edited.write_text("y = 2\n")
+    os.utime(edited, ns=(recorded, recorded))
+    os.utime(index, ns=(recorded, recorded))
+    assert _git(repo, "diff", "--name-only", "HEAD") == "edited.py", "git must see it unaided"
+    os.utime(index, ns=(recorded, recorded))
     time.sleep(1.1)
 
     assert changed_python_since(repo, "HEAD").present == ("edited.py",)
@@ -138,3 +143,69 @@ def test_no_copy_of_the_index_is_left_behind(tmp_path: Path, monkeypatch):
     changed_python_since(repo, "HEAD")
 
     assert list(scratch.iterdir()) == []
+
+
+SPLIT = (
+    "core.splitIndex=true",
+    "splitIndex.maxPercentChange=0",
+    "splitIndex.sharedIndexExpire=now",
+)
+
+
+def test_a_split_index_keeps_its_shared_file(tmp_path: Path):
+    """git looks for `sharedindex.*` in the repository, not beside the index it
+    was pointed at. Refreshing a copy there wrote a new shared file and expired
+    the one the real index names, after which `git status` could not start."""
+    repo = _repo(tmp_path / "r", *SPLIT)
+    _touch_and_edit(repo)
+
+    def shared() -> dict[str, bytes]:
+        return {f.name: f.read_bytes() for f in (repo / ".git").glob("sharedindex.*")}
+
+    before = (_index(repo).read_bytes(), shared())
+    assert before[1], "the fixture must have a split index"
+
+    found = changed_python_since(repo, "HEAD")
+
+    assert (_index(repo).read_bytes(), shared()) == before
+    assert sorted(found.present) == ["edited.py", "new.py"]
+    assert "edited.py" in _git(repo, "status", "--porcelain")
+
+
+@pytest.mark.parametrize("relative", [True, False], ids=["as a hook has it", "absolute"])
+def test_a_hook_s_index_is_not_taken_for_a_submodule_s(tmp_path: Path, monkeypatch, relative):
+    """`git commit` exports GIT_INDEX_FILE to its hooks. Inside a submodule that
+    names the wrong repository's index, or no file at all."""
+    inner = _repo(tmp_path / "inner")
+    repo = _repo(tmp_path / "r")
+    _git(repo, "submodule", "add", "-q", str(inner), "sub")
+    _git(repo, "commit", "-qm", "sub")
+    _touch_and_edit(repo / "sub")
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("GIT_INDEX_FILE", ".git/index" if relative else str(_index(repo)))
+
+    found = changed_python_since(repo, "HEAD")
+
+    assert sorted(found.present) == ["sub/edited.py", "sub/new.py"]
+    assert found.removed == ()
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or getattr(os, "geteuid", lambda: 1)() == 0, reason="cannot make it unreadable"
+)
+def test_an_index_that_cannot_be_read_is_git_s_to_refuse(tmp_path: Path):
+    repo = _repo(tmp_path / "r")
+    _index(repo).chmod(0o000)
+    try:
+        with pytest.raises(Exception) as caught:
+            changed_python_since(repo, "HEAD")
+    finally:
+        _index(repo).chmod(0o644)
+    assert not isinstance(caught.value, OSError)
+    assert "index" in str(caught.value)
+
+
+def test_outside_a_repository_git_is_left_to_say_so(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("GIT_INDEX_FILE", raising=False)
+    with scratch_index(tmp_path) as env:
+        assert "GIT_INDEX_FILE" not in env

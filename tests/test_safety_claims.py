@@ -119,6 +119,8 @@ GIT_GLOBAL_ARGS = [
     f"core.hooksPath={os.devnull}",
     "-c",
     "log.showSignature=false",
+    "-c",
+    "core.splitIndex=false",
 ]
 GIT_LS_FILES_ARGS = frozenset(
     {"--cached", "--others", "--ignored", "--exclude-standard", "-v", "-z", "--", "*.py"}

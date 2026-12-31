@@ -22,6 +22,10 @@ _CONFIG = (
     "core.fsmonitor=false",
     f"core.hooksPath={os.devnull}",
     "log.showSignature=false",
+    # A split index keeps its entries in `.git/sharedindex.*`, which git looks for
+    # in the repository and not beside GIT_INDEX_FILE. Writing a copy of such an
+    # index would write a shared file there and expire the one in use (#1803).
+    "core.splitIndex=false",
 )
 _AFTER_SUBCOMMAND = {
     # A dirty submodule would make git run a second `git status` inside it, under
@@ -68,7 +72,7 @@ def git_env() -> dict[str, str]:
 
 
 @contextlib.contextmanager
-def scratch_index(repo: Path) -> Iterator[dict[str, str]]:
+def scratch_index(repo: Path, *, submodule: bool = False) -> Iterator[dict[str, str]]:
     """The environment for a `git diff` against the working tree that must leave
     the repository as it found it.
 
@@ -76,30 +80,44 @@ def scratch_index(repo: Path) -> Iterator[dict[str, str]]:
     back when one changed (#1803). `--no-optional-locks` does not stop that, and
     the settings that do make git list every touched file as modified. So git is
     pointed at a copy of the index: it refreshes the copy, and the answer is the
-    one it would have given.
+    one it would have given. The refresh is not kept, so a tree whose files were
+    all touched is read again by each call until some other git command records it.
+
+    A git hook exports `GIT_INDEX_FILE`, the index of the repository being
+    committed. That is not a submodule's index, so for one it is set aside.
     """
+    env = git_env()
+    if submodule:
+        env.pop("GIT_INDEX_FILE", None)
     found = subprocess.run(
         git_command(repo, "rev-parse", "--git-path", "index"),
         capture_output=True,
         text=True,
         errors="surrogateescape",
         check=False,
-        env=git_env(),
+        env=env,
     )
-    if found.returncode != 0:
-        # Not a repository git can read: there is no index for it to write.
-        yield git_env()
-        return
     with tempfile.TemporaryDirectory(prefix="archy-index-") as scratch:
         copy = Path(scratch) / "index"
-        with contextlib.suppress(FileNotFoundError):
-            # A repository with nothing staged has no index; git then starts the
-            # copy from nothing, and still does not create the real one.
-            # With its time: git trusts a file's recorded size and time only when
-            # the index is newer than them, so a copy stamped "now" would hide an
-            # edit made in the same second as the last commit.
-            shutil.copy2(repo / found.stdout.rstrip("\n"), copy)
-        yield {**git_env(), "GIT_INDEX_FILE": str(copy)}
+        if found.returncode == 0 and _copied(repo / found.stdout.rstrip("\n"), copy):
+            env["GIT_INDEX_FILE"] = str(copy)
+        yield env
+
+
+def _copied(index: Path, copy: Path) -> bool:
+    """Whether git can be pointed at `copy` in place of `index`.
+
+    With its time: git trusts a file's recorded size and time only when the
+    index is newer than them, so a copy stamped "now" would hide an edit made
+    in the same second as the last commit.
+    """
+    try:
+        shutil.copy2(index, copy)
+    except OSError:
+        # No index (nothing was ever staged, and git has none to refresh or to
+        # create), or one that cannot be read, which is git's to report.
+        return False
+    return True
 
 
 def git_command(repo: Path, *args: str) -> list[str]:

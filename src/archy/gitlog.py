@@ -625,7 +625,7 @@ def _submodule_changes(repo: Path, path: str, old: str) -> tuple[set[str], set[s
     new = head.stdout.strip()
     # Committed since the recorded gitlink, then in the working tree, then staged.
     committed = [("--name-status", "-z", "-M", old, new)] if new != old else []
-    with scratch_index(sub) as env:
+    with scratch_index(sub, submodule=True) as env:
         for args in (
             *committed,
             ("--name-status", "-z", "-M", "HEAD"),
