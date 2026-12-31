@@ -177,8 +177,14 @@ SUMMARY_HAS_NO_EDGES = (
 )
 
 
-def test_the_summary_refuses_include_names(project: Path) -> None:
-    """It has no edges to put names on; ignoring the argument would read as none found."""
+def test_the_summary_refuses_include_names(project: Path, monkeypatch) -> None:
+    """It has no edges to put names on; ignoring the argument would read as none found.
+    The refusal comes before the scan: a call that cannot be answered costs nothing."""
+
+    def scanned(*args, **kwargs):
+        pytest.fail("the project was scanned before the refusal")
+
+    monkeypatch.setattr("archy.mcp_runs_graph._load_graph", scanned)
     with pytest.raises(ValueError, match="include_names") as direct:
         run_graph(
             project,

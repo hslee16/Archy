@@ -440,7 +440,8 @@ ARCHY_GRAPH_DESCRIPTION = (
     "`include_names=true` adds each edge's `names`, what the link takes from "
     "the target (null when unknown, as for `import x`); it is off by default "
     'for size, works with `focus` and with `response_format="full"`, and is '
-    "refused with the summary, which lists no edges. With "
+    "refused with the summary when no `focus` is given, since the summary "
+    "lists no edges. With "
     "`focus` set, `response_format`/`max_nodes`/`top_n` do not apply (the "
     "neighborhood is already bounded)."
 )

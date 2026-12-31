@@ -392,8 +392,8 @@ class GraphEdge(BaseModel):
     type_checking_only: bool = False
     # The names the link takes from `target`, None when unknown (#1720). Sent only
     # with `include_names`: by default both views were over the size budget with
-    # them. The key is then left out, since a null would claim they
-    # are unknown.
+    # them. Without it the key is left out, since a null would claim they are
+    # unknown.
     names: tuple[str, ...] | None = None
 
     @model_serializer(mode="wrap")
