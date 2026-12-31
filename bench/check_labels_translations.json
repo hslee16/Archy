@@ -1,0 +1,62 @@
+{
+  "P-2ef03187": {
+    "status": "translated",
+    "scan": ".",
+    "config": "layers:\n  mlrun:\n    modules:\n    - mlrun.**\n  server_py:\n    modules:\n    - services.**\n    - framework.**\n    - schemas.**\nforbid:\n- from: mlrun\n  to: server_py\nexclude:\n- tests\n- test\n- examples\n- scripts\n",
+    "canary": {
+      "path": "mlrun/_archy_canary.py",
+      "source": "import framework.constants\n"
+    },
+    "notes": "No module of the mlrun package may import the server-side Python code under server/py, taken as its three packages services, framework and schemas, named as top-level packages because server/ and server/py/ have no __init__.py."
+  },
+  "P-42d82c4d": {
+    "status": "translated",
+    "scan": ".",
+    "config": "layers:\n  mlrun:\n    modules:\n    - mlrun.**\n  kfp:\n    modules:\n    - kfp\nforbid:\n- from: mlrun\n  to: kfp\nexclude:\n- tests\n- test\n- examples\n- scripts\n",
+    "canary": {
+      "path": "mlrun/_archy_canary.py",
+      "source": "import kfp\n"
+    },
+    "notes": "No module of the mlrun package may import the third-party kfp library directly; importing the mlrun_pipelines adapters is allowed."
+  },
+  "P-53b5cfa2": {
+    "status": "translated",
+    "scan": ".",
+    "config": "layers:\n  library:\n    modules:\n    - pydsdl\n    - pydsdl._bit_length_set.**\n    - pydsdl._data_schema_builder\n    - pydsdl._data_type_builder\n    - pydsdl._dsdl\n    - pydsdl._dsdl_definition\n    - pydsdl._error\n    - pydsdl._expression.**\n    - pydsdl._namespace\n    - pydsdl._namespace_reader\n    - pydsdl._parser\n    - pydsdl._port_id_ranges\n    - pydsdl._serdes\n    - pydsdl._serializable.**\n  test_suites:\n    modules:\n    - pydsdl._test\n    - pydsdl._test_serdes\nforbid:\n- from: library\n  to: test_suites\nexclude:\n- third_party\n",
+    "canary": {
+      "path": "pydsdl/_expression/_archy_canary.py",
+      "source": "import pydsdl._test\n"
+    },
+    "notes": "No non-test module of pydsdl may import the larger test suites pydsdl/_test*.py (pydsdl._test and pydsdl._test_serdes at this commit); the source layer lists every other pydsdl module by name because a module may sit in only one layer, so pydsdl.** could not be used, and one test suite importing the other is not covered."
+  },
+  "P-8f173fb4": {
+    "status": "translated",
+    "scan": ".",
+    "config": "layers:\n  common:\n    modules:\n    - mlrun.common.**\n  higher:\n    modules:\n    - mlrun.artifacts.**\n    - mlrun.data_types.**\n    - mlrun.datastore.**\n    - mlrun.db.**\n    - mlrun.feature_store.**\n    - mlrun.frameworks.**\n    - mlrun.launcher.**\n    - mlrun.model_monitoring.**\n    - mlrun.package.**\n    - mlrun.platforms.**\n    - mlrun.projects.**\n    - mlrun.runtimes.**\n    - mlrun.serving.**\n    - mlrun.track.**\n    - mlrun.execution.**\n    - mlrun.features.**\n    - mlrun.k8s_utils.**\n    - mlrun.lists.**\n    - mlrun.model.**\n    - mlrun.render.**\n    - mlrun.run.**\n    - mlrun.secrets.**\nforbid:\n- from: common\n  to: higher\nexclude:\n- tests\n- test\n- examples\n- scripts\n",
+    "canary": {
+      "path": "mlrun/common/_archy_canary.py",
+      "source": "import mlrun.artifacts\n"
+    },
+    "notes": "mlrun.common may not import the higher-level mlrun packages; \"higher-level\" was taken as the 22 modules the import-linter contract the sentence points to lists in pyproject.toml, so mlrun.utils, mlrun.config, mlrun.errors, mlrun.alerts, mlrun.auth, mlrun.hub and the mlrun package itself are not targets."
+  },
+  "P-bfbd6128": {
+    "status": "translated",
+    "scan": "src",
+    "config": "layers:\n  mindtorch_v2:\n    modules:\n    - mindtorch_v2.**\n  torch:\n    modules:\n    - torch\nforbid:\n- from: mindtorch_v2\n  to: torch\nexclude:\n- examples\n- scripts\n- tests\n- testing\n",
+    "canary": {
+      "path": "src/mindtorch_v2/_archy_canary.py",
+      "source": "import torch\n"
+    },
+    "notes": "No module under src/mindtorch_v2 may import the third-party torch library; \"any PyTorch module\" was read as any part of torch, not as other distributions such as torchvision, and not as the in-repo mindtorch package."
+  },
+  "P-db91cdd9": {
+    "status": "translated",
+    "scan": "src",
+    "config": "layers:\n  mindtorch_v2:\n    modules:\n    - mindtorch_v2.**\n  mindspore:\n    modules:\n    - mindspore\nforbid:\n- from: mindtorch_v2\n  to: mindspore\nexclude:\n- examples\n- scripts\n- tests\n- testing\n",
+    "canary": {
+      "path": "src/mindtorch_v2/_archy_canary.py",
+      "source": "import mindspore\n"
+    },
+    "notes": "No module under src/mindtorch_v2 may import the third-party mindspore library, any part of it; the rule names the whole library, so the top-level name states it exactly."
+  }
+}

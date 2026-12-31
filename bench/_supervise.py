@@ -49,14 +49,16 @@ because a *healthy* agent waiting on the API is also blocked in a socket read.
 that I/O will ever complete, which is not visible in the syscall and is only
 observable as absence of progress over time.
 
-archy:owns        Ledger, StallTimeout, SupervisedResult, WallTimeout, run_supervised,
-                  with_retries
+archy:owns        Ledger, StallTimeout, SupervisedResult, WallTimeout, run_ledgered,
+                  run_supervised, with_retries
 archy:mirrored-by StallTimeout -> bench.diff_duplicates_run, bench.q1b_run,
                   WallTimeout -> bench.diff_duplicates_run, bench.q1b_run,
                   run_supervised -> bench.diff_duplicates_labeler,
                   bench.diff_duplicates_run, bench.greenfield_run, bench.q1b_run,
                   with_retries -> bench.diff_duplicates_labeler, bench.greenfield_run,
                   bench.q1b_run
+archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
+                  non-zero exit (param:identity), non-zero exit (param:unchanged)
 """
 
 from __future__ import annotations
@@ -65,7 +67,9 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -403,3 +407,64 @@ class Ledger:
     @property
     def completed(self) -> int:
         return len(self._done)
+
+
+def _measured_before(ledger: Ledger, name: str, identity: dict) -> bool:
+    """Whether the unit has an "ok" row. Stops the run if another tool wrote it."""
+    row = ledger.get(name)
+    if row is not None and row["archy"] != identity:
+        raise SystemExit(f"{name} was measured with another archy ({row['archy']})")
+    return row is not None
+
+
+def _measure_one(
+    ledger: Ledger, name: str, measure: Callable[[], dict], unchanged: Callable[[], bool]
+) -> bool:
+    """Record one unit; True when it is left with an error to retry."""
+    try:
+        row, status = measure(), "ok"
+    except Exception as crash:  # one bad unit must not end the batch
+        row, status = {"error": repr(crash)}, "error"
+    if not unchanged():
+        raise SystemExit(f"archy changed under the run at {name}; it is not recorded")
+    ledger.record(name, row, status=status)
+    print(f"{status} {name} {row.get('error', '')}".rstrip(), flush=True)
+    return status == "error"
+
+
+def run_ledgered(
+    units: Iterable[dict],
+    ledger: Ledger,
+    *,
+    key: Callable[[dict], str],
+    measure: Callable[[dict, dict], dict],
+    identity: Callable[[], dict],
+) -> None:
+    """Measure every unit that has no "ok" row, one ledger row a unit (#2128).
+
+    `identity()` says which build of the tool is being measured, and `measure(unit,
+    identity)` returns the row, which must carry that identity under `"archy"`. A
+    unit whose `measure` raises gets an "error" row and is tried again on the next
+    run, so the run then exits 1. The run stops, recording nothing for the unit in
+    flight, if the identity changed while it was measured, and it stops at a
+    finished row another identity wrote. An interrupt exits 130 and says how to
+    resume; only the unit in flight is lost.
+    """
+    start = identity()
+    errors = 0
+    try:
+        for unit in units:
+            name = key(unit)
+            if not _measured_before(ledger, name, start):
+                errors += _measure_one(
+                    ledger,
+                    name,
+                    lambda unit=unit: measure(unit, start),
+                    lambda: identity() == start,
+                )
+    except KeyboardInterrupt:
+        print("interrupted; run the same command again to resume", file=sys.stderr)
+        raise SystemExit(130) from None
+    if errors:
+        print(f"{errors} units left with an error; run again to retry them", file=sys.stderr)
+        raise SystemExit(1)
