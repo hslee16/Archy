@@ -20,8 +20,8 @@ Pre-registered in docs/research/CHECK_LABELS_PREREG.md, which fixes the rules,
 the translation procedure and the bars before `archy check` runs on any of them.
 
 archy:owns        NotFetched, agrees, build_pilot, build_rules, canary, check,
-                  checkout, digest, draft, labels, main, measure, package, report,
-                  revised, rules, told, translations, unit, verdict
+                  checkout, digest, draft, frozen, labels, main, measure, package,
+                  report, revised, rules, told, translations, unit, verdict
 archy:gates       non-zero exit (hardcoded), non-zero exit (param:listed)
 """
 
@@ -249,8 +249,10 @@ def _is_canary(planted: object) -> bool:
 
 
 def digest(translation: dict) -> str:
-    """What a row is tied to: a translation that changes is measured again."""
-    return hashlib.sha256(json.dumps(translation, sort_keys=True).encode()).hexdigest()[:12]
+    """What a row is tied to: a translation that changes is measured again. Its
+    `notes` are for a reader and are no part of it."""
+    stated = {key: value for key, value in translation.items() if key != "notes"}
+    return hashlib.sha256(json.dumps(stated, sort_keys=True).encode()).hexdigest()[:12]
 
 
 def unit(rule: dict) -> str:
@@ -598,6 +600,34 @@ def revised(listed: list[dict], drafts: list[dict]) -> dict[str, list[str]]:
     return {name: list(said.values()) for name, said in sorted(seen.items()) if len(said) > 1}
 
 
+def _versions(listed: list[dict], rows: list[dict]) -> dict[str, list[str]]:
+    """The translations each listed rule has a finished row under, in the order
+    they first ran."""
+    found: dict[str, list[str]] = {rule["id"]: [] for rule in listed}
+    for row in rows:
+        name, _, version = row["key"].partition("@")
+        if name in found and version not in found[name]:
+            found[name].append(version)
+    return found
+
+
+def frozen(listed: list[dict], drafts: list[dict], results: list[dict]) -> dict[str, list[str]]:
+    """Where the committed translations depart from the procedure: a rule whose
+    committed translation is not its last draft (or that had no draft), and a rule
+    the result ledger holds under more than one translation, which is a committed
+    file that changed after it was measured."""
+    said = translations()
+    last = {name: (seen[-1] if seen else None) for name, seen in _versions(listed, drafts).items()}
+    return {
+        "not_the_last_draft": sorted(
+            name for name, version in last.items() if name in said and digest(said[name]) != version
+        ),
+        "measured_under_two": sorted(
+            name for name, seen in _versions(listed, results).items() if len(seen) > 1
+        ),
+    }
+
+
 # --- stages --------------------------------------------------------------------------
 
 
@@ -605,9 +635,14 @@ def _ledger(drafting: bool = False) -> Ledger:
     return Ledger(STATE / ("drafts.jsonl" if drafting else "ledger.jsonl"))
 
 
-def _drafts() -> list[dict]:
-    """Every finished draft row, in the order they were written."""
-    path = _ledger(drafting=True).path
+# What a draft row says made it. A draft is not a result, so the two draft runs
+# need not come from one archy, and the run does not stop when it changed.
+DRAFT = {"draft": True}
+
+
+def _finished(drafting: bool) -> list[dict]:
+    """Every finished row of a ledger, in the order they were written."""
+    path = _ledger(drafting).path
     lines = path.read_text().splitlines() if path.exists() else []
     rows = [json.loads(line) for line in lines if line.strip()]
     return [row for row in rows if row.get("status") == "ok"]
@@ -625,7 +660,16 @@ def _drafting(args: argparse.Namespace) -> bool:
 def _rows(listed: list[dict], drafting: bool = False) -> dict[str, dict]:
     """The row of each listed rule under its translation as it now stands."""
     ledger = _ledger(drafting)
-    return {rule["id"]: row for rule in listed if (row := ledger.get(unit(rule)))}
+    stated = [rule for rule in listed if rule["id"] in translations()]
+    return {rule["id"]: row for rule in stated if (row := ledger.get(unit(rule)))}
+
+
+def _translated(listed: list[dict]) -> list[dict]:
+    """The listed rules, or a refusal that names those with no translation."""
+    missing = sorted({rule["id"] for rule in listed} - set(translations()))
+    if missing:
+        raise SystemExit(f"{TRANSLATIONS} has no translation of {', '.join(missing)}")
+    return listed
 
 
 def _rules_stage(_args: argparse.Namespace) -> None:
@@ -640,17 +684,18 @@ def _run_stage(args: argparse.Namespace) -> None:
     `origin/main`. A draft is not a result, so it may run from any checkout."""
     drafting = _drafting(args)
     run_ledgered(
-        rules()[args.group],
+        _translated(rules()[args.group]),
         _ledger(drafting),
         key=unit,
         measure=functools.partial(draft if drafting else measure, give_up=args.give_up_on_fetch),
-        identity=archy_identity if drafting else lambda: _measurable(archy_identity()),
+        identity=(lambda: DRAFT) if drafting else lambda: _measurable(archy_identity()),
     )
 
 
 def _canary_stage(args: argparse.Namespace) -> None:
-    listed = rules()[args.group]
-    print("\n".join(told(listed, _rows(listed, _drafting(args)))))
+    drafting = _drafting(args)
+    listed = _translated(rules()[args.group])
+    print("\n".join(told(listed, _rows(listed, drafting))))
 
 
 def _labels_of(listed: list[dict]) -> dict[str, str]:
@@ -667,7 +712,9 @@ def _report_stage(args: argparse.Namespace) -> None:
     listed = rules()[args.group]
     known = _labels_of(listed) if args.group == "reviewed" else {}
     said = report(listed, _rows(listed), known)
-    said["revised"] = revised(listed, _drafts())
+    drafts = _finished(drafting=True)
+    said["revised"] = revised(listed, drafts)
+    said["frozen"] = frozen(listed, drafts, _finished(drafting=False))
     print(json.dumps(said, indent=2, sort_keys=True))
 
 

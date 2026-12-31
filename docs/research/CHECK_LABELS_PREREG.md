@@ -139,10 +139,15 @@ by a reader that has not seen the labels, under a brief that is fixed here:
   every rule, and the report lists each rule whose draft changed with what was
   told of each draft in order (`revised`), so a rule revised after its canary
   fired, or revised twice, is visible in the result and is named there as a
-  departure from this file.
+  departure from this file. A draft is the same draft whatever its `notes` say.
+  A draft row is tied to no archy, so the second draft run is not stopped by a
+  change of archy since the first.
 - **Frozen before the run.** The last draft is committed as
   `bench/check_labels_translations.json` in its own pull request, after this
-  file is merged. It is committed once and not changed afterwards. The result is
+  file is merged. It is committed once and not changed afterwards, and the
+  report says where that was not kept (`frozen`): each rule whose committed
+  translation is not its last draft, and each rule the result's ledger holds
+  under more than one translation. The result is
   measured from that committed file only, by an archy that is a clean commit on
   `origin/main`, into a ledger that no draft writes to; so no row of the result
   can exist before the translations are merged, and the `report` stage has
@@ -332,8 +337,12 @@ Checked before any number is believed:
   searched for any read of the package, of this file, of the harness or its
   tests, of an `archy check` result, or of the draft ledger, and for any
   comparison of the two checkouts of PgQueuer or of sqlfluff.
-- A rule in the report's `revised` list whose first draft fired, or with more
-  than two drafts: the procedure allows neither, and the result says so.
+- A rule in the report's `revised` list whose first draft fired or was
+  inexpressible, or with more than two drafts: the procedure allows none of
+  these, and the result says so.
+- Any rule in the report's `frozen` lists: a committed translation that is not
+  the last draft, or one that changed after it was measured. Each is named in
+  the result with what changed.
 - A verdict the report marks as suspect: made by a scan in which a layer of the
   rule matched no module, or a file did not parse. Each is read against the tree
   before it is counted.
@@ -367,8 +376,8 @@ Checked before any number is believed:
 
 The first complete run from one archy commit on `origin/main`, every rule with an
 "ok" row, on the frozen translations. Draft runs write to another ledger and are
-no part of it, so the result's ledger starts empty when the translations are
-merged. A rule that errors in the harness (a clone
+no part of it, so the result's ledger holds no row of a reviewed rule when the
+translations are merged. A rule that errors in the harness (a clone
 that fails, for example) is run again until it has a row; a refusal, a crash or a
 timeout of archy is a verdict, not an error, and is not run again. A repository
 or commit that still cannot be fetched when the run is repeated on another day

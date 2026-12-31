@@ -294,9 +294,11 @@ def test_the_translator_is_told_whether_each_canary_fired_and_nothing_of_the_pro
     """Five rules with a row and one without. The broken rule and the held rule are
     told the same word."""
     listed, rows, _ = _study(broken_broken=1, holds_holds=1, holds_dead=1, holds_unmeasured=1)
-    listed += [{"id": "none"}, {"id": "stuck"}, {"id": "pending"}]
+    listed += [{"id": "none"}, {"id": "stuck"}, {"id": "gone"}, {"id": "pending"}]
     rows["none"] = _row("inexpressible")
     rows["stuck"] = {**_row("holds"), "canary": "unmeasured", "canary_reason": "timed_out: slow"}
+    lost = {"status": "unavailable", "reason": "own/name at abc was not fetched"}
+    rows["gone"] = {**_row("holds"), "scan": lost, "canary": "unmeasured"}
     assert cl.told(listed, rows) == [
         "broken_broken0 fired",
         "holds_holds0 fired",
@@ -304,6 +306,7 @@ def test_the_translator_is_told_whether_each_canary_fired_and_nothing_of_the_pro
         "holds_unmeasured0 unmeasured refused: Error: x",
         "none inexpressible",
         "stuck unmeasured timed_out: slow",
+        "gone unmeasured unavailable: own/name at abc was not fetched",
     ]
 
 
@@ -385,6 +388,8 @@ def test_the_canary_stage_prints_what_the_translator_is_told(staged, capsys):
     capsys.readouterr()
     cl._canary_stage(_args())
     assert capsys.readouterr().out == "R-1 fired\nR-2 fired\n"
+    cl._canary_stage(_args("pilot"))
+    assert capsys.readouterr().out == "\n", "the pilot's rule has no row yet"
 
 
 @pytest.fixture
@@ -423,6 +428,39 @@ def test_a_draft_runs_from_any_checkout_into_a_ledger_of_its_own(drafted, tmp_pa
     assert capsys.readouterr().out == "R-1 fired\nR-2 fired\n"
 
 
+def test_a_second_draft_runs_though_archy_changed_since_the_first(drafted, tmp_path, monkeypatch):
+    """A draft row is tied to no archy, so a pull between the two draft runs does
+    not stop the second, and the history of drafts need not be deleted for it."""
+    cl._run_stage(_args(draft=_draft(tmp_path)))
+    monkeypatch.setattr(cl, "archy_identity", lambda: {**IDENTITY, "commit": "later"})
+    cl._run_stage(_args(draft=_draft(tmp_path, **{"R-2": "imported_name"})))
+    assert [name for name, _ in drafted.measured] == ["R-1", "R-2", "R-2"]
+    assert cl._rows([{"id": "R-2"}], drafting=True)["R-2"]["archy"] == cl.DRAFT
+
+
+@pytest.mark.parametrize("stage", ["_run_stage", "_canary_stage"])
+def test_a_draft_with_no_translation_of_a_listed_rule_is_refused_by_name(drafted, tmp_path, stage):
+    path = tmp_path / "short.json"
+    path.write_text(json.dumps({"R-1": NONE}))
+    with pytest.raises(SystemExit, match=r"short\.json has no translation of R-2$"):
+        getattr(cl, stage)(_args(draft=str(path)))
+    assert drafted.measured == []
+
+
+def test_a_report_before_the_translations_are_committed_is_incomplete(drafted, capsys):
+    """The committed file has the pilot's translations only: no row is read for a
+    reviewed rule, and nothing fails."""
+    cl.TRANSLATIONS.write_text(json.dumps({"P-1": NONE}))
+    assert cl._rows(cl.rules()["reviewed"]) == {}
+    result = cl.report(cl.rules()["reviewed"], cl._rows(cl.rules()["reviewed"]), {})
+    assert (result["complete"], result["reading"]) == (False, "withheld")
+
+
+def test_the_two_ledgers_are_the_files_the_brief_names(staged):
+    assert cl._ledger().path == cl.STATE / "ledger.jsonl"
+    assert cl._ledger(drafting=True).path == cl.STATE / "drafts.jsonl"
+
+
 def test_the_committed_translations_still_need_a_clean_archy_after_a_draft_ran(
     drafted, tmp_path, monkeypatch
 ):
@@ -457,6 +495,77 @@ def test_a_rule_whose_draft_changed_is_listed_with_what_was_told_each_time():
         ("R-0", ["unmeasured refused: x", "dead"]),
         ("R-1", ["dead", "fired"]),
     ]
+
+
+def _key(name: str, shape: str = "other") -> str:
+    return f"{name}@{cl.digest({**NONE, 'shape': shape})}"
+
+
+def test_a_committed_translation_that_is_not_the_last_draft_is_named(staged):
+    """Committed: every rule with the shape `other`. R-1's last draft is that one;
+    R-2's last draft was another, though an earlier one matches; P-1 had no draft
+    at all; and X-9 is not listed. In the result ledger R-1 has rows under two
+    translations, and R-2 two rows under one."""
+    listed = [{"id": "R-1"}, {"id": "R-2"}, {"id": "P-1"}]
+    drafts = [
+        _draft_row(_key("R-1", "imported_name"), "dead"),
+        _draft_row(_key("R-1"), "fired"),
+        _draft_row(_key("R-2"), "fired"),
+        _draft_row(_key("R-2", "imported_name"), "fired"),
+        _draft_row(_key("X-9", "imported_name"), "fired"),
+    ]
+    results = [
+        _draft_row(_key("R-1"), ""),
+        _draft_row(_key("R-2"), ""),
+        _draft_row(_key("R-1", "imported_name"), ""),
+        _draft_row(_key("R-2"), ""),
+        _draft_row(_key("X-9"), ""),
+        _draft_row(_key("X-9", "imported_name"), ""),
+    ]
+    assert cl.frozen(listed, drafts, results) == {
+        "not_the_last_draft": ["P-1", "R-2"],
+        "measured_under_two": ["R-1"],
+    }
+    assert cl.frozen(listed[:1], drafts[:2], results[:2]) == {
+        "not_the_last_draft": [],
+        "measured_under_two": [],
+    }
+
+
+def test_a_listed_rule_with_no_committed_translation_is_not_named_as_departing(staged):
+    """Before the freeze the reviewed rules have drafts and nothing committed."""
+    staged.translations = {"P-1": NONE}
+    found = cl.frozen([{"id": "R-1"}], [_draft_row(_key("R-1"), "fired")], [])
+    assert found["not_the_last_draft"] == []
+
+
+def test_the_report_stage_says_where_the_committed_file_departs(
+    drafted, tmp_path, monkeypatch, capsys
+):
+    """P-1 was drafted with another shape than the one committed, and then with the
+    committed one. The report is a process of its own, so it reads the committed
+    file again each time."""
+    committed = cl.TRANSLATIONS
+
+    def departs() -> list[str]:
+        monkeypatch.setattr(cl, "TRANSLATIONS", committed)
+        capsys.readouterr()
+        cl._report_stage(_args("pilot"))
+        return json.loads(capsys.readouterr().out)["frozen"]["not_the_last_draft"]
+
+    cl._run_stage(_args("pilot", draft=_draft(tmp_path, **{"P-1": "imported_name"})))
+    assert departs() == ["P-1"]
+    cl._run_stage(_args("pilot", draft=_draft(tmp_path)))
+    assert departs() == []
+
+
+def test_the_report_stage_reads_the_result_ledger_for_rules_measured_twice(staged, capsys):
+    cl._run_stage(_args("pilot"))
+    staged.translations = {**staged.translations, "P-1": {**NONE, "shape": "imported_name"}}
+    cl._run_stage(_args("pilot"))
+    capsys.readouterr()
+    cl._report_stage(_args("pilot"))
+    assert json.loads(capsys.readouterr().out)["frozen"]["measured_under_two"] == ["P-1"]
 
 
 def test_the_report_stage_lists_the_revised_drafts(drafted, tmp_path, monkeypatch, capsys):
@@ -531,7 +640,9 @@ def test_main_runs_the_stage_it_is_given_with_its_group(monkeypatch, stage):
     assert ran == [(stage, "pilot")]
 
 
-@pytest.mark.parametrize(("stage", "taken"), [("run", True), ("canary", True), ("report", False)])
+@pytest.mark.parametrize(
+    ("stage", "taken"), [("run", True), ("canary", True), ("report", False), ("rules", False)]
+)
 def test_main_takes_a_draft_only_where_one_is_tried(monkeypatch, capsys, stage, taken):
     seen = []
     monkeypatch.setattr(cl, "STAGES", dict.fromkeys(cl.STAGES, seen.append))

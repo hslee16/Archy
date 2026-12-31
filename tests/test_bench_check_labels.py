@@ -597,3 +597,11 @@ def test_the_rules_stage_writes_both_groups_and_the_pin(package, tmp_path, monke
     assert written["pilot"] == cl.build_pilot(package)
     assert (len(written["reviewed"]), len(written["pilot"])) == (4, 1)
     assert "4 reviewed and 1 pilot rules written" in capsys.readouterr().out
+
+
+def test_a_translation_is_the_same_one_whatever_its_notes_say():
+    """The notes are for a reader. Any other field makes it another translation."""
+    said = _translation()
+    assert cl.digest({**said, "notes": "first"}) == cl.digest({**said, "notes": "second"})
+    assert cl.digest({**said, "notes": "first"}) == cl.digest(said)
+    assert cl.digest({**said, "scan": "src"}) != cl.digest(said)
