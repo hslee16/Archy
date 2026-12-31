@@ -64,7 +64,7 @@ from archy.contracts_sources import reject_submodule_root, unread_source
 from archy.contracts_spellings import annotated, forbidden_contracts
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
-from archy.graph_models import DEFAULT_IGNORED_DIRS, LayerConfigError
+from archy.graph_models import LayerConfigError
 from archy.layer_spec import is_floating_pattern
 from archy.layers_check import check_external_patterns
 from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
@@ -800,7 +800,7 @@ def _scanned_roots(
     if graph is None:
         graph = build_graph(
             project_dir,
-            ignored_dirs=DEFAULT_IGNORED_DIRS | frozenset(config.exclude),
+            ignored_dirs=config.ignored_dirs(),
             extra_roots=config.roots,
         )
     return {n.split(".", 1)[0] for n, d in graph.nodes(data=True) if not d.get("external")}, graph

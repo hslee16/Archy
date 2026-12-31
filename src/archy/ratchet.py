@@ -444,7 +444,7 @@ class RulesFingerprint(BaseModel):
             forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
             layers=((layer.name, layer.patterns) for layer in config.layers),
             required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
-            exclude=config.exclude,
+            exclude=config.excluded(),
             roots=config.roots,
         )
 
