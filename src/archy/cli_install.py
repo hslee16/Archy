@@ -353,11 +353,13 @@ def _report_skipped(skipped: tuple[str, ...]) -> None:
         raise click.exceptions.Exit(1)
 
 
-def _echo_install_closing() -> None:
+def _echo_install_closing(result) -> None:
     from archy.install.base import unrunnable_entry_note
 
     click.echo("Restart your agent client(s) to pick up the archy MCP server.")
-    note = unrunnable_entry_note()
+    # Not for a client whose entry the user changed and install kept: that is
+    # what the warning tells them to do, so repeating it would be a false alarm.
+    note = unrunnable_entry_note() if result.wires_default_command() else None
     if note:
         click.echo(note, err=True)
 
@@ -372,7 +374,7 @@ def _echo_result(result, *, installing: bool) -> None:
         for note in result.all_notes():
             click.echo(note)
         if installing:
-            _echo_install_closing()
+            _echo_install_closing(result)
     _report_skipped(result.skipped)
 
 

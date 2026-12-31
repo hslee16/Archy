@@ -66,6 +66,9 @@ class AdapterResult(BaseModel):
     adapter_id: str
     written: tuple[Path, ...] = ()
     notes: tuple[str, ...] = ()
+    # True when install left this client's own `archy` server entry as it found
+    # it, so what the client runs is the user's command and not `MCP_COMMAND`.
+    kept_entry: bool = False
 
 
 class InstallResult(BaseModel):
@@ -83,6 +86,10 @@ class InstallResult(BaseModel):
         `AGENTS.md`), and more than one of them can report it (#1041).
         """
         return list(dict.fromkeys(p for r in self.results for p in r.written))
+
+    def wires_default_command(self) -> bool:
+        """Whether any client now runs the entry archy writes, not one of the user's."""
+        return any(not r.kept_entry for r in self.results)
 
     def all_notes(self) -> list[str]:
         """Each note once: clients sharing a file each report what was left in it."""
@@ -273,6 +280,11 @@ def _held_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str,
     return tuple(f"{path}: {reason}" for path, reason in reasons if reason is not None)
 
 
+def _kept_own_entry(plan: list[FileAction], write_system: WriteSystem, uninstalling: bool) -> bool:
+    """Whether install is leaving this client's `archy` server entry as the user has it."""
+    return not uninstalling and bool(_held_notes(plan, write_system))
+
+
 def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
     """Say which permissions the user already denies, so install leaves them out."""
     notes: list[str] = []
@@ -335,7 +347,7 @@ def _run_for_adapters(
     ws = write_system if write_system is not None else RealWriteSystem()
     pending = PendingWrites(ws)
     prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
-    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]]]] = []
+    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], bool]] = []
     errors: list[str] = []
     for adapter in adapters:
         plan = plan_for(
@@ -355,8 +367,10 @@ def _run_for_adapters(
         if refusals:
             errors.append(f"{adapter.id}: {'; '.join(refusals)}")
             continue
+        # Read before the writes land in `pending`, which would hide the user's entry.
+        kept = _kept_own_entry(plan, pending, for_uninstall)
         write_rendered(pairs, pending)
-        prepared.append((adapter.id, notes, pairs))
+        prepared.append((adapter.id, notes, pairs, kept))
 
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
@@ -368,8 +382,9 @@ def _run_for_adapters(
                 adapter_id=adapter_id,
                 written=tuple(write_rendered(pairs, ws)),
                 notes=notes,
+                kept_entry=kept,
             )
-            for adapter_id, notes, pairs in prepared
+            for adapter_id, notes, pairs, kept in prepared
         ),
     )
 

@@ -15,9 +15,9 @@ from archy.cli import main
 from archy.install import base
 
 WARNING = (
-    "Warning: `uvx` is not on PATH, so the entry written (`uvx archy mcp`) cannot start "
-    "the server. Install uv (https://docs.astral.sh/uv/), or change the entry's command "
-    "to an `archy` you have installed; a re-run keeps an entry you changed.\n"
+    "Warning: `uvx` is not on PATH, so the `uvx archy mcp` entry cannot start the server. "
+    "Install uv (https://docs.astral.sh/uv/), or change the entry's command to an `archy` "
+    "you have installed; a re-run keeps an entry you changed.\n"
 )
 
 
@@ -78,3 +78,59 @@ def test_a_preview_and_an_uninstall_do_not_warn(simulate_os, monkeypatch):
     assert "Warning" not in preview.output
     assert removed.stdout.startswith("Cleaned up 1 file(s):\n")
     assert removed.stderr == ""
+
+
+def _use_my_own_archy(home) -> None:
+    config = home / ".cursor" / "mcp.json"
+    document = json.loads(config.read_text())
+    document["mcpServers"]["archy"] = {"command": "/opt/tools/archy", "args": ["mcp"]}
+    config.write_text(json.dumps(document))
+
+
+def test_a_re_run_still_warns_while_the_uvx_entry_is_in_place(simulate_os, monkeypatch):
+    simulate_os("linux")
+    _without_uvx(monkeypatch)
+    _install()
+
+    again = _install()
+
+    assert again.stdout.startswith("Wrote 0 file(s):\n")
+    assert again.stderr == WARNING
+
+
+def test_no_warning_once_the_entry_is_the_users_own(simulate_os, monkeypatch):
+    """Doing what the warning says must end it."""
+    home = simulate_os("linux").home
+    _without_uvx(monkeypatch)
+    _install()
+    _use_my_own_archy(home)
+
+    again = _install()
+
+    assert "left it as it is" in again.stdout  # the fixture reached the kept branch
+    assert again.stderr == ""
+
+
+def test_force_puts_uvx_back_and_the_warning_with_it(simulate_os, monkeypatch):
+    home = simulate_os("linux").home
+    _without_uvx(monkeypatch)
+    _install()
+    _use_my_own_archy(home)
+
+    forced = _install("--force")
+
+    assert forced.stderr == WARNING
+
+
+def test_one_client_still_on_uvx_is_enough_to_warn(simulate_os, monkeypatch):
+    home = simulate_os("linux").home
+    _without_uvx(monkeypatch)
+    runner = CliRunner()
+    both = ["install", "--target", "cursor,codex", "--yes"]
+    runner.invoke(main, both)
+    _use_my_own_archy(home)
+
+    again = runner.invoke(main, both)
+
+    assert "left it as it is" in again.stdout
+    assert again.stderr == WARNING
