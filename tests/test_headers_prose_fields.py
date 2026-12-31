@@ -21,6 +21,9 @@ SENTENCES = (
     "archy:gates tells you whether a finding fails.",
     "archy:mirrored-by names the modules that move with this one.",
     "archy:mirrored-by -> is how the arrow is written.",
+    # The marker is there, but not after one name at the start of the value.
+    "archy:mirrored-by lists what is also in other modules.",
+    "archy:mirrored-by names a family, e.g. walk -> pkg.a",
 )
 DOC = '"""Explain.\n\n' + "\n".join(SENTENCES) + '\n\nEnd.\n"""\n'
 CODE = "\n\ndef f():\n    pass\n"
@@ -67,7 +70,17 @@ def test_the_block_below_the_sentences_is_still_replaced(tmp_path: Path):
 
 
 # Not what the renderer writes either: a value starts in the label's column.
-MISALIGNED = ("archy:owns         one space too many", "archy:gates        exit 1 (hardcoded)")
+MISALIGNED = (
+    "archy:owns         one space too many",
+    "archy:gates        exit 1 (hardcoded)",
+    "archy:owns       \tf",
+    "archy:mirrored-byzq -> pkg.a",
+    "archy:mirrored-by  -> pkg.a",
+    "archy:mirrored-by walk ->pkg.a",
+    "archy:mirrored-by walk  -> pkg.a",
+    "archy:mirrored-by walk\t-> pkg.a",
+    "archy:mirrored-by Walk ALSO IN pkg.a",
+)
 
 
 @pytest.mark.parametrize("sentence", SENTENCES + MISALIGNED)
@@ -96,7 +109,9 @@ def test_every_line_the_renderer_writes_is_read_back_as_the_block(fields: dict):
     assert split_block(f"Prose.\n\n{block}\n") == (block.split("\n"), ["Prose.", ""])
 
 
-@pytest.mark.parametrize("value", ["pkg.a", "walk pkg.a", "-> pkg.a", ""])
+@pytest.mark.parametrize(
+    "value", ["pkg.a", "walk pkg.a", "-> pkg.a", "", "two words -> pkg.a", " walk -> pkg.a"]
+)
 def test_a_mirror_value_the_reader_would_not_know_is_refused(value: str):
     """Written, it would read as prose on the next run and never be replaced."""
     with pytest.raises(ValidationError, match="also in"):
