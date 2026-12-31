@@ -308,6 +308,10 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
         ),
         *(_diff_cycle(c, closing, level, anchor) for c in result.cycles.added),
         *(
+            _cycle(c, "warning", anchor, title="archy cycle now import-time")
+            for c in result.cycles.became_import_time
+        ),
+        *(
             _sdp(v, "warning", "; not an SDP violation in the baseline", anchor)
             for v in result.sdp_violations.added
         ),

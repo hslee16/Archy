@@ -131,6 +131,14 @@ def _finding_groups(c: ScoreComparison, code: _Code) -> list[tuple[str, list[str
         ("Added", _rows(c, "added", code)),
         ("Resolved", _rows(c, "resolved", code)),
         ("Now part of a larger cycle", [_cycle_row(x, code) for x in c.cycles.grown]),
+        (
+            "Cycles that can now fail at import",
+            [_cycle_row(x, code) for x in c.cycles.became_import_time],
+        ),
+        (
+            "Cycles with no import-time path now",
+            [_cycle_row(x, code) for x in c.cycles.became_deferred],
+        ),
         ("Newly hidden by `# archy: disable`", [_smell_row(f, code) for f in hidden]),
         ("No longer suppressed", [_smell_row(f, code) for f in exposed]),
     ]

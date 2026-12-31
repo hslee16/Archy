@@ -204,7 +204,7 @@ After the edit:
 archy_diff(path=".")
 ```
 
-Returns per-axis score deltas plus the cycles and violations `added` / `resolved` since the snapshot (`cycles.grown` lists old cycles now inside a larger one: worse, not resolved; `removed_modules` names the modules of resolved items that are no longer scanned, because deleting a module clears its cycles and layer violations as well as fixing them does), `smells` (function smells `gained` / `cleared`), and a risk-weighted `summary`. Read `summary.top_regressions` first: each item carries a `prompt` that frames the delta as a judgment question with its cause ("Acyclicity dropped because `models -> services -> models` now form an import cycle. Intended, or should an edge be inverted?"), so you act on the decision rather than re-reading raw numbers.
+`cycles.became_import_time` and `became_deferred` list old cycles that gained or lost a path of import-time edges (report only). Returns per-axis score deltas plus the cycles and violations `added` / `resolved` since the snapshot (`cycles.grown` lists old cycles now inside a larger one: worse, not resolved; `removed_modules` names the modules of resolved items that are no longer scanned, because deleting a module clears its cycles and layer violations as well as fixing them does), `smells` (function smells `gained` / `cleared`), and a risk-weighted `summary`. Read `summary.top_regressions` first: each item carries a `prompt` that frames the delta as a judgment question with its cause ("Acyclicity dropped because `models -> services -> models` now form an import cycle. Intended, or should an edge be inverted?"), so you act on the decision rather than re-reading raw numbers.
 
 Decision rule:
 

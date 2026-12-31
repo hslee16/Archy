@@ -9,7 +9,7 @@ archy:mirrored-by CycleEdge -> archy.cli_render_history, archy.diff,
 from __future__ import annotations
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from archy.scan_caveats import NamespaceGap, scan_caveats
 
@@ -48,6 +48,8 @@ class Cycle(BaseModel):
     # A label and an ordering; the cycle still counts.
     deferred_edges: int = 0
     import_time: bool = True
+    # False for a cycle read from a baseline that did not record `import_time`.
+    import_time_known: bool = Field(default=True, exclude=True)
 
 
 class CycleScan(BaseModel):

@@ -661,13 +661,16 @@ def _load_config_if_present(config_path: Path | None, scan_root: Path | None) ->
 
 
 def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
-    return {
+    row: dict[str, object] = {
         "modules": list(cycle.modules),
         "edges": [
             {"source": e.source, "target": e.target, "lines": list(e.lines), "path": e.path}
             for e in cycle.edges
         ],
     }
+    if cycle.import_time_known:
+        row["import_time"] = cycle.import_time
+    return row
 
 
 def _violation_to_dict(v: Violation) -> dict[str, object]:
@@ -761,6 +764,7 @@ def _findings_cycles(raw: object) -> list[object]:
             {
                 "modules": sorted(str(m) for m in expect_list(c["modules"])),
                 "edges": sorted(expect_list(c["edges"]), key=canonical),
+                **({"import_time": c["import_time"]} if "import_time" in c else {}),
             }
             for c in (expect_dict(_strip_locations(c)) for c in expect_list(raw))
         ),
@@ -873,7 +877,12 @@ def _cycle_from_dict(d: dict[str, object]) -> Cycle:
         )
         for e in expect_list(d["edges"])
     )
-    return Cycle(modules=tuple(str(m) for m in expect_list(d["modules"])), edges=edges)
+    return Cycle(
+        modules=tuple(str(m) for m in expect_list(d["modules"])),
+        edges=edges,
+        import_time=bool(d.get("import_time", True)),
+        import_time_known="import_time" in d,
+    )
 
 
 def _violation_from_dict(d: dict[str, object]) -> Violation:

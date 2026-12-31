@@ -65,6 +65,11 @@ class CycleSetDiff(BaseModel):
     # Baseline cycles whose modules all sit in a larger `added` cycle. They got
     # worse, so they are not `resolved` (#1560).
     grown: tuple[Cycle, ...] = ()
+    # Cycles on both sides, as `current` has them, that gained or lost a path of
+    # import-time edges (#1919). Report only. A baseline that did not record it
+    # lists neither.
+    became_import_time: tuple[Cycle, ...] = ()
+    became_deferred: tuple[Cycle, ...] = ()
     # Members of the `resolved` cycles that the baseline scanned and the current
     # scan does not (deleted, renamed, moved or newly excluded). Losing a module
     # also makes its cycle read as resolved; this says which did (#1264). Empty

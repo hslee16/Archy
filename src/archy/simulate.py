@@ -274,8 +274,10 @@ def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
         if not out.has_edge(edge.source, edge.target):
             out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
         else:
-            # The edge was only under `if TYPE_CHECKING:`; the added import runs (#1585).
+            # The edge was only under `if TYPE_CHECKING:` or inside a function; the
+            # added import runs at import time (#1585, #1919).
             out[edge.source][edge.target]["type_checking_only"] = False
+            out[edge.source][edge.target]["deferred"] = False
     # An edge the graph lacks is ignored.
     out.remove_edges_from((edge.source, edge.target) for edge in applied.removed_edges)
     return out
@@ -301,7 +303,8 @@ def _resolve_delta(
 
     An edge whose endpoint matches no internal module is `unresolved`; an
     `add` of an existing edge or a `remove` of a missing edge is a no-op. An
-    `add` over an edge made only under `if TYPE_CHECKING:` is not one.
+    `add` over an edge made only under `if TYPE_CHECKING:` or only inside a
+    function is not one.
     Only genuinely applicable specs land in `added_edges` / `removed_edges`.
 
     Resolved pairs and unresolved endpoint names are both de-duplicated
@@ -332,7 +335,11 @@ def _resolve_delta(
     remove_pairs = [p for p in remove_pairs if p not in conflicts]
 
     existing = set(graph.edges())
-    at_runtime = {(u, v) for u, v in existing if not graph[u][v].get("type_checking_only")}
+    at_runtime = {
+        (u, v)
+        for u, v in existing
+        if not (graph[u][v].get("type_checking_only") or graph[u][v].get("deferred"))
+    }
     no_op_adds, added = _split_by_presence(add_pairs, at_runtime)
     removed, no_op_removes = _split_by_presence(remove_pairs, existing)
 

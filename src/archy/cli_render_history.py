@@ -25,7 +25,7 @@ from archy.diff import (
     CapturedSnapshot,
     DiffReport,
 )
-from archy.diff_models import removed_of
+from archy.diff_models import CycleSetDiff, removed_of
 from archy.diff_sdp import sdp_not_compared
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
@@ -250,7 +250,25 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}{gone}")
     for c in cycles.grown:
         lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
+    for note, _, changed in _import_time_changes(cycles):
+        lines.extend(f"  ! cycle {note}: {', '.join(c.modules)}" for c in changed)
     return lines
+
+
+def _import_time_changes(cycles: CycleSetDiff) -> tuple[tuple[str, str, tuple[Cycle, ...]], ...]:
+    """What `diff` says of a changed cycle, what `simulate` heads them with, and them."""
+    return (
+        (
+            "can now fail at import time",
+            "# cycles that could then fail at import time:",
+            cycles.became_import_time,
+        ),
+        (
+            "no longer has an import-time path",
+            "# cycles that would have no import-time path:",
+            cycles.became_deferred,
+        ),
+    )
 
 
 def _diff_violation_lines(result: DiffReport) -> list[str]:
@@ -438,6 +456,11 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
         *_added_block(
             "# now part of a larger cycle:",
             [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
+        ),
+        *(
+            line
+            for _, heading, changed in _import_time_changes(result.cycles)
+            for line in _added_block(heading, [f"  ! {', '.join(c.modules)}" for c in changed])
         ),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",

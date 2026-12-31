@@ -65,7 +65,13 @@ def cycle_set_diff(
     grown = tuple(c for c in gone if any(now(c) < members for members in larger))
     resolved = tuple(c for c in gone if c not in grown)
     members = {m for c in resolved for m in c.modules}
+    before = {now(c): c.import_time for c in baseline if c.import_time_known}
+    changed = [
+        c for c in current if before.get(frozenset(c.modules), c.import_time) is not c.import_time
+    ]
     return CycleSetDiff(
+        became_import_time=tuple(c for c in changed if c.import_time),
+        became_deferred=tuple(c for c in changed if not c.import_time),
         added=added,
         resolved=resolved,
         grown=grown,
