@@ -44,7 +44,6 @@ archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
 
 from __future__ import annotations
 
-import ast
 import re
 import subprocess
 from pathlib import Path
@@ -62,7 +61,7 @@ from archy.gitlog import (
 )
 from archy.graph_hints import suggest_modules
 from archy.health_walk import module_functions
-from archy.source_files import read_source_text
+from archy.source_files import parse_python, read_source_text
 
 
 class Hotspot(BaseModel):
@@ -148,7 +147,7 @@ def _function_spans(source: str) -> list[tuple[str, int, int]]:
     """The functions `archy health` measures, as (name, start, end)."""
     return [
         (name, fn.lineno, fn.end_lineno or fn.lineno)
-        for name, fn, _ in module_functions(ast.parse(source))
+        for name, fn, _ in module_functions(parse_python(source))
     ]
 
 

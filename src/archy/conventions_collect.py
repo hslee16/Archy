@@ -28,7 +28,7 @@ from archy.graph_resolve import (
 )
 from archy.parse_models import ParseResult
 from archy.parser import parse_file
-from archy.source_files import RefusedFileError, read_source
+from archy.source_files import RefusedFileError, parse_python, read_source
 
 
 class _ModuleFacts:
@@ -369,7 +369,7 @@ def _try_collect_detailed(
         # (#649).
         if module.skipped:
             raise RefusedFileError(module.skipped)
-        tree = ast.parse(read_source(module.path))
+        tree = parse_python(read_source(module.path))
     except (OSError, SyntaxError, ValueError, UnicodeDecodeError) as exc:
         rel: str
         if root is not None:
