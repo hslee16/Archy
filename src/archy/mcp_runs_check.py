@@ -18,6 +18,7 @@ from archy.cycles import (
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
+from archy.forbid_handoff import Handoff
 from archy.graph_assemble import internal_module_count, zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.history import append as append_history
@@ -29,7 +30,6 @@ from archy.history import (
 )
 from archy.layers_check import (
     compute_coverage,
-    contracts_unverified,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
@@ -167,14 +167,9 @@ def _direct_check_reason(
     reason = config.no_rules_reason()
     if reason is not None:
         return f"{reason}."
-    if not contracts_unverified(config, coverage, violations):
-        return None
-    return (
-        f"{config.forbid_declared()}, but this check "
-        "governs too little of the graph to verify them; it sees DIRECT edges only. "
-        "Call archy_check(contracts=True) to evaluate them transitively via "
-        "import-linter, which sees paths a direct-edge check cannot."
-    )
+    handoff = Handoff(subject="check", flag="archy_check(contracts=True)")
+    unverified = handoff.unverified(config, coverage, violations)
+    return unverified.sentence if unverified is not None else None
 
 
 def run_score(

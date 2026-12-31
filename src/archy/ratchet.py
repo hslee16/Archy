@@ -150,8 +150,14 @@ class StrictVerdict(BaseModel):
         )
         lines = self._finding_lines(carried) if self.findings else [self._pass_line(carried)]
         scope = coverage_line(self.coverage, self.forbid_rules, self.forbid_rules_checkable)
-        extra = (scope, self.rules_hint, self.smells_unchecked)
+        extra = (scope, *self._pattern_hints(scope), self.rules_hint, self.smells_unchecked)
         return "\n".join([*lines, *(line for line in extra if line)])
+
+    def _pattern_hints(self, scope: str | None) -> list[str]:
+        """Why the coverage line is as low as it is, under that line (#1876)."""
+        if scope is None or self.coverage is None:
+            return []
+        return [f"  {hint.advice()}" for hint in self.coverage.exact_pattern_hints]
 
     def _pass_line(self, carried: str) -> str:
         not_checked = self.layers_not_checked

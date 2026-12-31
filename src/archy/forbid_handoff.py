@@ -1,0 +1,82 @@
+"""The sentence that says why a clean result does not prove the `forbid` rules.
+
+It was written once per surface, four times in all, and the copies drifted:
+`archy brief` said "this check" though brief runs no check, and pointed at
+`archy check --contracts` (#1876). Every surface now builds it here.
+
+archy:owns        Handoff, UnverifiedForbid
+archy:mirrored-by Handoff -> archy.cli_render_check, archy.mcp_runs_brief,
+                  archy.mcp_runs_check
+"""
+
+from __future__ import annotations
+
+from typing import Literal, NamedTuple
+
+from archy.layers_check import contracts_unverified
+from archy.layers_models import LayerConfig, LayerCoverage, Violation
+
+# What the command did with the direct edges, which is why its clean result is thin.
+_TOO_LITTLE = {
+    "check": "this check governs too little of the graph to verify them",
+    "brief": (
+        "this brief runs no direct-edge check and the layers govern too little "
+        "of the graph to verify them"
+    ),
+}
+
+
+class UnverifiedForbid(NamedTuple):
+    """Why the `forbid` rules are unverified, and what would settle them.
+
+    In two halves because text prints them as two lines and a payload carries
+    them as one sentence.
+    """
+
+    what: str
+    remedy: str
+    declared: str
+    flag: str
+
+    @property
+    def sentence(self) -> str:
+        return f"{self.what}; {self.remedy}"
+
+    def without_verdict(self, error: str | None) -> str:
+        """The reason when the flag was already passed and produced no verdict.
+
+        Naming the flag as the remedy to a caller who just used it sends them
+        round a loop they have been through, so this says what stopped it.
+        """
+        return (
+            f"{self.declared} and still unverified: {self.flag} produced no "
+            f"transitive verdict ({error})."
+        )
+
+
+class Handoff(NamedTuple):
+    """How one surface speaks of the transitive pass.
+
+    `flag` is how it asks for one: `archy brief --contracts` on the command
+    line, `archy_brief(contracts=True)` for an MCP client.
+    """
+
+    subject: Literal["check", "brief"]
+    flag: str
+
+    def unverified(
+        self, config: LayerConfig, coverage: LayerCoverage, violations: list[Violation]
+    ) -> UnverifiedForbid | None:
+        """The reason, or None when `contracts_unverified` has nothing to say."""
+        if not contracts_unverified(config, coverage, violations):
+            return None
+        declared = config.forbid_declared()
+        return UnverifiedForbid(
+            what=f"{declared}, but {_TOO_LITTLE[self.subject]}",
+            remedy=(
+                f"{self.flag} evaluates them transitively via import-linter, which "
+                "sees paths a direct-edge check cannot."
+            ),
+            declared=declared,
+            flag=self.flag,
+        )

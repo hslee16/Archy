@@ -297,6 +297,19 @@ class ExactPatternHint(BaseModel):
     # the hint rather than recomputed, so the renderers quote one string.
     suggestion: str
 
+    def advice(self) -> str:
+        """The hint as one sentence, the same on every surface that prints it."""
+        count = len(self.unlayered_descendants)
+        shown = ", ".join(self.unlayered_descendants[:3])
+        if count > 3:
+            shown += f", ... (+{count - 3} more)"
+        noun = "module is" if count == 1 else "modules are"
+        return (
+            f"layer {self.layer!r} matches {self.pattern} exactly; "
+            f"{count} descendant {noun} unlayered ({shown}). "
+            f'Did you mean "{self.suggestion}"?'
+        )
+
 
 class EmptyLayerHint(BaseModel):
     """A literal layer pattern that matched no module, with the modules it was probably meant to be.

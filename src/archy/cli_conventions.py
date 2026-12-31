@@ -377,6 +377,7 @@ def _brief_contracts_reason(briefing: _Briefing) -> str | None:
         no_verdict_error=_no_verdict_error(contracts),
         unverifiable=_unverifiable_contracts(contracts),
         no_contracts=no_contracts,
+        command="brief",
     )
 
 
