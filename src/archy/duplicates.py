@@ -128,9 +128,9 @@ DEFAULT_MAX_NEAR_COMPARISONS = 5_000_000
 # caller has.
 NEAR_TRUNCATED_NOTE = (
     "Near-miss results are INCOMPLETE: the pass stopped at its token-comparison "
-    "budget, so clusters may be missing, partial or split, and near_total is not "
-    "a count. For the near-miss tier, a higher min_nodes (CLI: --min-nodes) "
-    "leaves fewer pairs to compare."
+    "budget, so clusters may be missing, partial or split, near_total is not a "
+    "count, and a similarity may read high. For the near-miss tier, a higher "
+    "min_nodes (CLI: --min-nodes) leaves fewer pairs to compare."
 )
 
 

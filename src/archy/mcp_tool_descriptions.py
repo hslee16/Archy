@@ -343,7 +343,7 @@ ARCHY_DUPLICATES_DESCRIPTION = (
     "for recall (the exact hash finds ~0% of Type-3). "
     "`near_truncated=true` means that pass hit its comparison budget: "
     "near-miss clusters may be missing, partial or split, so don't read "
-    "`near_total` as a count. "
+    "`near_total` as a count, and a `similarity` may read high. "
     "`response_format='summary'` (the DEFAULT) returns each cluster's "
     "ranking fields plus one sample member; `response_format='full'` "
     "returns the complete member lists. `co_change=false` skips the git "

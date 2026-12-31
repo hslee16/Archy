@@ -118,6 +118,27 @@ def test_scoring_past_the_budget_is_said():
     assert weakest == [19 / 21]
 
 
+def test_a_later_group_scored_in_full_keeps_the_cut_short_flag():
+    """The first group has one unlinked pair and no budget for it; the second is
+    fully linked."""
+    items = [_cand(q, 10, {"x": 10}) for q in "abcde"]
+    linked = {frozenset(p): 0.9 for p in [(0, 1), (1, 2), (3, 4)]}
+
+    with pytest.warns(UserWarning, match="may read high"):
+        _, cut_short = duplicates._weakest_pairs(items, [[0, 1, 2], [3, 4]], linked, 0)
+
+    assert cut_short
+
+
+def test_a_link_weaker_than_the_unlinked_pairs_is_the_group_figure():
+    items = [_cand(q, 10, {"x": 10}) for q in "abc"]
+    linked = {frozenset((0, 1)): 0.5}
+
+    weakest, _ = duplicates._weakest_pairs(items, [[0, 1, 2]], linked, 10)
+
+    assert weakest == [0.5]
+
+
 def test_a_near_miss_group_takes_its_median_size():
 
     items = [_cand("a", 10, {"x": 1}), _cand("b", 12, {"x": 1}), _cand("c", 14, {"x": 1})]
