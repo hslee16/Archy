@@ -16,7 +16,9 @@ KEYS = ("unreadable_dirs", "unparsed_files", "namespace_gaps")
 # style: `g.graph.get("unparsed_files", ())`, `scan['unparsed_files']`,
 # `attrs.get("unparsed_files")`. A graph's metadata is often held under another
 # name, so the receiver is not part of the pattern.
-DIRECT_ACCESS = re.compile(r"""(?:\.get\(|\[)\s*["'](?:""" + "|".join(KEYS) + r""")["']""")
+DIRECT_ACCESS = re.compile(
+    r"""(?:\.(?:get|pop|setdefault)\(|\[)\s*["'](?:""" + "|".join(KEYS) + r""")["']"""
+)
 # The one owner of the keys, and a reader of a saved DSM file's JSON.
 ALLOWED = {"scan_caveats.py", "dsm_io.py"}
 
@@ -69,6 +71,8 @@ def test_the_guard_pattern_sees_the_forms_it_is_there_to_refuse():
         'x = tuple(graph.graph.get( "unparsed_files" ))',
         'x = scan.get("unreadable_dirs", ())',
         'x = base.graph_attrs.get("unparsed_files", ())',
+        'graph.graph.pop("unparsed_files")',
+        'graph.graph.setdefault("namespace_gaps", ())',
     ):
         assert DIRECT_ACCESS.search(line), line
     assert not DIRECT_ACCESS.search('x = graph.graph.get("root")')

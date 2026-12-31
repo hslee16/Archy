@@ -7,7 +7,8 @@ result used to read them back by name with a default, so a misspelt key
 returned the same empty tuple a clean scan does and nothing failed (#1906).
 
 `scan_caveats` is the only reader of those keys and `record_scan_caveats` the
-only writer. `tests/test_scan_caveats.py` keeps it so.
+only writer. `tests/test_scan_caveats.py` refuses the usual ways of reaching
+a key by name elsewhere.
 
 `NamespaceGap` is defined here and not beside the code that finds one
 (`archy.graph_namespace`), because this module sits below the graph layer:
