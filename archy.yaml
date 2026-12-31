@@ -73,6 +73,7 @@ layers:
       - "archy.layer_spec"
       - "archy.layers"
       - "archy.layers_check"
+      - "archy.forbid_handoff"
       - "archy.layers_config"
       - "archy.layers_match"
       - "archy.layers_models"

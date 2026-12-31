@@ -1,6 +1,6 @@
 """Renderers for `check`, `contracts` and `brief`: violations, coverage, contracts, the brief.
 
-archy:owns        ContractsOutcome
+archy:owns        ContractsOutcome, cli_handoff
 archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
                   _contracts_outcome_to_dict -> archy.cli_check, archy.cli_conventions,
                   _coverage_to_json -> archy.cli_check, archy.cli_conventions,
@@ -10,6 +10,7 @@ archy:mirrored-by ContractsOutcome -> archy.cli_check, archy.cli_conventions,
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -28,7 +29,7 @@ from archy.contracts import (
     ContractsResult,
 )
 from archy.conventions_models import ConventionsReport
-from archy.layers_check import contracts_unverified
+from archy.forbid_handoff import Handoff
 from archy.layers_models import (
     ForbidRule,
     LayerConfig,
@@ -374,7 +375,7 @@ def _brief_blind_spot_lines(
     if hints:
         lines += _indent_block(hints)
     if config is not None and contracts is None:
-        handoff = _contracts_handoff_to_text(config, coverage, [])
+        handoff = _contracts_handoff_to_text(config, coverage, [], command="brief")
         if handoff:
             lines += _indent_block(handoff)
     return lines
@@ -399,23 +400,17 @@ class ContractsOutcome(BaseModel):
     result: ContractsResult | None = None
 
 
-def _unverified_forbid_rules(
-    config: LayerConfig, coverage: LayerCoverage, violations: list[Violation]
-) -> str | None:
-    """`"3 forbid rules declared"`, or None when nothing is left unverified.
-
-    The guard and the opening phrase are what the text handoff and the JSON
-    reason have to agree on; their tails differ because one is a `#` block for a
-    reader and the other a sentence for a parser. Keeping only the tails apart
-    is what stops the two disagreeing about whether there is anything to say.
-    """
-    if not contracts_unverified(config, coverage, violations):
-        return None
-    return config.forbid_declared()
+def cli_handoff(command: Literal["check", "brief"]) -> Handoff:
+    """How the command line asks `command` for the transitive pass."""
+    return Handoff(subject=command, flag=f"`archy {command} --contracts`")
 
 
 def _contracts_handoff_to_text(
-    config: LayerConfig, coverage: LayerCoverage, violations: list[Violation]
+    config: LayerConfig,
+    coverage: LayerCoverage,
+    violations: list[Violation],
+    *,
+    command: Literal["check", "brief"] = "check",
 ) -> str:
     """Name the flag that settles a `forbid` rule this run could not verify.
 
@@ -426,9 +421,9 @@ def _contracts_handoff_to_text(
     never the deficit. The model navigates by re-running the command it is
     changing, so the only handoff that lands is one printed by that command.
 
-    Deliberately points at `--contracts` on `check` rather than at the separate
-    `contracts` command: a flag on the invocation already being typed is the
-    smallest discovery step available, and the same run then answers the
+    Deliberately points at `--contracts` on `command`, the one being typed,
+    rather than at the separate `contracts` command: a flag on that invocation
+    is the smallest discovery step available, and the same run then answers the
     question instead of ending with a suggestion.
 
     Silent unless it would be useful: a `forbid` rule must exist (nothing to
@@ -437,15 +432,10 @@ def _contracts_handoff_to_text(
     incomplete enough that a path could hide in the ungoverned part. On a fully
     layered repository with every edge governed it stays quiet.
     """
-    stem = _unverified_forbid_rules(config, coverage, violations)
-    if stem is None:
+    unverified = cli_handoff(command).unverified(config, coverage, violations)
+    if unverified is None:
         return ""
-    return (
-        f"#   {stem}, but this check governs too little of the graph to "
-        "verify them.\n"
-        "#   `archy check --contracts` evaluates them transitively via import-linter, which "
-        "sees paths a direct-edge check cannot."
-    )
+    return f"#   {unverified.what}.\n#   {unverified.remedy}"
 
 
 def _pattern_hints_to_text(coverage: LayerCoverage) -> str:
@@ -453,19 +443,7 @@ def _pattern_hints_to_text(coverage: LayerCoverage) -> str:
 
     Empty when nothing was detected, so the caller can skip the echo entirely.
     """
-    lines = []
-    for hint in coverage.exact_pattern_hints:
-        count = len(hint.unlayered_descendants)
-        shown = ", ".join(hint.unlayered_descendants[:3])
-        if count > 3:
-            shown += f", ... (+{count - 3} more)"
-        noun = "module is" if count == 1 else "modules are"
-        lines.append(
-            f"#   layer {hint.layer!r} matches {hint.pattern} exactly; "
-            f"{count} descendant {noun} unlayered ({shown}). "
-            f'Did you mean "{hint.suggestion}"?'
-        )
-    return "\n".join(lines)
+    return "\n".join(f"#   {hint.advice()}" for hint in coverage.exact_pattern_hints)
 
 
 def _sdp_violations_to_json(violations: list[SdpViolation]) -> list[dict]:
