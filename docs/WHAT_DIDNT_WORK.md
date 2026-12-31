@@ -933,6 +933,42 @@ forbid one submodule of an external package (`torch.distributed`), which archy c
 Full results are in
 [`research/CHECK_LABELS_RESULT.md`](research/CHECK_LABELS_RESULT.md).
 
+## Study 18: does a list of a name's importers say what breaks when the name moves?
+
+A ticket asked for a command that lists every place importing one name, so that an agent
+moving a function knows what to edit ([#1722](https://github.com/hslee16/archy/issues/1722)).
+Before building it, a prototype was run on 30 of archy's own names chosen in advance: each
+definition was renamed, and the type checker and the whole test suite said what broke. The
+bars came first
+([`research/IMPORTERS_BY_NAME_PREREG.md`](research/IMPORTERS_BY_NAME_PREREG.md)): 95% of
+the broken places listed, read on the places outside the defining module if that share is
+smaller; a list at most half as long as `grep`'s with recall no more than 2 points under it;
+and, for the list to add anything to a type checker, at least 10 broken places that only the
+tests saw.
+
+**The recall bar failed, and the ticket is closed.** Over the 27 names that could be
+measured the prototype listed **98 of 105** broken places and **61 of 68** outside the
+defining module (89.7%).
+
+The seven it missed are not uses of the name. Six are one line, the call into the MCP SDK's
+dispatcher, counted once for each of six unrelated names: the SDK raises a tool's error again
+as its own. The seventh is the `with pytest.warns` line of a test, where pytest raised a
+second error while the first was passing through. `grep` misses the same seven. The
+pre-registration had described the first kind, said it would count against both listers, and
+looked for it only in archy's own code, where there is none; it also said a tool error gives
+no place, which was wrong. The bar is not moved for it: without the seven the figure would be
+98 of 98, and that is not the result.
+
+The third reading came out "not shown" and would have left the decision open either way. Of
+the 50 places the tests reported, 43 were also the type checker's and the other 7 are these.
+So the tests found no use the checker had not, but the sample held no string use to find (a
+patch target, a `getattr` by name), which is the only thing such a list could add for someone
+with a checker. What the list had beyond `ty`'s 98 was one import in `bench/`, which `ty` is
+not set to check, at a twelfth the length of `grep`'s.
+
+Full results are in
+[`research/IMPORTERS_BY_NAME_RESULT.md`](research/IMPORTERS_BY_NAME_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
