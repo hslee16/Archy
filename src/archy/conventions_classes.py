@@ -34,7 +34,7 @@ from collections.abc import Iterable
 from typing import Protocol
 
 from archy.conventions_exports import Exports
-from archy.conventions_namespace import Namespace, _dotted, module_namespace
+from archy.conventions_namespace import Namespace, _base_name, module_namespace
 from archy.conventions_shadows import Shadows, local_shadows
 from archy.graph_resolve import resolve_relative_import
 
@@ -144,7 +144,7 @@ class ClassIndex:
 
     def base_of(self, module: str, cls: ast.ClassDef, base: ast.expr) -> ClassKey | None:
         """The project class a `class` statement's base names."""
-        dotted = _dotted(base)
+        dotted = _base_name(base)
         return _known(self._base_of(module, cls, dotted)) if dotted else None
 
     def _base_of(self, module: str, cls: ast.ClassDef, dotted: str) -> ClassKey | None:

@@ -15,7 +15,7 @@ from bisect import bisect_left
 from collections.abc import Iterable, Iterator
 from functools import singledispatch
 
-from archy.conventions_namespace import _dotted
+from archy.conventions_namespace import _base_name
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _SCOPES = (*_FUNCTIONS, ast.ClassDef)
@@ -80,7 +80,7 @@ def _seen_by(
     cls: ast.ClassDef, scope: ast.AST, bound: _Bound, outer: dict[str, bool]
 ) -> dict[str, bool]:
     """The shadowed names among those the bases of `cls` start with."""
-    heads = {_dotted(base).partition(".")[0] for base in cls.bases} - {""}
+    heads = {_base_name(base).partition(".")[0] for base in cls.bases} - {""}
     if not heads:
         return {}
     in_class = isinstance(scope, ast.ClassDef)

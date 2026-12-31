@@ -11,9 +11,9 @@ What cannot be proven is bound to None, never guessed (#1027): a `del`, a
 `version_info` test or `match` cases that disagree.
 
 archy:owns        Namespace, module_namespace
-archy:mirrored-by _dotted -> archy.conventions_census, archy.conventions_classes,
-                  archy.conventions_families, archy.conventions_gates,
-                  archy.conventions_shadows
+archy:mirrored-by _base_name -> archy.conventions_census, archy.conventions_classes,
+                  archy.conventions_shadows, _dotted -> archy.conventions_census,
+                  archy.conventions_families, archy.conventions_gates
 """
 
 from __future__ import annotations
@@ -37,6 +37,15 @@ def _dotted(node: ast.expr) -> str:
     if isinstance(node, ast.Name):
         parts.append(node.id)
     return ".".join(reversed(parts))
+
+
+def _base_name(base: ast.expr) -> str:
+    """The dotted name of the class a base expression derives from.
+
+    `Repository` for `Repository[User]`: a parameterised generic is still that
+    class (#1859). Every reader of `cls.bases` goes through here.
+    """
+    return _dotted(base.value if isinstance(base, ast.Subscript) else base)
 
 
 class Namespace(BaseModel):
@@ -165,7 +174,7 @@ def _run_by(node: ast.ClassDef) -> Iterator[ast.ClassDef]:
 
 def _heads(node: ast.ClassDef) -> set[str]:
     """The names the bases of `node` start with."""
-    return {_dotted(base).partition(".")[0] for base in node.bases} - {""}
+    return {_base_name(base).partition(".")[0] for base in node.bases} - {""}
 
 
 def _view(node: ast.ClassDef, space: Namespace) -> Namespace:
