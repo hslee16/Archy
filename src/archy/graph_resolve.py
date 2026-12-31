@@ -188,12 +188,18 @@ def _initless_sibling(
 def _holds_sibling(
     sibling: str, target: str, names: Iterable[str], internal_qualnames: set[str]
 ) -> bool:
-    """Whether the directory of `target` holds what a bare import of `head` reads."""
-    return (
-        sibling in internal_qualnames
-        or target in internal_qualnames
-        or any(f"{target}.{name}" in internal_qualnames for name in names)
-    )
+    """Whether the importer's directory holds what a bare import reads.
+
+    A directory without `__init__.py` exports only modules, so every name taken from
+    it has to be one. A project directory of the same name elsewhere keeps it.
+    """
+    if sibling in internal_qualnames:
+        return True
+    head = sibling.rpartition(".")[2]
+    if any(known.startswith(f"{head}.") for known in internal_qualnames):
+        return False
+    wanted = [f"{target}.{name}" for name in names]
+    return target in internal_qualnames or (bool(wanted) and internal_qualnames.issuperset(wanted))
 
 
 def resolve_from_import(

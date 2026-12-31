@@ -34,3 +34,24 @@ def test_a_directory_named_like_a_dependency_does_not_capture_it(tmp_path: Path)
     (tmp_path / "tests" / "test_util.py").write_text("import redis\nfrom redis import Redis\n")
 
     assert set(build_graph(tmp_path).edges()) == {("tests.test_util", "redis")}
+
+
+def test_the_projects_own_directory_keeps_its_name(tmp_path: Path):
+    (tmp_path / "tests" / "support").mkdir(parents=True)
+    (tmp_path / "tests" / "support" / "helpers.py").write_text("")
+    (tmp_path / "support").mkdir()
+    (tmp_path / "support" / "helpers.py").write_text("")
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("")
+    (tmp_path / "app" / "m.py").write_text("import support.helpers\n")
+    (tmp_path / "tests" / "test_util.py").write_text("from support import helpers\n")
+
+    assert list(build_graph(tmp_path).successors("tests.test_util")) == ["support.helpers"]
+
+
+def test_a_name_the_directory_does_not_hold_keeps_the_dependency(tmp_path: Path):
+    (tmp_path / "tests" / "redis").mkdir(parents=True)
+    (tmp_path / "tests" / "redis" / "helpers.py").write_text("")
+    (tmp_path / "tests" / "test_util.py").write_text("from redis import Redis, helpers\n")
+
+    assert set(build_graph(tmp_path).edges()) == {("tests.test_util", "redis")}
