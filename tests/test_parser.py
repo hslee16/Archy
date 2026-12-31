@@ -346,8 +346,9 @@ NEVER_RUNS = {
     "parentheses": "if (TYPE_CHECKING):\n" + GUARD,
     "renamed the same way twice": "import typing as t\nimport typing as t\nif t.TYPE_CHECKING:\n"
     + GUARD,
-    "renamed again in a function": "import typing as t\ndef f():\n    import os as t\n"
+    "renamed the same way in a function": "import typing as t\ndef f():\n    import typing as t\n"
     "if t.TYPE_CHECKING:\n" + GUARD,
+    "63 parentheses": "if " + "(" * 63 + "TYPE_CHECKING" + ")" * 63 + ":\n" + GUARD,
     "either home under a try": "try:\n    import typing as t\nexcept ImportError:\n"
     "    import typing_extensions as t\nif t.TYPE_CHECKING:\n" + GUARD,
     # Only the operators of the test count toward the depth, not what they join.
@@ -418,6 +419,13 @@ CAN_RUN = {
     + GUARD,
     # Too deep to read answers "it runs" and does not end the scan.
     "one level deeper than is read": "if " + "not " * 64 + "TYPE_CHECKING:\n" + GUARD,
+    # A function or class that rebinds the name tests its own (#2165 review, round 3).
+    "rebound and tested in a function": "from typing import TYPE_CHECKING as TC\ndef f():\n"
+    "    from os import path as TC\n    if TC:\n    " + GUARD,
+    "rebound and tested in a class": "import typing as t\nclass C:\n    import os as t\n"
+    "    if t.TYPE_CHECKING:\n    " + GUARD,
+    "rebound in a function": "import typing as t\ndef f():\n    import os as t\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
     "renamed and used in a function": "def f():\n    import typing as t\n"
     "    if t.TYPE_CHECKING:\n    " + GUARD,
     "a test of 3,000 operands": "if " + " or ".join(["other"] * 3000) + ":\n" + GUARD,

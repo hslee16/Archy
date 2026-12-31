@@ -135,17 +135,23 @@ def guards_of(root: Node, imports: Iterable[Node], source: bytes) -> Guards:
 
     A renamed flag (`import typing as t`, `from typing import TYPE_CHECKING as TC`)
     counts only when the module itself imports it, outside any function or class, and
-    no other such import binds that name to something else: a test not proven false is
-    one that runs. An import inside a function or class binds nothing in the module.
+    no import anywhere in the file binds that name to something else: a test not proven
+    false is one that runs, and a function that rebinds the name tests its own.
     """
     bound: dict[str, set[str | None]] = {}
+    modules_own: set[str] = set()
     for statement in imports:
-        if _in_a_scope(statement):
-            continue
+        scoped = _in_a_scope(statement)
         for name, spelling in _bindings(statement, source):
             bound.setdefault(name, set()).add(spelling)
+            if spelling and not scoped:
+                modules_own.add(spelling)
     renamed = {
-        spelling for found in bound.values() if len(found) == 1 for spelling in found if spelling
+        spelling
+        for found in bound.values()
+        if len(found) == 1
+        for spelling in found
+        if spelling in modules_own
     }
     return Guards(
         frozenset({_FLAG, *(f"{home}.{_FLAG}" for home in _HOMES), *renamed}), source, root
