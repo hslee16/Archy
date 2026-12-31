@@ -32,6 +32,7 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 - **Facts for design decisions** ([#1718](https://github.com/hslee16/archy/issues/1718)): importers by name. Names on import edges and the longest chain have shipped; the suggested cut that would shorten it failed its precision bar and is not shown ([result](research/DEPTH_CHAIN_RESULT.md)). The agent proposes the design; no pattern is inferred from the graph ([research](research/ARCHITECTURE_GUIDANCE.md)).
 - **Testing a design before writing it** ([#1719](https://github.com/hslee16/archy/issues/1719)): `simulate` new modules and moved definitions. It now says why an axis did not move.
 - **Cycles:** mark a cycle that passes through a package `__init__` ([#1263](https://github.com/hslee16/archy/issues/1263), under [#1190](https://github.com/hslee16/archy/issues/1190)); decide first whether a circle that closes only through a package `__init__` should be a cycle at all ([#2135](https://github.com/hslee16/archy/issues/2135)), which the cycle-fix study found missed on 3 of 44 real fixes.
+- **Rules about one part of an external package** ([#2140](https://github.com/hslee16/archy/issues/2140)): `check` cannot forbid `torch.distributed` while allowing `torch`. Three of 29 rules that projects wrote down needed it, in the study where `check` otherwise agreed with human labels on 19 of the 19 rules it could state ([result](research/CHECK_LABELS_RESULT.md), [#1265](https://github.com/hslee16/archy/issues/1265)).
 - **Health parity:** match CodeScene's definitions more closely ([#1461](https://github.com/hslee16/archy/issues/1461)). Reporting low cohesion ([#923](https://github.com/hslee16/archy/issues/923)) was measured and is not built: the candidate detector failed both pre-registered bars ([result](research/LOW_COHESION_RESULT.md)).
 
 ## Research
@@ -39,7 +40,6 @@ When deciding whether to ship a feature, the load-bearing question is "what does
 Open questions, not promises. Each needs its thresholds committed before it runs, and a null is a normal outcome.
 
 - Does a nominated cycle cut name the edge maintainers removed ([#1192](https://github.com/hslee16/archy/issues/1192))? The sample of [#1262](https://github.com/hslee16/archy/issues/1262) is there to use; that study is done, and both its bars failed ([result](research/CYCLE_FIX_RESULT.md)).
-- Does `check` agree with human-labelled dependency rules? ([#1265](https://github.com/hslee16/archy/issues/1265))
 - Can embeddings find duplicates ([#993](https://github.com/hslee16/archy/issues/993)) or the code to edit ([#994](https://github.com/hslee16/archy/issues/994)) well enough to ship?
 
 ## Deferred (needs more thought)

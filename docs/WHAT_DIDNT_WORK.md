@@ -896,6 +896,39 @@ the 26 creditable fixes, as many ended with the import labelled deferred (8) as 
 Full results are in
 [`research/CYCLE_FIX_RESULT.md`](research/CYCLE_FIX_RESULT.md).
 
+## Study 17: does `check` agree with people on rules that projects wrote down?
+
+Everything `archy check` had been tested on was a rule archy's own authors wrote. A paper's
+replication package has dependency rules that projects put into their agent context files
+("`pwndbg/lib/` only imports `pwndbg/lib/`"), each read against the code by its reviewers and
+labelled broken or held ([#1265](https://github.com/hslee16/archy/issues/1265)). The 29
+Python ones were translated into archy configurations by an agent that saw the sentence and
+the code and never the label, each translation was proved live by a canary import, and the
+translations were frozen before the run. The bars came first
+([`research/CHECK_LABELS_PREREG.md`](research/CHECK_LABELS_PREREG.md)): 75% of the 24 judged
+rules checkable, and on those 90% agreement with the label, read only if at least four held
+rules were among them.
+
+**Both bars passed, the first time one has here.** archy could state **19 of 24** rules
+and agreed with the reviewers on **19 of 19**: 13 broken, 6 held. Answering "broken" every
+time would have scored 68%.
+
+The size of that is smaller than it sounds, and the result says so first. Twelve of the 13
+broken rules had been flagged by the paper's own import checker before a person confirmed
+them, so only seven of the 19 test archy alone, and the six held ones have no candidate
+import anywhere in their source directories: `grep` would pass them. Coverage rests on one
+project (without pwndbg's five rules it is 73.7%, under the bar). And on the two rules whose
+exception lives in a lint configuration, which the reviewers had set aside, archy reported
+exactly the imports they ruled out.
+
+What it does show: on the one rule another import checker missed and people found by hand,
+archy reports the imports they found. Three of the seven rules that could not be written
+forbid one submodule of an external package (`torch.distributed`), which archy cannot name
+([#2140](https://github.com/hslee16/archy/issues/2140)).
+
+Full results are in
+[`research/CHECK_LABELS_RESULT.md`](research/CHECK_LABELS_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
