@@ -235,9 +235,16 @@ def typed(tree: Path) -> list[list]:
     return sorted([hit["path"], int(hit["line"])] for hit in found if hit)
 
 
+# The line a traceback ends on, as Python prints it and as pytest prints the one of
+# a module that failed to import (`E   ImportError: ...`), for the three errors a
+# missing name raises.
+OWN_ERROR = r"^(?:E\s+)?(?:[\w.]+\.)?(?:ImportError|AttributeError|NameError): .*"
+
+
 def _names_the_missing(text: str, name: str) -> bool:
-    """Whether a failure is the missing name itself, and not a test that fails
-    because something it uses could not be imported."""
+    """Whether a failure is the missing name itself: its own exception says so.
+    A test that compares a value holding another process's "cannot import name"
+    fails with an AssertionError that only quotes it, and that is collateral."""
     quoted = re.escape(name)
     said = (
         rf"cannot import name '{quoted}'",
@@ -245,7 +252,7 @@ def _names_the_missing(text: str, name: str) -> bool:
         rf"does not have the attribute '{quoted}'",
         rf"name '{quoted}' is not defined",
     )
-    return any(re.search(pattern, text) for pattern in said)
+    return any(re.search(OWN_ERROR + pattern, text, re.MULTILINE) for pattern in said)
 
 
 def _in_checkout(named: str, tree: Path) -> Path | None:

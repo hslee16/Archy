@@ -33,13 +33,18 @@ give an import.
 
 - every line the type checker (`ty check`) reports, the checkout being clean
   for the checker before the name is taken away;
-- for every failure or error of the whole test suite whose text says that the
-  name itself is missing (`cannot import name 'X'`, `has no attribute 'X'`,
-  `does not have the attribute 'X'`, `name 'X' is not defined`), the last frame
-  of its traceback that is a file of the checkout.
+- for every failure or error of the whole test suite whose own exception says
+  that the name itself is missing (an `ImportError`, `AttributeError` or
+  `NameError` whose line reads `cannot import name 'X'`, `has no attribute 'X'`,
+  `does not have the attribute 'X'` or `name 'X' is not defined`), the last
+  frame of its traceback that is a file of the checkout.
 
 A test that fails for another reason is collateral: it used something that
-could not be imported, or it ran `archy` as a command and saw it exit 1. Its
+could not be imported, or it ran `archy` as a command and saw it exit 1, or it
+compared a value that quotes another process's `cannot import name 'X'` and
+failed with an `AssertionError`. The last kind was found in a pilot run, where
+the phrase anywhere in the failure's text counted: one name got five places
+"only the tests saw", none of them a use of the name. Its
 own lines are not places a mover has to edit, so it gives no broken place. The
 count of such failures is kept for every name.
 
@@ -105,8 +110,9 @@ are published. The comparisons are made on the counts, not on rounded shares.
 
 **Against `grep`.** The prototype **beats `grep`** when both of these hold:
 
-1. its recall is no more than 2 points under `grep`'s recall on the same broken
-   places;
+1. its recall is no more than 2 points under `grep`'s recall, both taken over
+   every broken place (the smaller of the two shares above is the recall bar's
+   alone);
 2. it lists at most half as many places as `grep` does.
 
 | Against `grep` | Reading | Consequence |
@@ -167,7 +173,10 @@ nothing else, with its own environment:
    that git neither tracks nor ignores;
 2. both listers are run on the files as they are;
 3. the definition is renamed;
-4. `ty check` and the whole test suite are run;
+4. `ty check` and the whole test suite are run, the suite with
+   `--continue-on-collection-errors`: without it pytest runs no test at all once
+   one test file fails to import, and a name imported at the top of a module
+   would hide every other use from the tests;
 5. the checkout is put back, and `__pycache__` under `src/` is removed.
 
 Before the first name the checker and the suite are run on the checkout as it
@@ -178,6 +187,12 @@ with anything but "no errors" or "errors" is an error of the harness and never
 "nothing broke"). Every row carries the checkout's commit and a hash of the
 harness and the prototype; a run stops if either changes, and the report gives
 no reading for rows that do not all carry the same pair.
+
+**A name the harness cannot measure.** A name that still has an error row after
+three runs of the run stage (a type checker that crashes on the renamed file, a
+suite that hangs for the hour) is given up: it is named in the result with its
+error, and is in no number, like a name whose tests left no report. With more
+than three such names nothing is read and the result is the table.
 
 ## The pilot
 
@@ -298,9 +313,10 @@ later assignment has replaced.
 - References through a re-export. When `b` imports the name from `a` and `c`
   imports it from `b`, only `b` breaks at first; `c` is correct once `b` is
   repaired, and is no broken place here.
-- Uses the tests reach only after an import that is itself broken. The suite
-  stops at the first failing import of a module, so the tests' half of the truth
-  is thin for a name that many modules import at the top.
+- Uses the tests reach only after an import that is itself broken. A test file
+  that cannot be imported runs none of its tests, so the tests' half of the
+  truth is thin for a name that many modules import at the top: the files that
+  still import are the only ones that can reach a patch target.
 - That renaming a definition breaks exactly what moving it would. A move also
   needs the new module to import what the definition uses, which is the
   mover's work and not an importer's.

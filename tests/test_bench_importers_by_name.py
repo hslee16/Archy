@@ -199,6 +199,45 @@ def test_a_failure_is_about_the_name_only_when_python_says_the_name_is_missing(t
     assert ib._names_the_missing(text, "shown") is expected
 
 
+MISSING = "ImportError: cannot import name 'shown' from 'archy.m' (/x/src/archy/m.py)"
+# A test that ran archy in another process and compared what came back, as pytest
+# reports it: the phrase is in the value compared, on indented lines, and inside
+# the AssertionError's own line. Copied in shape from a run with a name taken away.
+QUOTED = f"""assert {{'reason': 'I...s': 'crashed'}} == {{'status': 'ok'}}
+Traceback (most recent call last):
+  File "/x/tests/test_scan.py", line 263, in test_a_scan
+    assert done == {{"status": "ok"}}
+AssertionError: assert {{'reason': "{MISSING}"}} == {{'status': 'ok'}}
+  Left contains 1 more item:
+  {{'reason': "ImportError: cannot import name 'shown' from "
+             "'archy.m' (/x/src/archy/m.py)"}}
+  {MISSING}
+"""
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (QUOTED, False),
+        (
+            f"collection failure\nsrc/archy/n.py:3: in <module>\nE   {MISSING}",
+            True,
+        ),
+        (
+            f'Traceback (most recent call last):\n  File "/x/n.py", line 3, in f\n{MISSING}\n',
+            True,
+        ),
+        ("builtins.NameError: name 'shown' is not defined", True),
+        (f"RuntimeError: the scan crashed: {MISSING}", False),
+    ],
+)
+def test_only_the_failure_s_own_exception_makes_it_about_the_name(text, expected):
+    """A failure that quotes another process's missing-name error is collateral:
+    no line of the test uses the name. Counting it gave five places "only the
+    tests saw" for one name in a pilot, none of them a use."""
+    assert ib._names_the_missing(text, "shown") is expected
+
+
 def _trace(tree: Path, *frames: tuple[str, int]) -> str:
     lines = ["Traceback (most recent call last):"]
     for path, line in frames:
