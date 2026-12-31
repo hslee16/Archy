@@ -1,0 +1,80 @@
+name: Newest dependencies
+
+# The jobs that run the suite install from `uv.lock`, and a new
+# `pip install archy` or `uvx archy` resolves whatever is newest inside the
+# declared ranges. When the lock falls behind, CI is green on versions no new
+# user gets (#1889, the #391 pattern). This runs the whole suite on a fresh
+# resolve once a week, so a breaking upstream release is reported here first.
+#
+# Not a required check: a red run means upstream moved, not that a pull request
+# is wrong. It also runs on a pull request that changes this file, so a change
+# to the job is tried before it is merged.
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/upstream.yml
+      - scripts/ceilings.py
+
+permissions:
+  contents: read
+
+jobs:
+  newest:
+    name: suite on the newest dependencies (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Both sides of the import-linter range split (#1194).
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python }}
+
+      # `--upgrade` ignores the versions in uv.lock and takes the newest each
+      # declared range admits. The rewritten lock stays on the runner.
+      - name: Resolve and install the newest versions the ranges admit
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          # pipefail: a failed resolve must fail the step, not pass through tee
+          # and leave the old lock to be installed and tested.
+          set -o pipefail
+          # `uv lock --upgrade` names each package it moved ("Updated click
+          # v8.3.3 -> v8.5.1"); the job summary keeps those lines.
+          uv lock --upgrade 2>&1 | tee "$RUNNER_TEMP/upgrade.txt"
+          {
+            # One resolve covers every Python, so both legs list the same lines.
+            echo "### Newer than uv.lock"
+            echo '```'
+            grep -E '^(Updated|Added|Removed) ' "$RUNNER_TEMP/upgrade.txt" || echo "nothing"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          uv sync --extra contracts
+
+      - name: Run the suite
+        run: uv run --no-sync pytest -q
+
+  # The resolve above stays inside the declared ranges, and Dependabot is told
+  # to leave import-linter and mcp's next major alone, so a release above a
+  # ceiling would otherwise go unannounced (#765).
+  ceilings:
+    name: no release is above a declared ceiling
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Compare each ceiling in pyproject.toml with the newest release on PyPI
+        run: python3 scripts/ceilings.py

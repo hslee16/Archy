@@ -148,8 +148,9 @@ jobs:
       - name: Run the tests that reach import-linter
         run: uv run --no-sync pytest -m import_linter -q
 
-  # uv.lock pins the NEWEST of every dependency, so a declared floor that is too
-  # low is invisible to every other job: pyproject said tree-sitter>=0.23 while
+  # uv.lock holds one version of every dependency, at or near the newest when it
+  # was last refreshed, so a declared floor that is too low is invisible to
+  # every job on `uv sync`: pyproject said tree-sitter>=0.23 while
   # the parser imports QueryCursor, which arrived in 0.25 (#764). This installs
   # each direct dependency at its declared floor, outside the lock, asserts the
   # floor is what landed, and runs one real analysis command. Python 3.11, not
