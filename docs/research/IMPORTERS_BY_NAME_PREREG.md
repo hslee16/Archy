@@ -197,28 +197,41 @@ than three such names nothing is read and the result is the table.
 ## The pilot
 
 Run on the five pilot names, which are not in the study, at the sample's commit,
-before the bars above were fixed.
+before the bars above were fixed. It was run three times, because the first two
+runs each found a fault in the harness. The rows of those runs were thrown away,
+and the table is the third run's.
 
-**The first run found a fault in the harness, and its rows were thrown away.**
-When a renamed name is imported at the top of a module, the tests that import
-that module fail while they are collected, and pytest prints those frames in a
-form of its own (`path:line: in <module>`) whatever `--tb` says. The harness read
-only Python's own form, so it placed none of the 219 failures that named the
-missing name for one pilot name, 74 of 74 for a second and 2 of 3 for a third.
-`_deepest` now reads both forms, with a test, and the five names were run again.
+1. **Frames of a failed collection were not read.** When a renamed name is
+   imported at the top of a module, the tests that import that module fail while
+   they are collected, and pytest prints those frames in a form of its own
+   (`path:line: in <module>`) whatever `--tb` says. The harness read only
+   Python's own form, so it placed none of the 219 failures that named the
+   missing name for one pilot name, 74 of 74 for a second and 2 of 3 for a
+   third. `_deepest` now reads both forms.
+2. **pytest ran no test after a collection error, and a quoted error counted
+   as a use.** Found in review and in the run that followed. Without
+   `--continue-on-collection-errors` one test file that fails to import ends
+   the session, so no other use was ever reached. With it, one name got five
+   places "only the tests saw" that were no use of the name: tests that run
+   `archy` in another process and compare a value quoting that process's
+   `cannot import name`. A failure is now about the name only when its own
+   exception says so.
 
-| Name | Broken places | Only the tests saw | Listed (certain or likely) | `grep` | Tests failed |
-|---|---|---|---|---|---|
-| `graph_namespace:NamespaceGap` | 7 | 0 | 7 | 17 | 219 |
-| `cli_git:hotspots` | 0 | 0 | 0 | 115 | 55 |
-| `mcp_runs_check:archy_check` | 1 | 0 | 1 | 75 | 74 |
-| `install.base:FileAction` | 21 | 0 | 21 | 59 | 3 |
-| `conventions_families:_base_families` | 0 | 0 | 0 | 2 | 0 |
+| Name | Broken places | Only the tests saw | Listed (certain or likely) | `grep` | Tests failed | Of those, about the name |
+|---|---|---|---|---|---|---|
+| `graph_namespace:NamespaceGap` | 7 | 0 | 7 | 17 | 293 | 229 |
+| `cli_git:hotspots` | 0 | 0 | 0 | 115 | 55 | 0 |
+| `mcp_runs_check:archy_check` | 1 | 0 | 1 | 75 | 94 | 82 |
+| `install.base:FileAction` | 21 | 0 | 21 | 59 | 28 | 3 |
+| `conventions_families:_base_families` | 0 | 0 | 0 | 2 | 0 | 0 |
 
 Pooled: the prototype listed 29 of 29 broken places and 29 places in all;
 `grep` listed 29 of 29 and 268 in all, so the prototype's list was 11% of
-`grep`'s. No failure was left unplaced. Five names took 30 minutes, one whole
-suite run a name, so the 30 study names are about three hours.
+`grep`'s. No failure was left unplaced. The broken places are the same 29 the
+second run found: running every test file changed how many tests failed and not
+what broke. Five names took 100 minutes at the lowest priority on a machine
+busy with other work, one whole suite run a name, so the 30 study names are
+about ten hours on that machine and about three on an idle one.
 
 What the pilot changed and what it settled:
 
@@ -324,6 +337,6 @@ later assignment has replaced.
 ## Which run is the result
 
 The first complete run of the 30 study names at the sample's commit, every name
-with an "ok" row written by one harness. The pilot's rows were written before
-rows carried the harness's hash and are the pilot's only. The report's JSON is committed with the result as
+with an "ok" row written by one harness. The pilot's rows are the pilot's only: they are
+not pooled with the study's. The report's JSON is committed with the result as
 `bench/importers_by_name_report.json`.
