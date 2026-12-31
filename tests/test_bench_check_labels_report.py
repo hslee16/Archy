@@ -711,10 +711,10 @@ def test_the_committed_list_carries_no_label_and_nothing_that_stands_for_one(com
     assert ids == sorted(ids)
 
 
-def test_the_committed_translations_cover_the_pilot_and_each_is_one_the_harness_accepts(committed):
-    """Every pilot rule has one, and none is of a rule that is not listed. The
-    reviewed rules get theirs when the translations are frozen."""
+def test_the_committed_translations_cover_every_rule_and_each_is_one_the_harness_accepts(committed):
+    """Every pilot rule and every reviewed rule has one, now that the translations
+    are frozen, and none is of a rule that is not listed."""
     translations = json.loads(cl.TRANSLATIONS.read_text())
     listed = {rule["id"] for group in ("reviewed", "pilot") for rule in committed[group]}
-    assert {rule["id"] for rule in committed["pilot"]} <= set(translations) <= listed
+    assert set(translations) == listed
     assert all(cl._valid(name, said) == said for name, said in translations.items())
