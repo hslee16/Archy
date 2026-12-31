@@ -334,6 +334,66 @@ def test_a_script_reexport_is_followed_to_the_file_beside_it(tmp_path: Path):
     ]
 
 
+def test_a_bare_name_that_ends_one_module_is_that_module(tmp_path: Path):
+    """A test that puts `tools/` on `sys.path` imports its files bare from another
+    directory. `tools.bush` defines `walk` too, so the name alone settles nothing."""
+    files = {
+        "_helpers.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+    }
+    root = _scripts(tmp_path, files)
+    (root / "pkg" / "a.py").write_text("from _helpers import walk\n")
+    (root / "pkg" / "b.py").write_text("from tools._helpers import walk\n")
+
+    assert _consumer_families(root) == [("walk", "tools._helpers", {"pkg.a", "pkg.b"})]
+
+
+def test_a_bare_dotted_name_that_ends_one_module_is_that_module(tmp_path: Path):
+    """`from app.core import helper` where the tree holds `pkg/app/core.py`."""
+    files = {
+        "app/__init__.py": "",
+        "app/core.py": "def helper():\n    return 1\n",
+        "other.py": "def helper():\n    return 2\n",
+        "a.py": "from app.core import helper\n",
+        "b.py": "from app.core import helper\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("helper", "pkg.app.core", {"pkg.a", "pkg.b"})
+    ]
+
+
+def test_a_bare_name_that_ends_two_modules_is_neither(tmp_path: Path):
+    files = {
+        "x/__init__.py": "",
+        "x/core.py": "def helper():\n    return 1\n",
+        "y/__init__.py": "",
+        "y/core.py": "def helper():\n    return 2\n",
+        "a.py": "from core import helper\n",
+        "b.py": "from core import helper\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == []
+
+
+def test_a_standard_library_name_is_never_a_file_of_the_project(tmp_path: Path):
+    """Not beside a script either: `tools/json.py` is the only module ending in `json`
+    and sits beside the importers, and `from json import dumps` is still the standard
+    library's. The control imports it by a name only the project has."""
+    files = {
+        "json.py": "def dumps(value):\n    return value\n",
+        "mine.py": "def dumps(value):\n    return value\n",
+        "a.py": "from json import dumps\n",
+        "b.py": "from json import dumps\n",
+        "c.py": "from mine import dumps\n",
+        "d.py": "from mine import dumps\n",
+    }
+
+    assert _consumer_families(_scripts(tmp_path, files)) == [
+        ("dumps", "tools.mine", {"tools.c", "tools.d"})
+    ]
+
+
 IN_A_PACKAGE = {
     "a module": ("a.py", "b.py"),
     # A package's own name is not the directory its `__init__` sits in.
@@ -388,6 +448,105 @@ def test_importers_through_a_module_that_hands_the_name_on_unread_are_counted(
         (few / "pkg" / f"v{n}.py").write_text("from pkg.api import walk\n")
     # Six importers is over the cap: a popular helper, not a co-update set.
     assert _consumer_families(few) == []
+
+
+def test_an_unread_hand_on_of_a_name_defined_twice_leaves_the_name_out(tmp_path: Path):
+    """`v1` takes `walk` through a star import, and with two definitions it cannot be
+    given to either. `pkg.tree`'s set would read `d1, d2` and be missing it, so the
+    name is left out whole. Without `v1` the same tree does report the set."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "api.py": "from pkg.tree import *\n",
+        "d1.py": "from pkg.tree import walk\n",
+        "d2.py": "from pkg.tree import walk\n",
+    }
+    root = _new_project(tmp_path, files)
+
+    assert _consumer_families(root) == [("walk", "pkg.tree", {"pkg.d1", "pkg.d2"})]
+
+    (root / "pkg" / "v1.py").write_text("from pkg.api import walk\n")
+    assert _consumer_families(root) == []
+
+
+def test_an_import_inside_a_function_hands_nothing_on(tmp_path: Path):
+    """`pkg.m` imports `walk` only inside a function, so `from pkg.m import walk` gets
+    whatever else `m` binds. The control moves the import to module scope, under a
+    `try`, and is followed."""
+    local = "def f():\n    from pkg.tree import walk\n    return walk\n"
+    module = "try:\n    from pkg.tree import walk\nexcept ImportError:\n    raise\n"
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "a.py": "from pkg.m import walk\n",
+        "b.py": "from pkg.m import walk\n",
+    }
+    (tmp_path / "local").mkdir()
+    (tmp_path / "module").mkdir()
+
+    assert _consumer_families(_new_project(tmp_path / "local", files | {"m.py": local})) == []
+    assert _consumer_families(_new_project(tmp_path / "module", files | {"m.py": module})) == [
+        ("walk", "pkg.tree", {"pkg.a", "pkg.b", "pkg.m"})
+    ]
+
+
+def test_a_module_that_defines_the_name_is_its_home_though_it_imports_it_too(tmp_path: Path):
+    files = {
+        "base.py": "def walk(node):\n    return node\n",
+        "mid.py": "from pkg.base import walk\ndef walk(node):\n    return None\n",
+        "a.py": "from pkg.mid import walk\n",
+        "b.py": "from pkg.mid import walk\n",
+    }
+
+    families = _consumer_families(_new_project(tmp_path, files))
+
+    assert ("walk", "pkg.mid", {"pkg.a", "pkg.b"}) in families
+
+
+def test_a_chain_that_leaves_the_project_is_not_settled_by_the_name(tmp_path: Path):
+    """`pkg.either` takes `walk` from `os` or from `pkg.api`, which hands it on unread.
+    One end is outside the project, so the single definition is not the answer."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "api.py": "from pkg.tree import *\n",
+        "either.py": (
+            "try:\n    from os import walk\nexcept ImportError:\n    from pkg.api import walk\n"
+        ),
+        "a.py": "from pkg.either import walk\n",
+        "b.py": "from pkg.either import walk\n",
+    }
+
+    families = _consumer_families(_new_project(tmp_path, files))
+
+    assert not [f for f in families if "pkg.a" in f[2]]
+
+
+def test_a_definition_reached_beside_an_outside_source_is_the_home(tmp_path: Path):
+    """`try: from os import walk` / `except: from pkg.tree import walk`: the importers
+    do depend on `pkg.tree.walk`, whatever else they may get."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "either.py": (
+            "try:\n    from os import walk\nexcept ImportError:\n    from pkg.tree import walk\n"
+        ),
+        "a.py": "from pkg.either import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("walk", "pkg.tree", {"pkg.a", "pkg.either"})
+    ]
+
+
+def test_an_importer_that_renames_the_name_is_still_a_consumer(tmp_path: Path):
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "a.py": "from pkg.tree import walk as stroll\n",
+        "b.py": "from pkg.tree import walk\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == [
+        ("walk", "pkg.tree", {"pkg.a", "pkg.b"})
+    ]
 
 
 def test_a_submodule_imported_from_its_package_is_not_a_function_of_that_name(tmp_path: Path):
