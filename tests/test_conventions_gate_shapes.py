@@ -413,6 +413,7 @@ def test_an_exit_is_not_a_lever_on_the_exit_after_it(tmp_path: Path):
 def test_nothing_is_read_after_a_clean_exit_in_a_short_circuit(tmp_path: Path):
     body = "def f(ok):\n    ok and sys.exit(0) and sys.exit(3)\n    ok and os.abort() and quit(5)\n"
     body += "    ok and quit() and sys.exit(7)\n"
+    body += "def g(ctx, ok):\n    ok and ctx.exit(0) and sys.exit(8)\n"
 
     assert _gates(tmp_path, body) == [("f", "os.abort", None, "param:ok")]
 
