@@ -80,6 +80,7 @@ def test_a_preview_and_an_uninstall_do_not_warn(simulate_os, monkeypatch):
 
     assert "Warning" not in preview.output
     assert removed.stdout.startswith("Cleaned up 1 file(s):\n")
+    assert "Restart" not in removed.stdout
     assert removed.stderr == ""
 
 
