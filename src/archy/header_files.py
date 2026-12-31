@@ -20,6 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from archy.headers import apply_header, existing_block
+from archy.source_files import parse_python
 
 
 class SourceFile(BaseModel):
@@ -125,7 +126,7 @@ def _require_round_trip(source: SourceFile) -> None:
 def _code(data: bytes) -> str:
     """The module's statements, docstring aside. Raises ValueError if it cannot tell."""
     try:
-        tree = ast.parse(data)
+        tree = parse_python(data)
         body = tree.body[1:] if ast.get_docstring(tree) is not None else tree.body
         return ast.dump(ast.Module(body=body, type_ignores=[]))
     except SyntaxError as exc:

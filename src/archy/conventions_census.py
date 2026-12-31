@@ -14,6 +14,7 @@ from archy.conventions_classes import ClassIndex, ClassKey
 from archy.conventions_collect import _assign_targets, _ModuleFacts
 from archy.conventions_models import ModelCensus
 from archy.conventions_namespace import _base_name, _dotted
+from archy.source_files import parse_expression
 
 # Matched on the last dotted segment, so `pydantic.BaseModel` and a re-exported
 # `BaseModel` are the same family.
@@ -89,7 +90,7 @@ def _own_frozen(cls: ast.ClassDef) -> bool | None:
 
 def _parsed(text: str) -> ast.expr | None:
     try:
-        return ast.parse(text, mode="eval").body
+        return parse_expression(text)
     except (SyntaxError, ValueError):
         return None
 
