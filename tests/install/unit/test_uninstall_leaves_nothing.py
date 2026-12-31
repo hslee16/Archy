@@ -122,6 +122,56 @@ def test_a_file_two_clients_reach_one_through_a_link_is_written_for_both(
     assert not (base / ".cursor" / "rules").exists() or scope == "global"
 
 
+def _linked_round_trip(project: Path, link: str, target: str, clients: str) -> tuple[Path, Path]:
+    """Install then uninstall with ``link`` pointing at ``target``, which starts as `{}`."""
+    store, path = project / target, project / link
+    store.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text("{}\n", encoding="utf-8")
+    path.symlink_to(store)
+    _run("install", project, "--target", clients)
+    assert "archy" in store.read_text(encoding="utf-8")
+    _run("uninstall", project, "--target", clients)
+    return path, store
+
+
+@pytest.mark.parametrize(
+    ("link", "target", "clients"),
+    [
+        # The client with the link strips first; the file's own client comes
+        # after and is the one that empties it.
+        (".claude/settings.json", ".gemini/settings.json", "claude,gemini"),
+        # One client's own plan reaches one file twice.
+        (".mcp.json", ".claude/settings.json", "claude"),
+        (".cursor/mcp.json", ".mcp.json", "cursor,claude"),
+        (".cursor/mcp.json", ".mcp.json", "all"),
+    ],
+)
+def test_a_linked_file_keeps_nothing_of_archy_whichever_client_strips_last(
+    project, link, target, clients
+):
+    path, store = _linked_round_trip(project, link, target, clients)
+
+    assert path.is_symlink()
+    left = store.read_text(encoding="utf-8")
+    assert "archy" not in left
+    assert nothing_left(left, ".json")
+
+
+def test_a_link_that_spells_its_target_in_another_case_is_still_one_file(project):
+    (project / ".mcp.json").write_text("{}\n", encoding="utf-8")
+    if not (project / ".MCP.JSON").exists():
+        pytest.skip("this disk tells the two spellings apart, so they are two files")
+    link = project / ".cursor" / "mcp.json"
+    link.parent.mkdir()
+    link.symlink_to(project / ".MCP.JSON")
+
+    _round_trip(project, "claude,cursor")
+
+    assert link.is_symlink()
+    assert "archy" not in link.read_text(encoding="utf-8")
+
+
 def test_a_relative_project_root_is_cleaned_and_kept(simulate_os, tmp_path, monkeypatch):
     simulate_os("linux")
     (tmp_path / "work" / "project").mkdir(parents=True)

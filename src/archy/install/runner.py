@@ -201,17 +201,6 @@ def forced(adapters: list[AgentAdapter]) -> list[AgentAdapter]:
     return [_Forced(adapter) for adapter in adapters]
 
 
-def _or_deleted(content: str | None, path: Path) -> str | None:
-    """``content``, or none (delete) when only the shell install made is left (#1885).
-
-    A link is written through instead: deleting it would remove the link and
-    leave archy's entry in the file it points at.
-    """
-    if content is None or path.is_symlink():
-        return content
-    return None if nothing_left(content, path.suffix) else content
-
-
 def _render_uninstall(
     plan: list[FileAction],
     write_system: WriteSystem,
@@ -241,7 +230,6 @@ def _render_uninstall(
             continue
         if content == existing:
             continue  # nothing of archy's here: neither write nor list it (#1251)
-        content = _or_deleted(content, action.path)
         write_rendered([(action.path, content)], pending)
         rendered.append((action.path, content))
     return rendered
@@ -367,6 +355,7 @@ def _run_for_adapters(
     prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
     prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], str | None]] = []
     errors: list[str] = []
+    plans: list[list[FileAction]] = []
     for adapter in adapters:
         plan = plan_for(
             adapter,
@@ -375,6 +364,7 @@ def _run_for_adapters(
             seed_permissions=seed_permissions,
             for_uninstall=for_uninstall,
         )
+        plans.append(plan)
         outside = _outside_project(plan, scope, project_root)
         if outside:
             # Not even read. The adapter contributes nothing, as for any refusal.
@@ -393,13 +383,13 @@ def _run_for_adapters(
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
 
-    kept = _files_written_through(prepared)
+    linked = _linked_files(plans, pending) if for_uninstall else None
     return InstallResult(
         skipped=tuple(errors),
         results=tuple(
             AdapterResult(
                 adapter_id=adapter_id,
-                written=tuple(write_rendered(_agreeing(pairs, kept), ws)),
+                written=tuple(write_rendered(_emptied_deleted(pairs, pending, linked), ws)),
                 notes=notes,
                 entry_command=command,
             )
@@ -409,30 +399,37 @@ def _run_for_adapters(
 
 
 _Pairs = list[tuple[Path, str | None]]
-_Prepared = tuple[str, tuple[str, ...], _Pairs, str | None]
 
 
-def _files_written_through(prepared: list[_Prepared]) -> dict[str, str]:
-    """The last content prepared for each real file that some change writes."""
+def _linked_files(plans: list[list[FileAction]], pending: PendingWrites) -> set[str]:
+    """The real files that some client, refused or not, reaches through a link."""
     return {
-        os.path.realpath(path): content
-        for _, _, pairs, _ in prepared
-        for path, content in pairs
-        if content is not None
+        pending.key(action.path) for plan in plans for action in plan if action.path.is_symlink()
     }
 
 
-def _agreeing(pairs: _Pairs, kept: dict[str, str]) -> _Pairs:
-    """``pairs`` with no delete of a file that another change writes.
+def _emptied_deleted(pairs: _Pairs, pending: PendingWrites, linked: set[str] | None) -> _Pairs:
+    """``pairs`` with the write of a file that ends up holding nothing made a delete.
 
-    Two clients can reach one file, one by its path and one through a link. The
-    first would delete an emptied file and the second write it through its
-    link, which by then dangles (#1885). The file is written for both.
+    Decided once per real file, from what it holds when every client has
+    stripped its part (#1885): two clients can reach one file, and a decision
+    made as each one renders either deletes a file a later client still writes
+    or writes back what an earlier one saw. A file some client reaches through
+    a link is never deleted, since that would leave the link dangling, or
+    remove the link and leave the file; it is written through, as install does.
     """
-    return [
-        (path, kept.get(os.path.realpath(path)) if content is None else content)
-        for path, content in pairs
-    ]
+    if linked is None:
+        return pairs
+    return [(path, _unless_emptied(path, content, pending, linked)) for path, content in pairs]
+
+
+def _unless_emptied(
+    path: Path, content: str | None, pending: PendingWrites, linked: set[str]
+) -> str | None:
+    if content is None or pending.key(path) in linked:
+        return content
+    final = pending.read_text(path)
+    return None if final is not None and nothing_left(final, path.suffix) else content
 
 
 def run_install(

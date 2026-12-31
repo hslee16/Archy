@@ -285,6 +285,10 @@ class PendingWrites:
     def write_text(self, path: Path, content: str) -> None:
         self.changes[self._key(path)] = content
 
+    def key(self, path: Path) -> str:
+        """The one name of the file ``path`` leads to, whatever link or case spells it."""
+        return self._key(path)
+
     def _key(self, path: Path) -> str:
         """One key per file. `realpath` keeps the case a link was spelled with,
         so on a case-insensitive disk one file can arrive under two spellings.

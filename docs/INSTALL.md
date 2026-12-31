@@ -229,8 +229,8 @@ A config file left holding nothing once archy's part is out (`{}`,
 `--location local` a directory below the project that this leaves empty is
 removed too, whoever made it, so install then uninstall leaves a clean project
 clean. A global uninstall removes no directory. An emptied JSON or TOML
-config that is a link is not deleted: the file it points at is written, as
-install does, also when another client reaches that file by its own path. Uninstall cannot tell a shell that install made from one you had
+config that any client reaches through a link is not deleted: it is written,
+as install does, and the link stays. Uninstall cannot tell a shell that install made from one you had
 yourself, so an empty `{"mcpServers": {}}` of yours that gained archy's entry
 goes too, as does an empty `permissions.allow` in Claude's `settings.json`. A
 file holding anything else of yours, a comment in `config.toml` included, stays.
