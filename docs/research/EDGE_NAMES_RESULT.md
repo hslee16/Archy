@@ -108,7 +108,8 @@ pre-registered, and it does not turn that bar into a pass.
 
 `archy_graph` takes `include_names` (default false). With it off, the focused
 view leaves the `names` key out, like the full dump; with it on, a `focus` call
-carries it. It does nothing without `focus`. `check`, `cycles`, `diff` and the
+carries it. It did nothing without `focus` (since #1811 the full dump carries
+the names when asked, and the summary refuses the argument). `check`, `cycles`, `diff` and the
 CLI carry names as before.
 
 Re-measured over the same 28 projects and the same five focus modules each,

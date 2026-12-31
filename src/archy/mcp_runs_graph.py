@@ -354,6 +354,7 @@ def run_graph_dump(
     *,
     internal_only: bool,
     max_nodes: int,
+    include_names: bool = False,
 ) -> GraphPayload | GraphTooLargePayload:
     _require_at_least_one("max_nodes", max_nodes)
     graph = _load_graph(path, internal_only=internal_only)
@@ -370,7 +371,13 @@ def run_graph_dump(
             node_count=node_count,
             max_nodes=max_nodes,
         )
-    return _graph_payload_from(graph)
+    return _graph_payload_from(graph, with_names=include_names)
+
+
+NAMES_NEED_EDGES = (
+    "include_names adds names to edges, and the summary lists no edges. "
+    "Pass focus=[...] or response_format='full' to get them, or drop include_names."
+)
 
 
 def run_graph(
@@ -389,12 +396,14 @@ def run_graph(
 
     `focus` (absorbing the old archy_graph_focus) takes precedence: a focused
     neighborhood is already bounded, so response_format/max_nodes/top_n do not apply to
-    it, and include_names applies only to it. Otherwise summary is the default (top-N
-    overview, identical to the old archy_graph_summary) and full is the opt-in dump,
-    guarded by max_nodes. response_format is validated on every path so an invalid value
-    raises even when focus is set, and so do direction, depth, max_nodes and top_n: each
-    is checked here whichever path is taken, so a bad value never rides along unused
-    (#779). The messages match the ones the inner paths raise.
+    it. Otherwise summary is the default (top-N overview, identical to the old
+    archy_graph_summary) and full is the opt-in dump, guarded by max_nodes.
+    include_names adds each edge's names to the focused view and to the dump; the
+    summary has no edges to add them to, so asking for them there is refused and
+    not passed over in silence (#1811). response_format is validated on every path so
+    an invalid value raises even when focus is set, and so do direction, depth,
+    max_nodes and top_n: each is checked here whichever path is taken, so a bad
+    value never rides along unused (#779). The messages match the ones the inner paths raise.
     """
     _validate_response_format(response_format)
     _validate_direction_depth(direction, depth)
@@ -410,8 +419,12 @@ def run_graph(
             include_names=include_names,
         )
     if response_format == "summary":
+        if include_names:
+            raise ValueError(NAMES_NEED_EDGES)
         return run_graph_summary(path, top_n=top_n)
-    return run_graph_dump(path, internal_only=internal_only, max_nodes=max_nodes)
+    return run_graph_dump(
+        path, internal_only=internal_only, max_nodes=max_nodes, include_names=include_names
+    )
 
 
 def run_dsm(
