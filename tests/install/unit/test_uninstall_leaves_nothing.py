@@ -54,6 +54,9 @@ def test_a_global_round_trip_leaves_no_file_and_takes_no_directory(simulate_os, 
     codex_home = home / "work" / "codexhome"
     codex_home.mkdir(parents=True)
     monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    # From home itself: the project root a local run would use is then home,
+    # so only the scope keeps the directories below it.
+    monkeypatch.chdir(home)
     for command in ("install", "uninstall"):
         result = CliRunner().invoke(main, [command, "--target", "all", "--yes"])
         assert result.exit_code == 0, result.output
@@ -89,6 +92,49 @@ def test_a_linked_config_is_written_through_and_keeps_its_link(simulate_os, tmp_
 
     assert link.is_symlink()
     assert json.loads(store.read_text(encoding="utf-8")) == {"mcpServers": {}}
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_a_file_two_clients_reach_one_through_a_link_is_written_for_both(
+    simulate_os, tmp_path, monkeypatch, scope
+):
+    """Claude would delete the emptied file; Cursor's link to it would dangle."""
+    home = simulate_os("linux").home
+    project = tmp_path / "project"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    base, name = (project, ".mcp.json") if scope == "local" else (home, ".claude.json")
+    shared = base / name
+    link = base / ".cursor" / "mcp.json"
+    link.parent.mkdir(parents=True)
+    shared.write_text("{}\n", encoding="utf-8")
+    link.symlink_to(shared)
+    flags = ["--target", "claude,cursor", "--location", scope, "--yes"]
+
+    for command in ("install", "uninstall"):
+        result = CliRunner().invoke(main, [command, *flags], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        if command == "install":
+            assert "archy" in shared.read_text(encoding="utf-8")
+
+    assert link.is_symlink()
+    assert json.loads(link.read_text(encoding="utf-8")) == {"mcpServers": {}}
+    assert not (base / ".cursor" / "rules").exists() or scope == "global"
+
+
+def test_a_relative_project_root_is_cleaned_and_kept(simulate_os, tmp_path, monkeypatch):
+    simulate_os("linux")
+    (tmp_path / "work" / "project").mkdir(parents=True)
+    monkeypatch.chdir(tmp_path / "work")
+    flags = ["--target", "all", "--location", "local", "--project-root", "project", "--yes"]
+
+    for command in ("install", "uninstall"):
+        result = CliRunner().invoke(main, [command, *flags], catch_exceptions=False)
+        assert result.exit_code == 0, result.output
+        if command == "install":
+            assert (tmp_path / "work" / "project" / ".cursor" / "rules").is_dir()
+
+    assert _tree(tmp_path / "work") == ["project"]
 
 
 FOUR_SPACES = '{\n    "model": "x"\n}\n'

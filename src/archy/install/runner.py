@@ -393,18 +393,46 @@ def _run_for_adapters(
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
 
+    kept = _files_written_through(prepared)
     return InstallResult(
         skipped=tuple(errors),
         results=tuple(
             AdapterResult(
                 adapter_id=adapter_id,
-                written=tuple(write_rendered(pairs, ws)),
+                written=tuple(write_rendered(_agreeing(pairs, kept), ws)),
                 notes=notes,
                 entry_command=command,
             )
             for adapter_id, notes, pairs, command in prepared
         ),
     )
+
+
+_Pairs = list[tuple[Path, str | None]]
+_Prepared = tuple[str, tuple[str, ...], _Pairs, str | None]
+
+
+def _files_written_through(prepared: list[_Prepared]) -> dict[str, str]:
+    """The last content prepared for each real file that some change writes."""
+    return {
+        os.path.realpath(path): content
+        for _, _, pairs, _ in prepared
+        for path, content in pairs
+        if content is not None
+    }
+
+
+def _agreeing(pairs: _Pairs, kept: dict[str, str]) -> _Pairs:
+    """``pairs`` with no delete of a file that another change writes.
+
+    Two clients can reach one file, one by its path and one through a link. The
+    first would delete an emptied file and the second write it through its
+    link, which by then dangles (#1885). The file is written for both.
+    """
+    return [
+        (path, kept.get(os.path.realpath(path)) if content is None else content)
+        for path, content in pairs
+    ]
 
 
 def run_install(
