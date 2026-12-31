@@ -346,6 +346,11 @@ NEVER_RUNS = {
     "parentheses": "if (TYPE_CHECKING):\n" + GUARD,
     "renamed the same way twice": "import typing as t\nimport typing as t\nif t.TYPE_CHECKING:\n"
     + GUARD,
+    "renamed again in a function": "import typing as t\ndef f():\n    import os as t\n"
+    "if t.TYPE_CHECKING:\n" + GUARD,
+    "either home under a try": "try:\n    import typing as t\nexcept ImportError:\n"
+    "    import typing_extensions as t\nif t.TYPE_CHECKING:\n" + GUARD,
+    "as deep as is read": "if " + "not " * 62 + "TYPE_CHECKING:\n" + GUARD,
     "renamed under a try": "try:\n    import typing as t\nexcept ImportError:\n    pass\n"
     "if t.TYPE_CHECKING:\n" + GUARD,
     "and, flag first": "if TYPE_CHECKING and sys:\n" + GUARD,
@@ -405,6 +410,9 @@ CAN_RUN = {
     "the flag imported too": "from typing import TYPE_CHECKING as T\nfrom other import T\nif T:\n"
     + GUARD,
     # Too deep to read answers "it runs" and does not end the scan.
+    "one level deeper than is read": "if " + "not " * 64 + "TYPE_CHECKING:\n" + GUARD,
+    "renamed and used in a function": "def f():\n    import typing as t\n"
+    "    if t.TYPE_CHECKING:\n    " + GUARD,
     "a test of 3,000 operands": "if " + " or ".join(["other"] * 3000) + ":\n" + GUARD,
     "a test of 1,500 nots": "if " + "not " * 1500 + "TYPE_CHECKING:\n" + GUARD,
 }

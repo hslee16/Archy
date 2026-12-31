@@ -57,13 +57,13 @@ class Guards:
     def _reading(self, test: Node | None) -> tuple[bool, bool]:
         """Whether `test` is never true, and whether it is always true.
 
-        A test nested too deep to read is neither, so its branches run: `_never` and
-        `_always` descend once per operand, and `a or b or ...` nests to the left.
+        A test nested past `_DEEPEST` is neither, so its branches run: `_never` and
+        `_always` descend once per operand, and `a or b or ...` nests to the left. The
+        cap is on the test, not the stack, so a file reads the same from every caller.
         """
-        try:
-            return self._never(test), self._always(test)
-        except RecursionError:
+        if _nests_past(test, _DEEPEST):
             return False, False
+        return self._never(test), self._always(test)
 
     def _never(self, test: Node | None) -> bool:
         """Whether `test` is false whenever the program runs."""
@@ -98,6 +98,17 @@ class Guards:
 
 
 _COMPOUND = ("parenthesized_expression", "not_operator", "boolean_operator")
+_DEEPEST = 64
+
+
+def _nests_past(test: Node | None, levels: int) -> bool:
+    """Whether the operators of `test` nest more than `levels` deep."""
+    row = [] if test is None else [test]
+    for _ in range(levels):
+        row = [inner for node in row if node.type in _COMPOUND for inner in node.named_children]
+        if not row:
+            return False
+    return True
 
 
 def _body(branch: Node) -> list[Node]:
@@ -123,14 +134,16 @@ def guards_of(root: Node, imports: Iterable[Node], source: bytes) -> Guards:
     """The guards of the file parsed to `root`, given its import statements.
 
     A renamed flag (`import typing as t`, `from typing import TYPE_CHECKING as TC`)
-    counts only when the module imports it at its top level and no other import in
-    the file binds that name: a test not proven false is one that runs.
+    counts only when the module itself imports it, outside any function or class, and
+    no other such import binds that name to something else: a test not proven false is
+    one that runs. An import inside a function or class binds nothing in the module.
     """
     bound: dict[str, set[str | None]] = {}
     for statement in imports:
-        local = _in_a_scope(statement)
+        if _in_a_scope(statement):
+            continue
         for name, spelling in _bindings(statement, source):
-            bound.setdefault(name, set()).add(None if local else spelling)
+            bound.setdefault(name, set()).add(spelling)
     renamed = {
         spelling for found in bound.values() if len(found) == 1 for spelling in found if spelling
     }
@@ -147,7 +160,7 @@ def _in_a_scope(statement: Node) -> bool:
     return above is not None
 
 
-_SCOPES = ("function_definition", "class_definition", "lambda")
+_SCOPES = ("function_definition", "class_definition")
 
 
 def _bindings(statement: Node, source: bytes) -> Iterator[tuple[str, str | None]]:
