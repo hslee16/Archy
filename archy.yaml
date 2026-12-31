@@ -97,6 +97,7 @@ layers:
       - "archy.coupling"
       - "archy.diff"
       - "archy.diff_models"
+      - "archy.diff_sets"
       - "archy.diff_since"
       - "archy.gitcheckout"
       - "archy.diff_summary"
