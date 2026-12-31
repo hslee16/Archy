@@ -200,6 +200,7 @@ def test_compare_to_with_record_is_refused_before_archy_runs(tmp_path: Path):
 
 COMMENT_ENV = {
     "GH_TOKEN": "t",
+    "DEFAULT_TOKEN": "false",  # a token the caller passed; "true" is the workflow's own
     "PR_NUMBER": "7",
     "REPO": "owner/repo",
     "RUNNER_TEMP_DIR": "",  # set per test to a real directory
@@ -238,37 +239,59 @@ def test_the_existing_comment_is_updated_in_place(tmp_path: Path):
 
 
 MARKER = "<!-- archy-score-compare -->"
-# Four comments on the pull request. Two start with the marker and were written
-# by an account a token could be (3 by a person, 4 by an App's bot). The other
-# two are the ones that must never be edited: a person who pasted the marker,
-# and a bot that only quotes it.
+# The comments on the pull request. Three start with the marker and were written
+# by an account a token could be (3 by a person, 4 by an App's bot, 5 by the
+# Actions bot). The others must never be edited: a bot's comment with no body,
+# a person who pasted the marker, and a bot that only quotes it.
 COMMENTS = [
+    {"id": 9, "user": {"login": "empty[bot]", "type": "Bot"}, "body": None},
     {"id": 1, "user": {"login": "alice", "type": "User"}, "body": f"{MARKER}\nmine"},
     {"id": 2, "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": f"see {MARKER}"},
     {"id": 3, "user": {"login": "octo-dev", "type": "User"}, "body": f"{MARKER}\nreport"},
     {"id": 4, "user": {"login": "my-app[bot]", "type": "Bot"}, "body": f"{MARKER}\nreport"},
+    {"id": 5, "user": {"login": "github-actions[bot]", "type": "Bot"}, "body": f"{MARKER}\nreport"},
+    {"id": 6, "user": {"login": "octo_corp", "type": "User"}, "body": f"{MARKER}\nreport"},
 ]
 requires_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="needs jq")
 
 
-def _comment_among(
-    tmp_path: Path, comments: list[dict], login: str
-) -> tuple[subprocess.CompletedProcess[str], str]:
+def _comment_among(tmp_path: Path, comments: list[dict], login: str, default: bool = False) -> str:
     """Run the step against real comments, filtered by real jq; the write it made."""
     listing = tmp_path / "comments.json"
     listing.write_text(json.dumps(comments))
     env = {"FAKE_GH_COMMENTS": str(listing), "FAKE_JQ": str(shutil.which("jq"))}
+    env["DEFAULT_TOKEN"] = "true" if default else "false"
     result, calls = _comment(tmp_path, FAKE_GH_LOGIN=login, **env)
     assert result.returncode == 0, result.stderr
-    assert len(calls) == 3, calls
-    return result, calls[2]
+    assert "::warning::" not in result.stdout, result.stdout
+    # The default token is never asked who it is: it would only be refused.
+    assert ("api user --jq .login" in calls) is not default, calls
+    return calls[-1]
+
+
+@requires_jq
+def test_the_default_token_finds_only_the_actions_bot_s_comment(tmp_path: Path):
+    # Comment 4, another bot's, comes first and is passed over. The login the
+    # fake would answer is never asked for, so comment 3 is not taken either.
+    write = _comment_among(tmp_path, COMMENTS, "octo-dev", default=True)
+    assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/5 ")
+
+
+def test_the_step_is_told_whether_the_token_is_the_workflow_s_own():
+    assert COMMENT_STEP["env"]["DEFAULT_TOKEN"] == "${{ inputs.token == github.token }}"
+
+
+@requires_jq
+def test_a_managed_user_s_login_with_an_underscore_finds_its_comment(tmp_path: Path):
+    write = _comment_among(tmp_path, COMMENTS, "octo_corp")
+    assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/6 ")
 
 
 @requires_jq
 def test_a_personal_token_finds_the_comment_its_own_account_wrote(tmp_path: Path):
     # #1892: the author was pinned to github-actions[bot], so with a personal
     # token the earlier comment was never found and every push posted another.
-    _, write = _comment_among(tmp_path, COMMENTS, "octo-dev")
+    write = _comment_among(tmp_path, COMMENTS, "octo-dev")
     assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/3 ")
 
 
@@ -276,26 +299,26 @@ def test_a_personal_token_finds_the_comment_its_own_account_wrote(tmp_path: Path
 def test_an_installation_token_finds_the_comment_a_bot_wrote(tmp_path: Path):
     # No login: the token cannot name itself. Comment 4 is an App's, not the
     # Actions bot's, and comment 2 (a bot quoting the marker) is passed over.
-    _, write = _comment_among(tmp_path, COMMENTS, "")
+    write = _comment_among(tmp_path, COMMENTS, "")
     assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/4 ")
 
 
 @requires_jq
 def test_a_personal_token_never_edits_another_account_s_comment(tmp_path: Path):
-    _, write = _comment_among(tmp_path, COMMENTS, "someone-else")
+    write = _comment_among(tmp_path, COMMENTS, "someone-else")
     assert write.startswith("api -X POST repos/owner/repo/issues/7/comments")
 
 
 @requires_jq
 def test_a_person_s_or_a_quoting_comment_is_never_edited(tmp_path: Path):
-    _, write = _comment_among(tmp_path, COMMENTS[:2], "")
+    write = _comment_among(tmp_path, COMMENTS[:3], "")
     assert write.startswith("api -X POST repos/owner/repo/issues/7/comments")
 
 
 @requires_jq
 def test_a_login_that_is_not_a_login_cannot_rewrite_the_filter(tmp_path: Path):
     # Were it pasted into the filter, this one would select every comment (id 1).
-    _, write = _comment_among(tmp_path, COMMENTS, 'x" or true or "')
+    write = _comment_among(tmp_path, COMMENTS, 'x" or true or "')
     assert write.startswith("api -X PATCH repos/owner/repo/issues/comments/4 ")
 
 
