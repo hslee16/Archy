@@ -60,7 +60,7 @@ Before it reads an existing parse cache, archy also runs
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
-`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
+`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others [--ignored --directory] --exclude-standard -z`,
 `ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
 with the arguments the test allows for each, after the global settings that stop git running a
 program the repository names (`-c core.fsmonitor=false` among them). All nine
