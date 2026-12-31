@@ -4,14 +4,17 @@
     uv run python bench/embedding_oracle_generate_run.py calibrate --model M --target T \\
         --target-source WHY
     uv run python bench/embedding_oracle_generate_run.py emit      --model M --shard pilot
+    uv run python bench/embedding_oracle_generate_run.py freeze    --model M --addendum DOC
 
 `score` writes one ledger row per PR (every new function's top-1 neighbour and cosine, before
 any cutoff). `calibrate` turns the calibration ledger into a cutoff for THAT model only and
 refuses to run on an incomplete ledger. `emit` applies it to a shard whose vectors came from
 the same configuration, then caps. The target is an argument, never a default: the post-pilot
-addendum fixes it. The cutoff file says `frozen: false`; freezing is a document, not a flag.
+addendum fixes it. The cutoff file says `frozen: false` until `freeze` records the addendum
+that fixed it: freezing is a document, and the subcommand only names it.
 
-The shard choices are `pilot` and `calibration`; the evaluation shard cannot be named here.
+The shard choices are `pilot`, `calibration` and `evaluation`. `emit` needs a frozen cutoff
+for any shard, and the evaluation shard is not even scored before the cutoff is frozen.
 
 Exit: 0 done | 5 refused (vectors, config, incomplete ledger) | 6 a PR errored | 130 interrupted.
 
