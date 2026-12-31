@@ -228,9 +228,14 @@ def _oracle(later: list[str], module_path: str, symbol: str) -> tuple[bool, str 
 # so no import ever matched.
 #
 # The canary reads the tree at the commit the pilot's result was published at,
-# not at HEAD. It checks the resolver, and the resolver has not changed; where
-# archy keeps these functions has, which made a canary on HEAD fail for a reason
-# that says nothing about the harness (#1712).
+# not at HEAD. It checks the resolver, which behaves as it did then; where archy
+# keeps these functions has changed, which made a canary on HEAD fail for a
+# reason that says nothing about the harness (#1712).
+#
+# What that gives up: the canary no longer says anything about the tree as it
+# is now. A package that moved out of `SRC_PREFIX` is caught below (no source
+# file at HEAD), but a tree that turned to relative imports, or one this
+# interpreter cannot parse, would lose firings without a word.
 _CANARY_REF = "97e506203ce95e48e5e4d34d74489b1c722d23f8"
 _CANARY = (
     ("find_violations", "src/archy/layers.py", ("archy/cli.py", "archy/mcp.py")),
@@ -242,6 +247,9 @@ def _canary() -> bool:
     tracked = _source_files(_CANARY_REF)
     if not tracked:
         print(f"# canary FAIL: {_CANARY_REF[:8]} is not in this clone's history")
+        return False
+    if not _source_files("HEAD"):
+        print(f"# canary FAIL: no Python file under {SRC_PREFIX} at HEAD")
         return False
     ok = True
     for symbol, defining, expected in _CANARY:
@@ -367,7 +375,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if not _canary():
-        print("# resolver is broken; any number it produces is a fact about the harness")
+        print("# the canary failed; any number produced now is a fact about the harness")
         return 1
     if args.canary:
         return 0

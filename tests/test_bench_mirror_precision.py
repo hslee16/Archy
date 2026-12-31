@@ -18,6 +18,15 @@ CALLS_BOTH = (
     "find_violations(1, 2)\ncompute_coverage(1, 2)\n"
 )
 SAYS_THE_WORDS = "# find_violations and compute_coverage are named here and never used\n"
+# Three more ways to look like a caller and not be one.
+IMPORTS_AND_NEVER_USES = "from archy.layers import compute_coverage, find_violations\n"
+IMPORTS_ANOTHER_NAME = (
+    "from archy.layers import Violation\n"
+    "def find_violations(): return Violation\n"
+    "compute_coverage = find_violations\n"
+    "find_violations()\ncompute_coverage()\n"
+)
+DOES_NOT_PARSE = CALLS_BOTH + "def broken(:\n"
 TREE = {
     "src/archy/layers.py": "def find_violations(): ...\ndef compute_coverage(): ...\n",
     "src/archy/cli.py": CALLS_BOTH,
@@ -29,7 +38,7 @@ TREE = {
 @pytest.fixture
 def at_ref(monkeypatch) -> dict[str, dict[str, str]]:
     """Stands in for git: the files of each ref. Only the canary's ref has any."""
-    trees = {mp._CANARY_REF: dict(TREE)}
+    trees = {mp._CANARY_REF: dict(TREE), "HEAD": {"src/archy/moved.py": ""}}
     monkeypatch.setattr(mp, "_source_files", lambda ref: sorted(trees.get(ref, {})))
     monkeypatch.setattr(mp, "_file_at", lambda ref, path: trees.get(ref, {}).get(path))
     return trees
@@ -52,11 +61,24 @@ def test_the_canary_reads_the_published_commit_and_not_the_tree_as_it_is_now(at_
 
 
 @pytest.mark.parametrize("surface", ["src/archy/cli.py", "src/archy/mcp.py"])
-def test_the_canary_fails_when_one_surface_only_says_the_word(at_ref, surface, capsys):
-    """A resolver that matched words would still see it; this one must not."""
-    at_ref[mp._CANARY_REF][surface] = SAYS_THE_WORDS
+@pytest.mark.parametrize(
+    "source", [SAYS_THE_WORDS, IMPORTS_AND_NEVER_USES, IMPORTS_ANOTHER_NAME, DOES_NOT_PARSE]
+)
+def test_the_canary_fails_when_one_surface_is_not_a_caller(at_ref, surface, source, capsys):
+    """It says the words, imports the names and never uses them, imports another
+    name of the module and calls functions of its own with these names, or does
+    not parse. A resolver that counted any of these
+    would still pass; this one must not."""
+    at_ref[mp._CANARY_REF][surface] = source
     assert mp._canary() is False
     assert capsys.readouterr().out.count("# canary FAIL") == 2
+
+
+def test_the_canary_fails_when_the_source_directory_is_empty_now(at_ref, capsys):
+    """The package moved: the scan would find no file and report a clean history."""
+    at_ref["HEAD"] = {}
+    assert mp._canary() is False
+    assert capsys.readouterr().out == "# canary FAIL: no Python file under src/archy/ at HEAD\n"
 
 
 @pytest.mark.parametrize(
@@ -82,7 +104,7 @@ def test_main_scans_nothing_when_the_canary_fails(at_ref, monkeypatch, capsys):
     monkeypatch.setattr(mp, "_commits", lambda: pytest.fail("scanned with a broken resolver"))
     monkeypatch.setattr(sys, "argv", ["mirror_precision.py"])
     assert mp.main() == 1
-    assert "resolver is broken" in capsys.readouterr().out
+    assert "the canary failed" in capsys.readouterr().out
 
 
 def test_main_with_canary_only_stops_after_a_canary_that_passes(at_ref, monkeypatch):
