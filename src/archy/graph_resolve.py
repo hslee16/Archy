@@ -219,8 +219,14 @@ def _enclosing_nested_root(head: str, source: str, internal_qualnames: set[str])
 
 
 def _is_nested_root(package: str, internal_qualnames: set[str]) -> bool:
-    """Whether `package` is a package in a directory that is not one."""
-    return package in internal_qualnames and package.rpartition(".")[0] not in internal_qualnames
+    """Whether `package` is a package in a test tree's directory that is not one.
+
+    Only test trees, where vendored copies are kept: elsewhere such a package is as
+    likely a wrapper named after the dependency it imports.
+    """
+    above = package.rpartition(".")[0]
+    in_tests = not {"test", "tests"}.isdisjoint(above.split("."))
+    return in_tests and package in internal_qualnames and above not in internal_qualnames
 
 
 def _are_all_modules(wanted: list[str], internal_qualnames: set[str]) -> bool:
