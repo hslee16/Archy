@@ -51,6 +51,17 @@ def test_a_tree_with_no_module_to_check_is_refused(tmp_path: Path, files: dict[s
     assert '"stale"' not in result.output
 
 
+@pytest.mark.parametrize("action", [(), ("--write",)], ids=["print", "write"])
+def test_only_the_check_refuses_an_empty_tree(tmp_path: Path, action: tuple[str, ...]):
+    """Printing or writing nothing is what was asked. Only `--check` is a verdict."""
+    root = _tree(tmp_path, NOTHING["no python"])
+
+    result = CliRunner().invoke(main, ["conventions", str(root), "--emit-headers", *action])
+
+    assert result.exit_code == 0, result.output
+    assert "0 modules censused" not in result.output
+
+
 def test_the_refusal_says_how_to_census_the_tests_set_aside(tmp_path: Path):
     root = _tree(tmp_path, NOTHING["tests only"])
 
