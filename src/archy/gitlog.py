@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import os
 import re
-import subprocess
 import time
 import unicodedata
 from collections import Counter
@@ -56,7 +55,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from archy.disk_names import DiskNames
-from archy.gitcmd import git_command, git_env, scratch_index
+from archy.gitcmd import GitFailed, TextDone, git_env, run_git_text, scratch_index
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -126,7 +125,7 @@ class InvalidSinceError(ArgumentRefusal):
 
 def _run_git(
     repo: Path, *args: str, check: bool = True, env: dict[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
+) -> TextDone:
     """Run `git -C repo args`, capturing text output.
 
     ``surrogateescape`` round-trips non-UTF8 path bytes instead of crashing the
@@ -135,14 +134,7 @@ def _run_git(
     contract every caller degrades on. ``check=False`` is for the callers that
     read the exit code themselves.
     """
-    return subprocess.run(
-        git_command(repo, *args),
-        capture_output=True,
-        text=True,
-        errors="surrogateescape",
-        check=check,
-        env=git_env() if env is None else env,
-    )
+    return run_git_text(repo, *args, check=check, env=env)
 
 
 def is_shallow_history(root: Path) -> bool:
@@ -166,7 +158,7 @@ def resolve_repo_root(root: Path) -> Path | None:
     """
     try:
         proc = _run_git(root, "rev-parse", "--show-toplevel")
-    except (FileNotFoundError, subprocess.CalledProcessError):
+    except (FileNotFoundError, GitFailed):
         return None
     repo = Path(proc.stdout.removesuffix("\n"))
     # Keep the scan's spelling for paths relative to the checkout, including diff --since.
@@ -181,14 +173,7 @@ def git_failure(repo: Path, *args: str) -> str | None:
     else (`safe.directory`, a broken config, a corrupt object) is git's to explain.
     """
     try:
-        proc = subprocess.run(
-            git_command(repo, *args),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            check=False,
-            env={**git_env(), "LC_ALL": "C"},
-        )
+        proc = run_git_text(repo, *args, errors="replace", env={**git_env(), "LC_ALL": "C"})
     except FileNotFoundError:
         return None
     if proc.returncode == 0 or "not a git repository (or any" in proc.stderr:
@@ -406,7 +391,7 @@ def _since_max_age(repo_root: Path, since: str) -> int:
     """The epoch git resolves `--since=<since>` to, or raise `InvalidSinceError`."""
     try:
         parsed = _run_git(repo_root, "rev-parse", f"--since={since}")
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
+    except (FileNotFoundError, GitFailed) as exc:
         raise InvalidSinceError(since) from exc
     # `git rev-parse --since=X` prints `--max-age=<epoch>`.
     token = parsed.stdout.strip()
@@ -434,7 +419,7 @@ def since_window_empty(repo_root: Path, since: str) -> bool:
     args = resolve_since_log_args(repo_root, since)
     try:
         proc = _run_git(repo_root, "log", "--format=%H", "-1", *args)
-    except (FileNotFoundError, subprocess.CalledProcessError):
+    except (FileNotFoundError, GitFailed):
         return True
     return not proc.stdout.strip()
 
@@ -744,27 +729,19 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
     # NUL-delimited paths: without it, git C-quotes a path containing a quote,
     # backslash, tab or newline, and that quoted name never joins to a graph
     # node (#1628).
-    cmd = git_command(
-        repo_root,
+    args = [
         "log",
         "--root",  # Count the initial commit even with log.showRoot=false.
         "-M",
         "-z",
         "--name-status",
         "--format=%H",  # The commit of each entry, for `_link_commits`.
-    )
+    ]
     if since:
-        cmd.extend(resolve_since_log_args(repo_root, since))
+        args.extend(resolve_since_log_args(repo_root, since))
     try:
-        return subprocess.run(
-            cmd,
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env=git_env(),
-        ).stdout
-    except subprocess.CalledProcessError as exc:
+        return run_git_text(repo_root, *args, check=True).stdout
+    except GitFailed as exc:
         # A fresh `git init` (zero commits) is a repo, not a missing one: git
         # fails with exit 128 and "does not have any commits yet", which used
         # to collapse into the same "not a git repository" message. Surface it

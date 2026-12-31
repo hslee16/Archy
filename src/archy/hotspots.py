@@ -45,14 +45,13 @@ archy:mirrored-by FunctionHotspot -> archy.cli_render_git, archy.mcp_payloads,
 from __future__ import annotations
 
 import re
-import subprocess
 from pathlib import Path
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
 
 from archy.complexity import compute_function_complexity
-from archy.gitcmd import git_command, git_env
+from archy.gitcmd import GitFailed, git_env, run_git_text
 from archy.gitlog import (
     fatal_line,
     no_history_phrase,
@@ -154,15 +153,10 @@ def _function_spans(source: str) -> list[tuple[str, int, int]]:
 def _blame_commits(root: Path, file: str) -> dict[int, str]:
     """The commit behind each line of `file` (1-based line number to sha)."""
     try:
-        out = subprocess.run(
-            git_command(root, "blame", "-w", "-p", "--", file),
-            capture_output=True,
-            text=True,
-            errors="surrogateescape",
-            check=True,
-            env={**git_env(), "LC_ALL": "C"},
+        out = run_git_text(
+            root, "blame", "-w", "-p", "--", file, check=True, env={**git_env(), "LC_ALL": "C"}
         ).stdout
-    except subprocess.CalledProcessError as exc:
+    except GitFailed as exc:
         why = _blame_refusal(exc.stderr)
         raise ValueError(f"`git blame` could not read {file}: {why}") from exc
     by_line: dict[int, str] = {}
@@ -198,14 +192,7 @@ def _blame_path(root: Path, file: str) -> str:
 
 
 def _tracked_python_files(root: Path) -> list[str]:
-    out = subprocess.run(
-        git_command(root, "ls-files", "-z", "--", "*.py"),
-        capture_output=True,
-        encoding="utf-8",
-        errors="surrogateescape",
-        check=False,
-        env=git_env(),
-    )
+    out = run_git_text(root, "ls-files", "-z", "--", "*.py", encoding="utf-8")
     return out.stdout.split("\0") if out.returncode == 0 else []
 
 
