@@ -22,6 +22,13 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git \
     && rm -rf /var/lib/apt/lists/*
 
+# The container runs as root and reads whatever checkout is mounted, which on
+# Linux belongs to the host user. git refuses a repository owned by someone
+# else unless it is listed here, and the history commands (`hotspots`,
+# `coupling`, `--since`) then fail (#1886). archy runs git with hooks,
+# fsmonitor and the repository's other programs switched off (docs/SAFETY.md).
+RUN git config --system --add safe.directory '*'
+
 RUN pip install --no-cache-dir "archy==${ARCHY_VERSION}"
 
 WORKDIR /code
