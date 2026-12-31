@@ -4,6 +4,7 @@ a unit, errors retried, and a stop when the tool under measurement changes."""
 from __future__ import annotations
 
 import importlib
+import json
 
 import pytest
 
@@ -91,4 +92,59 @@ def test_an_interrupt_exits_130_keeps_what_was_written_and_says_how_to_resume(tm
         _run(ledger, measure)
     assert stopped.value.code == 130
     assert ledger_rows(ledger.path) == [("a", "ok")]
+    assert "run the same command again to resume" in capsys.readouterr().err
+
+
+def test_a_row_that_is_no_result_is_kept_as_an_error_row_and_measured_again(tmp_path, capsys):
+    """`b`'s measure raises `NoResult` with its row: the row is written whole with
+    status "error", the run exits 1, and the next run measures `b` alone."""
+    ledger = Ledger(tmp_path / "ledger.jsonl")
+
+    def measure(unit, identity):
+        row = {**_row(unit, identity), "failed": unit["name"] == "b"}
+        if row["failed"]:
+            raise supervise.NoResult(row)
+        return row
+
+    with pytest.raises(SystemExit) as stopped:
+        _run(ledger, measure)
+    assert stopped.value.code == 1
+    assert ledger_rows(ledger.path) == [("a", "ok"), ("b", "error"), ("c", "ok")]
+    kept = [json.loads(line) for line in ledger.path.read_text().splitlines()][1]
+    assert kept == {"key": "b", "status": "error", "archy": IDENTITY, "seen": "b", "failed": True}
+    assert "1 units left with an error" in capsys.readouterr().err
+
+    seen = []
+    _run(
+        Ledger(ledger.path),
+        lambda unit, identity: seen.append(unit["name"]) or _row(unit, identity),
+    )
+    assert seen == ["b"]
+
+
+def test_a_study_with_more_than_one_ledger_says_where_each_row_goes(tmp_path):
+    """`a` and `c` belong in one ledger and `b` in another; a row already in `b`'s
+    is found there."""
+    odd, even = Ledger(tmp_path / "odd.jsonl"), Ledger(tmp_path / "even.jsonl")
+    even.record("b", _row({"name": "b"}, IDENTITY))
+    seen = []
+    run_ledgered(
+        UNITS,
+        lambda unit: even if unit["name"] == "b" else odd,
+        key=lambda unit: unit["name"],
+        measure=lambda unit, identity: seen.append(unit["name"]) or _row(unit, identity),
+        identity=lambda: IDENTITY,
+    )
+    assert seen == ["a", "c"]
+    assert ledger_rows(odd.path) == [("a", "ok"), ("c", "ok")]
+    assert ledger_rows(even.path) == [("b", "ok")]
+
+
+def test_an_interrupt_of_the_look_that_opens_the_run_exits_130(tmp_path, capsys):
+    def identity():
+        raise KeyboardInterrupt
+
+    with pytest.raises(SystemExit) as stopped:
+        _run(Ledger(tmp_path / "ledger.jsonl"), _row, identity)
+    assert stopped.value.code == 130
     assert "run the same command again to resume" in capsys.readouterr().err

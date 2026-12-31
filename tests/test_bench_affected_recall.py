@@ -28,6 +28,7 @@ from tests.affected_recall_helpers import (
     commits,
     git_in,
     row,
+    study,
 )
 
 
@@ -309,7 +310,7 @@ def test_outcome_reads_each_arm_alone(unbounded, depth5, expected):
 def test_the_fixed_numbers_are_the_pre_registrations():
     assert (ar.AGREES_AT, ar.NOT_SAFE_BELOW, ar.MIN_ANSWERED) == (0.99, 0.95, 0.95)
     assert (ar.MIN_JUDGED, ar.MIN_NARROW, ar.NARROW_BELOW) == (300, 30, 0.5)
-    assert (ar.CALL_SECONDS, ar.VERDICT_ARM) == (1800, "unbounded")
+    assert (study.CALL_SECONDS, ar.VERDICT_ARM) == (1800, "unbounded")
     assert ar.ARMS == {"unbounded": None, "depth5": 5}
     assert ar.DATASET_PIN == "f1acdae0f2b2d1ed6e3e2956d510db49bb7c276f"
     assert ar.REFERENCE == {
@@ -339,7 +340,7 @@ def test_archy_runs_with_a_fixed_hash_seed_and_without_inherited_git_variables(
     printer = tmp_path / "printer"
     printer.write_text('#!/bin/sh\necho "seed=$PYTHONHASHSEED git=$GIT_DIR"\n')
     printer.chmod(0o755)
-    monkeypatch.setattr(ar.sys, "executable", str(printer))
+    monkeypatch.setattr(study.sys, "executable", str(printer))
     monkeypatch.setenv("GIT_DIR", str(tmp_path))
     monkeypatch.setenv("PYTHONHASHSEED", "123")
     assert ar._archy("affected").stdout == "seed=0 git=\n"
@@ -363,8 +364,8 @@ def test_a_call_that_outlasts_its_time_is_killed_with_its_children_and_raises(
     sleeper = tmp_path / "sleeper"
     sleeper.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > {noted}\nwait\n")
     sleeper.chmod(0o755)
-    monkeypatch.setattr(ar.sys, "executable", str(sleeper))
-    monkeypatch.setattr(ar, "CALL_SECONDS", 2)
+    monkeypatch.setattr(study.sys, "executable", str(sleeper))
+    monkeypatch.setattr(study, "CALL_SECONDS", 2)
     started = time.monotonic()
     with pytest.raises(subprocess.TimeoutExpired):
         ar._archy("affected")
@@ -390,7 +391,7 @@ def test_the_identity_is_the_checkouts_commit_whether_it_is_on_main_and_whether_
     first = git_in(tmp_path, "rev-parse", "HEAD")
     git_in(tmp_path, "update-ref", "refs/remotes/origin/main", "HEAD")
     (tmp_path / "untracked.py").write_text("")
-    monkeypatch.setattr(ar, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(study, "REPO_ROOT", tmp_path)
 
     identity = ar.archy_identity()
     assert "archy" in identity["version"]

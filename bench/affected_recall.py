@@ -16,30 +16,26 @@ Stages, run in this order (`docs/research/AFFECTED_RECALL_PREREG.md` fixes the r
 `run` keeps one ledger per project under `bench/cache/affected_recall/`, so several
 projects can run at once in separate processes, and running it again resumes.
 
-archy:owns        archy_identity, breadth, clone_of, diagnose, is_safe, key, main,
-                  measure, misses, outcome, reference_table, report, run, select,
-                  units, universe
-archy:mirrored-by _measurable -> bench.check_labels, bench.cycle_fix,
-                  _must -> bench.check_labels, bench.cycle_fix,
-                  archy_identity -> bench.check_labels, bench.cycle_fix
-archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
-                  non-zero exit (config:done.returncode), non-zero exit (hardcoded),
-                  non-zero exit (param:identity)
+archy:owns        breadth, clone_of, diagnose, is_safe, key, main, measure, misses,
+                  outcome, reference_table, report, run, select, units, universe
+archy:gates       non-zero exit (hardcoded)
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import json
-import os
-import signal
 import statistics
 import subprocess
-import sys
+from collections.abc import Iterator
 from pathlib import Path
 
-from _common import git, git_env, worktree_at
-from _supervise import Ledger
+from _common import git, worktree_at
+from _study import archy as _archy
+from _study import archy_identity, measurable_at_the_start
+from _study import must as _must
+from _supervise import Ledger, NoResult, run_ledgered
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STATE = REPO_ROOT / "bench" / "cache" / "affected_recall"
@@ -90,9 +86,6 @@ REFERENCE = {
     "whole_suite_with_truth": 432,
     "canaries": [16, 18, 40],
 }
-
-# The time limit for one `archy affected` call: the pre-registration's 30 minutes.
-CALL_SECONDS = 1800
 
 
 # --- the dataset -----------------------------------------------------------------
@@ -181,40 +174,6 @@ def _canary_commits(project: str, name: str) -> int:
 
 def clone_of(project: str) -> Path:
     return STATE / "repos" / project
-
-
-def _archy(*args: str) -> subprocess.CompletedProcess[str]:
-    """`archy` as a child in its own process group, killed whole at the time limit."""
-    command = [sys.executable, "-m", "archy", *args]
-    env = {**git_env(), "PYTHONHASHSEED": "0"}
-    with subprocess.Popen(
-        command,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        env=env,
-        start_new_session=True,
-    ) as process:
-        try:
-            out, err = process.communicate(timeout=CALL_SECONDS)
-        except BaseException:
-            os.killpg(process.pid, signal.SIGKILL)
-            raise
-    return subprocess.CompletedProcess(command, process.returncode, out, err)
-
-
-def archy_identity() -> dict:
-    """Which archy is being measured: its version, the commit of this checkout,
-    whether tracked files differ from that commit, and whether the commit is on
-    `origin/main`. archy runs from this checkout, so these are what it is."""
-    here = ("-C", str(REPO_ROOT))
-    on_main = git(*here, "merge-base", "--is-ancestor", "HEAD", "origin/main")
-    return {
-        "version": _must(_archy("--version")).strip(),
-        "commit": _must(git(*here, "rev-parse", "HEAD")).strip(),
-        "dirty": bool(_must(git(*here, "status", "--porcelain", "--untracked-files=no")).strip()),
-        "on_main": on_main.returncode == 0,
-    }
 
 
 def _relative(paths: str, tree: Path) -> list[str]:
@@ -657,12 +616,6 @@ def report(rows_by_project: dict[str, list[dict]], sample: dict[str, list[dict]]
 # --- stages ------------------------------------------------------------------------
 
 
-def _must(done: subprocess.CompletedProcess[str]) -> str:
-    if done.returncode != 0:
-        raise SystemExit(f"{' '.join(done.args)}: {done.stderr.strip()}")
-    return done.stdout
-
-
 def _clone(url: str, where: Path) -> None:
     if not where.exists():
         where.parent.mkdir(parents=True, exist_ok=True)
@@ -716,62 +669,36 @@ def _check_dataset() -> None:
         raise SystemExit("the dataset is not the pinned one, or does not give the paper's row")
 
 
-def _measurable(identity: dict) -> dict:
-    """Stop unless archy is a clean checkout of a commit on `origin/main`."""
-    if identity["dirty"] or not identity["on_main"]:
-        raise SystemExit(f"archy must be a clean checkout of a commit on origin/main: {identity}")
-    return identity
+def _judged(unit: dict, identity: dict) -> dict:
+    """The commit's row. A failure in either arm is no result: the row is kept as
+    an "error" row and the commit is tried again. A selection, a refusal or a crash
+    of archy is "ok"."""
+    row = measure(unit, identity)
+    if any(outcome(row, arm) == "failure" for arm in ARMS):
+        raise NoResult(row)
+    return row
 
 
-def _done(ledger: Ledger, unit: dict, identity: dict) -> bool:
-    """Whether the commit has an "ok" row. Stops the run if another archy measured
-    it: the archy of the first recorded row is the one the sample is finished on."""
-    row = ledger.get(key(unit))
-    if row is not None and row["archy"] != identity:
-        raise SystemExit(
-            f"{key(unit)} was measured with another archy ({row['archy']}); run from that "
-            "commit, or start again from empty ledgers and say so in the result"
-        )
-    return row is not None
+def _sampled(projects: list[str]) -> Iterator[dict]:
+    for project in projects:
+        yield from units(project)
 
 
 def run(projects: list[str]) -> None:
-    """Measure every sampled commit of `projects` that has no "ok" row. Exits 1
-    when any commit is left with an error."""
+    """Measure every sampled commit of `projects` that has no "ok" row, each in its
+    project's ledger. Exits 1 when any commit is left with an error."""
     _check_dataset()
-    identity = _measurable(archy_identity())
-    errors = 0
-    try:
-        for project in projects:
-            ledger = _ledger(project)
-            for unit in units(project):
-                if not _done(ledger, unit, identity):
-                    errors += _record(ledger, unit, identity) == "error"
-    except KeyboardInterrupt:
-        print("interrupted; run the same command again to resume", file=sys.stderr)
-        raise SystemExit(130) from None
-    if errors:
-        print(f"{errors} commits left with an error; run again to retry them", file=sys.stderr)
-        raise SystemExit(1)
-
-
-def _record(ledger: Ledger, unit: dict, identity: dict) -> str:
-    """One ledger row for the commit, and its status. A selection, a refusal or a
-    crash of archy is "ok" and so done; a failure in either arm, returned or raised,
-    is an "error" row and is tried again. Stops the run, recording nothing, if the
-    checkout archy runs from changed while the commit was measured."""
-    try:
-        row = measure(unit, identity)
-        failed = any(outcome(row, arm) == "failure" for arm in ARMS)
-        status = "error" if failed else "ok"
-    except Exception as crash:  # one bad commit must not end the batch
-        row = {"error": repr(crash)}
-        status = "error"
-    if archy_identity() != identity:
-        raise SystemExit(f"archy changed under the run at {key(unit)}; it is not recorded")
-    ledger.record(key(unit), row, status=status)
-    print(f"{status} {key(unit)} {row.get('error', '')}".rstrip(), flush=True)
-    return status
+    # A project's ledger is read when its first commit is reached, not before:
+    # another process may be finishing that project while this one is on an earlier.
+    ledger_of = functools.cache(_ledger)
+    run_ledgered(
+        _sampled(projects),
+        lambda unit: ledger_of(unit["project"]),
+        key=key,
+        measure=_judged,
+        # A lambda, so that the name is looked up when called: the tests stand in for it.
+        identity=measurable_at_the_start(lambda: archy_identity()),
+    )
 
 
 def _report_stage() -> None:
