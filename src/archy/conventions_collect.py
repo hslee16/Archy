@@ -341,12 +341,13 @@ def _resolved_imports(
     it: an unparsed `__init__` still makes its directory a package.
     """
 
-    def absolute(written: str) -> str:
-        return _src_layout_base(_initless_sibling(written, facts.qualname, internal), known)
+    def absolute(written: str, names: Iterable[str] = ()) -> str:
+        sibling = _initless_sibling(written, facts.qualname, internal, names=names)
+        return _src_layout_base(sibling, known)
 
     resolved = {absolute(m) for m in facts.imported_modules} & known
     for raw_base, names, is_relative in facts.import_froms:
-        base = raw_base if is_relative else absolute(raw_base)
+        base = raw_base if is_relative else absolute(raw_base, [n for n, _ in names])
         seen = {base: _seen_by(facts.qualname, base, known, reexports)}
         resolved |= set(resolve_from_import(base, (n for n, _ in names), known, seen))
     return resolved - {facts.qualname}

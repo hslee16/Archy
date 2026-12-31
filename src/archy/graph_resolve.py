@@ -146,7 +146,7 @@ def _merge_names(
 
 def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
     """`ref`, or a copy naming the sibling module when `_initless_sibling` finds one."""
-    sibling = _initless_sibling(ref.module, source, internal_qualnames)
+    sibling = _initless_sibling(ref.module, source, internal_qualnames, names=ref.imported_names)
     return ref if sibling == ref.module else ref.model_copy(update={"module": sibling})
 
 
@@ -157,13 +157,16 @@ def _is_bare_foreign_head(head: str, module: str, internal_qualnames: set[str]) 
     return _external_target(module, internal_qualnames) == head
 
 
-def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) -> str:
+def _initless_sibling(
+    module: str, source: str, internal_qualnames: set[str], *, names: Iterable[str] = ()
+) -> str:
     """`import helpers` in an init-less `tests/` is the sibling `tests/helpers.py` (#1210).
 
     pytest puts such a directory on `sys.path`, so a bare name that is nothing in the
     project resolves beside the importer. Only a directory that is not itself a package
-    gets it, and only when the name's first part is a module that directory holds; a
-    name the project already defines keeps its meaning.
+    gets it, and only when the name's first part is a module that directory holds, or
+    what the statement reaches is a module further down (`support.helpers` in an
+    init-less `support/`, #1929); a name the project already defines keeps its meaning.
 
     Not read as a sibling (#1928): a standard-library name, and the importer itself
     (`from redis import Redis` in `redis.py` means the installed one).
@@ -176,10 +179,21 @@ def _initless_sibling(module: str, source: str, internal_qualnames: set[str]) ->
     folder = source.rpartition(".")[0]
     if not folder or folder in internal_qualnames:
         return module
-    sibling = f"{folder}.{head}"
-    if sibling == source or sibling not in internal_qualnames:
+    sibling, target = f"{folder}.{head}", f"{folder}.{module}"
+    if sibling == source or not _holds_sibling(sibling, target, names, internal_qualnames):
         return module
-    return f"{folder}.{module}"
+    return target
+
+
+def _holds_sibling(
+    sibling: str, target: str, names: Iterable[str], internal_qualnames: set[str]
+) -> bool:
+    """Whether the directory of `target` holds what a bare import of `head` reads."""
+    return (
+        sibling in internal_qualnames
+        or target in internal_qualnames
+        or any(f"{target}.{name}" in internal_qualnames for name in names)
+    )
 
 
 def resolve_from_import(
