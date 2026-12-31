@@ -21,10 +21,11 @@ project-level value equals the mean of the per-module values.
 
 Propagation cost is MacCormack, Rusnak and Baldwin's (2006) measure of how
 far a change can spread. That paper compares designs and has no defect or
-maintenance outcome. The evidence that coupling of this kind tracks
-maintenance effort is correlational and per component (MacCormack and
-Sturtevant 2016, two systems); archy reports the number as a diagnostic
-and makes no defect claim.
+maintenance outcome. The later evidence is correlational and per file:
+MacCormack and Sturtevant (2016, two systems) relate each file's coupling
+category, not this fraction, to the number of defect-fix patches made to
+it. archy reports the number as a diagnostic and claims nothing about
+defects from it.
 
 See `docs/research/RESEARCH_METRICS.md` section 3 for the relationship to Lakos's
 NCCD (same metric family, different normalization).
