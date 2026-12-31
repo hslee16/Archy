@@ -951,17 +951,20 @@ measured the prototype listed **98 of 105** broken places and **61 of 68** outsi
 defining module (89.7%).
 
 The seven it missed are not uses of the name. Six are one line, the call into the MCP SDK's
-dispatcher, counted once for each of six unrelated names; the seventh is a line of a test.
-Each is where a re-raised error surfaced, and `grep` misses the same seven. The
-pre-registration had described that kind of place, said it would count against both listers,
-and said none existed in the code. It was wrong about the last part. The bar is not moved
-for it: without the seven the figure would be 98 of 98, and that is not the result.
+dispatcher, counted once for each of six unrelated names: the SDK raises a tool's error again
+as its own. The seventh is the `with pytest.warns` line of a test, where pytest raised a
+second error while the first was passing through. `grep` misses the same seven. The
+pre-registration had described the first kind, said it would count against both listers, and
+looked for it only in archy's own code, where there is none; it also said a tool error gives
+no place, which was wrong. The bar is not moved for it: without the seven the figure would be
+98 of 98, and that is not the result.
 
-The reading that matters more would have stood either way. **Every place that really broke
-was reported by the type checker.** The uses a checker cannot see, a patch target written as
-a string or a `getattr` by name, are the only thing a list of importers could add for someone
-who has one, and the tests reached none across 27 names. The list is a twelfth the length of
-`grep`'s and as complete as `ty`'s, which for a mover with `ty` is nothing new.
+The third reading came out "not shown" and would have left the decision open either way. Of
+the 50 places the tests reported, 43 were also the type checker's and the other 7 are these.
+So the tests found no use the checker had not, but the sample held no string use to find (a
+patch target, a `getattr` by name), which is the only thing such a list could add for someone
+with a checker. What the list had beyond `ty`'s 98 was one import in `bench/`, which `ty` is
+not set to check, at a twelfth the length of `grep`'s.
 
 Full results are in
 [`research/IMPORTERS_BY_NAME_RESULT.md`](research/IMPORTERS_BY_NAME_RESULT.md).

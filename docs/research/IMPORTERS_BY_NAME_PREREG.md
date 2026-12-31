@@ -1,6 +1,8 @@
 # Pre-registration: does a list of a name's importers say what breaks when the name moves? (#1722)
 
-**Status: pre-registered. The study's names have not been run.**
+**Status: pre-registered, and since run: see
+[`IMPORTERS_BY_NAME_RESULT.md`](IMPORTERS_BY_NAME_RESULT.md).** Nothing below is changed to
+fit the result.
 
 ## Why this file exists first
 
