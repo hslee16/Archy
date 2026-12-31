@@ -68,7 +68,7 @@ def test_the_refusal_says_how_to_census_the_tests_set_aside(tmp_path: Path):
     refused = _check(root)
 
     assert refused.exit_code == 2
-    assert "(2 test module(s) set aside; --include-tests censuses them)" in refused.output
+    assert "(2 test module(s) set aside; --include-tests reads them)" in refused.output
     # And the remedy it names does give the check something to read.
     assert "0 modules censused" not in _check(root, "--include-tests").output
 
@@ -81,14 +81,51 @@ def test_the_refusal_names_no_tests_when_none_were_set_aside(tmp_path: Path):
     assert "could not be parsed" not in refused.output
 
 
+BROKEN = "def broken(:\n"
+
+
 def test_the_refusal_counts_modules_that_could_not_be_parsed(tmp_path: Path):
-    root = _tree(tmp_path, {"pkg/__init__.py": "def broken(:\n"})
+    root = _tree(tmp_path, {"pkg/__init__.py": BROKEN, "pkg/m.py": BROKEN})
 
     refused = _check(root)
 
     assert refused.exit_code == 2, refused.output
     assert "0 modules censused" in refused.output
+    assert "(2 module(s) could not be parsed)" in refused.output
+    assert "set aside" not in refused.output
+
+
+def test_the_refusal_says_both_when_tests_are_set_aside_and_a_module_does_not_parse(
+    tmp_path: Path,
+):
+    root = _tree(tmp_path, {"pkg/__init__.py": BROKEN, "tests/test_a.py": "def test_a(): pass\n"})
+
+    refused = _check(root)
+
+    assert refused.exit_code == 2, refused.output
+    assert "(1 test module(s) set aside; --include-tests reads them)" in refused.output
     assert "(1 module(s) could not be parsed)" in refused.output
+
+
+@pytest.mark.parametrize("action", [(), ("--write",)], ids=["print", "write"])
+def test_the_json_carries_the_censused_count_whatever_was_asked(
+    tmp_path: Path, action: tuple[str, ...]
+):
+    root = _tree(tmp_path, NOTHING_TO_DERIVE)
+    args = ["conventions", str(root), "--emit-headers", *action, "--format", "json"]
+
+    result = CliRunner().invoke(main, args)
+
+    assert json.loads(result.output)["censused"] == 2
+
+
+def test_write_counts_the_modules_it_read_not_the_headers_it_derived(tmp_path: Path):
+    """Three modules, one with something to derive: the same count `--check` gives."""
+    root = _tree(tmp_path, ONE_HEADER)
+
+    written = CliRunner().invoke(main, ["conventions", str(root), "--emit-headers", "--write"])
+
+    assert "# wrote 1 header(s) into 3 scanned module(s)." in written.output
 
 
 NOTHING_TO_DERIVE = {"pkg/__init__.py": "", "pkg/m.py": "_X = 1\n"}

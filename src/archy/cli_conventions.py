@@ -118,8 +118,9 @@ from archy.scan_config import graph_kwargs, resolve_max_modules
     "check_headers",
     is_flag=True,
     default=False,
-    help="With --emit-headers, exit 1 if any header is missing or stale. For CI, so a "
-    "derived block cannot rot into a lie the way hand-written docs do.",
+    help="With --emit-headers, exit 1 if any header is missing or stale, and 2 if "
+    "there is no module to check. For CI, so a derived block cannot rot into a lie "
+    "the way hand-written docs do.",
 )
 @format_option()
 def conventions(
@@ -149,7 +150,8 @@ def conventions(
 
     Advisory on content. A bad `--top`/`--min-family`, a malformed
     archy.yaml or an oversized scan is a refusal and exits 2, as does a usage
-    error; `--emit-headers --check` exits 1 on stale headers.
+    error; `--emit-headers --check` exits 1 on stale headers and 2 when it
+    finds no module to check.
     """
     _require(top_n >= 1, "top", ">= 1", top_n)
     _require(min_family >= 2, "min-family", ">= 2", min_family)
@@ -476,7 +478,7 @@ def _nothing_censused(report: ConventionsReport, path: Path) -> str:
     reason = f"0 modules censused under {path}; no header was checked"
     tests = report.partition.tests if report.partition else 0
     if tests:
-        reason += f" ({tests} test module(s) set aside; --include-tests censuses them)"
+        reason += f" ({tests} test module(s) set aside; --include-tests reads them)"
     if report.unparsed_modules:
         reason += f" ({len(report.unparsed_modules)} module(s) could not be parsed)"
     return reason
@@ -589,7 +591,7 @@ def _all_current_line(run: _HeaderRun) -> str:
 
 
 def _echo_write_text(run: _HeaderRun) -> None:
-    click.echo(f"# wrote {len(run.written)} header(s) into {len(run.headers)} scanned module(s).")
+    click.echo(f"# wrote {len(run.written)} header(s) into {run.censused} scanned module(s).")
     _echo_header_errors(run)
 
 
