@@ -407,33 +407,68 @@ class _Homes:
 
     def _named(self, source: str, importer: str) -> str:
         """The project module `source` means in `importer`: itself, or the file beside
-        the importer that a script imports by its bare name (`from _helpers import x`)."""
-        beside = f"{importer.rpartition('.')[0]}.{source}"
-        return beside if source not in self._modules and beside in self._modules else source
+        the importer that a script imports by its bare name (`from _helpers import x`).
+
+        Only a script reads a bare name that way. A module inside a package (its
+        parent is a module too) means the top-level `json` by `from json import x`,
+        whatever file sits beside it.
+        """
+        parent = importer.rpartition(".")[0]
+        beside = f"{parent}.{source}"
+        script = parent not in self._modules and source not in self._modules
+        return beside if script and beside in self._modules else source
 
     def of(self, source: str, name: str, importer: str) -> str | None:
         """The module that defines the `name` that `importer` imports from `source`, or None.
 
         `source` is followed only through modules of this project: itself if it
-        defines the name, else whatever it imports the name from (a re-export). An
-        import from `os` or `pathlib` is no import of the project's own `walk` or
-        `Path`, however unambiguous that name is project-wide (#1858). An unclear
-        answer is None: saying nothing beats naming the wrong module, which is the
-        failure this section causes most.
+        defines the name, else whatever it imports the name from (a re-export), to
+        the end of every such chain. An import from `os` or `pathlib` is no import
+        of the project's own `walk` or `Path`, however unambiguous that name is
+        project-wide (#1858). An unclear answer is None: saying nothing beats naming
+        the wrong module, which is the failure this section causes most.
+        """
+        found, ends = self._reached(self._named(source, importer), name)
+        if found:
+            return next(iter(found)) if len(found) == 1 else None
+        return self._unfollowed(name, ends)
+
+    def _reached(self, start: str, name: str) -> tuple[set[str], set[str]]:
+        """`(homes, ends)`: the definitions of `name` the chains from `start` reach,
+        and the modules where a chain stops without one."""
+        homes = self._defined_in.get(name, set())
+        found: set[str] = set()
+        ends: set[str] = set()
+        seen: set[str] = set()
+        pending = [start]
+        while pending:
+            module = pending.pop()
+            if module in seen:
+                continue
+            seen.add(module)
+            onward = self._passes_on.get((module, name), ())
+            if module in homes:
+                found.add(module)
+            elif onward:
+                pending.extend(self._named(base, module) for base in onward)
+            else:
+                ends.add(module)
+        return found, ends
+
+    def _unfollowed(self, name: str, ends: set[str]) -> str | None:
+        """The home of a name whose chains all stop inside the project, unread.
+
+        A project module can hand a name on in ways no `from x import name` shows:
+        `from .tree import *`, a lazy `__getattr__`, `walk = tree.walk`. Its
+        importers still depend on the definition, and leaving them out makes a
+        popular helper look like a small co-update set. So when every chain stops
+        at a project module, the one definition project-wide is the home. A chain
+        that stops outside the project keeps #1858's answer, and `from pkg import
+        sub` where `pkg.sub` is a module imports that module, not a function.
         """
         homes = self._defined_in.get(name, set())
-        seen: set[str] = set()
-        at = {self._named(source, importer)}
-        while at - seen:
-            seen |= at
-            if found := at & homes:
-                return next(iter(found)) if len(found) == 1 else None
-            at = {
-                self._named(base, module)
-                for module in at
-                for base in self._passes_on.get((module, name), ())
-            }
-        return None
+        inside = all(m in self._modules and f"{m}.{name}" not in self._modules for m in ends)
+        return next(iter(homes)) if inside and len(homes) == 1 else None
 
 
 def _from_imports(

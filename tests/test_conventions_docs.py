@@ -222,7 +222,6 @@ def test_consumer_family_reads_the_module_a_relative_import_names(tmp_path: Path
 OUTSIDE = {
     "the standard library": "from os import walk\n",
     "a third-party package": "from somewhere.else import walk\n",
-    "a project module that does not have it": "from pkg.other import walk\n",
     "a project module that got it from outside": "from pkg.shim import walk\n",
 }
 
@@ -234,7 +233,6 @@ def test_an_import_of_the_same_name_from_elsewhere_is_no_consumer(tmp_path: Path
     `--emit-headers` wrote that into the module (#1858)."""
     files = {
         "tree.py": "def walk(node):\n    return node\n",
-        "other.py": "X = 1\n",
         "shim.py": "from os import walk\n",
         "a.py": statement + "def use_a():\n    return walk\n",
         "b.py": statement + "def use_b():\n    return walk\n",
@@ -277,9 +275,11 @@ def test_an_import_that_reaches_the_definition_is_a_consumer(tmp_path: Path, sta
 
 
 def test_a_reexport_under_another_name_is_not_followed(tmp_path: Path):
-    """`pkg.again` binds `stroll`, not `walk`, so `from pkg.again import walk` finds none."""
+    """`pkg.again` binds `stroll`, not `walk`, so `from pkg.again import walk` is not
+    led to `pkg.tree`. With two definitions of `walk` nothing else names a home."""
     files = {
         "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
         "again.py": "from pkg.tree import walk as stroll\n",
         "a.py": "from pkg.again import walk\n",
         "b.py": "from pkg.again import walk\n",
@@ -290,6 +290,22 @@ def test_a_reexport_under_another_name_is_not_followed(tmp_path: Path):
     assert not [s for s in report.surfaces if s.kind == "consumer"]
 
 
+def _scripts(tmp_path: Path, files: dict[str, str]) -> Path:
+    """A directory of scripts: no `__init__.py`, so each file imports its neighbours
+    by their bare names. The package beside it is what makes the scan read the tree."""
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "tools").mkdir()
+    for name, text in files.items():
+        (tmp_path / "tools" / name).write_text(text)
+    return tmp_path
+
+
+def _consumer_families(root: Path) -> list[tuple[str, str, set[str]]]:
+    surfaces = compute_conventions(root).surfaces
+    return [(s.stem, s.module, set(s.surfaces)) for s in surfaces if s.kind == "consumer"]
+
+
 def test_a_script_importing_the_file_beside_it_is_a_consumer(tmp_path: Path):
     """A script run from its own directory imports its sibling by the bare name."""
     files = {
@@ -298,13 +314,111 @@ def test_a_script_importing_the_file_beside_it_is_a_consumer(tmp_path: Path):
         "b.py": "from _helpers import walk\n",
     }
 
-    [fam] = [
-        s
-        for s in compute_conventions(_new_project(tmp_path, files)).surfaces
-        if s.kind == "consumer"
+    assert _consumer_families(_scripts(tmp_path, files)) == [
+        ("walk", "tools._helpers", {"tools.a", "tools.b"})
     ]
 
-    assert (fam.stem, fam.module, set(fam.surfaces)) == ("walk", "pkg._helpers", {"pkg.a", "pkg.b"})
+
+def test_a_script_reexport_is_followed_to_the_file_beside_it(tmp_path: Path):
+    """`bush.py` defines `walk` too, so only following `shim`'s bare import names a home."""
+    files = {
+        "_helpers.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "shim.py": "from _helpers import walk\n",
+        "a.py": "from shim import walk\n",
+        "b.py": "from shim import walk\n",
+    }
+
+    assert _consumer_families(_scripts(tmp_path, files)) == [
+        ("walk", "tools._helpers", {"tools.a", "tools.b", "tools.shim"})
+    ]
+
+
+IN_A_PACKAGE = {
+    "a module": ("a.py", "b.py"),
+    # A package's own name is not the directory its `__init__` sits in.
+    "a package": ("s1/__init__.py", "s2/__init__.py"),
+}
+
+
+@pytest.mark.parametrize("importers", IN_A_PACKAGE.values(), ids=IN_A_PACKAGE.keys())
+def test_a_bare_import_inside_a_package_is_not_the_file_beside_it(
+    tmp_path: Path, importers: tuple[str, str]
+):
+    """`from json import dumps` in a package module means the top-level `json`, even
+    with a `json.py` beside it. The control shows the same files are a family when
+    the import does name the sibling."""
+    files = {"json.py": "def dumps(value):\n    return value\n"}
+    bare = files | dict.fromkeys(importers, "from json import dumps\n")
+    named = files | dict.fromkeys(importers, "from pkg.json import dumps\n")
+    (tmp_path / "bare").mkdir()
+    (tmp_path / "named").mkdir()
+
+    assert _consumer_families(_new_project(tmp_path / "bare", bare)) == []
+    [(stem, home, _)] = _consumer_families(_new_project(tmp_path / "named", named))
+    assert (stem, home) == ("dumps", "pkg.json")
+
+
+UNREAD = {
+    "a star import": "from pkg.tree import *\n",
+    "a lazy attribute": "def __getattr__(name):\n    import pkg.tree\n    return pkg.tree.walk\n",
+    "an assignment": "import pkg.tree as t\nwalk = t.walk\n",
+}
+
+
+@pytest.mark.parametrize("hands_on", UNREAD.values(), ids=UNREAD.keys())
+def test_importers_through_a_module_that_hands_the_name_on_unread_are_counted(
+    tmp_path: Path, hands_on: str
+):
+    """`pkg.api` gives out `walk` in a way no `from x import walk` shows. Its
+    importers still depend on the one definition; leaving them out reported
+    `d1` and `d2` alone, a two-module set that was really eight importers."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "api.py": hands_on,
+        "d1.py": "from pkg.tree import walk\n",
+        "d2.py": "from pkg.tree import walk\n",
+        "v1.py": "from pkg.api import walk\n",
+    }
+    few = _new_project(tmp_path, files)
+
+    assert _consumer_families(few) == [("walk", "pkg.tree", {"pkg.d1", "pkg.d2", "pkg.v1"})]
+
+    for n in range(2, 5):
+        (few / "pkg" / f"v{n}.py").write_text("from pkg.api import walk\n")
+    # Six importers is over the cap: a popular helper, not a co-update set.
+    assert _consumer_families(few) == []
+
+
+def test_a_submodule_imported_from_its_package_is_not_a_function_of_that_name(tmp_path: Path):
+    """`from pkg import sub` binds the module `pkg.sub`, not `pkg.other.sub`."""
+    files = {
+        "sub.py": "X = 1\n",
+        "other.py": "def sub():\n    return 1\n",
+        "a.py": "from pkg import sub\n",
+        "b.py": "from pkg import sub\n",
+    }
+
+    assert _consumer_families(_new_project(tmp_path, files)) == []
+
+
+def test_two_definitions_reached_at_different_depths_name_neither(tmp_path: Path):
+    """`pkg.either` reaches `pkg.tree` directly and `pkg.bush` through `pkg.shim`."""
+    files = {
+        "tree.py": "def walk(node):\n    return node\n",
+        "bush.py": "def walk(node):\n    return None\n",
+        "shim.py": "from pkg.bush import walk\n",
+        "either.py": (
+            "try:\n    from pkg.tree import walk\n"
+            "except ImportError:\n    from pkg.shim import walk\n"
+        ),
+        "a.py": "from pkg.either import walk\n",
+        "b.py": "from pkg.either import walk\n",
+    }
+
+    families = _consumer_families(_new_project(tmp_path, files))
+
+    assert not [f for f in families if "pkg.a" in f[2]]
 
 
 def test_a_reexport_from_one_of_two_definitions_names_neither(tmp_path: Path):
@@ -324,24 +438,6 @@ def test_a_reexport_from_one_of_two_definitions_names_neither(tmp_path: Path):
     report = compute_conventions(_new_project(tmp_path, files))
 
     assert not [s for s in report.surfaces if s.kind == "consumer" and "pkg.a" in s.surfaces]
-
-
-def test_a_script_reexport_is_followed_to_the_file_beside_it(tmp_path: Path):
-    files = {
-        "_helpers.py": "def walk(node):\n    return node\n",
-        "shim.py": "from _helpers import walk\n",
-        "a.py": "from pkg.shim import walk\n",
-        "b.py": "from pkg.shim import walk\n",
-    }
-
-    [fam] = [
-        s
-        for s in compute_conventions(_new_project(tmp_path, files)).surfaces
-        if s.kind == "consumer"
-    ]
-
-    assert (fam.stem, fam.module) == ("walk", "pkg._helpers")
-    assert set(fam.surfaces) == {"pkg.a", "pkg.b", "pkg.shim"}
 
 
 def test_import_cycles_between_reexports_end(tmp_path: Path):
