@@ -830,6 +830,37 @@ says nothing about a split someone designed.
 Full results are in
 [`research/FACADE_DEPTH_RESULT.md`](research/FACADE_DEPTH_RESULT.md).
 
+## Study 15: how often does `affected` leave a test out?
+
+`archy affected` prints the tests a change reaches, and nothing had measured how often
+that list misses one ([#1177](https://github.com/hslee16/archy/issues/1177)). The NameRTS
+replication package has 500 commits of ten Python projects with, for each, the test files
+that execute a modified function. The rule was fixed first
+([`research/AFFECTED_RECALL_PREREG.md`](research/AFFECTED_RECALL_PREREG.md)): 99% of
+selections safe to "agree with the reference", read a second time on the selections that
+are under half the suite, because a whole-suite selection is safe by construction.
+
+**The headline rate passed and the claim was withheld anyway.** The selection held every
+truth file on **405 of 407** commits (99.5%). But 419 of the 450 selections were the whole
+suite. Of the 13 narrow ones with a truth set, **2 left tests out**, and the rule says a
+miss among fewer than 30 withholds both claims of safety. Both misses are one cause:
+matplotlib loads its PDF backend from a table of strings with a computed
+`importlib.import_module` call, archy has no edge for it, and three test files that save
+PDFs were not selected when the backend changed. archy said nothing about it
+([#1911](https://github.com/hslee16/archy/issues/1911)).
+
+Hold next to it: `affected` **refused all 50 pylint commits**, because pylint's example and
+fixture trees hold files whose invented module names collide
+([#1932](https://github.com/hslee16/archy/issues/1932)). On one project in ten, as cloned,
+an agent gets no list. And where the reference tool narrowed on a commit with a truth
+set (17 commits), `affected`
+selected the whole suite on 14, so on this sample it is mostly a safe way to run
+everything. The three files the paper names as missed by another import-graph selector
+were all selected.
+
+Full results are in
+[`research/AFFECTED_RECALL_RESULT.md`](research/AFFECTED_RECALL_RESULT.md).
+
 ## What survived, and why archy still exists
 
 Two nulls on agent-side benefit, one retracted premise, a study saying the
