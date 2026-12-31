@@ -23,6 +23,8 @@ def _contract_lines(c) -> list[str]:
     for w in c.warnings:
         lines.append(f"    ! {w}")
     if not c.kept:
+        if c.reason:
+            lines.append(f"    reason: {c.reason}")
         lines.extend(_invalid_chain_lines(c))
     return lines
 

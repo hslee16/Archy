@@ -526,6 +526,7 @@ def _contracts_to_dict(result: ContractsResult) -> dict:
                 # still nests dataclasses and sets. Use MCP's JSON conversion (#1383).
                 "metadata": c.model_dump(mode="json", include={"metadata"})["metadata"],
                 "warnings": list(c.warnings),
+                "reason": c.reason,
             }
             for c in result.contracts
         ],

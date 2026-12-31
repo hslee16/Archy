@@ -61,7 +61,7 @@ from archy.contracts_imports import ProjectImports
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_sources import reject_submodule_root, unread_source
-from archy.contracts_spellings import forbidden_contracts
+from archy.contracts_spellings import forbidden_contracts, with_reasons
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
 from archy.graph_models import DEFAULT_IGNORED_DIRS, LayerConfigError
@@ -241,7 +241,9 @@ def run_contracts(
         user_options=user_options,
         derived_from=str(archy_yaml_path),
     )
-    return _with_notes(result, notes)
+    noted = _with_notes(result, notes)
+    rules = load_config(archy_yaml_path, scan_root=project_dir).forbid
+    return noted.model_copy(update={"contracts": with_reasons(noted.contracts, rules)})
 
 
 def _with_notes(result: ContractsResult, notes: dict[str, tuple[str, ...]]) -> ContractsResult:
