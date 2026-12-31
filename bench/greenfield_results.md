@@ -96,7 +96,9 @@ survive that overlap, and they are the result:
   result does not revive the retracted headline claim.
 - **It is one model, one framework, one condition.** `claude-sonnet-5`, FastAPI,
   L1-Arch, which is the paper's *mildest* architectural condition. The paper's
-  30 pp decay is about constraints accumulating to L3.
+  30 pp decay is about constraints accumulating to L3. (30 pp is the figure in
+  v1 of the paper, which this run was planned against; v2, September 2026,
+  gives 27.48 pp.)
 - **Absolute rates are not comparable to the paper's table.** The behavioral
   oracle is the RealWorld Hurl suite, substituted for an unpublished Postman
   collection, and the task prompt's non-constraint text is this harness's own.

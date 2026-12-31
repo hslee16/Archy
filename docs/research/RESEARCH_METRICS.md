@@ -1219,11 +1219,16 @@ functional tests, across 80 greenfield and 20 feature-implementation
 tasks built from a shared OpenAPI spec (RealWorld Conduit). The
 headline result is **Constraint Decay**: as structural requirements
 accumulate from baseline (L0) to fully specified (L3), assertion pass
-rates fall ~30 percentage points (the strongest configuration drops
-95.6% to 78.6%), and the single most expensive *architectural*
-constraint is **Clean Architecture layering at -9.1±1.6 pp** in
-isolation (specifying a database engine costs more, -19.3 pp; ORM
-adherence is near-zero, -0.6 to -1.5 pp). The failures persist on
+rates fall 27.5 percentage points on average across the nine capable
+configurations (the strongest configuration drops 95.6% to 78.6%), and
+the single most expensive *architectural* constraint is **Clean
+Architecture layering at -8.8±1.7 pp** in isolation (specifying a
+database engine costs more, -20.4 pp for PostgreSQL and -16.1 pp for
+SQLite; the ORM effects are small and differ in sign, -4.8 pp for
+SQLAlchemy and +1.8 pp for Sequelize). These are the figures of the
+paper's second version (v2, September 2026); v1 gave ~30 pp over eight
+configurations, -9.1±1.6, -19.3, and -0.6 to -1.5 for the ORMs, and
+earlier revisions of this section quoted those. The failures persist on
 feature-implementation tasks against existing codebases, so they are
 not an artifact of building from scratch. Crucially, the agents
 received static prompts describing the architecture but **no dynamic
@@ -1243,7 +1248,7 @@ Two implications for archy, both sharper than the earlier citations:
   reinvented archy's core check as its measurement instrument, which
   validates the *category*, not just individual metrics: archy already
   ships the harder version of the thing the study had to build, and
-  the quantified -9.1 pp shows that an architectural constraint handed
+  the quantified -8.8 pp shows that an architectural constraint handed
   to the agent as static prose, with no course-correction, measurably
   degrades output, which is the gap archy's feedback loop is designed
   to close (the paper does not itself test archy or any feedback loop).
@@ -1258,7 +1263,7 @@ Two implications for archy, both sharper than the earlier citations:
   repository, so the corpus supplied the architecture the agent then
   copied. The paper is not refuted by that, and it does not support archy
   either: **neither study tested the other's regime.** The claim being
-  retired is that the -9.1 pp is a gap archy is *shown* to close. Whether
+  retired is that the -8.8 pp is a gap archy is *shown* to close. Whether
   a dynamic course-correction loop helps during greenfield construction
   under a specified architecture is unmeasured by anyone, and it is the
   one regime where the paper's numbers predict real headroom. See
@@ -1326,7 +1331,7 @@ top comment flags that **frontier models were not fully tested, for
 cost reasons**, so the absolute pass-rate numbers are directional, not
 definitive; others argue the effect may partly rebrand known
 long-context degradation ("context rot") and that some of it erodes as
-models improve. Net: treat the -9.1 pp layering penalty as *evidence
+models improve. Net: treat the -8.8 pp layering penalty as *evidence
 the feedback loop has value, not as a fixed constant*, and lean
 hardest on the cross-session-persistence argument.
 
@@ -1336,7 +1341,7 @@ agents *ignore* aspirational constraints ("be modular", "follow Clean
 Architecture") but *obey* brief, precise, preventative rules ("a file
 in this layer must not import that one") "because it is brief,
 unambiguous, and precise." This is the mechanism behind the paper's
-own -9.1 pp layering penalty: Clean Architecture, as handed to the
+own -8.8 pp layering penalty: Clean Architecture, as handed to the
 agent in prose, *is* an aspiration, so it decays; the identical
 constraint expressed as a directional `forbid` edge is a consequence,
 and consequences get obeyed. The implication sharpens the #122/#135
@@ -1659,7 +1664,7 @@ section worth citing.
 [ai-friendliness]: https://arxiv.org/abs/2601.02200
 [contextbench]: https://arxiv.org/abs/2602.05892
 [nav-paradox]: https://arxiv.org/html/2602.20048v1
-[constraint-decay]: https://arxiv.org/html/2605.06445v1
+[constraint-decay]: https://arxiv.org/abs/2605.06445
 [constraint-decay-hn]: https://news.ycombinator.com/item?id=48256912
 [locagent]: https://aclanthology.org/2025.acl-long.426/
 [daplab-9-patterns]: https://daplab.cs.columbia.edu/general/2026/01/08/9-critical-failure-patterns-of-coding-agents.html
