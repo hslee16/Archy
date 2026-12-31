@@ -291,6 +291,41 @@ def test_a_normal_python_version_reaches_uv(tmp_path: Path):
     assert _argv(tmp_path, "uv") == ["python", "install", "3.12"]
 
 
+INSTALL_STEP = STEPS["Install archy"]
+
+
+@pytest.mark.parametrize(
+    ("ref", "package"),
+    [("v1.2.3", "archy==1.2.3"), ("v1.2.3rc1", "archy==1.2.3rc1"), ("main", "/the/action")],
+)
+def test_archy_is_installed_on_the_python_that_was_asked_for(
+    tmp_path: Path, ref: str, package: str
+):
+    """Without `--python`, uv picks its own interpreter, and the input decided nothing (#1890)."""
+    env = {
+        "INPUT_PYTHON_VERSION": "3.13",
+        "ACTION_REF": ref,
+        "ACTION_PATH": "/the/action",
+        "GITHUB_PATH": str(tmp_path / "github_path"),
+    }
+
+    assert _run(INSTALL_STEP, tmp_path, env).returncode == 0
+    assert _argv(tmp_path, "uv") == ["tool", "install", "--python", "3.13", package]
+
+
+def test_the_install_step_reads_the_same_input_the_python_step_validated():
+    assert INSTALL_STEP["env"]["INPUT_PYTHON_VERSION"] == "${{ inputs.python-version }}"
+    assert PYTHON_STEP["env"]["INPUT_PYTHON_VERSION"] == "${{ inputs.python-version }}"
+    names = list(STEPS)
+    assert names.index("Set up Python") < names.index("Install archy")
+
+
+def test_the_default_python_is_one_ci_runs_the_suite_on():
+    """3.10 is past its end of life; `ci.yml` passes 3.12 to this action."""
+    assert ACTION["inputs"]["python-version"]["default"] == "3.12"
+    assert "| `python-version` | `3.12` |" in (ROOT / "docs" / "CI.md").read_text(encoding="utf-8")
+
+
 def test_setup_uv_is_pinned_to_a_full_commit_sha():
     # A mutable tag runs whatever its owner moves it to, in every consumer's job.
     uses = STEPS["Install uv"]["uses"]
