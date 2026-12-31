@@ -31,7 +31,7 @@ from archy.install.base import (
     render_plan,
     write_rendered,
 )
-from archy.install.merge import denied_archy_permission_patterns
+from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command
 from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import (
     DryRunWriteSystem,
@@ -66,9 +66,10 @@ class AdapterResult(BaseModel):
     adapter_id: str
     written: tuple[Path, ...] = ()
     notes: tuple[str, ...] = ()
-    # True when install left this client's own `archy` server entry as it found
-    # it, so what the client runs is the user's command and not `MCP_COMMAND`.
-    kept_entry: bool = False
+    # The program this client's `archy` server entry runs once install is done,
+    # whether archy wrote the entry or kept the user's. None when the client has
+    # no entry of its own (Claude with the archy plugin) or on uninstall.
+    entry_command: str | None = None
 
 
 class InstallResult(BaseModel):
@@ -87,9 +88,9 @@ class InstallResult(BaseModel):
         """
         return list(dict.fromkeys(p for r in self.results for p in r.written))
 
-    def wires_default_command(self) -> bool:
-        """Whether any client now runs the entry archy writes, not one of the user's."""
-        return any(not r.kept_entry for r in self.results)
+    def runs(self, command: str) -> bool:
+        """Whether any client's `archy` server entry runs `command`."""
+        return any(r.entry_command == command for r in self.results)
 
     def all_notes(self) -> list[str]:
         """Each note once: clients sharing a file each report what was left in it."""
@@ -280,9 +281,14 @@ def _held_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str,
     return tuple(f"{path}: {reason}" for path, reason in reasons if reason is not None)
 
 
-def _kept_own_entry(plan: list[FileAction], write_system: WriteSystem, uninstalling: bool) -> bool:
-    """Whether install is leaving this client's `archy` server entry as the user has it."""
-    return not uninstalling and bool(_held_notes(plan, write_system))
+def _entry_command(plan: list[FileAction], write_system: WriteSystem) -> str | None:
+    """What the client's `archy` server entry runs, read from the file as it will be."""
+    commands = (
+        mcp_entry_command(write_system.read_text(a.path), a.path.suffix)
+        for a in plan
+        if a.kind == "mcp"
+    )
+    return next((command for command in commands if command), None)
 
 
 def _denied_notes(plan: list[FileAction], write_system: WriteSystem) -> tuple[str, ...]:
@@ -347,7 +353,7 @@ def _run_for_adapters(
     ws = write_system if write_system is not None else RealWriteSystem()
     pending = PendingWrites(ws)
     prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
-    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], bool]] = []
+    prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], str | None]] = []
     errors: list[str] = []
     for adapter in adapters:
         plan = plan_for(
@@ -367,10 +373,10 @@ def _run_for_adapters(
         if refusals:
             errors.append(f"{adapter.id}: {'; '.join(refusals)}")
             continue
-        # Read before the writes land in `pending`, which would hide the user's entry.
-        kept = _kept_own_entry(plan, pending, for_uninstall)
         write_rendered(pairs, pending)
-        prepared.append((adapter.id, notes, pairs, kept))
+        # After the writes: the entry as this run leaves it, written or kept.
+        command = None if for_uninstall else _entry_command(plan, pending)
+        prepared.append((adapter.id, notes, pairs, command))
 
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
@@ -382,9 +388,9 @@ def _run_for_adapters(
                 adapter_id=adapter_id,
                 written=tuple(write_rendered(pairs, ws)),
                 notes=notes,
-                kept_entry=kept,
+                entry_command=command,
             )
-            for adapter_id, notes, pairs, kept in prepared
+            for adapter_id, notes, pairs, command in prepared
         ),
     )
 

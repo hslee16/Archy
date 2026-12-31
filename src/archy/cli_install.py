@@ -354,12 +354,13 @@ def _report_skipped(skipped: tuple[str, ...]) -> None:
 
 
 def _echo_install_closing(result) -> None:
-    from archy.install.base import unrunnable_entry_note
+    from archy.install.base import MCP_COMMAND, unrunnable_entry_note
 
     click.echo("Restart your agent client(s) to pick up the archy MCP server.")
-    # Not for a client whose entry the user changed and install kept: that is
-    # what the warning tells them to do, so repeating it would be a false alarm.
-    note = unrunnable_entry_note() if result.wires_default_command() else None
+    # Only while some client's entry runs it. Pointing the entry at another
+    # program is what the warning tells them to do, so it must end the warning;
+    # an entry they only pinned or gave an environment still needs it.
+    note = unrunnable_entry_note() if result.runs(MCP_COMMAND) else None
     if note:
         click.echo(note, err=True)
 

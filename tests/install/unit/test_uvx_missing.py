@@ -7,12 +7,15 @@ install used to report success and every client then failed to start the server.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
 from archy.install import base
+from archy.install.merge import mcp_entry_command
+from archy.install.registry import adapter_ids
 
 WARNING = (
     "Warning: `uvx` is not on PATH, so the `uvx archy mcp` entry cannot start the server. "
@@ -80,11 +83,25 @@ def test_a_preview_and_an_uninstall_do_not_warn(simulate_os, monkeypatch):
     assert removed.stderr == ""
 
 
+def _target(agent: str, *extra: str):
+    return CliRunner().invoke(main, ["install", "--target", agent, "--yes", *extra])
+
+
+def _entry_file(installed) -> Path:
+    """The file among those install listed that holds the `uvx` entry."""
+    listed = [Path(line.strip()) for line in installed.stdout.splitlines() if line[:2] == "  "]
+    (holder,) = [path for path in listed if "uvx" in path.read_text()]
+    return holder
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text, text  # the fixture edit really applied
+    path.write_text(text.replace(old, new))
+
+
 def _use_my_own_archy(home) -> None:
-    config = home / ".cursor" / "mcp.json"
-    document = json.loads(config.read_text())
-    document["mcpServers"]["archy"] = {"command": "/opt/tools/archy", "args": ["mcp"]}
-    config.write_text(json.dumps(document))
+    _edit(home / ".cursor" / "mcp.json", '"uvx"', '"/opt/tools/archy-mcp"')
 
 
 def test_a_re_run_still_warns_while_the_uvx_entry_is_in_place(simulate_os, monkeypatch):
@@ -98,17 +115,43 @@ def test_a_re_run_still_warns_while_the_uvx_entry_is_in_place(simulate_os, monke
     assert again.stderr == WARNING
 
 
-def test_no_warning_once_the_entry_is_the_users_own(simulate_os, monkeypatch):
-    """Doing what the warning says must end it."""
-    home = simulate_os("linux").home
+@pytest.mark.parametrize("agent", adapter_ids())
+def test_every_client_warns_until_its_entry_runs_something_else(simulate_os, monkeypatch, agent):
+    """Doing what the warning says must end it, for each format an entry is kept in."""
+    simulate_os("linux")
     _without_uvx(monkeypatch)
-    _install()
-    _use_my_own_archy(home)
 
-    again = _install()
+    first = _target(agent)
+    assert first.stderr == WARNING
+    _edit(_entry_file(first), "uvx", "/opt/tools/archy-mcp")
+    again = _target(agent)
 
     assert "left it as it is" in again.stdout  # the fixture reached the kept branch
     assert again.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        ("cursor", '"archy",', '"archy@latest",'),
+        ("cursor", '"command": "uvx",', '"command": "uvx", "env": {"NO_COLOR": "1"},'),
+        ("codex", '"archy"', '"archy@latest"'),
+        ("opencode", '"enabled": true', '"enabled": true, "timeout": 20000'),
+        ("continue", "schema: v1", "schema: v1  # mine"),
+    ],
+    ids=["cursor pinned", "cursor env", "codex pinned", "opencode timeout", "continue comment"],
+)
+def test_an_entry_kept_for_another_reason_still_needs_uvx(simulate_os, monkeypatch, kept):
+    """Kept is not the same as fixed: a pinned version still starts with `uvx`."""
+    simulate_os("linux")
+    _without_uvx(monkeypatch)
+    agent, old, new = kept
+    _edit(_entry_file(_target(agent)), old, new)
+
+    again = _target(agent)
+
+    assert "left it as it is" in again.stdout
+    assert again.stderr == WARNING
 
 
 def test_force_puts_uvx_back_and_the_warning_with_it(simulate_os, monkeypatch):
@@ -122,15 +165,49 @@ def test_force_puts_uvx_back_and_the_warning_with_it(simulate_os, monkeypatch):
     assert forced.stderr == WARNING
 
 
-def test_one_client_still_on_uvx_is_enough_to_warn(simulate_os, monkeypatch):
-    home = simulate_os("linux").home
+@pytest.mark.parametrize("fixed", ["cursor", "codex"])
+def test_one_client_still_on_uvx_is_enough_to_warn(simulate_os, monkeypatch, fixed):
+    """Whichever of the two comes first in the run."""
+    simulate_os("linux")
     _without_uvx(monkeypatch)
-    runner = CliRunner()
-    both = ["install", "--target", "cursor,codex", "--yes"]
-    runner.invoke(main, both)
-    _use_my_own_archy(home)
+    _edit(_entry_file(_target(fixed)), "uvx", "/opt/tools/archy-mcp")
 
-    again = runner.invoke(main, both)
+    both = _target("cursor,codex")
 
-    assert "left it as it is" in again.stdout
-    assert again.stderr == WARNING
+    assert "left it as it is" in both.stdout
+    assert both.stderr == WARNING
+
+
+def test_claude_with_the_plugin_has_no_entry_to_warn_about(simulate_os, monkeypatch):
+    """The plugin registers the server itself and tries `archy` before `uvx`."""
+    home = simulate_os("linux").home
+    manifest = home / ".claude" / "plugins" / "archy" / ".claude-plugin" / "plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"name": "archy"}))
+    _without_uvx(monkeypatch)
+
+    result = _target("claude")
+
+    assert not (home / ".claude.json").exists()  # the fixture took the plugin branch
+    assert result.stdout.startswith("Wrote 2 file(s):\n")
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "text, suffix, command",
+    [
+        ('{"mcpServers": {"archy": {"command": "uvx", "args": ["archy", "mcp"]}}}', ".json", "uvx"),
+        ('{"mcp": {"archy": {"command": ["/bin/a", "mcp"]}}}', ".json", "/bin/a"),
+        ('[mcp_servers.archy]\ncommand = "a"\n', ".toml", "a"),
+        ("mcpServers:\n- name: other\n  command: x\n- name: archy\n  command: b\n", ".yaml", "b"),
+        ('{"mcpServers": {"other": {"command": "uvx"}}}', ".json", None),
+        ('{"mcp": {"archy": {"command": []}}}', ".json", None),
+        ('{"mcpServers": {"archy": "uvx"}}', ".json", None),
+        ("[1, 2]", ".json", None),
+        ("{ not json", ".json", None),
+        ("a = [", ".toml", None),
+        (None, ".json", None),
+    ],
+)
+def test_the_command_an_entry_runs_is_read_from_each_format(text, suffix, command):
+    assert mcp_entry_command(text, suffix) == command
