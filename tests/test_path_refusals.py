@@ -4,6 +4,10 @@ Three `OSError` kinds had a label; every other errno left a command as a traceba
 and exit 1. A file name over the filesystem's limit reaches that with ordinary
 arguments, and through `--since` with no argument at all: git stores a path of any
 length.
+
+Before Python 3.14 `Path.exists()` raises for such a name and from 3.14 it answers
+False, so the same argument is refused in different words on the two. The tests
+that run a command therefore assert the refusal, never its reason.
 """
 
 from __future__ import annotations
@@ -18,10 +22,10 @@ from click.testing import CliRunner, Result
 
 from archy.cli import main
 from archy.cli_app import _ArchyGroup
-from archy.gitlog import _on_disk
+from archy.disk_names import on_disk
 from archy.mcp import create_server
 from archy.mcp_compat import ToolError
-from archy.state_paths import unusable_path_message
+from archy.state_paths import is_unusable_path, unusable_path_message
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 
@@ -47,20 +51,33 @@ def _run(*argv: str) -> Result:
     return CliRunner().invoke(main, list(argv))
 
 
-def _refused(result: Result) -> str:
-    """The one `Error:` line of a refusal. An exception that escaped the command is
-    left in `result.exception` and exits 1."""
+def _one_line(result: Result) -> str:
+    """What a refusal said. An exception that escaped the command is left in
+    `result.exception` and exits 1."""
     assert isinstance(result.exception, SystemExit), repr(result.exception)
     assert result.exit_code == 2, result.output
-    said = [line for line in result.stderr.splitlines() if line.startswith("Error: ")]
+    said = result.stderr.splitlines()
     assert len(said) == 1, result.stderr
     return said[0]
+
+
+def _refused(result: Result) -> str:
+    """The one `Error:` line of a refusal."""
+    said = _one_line(result)
+    assert said.startswith("Error: "), said
+    return said
+
+
+def _answered(result: Result) -> str:
+    assert result.exception is None, repr(result.exception)
+    assert result.exit_code == 0, result.output
+    return result.output
 
 
 def test_the_name_really_is_too_long_here(tmp_path: Path):
     """The fixture: without this the rows below would pass on a filesystem that takes it."""
     with pytest.raises(OSError) as raised:
-        (tmp_path / LONG).exists()
+        os.stat(tmp_path / LONG)
 
     assert raised.value.errno == errno.ENAMETOOLONG
 
@@ -71,17 +88,20 @@ def test_the_name_really_is_too_long_here(tmp_path: Path):
         ["diff", "t", "--baseline", LONG],
         ["snapshot", "t", "--out", LONG],
         ["dsm", "t", "--diff", LONG],
-        ["impact", "t", "--file", LONG],
         ["hotspots", "t", "--functions", LONG],
         ["contracts", "t", "--config", LONG],
     ],
     ids=lambda argv: " ".join(argv[:3:2]),
 )
 def test_an_argument_whose_name_is_too_long_is_refused(project: Path, argv: list[str]):
-    said = _refused(_run(*argv))
+    said = _one_line(_run(*argv))
 
-    assert said.startswith(f"Error: {TOO_LONG}: ")
-    assert said.endswith(LONG)
+    assert LONG in said
+
+
+def test_a_changed_file_whose_name_is_too_long_is_one_archy_cannot_place(project: Path):
+    """Not a refusal: a file that is not there is an answer `impact` already has."""
+    assert f"? t/{LONG}" in _answered(_run("impact", "t", "--file", LONG))
 
 
 @pytest.fixture
@@ -101,41 +121,95 @@ def removed_long_name(project: Path) -> Path:
     return project
 
 
-def test_affected_since_lists_a_removed_name_too_long_for_the_disk(removed_long_name: Path):
-    result = _run("affected", "t", "--since", "HEAD~1")
-
-    assert result.exception is None, repr(result.exception)
-    assert result.exit_code == 0
-    assert "1 deleted or renamed .py file(s)" in result.output
-    assert f"pkg/{LONG}.py" in result.output
+def _affected(result: Result) -> str:
+    output = _answered(result)
+    assert "1 deleted or renamed .py file(s)" in output
+    assert f"pkg/{LONG}.py" in output
+    return output
 
 
-def test_a_name_too_long_piped_in_is_refused_in_one_line(removed_long_name: Path):
-    """Only `--since` reads such a name as absent. One handed over on stdin is an
-    argument like any other, and gets the refusal an argument gets."""
-    result = CliRunner().invoke(main, ["affected", "t", "--stdin"], input=f"pkg/{LONG}.py\n")
+@pytest.mark.parametrize("where", ["parent", "inside", "absolute"])
+def test_affected_since_lists_a_removed_name_too_long_for_the_disk(
+    removed_long_name: Path, where: str, monkeypatch
+):
+    """From inside the repository and by absolute path as well: seen from the parent
+    the name is joined to PATH twice (#1952), which hid two more raising sites."""
+    if where == "inside":
+        monkeypatch.chdir(removed_long_name)
+    path = {"parent": "t", "inside": ".", "absolute": str(removed_long_name)}[where]
 
-    assert _refused(result).startswith(f"Error: {TOO_LONG}: ")
+    _affected(_run("affected", path, "--since", "HEAD~1"))
+
+
+@pytest.mark.parametrize("where", ["parent", "inside"])
+def test_such_a_name_piped_or_typed_is_a_removed_file_too(
+    removed_long_name: Path, where: str, monkeypatch
+):
+    """One answer for one name, however it arrived."""
+    if where == "inside":
+        monkeypatch.chdir(removed_long_name)
+    path, name = {"parent": ("t", f"t/pkg/{LONG}.py"), "inside": (".", f"pkg/{LONG}.py")}[where]
+
+    _affected(CliRunner().invoke(main, ["affected", path, "--stdin"], input=f"{name}\n"))
+    _affected(_run("affected", path, name))
+
+
+def test_the_tool_lists_it_as_well(removed_long_name: Path):
+    _, payload = call_tool(
+        create_server(),
+        "archy_impact",
+        {"path": str(removed_long_name), "mode": "affected", "since": "HEAD~1"},
+    )
+
+    assert payload is not None
+    (name,) = payload["result"]["deleted"]
+    assert name.endswith(f"pkg/{LONG}.py")
 
 
 def test_health_since_answers_across_such_a_commit(removed_long_name: Path):
-    result = _run("health", "t", "--since", "HEAD~1")
+    _answered(_run("health", "t", "--since", "HEAD~1"))
 
-    assert result.exception is None, repr(result.exception)
-    assert result.exit_code == 0
+
+def test_health_since_answers_when_a_submodule_path_is_too_long(project: Path):
+    """A gitlink (mode 160000) at such a path, added and then removed."""
+    commit = subprocess.run(
+        ["git", "-C", str(project), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    git(project, "update-index", "--add", "--cacheinfo", f"160000,{commit},{LONG}")
+    git(project, "commit", "-q", "-m", "a submodule at a long path")
+    for since in ("HEAD~1", "HEAD"):
+        _answered(_run("health", "t", "--since", since))
+    git(project, "update-index", "--force-remove", LONG)
+    git(project, "commit", "-q", "-m", "and gone")
+
+    _answered(_run("health", "t", "--since", "HEAD~1"))
 
 
 def test_on_disk_is_false_only_for_a_name_too_long(tmp_path: Path, monkeypatch):
-    assert _on_disk(tmp_path) is True
-    assert _on_disk(tmp_path / "absent") is False
-    assert _on_disk(tmp_path / LONG) is False
+    assert on_disk(tmp_path) is True
+    assert on_disk(tmp_path / "absent") is False
+    assert on_disk(tmp_path / LONG) is False
 
     def denied(self: Path, **_: object) -> bool:
         raise PermissionError(errno.EACCES, "Permission denied", str(self))
 
     monkeypatch.setattr(Path, "exists", denied)
     with pytest.raises(PermissionError):
-        _on_disk(tmp_path)
+        on_disk(tmp_path)
+
+
+def test_on_disk_is_false_where_exists_raises_for_the_length(tmp_path: Path, monkeypatch):
+    """What Python before 3.14 does, on every version."""
+
+    def too_long(self: Path, **_: object) -> bool:
+        raise OSError(errno.ENAMETOOLONG, TOO_LONG, str(self))
+
+    monkeypatch.setattr(Path, "exists", too_long)
+
+    assert on_disk(tmp_path) is False
 
 
 @pytest.fixture
@@ -190,25 +264,78 @@ def _raising(error: OSError) -> Result:
 @pytest.mark.parametrize(
     "error, said",
     [
-        # A kind nobody listed: the system's own words.
+        # Kinds nobody listed: the system's own words.
         (OSError(errno.EROFS, "Read-only file system", "/ro/x"), "Read-only file system: /ro/x"),
         (
             OSError(errno.ENOSPC, "No space left on device", "/full"),
             "No space left on device: /full",
         ),
+        (OSError(errno.ENAMETOOLONG, TOO_LONG, "/n/" + LONG), f"{TOO_LONG}: /n/{LONG}"),
+        (NotADirectoryError(errno.ENOTDIR, "Not a directory", "/f/x"), "Not a directory: /f/x"),
+        (OSError(errno.ELOOP, "Too many levels", "/l"), "Too many levels: /l"),
         # The three with a label of archy's own keep it.
         (PermissionError(errno.EACCES, "Permission denied", "/p"), "permission denied: /p"),
         (FileExistsError(errno.EEXIST, "File exists", "/e"), "path already exists: /e"),
         (IsADirectoryError(errno.EISDIR, "Is a directory", "/d"), "is a directory: /d"),
-        # No path to name: the error's own text, whole.
-        (OSError(errno.EIO, "Input/output error"), "[Errno 5] Input/output error"),
-        (OSError("something the system said"), "something the system said"),
+        # No path to name, or no words for it: the error's own text, whole.
+        (OSError(errno.ENOSPC, "No space left on device"), "[Errno 28] No space left on device"),
+        (OSError(errno.EROFS, None, "/ro"), "[Errno 30] None: '/ro'"),
     ],
-    ids=["EROFS", "ENOSPC", "EACCES", "EEXIST", "EISDIR", "no path", "no errno"],
+    ids=[
+        "EROFS",
+        "ENOSPC",
+        "ENAMETOOLONG",
+        "ENOTDIR",
+        "ELOOP",
+        "EACCES",
+        "EEXIST",
+        "EISDIR",
+        "no path",
+        "no words",
+    ],
 )
-def test_any_os_error_leaving_a_command_is_a_refusal(error: OSError, said: str):
+def test_an_os_error_about_the_path_is_a_refusal(error: OSError, said: str):
+    assert is_unusable_path(error)
     assert unusable_path_message(error) == said
     assert _refused(_raising(error)) == f"Error: {said}"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        # archy put too much on git's command line: its own doing, with a line number.
+        OSError(errno.E2BIG, "Argument list too long", "git"),
+        OSError(errno.EBADF, "Bad file descriptor"),
+        OSError(errno.EMFILE, "Too many open files", "/x"),
+        OSError(errno.EIO, "Input/output error", "/x"),
+        FileNotFoundError(errno.ENOENT, "No such file or directory", "/gone"),
+        OSError("something with no errno"),
+    ],
+    ids=["E2BIG", "EBADF", "EMFILE", "EIO", "ENOENT", "no errno"],
+)
+def test_an_os_error_that_is_not_about_the_path_still_escapes(error: OSError):
+    """A refusal would hide where it happened, and there is no flag to get that back."""
+    assert not is_unusable_path(error)
+
+    result = _raising(error)
+
+    assert result.exception is error
+    assert result.exit_code == 1
+
+
+def test_a_tool_lets_such_an_error_escape_too(project: Path, monkeypatch):
+    bug = OSError(errno.E2BIG, "Argument list too long", "git")
+
+    def boom(*_: object, **__: object) -> None:
+        raise bug
+
+    monkeypatch.setattr("archy.mcp_runs_check.run_cycles", boom, raising=True)
+
+    with pytest.raises(Exception) as escaped:
+        call_tool(create_server(), "archy_cycles", {"path": str(project)})
+
+    # mcp 1.x passes the raw text on and 2.x drops it; neither is archy's refusal.
+    assert unusable_path_message(bug) not in str(escaped.value)
 
 
 def test_an_error_that_is_not_the_systems_still_escapes():
@@ -225,11 +352,19 @@ def test_an_error_that_is_not_the_systems_still_escapes():
     assert result.exit_code == 1
 
 
-def test_a_tool_refuses_a_name_too_long_with_the_reason(project: Path):
-    """mcp 2.x drops the text of an exception that is not a `ToolError`."""
-    with pytest.raises(ToolError) as refused:
-        call_tool(create_server(), "archy_diff", {"path": str(project), "baseline": LONG})
+def test_a_tool_refuses_a_path_error_with_the_reason(project: Path, monkeypatch):
+    """mcp 2.x drops the text of an exception that is not a `ToolError`. Raised by
+    hand, because whether a long name reaches `OSError` depends on the Python."""
+    ro = OSError(errno.EROFS, "Read-only file system", "/ro/x")
 
-    assert f"{TOO_LONG}: " in str(refused.value)
-    assert str(refused.value).endswith(LONG)
+    def refuse(*_: object, **__: object) -> None:
+        raise ro
+
+    monkeypatch.setattr("archy.mcp_runs_check.run_cycles", refuse, raising=True)
+
+    with pytest.raises(ToolError) as refused:
+        call_tool(create_server(), "archy_cycles", {"path": str(project)})
+
+    # mcp 1.x puts "Error executing tool ..." in front.
+    assert str(refused.value).endswith("Read-only file system: /ro/x")
     assert "Errno" not in str(refused.value)

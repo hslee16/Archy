@@ -30,7 +30,7 @@ from archy.graph_models import LayerConfigError, QualnameCollisionError, ScanToo
 from archy.scan_config import (
     scan_args,
 )
-from archy.state_paths import UnsafeStatePathError, unusable_path_message
+from archy.state_paths import UnsafeStatePathError, is_unusable_path, unusable_path_message
 
 
 class Refusal(click.ClickException):
@@ -100,9 +100,11 @@ class _ArchyGroup(click.Group):
         except _REFUSALS as exc:
             raise Refusal(str(exc)) from exc
         except OSError as exc:
-            if exc.errno != errno.EPIPE:
-                raise Refusal(unusable_path_message(exc)) from exc
-            _die_of_broken_pipe()
+            if exc.errno == errno.EPIPE:
+                _die_of_broken_pipe()
+            if not is_unusable_path(exc):
+                raise
+            raise Refusal(unusable_path_message(exc)) from exc
 
 
 def _escape_unencodable(exc: UnicodeError) -> tuple[str | bytes, int]:
