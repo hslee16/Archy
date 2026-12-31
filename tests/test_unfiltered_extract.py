@@ -18,6 +18,14 @@ pytestmark = pytest.mark.skipif("sys.platform == 'win32'", reason="needs symlink
 
 @pytest.fixture
 def no_data_filter(monkeypatch):
+    """An interpreter from before extraction filters: none to ask for, none applied."""
+    # Python 3.15 filters by default and looks `data_filter` up to do it, so
+    # removing the name alone would break extraction in a way no old Python does.
+    trusted = getattr(tarfile, "fully_trusted_filter", None)
+    if trusted is not None:
+        monkeypatch.setattr(
+            tarfile.TarFile, "extraction_filter", staticmethod(trusted), raising=False
+        )
     monkeypatch.delattr(tarfile, "data_filter", raising=False)
 
 

@@ -32,6 +32,7 @@ from archy.gitcmd import GitRunError, run_git_text
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
+from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_file, read_saved
 
 
@@ -89,7 +90,7 @@ def read(history_path: Path) -> list[HistoryRow]:
 
 
 def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
-    if not history_path.exists():
+    if not exists_or_refuse(history_path):
         return [], 0
 
     rows: list[HistoryRow] = []
