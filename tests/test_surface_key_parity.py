@@ -517,6 +517,7 @@ CASES: list[Case] = [
         hollow=frozenset(
             {
                 "base_unparsed_files",
+                "baseline_sdp_enabled",  # a findings-only baseline does not say
                 "cycles.grown",
                 "violations.removed_modules",
                 "cycles.added[].edges[].call_lines",

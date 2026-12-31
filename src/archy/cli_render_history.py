@@ -26,6 +26,7 @@ from archy.diff import (
     DiffReport,
 )
 from archy.diff_models import removed_of
+from archy.diff_sdp import sdp_not_compared
 from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
@@ -223,9 +224,13 @@ def _diff_head_lines(result: DiffReport) -> list[str]:
         lines.append("# score deltas: not available (the baseline records findings only)")
     else:
         lines.extend(_score_delta_lines(result.score_delta, "# score deltas (current - baseline):"))
-    if result.baseline_findings_only:
-        lines.append("# sdp: not compared (the baseline records findings only)")
-    return lines
+    return [*lines, *_sdp_not_compared_lines(result)]
+
+
+def _sdp_not_compared_lines(result: DiffReport) -> list[str]:
+    """Why `sdp_violations` is empty without meaning "nothing changed"."""
+    why = sdp_not_compared(result)
+    return [] if why is None else [f"# sdp: not compared ({why})"]
 
 
 def _removed_suffix(removed: tuple[str, ...]) -> str:

@@ -306,6 +306,8 @@ class SnapshotPayload(BaseModel):
     cycles: tuple[Cycle, ...]
     violations: tuple[Violation, ...]
     sdp_violations: tuple[SdpViolation, ...] = ()
+    # False means no SDP check ran, so an empty `sdp_violations` says nothing.
+    sdp_enabled: bool = False
     required_violations: tuple[ReachViolation, ...] = ()
     baseline_path: str
     invariant_brief: InvariantBrief

@@ -242,6 +242,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         cycles=report.cycles,
         violations=report.violations,
         sdp_violations=report.sdp_violations,
+        sdp_enabled=bool(report.sdp_enabled),
         required_violations=report.required_violations,
         new_back_edges=_new_back_edges(_under_new_names(graph, start.moves), hypo),
         propagation_cost=PropagationDelta(

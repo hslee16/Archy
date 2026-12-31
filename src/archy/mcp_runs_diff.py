@@ -145,6 +145,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
         cycles=snap.cycles,
         violations=snap.violations,
         sdp_violations=snap.sdp_violations,
+        sdp_enabled=bool(snap.sdp_enabled),
         required_violations=snap.required_violations,
         baseline_path=str(target),
         unparsed_files=snap.unparsed_files,

@@ -269,7 +269,7 @@ sdp:
   mode: error      # 'error' fails the gate (default); 'warn' reports but exits 0
 ```
 
-A block that sets `mode` or `tolerance` without `enabled` is refused. `archy check` JSON and `archy_check` carry `sdp_enabled`, so an empty `sdp_violations` can be told from a check that never ran.
+A block that sets `mode` or `tolerance` without `enabled` is refused. `archy check` JSON and `archy_check` carry `sdp_enabled`, so an empty `sdp_violations` can be told from a check that never ran. So do a full snapshot file (a `--findings-only` file records no SDP at all), `archy diff`, `archy simulate` and `archy score --compare-to` in JSON, and `archy_snapshot`, `archy_diff`, `archy_simulate` and `archy_score`'s `comparison`. `diff` and `score --compare-to` also carry `baseline_sdp_enabled` (null when the baseline does not say), and when the baseline checked SDP and `archy.yaml` no longer does, they compare nothing and say so rather than calling every baseline violation resolved.
 
 When enabled, `archy check` flags every internal import edge whose target's `I` strictly exceeds the source's (plus tolerance). Per-module `I` is also surfaced in `archy graph --format json` whether or not `sdp:` is enabled, so you can audit before turning enforcement on.
 

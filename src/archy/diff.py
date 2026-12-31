@@ -101,6 +101,10 @@ class Snapshot(BaseModel):
     cycles: tuple[Cycle, ...]
     violations: tuple[Violation, ...]
     sdp_violations: tuple[SdpViolation, ...] = ()
+    # Whether the SDP check ran at capture (#1836): False makes an empty
+    # `sdp_violations` "not checked", not "clean". None on a file written before it
+    # was recorded and on a findings-only file, which records no SDP at all.
+    sdp_enabled: bool | None = None
     required_violations: tuple[ReachViolation, ...] = ()
     # Every internal module at capture time. `diff --strict` needs it to tell
     # a new file joining a tangle (carried) from an existing module pulled
@@ -160,6 +164,11 @@ class DiffReport(BaseModel):
     cycles: CycleSetDiff
     violations: ViolationSetDiff
     sdp_violations: SdpViolationSetDiff = SdpViolationSetDiff()
+    # Whether the SDP check ran on the current tree, and for the baseline (#1836).
+    # With the first False nothing was compared, so an empty `sdp_violations` is
+    # "not checked". The second is None when the baseline does not say.
+    sdp_enabled: bool | None = None
+    baseline_sdp_enabled: bool | None = None
     required_violations: ReachViolationSetDiff = ReachViolationSetDiff()
     # Set only by `--strict`: the no-new-cycles, no-new-violations verdict.
     strict: StrictVerdict | None = None
@@ -247,6 +256,7 @@ def take_snapshot(
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
+        sdp_enabled=config is not None and config.sdp.enabled,
         required_violations=reach_violations,
         modules=modules,
         internal_edges=SnapshotEdges.of(graph, modules),
@@ -298,11 +308,27 @@ def _findings_only_payload(
     return out
 
 
+def _sdp_ran(baseline: Snapshot) -> bool | None:
+    """Whether the SDP check ran for `baseline`; None when it does not say.
+
+    A file from before `sdp_enabled` was stored says so only by holding a violation,
+    and a findings-only file holds neither.
+    """
+    return True if baseline.sdp_violations else baseline.sdp_enabled
+
+
+def _stored_flag(payload: dict[str, object], key: str) -> bool | None:
+    value = payload.get(key)
+    return value if isinstance(value, bool) else None
+
+
 def _full_only(snap: Snapshot) -> dict[str, object]:
     """What only a full snapshot records. Smells stay out of a findings-only file
     unless `--with-smells` asks for them: body fingerprints change on every edit of
     a flagged function, which would churn a committed baseline."""
     out = score_fields(snap.score, snap.internal_edges)
+    if snap.sdp_enabled is not None:
+        out["sdp_enabled"] = snap.sdp_enabled
     if snap.smells is not None:
         out["smells"] = snap.smells.model_dump(mode="json")
     return out
@@ -441,9 +467,11 @@ def compute_diff(
         violations=violation_set_diff(baseline.violations, current.violations, removed, renamed),
         sdp_violations=(
             SdpViolationSetDiff()
-            if baseline.findings_only
+            if baseline.findings_only or current.sdp_enabled is False
             else sdp_violation_set_diff(baseline.sdp_violations, current.sdp_violations, renamed)
         ),
+        sdp_enabled=current.sdp_enabled,
+        baseline_sdp_enabled=_sdp_ran(baseline),
         required_violations=reach_violation_set_diff(
             baseline.required_violations, current.required_violations, renamed
         ),
@@ -696,6 +724,7 @@ def _snapshot_from_dict(payload: dict[str, object]) -> Snapshot:
         cycles=cycles,
         violations=violations,
         sdp_violations=sdp_violations,
+        sdp_enabled=_stored_flag(payload, "sdp_enabled"),
         required_violations=reach_violations,
         modules=tuple(str(m) for m in expect_list(payload.get("modules", []))),
         internal_edges=SnapshotEdges.from_payload(payload),
