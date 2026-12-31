@@ -191,8 +191,31 @@ no reading for rows that do not all carry the same pair.
 **A name the harness cannot measure.** A name that still has an error row after
 three runs of the run stage (a type checker that crashes on the renamed file, a
 suite that hangs for the hour) is given up: it is named in the result with its
-error, and is in no number, like a name whose tests left no report. With more
-than three such names nothing is read and the result is the table.
+last error, and is in no number. The report stage refuses to give up a name
+the ledger does not show three errors for. With more than three such names
+nothing is read: the report says `withheld` and gives no line.
+
+**A test run that did not run to its end is an error, not a row.** pytest's
+exit code is read. 0 and 1 with a whole report are a run. Any other code (a
+suite killed by the system, an interrupt inside a test, an internal error), or
+a run with no report where the code promises one, is an error of the harness:
+the name gets an error row and is tried again, so a part of a run is never
+read as the whole.
+
+**A name whose rename stops the suite from starting.** pytest exits 4 and
+writes no report when `tests/conftest.py` cannot be imported. Such a name is
+named in the result (`tests_aborted`) and is in no number: what the tests
+would have said of it is not known, and its type-checker places alone would be
+a different measure from the other names'. Three of the 30 study names are
+known to be of this kind before the run, found by importing `tests.conftest`
+after each rename in a copy of the sample's commit:
+`layers_models:ENTRYPOINTS_SOURCE`, `smell_thresholds:HealthRules` and
+`smell_thresholds:SMELL_BUMPY`. None of the pilot's five is, so the pilot did
+not show it. The readings are therefore over at most 27 names, and they leave
+out three of the most widely imported ones; which way that moves recall is
+not known. With more than three such names nothing is read. This cap is apart
+from the cap on names given up, so at most 6 of the 30 can be out, and the
+floor on broken places and names still has to be met by the rest.
 
 ## The pilot
 
@@ -315,6 +338,16 @@ later assignment has replaced.
 
 ## What this cannot show
 
+- **A place can be the wrong line when an error is re-raised.** After
+  `raise RuntimeError(...) from exc` on a `NameError`, the failure is about the
+  name and the last frame is the `raise`, not the use. A hand-built message
+  that puts `NameError: ...` at the start of a line is counted the same way.
+  Either gives a broken place neither lister lists, so it counts against both
+  on recall. No such `raise` was found in `src/archy` or in the tests.
+- **A use the code swallows is not seen.** An error caught by the CLI runner,
+  turned into a tool error, or raised in another process and compared as text
+  gives no place. That undercounts the places only the tests saw.
+
 - Anything about a codebase other than archy. These are archy's own modules and
   archy's own tests, which patch by string more than most. The feature would be
   claimed, if at all, as checked on archy.
@@ -337,6 +370,6 @@ later assignment has replaced.
 ## Which run is the result
 
 The first complete run of the 30 study names at the sample's commit, every name
-with an "ok" row written by one harness. The pilot's rows are the pilot's only: they are
+with an "ok" row written by one harness, or given up under the rule above. The pilot's rows are the pilot's only: they are
 not pooled with the study's. The report's JSON is committed with the result as
 `bench/importers_by_name_report.json`.

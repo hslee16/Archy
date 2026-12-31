@@ -136,6 +136,7 @@ def test_until_every_name_has_a_row_nothing_is_read():
         "gave_up": [],
         "complete": False,
         "archy": [WHO],
+        "tests_aborted": [],
         "reading": "withheld",
     }
 
@@ -146,6 +147,20 @@ def test_a_name_whose_tests_left_no_report_is_named_and_is_in_no_number():
     result = ib.report(*_study(_row(both=2, noise=2), lost))
     assert result["tests_aborted"] == ["archy.m:n1"]
     assert (result["rows"], result["broken"], len(result["lines"])) == (2, 2, 1)
+
+
+def test_more_than_three_names_whose_suite_could_not_start_and_nothing_is_read():
+    """Three are known to before the run. A fourth says the method is failing."""
+
+    def study(aborted: int):
+        made = [_row(both=2, noise=2) for _ in range(aborted + 1)]
+        for row in made[:aborted]:
+            row["tests"] = {**row["tests"], "aborted": True}
+        return ib.report(*_study(*made))
+
+    assert len(study(3)["tests_aborted"]) == 3
+    assert "lines" in study(3)
+    assert study(4)["reading"] == "withheld"
 
 
 @pytest.mark.usefixtures("small_samples_are_read")
@@ -241,6 +256,7 @@ def test_the_report_names_each_archy_once():
         "gave_up": [],
         "complete": True,
         "archy": [WHO, other],
+        "tests_aborted": [],
         "reading": "withheld",
     }
 

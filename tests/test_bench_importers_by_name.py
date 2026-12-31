@@ -229,6 +229,7 @@ AssertionError: assert {{'reason': "{MISSING}"}} == {{'status': 'ok'}}
         ),
         ("builtins.NameError: name 'shown' is not defined", True),
         (f"RuntimeError: the scan crashed: {MISSING}", False),
+        (f"AttributeError: no such option\n  note: {MISSING}", False),
     ],
 )
 def test_only_the_failure_s_own_exception_makes_it_about_the_name(text, expected):
@@ -318,9 +319,10 @@ def suite(tmp_path, monkeypatch) -> Path:
         "e": _trace(tree, ("src/archy/n.py", 1)) + "\nImportError: cannot import name 'shown'",
     }
 
-    def run(where: Path, report: Path) -> None:
+    def run(where: Path, report: Path) -> int:
         assert where == tree
         report.write_text(REPORT.format(**{name: escape(text) for name, text in texts.items()}))
+        return 1
 
     monkeypatch.setattr(ib, "_run_tests", run)
     return tree
@@ -336,10 +338,11 @@ def test_the_tests_give_the_places_the_missing_name_was_reached_and_count_the_re
     }
 
 
-def test_a_test_run_that_left_no_report_is_aborted_and_not_a_run_with_no_failure(
+def test_a_suite_that_could_not_start_is_aborted_and_not_a_run_with_no_failure(
     tmp_path, monkeypatch
 ):
-    monkeypatch.setattr(ib, "_run_tests", lambda tree, report: None)
+    """pytest exits 4 and writes no report when `tests/conftest.py` cannot be imported."""
+    monkeypatch.setattr(ib, "_run_tests", lambda tree, report: 4)
     assert ib.tested(tmp_path, "shown") == {
         "places": [],
         "aborted": True,
@@ -347,8 +350,54 @@ def test_a_test_run_that_left_no_report_is_aborted_and_not_a_run_with_no_failure
         "about_the_name": 0,
         "unplaced": 0,
     }
-    monkeypatch.setattr(ib, "_run_tests", lambda tree, report: report.write_text("<testsuites"))
-    assert ib.tested(tmp_path, "shown")["aborted"] is True
+
+
+WHOLE = "<testsuites><testsuite><testcase/></testsuite></testsuites>"
+
+
+@pytest.mark.parametrize(
+    ("code", "written"),
+    [
+        (-9, None),
+        (137, None),
+        (2, WHOLE),
+        (3, WHOLE),
+        (1, None),
+        (0, None),
+        (1, "<testsuites"),
+        (4, WHOLE),
+    ],
+    ids=[
+        "killed",
+        "killed in a shell",
+        "interrupted",
+        "internal",
+        "failed, no report",
+        "passed, no report",
+        "cut short",
+        "could not start, yet a report",
+    ],
+)
+def test_a_run_that_did_not_end_as_a_whole_run_is_an_error_and_never_a_row(
+    tmp_path, monkeypatch, code, written
+):
+    """A killed suite leaves no report, and an interrupted one a part of one. Read
+    as `aborted` or as a whole run, the name would be dropped or undercounted and
+    never tried again."""
+
+    def run(tree: Path, report: Path) -> int:
+        if written is not None:
+            report.write_text(written)
+        return code
+
+    monkeypatch.setattr(ib, "_run_tests", run)
+    with pytest.raises(RuntimeError, match=f"exit {code}"):
+        ib.tested(tmp_path, "shown")
+
+
+def test_a_whole_run_with_no_failure_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr(ib, "_run_tests", lambda tree, report: report.write_text(WHOLE) and 0)
+    assert ib.tested(tmp_path, "shown")["aborted"] is False
 
 
 def test_a_stalled_test_run_is_killed_with_everything_under_it(tmp_path, monkeypatch):
@@ -363,6 +412,7 @@ def test_a_stalled_test_run_is_killed_with_everything_under_it(tmp_path, monkeyp
             return real(command, **how)
         assert command[-1].startswith("--junitxml=")
         assert "--continue-on-collection-errors" in command, "one broken import ends the suite"
+        assert "--tb=native" in command, "pytest's own frames are not the ones read"
         assert how["cwd"] == tmp_path
         return real(["sh", "-c", script], **how)
 
@@ -678,10 +728,43 @@ def test_main_refuses_a_stage_that_changes_a_checkout_without_one(monkeypatch, c
     assert f"`{stage}` needs --tree" in capsys.readouterr().err
 
 
-def test_the_report_stage_is_told_which_names_were_given_up(tree, staged, capsys):
+def test_the_suite_s_exit_code_is_handed_back(tmp_path, monkeypatch):
+    real = subprocess.Popen
+    monkeypatch.setattr(
+        ib.subprocess, "Popen", lambda command, **how: real(["sh", "-c", "exit 3"], **how)
+    )
+    assert ib._run_tests(tmp_path, tmp_path / "report.xml") == 3
+
+
+def _failed(name: str, times: int) -> None:
+    ib.STATE.mkdir(parents=True, exist_ok=True)
+    with (ib.STATE / "ledger.jsonl").open("a") as ledger:
+        for attempt in range(times):
+            row = {"key": name, "status": "error", "error": f"crash {attempt}"}
+            ledger.write(json.dumps(row) + "\n")
+
+
+def test_the_report_stage_gives_up_a_name_with_three_errors_and_says_the_last(
+    tree, staged, capsys, monkeypatch
+):
     ib._sample_stage(_args(tree))
     capsys.readouterr()
     lost = ib.key(ib.units("pilot")[0])
-    ib._report_stage(argparse.Namespace(group="pilot", gave_up=[lost]))
+    _failed(lost, 3)
+    monkeypatch.setattr(sys, "argv", ["importers_by_name.py", "report", "--group", "pilot"])
+    sys.argv += ["--gave-up", lost]
+    ib.main()
     said = json.loads(capsys.readouterr().out)
-    assert (said["gave_up"], said["rows"], said["complete"]) == ([lost], 0, True)
+    assert (said["gave_up"], said["rows"]) == ([lost], 0)
+    assert said["gave_up_errors"] == {lost: "crash 2"}
+
+
+@pytest.mark.parametrize("times", [0, 2])
+def test_a_name_is_not_given_up_before_the_ledger_shows_three_errors(tree, staged, times):
+    ib._sample_stage(_args(tree))
+    lost = ib.key(ib.units("pilot")[0])
+    _failed(lost, times)
+    with (ib.STATE / "ledger.jsonl").open("a") as ledger:
+        ledger.write(json.dumps({"key": lost, "status": "stalled"}) + "\n")
+    with pytest.raises(SystemExit, match="fewer than 3 error rows"):
+        ib._report_stage(argparse.Namespace(group="pilot", gave_up=[lost]))

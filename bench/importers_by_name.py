@@ -74,6 +74,9 @@ BEYOND_AT_LEAST = 10
 # A name the harness cannot measure (three runs, three errors) is given up and is
 # in no number. With more of them than this the study reads nothing.
 GIVEN_UP_AT_MOST = 3
+# And as many whose rename stops the suite from starting (`aborted`). Three
+# study names are known to before the run: `tests/conftest.py` imports them.
+ABORTED_AT_MOST = 3
 
 
 # --- the tree ------------------------------------------------------------------------
@@ -289,9 +292,10 @@ def failures(report: Path) -> list[str] | None:
 EVERY_FILE = "--continue-on-collection-errors"
 
 
-def _run_tests(tree: Path, report: Path) -> None:
+def _run_tests(tree: Path, report: Path) -> int:
     """The whole suite, in a process group of its own so that a stall is killed
-    whole: a timeout on `uv run` alone leaves the Python under it running."""
+    whole: a timeout on `uv run` alone leaves the Python under it running.
+    Returns pytest's exit code."""
     command = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", "--tb=native", EVERY_FILE]
     running = subprocess.Popen(
         [*command, f"--junitxml={report}"],
@@ -301,7 +305,7 @@ def _run_tests(tree: Path, report: Path) -> None:
         start_new_session=True,
     )
     try:
-        running.wait(timeout=TEST_LIMIT_SECONDS)
+        return running.wait(timeout=TEST_LIMIT_SECONDS)
     except BaseException:
         # A timeout, or an interrupt of this run: the suite is in a session of
         # its own and would otherwise go on in a checkout the next run uses.
@@ -310,14 +314,35 @@ def _run_tests(tree: Path, report: Path) -> None:
         raise
 
 
+# pytest's exit codes for a run that ran to its end: no failure, some failure.
+RAN = (0, 1)
+# Its code when it could not start: here, `tests/conftest.py` no longer imports.
+COULD_NOT_START = 4
+
+
+def _suite(tree: Path) -> list[str] | None:
+    """The failures of one whole run, or None when the suite could not start.
+    A run that was killed or interrupted (any other exit code), and one that
+    ended without the report its exit code promises, is an error of the harness:
+    its name is tried again, and a part of a run is never read as the whole."""
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / "report.xml"
+        code = _run_tests(tree, report)
+        texts = failures(report)
+    if code == COULD_NOT_START and texts is None:
+        return None
+    if code not in RAN or texts is None:
+        raise RuntimeError(
+            f"the test run gave no verdict (exit {code}, report read: {texts is not None})"
+        )
+    return texts
+
+
 def tested(tree: Path, name: str) -> dict:
     """What the test suite says: the places where the missing name itself was
     reached, and how many other failures there were (collateral, or a failure
-    with no frame in the checkout). `aborted` when the run left no report."""
-    with tempfile.TemporaryDirectory() as scratch:
-        report = Path(scratch) / "report.xml"
-        _run_tests(tree, report)
-        texts = failures(report)
+    with no frame in the checkout). `aborted` when the suite could not start."""
+    texts = _suite(tree)
     about = [text for text in texts or [] if _names_the_missing(text, name)]
     places = [place for place in (_deepest(text, tree) for text in about) if place is not None]
     return {
@@ -494,13 +519,15 @@ def _measured(listed_units: list[dict], rows: dict[str, dict], gave_up: list[str
     have = [unit for unit in listed_units if key(unit) in rows]
     lost = sorted(({key(unit) for unit in listed_units} - set(rows)) & set(gave_up))
     builds = [rows[key(unit)]["archy"] for unit in have]
+    aborted = [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]]
+    few = len(lost) <= GIVEN_UP_AT_MOST and len(aborted) <= ABORTED_AT_MOST
     return {
         "names": len(listed_units),
         "rows": len(have),
         "gave_up": lost,
-        "complete": len(have) + len(lost) == len(listed_units) and len(lost) <= GIVEN_UP_AT_MOST,
+        "complete": len(have) + len(lost) == len(listed_units) and few,
         "archy": [build for index, build in enumerate(builds) if build not in builds[:index]],
-        "tests_aborted": [key(unit) for unit in have if rows[key(unit)]["tests"]["aborted"]],
+        "tests_aborted": aborted,
     }
 
 
@@ -529,7 +556,6 @@ def report(listed_units: list[dict], rows: dict[str, dict], gave_up: list[str] =
     counts as a name where nothing broke."""
     said = _measured(listed_units, rows, list(gave_up))
     if not said["complete"] or len(said["archy"]) != 1:
-        del said["tests_aborted"]
         return {**said, "reading": "withheld"}
     apart = said["tests_aborted"] + said["gave_up"]
     read = [unit for unit in listed_units if key(unit) not in apart]
@@ -584,9 +610,29 @@ def _run_stage(args: argparse.Namespace) -> None:
     )
 
 
+GIVEN_UP_AFTER = 3
+
+
+def _errors(wanted: list[str]) -> dict[str, list[str]]:
+    """The errors the ledger holds for each name, in the order they were written."""
+    path = STATE / "ledger.jsonl"
+    rows = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+    failed = [row for row in rows if row.get("status") == "error"]
+    return {
+        name: [str(row.get("error")) for row in failed if row.get("key") == name] for name in wanted
+    }
+
+
 def _report_stage(args: argparse.Namespace) -> None:
+    """The report, with the last error of each name given up. A name is given up
+    only after the run stage failed on it three times: the ledger has to show it."""
     listed_units = units(args.group)
+    errors = _errors(args.gave_up)
+    early = sorted(name for name, seen in errors.items() if len(seen) < GIVEN_UP_AFTER)
+    if early:
+        raise SystemExit(f"not given up, fewer than {GIVEN_UP_AFTER} error rows: {early}")
     said = report(listed_units, _rows(listed_units), args.gave_up)
+    said["gave_up_errors"] = {name: errors[name][-1] for name in said["gave_up"]}
     print(json.dumps(said, indent=2, sort_keys=True))
 
 
