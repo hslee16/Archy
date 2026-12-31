@@ -37,13 +37,16 @@ def _cycle(*edges: dict, import_time: bool = True, modules: tuple[str, ...] = ()
 
 def _row(child=(), parent=None, **other) -> dict:
     """A measured commit that deletes line 3 of `p/b.py`. `other` may give
-    `deleted`, and `parent_no_tc` or `child_no_tc` where the scan without
-    type-checking imports differs from the one with them."""
+    `deleted`, `internal` (how many deleted lines import a module of the project)
+    and `parent_no_tc` or `child_no_tc` where the scan without type-checking
+    imports differs from the one with them."""
     parent = [_cycle(_edge())] if parent is None else parent
     ok = lambda cycles: {"status": "ok", "cycles": list(cycles)}  # noqa: E731
     return {
+        "archy": IDENTITY,
         "control": False,
         "deleted": other.get("deleted", {"p/b.py": [3]}),
+        "internal": other.get("internal", 1),
         "parent": ok(parent),
         "parent_no_type_checking": ok(other.get("parent_no_tc", parent)),
         "child": ok(child),
@@ -103,6 +106,21 @@ def test_of_two_deleted_imports_the_commit_takes_the_one_that_changed_most():
     assert cf.outcome(row([_cycle(_edge(deferred=True), to_c)])) == "labelled"
 
 
+def test_an_import_that_is_gone_outranks_one_that_is_gone_only_without_type_checking():
+    """`b` lost its imports of `a` and of `c`. On the commit the import of `a` is an
+    edge only with type-checking imports, and the import of `c` is no edge at all."""
+    to_c = _edge("p.b", "p.c", lines=(5,))
+    row = _row(
+        parent=[_cycle(_edge(), to_c)],
+        deleted={"p/b.py": [3, 5]},
+        child=[_cycle(AGAIN)],
+        child_no_tc=[],
+    )
+    assert {pair["fate"] for pair in cf.pairs(row)} == {"gone", "gone_without_type_checking"}
+    assert cf.outcome(row) == "gone"
+    assert cf.FATES.index("gone") < cf.FATES.index("gone_without_type_checking")
+
+
 def test_an_import_set_aside_on_the_parent_does_not_decide_for_one_that_was_not():
     """The import of `a` was deferred on the parent and is still there; the import
     of `c` could fail and is gone. Then both set aside, in two ways."""
@@ -129,6 +147,8 @@ def test_each_reported_edge_is_listed_with_what_archy_said_before_and_after():
     ]
     apart = _cycle(modules=("p.w", "p.x", "p.y", "p.z", "p.a"))
     assert cf.pairs(_row(child=[apart]))[0]["cycle_size_after"] == 0
+    other_end = _cycle(modules=("p.w", "p.b"))
+    assert cf.pairs(_row(child=[other_end]))[0]["cycle_size_after"] == 0, "only `p.b` is in it"
     assert cf.pairs(_row(child=[apart, RING]))[0]["cycle_size_after"] == 3
 
 
@@ -158,6 +178,7 @@ def test_any_of_the_four_scans_not_ok_leaves_the_commit_unmeasured(broken, statu
 MADE = {
     "gone": lambda: _row(),
     "kept": lambda: _row(child=[_cycle(AGAIN)]),
+    "gone_without_tc": lambda: _row(child=[_cycle(AGAIN)], child_no_tc=[]),
     "labelled": lambda: _row(child=[_cycle(_edge(deferred=True))]),
     "parent_labelled": lambda: _row(parent=[_cycle(_edge(deferred=True))]),
     "parent_tc": lambda: _row(parent_no_tc=[]),
@@ -168,6 +189,8 @@ MADE = {
     "control_hit": lambda: {**_row(child=[_cycle(AGAIN)]), "control": True},
     "control_miss": lambda: {**_row(parent=[]), "control": True},
     "control_broken": lambda: {**_row(), "control": True, "child": {"status": "crashed"}},
+    "control_external": lambda: {**_row(parent=[], internal=0), "control": True},
+    "control_unsaid": lambda: {**_row(parent=[], internal=None), "control": True},
 }
 
 
@@ -265,6 +288,33 @@ def test_the_report_names_every_commit_with_its_group_and_its_edges(report):
     assert table[2]["pairs"] == cf.pairs(rows["proj@kept0"])
     assert table[2]["pairs"][0]["fate"] == "kept"
     assert table[3]["pairs"] == [], "a commit with a failed scan has no edges to list"
+    assert table[3]["unmeasured"] == {"child": "crashed: "}
+    assert table[2]["unmeasured"] == {}
+
+
+def test_an_unmeasured_commit_says_which_scans_failed_and_why(report):
+    row = {**_row(), "parent": {"status": "refused", "reason": "Error: two files, one name"}}
+    row["child_no_type_checking"] = {"status": "timed_out", "reason": "passed its limit"}
+    (line,) = report({"proj@x": row})["commits"]
+    assert line["unmeasured"] == {
+        "parent": "refused: Error: two files, one name",
+        "child_no_type_checking": "timed_out: passed its limit",
+    }
+
+
+def test_the_report_names_the_archy_that_wrote_its_rows(report):
+    rows = _rows(gone=2)
+    assert report(rows)["archy"] == [IDENTITY]
+    other = {**IDENTITY, "commit": "another"}
+    rows["proj@gone1"] = {**rows["proj@gone1"], "archy": other}
+    assert report(rows)["archy"] == [IDENTITY, other]
+
+
+def test_gone_only_without_type_checking_is_not_in_the_gone_share(report):
+    """10 creditable: 6 gone, 3 gone only without type-checking imports, 1 kept."""
+    real = report(_rows(gone=6, gone_without_tc=3, kept=1))["real"]
+    assert (real["creditable"], real["gone_share"], real["kept_share"]) == (10, 0.6, 0.1)
+    assert real["outcomes"]["gone_without_type_checking"] == 3
 
 
 def test_a_focused_fix_commit_with_no_label_or_an_unknown_one_stops_the_report(monkeypatch):
@@ -277,10 +327,16 @@ def test_a_focused_fix_commit_with_no_label_or_an_unknown_one_stops_the_report(m
 
 
 def test_the_readings_are_withheld_until_every_sampled_commit_has_a_row(report):
-    result = report(_rows(gone=30), missing=1)
+    real = _rows(gone=30)
+    nine = _rows(control_hit=9, control_miss=1)
+    result = report(real | nine, missing=1, drawn_for=_drawn(nine, real))
     assert result["complete"] is False
     assert result["detection"] == result["credit"] == {"reading": "withheld"}
+    assert result["specific"] is None
     assert result["real"]["detected"] == 30, "the counts are still printed"
+    whole = report(real | nine, drawn_for=_drawn(nine, real))
+    assert whole["specific"] is True, "the same rows, with none missing"
+    assert whole["detection"]["reading"] == "reports"
 
 
 def test_the_detection_bar_is_five_percent_of_the_real_fixes(report):
@@ -407,6 +463,24 @@ def test_a_control_drawn_for_a_commit_of_another_kind_is_not_compared(report):
     )
     assert result["control"]["detected_share"] == 0.5
     assert result["control_of_real"]["detected_share"] == 1.0
+    assert result["specific"] is False
+    apart = result["control_of_other_kinds"]
+    assert (apart["rows"], apart["detected_share"]) == (10, 0.0)
+
+
+def test_a_control_that_deletes_no_import_of_the_project_is_not_compared(report):
+    """20 real fixes, all detected. Of their controls, 20 delete an import of the
+    project and 19 of those are detected (0.95: not ten points under). The other
+    10 delete only imports of other libraries, or lines the trace could not read,
+    and can never be detected; counted, they would put the controls at 19 of 30
+    (0.6333) and "specific" would be true for no reason."""
+    real = _rows(gone=30)
+    own = _rows(control_hit=19, control_miss=1, control_external=6, control_unsaid=4)
+    result = report(real | own, drawn_for=_drawn(own, real))
+    assert result["control_of_real"]["rows"] == 30
+    assert result["control_of_real"]["detected_share"] == 0.6333
+    compared = result["control_of_real_compared"]
+    assert (compared["rows"], compared["detected_share"]) == (20, 0.95)
     assert result["specific"] is False
 
 

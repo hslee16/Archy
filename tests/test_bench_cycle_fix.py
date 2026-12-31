@@ -11,6 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from tests.affected_recall_helpers import IDENTITY, answer, git_in
 
@@ -59,6 +60,9 @@ def repo(tmp_path: Path, monkeypatch) -> dict[str, str]:
     project = {"name": "demo", "sha": made["elsewhere"], "src_dir": "src"}
     monkeypatch.setattr(cf, "CLONES", tmp_path / "clones")
     monkeypatch.setattr(cf, "projects", lambda: [project])
+    trace = tmp_path / "trace.json"
+    trace.write_text(json.dumps({"commits": {f"demo@{made['deferred']}": {"internal": 1}}}))
+    monkeypatch.setattr(cf, "TRACE", trace)
     return made
 
 
@@ -219,10 +223,11 @@ def test_a_change_landed_twice_is_sampled_once_as_its_newer_commit(repo, tmp_pat
 def test_only_the_same_subject_deleting_the_same_lines_is_a_change_landed_twice(
     repo, tmp_path, monkeypatch
 ):
-    """Four commits delete an import from `b`. `renamed` deletes line 1 as the
-    fixture's fix does, under another subject. `shifted` has the fixture fix's
-    subject and deletes line 2. Both are their own change, and so the sample has
-    all of them but the fixture's fix, which `again` lands a second time."""
+    """Five fix commits delete an import from `b`: the fixture's `deferred` and
+    `removed`, and `again`, `renamed` and `shifted` here. `renamed` deletes line 1
+    as `deferred` does, under another subject. `shifted` has the subject of
+    `deferred` and deletes line 2. Both are their own change, and so the sample
+    has all five but `deferred`, which `again` lands a second time."""
     clone = tmp_path / "clones" / "demo"
     _commit(clone, "bring the cycle back", {"src/pkg/b.py": TOP})
     again = _commit(clone, "Fix circular import in b", {"src/pkg/b.py": INSIDE})
@@ -255,6 +260,13 @@ def test_a_control_is_older_than_its_fix(repo, tmp_path, monkeypatch):
     assert controls == [repo["tidy"]]
 
 
+def test_what_a_row_keeps_cannot_be_changed_once_it_is_set():
+    wanted = cf.Wanted(files=frozenset({"pkg/b.py"}))
+    with pytest.raises(ValidationError):
+        wanted.files = frozenset()
+    assert wanted.files == {"pkg/b.py"}
+
+
 def _measured(repo: dict[str, str], name: str, deleted: dict[str, list[int]]) -> dict:
     return cf.measure({"project": "demo", "commit": repo[name], "deleted": deleted}, IDENTITY)
 
@@ -265,6 +277,7 @@ def test_an_import_moved_into_a_function_is_detected_and_then_labelled(repo):
     row = _measured(repo, "deferred", {"pkg/b.py": [1]})
     assert row["archy"] == IDENTITY
     assert row["control"] is False
+    assert row["internal"] == 1, "read from the trace file, by the commit's key"
     kept = [edge["path"] for cycle in row["parent"]["cycles"] for edge in cycle["edges"]]
     assert kept == ["pkg/b.py"], "the edge that starts in a.py is not kept"
     assert [scan["status"] for scan in (row["parent"], row["child"])] == ["ok", "ok"]
@@ -280,6 +293,7 @@ def test_removing_an_import_archy_had_already_called_deferred_is_set_apart(repo)
     line 2 inside a function: reported, and already unable to fail at import time."""
     row = _measured(repo, "removed", {"pkg/b.py": [2]})
     assert cf._hits(row) == [("pkg.b", "pkg.a")]
+    assert row["internal"] is None, "the trace file has no entry for this commit"
     assert row["parent"]["cycles"][0]["import_time"] is False
     assert row["child"]["cycles"] == []
     assert cf.outcome(row) == "parent_labelled"
@@ -352,11 +366,11 @@ def test_a_file_archy_could_not_parse_voids_the_scan_only_if_an_import_was_delet
     (pkg / "__init__.py").write_text("")
     (pkg / "a.py").write_text("from pkg import b\n")
     (pkg / "b.py").write_text(TOP)
-    clean = cf.scan(tmp_path, cf.Wanted(frozenset({"pkg/b.py"})))
+    clean = cf.scan(tmp_path, cf.Wanted(files=frozenset({"pkg/b.py"})))
     assert clean["status"] == "ok"
     (pkg / "c.py").write_text("def (:\n")
-    assert cf.scan(tmp_path, cf.Wanted(frozenset({"pkg/b.py"}))) == clean
-    both = cf.Wanted(frozenset({"pkg/b.py", "pkg/c.py"}))
+    assert cf.scan(tmp_path, cf.Wanted(files=frozenset({"pkg/b.py"}))) == clean
+    both = cf.Wanted(files=frozenset({"pkg/b.py", "pkg/c.py"}))
     assert cf.scan(tmp_path, both) == {"status": "unparsed", "reason": "pkg/c.py"}
     by_module = cf.scan(tmp_path, cf.Wanted(modules=frozenset({"pkg.a"})))
     assert [e["path"] for cycle in by_module["cycles"] for e in cycle["edges"]] == ["pkg/a.py"]
@@ -566,17 +580,18 @@ def test_the_committed_sample_has_one_older_focused_control_for_each_focused_fix
     assert paired <= fixes
 
 
-def test_every_focused_fix_commit_has_a_label_and_forty_are_real_cycle_fixes(committed):
-    """The labels were written from the messages and the diffs, before any scan."""
+def test_every_focused_fix_commit_has_a_label_and_forty_six_are_real_cycle_fixes(committed):
+    """The labels were written from the messages, the diffs and the parents' files,
+    before any scan."""
     fixes = [unit for unit in committed["units"] if not unit.get("control")]
     kinds = cf.labels()
     assert set(kinds) == {cf.key(unit) for unit in fixes if cf.focused(unit)}
     assert set(kinds.values()) <= set(cf.KINDS)
     assert Counter(kinds.values()) == {
-        cf.REAL: 40,
-        "preventive": 12,
-        "not_a_cycle_fix": 8,
-        "outside_scan": 5,
+        cf.REAL: 46,
+        "preventive": 9,
+        "not_a_cycle_fix": 6,
+        "outside_scan": 4,
         "not_static": 2,
         "python2_implicit": 2,
     }
@@ -584,8 +599,8 @@ def test_every_focused_fix_commit_has_a_label_and_forty_are_real_cycle_fixes(com
 
 def test_a_label_says_whether_it_was_given_in_doubt_and_only_a_real_fix_can_be():
     """The doubt rule sends a doubtful commit to `cycle_fix`, so no other label
-    carries doubt: 14 of the 40."""
+    carries doubt: 20 of the 46."""
     entries = json.loads(cf.LABELS.read_text()).values()
     assert all(isinstance(entry["doubt"], bool) and entry["why"] for entry in entries)
     kinds = cf.labels()
-    assert Counter(kinds[name] for name in cf.doubted()) == {cf.REAL: 14}
+    assert Counter(kinds[name] for name in cf.doubted()) == {cf.REAL: 20}

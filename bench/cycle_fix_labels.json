@@ -36,16 +36,16 @@
   "why": "Revert of a feature; network/common/network.py:35-36 import eos.eos and nxos.nxos, which import only common.config and common.utils, not common.network, so there is no module circle. The 'circular dependency' is between future collections (packages), not an import circle."
  },
  "dagster@42a8f5f837307dd3edce2bc7f798438e3d2ba8b8": {
-  "doubt": false,
-  "label": "preventive",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "types/loadable_target_origin.py:4-6 import core.code_pointer, core.errors, core.origin; none of them imports loadable_target_origin in the parent. The message says the layout is 'prone to' circular dependencies and the commit adds the reverse imports only after removing these."
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster.core.types.loadable_target_origin -> dagster.core.code_pointer (top) -> dagster.utils (top) -> dagster.core.test_utils (function) -> dagster.core.launcher.grpc_run_launcher (top) -> dagster.core.host_representation.handle (top) -> dagster.core.types.loadable_target_origin (top). The reader's note: types/loadable_target_origin.py:4-6 import core.code_pointer, core.errors, core.origin; none of them imports loadable_target_origin in the parent. The message says the layout is 'prone to' circular dependencies and the commit adds the reverse imports only after removing these."
  },
  "dagster@5f961bf949c9f78a2a67ae81346fe227defa7add": {
-  "doubt": false,
-  "label": "outside_scan",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "The circular import in the message is inside dagster_graphql (implementation.events <-> schema.metadata), a separate package outside src_dir. The deleted imports of _core.definitions.asset_key are not on a circle (asset_key does not import metadata)."
+  "why": "Relabelled from `outside_scan` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster._core.definitions.metadata -> dagster._core.definitions.asset_key (top) -> dagster._core.definitions.assets (type_checking) -> dagster._core.definitions.metadata (top). The reader's note: The circular import in the message is inside dagster_graphql (implementation.events <-> schema.metadata), a separate package outside src_dir. The deleted imports of _core.definitions.asset_key are not on a circle (asset_key does not import metadata)."
  },
  "dagster@7cf2056dee3ac6ad0b572a944006c5d883d4a6d0": {
   "doubt": false,
@@ -72,10 +72,10 @@
   "why": "The only deleted import is `import funcsigs` (third party). The commit puts shared validation code in a new decorator_utils module so that core.types does not have to import core.definitions.decorators, a circle that would otherwise be created."
  },
  "dagster@c92f467c137adcce522073067f55bb5ed83b445b": {
-  "doubt": false,
-  "label": "not_a_cycle_fix",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "The 'circular dependency' in the message is an object reference cycle between a handle and its ExternalRepository (a memory leak), not an import circle. api/snapshot_repository.py:42 and host_representation/handle.py:9 are removed or renamed with the moved function."
+  "why": "Relabelled from `not_a_cycle_fix` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, dagster.api.snapshot_repository -> dagster.core.host_representation (function) -> dagster.core.host_representation.handle (top) -> dagster.api.snapshot_repository (top). The reader's note: The 'circular dependency' in the message is an object reference cycle between a handle and its ExternalRepository (a memory leak), not an import circle. api/snapshot_repository.py:42 and host_representation/handle.py:9 are removed or renamed with the moved function."
  },
  "django@0b8fafc7f13601235d4bc9bf735ac8dafcc0b04a": {
   "doubt": false,
@@ -102,10 +102,10 @@
   "why": "utils/choices.py:3 imports django.db.models.enums; the models package imports fields/__init__.py, which at line 18 imports django.utils.choices."
  },
  "django@b355e98a5091a76ad4b8657a6a971e7e0595aa26": {
-  "doubt": false,
-  "label": "not_a_cycle_fix",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "apps/base.py:4 drops import_by_path from a django.utils.module_loading import; the message only says the old exception handling made circular imports in user projects harder to diagnose. No circle is fixed."
+  "why": "Relabelled from `not_a_cycle_fix` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, django.apps.base -> django.utils.module_loading (top) -> django.apps (function) -> django.apps.base (top). The reader's note: apps/base.py:4 drops import_by_path from a django.utils.module_loading import; the message only says the old exception handling made circular imports in user projects harder to diagnose. No circle is fixed."
  },
  "django@b9e50e47742f67dcf3c37aad989b350e8255154e": {
   "doubt": false,
@@ -138,10 +138,10 @@
   "why": "The deleted weheat imports (.coordinator from __init__, binary_sensor, entity, sensor; .const from coordinator) form no circle in the parent: coordinator imports only const. The 'Fixed circular import' bullet is about one made during this PR (entity.py now imports from the package)."
  },
  "home-assistant@2e8bc56be430d19a12651cef75a5468e7136a105": {
-  "doubt": false,
-  "label": "preventive",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "None of the deleted lines (hardware .const, typing, config_entries, hardware.util from sky_connect, zha `from . import repairs, websocket_api`) has a back import in the parent. The 'Fix circular imports' bullet concerns the new helpers and DATA_COMPONENT imports this PR adds."
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, homeassistant.components.zha -> homeassistant.components.zha.repairs (top) -> homeassistant.components.zha.repairs.wrong_silabs_firmware (top) -> homeassistant.components.homeassistant_hardware.util (top) -> homeassistant.components.homeassistant_hardware.silabs_multiprotocol_addon (top) -> homeassistant.components.zha (function). The reader's note: None of the deleted lines (hardware .const, typing, config_entries, hardware.util from sky_connect, zha `from . import repairs, websocket_api`) has a back import in the parent. The 'Fix circular imports' bullet concerns the new helpers and DATA_COMPONENT imports this PR adds."
  },
  "home-assistant@59ade9cf933cafabc030738d263a35f964233d20": {
   "doubt": false,
@@ -372,10 +372,10 @@
   "why": "_dynamo/variables/lists.py:1305 imports .builtin inside a function and builtin.py:95 imports .lists. Doubt: refactor that drops the import because the builder replaces it and mentions circular imports in passing, which reads as not_a_cycle_fix."
  },
  "pytorch@cb3754f39fce0ce5162fc25f3c7cd0ab451ecd79": {
-  "doubt": false,
-  "label": "preventive",
+  "doubt": true,
+  "label": "cycle_fix",
   "same_change_as": null,
-  "why": "distributed/tensor/_ops/utils.py:11 imports tensor._api; _api, _dispatch and _sharding_prop do not import _ops.utils in the parent. The message says the split is so that sharding_propagator can later use utils.py."
+  "why": "Relabelled from `preventive` by the mechanical trace, in doubt: a deleted line is on a circle of import statements in the parent, torch.distributed.tensor._ops._conv_ops -> torch.distributed.tensor._ops.utils (top) -> torch.distributed.tensor._api (top) -> torch.distributed.checkpoint.planner_helpers (function) -> torch.distributed.tensor (top) -> torch.distributed.tensor._ops (top) -> torch.distributed.tensor._ops._conv_ops (top). The reader's note: distributed/tensor/_ops/utils.py:11 imports tensor._api; _api, _dispatch and _sharding_prop do not import _ops.utils in the parent. The message says the split is so that sharding_propagator can later use utils.py."
  },
  "pytorch@cd021d048e4645d1bf9f193587ca0eda377a2721": {
   "doubt": false,

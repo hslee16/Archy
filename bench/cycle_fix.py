@@ -3,9 +3,10 @@
 
 The pre-registration is `docs/research/CYCLE_FIX_PREREG.md`; nothing here decides
 what a number means. The sample is, for each bench repository other than archy, the
-newest 20 first-parent commits whose message names a circular import and whose
-diff deletes an import line under the source directory, plus one control commit
-for each of those that deletes few import lines. It is fixed in
+newest 20 first-parent commits with one parent whose message names a circular
+import and whose diff deletes an import line under the source directory, less a
+change landed twice, plus one control commit for each of those that deletes few
+import lines. It is fixed in
 `bench/cycle_fix_sample.json`, and each of the fix commits that carry a claim has
 a label in `bench/cycle_fix_labels.json`, both written before any scan.
 
@@ -23,9 +24,9 @@ Usage:
 No agent time is spent. `run` exits 1 when a commit is left with an error and 130
 when interrupted; run it again for both.
 
-archy:owns        Wanted, deleted_imports, doubted, focused, in_a_cycle, key, labels,
-                  main, matching_commits, measure, outcome, pairs, projects, report,
-                  run, sample, scan, units
+archy:owns        Wanted, deleted_imports, doubted, focused, in_a_cycle,
+                  internal_imports, key, labels, main, matching_commits, measure,
+                  outcome, pairs, projects, report, run, sample, scan, units
 archy:gates       exit 1 (hardcoded), exit 130 (hardcoded),
                   non-zero exit (param:identity), non-zero exit (param:kinds)
 """
@@ -39,18 +40,19 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
 from _common import REPO_ROOT, git, load_manifest, worktree_at
 from _supervise import Ledger
 from affected_recall import _archy, _measurable, _must, archy_identity
+from pydantic import BaseModel, ConfigDict
 
 STATE = REPO_ROOT / "bench" / "cache" / "cycle_fix"
 CLONES = REPO_ROOT / "bench" / "repo_cache"
 SAMPLE = REPO_ROOT / "bench" / "cycle_fix_sample.json"
 LABELS = REPO_ROOT / "bench" / "cycle_fix_labels.json"
+TRACE = REPO_ROOT / "bench" / "cycle_fix_trace.json"
 
 # What a commit message must say, and what its diff must delete, to be sampled.
 MESSAGE = "circular import|import cycle|cyclic import|circular dependenc"
@@ -159,7 +161,8 @@ def _deleting(project: dict, tip: str, *, matching: bool) -> Iterator[dict]:
 
 def _landed_once(project: dict, fixes: list[dict]) -> list[dict]:
     """`fixes` without a commit that lands a newer one's change again: the same
-    subject line deleting the same import lines (a reland after a revert)."""
+    subject line deleting import lines at the same line numbers of the same files
+    (a reland after a revert)."""
     clone, seen, kept = CLONES / project["name"], set(), []
     for fix in fixes:
         subject = _must(git("-C", str(clone), "show", "-s", "--format=%s", fix["commit"])).strip()
@@ -211,6 +214,14 @@ def doubted() -> frozenset[str]:
     return frozenset(name for name, entry in entries.items() if entry["doubt"])
 
 
+def internal_imports() -> dict[str, int | None]:
+    """How many of the lines a focused commit deletes import a module of the
+    project, as `bench/cycle_fix_trace.py` read it from the parent before any scan;
+    None where the parent's file does not parse."""
+    traced = json.loads(TRACE.read_text())["commits"]
+    return {name: entry["internal"] for name, entry in traced.items()}
+
+
 def key(unit: dict) -> str:
     return f"{unit['project']}@{unit['commit']}"
 
@@ -223,11 +234,12 @@ def focused(row: dict) -> bool:
 # --- one commit --------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Wanted:
+class Wanted(BaseModel):
     """Which edges of a scan a row keeps: the ones that start in one of `files`
     (paths in the parent, relative to the scanned directory) or in one of
     `modules`. The modules follow an importing file the commit renames."""
+
+    model_config = ConfigDict(frozen=True)
 
     files: frozenset[str] = frozenset()
     modules: frozenset[str] = frozenset()
@@ -306,13 +318,14 @@ def measure(unit: dict, identity: dict) -> dict:
     project = next(p for p in projects() if p["name"] == unit["project"])
     clone = CLONES / unit["project"]
     files = frozenset(unit["deleted"])
-    parent = _scans(clone, f"{unit['commit']}^", project["src_dir"], Wanted(files))
-    wanted = Wanted(files, _sources(parent))
+    parent = _scans(clone, f"{unit['commit']}^", project["src_dir"], Wanted(files=files))
+    wanted = Wanted(files=files, modules=_sources(parent))
     child = _scans(clone, unit["commit"], project["src_dir"], wanted)
     return {
         "archy": identity,
         "control": unit.get("control", False),
         "deleted": unit["deleted"],
+        "internal": internal_imports().get(key(unit)),
         **dict(zip(SCANS, [*parent, *child], strict=True)),
     }
 
@@ -330,7 +343,8 @@ def _reported(done: dict) -> dict[Pair, bool]:
 
 
 def _hits(row: dict) -> list[Pair]:
-    """The deleted import lines that were edges of a cycle reported on the parent."""
+    """The pairs of modules (importing, imported) of the edges of a cycle reported on
+    the parent that a deleted import line is one of the lines of."""
     pairs = set()
     for cycle in row["parent"]["cycles"]:
         for edge in cycle["edges"]:
@@ -511,9 +525,14 @@ def _group(name: str, row: dict, kinds: dict[str, str]) -> str:
 
 def _paired() -> dict[str, str]:
     """The key of each sampled fix commit's control, by the fix's key."""
-    return {
-        f"{unit['project']}@{unit['for']}": key(unit) for unit in units() if unit.get("control")
-    }
+    drawn = [unit for unit in units() if unit.get("control")]
+    return {key({**unit, "commit": unit["for"]}): key(unit) for unit in drawn}
+
+
+def _not_ok(row: dict) -> dict[str, str]:
+    """Why a commit is unmeasured: each scan that is not "ok", with what it said."""
+    failed = {name: row[name] for name in SCANS if row[name]["status"] != "ok"}
+    return {name: f"{done['status']}: {done.get('reason', '')}" for name, done in failed.items()}
 
 
 def _commit(name: str, group: str, row: dict, doubt: bool) -> dict:
@@ -525,14 +544,33 @@ def _commit(name: str, group: str, row: dict, doubt: bool) -> dict:
         "doubt": doubt,
         "outcome": result,
         "pairs": [] if result == "unmeasured" else pairs(row),
+        "unmeasured": _not_ok(row),
     }
 
 
-def _readings(real: dict, sure: dict, complete: bool) -> dict:
-    """The two readings, withheld until every sampled commit has a row."""
-    if not complete:
-        return {"detection": {"reading": "withheld"}, "credit": {"reading": "withheld"}}
-    return {"detection": _detection(real, sure), "credit": _credit(real)}
+def _identities(rows: dict[str, dict]) -> list[dict]:
+    """The archy that wrote the rows: one, unless the ledger was mixed."""
+    found: list[dict] = []
+    for row in rows.values():
+        if row["archy"] not in found:
+            found.append(row["archy"])
+    return found
+
+
+def _readings(real: dict, sure: dict, compared: dict) -> dict:
+    """The two readings and whether "detected" is specific to a fix."""
+    return {
+        "detection": _detection(real, sure),
+        "credit": _credit(real),
+        "specific": _specific(real, compared),
+    }
+
+
+WITHHELD = {
+    "detection": {"reading": "withheld"},
+    "credit": {"reading": "withheld"},
+    "specific": None,
+}
 
 
 def _by_project(names: list[str], rows: dict[str, dict]) -> dict[str, list[dict]]:
@@ -549,10 +587,16 @@ def _names_by_group(rows: dict[str, dict], kinds: dict[str, str]) -> dict[str, l
     return found
 
 
-def _own_controls(real: list[str], rows: dict[str, dict]) -> list[dict]:
-    """The rows of the controls that were drawn for the real fixes."""
+def _own_controls(real: list[str], rows: dict[str, dict]) -> dict[str, list[dict]]:
+    """The rows of the controls that were drawn for the real fixes, and the rest.
+    Of the first, "compared" are the ones that delete an import of a module of the
+    project: a real fix always does, and a control that deletes only imports of
+    other libraries could never be detected."""
     control_of = _paired()
-    return [rows[control_of[name]] for name in real if control_of.get(name) in rows]
+    own = [control_of[name] for name in real if control_of.get(name) in rows]
+    others = [row for name, row in rows.items() if row["control"] and name not in own]
+    compared = [rows[name] for name in own if rows[name]["internal"]]
+    return {"own": [rows[name] for name in own], "compared": compared, "others": others}
 
 
 def report(
@@ -565,8 +609,9 @@ def report(
     names = _names_by_group(rows, kinds)
     tallies = {group: _tally([rows[name] for name in found]) for group, found in names.items()}
     real, by_project = tallies.pop(REAL), _by_project(names[REAL], rows)
-    own = _tally(_own_controls(names[REAL], rows))
+    controls = {name: _tally(found) for name, found in _own_controls(names[REAL], rows).items()}
     sure = _tally([rows[name] for name in names[REAL] if name not in doubt])
+    complete = len(rows) == len(units())
     table = [
         _commit(name, group, rows[name], name in doubt)
         for group, found in names.items()
@@ -575,19 +620,21 @@ def report(
     return {
         "sampled": len(units()),
         "rows": len(rows),
-        "complete": len(rows) == len(units()),
+        "complete": complete,
+        "archy": _identities(rows),
         "real": real,
         "real_without_doubt": sure,
         "wide": tallies.pop("wide"),
         "control": tallies.pop("control"),
-        "control_of_real": own,
+        "control_of_real": controls["own"],
+        "control_of_real_compared": controls["compared"],
+        "control_of_other_kinds": controls["others"],
         "other_kinds": tallies,
         "by_project": {name: _tally(found) for name, found in by_project.items()},
-        "specific": _specific(real, own),
         "artifacts": _artifacts(by_project, real),
         "paper": {"pylint_reported": "14 of 30", "pylint_cleared": "4 of 30"},
         "commits": sorted(table, key=lambda line: line["commit"]),
-        **_readings(real, sure, len(rows) == len(units())),
+        **(_readings(real, sure, controls["compared"]) if complete else WITHHELD),
     }
 
 
