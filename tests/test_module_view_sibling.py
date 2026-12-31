@@ -29,3 +29,25 @@ def test_the_view_names_the_sibling_both_ways(tmp_path: Path, statement: str) ->
 
     assert compute_module_view(tmp_path, "tools.report").imports_internal == ("tools.helper",)
     assert compute_module_view(tmp_path, "tools.helper").imported_by == ("tools.report",)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"pkg/__init__.py": "def (:\n", "pkg/helpers.py": "", "pkg/x.py": "import helpers\n"},
+        {
+            "app/__init__.py": "",
+            "helpers.py": "def (:\n",
+            "tools/helpers.py": "",
+            "tools/r.py": "import helpers\n",
+        },
+    ],
+    ids=["unparsed-init", "unparsed-top-level-name"],
+)
+def test_an_unparsed_file_does_not_invent_a_sibling(tmp_path: Path, files: dict[str, str]) -> None:
+    _write(tmp_path, files)
+    importer = "pkg.x" if "pkg/x.py" in files else "tools.r"
+    sibling = f"{importer.partition('.')[0]}.helpers"
+    assert sibling not in build_graph(tmp_path).successors(importer)
+
+    assert compute_module_view(tmp_path, importer).imports_internal == ()

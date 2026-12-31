@@ -325,7 +325,11 @@ def _reexport_maps(modules: list[Module], known: frozenset[str]) -> dict[str, di
 
 
 def _resolved_imports(
-    facts: _ModuleFacts, known: frozenset[str], reexports: dict[str, dict[str, str]]
+    facts: _ModuleFacts,
+    known: frozenset[str],
+    reexports: dict[str, dict[str, str]],
+    *,
+    internal: set[str],
 ) -> set[str]:
     """The project modules `facts` imports, resolved against what exists.
 
@@ -333,9 +337,9 @@ def _resolved_imports(
     src-layout rewrite, before `graph.resolve_from_import` resolves the names.
     Relative bases are already absolute and must not be rewritten. Sharing
     these decisions avoids the drift this lookup had before (#414, #419,
-    #1273, #1930).
+    #1273, #1930). `internal` is every module, parsed or not, as the graph has
+    it: an unparsed `__init__` still makes its directory a package.
     """
-    internal = set(known)
 
     def absolute(written: str) -> str:
         return _src_layout_base(_initless_sibling(written, facts.qualname, internal), known)
