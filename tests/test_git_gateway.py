@@ -202,3 +202,16 @@ def test_the_sparse_filter_ignores_an_exported_git_dir(tmp_path: Path, monkeypat
     with checkout_at(repo, "HEAD") as tree:
         assert (tree / "pkg" / "a.py").exists()
         assert not (tree / "pkg" / "b.py").exists()
+
+
+def test_a_submodules_index_is_found_without_the_hooks_index(tmp_path: Path, monkeypatch):
+    """A hook's `GIT_INDEX_FILE` is another repository's index, so it is set aside
+    before git is asked where this one's index is."""
+    mine = _repo(tmp_path / "mine", "mine.py")
+    other = _repo(tmp_path / "other", "other.py")
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+
+    with gitcmd.scratch_index(mine, submodule=True) as env:
+        listed = run_git(mine, "ls-files", "-z", env=env).stdout
+
+    assert listed == b"mine.py\0"
