@@ -1220,15 +1220,19 @@ tasks built from a shared OpenAPI spec (RealWorld Conduit). The
 headline result is **Constraint Decay**: as structural requirements
 accumulate from baseline (L0) to fully specified (L3), assertion pass
 rates fall 27.5 percentage points on average across the nine capable
-configurations (the strongest configuration drops 95.6% to 78.6%), and
+configurations (the most resilient one, OpenHands + MiniMax-M2.5, drops
+95.6% to 78.6%), and
 the single most expensive *architectural* constraint is **Clean
 Architecture layering at -8.8±1.7 pp** in isolation (specifying a
 database engine costs more, -20.4 pp for PostgreSQL and -16.1 pp for
-SQLite; the ORM effects are small and differ in sign, -4.8 pp for
-SQLAlchemy and +1.8 pp for Sequelize). These are the figures of the
-paper's second version (v2, September 2026); v1 gave ~30 pp over eight
-configurations, -9.1±1.6, -19.3, and -0.6 to -1.5 for the ORMs, and
-earlier revisions of this section quoted those. The failures persist on
+SQLite; the ORM effects are smaller and neither sign is established,
+-4.8±2.6 pp for SQLAlchemy and +1.8±2.2 pp for Sequelize). These are the
+figures of the paper's second version (v2, September 2026); v1 gave
+~30 pp over eight configurations, -9.1±1.6, -19.3, and -0.6 to -1.5 for
+the ORMs, and earlier revisions of this section quoted those. v2 is not
+consistent with itself on the headline: its abstract says 27.28 points
+and its body says 27.48 twice, which is what its Table 2 gives for the
+nine configurations. The failures persist on
 feature-implementation tasks against existing codebases, so they are
 not an artifact of building from scratch. Crucially, the agents
 received static prompts describing the architecture but **no dynamic
@@ -1263,7 +1267,8 @@ Two implications for archy, both sharper than the earlier citations:
   repository, so the corpus supplied the architecture the agent then
   copied. The paper is not refuted by that, and it does not support archy
   either: **neither study tested the other's regime.** The claim being
-  retired is that the -8.8 pp is a gap archy is *shown* to close. Whether
+  retired is that the -9.1 pp (the paper's figure on that date; -8.8 in
+  v2) is a gap archy is *shown* to close. Whether
   a dynamic course-correction loop helps during greenfield construction
   under a specified architecture is unmeasured by anyone, and it is the
   one regime where the paper's numbers predict real headroom. See
@@ -1664,7 +1669,7 @@ section worth citing.
 [ai-friendliness]: https://arxiv.org/abs/2601.02200
 [contextbench]: https://arxiv.org/abs/2602.05892
 [nav-paradox]: https://arxiv.org/html/2602.20048v1
-[constraint-decay]: https://arxiv.org/abs/2605.06445
+[constraint-decay]: https://arxiv.org/abs/2605.06445v2
 [constraint-decay-hn]: https://news.ycombinator.com/item?id=48256912
 [locagent]: https://aclanthology.org/2025.acl-long.426/
 [daplab-9-patterns]: https://daplab.cs.columbia.edu/general/2026/01/08/9-critical-failure-patterns-of-coding-agents.html
