@@ -342,3 +342,40 @@ def test_a_root_that_cannot_be_entered_is_refused_by_the_scan_and_the_config_sea
 
     for refused in (scan, search, tool):
         assert Path(refused.value.filename) in {root, root.resolve()}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["score", "{root}", "--strict"],
+        ["trend", "{root}"],
+        ["diff", "{root}"],
+        ["index", "status", "{root}"],
+        ["index", "clear", "{root}"],
+    ],
+    ids=["score-strict", "trend", "diff", "index-status", "index-clear"],
+)
+def test_a_state_directory_that_cannot_be_entered_is_refused(tmp_path: Path, args: list[str]):
+    """Since Python 3.14 a history under it read as no history, and the strict
+    gate passed with nothing to compare (#2229)."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("")
+    assert CliRunner().invoke(main, ["score", str(tmp_path), "--record"]).exit_code == 0
+    assert CliRunner().invoke(main, ["index", "sync", str(tmp_path)]).exit_code == 0
+
+    with _unenterable(tmp_path / ".archy"):
+        result = CliRunner().invoke(main, [a.format(root=tmp_path) for a in args])
+
+    assert result.exit_code == 2, result.output
+    assert "permission denied: " in result.stderr
+
+
+def test_contracts_names_the_root_it_cannot_enter(tmp_path: Path):
+    root = tmp_path / "r"
+    root.mkdir()
+
+    with _unenterable(root):
+        result = CliRunner().invoke(main, ["contracts", str(root)])
+
+    assert result.exit_code == 2, result.output
+    assert "permission denied: " in result.stderr

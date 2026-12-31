@@ -69,7 +69,7 @@ from archy.layer_spec import is_floating_pattern
 from archy.layers_check import check_external_patterns
 from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
 from archy.layers_models import ForbidRule, LayerConfig
-from archy.source_files import refusal
+from archy.source_files import refusal, require_enterable
 
 if TYPE_CHECKING:
     from importlinter.application.ports.reporting import Report
@@ -201,6 +201,7 @@ def run_contracts(
     """
     _require_import_linter()
     project_dir = project_dir.resolve()
+    require_enterable(project_dir)
 
     if config_filename is not None:
         return _run_config_file(project_dir, _checked_config_path(config_filename))

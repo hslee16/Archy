@@ -20,6 +20,7 @@ from archy.cli_app import main, path_argument
 from archy.graph_discovery import discover_modules
 from archy.graph_models import ScanTooLargeError
 from archy.scan_config import graph_kwargs, scan_args
+from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_dir
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ def index_clear(path: Path) -> None:
     db = default_db_path(path)
     # Only the directory: unlinking a linked `index.db` removes the link itself.
     guard_state_dir(db)
-    if db.exists():
+    if exists_or_refuse(db):
         db.unlink()
         click.echo(f"removed {db}")
     else:
@@ -113,7 +114,7 @@ def index_status(path: Path) -> None:
 
     _echo_stale_blocks(all_adapters(), path)
     db = default_db_path(path)
-    if not db.exists():
+    if not exists_or_refuse(db):
         click.echo(f"no cache at {db} (a build or `archy index sync` will create it).")
         return
     modules = discover_modules(path, **graph_kwargs(path))

@@ -7,6 +7,7 @@ value they cannot build. Each reader treats these as it treats bad syntax.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -39,7 +40,7 @@ def _why(value: str, said: str) -> tuple[str, ...]:
     Python 3.15 parses the deeply nested list that older ones give up on, so
     there the refusal is for its shape and not for its syntax.
     """
-    return () if value == _DEEP else (said,)
+    return () if value == _DEEP and sys.version_info >= (3, 15) else (said,)
 
 
 def _assert_refused(result: Result, exit_code: int, *said: str) -> None:
