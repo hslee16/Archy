@@ -6,29 +6,41 @@ by `uv run python bench/check_labels.py run` and then `report`; the report is
 [`bench/check_labels_report.json`](../../bench/check_labels_report.json).
 
 **Both bars pass.** archy could check **19 of the 24** judged rules (79.2%; the
-bar was 75%), and on those its verdict was the reviewers' label on **19 of 19**:
+bar was 75%), and on those its verdict was the paper's label on **19 of 19**:
 13 of the 13 labelled broken and 6 of the 6 labelled held. Answering "broken"
 for every rule would score 13 of 19 (68.4%).
 
-That is the first pre-registered bar in this repository to pass, and "every
-covered rule agrees" is the first shape the pre-registration tells a reader to
+Few pre-registered bars have passed in this repository, and "every covered
+rule agrees" is the first shape the pre-registration tells a reader to
 distrust. The checks it lists were run and are below. None found an artifact
 inside the 19. Several things make the figure smaller than it sounds, and they
 are stated with it:
 
-- **Seven of the 19 test archy on its own.** Twelve of the 13 rules labelled
-  broken were first flagged by the paper's own import checker and then
-  confirmed by its reviewers, so agreement there is one import checker
-  agreeing with another where a person agreed with it. The seven are the six
-  held rules and one rule the paper's checker had missed (viu).
-- **The six held rules are easy.** A hand search of each source directory (4 to
-  229 files, excluded directories included) found no candidate import at all.
+- **On 18 of the 19, archy's verdict is also the verdict of the paper's own
+  import checker.** Twelve of the 13 rules labelled broken were flagged by that
+  checker and then confirmed, and the six held rules come from the sheet of
+  rules on which, in the codebook's words, "the checker found no breaking
+  import at the snapshot". So the figure is mostly one import checker agreeing
+  with another where the labelling agreed with both.
+- **The one rule that separates the two is weak evidence.** It is viu, one of
+  the two rules the paper's checker had missed (the other, couchers, could not
+  be written). The checker missed it because the paper's structured rule
+  pointed at `viu/` when the package is `viu_media/`: a wrong path, and nothing
+  an import checker cannot see.
+- **The labels are not hand labels made apart from any tool.** Two LLM
+  labellers (Claude Opus 5.5, by the package's `manual_review/README.md`)
+  proposed a label and a reason for every item, the paper's first author
+  reviewed each and set the final label, and a second reviewer verified those.
+  The sheets hold no note by a person: where this document quotes a reason, it
+  is a labeller's.
+- **The six held rules are easy.** A hand search of each source directory (5 to
+  288 files, excluded directories included) found no candidate import at all.
   None has a near miss that would separate archy from `grep`.
 - **There are 18 distinct rules, not 19.** pwndbg states one rule twice in one
   file; both got the same translation and the same 8 violations.
 - **Just outside the figure, archy raises two false alarms.** On two PgQueuer
-  rules that the reviewers set aside as `FALSE_MAPPING`, archy's only
-  violations are the imports the reviewers had ruled out. They are in no share,
+  rules that the labelling set aside as `FALSE_MAPPING`, archy's only
+  violations are the imports it had ruled out. They are in no share,
   as pre-registered, and are listed below.
 
 ## What was run
@@ -84,6 +96,11 @@ and 6 held.
 
 No held rule was called broken and no broken rule was called held, so there is
 no disagreement to give a cause.
+
+Beside the figure, as the pre-registration asks: on two `FALSE_MAPPING` rules,
+which are in no share, archy reports exactly the imports the labelling had
+ruled out (`R-8ce4c7a0` and `R-458ab236`, below). And 18 of the 19 verdicts are
+also the paper's own checker's.
 
 ### By repository
 
@@ -146,18 +163,22 @@ dash in one is written as a hyphen.
 
 ## The 13 rules both call broken
 
-Every violation line was opened in the code at the rule's commit and sorted
-into: an import that runs, an import under `if TYPE_CHECKING:`, or a dotted use
-with no import line.
+Every violation line was sorted, at the rule's commit, into: an import that
+runs, an import under `if TYPE_CHECKING:`, or a dotted use with no import line.
+Each was opened by hand except on `R-8de0458a` (pwndbg), where 8 of the 28 were
+opened and all 28 were sorted by a script.
 
 - On all 13, archy's violations include an import that runs, in production
   code. None is broken only by type-checking imports, test files, scripts or
   dotted uses (the report's `broken_by_use_only` is empty).
 - On 12 of the 13, archy's violations include an import the review sheet gives
-  as an example or, for viu, in its note. The exception is `R-30aa0b3d` (pwndbg): the sheet's examples
-  are in `profiling/`, outside every layer, and the reviewers themselves set
-  them aside as scripts; archy's violations are in the files their note names
-  (`aglib/nearpc.py:15 import pwndbg.commands.comments` and others).
+  as an example or, for viu, in a labeller's reason. The exception is
+  `R-30aa0b3d` (pwndbg): the sheet's examples are in `profiling/`, outside
+  every layer. One labeller called the rule `FALSE_MAPPING` for that ("Examples
+  are profiling benchmark scripts; real breaks exist (aglib/nearpc.py)"), the
+  other called it broken, and the final label is broken. archy's violations
+  are in the file that reason names
+  (`aglib/nearpc.py:15 import pwndbg.commands.comments`) and others.
 - On `R-c3c4297b` (hopsworks) the sheet's three examples are imports under
   `TYPE_CHECKING`, which the codebook does not count and archy does (14 of its
   36 violations). The verdict does not rest on them: 22 violations run, for
@@ -165,12 +186,16 @@ with no import line.
   import FeatureStoreException`. The same holds for the other two hopsworks
   rules (1 of 5 and 1 of 6 violations are type-checking only).
 - On `R-ad5be39b` (recidiviz) 12 of 13 violations are under `recidiviz/tools/`,
-  which the codebook's "scripts" could leave out though the reviewers cite
-  them. One is production code (`big_query/big_query_client.py:130`), and the
-  verdict rests on that.
-- `R-c7c285e1` (viu) is the one rule the paper's checker missed and its
-  reviewers found by hand. archy reports 13 imports of `httpx`, among them the
-  two the reviewers' note gives with line numbers
+  which the codebook's "scripts" could leave out though the sheet cites them.
+  One is outside `tools/` (`big_query/big_query_client.py:130`), and it is a
+  weak one to rest on: the import sits under `if environment.in_test():`, with
+  a comment that it is inline "as an extra precaution against importing test
+  code in production envs". The sheet cites it as a break, so the verdicts
+  agree; a reader who leaves out both scripts and that guard has no violation
+  left.
+- `R-c7c285e1` (viu) is the one covered rule the paper's checker missed and its
+  labelling caught. archy reports 13 imports of `httpx`, among them the two a
+  labeller's reason gives with line numbers
   (`cli/utils/image.py:10`, `cli/service/notification/service.py:5`).
 
 ## The 6 rules both call held
@@ -179,20 +204,21 @@ For each, every `.py` file of the source side was walked by hand for imports of
 the forbidden side, excluded directories included, relative imports resolved.
 None was found in any of the six. No layer of any of them matched no module,
 no file failed to parse, and no `exclude:` entry removes source code of the
-rule. The source sides: marin (four libraries, 25 to 278 files), ansible
-`module_utils` (146), sqlfluff `core` (80), dioptas `model` (27), PgQueuer
-`domain` (4), klongpy (the whole package, for `torch`).
+rule. The source sides, in `.py` files at the rule's commit: marin (four
+libraries, 26 to 288), ansible `module_utils` (163), sqlfluff `core` (84),
+dioptas `model` (29), PgQueuer `domain` (5), klongpy (the whole package, 35,
+for `torch`).
 
 ## `FALSE_MAPPING` rules archy calls broken
 
 Three of the five were translated, and archy calls all three broken. They are
 in no share.
 
-| Rule | archy's violations | Are they the imports the reviewers ruled out? |
+| Rule | archy's violations | Are they the imports the labelling ruled out? |
 |---|---|---|
-| `R-8ce4c7a0` PgQueuer, "Ports must NOT import from adapters or core" | 1: `pgqueuer/ports/driver.py:13 from pgqueuer.core.tm import TaskManager` | **Yes: a false alarm by the reviewers' reading.** The project's `pyproject.toml` excepts exactly this import in its import-linter contract. The context file does not state the exception, and the translation follows the sentence |
+| `R-8ce4c7a0` PgQueuer, "Ports must NOT import from adapters or core" | 1: `pgqueuer/ports/driver.py:13 from pgqueuer.core.tm import TaskManager` | **Yes: a false alarm by the label's reading.** The project's `pyproject.toml` excepts exactly this import in its import-linter contract. The context file does not state the exception, and the translation follows the sentence |
 | `R-458ab236` PgQueuer, core must not import adapters, with listed exceptions | 2, both from `pgqueuer/core/applications.py:17 from pgqueuer.adapters.inmemory import InMemoryDriver, InMemoryQueries` | **Yes: a false alarm.** The exception allows `core.applications -> adapters.inmemory`. archy follows the two names through `inmemory/__init__.py` to the modules that define them (`inmemory.driver`, `inmemory.queries`), which the translation's exact-module exception does not cover. import-linter reads the import as written and passes it |
-| `R-0e74b40c` zenml, "No direct SQL imports from outside `zen_stores`" | 119 | No. The reviewers ruled out `sqlalchemy` and `sqlmodel` imports in `zenml.models`; archy reports imports of `zenml.zen_stores.schemas` and `sql_zen_store` from outside `zen_stores`, 94 of them imports that run. Nobody labelled the rule under that reading |
+| `R-0e74b40c` zenml, "No direct SQL imports from outside `zen_stores`" | 119 | No. The labelling ruled out `sqlalchemy` and `sqlmodel` imports in `zenml.models`; archy reports imports of `zenml.zen_stores.schemas` and `sql_zen_store` from outside `zen_stores`, 94 of them imports that run. Nobody labelled the rule under that reading |
 
 The second is a behaviour of archy worth knowing apart from this study: an
 import is attributed to the module that defines the name, not to the module the
@@ -235,15 +261,28 @@ not match. It is the same resolution that hides a package `__init__` from
    transcript shows three commands that listed files of both PgQueuer checkouts
    and two that listed both sqlfluff checkouts (directory listings and a search
    for packages without `__init__.py`; no diff and no file compare). Its own
-   report named one of them. The two checkouts hold different rules, not one
-   rule before and after, and the figures without each project are above.
+   report named one of them. This is the comparison the pre-registration names
+   as the way a translator could learn a label, so it is not a small departure.
+   It touches three covered, judged rules (`R-320d0d8e`, `R-99c4d074`,
+   `R-75133b3c`), two of them among the six held. Without both projects:
+   coverage 16 of 21 (76.2%), agreement 16 of 16, and 4 held rules covered,
+   which is exactly the number the agreement figure needs to be read at all.
+   What stands against a leak: the two checkouts hold different rules, not one
+   rule before and after, and on both held rules the hand search found no
+   candidate import, so no translation of the sentence could have made archy
+   call them broken.
 2. **The retry prompt suggested `exclude:`.** Of what the harness found, the
    translator was told only archy's refusal line for `R-c7c285e1` (one module
    name maps to two files). The prompt, which was the operator's, also suggested
    `exclude:` as a way out, and the brief says to add nothing else to it. The
    translator excluded `queue`, which removes 7 files of the rule's source layer
-   from the scan. The verdict does not rest on it: the 13 violations are in
-   other directories, and an exclusion can only hide one.
+   from the scan. The verdict "broken" does not rest on it: the 13 violations
+   are in other directories, and an exclusion can only hide one. **Whether the
+   rule was covered at all may rest on it.** Without the hint the second draft
+   could have been refused like the first, the rule would be unmeasured, and
+   coverage would be 18 of 24: 75.0%, exactly the bar. viu is also the only
+   rule on which archy differs from the paper's checker. The operator who wrote
+   the prompt had read the labels, viu's among them.
 3. **`R-458ab236` names the canary's own module in a layer**, so its canary
    does not show that the 14 real module names of that config resolve. A
    reviewer checked the names against the tree. The rule is `FALSE_MAPPING`
@@ -260,11 +299,13 @@ draft as it was.
 
 ## What this licenses
 
-- On 24 dependency rules that 20 projects wrote into their agent context files
-  and a paper's reviewers labelled, `archy check` could state 19, and its
-  verdict was the reviewers' on all 19 (13 broken, 6 held).
-- It reports the violations a person found by hand on the one rule another
-  import checker had missed.
+- On 24 dependency rules that 17 projects wrote into their agent context files
+  and a paper labelled, `archy check` could state 19, and its verdict was the
+  label on all 19 (13 broken, 6 held). On 18 of those the paper's own import
+  checker had given the same verdict.
+- On one of the two rules that checker had missed, archy reports the imports
+  the labelling found. The checker's miss was a wrong path in the paper's
+  structured rule. The other rule could not be written.
 
 It does not license a rate for `check` in general, a false-alarm rate or a
 miss rate (none is quoted, as pre-registered), or agreement with labels made
