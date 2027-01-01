@@ -66,14 +66,16 @@ ExcludeTypeChecking = Annotated[
 
 # archy_diff, archy_simulate
 Baseline = Annotated[str | None, _told("A saved snapshot file, relative to `path`.")]
-StrictDiff = Annotated[bool, _told("Fail on new findings against a committed `baseline`.")]
+StrictDiff = Annotated[
+    bool, _told("Fail on new findings against a committed `baseline`, or against `since`.")
+]
 DiffSince = Annotated[str | None, _told("A git ref to compare against, instead of a file.")]
 StrictSmells = Annotated[bool, _told("With `strict`, also fail on new function smells.")]
 
 # archy_what_to_refactor_next, archy_duplicates
 Lens = Annotated[str, _one_of(LENSES, "Which risk to rank by.")]
 TopN = Annotated[int, _at_least(1, "Most ranked entries to return.")]
-RefactorSince = Annotated[str | None, _told("Count churn only after this date.")]
+RefactorSince = Annotated[str | None, _told("A date or a git ref; count churn only after it.")]
 MinRisk = Annotated[float, _fraction("Edit-risk floor for the structural lens.")]
 FunctionFile = Annotated[str | None, _told("Rank the functions of this one file instead.")]
 MinNodes = Annotated[int, _at_least(1, "Smallest function to compare, in AST nodes.")]

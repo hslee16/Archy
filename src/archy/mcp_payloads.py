@@ -53,7 +53,9 @@ from archy.score_compare_models import ScoreComparison
 # Which way each number is better, said where a client reads the schema (#1965).
 _OVERALL = "0 to 1, higher is better."
 _EDIT_RISK = "0 to 1, higher is riskier to edit."
-_INSTABILITY = "0 (only depended on) to 1 (only depends on others); not a grade."
+_INSTABILITY = (
+    "0 (only depended on, or no imports either way) to 1 (only depends on others); not a grade."
+)
 _PROPAGATION = "0 to 1, share of the project a change here can reach; lower is better."
 _PRIORITY = "Higher means refactor sooner."
 

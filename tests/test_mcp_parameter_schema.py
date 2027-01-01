@@ -29,6 +29,13 @@ def _with(key: str) -> list:
     ]
 
 
+_READ_BY: dict[tuple[str, str], dict[str, object]] = {
+    ("archy_score", "last_n"): {"view": "history"},
+    ("archy_score", "strict_tolerance"): {"strict": True},
+    ("archy_impact", "depth"): {"mode": "affected", "files": ["pkg.a"]},
+}
+
+
 def _project(root: Path) -> Path:
     (root / "pkg").mkdir()
     (root / "pkg" / "__init__.py").write_text("")
@@ -60,6 +67,7 @@ def test_the_closed_sets_and_bounds_are_advertised():
     assert schemas["archy_score", "strict_tolerance"]["maximum"] == 1
     assert len(_with("enum")) == 9
     assert len(_with("minimum")) == 16
+    assert len(_with("maximum")) == 2
 
 
 @pytest.mark.parametrize(("tool", "name", "values"), _with("enum"))
@@ -75,11 +83,23 @@ def test_a_value_outside_the_advertised_set_is_refused(
 def test_a_value_under_the_advertised_minimum_is_refused(
     tmp_path: Path, tool: str, name: str, low: int
 ):
-    arguments = {"path": str(_project(tmp_path)), name: low - 1}
-    if tool == "archy_module_view":
-        arguments["module"] = "pkg.a"
+    arguments: dict[str, object] = {"path": str(_project(tmp_path)), name: low - 1}
+    # The mode that reads the argument, or the refusal is about the mode instead.
+    arguments |= _READ_BY.get((tool, name), {})
 
-    assert name in _refusal(tool, arguments)
+    said = _refusal(tool, arguments)
+
+    assert f"{name} must be >= {low}" in said or f"{name} must be in [{low}, " in said
+
+
+@pytest.mark.parametrize(("tool", "name", "high"), _with("maximum"))
+def test_a_value_over_the_advertised_maximum_is_refused(
+    tmp_path: Path, tool: str, name: str, high: int
+):
+    arguments: dict[str, object] = {"path": str(_project(tmp_path)), name: high + 0.5}
+    arguments |= _READ_BY.get((tool, name), {})
+
+    assert f"{name} must be in [0, {high}]" in _refusal(tool, arguments)
 
 
 @pytest.mark.parametrize(
