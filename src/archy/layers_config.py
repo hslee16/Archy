@@ -40,6 +40,7 @@ _TOP_LEVEL_KEYS = (
     "max_modules",
     "min_layers_present",
     "exclude_type_checking_imports",
+    "forbid_exclude_type_checking_imports",
     "affected",
     "health",
 )
@@ -163,6 +164,11 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
     exclude_type_checking = _parse_optional_bool(
         raw.get("exclude_type_checking_imports"), "exclude_type_checking_imports", path
     )
+    forbid_exclude_type_checking = _parse_optional_bool(
+        raw.get("forbid_exclude_type_checking_imports"),
+        "forbid_exclude_type_checking_imports",
+        path,
+    )
     run_all_when_changed = _parse_run_all_when_changed(raw.get("affected"), path)
     health = _parse_health(raw.get("health"), path)
     # Last, so a refused root never hides a mistake elsewhere from `load_health_config`.
@@ -178,6 +184,7 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
         max_modules=max_modules,
         min_layers_present=min_layers_present,
         exclude_type_checking_imports=exclude_type_checking,
+        forbid_exclude_type_checking_imports=bool(forbid_exclude_type_checking),
         run_all_when_changed=run_all_when_changed,
         health=health,
     )

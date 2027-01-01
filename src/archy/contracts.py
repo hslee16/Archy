@@ -715,6 +715,9 @@ def _archy_yaml_to_user_options(
         # "true", so a real bool is read as false and the contract then raises
         # "must have include_external_packages=True".
         session_options["include_external_packages"] = "True"
+    if config.forbid_exclude_type_checking_imports:
+        # import-linter's own key, so a derived contract skips what `forbid` skips.
+        session_options["exclude_type_checking_imports"] = "True"
 
     return UserOptions(
         session_options=session_options,

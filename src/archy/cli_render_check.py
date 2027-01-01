@@ -62,6 +62,7 @@ def _violations_to_json(violations: list[Violation]) -> list[dict]:
             "lines": list(v.lines),
             "path": v.path,
             "names": _json_names(v.names),
+            "type_checking_only": v.type_checking_only,
         }
         for v in violations
     ]
@@ -137,9 +138,19 @@ def _violations_to_text(
             current_rule = rule_pair
         lines.append(
             f"  {_location(v.path, v.lines)}{v.source} -> {v.target}  {_format_lines(v.lines)}"
-            f"{format_names(v.names)}"
+            f"{format_names(v.names)}{v.type_only_note()}"
         )
     return "\n".join(lines)
+
+
+def _excluded_type_checking_to_text(excluded: int) -> str | None:
+    """The line that keeps a clean verdict from hiding what it left out (#1942)."""
+    if not excluded:
+        return None
+    return (
+        f"# {excluded} type-checking-only violation(s) not counted "
+        "(forbid_exclude_type_checking_imports: true)"
+    )
 
 
 def _coverage_to_json(coverage: LayerCoverage) -> dict:

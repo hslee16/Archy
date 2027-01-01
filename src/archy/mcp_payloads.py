@@ -142,6 +142,9 @@ class CheckPayload(BaseModel):
 
     config_path: str
     violations: tuple[Violation, ...]
+    # Type-only violations left out under
+    # `forbid_exclude_type_checking_imports`, so `violations` does not list them.
+    type_checking_violations_excluded: int = 0
     sdp_violations: tuple[SdpViolation, ...] = ()
     # False means no SDP check ran, so an empty `sdp_violations` says nothing.
     sdp_enabled: bool = False

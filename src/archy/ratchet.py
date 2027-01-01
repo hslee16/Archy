@@ -87,6 +87,8 @@ class StrictEdge(BaseModel):
     locations: tuple[str, ...] = ()
     # The names the link takes from `target`, None when unknown (#1720).
     names: tuple[str, ...] | None = None
+    # Only `if TYPE_CHECKING:` imports make the edge; set on violations (#1942).
+    type_checking_only: bool = False
 
 
 class StrictFinding(BaseModel):
@@ -419,6 +421,7 @@ def _new_violations(
             target=v.target,
             locations=_locations(module_paths.get(v.source), v.lines),
             names=v.names,
+            type_checking_only=v.type_checking_only,
         )
         findings.append(
             StrictFinding(
@@ -427,7 +430,7 @@ def _new_violations(
                 edges=(edge,),
                 detail=(
                     f"new layer violation ({v.rule.from_layer} -> {v.rule.to_layer}): "
-                    f"{_edge_text(edge)}"
+                    f"{_edge_text(edge)}{v.type_only_note()}"
                     f"{_reason_text(v.rule.reason)}"
                 ),
             )

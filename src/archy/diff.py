@@ -647,7 +647,9 @@ def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tu
     return tuple(
         v
         for v in baseline.violations
-        if v.source in internal and v.target in internal and _rule_dropped(v, forbidden, config)
+        if v.source in internal
+        and v.target in internal
+        and (_rule_dropped(v, forbidden, config) or _newly_left_out(v, graph, config))
     )
 
 
@@ -657,6 +659,14 @@ def _rule_dropped(v: Violation, forbidden: set[tuple[str, str]], config: LayerCo
         or match_layer(v.source, config.layers) != v.rule.from_layer
         or match_layer(v.target, config.layers) != v.rule.to_layer
     )
+
+
+def _newly_left_out(v: Violation, graph, config: LayerConfig) -> bool:
+    """Type-only in the baseline and still so, under a config that now leaves those out."""
+    if not (config.forbid_exclude_type_checking_imports and v.type_checking_only):
+        return False
+    data = graph.get_edge_data(v.source, v.target) or {}
+    return bool(data.get("type_checking_only", False))
 
 
 # --- internals ----------------------------------------------------------------
@@ -690,6 +700,7 @@ def _violation_to_dict(v: Violation) -> dict[str, object]:
         "target": v.target,
         "lines": list(v.lines),
         "path": v.path,
+        "type_checking_only": v.type_checking_only,
     }
 
 
@@ -902,6 +913,7 @@ def _violation_from_dict(d: dict[str, object]) -> Violation:
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),
         path=str(d.get("path", "")),
+        type_checking_only=bool(d.get("type_checking_only", False)),
     )
 
 
