@@ -19,8 +19,8 @@ import pytest
 # shadow stdlib/installed imports, mirroring tests/test_embedding_oracle_pairs.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_extract as mod  # ty: ignore[unresolved-import]  (path set above)
-from embedding_oracle_extract import (  # ty: ignore[unresolved-import]  (path set above)
+import embedding_oracle_extract as mod  # ty: ignore[import-not-found]  (path set above)
+from embedding_oracle_extract import (  # ty: ignore[import-not-found]  (path set above)
     CALIBRATION_N,
     DATA,
     EXTRACT_VERSION,

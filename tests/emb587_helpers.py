@@ -18,7 +18,7 @@ np = pytest.importorskip("numpy")  # bench-only dependency: skip where it is abs
 
 # bench/ is not a package; appended (not inserted first) so its generic names cannot shadow others.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
-from embedding_oracle_vectors import (  # ty: ignore[unresolved-import]
+from embedding_oracle_vectors import (  # ty: ignore[import-not-found]
     CODE_REPO,
     CODE_REV,
     PINS,

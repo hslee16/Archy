@@ -1,0 +1,2 @@
+# The Dockerfile copies nothing: it installs archy from PyPI. Send no context.
+*

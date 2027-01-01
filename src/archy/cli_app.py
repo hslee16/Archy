@@ -15,7 +15,7 @@ import io
 import os
 import sys
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -45,7 +45,7 @@ class Refusal(click.ClickException):
 
 
 @contextmanager
-def _scan_warnings_on_stderr() -> Iterator[None]:
+def _scan_warnings_on_stderr() -> Generator[None]:
     """Print each `ScanWarning` once, as a plain line on stderr.
 
     Here rather than per command for the same reason as the collision error

@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import _study as study  # ty: ignore[unresolved-import]  (added to sys.path above)
-import affected_recall as ar  # ty: ignore[unresolved-import]  (added to sys.path above)
+import _study as study  # ty: ignore[import-not-found]  (added to sys.path above)
+import affected_recall as ar  # ty: ignore[import-not-found]  (added to sys.path above)
 
 __all__ = ["ar", "study"]
 

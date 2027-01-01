@@ -4,7 +4,7 @@ Moves apply in order to the parsed modules. `archy.simulate_rewrite` renames
 the imports, and the same code as any scan assembles the result. Nothing is
 written to disk.
 
-archy:owns        MoveRefused, move_graph
+archy:owns        MoveRefused, carry_layers, move_graph
 archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
                   move_graph -> archy.simulate, bench.simulate_moves
 """
@@ -12,6 +12,8 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 from __future__ import annotations
 
 import keyword
+import os
+from itertools import takewhile
 from pathlib import Path
 
 import networkx as nx
@@ -19,11 +21,15 @@ from pydantic import BaseModel, ConfigDict
 
 from archy.entrypoints import declared_targets
 from archy.graph import parse_project
-from archy.graph_assemble import assemble_from_inputs, assembly_inputs
+from archy.graph_assemble import _with_own_tests, assemble_from_inputs, assembly_inputs
 from archy.graph_discovery import _extension_module_stem, is_ignored_path
 from archy.graph_hints import resolve_modules, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, SOFT_IGNORED_DIRS, Module
+from archy.layer_spec import LayerSpec
+from archy.layers_match import match_layer
+from archy.layers_models import LayerConfig
 from archy.parse_models import ImportRef, ParseResult
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import graph_kwargs
 from archy.simulate_rewrite import (
     AppliedMove,
@@ -100,8 +106,10 @@ def move_graph(
     )
     discovered, parses = parsed if parsed is not None else parse_project(root, **kwargs)
     modules = tuple(m for m in discovered if m.qualname in parses)
+    # Read as the graph reads them, so a move rewrites the imports the graph has.
+    parses = _with_own_tests(list(modules), parses, {m.qualname for m in modules})
     inputs = assembly_inputs(
-        root, list(modules), unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ()))
+        root, list(modules), unreadable_dirs=scan_caveats(graph).unreadable_dirs
     )
     project = _Project(
         modules=modules,
@@ -143,7 +151,8 @@ def _is_namespace(project: _Project, source: str, root: Path) -> bool:
     """Whether `source` names, or is the path of, a directory holding modules."""
     if any(n.startswith(f"{source}.") for n in project.names()):
         return True
-    folder = (root / source).resolve()
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    folder = Path(os.path.realpath(root / source))
     return folder.is_dir() and any(m.path.resolve().is_relative_to(folder) for m in project.modules)
 
 
@@ -213,7 +222,7 @@ def _excluded(file: Path, scan: _Scan, *, regular: bool) -> bool:
     if not regular:
         return is_ignored_path(file, scan.ignored, scan.root, extra_roots=scan.extra_roots)
     # A `build` or `dist` directory that is a package is scanned (#518).
-    folders = file.resolve().relative_to(scan.root.resolve()).parts[:-1]
+    folders = Path(os.path.realpath(file)).relative_to(scan.root.resolve()).parts[:-1]
     return bool(set(folders) & (scan.ignored - SOFT_IGNORED_DIRS))
 
 
@@ -223,7 +232,8 @@ def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
     top = _top_dir(source)
     home = top.joinpath(*rename.target.split("."))
     file = home / "__init__.py" if source.is_package else home.with_suffix(".py")
-    if not file.resolve().is_relative_to(scan.root.resolve()):
+    # Not `resolve()`, as in `_is_namespace`: the destination can be a link loop.
+    if not Path(os.path.realpath(file)).is_relative_to(scan.root.resolve()):
         raise MoveRefused(f"{rename.target} would land outside the scanned directory {scan.root}")
     if _excluded(file, scan, regular=_in_package(project, source)):
         raise MoveRefused(f"{rename.target} would land in a directory the scan excludes")
@@ -237,13 +247,27 @@ def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
 def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path | None:
     """What on disk is in the way of creating `chain`, outermost directory first."""
     for path in chain:
-        leaf = path == chain[-1]
-        for entry in _entries(path.parent, path.name):
-            if entry.resolve() in freed:
-                continue
-            if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
-                return entry
+        found = _in_the_way(path, freed, package, leaf=path == chain[-1])
+        if found is not None:
+            return found
     return None
+
+
+def _in_the_way(path: Path, freed: frozenset[Path], package: bool, *, leaf: bool) -> Path | None:
+    """What on disk stops `path` being created."""
+    # A file or a looping link where a directory has to go: no mover can make it.
+    if not leaf and _not_a_directory(path):
+        return path
+    for entry in _entries(path.parent, path.name):
+        if Path(os.path.realpath(entry)) in freed:
+            continue
+        if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
+            return entry
+    return None
+
+
+def _not_a_directory(path: Path) -> bool:
+    return os.path.lexists(path) and not path.is_dir()
 
 
 def _entries(folder: Path, part: str) -> list[Path]:
@@ -473,6 +497,55 @@ def _final_name(moves: tuple[AppliedMove, ...], name: str) -> str:
     for move in moves:
         name = Rename(source=move.source, target=move.target).apply(name)
     return name
+
+
+def carry_layers(
+    config: LayerConfig, moves: tuple[AppliedMove, ...]
+) -> tuple[LayerConfig, tuple[AppliedMove, ...]]:
+    """`config` with each module a layer names by its old name kept in that layer.
+
+    A pattern naming the module (`shop.util`) stops matching once it is renamed, so
+    the module would leave its layer and every violation it was in would read as
+    resolved (#1918). The pattern is listed as a site to edit. A pattern naming a
+    place above the moved modules (`shop.core.**`) still decides by location.
+    """
+    layers = config.layers
+    carried: list[AppliedMove] = []
+    for move in moves:
+        rename = Rename(source=move.source, target=move.target)
+        # One site a layer: a moved package has one pattern to edit, not one a module.
+        sites: dict[str, UnrewritableSite] = {}
+        for old in move.modules:
+            layers, name = _carry(layers, old, rename)
+            if name is not None:
+                reason = f"archy.yaml layer `{name}` names the module by its old name"
+                sites.setdefault(name, UnrewritableSite(module=old, line=0, reason=reason))
+        unresolved = (*move.unresolved, *sites.values())
+        carried.append(move.model_copy(update={"unresolved": unresolved}))
+    return config.model_copy(update={"layers": layers}), tuple(carried)
+
+
+def _carry(
+    layers: tuple[LayerSpec, ...], old: str, rename: Rename
+) -> tuple[tuple[LayerSpec, ...], str | None]:
+    """`layers` with `old`'s new name added where only its old name put it, and
+    the layer it was added to."""
+    new = rename.apply(old)
+    name = match_layer(old, layers)
+    if name is None or match_layer(new, layers) is not None:
+        return layers, None
+    layer = next(x for x in layers if x.name == name)
+    if not any(_names_moved(layer, pattern, old, rename) for pattern in layer.patterns):
+        return layers, None
+    kept = layer.model_copy(update={"patterns": (*layer.patterns, new)})
+    return tuple(kept if x.name == name else x for x in layers), name
+
+
+def _names_moved(layer: LayerSpec, pattern: str, qualname: str, rename: Rename) -> bool:
+    """True if `pattern` puts `qualname` in `layer` and starts inside what moved."""
+    literal = ".".join(takewhile(lambda part: "*" not in part, pattern.split(".")))
+    alone = layer.model_copy(update={"patterns": (pattern,)})
+    return rename.covers(literal) and match_layer(qualname, (alone,)) is not None
 
 
 def _check(before: nx.DiGraph, after: nx.DiGraph, found: _Found) -> tuple[AppliedMove, ...]:

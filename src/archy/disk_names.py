@@ -8,7 +8,7 @@ on-disk case of a directory the caller typed in another case (#1950).
 
 archy:owns        DiskNames, on_disk
 archy:mirrored-by DiskNames -> archy.coupling, archy.gitlog, on_disk -> archy.affected,
-                  archy.gitlog
+                  archy.gitlog, archy.mcp_runs_core
 """
 
 from __future__ import annotations

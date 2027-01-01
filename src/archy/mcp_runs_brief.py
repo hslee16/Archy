@@ -19,11 +19,12 @@ from archy.conventions_models import (
     RankedConventions,
     ranked,
 )
-from archy.forbid_handoff import Handoff
+from archy.forbid_handoff import Handoff, no_verdict
 from archy.graph_models import DEFAULT_MAX_MODULES, LayerConfigError
 from archy.layers_check import compute_coverage
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import LayerConfig, LayerCoverage
+from archy.mcp_params import Contracts, IncludeTests, MinFamily, Module, ProjectPath, TopN
 from archy.mcp_payloads import (
     BriefPayload,
     ContractsPayload,
@@ -109,6 +110,8 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
     )
 
     return BriefPayload(
+        unparsed_files=tuple(miss.path for miss in report.unparsed_modules),
+        unreadable_dirs=report.unreadable_dirs,
         conventions=ranked(report, top_n=top_n),
         coverage=coverage,
         coverage_error=coverage_error,
@@ -116,6 +119,31 @@ def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bo
         transitive_checked=checked,
         transitive_unverified_reason=reason,
     )
+
+
+def _brief_contracts_error_reason(
+    config: LayerConfig | None, contracts: ContractsPayload | None
+) -> str | None:
+    """Why the contracts run produced no verdict, when it carries an error."""
+    if contracts is None or contracts.error is None:
+        return None
+    flag = Handoff(subject="brief", flag="archy_brief(contracts=True)").flag
+    verdict = no_verdict(flag, contracts.error)
+    no_rules = None if config is None else config.no_rules_reason()
+    return f"{no_rules}. {verdict}" if no_rules is not None else verdict
+
+
+def _brief_unverified_reason(
+    config: LayerConfig | None,
+    coverage: LayerCoverage | None,
+    contracts: ContractsPayload | None,
+) -> str | None:
+    """Why a briefing without a contracts verdict stays unverified."""
+    if config is not None and coverage is not None:
+        reason = _unverified_forbid_reason(config, coverage, contracts)
+        if reason is not None:
+            return reason
+    return _brief_contracts_error_reason(config, contracts)
 
 
 def _brief_verdict(
@@ -127,12 +155,11 @@ def _brief_verdict(
     checked, unverifiable_reason = (
         contracts_verdict(contracts) if contracts is not None else (False, None)
     )
-    governed = None if config is None or coverage is None else (config, coverage)
-    if governed is not None and not checked:
-        return checked, unverifiable_reason or _unverified_forbid_reason(*governed, contracts)
-    # Zero contracts needs no layer config to explain itself (#775).
-    zero_contracts = contracts is not None and bool(contracts.unverified_reason)
-    return checked, unverifiable_reason if zero_contracts else None
+    if unverifiable_reason:
+        return checked, unverifiable_reason
+    if checked:
+        return checked, None
+    return checked, _brief_unverified_reason(config, coverage, contracts)
 
 
 def _brief_coverage(
@@ -162,23 +189,29 @@ def _unverified_forbid_reason(
 
 
 def archy_brief(
-    path: str,
-    top_n: int = 8,
-    contracts: bool = False,
-    include_tests: bool = False,
+    path: ProjectPath,
+    top_n: TopN = 8,
+    contracts: Contracts = False,
+    include_tests: IncludeTests = False,
 ) -> BriefPayload:
-    return run_brief(
+    brief = run_brief(
         _project_dir(path), top_n=top_n, with_contracts=contracts, include_tests=include_tests
     )
+    return brief.model_copy(update={"conventions": brief.conventions.bounded()})
 
 
 def archy_conventions(
-    path: str, min_family: int = 2, include_tests: bool = False, top_n: int = 12
+    path: ProjectPath,
+    min_family: MinFamily = 2,
+    include_tests: IncludeTests = False,
+    top_n: TopN = 12,
 ) -> RankedConventions:
     return run_conventions(
         _project_dir(path), min_family=min_family, include_tests=include_tests, top_n=top_n
-    )
+    ).bounded()
 
 
-def archy_module_view(path: str, module: str, include_tests: bool = False) -> ModuleView:
+def archy_module_view(
+    path: ProjectPath, module: Module, include_tests: IncludeTests = False
+) -> ModuleView:
     return run_module_view(_project_dir(path), module, include_tests=include_tests)

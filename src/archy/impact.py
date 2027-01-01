@@ -21,18 +21,22 @@ archy:mirrored-by Impact -> archy.cli_render_graph, archy.mcp_runs_graph,
 
 from __future__ import annotations
 
+import os
 from itertools import pairwise
 from pathlib import Path
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.coupling import CoChangeHint
 from archy.graph_hints import suggest_files
 from archy.graph_models import UnresolvedHint
 from archy.reach import with_package_init_edges
+from archy.scan_caveats import scan_caveats
 
 DEFAULT_MAX_CHAINS = 20
+# Impacted modules the MCP answer lists unless asked for more (#1970).
+DEFAULT_MAX_IMPACTED = 100
 MAX_OPAQUE_SITES = 20
 
 # What an empty result does and does not license. Names the constructs the
@@ -107,6 +111,8 @@ class Impact(BaseModel):
     propagation_cost: float = 0.0
     chains: tuple[CausalChain, ...] = ()
     chains_omitted: int = 0
+    # `len(impacted)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
     # Behavioral (temporal) coupling the structural blast radius above cannot
     # see: modules that historically co-change with the edited set but have no
     # import/call edge to it (issue #131 consumed via co_change=True). Empty
@@ -148,6 +154,26 @@ class Impact(BaseModel):
             return STATIC_ONLY_CAVEAT
         return None
 
+    @computed_field
+    @property
+    def impacted_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut - len(self.impacted)
+
+    def shortened(self, keep: int) -> Impact:
+        """`keep` impacted modules, those with a chain first, since `chains` is
+        ranked closest-first; a negative `keep` is all of them."""
+        if keep < 0:
+            return self
+        chained = [chain.impacted for chain in self.chains]
+        with_chain = set(chained)
+        kept = set([*chained, *(m for m in self.impacted if m not in with_chain)][:keep])
+        return self.model_copy(
+            update={
+                "impacted": tuple(m for m in self.impacted if m in kept),
+                "uncut": len(self.impacted),
+            }
+        )
+
 
 def find_impact(
     graph: nx.DiGraph,
@@ -187,8 +213,8 @@ def find_impact(
     outside, outside_omitted = opaque_sites_outside(graph, changed, impacted)
 
     return Impact(
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         opaque_sites_outside=outside,
@@ -206,7 +232,7 @@ def find_impact(
 def _resolve_files(graph: nx.DiGraph, files: list[Path]) -> tuple[set[str], list[str]]:
     """The modules `files` name, and the ones that name none."""
     modules_at = _index_by_path(graph)
-    found = [(f, modules_at.get(f.resolve(), ())) for f in files]
+    found = [(f, modules_at.get(Path(os.path.realpath(f)), ())) for f in files]
     changed = {qualname for _, qualnames in found for qualname in qualnames}
     return changed, [str(f) for f, qualnames in found if not qualnames]
 

@@ -2,8 +2,9 @@
 
 Clusters functions whose *normalized* body shape is identical: identifiers and
 literals are folded to placeholders before hashing (see
-`archy.complexity._analyze_body`), so two functions that differ only by names or
-literal values land in the same cluster. A minimum `size` (normalized AST-node
+`archy.complexity._analyze_body`), so two functions that differ only by names,
+literal values or layout (commas, semicolons, optional parentheses, comments, the
+docstring) land in the same cluster. A minimum `size` (normalized AST-node
 count) threshold skips trivial getters and stubs, whose shapes collide but are
 not duplication in the refactor-this sense.
 
@@ -72,7 +73,7 @@ from __future__ import annotations
 import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
-from itertools import combinations
+from itertools import combinations, islice
 from pathlib import Path
 from typing import NamedTuple, TypeVar
 
@@ -128,9 +129,9 @@ DEFAULT_MAX_NEAR_COMPARISONS = 5_000_000
 # caller has.
 NEAR_TRUNCATED_NOTE = (
     "Near-miss results are INCOMPLETE: the pass stopped at its token-comparison "
-    "budget, so clusters may be missing, partial or split, and near_total is not "
-    "a count. For the near-miss tier, a higher min_nodes (CLI: --min-nodes) "
-    "leaves fewer pairs to compare."
+    "budget, so clusters may be missing, partial or split, near_total is not a "
+    "count, and a similarity may read high. For the near-miss tier, a higher "
+    "min_nodes (CLI: --min-nodes) leaves fewer pairs to compare."
 )
 
 
@@ -398,7 +399,8 @@ def compute_near_duplicates(
     compares the normalized-token *multiset* (`extract_token_bags`, the same
     folding `shape_hash` hashes as a sequence) with a graded `min_similarity`
     threshold, which a small edit barely perturbs. Returns `category="near_miss"`
-    groups carrying a `similarity` (the component's weakest edge).
+    groups carrying a `similarity` (that of the two least alike members, which
+    can be under the floor in a group linked by a chain).
 
     Functions with `size >= min_size` are candidates, one per `shape_hash`: a
     shape with exact copies is compared once, and a group that matches it lists
@@ -417,11 +419,13 @@ def compute_near_duplicates(
     components, edge_weight, truncated = _cluster_by_similarity(
         items, min_similarity, max_comparisons
     )
+    grouped = [m for m in components.values() if len(m) >= DEFAULT_MIN_MEMBERS]
+    weakest, cut_short = _weakest_pairs(items, grouped, edge_weight, max_comparisons)
+    truncated = truncated or cut_short
 
     ranked = [
-        (_near_miss_group(items, members_idx, edge_weight, min_similarity), len(members_idx))
-        for members_idx in components.values()
-        if len(members_idx) >= DEFAULT_MIN_MEMBERS
+        (_near_miss_group(items, members_idx, similarity), len(members_idx))
+        for members_idx, similarity in zip(grouped, weakest, strict=True)
     ]
     # Copies are the exact tier's redundancy, so they must not lift a group here.
     ranked.sort(key=lambda r: (-(r[0].similarity or 0.0), -r[0].size * (r[1] - 1), -r[0].size))
@@ -518,15 +522,46 @@ def _cluster_by_similarity(
     return components.members(), edge_weight, truncated
 
 
-def _near_miss_group(
+def _weakest_pairs(
     items: list[_Candidate],
-    members_idx: list[int],
+    groups: list[list[int]],
     edge_weight: dict[frozenset[int], float],
-    min_similarity: float,
+    max_comparisons: int,
+) -> tuple[list[float], bool]:
+    """The similarity of the two least alike members of each group, and whether
+    the budget ran out first (which also warns).
+
+    A group is linked by chains, so two members can be less alike than any link
+    between them. The minimum over the links alone printed 0.87 over a pair at
+    0.76, under the floor (#1913). Past the budget, a group's figure covers only
+    the pairs reached and so may read high.
+    """
+    budget = max_comparisons
+    weakest: list[float] = []
+    cut_short = False
+    for members in groups:
+        linked = [
+            edge_weight[key]
+            for key in map(frozenset, combinations(members, 2))
+            if key in edge_weight
+        ]
+        unlinked = (p for p in combinations(members, 2) if frozenset(p) not in edge_weight)
+        compared = [_jaccard(items[i].bag, items[j].bag) for i, j in islice(unlinked, budget)]
+        budget -= len(compared)
+        cut_short = cut_short or next(unlinked, None) is not None
+        weakest.append(min([*linked, *compared]))
+    if cut_short:
+        warnings.warn(
+            f"near-miss: hit the {max_comparisons} token-comparison budget while "
+            "scoring groups; a group's similarity may read high.",
+            stacklevel=3,
+        )
+    return weakest, cut_short
+
+
+def _near_miss_group(
+    items: list[_Candidate], members_idx: list[int], similarity: float
 ) -> DuplicateGroup:
-    member_set = set(members_idx)
-    sims = [w for key, w in edge_weight.items() if key <= member_set]
-    similarity = min(sims) if sims else min_similarity
     # A near-miss group's members differ in size (unlike an exact cluster's
     # one shared size), so use the median as the representative for ranking.
     functions = [f for k in members_idx for f in items[k].functions]

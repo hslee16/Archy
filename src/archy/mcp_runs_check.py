@@ -12,37 +12,59 @@ from pathlib import Path
 import networkx as nx
 
 from archy.cycles import (
-    Cycle,
     CycleScan,
     scan_cycles,
+    shortened,
 )
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
 from archy.forbid_handoff import Handoff, no_verdict, still_unverified
-from archy.graph_assemble import internal_module_count, zero_modules_reason
+from archy.graph_assemble import zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import internal_module_count
 from archy.history import (
     _strict_record_skipped,
+    commit_timestamp,
     git_metadata,
     record_warning,
     row_from_score,
     score_gate,
+    seed_advice,
 )
 from archy.history import append as append_history
 from archy.layers_check import (
     compute_coverage,
+    count_excluded_type_checking,
     find_reach_violations,
     find_sdp_violations,
     find_violations,
 )
 from archy.layers_config import discover_config, load_config
 from archy.layers_models import NO_RULES_REASON, LayerConfig, LayerCoverage, SdpViolation, Violation
+from archy.mcp_params import (
+    CompareTo,
+    ConfigPath,
+    Contracts,
+    ContractsConfig,
+    CycleFormat,
+    CyclesInternalOnly,
+    ExcludeTypeChecking,
+    LastN,
+    MinSize,
+    ProjectPath,
+    Record,
+    ScoreInternalOnly,
+    StrictScore,
+    Tolerance,
+    View,
+)
 from archy.mcp_payloads import (
     CheckErrorPayload,
     CheckPayload,
+    ContractsPayload,
     ScoreGate,
     ScorePayload,
-    TrendRow,
+    TrendPage,
 )
 from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
 from archy.mcp_runs_core import (
@@ -50,10 +72,13 @@ from archy.mcp_runs_core import (
     _load_graph,
     _load_graph_pair,
     _load_scored,
+    _validate_response_format,
+    refuse_unused,
     score_components,
 )
 from archy.mcp_runs_history import run_trend
 from archy.mcp_tools_common import _inside_project, _project_dir
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -69,12 +94,11 @@ def run_cycles(
     min_size: int,
     internal_only: bool,
     exclude_type_checking: bool | None = None,
-) -> list[Cycle] | CycleScan:
-    """Cycles in `path`: a bare list, or a `CycleScan` when TYPE_CHECKING exclusion is on.
+) -> CycleScan:
+    """Cycles in `path`, always as one object (#1959).
 
-    The list shape is what every caller saw before #520, so it stays the default.
-    Exclusion returns the object because an exclusion that empties the list
-    would otherwise leave no trace of itself.
+    A bare list reached mcp 1.x clients as no content at all when it was empty,
+    and changed shape whenever the scan had something to add.
     """
     if min_size < 1:
         raise ValueError(f"min_size must be >= 1; got {min_size}")
@@ -82,12 +106,9 @@ def run_cycles(
     if internal_module_count(graph) == 0:
         # A bare `[]` here would read as "no cycles"; an agent cannot tell it from
         # a clean project, so refuse with the reason (#523).
-        raise ValueError(
-            zero_modules_reason(path, "checked", graph.graph.get("unreadable_dirs", ()))
-        )
+        raise ValueError(zero_modules_reason(path, "checked", scan_caveats(graph).unreadable_dirs))
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
-    scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
-    return scan if exclude or scan.has_scan_notes else list(scan.cycles)
+    return scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
 
 
 def run_check(
@@ -124,6 +145,7 @@ def run_check(
     result = CheckPayload(
         config_path=str(config_path),
         violations=tuple(violations),
+        type_checking_violations_excluded=count_excluded_type_checking(graph, config),
         sdp_violations=tuple(sdp_violations),
         sdp_enabled=config.sdp.enabled,
         sdp_mode=config.sdp.mode,
@@ -134,9 +156,9 @@ def run_check(
         coverage=coverage,
         presence_fails=presence_fails,
         min_layers_present=config.min_layers_present,
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(
             path, ignored_dirs=scan["ignored_dirs"], extra_roots=scan["extra_roots"]
         ),
@@ -212,7 +234,13 @@ def run_score(
         unrecorded = record_warning(path, commit)
         append_history(
             history_path,
-            row_from_score(score, commit=commit, branch=branch, internal_only=internal_only),
+            row_from_score(
+                score,
+                commit=commit,
+                branch=branch,
+                committed_at=commit_timestamp(path, commit),
+                internal_only=internal_only,
+            ),
         )
 
     return ScorePayload(
@@ -223,9 +251,9 @@ def run_score(
         record_warning=unrecorded,
         record_skipped=record_skipped,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
 
@@ -263,7 +291,7 @@ def run_score_comparison(
         inputs=current.score.inputs,
         comparison=comparison,
         depth_chain=find_depth_chain(graph),
-        namespace_gaps=tuple(graph.graph.get("namespace_gaps", ())),
+        namespace_gaps=scan_caveats(graph).namespace_gaps,
         unreadable_dirs=comparison.unreadable_dirs,
         unparsed_files=comparison.unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
@@ -274,7 +302,7 @@ def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: 
     """A score over zero modules is neither recorded nor gated; reading it is allowed."""
     if record or strict:
         raise ValueError(
-            f"{zero_modules_reason(path, 'scored', graph.graph.get('unreadable_dirs', ()))}; "
+            f"{zero_modules_reason(path, 'scored', scan_caveats(graph).unreadable_dirs)}; "
             "refusing to "
             f"{'record' if record else 'gate against history'}"
         )
@@ -283,9 +311,14 @@ def _refuse_empty_score(path: Path, graph: nx.DiGraph, *, record: bool, strict: 
 def _score_gate(
     history_path: Path, current: float, tolerance: float, *, internal_only: bool, record: bool
 ) -> ScoreGate:
-    return ScoreGate(
-        **score_gate(history_path, current, tolerance, internal_only=internal_only, record=record)
+    gate = score_gate(history_path, current, tolerance, internal_only=internal_only, record=record)
+    # The CLI command is not something an MCP caller can run (#1963).
+    gate["reason"] = gate["reason"].replace(
+        seed_advice(history_path, internal_only=internal_only),
+        f"Call `archy_score` with `record=true` (internal_only={str(internal_only).lower()}) "
+        "to seed the baseline.",
     )
+    return ScoreGate(**gate)
 
 
 def _resolve_optional(root: Path, value: str | None, name: str) -> Path | None:
@@ -293,53 +326,117 @@ def _resolve_optional(root: Path, value: str | None, name: str) -> Path | None:
     return _inside_project(root, value, name) if value else None
 
 
-def archy_score(
-    path: str,
-    view: str = "current",
-    internal_only: bool = True,
-    record: bool = False,
-    strict: bool = False,
-    strict_tolerance: float = TOLERANCE,
-    last_n: int = 10,
-    compare_to: str | None = None,
-) -> ScorePayload | list[TrendRow]:
-    root = _project_dir(path)
-    if view == "history" and compare_to is not None:
+def _gating_arguments(
+    internal_only: bool, record: bool, strict: bool, strict_tolerance: float
+) -> dict[str, bool]:
+    """Which arguments of a gating or recording score call the caller moved."""
+    return {
+        "strict": strict,
+        # A passed default cannot be told from an omitted one over MCP.
+        "strict_tolerance": strict_tolerance != TOLERANCE,
+        "record": record,
+        "internal_only=False": not internal_only,
+    }
+
+
+def _history_view(
+    root: Path, *, last_n: int, compare_to: str | None, gating: Mapping[str, bool]
+) -> TrendPage:
+    """`archy_score(view='history')`, which reads past runs and scores nothing."""
+    if compare_to is not None:
         raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
+    refuse_unused(gating, needs="view='current'")
+    return run_trend(root, last_n=last_n)
+
+
+def _refuse_unread_tolerance(strict: bool, tolerance: float) -> None:
+    # An out-of-range tolerance is left to `run_score`, which refuses it as such.
+    if not strict and 0.0 <= tolerance <= 1.0:
+        refuse_unused({"strict_tolerance": tolerance != TOLERANCE}, needs="strict=true")
+
+
+def archy_score(
+    path: ProjectPath,
+    view: View = "current",
+    internal_only: ScoreInternalOnly = True,
+    record: Record = False,
+    strict: StrictScore = False,
+    strict_tolerance: Tolerance = TOLERANCE,
+    last_n: LastN = 10,
+    compare_to: CompareTo = None,
+) -> ScorePayload | TrendPage:
+    root = _project_dir(path)
+    gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
     if view == "history":
-        return run_trend(root, last_n=last_n)
+        return _history_view(root, last_n=last_n, compare_to=compare_to, gating=gating)
     if view != "current":
         raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
+    refuse_unused({"last_n": last_n != 10}, needs="view='history'")
     if compare_to is not None:
-        gating = {
-            "strict": strict,
-            # A passed default cannot be told from an omitted one over MCP.
-            "strict_tolerance": strict_tolerance != TOLERANCE,
-            "record": record,
-            "internal_only=False": not internal_only,
-        }
-        return run_score_comparison(root, compare_to, gating=gating)
-    return run_score(
-        root,
-        internal_only=internal_only,
-        record=record,
-        strict=strict,
-        strict_tolerance=strict_tolerance,
+        return _short_chain(run_score_comparison(root, compare_to, gating=gating))
+    _refuse_unread_tolerance(strict, strict_tolerance)
+    return _short_chain(
+        run_score(
+            root,
+            internal_only=internal_only,
+            record=record,
+            strict=strict,
+            strict_tolerance=strict_tolerance,
+        )
     )
 
 
+def _short_chain(score: ScorePayload) -> ScorePayload:
+    chain = score.depth_chain
+    return score if chain is None else score.model_copy(update={"depth_chain": chain.shortened()})
+
+
 def archy_cycles(
-    path: str,
-    min_size: int = 2,
-    internal_only: bool = True,
-    exclude_type_checking: bool | None = None,
-) -> list[Cycle] | CycleScan:
-    return run_cycles(
+    path: ProjectPath,
+    min_size: MinSize = 2,
+    internal_only: CyclesInternalOnly = True,
+    exclude_type_checking: ExcludeTypeChecking = None,
+    response_format: CycleFormat = "summary",
+) -> CycleScan:
+    _validate_response_format(response_format)
+    scan = run_cycles(
         _project_dir(path),
         min_size=min_size,
         internal_only=internal_only,
         exclude_type_checking=exclude_type_checking,
     )
+    if response_format == "full":
+        return scan
+    return scan.model_copy(update={"cycles": tuple(map(shortened, scan.cycles))})
+
+
+def _no_rules_contracts_reason(unverifiable_reason: str | None, payload: ContractsPayload) -> str:
+    """Why no-rules check stays unverified, with any contracts failure appended."""
+    reason = f"{NO_RULES_REASON}."
+    if unverifiable_reason:
+        reason += f" {unverifiable_reason}"
+    elif payload.error:
+        reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
+    return reason
+
+
+def _direct_contracts_reason(
+    result: CheckPayload,
+    config: LayerConfig,
+    payload: ContractsPayload,
+    checked: bool,
+    unverifiable_reason: str | None,
+) -> str | None:
+    """Why a check with rules stays unverified after the contracts attempt."""
+    if unverifiable_reason:
+        return unverifiable_reason
+    if checked:
+        return None
+    if result.transitive_unverified_reason is not None:
+        return still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+    if payload.error is not None:
+        return no_verdict(_CONTRACTS_FLAG, payload.error)
+    return None
 
 
 def _with_contracts(
@@ -372,21 +469,13 @@ def _with_contracts(
     # there was a forbid rule to verify, so it gates the no-verdict branch.
     if no_rules:
         # Contracts cannot supply a missing rule in the layer config.
-        reason = f"{NO_RULES_REASON}."
-        if unverifiable_reason:
-            reason += f" {unverifiable_reason}"
-        elif payload.error:
-            reason += f" {no_verdict(_CONTRACTS_FLAG, payload.error)}"
-    elif unverifiable_reason:
+        reason = _no_rules_contracts_reason(unverifiable_reason, payload)
+    else:
         # Unlike the no-verdict case this does not depend on there
         # having been a reason already: contracts ran and answered
         # nothing, which is worth saying however well-governed the
         # direct edges are.
-        reason = unverifiable_reason
-    elif checked or result.transitive_unverified_reason is None:
-        reason = None
-    else:
-        reason = still_unverified(config.forbid_declared(), _CONTRACTS_FLAG, payload.error)
+        reason = _direct_contracts_reason(result, config, payload, checked, unverifiable_reason)
     checked, reason = with_forbid_not_run((checked, reason), config, payload)
     return result.model_copy(
         update={
@@ -398,12 +487,15 @@ def _with_contracts(
 
 
 def archy_check(
-    path: str,
-    config_path: str | None = None,
-    contracts: bool = False,
-    contracts_config_path: str | None = None,
+    path: ProjectPath,
+    config_path: ConfigPath = None,
+    contracts: Contracts = False,
+    contracts_config_path: ContractsConfig = None,
 ) -> CheckPayload | CheckErrorPayload:
     root = _project_dir(path)
+    # An empty string was always read as no path.
+    unread = None if contracts else contracts_config_path or None
+    refuse_unused({"contracts_config_path": unread is not None}, needs="contracts=true")
     config_file = _resolve_optional(root, config_path, "config_path")
     return run_check(
         root,

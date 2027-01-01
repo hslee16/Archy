@@ -22,6 +22,7 @@ archy:mirrored-by Affected -> archy.affected_since, archy.affected_workspace,
 
 from __future__ import annotations
 
+import os
 import re
 from functools import partial
 from pathlib import Path
@@ -43,6 +44,7 @@ from archy.impact import (
 )
 from archy.reach import with_package_init_edges
 from archy.run_all import RunAllHits, RunAllMatch, RunAllRule, compile_glob
+from archy.scan_caveats import scan_caveats
 
 DELETED_OR_RENAMED_REASON = (
     "deleted or renamed; archy scans the current tree, so its dependents are not selected"
@@ -236,8 +238,8 @@ def find_affected(
     outside, outside_omitted = opaque_sites_outside(graph, changed, seen)
 
     return Affected(
-        unreadable_dirs=tuple(graph.graph.get("unreadable_dirs", ())),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
+        unparsed_files=scan_caveats(graph).unparsed_files,
         opaque_sites=opaque_sites,
         opaque_sites_omitted=opaque_sites_omitted,
         opaque_sites_outside=outside,
@@ -286,7 +288,7 @@ def _resolve_files(
     unresolved: list[str] = []
     deleted: list[str] = []
     for f in files:
-        resolved = f.resolve()
+        resolved = Path(os.path.realpath(f))
         qualnames = modules_at.get(resolved)
         if qualnames:
             changed.update(qualnames)
@@ -308,7 +310,9 @@ def _reclassify_typos(
     suggestion instead. A path with no near miss stays deleted and its output is
     unchanged.
     """
-    hints = hint_unresolved(graph, [*unresolved, *deleted], base=project_root)
+    # No `base`: each ref already holds PATH, and is read from the working directory
+    # as `_resolve_files` read it. Joining `project_root` again doubled PATH (#1952).
+    hints = hint_unresolved(graph, [*unresolved, *deleted])
     near = {h.ref for h in hints}
     typos = [d for d in deleted if d in near]
     return (
@@ -487,8 +491,11 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     """
     if path.suffix != ".py":
         return False
-    resolved = path.resolve()
-    if on_disk(resolved):
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    resolved = Path(os.path.realpath(path))
+    # `realpath` leaves a link in place only when it loops. Such a path is there,
+    # though it does not "exist".
+    if on_disk(resolved) or any(os.path.islink(p) for p in (resolved, *resolved.parents)):
         return False
     return _rel_to_root(resolved, project_root.resolve()) is not None
 

@@ -1,28 +1,36 @@
 """The warm-index plumbing every MCP tool shares: managers, graph loading, argument checks.
 
-archy:owns        resolve_against, score_components, validate_impact_mode
+archy:owns        refuse_unused, require_alias_bound, resolve_against,
+                  score_components, take_alias, validate_impact_mode
 archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
                   _load_graph_pair -> archy.mcp_runs_check, archy.mcp_runs_diff,
-                  _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
-                  _validate_response_format -> archy.mcp_runs_git,
+                  _module_files -> archy.mcp_runs_git, archy.mcp_runs_graph,
+                  archy.mcp_runs_health, _rank_desc -> archy.mcp_runs_diff,
+                  archy.mcp_runs_graph,
+                  _validate_response_format -> archy.mcp_runs_check,
+                  archy.mcp_runs_git, archy.mcp_runs_graph,
+                  refuse_unused -> archy.mcp_runs_check, archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, score_components -> archy.mcp_runs_check,
-                  archy.mcp_runs_diff, validate_impact_mode -> archy.mcp_runs,
+                  archy.mcp_runs_diff, take_alias -> archy.mcp_runs_diff,
+                  archy.mcp_runs_graph, validate_impact_mode -> archy.mcp_runs,
                   archy.mcp_runs_graph
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
 import networkx as nx
 
+from archy.disk_names import on_disk
 from archy.entrypoints import repo_root
 from archy.graph import build_graph, parse_project
 from archy.graph_assemble import internal_subgraph
@@ -30,6 +38,7 @@ from archy.graph_discovery import discover_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_ref_scan import is_scanning_ref
 from archy.layers_config import discover_config
+from archy.mcp_params import GROUPINGS, LENSES, RESPONSE_FORMATS, WEIGHTS
 from archy.mcp_payloads import ScoreComponents
 from archy.scan_config import (
     graph_kwargs,
@@ -58,7 +67,7 @@ def resolve_against(path: Path, files: list[Path]) -> list[Path]:
 
 
 def _validate_response_format(response_format: str) -> None:
-    if response_format not in ("summary", "full"):
+    if response_format not in RESPONSE_FORMATS:
         raise ValueError(f"response_format must be 'summary' or 'full'; got {response_format!r}")
 
 
@@ -68,19 +77,19 @@ def validate_impact_mode(mode: str) -> None:
 
 
 def _validate_refactor_lens(lens: str) -> None:
-    if lens not in ("fused", "behavioral", "structural"):
+    if lens not in LENSES:
         raise ValueError(f"lens must be 'fused', 'behavioral', or 'structural'; got {lens!r}")
 
 
 def _validate_group_by(group_by: str) -> None:
-    if group_by not in ("community", "layer", "topological"):
+    if group_by not in GROUPINGS:
         raise ValueError(
             f"group_by must be 'community', 'layer', or 'topological'; got {group_by!r}"
         )
 
 
 def _validate_weight(weight: str) -> None:
-    if weight not in ("imports", "calls"):
+    if weight not in WEIGHTS:
         raise ValueError(f"weight must be 'imports' or 'calls'; got {weight!r}")
 
 
@@ -314,6 +323,37 @@ def _warm_or_cold(
     return cold(path, **kwargs)
 
 
+def _module_files(path: Path, refs: Sequence[str], graph: nx.DiGraph | None = None) -> list[str]:
+    """Each of `refs` that names a module as that module's file, the rest unchanged.
+
+    Tools report modules by dotted name and by path, so a tool that takes files
+    takes both (#1958). Nothing is guessed: only an exact internal name is a module,
+    and a ref spelled as a path never is. The graph is read once, if at all.
+    """
+    names = {ref for ref in refs if _may_be_a_module(path, ref)}
+    if not names:
+        return list(refs)
+    graph = graph if graph is not None else _load_graph(path, internal_only=True)
+    return [_file_of(graph, ref) if ref in names else ref for ref in refs]
+
+
+def _may_be_a_module(path: Path, ref: str) -> bool:
+    return bool(ref.strip()) and not _is_spelled_as_a_path(ref) and not on_disk(path / ref)
+
+
+def _is_spelled_as_a_path(ref: str) -> bool:
+    return ref.endswith((".py", ".pyi")) or "/" in ref or os.sep in ref
+
+
+def _file_of(graph: nx.DiGraph, name: str) -> str:
+    found = graph.nodes[name].get("path") if name in graph else None
+    if not found:
+        return name
+    # The folder resolved and the file not: a linked `__init__.py` still names the
+    # package it sits in, not the directory the link leads to.
+    return str(Path(found).parent.resolve() / Path(found).name)
+
+
 def _load_graph(path: Path, *, internal_only: bool):
     graph = _build_graph(path, max_modules=resolve_max_modules(path), **graph_kwargs(path))
     if internal_only:
@@ -399,3 +439,30 @@ def score_components(score: Score) -> ScoreComponents:
         equality=score.equality,
         complexity=score.complexity,
     )
+
+
+def refuse_unused(changed: Mapping[str, bool], *, needs: str) -> None:
+    """Refuse an argument set away from its default that this call would not read (#1964).
+
+    `changed` names each such argument with whether the caller moved it; `needs`
+    is the setting that makes the call read it.
+    """
+    for name, is_set in changed.items():
+        if is_set:
+            raise ValueError(f"{name} needs {needs}; without it the argument is not read")
+
+
+def take_alias(names: tuple[str, str], value: _T, given: _T | None, default: _T) -> _T:
+    """The value of `names[0]`, which a caller may also pass as `names[1]` (#1966)."""
+    name, alias = names
+    if given is None:
+        return value
+    if value not in (default, given):
+        raise ValueError(f"{alias} is another name for {name}; pass one of them")
+    return given
+
+
+def require_alias_bound(alias: str, given: int | None, low: int) -> None:
+    """Refuse an aliased number under its bound, naming what the caller passed."""
+    if given is not None and given < low:
+        raise ValueError(f"{alias} must be >= {low}; got {given}")

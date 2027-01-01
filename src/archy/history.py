@@ -4,14 +4,16 @@ Each row captures the score, its components, the git context (commit and
 branch where available), and rough scale inputs. The file is append-only
 and line-oriented so it is trivial to diff, grep, jq, and hand-merge.
 
-archy:owns        HistoryRow, append, git_metadata, has_mixed_scopes, read,
-                  read_with_skipped, record_warning, row_from_score, row_to_dict,
-                  score_gate
+archy:owns        HistoryRow, append, commit_timestamp, git_metadata, has_mixed_scopes,
+                  ordered_rows, read, read_with_skipped, record_warning,
+                  row_from_score, row_to_dict, score_gate, seed_advice
 archy:mirrored-by HistoryRow -> archy.render, archy.trend,
                   _strict_record_skipped -> archy.cli_history, archy.mcp_runs_check,
                   append -> archy.cli_history, archy.mcp_runs_check,
+                  commit_timestamp -> archy.cli_history, archy.mcp_runs_check,
                   git_metadata -> archy.cli_history, archy.mcp_runs_check,
                   has_mixed_scopes -> archy.render, archy.trend,
+                  ordered_rows -> archy.render, archy.trend,
                   read_with_skipped -> archy.cli_graph, archy.cli_history,
                   archy.mcp_runs_history, record_warning -> archy.cli_history,
                   archy.mcp_runs_check, row_from_score -> archy.cli_history,
@@ -34,6 +36,7 @@ from archy.gitcmd import GitRunError, run_git_text
 from archy.gitlog import head_failure
 from archy.score import Score
 from archy.score_thresholds import is_regression
+from archy.source_files import exists_or_refuse
 from archy.state_paths import guard_state_file, read_saved
 
 _STRICT_GATE_NOT_RECORDED = "the strict gate failed"
@@ -52,6 +55,9 @@ class HistoryRow(BaseModel):
     timestamp: str  # ISO-8601 UTC, second precision, suffixed Z.
     commit: str | None
     branch: str | None
+    # Commit time, separate from the score time above; rows written before it
+    # was recorded have None and keep file order.
+    committed_at: str | None = None
     internal_only: StrictBool | None = None
     # The archy that scored the row: a scorer change moves the number on an unchanged tree.
     # None on rows written before it was recorded.
@@ -100,7 +106,7 @@ def read(history_path: Path) -> list[HistoryRow]:
 
 
 def read_with_skipped(history_path: Path) -> tuple[list[HistoryRow], int]:
-    if not history_path.exists():
+    if not exists_or_refuse(history_path):
         return [], 0
 
     rows: list[HistoryRow] = []
@@ -135,6 +141,7 @@ def row_from_score(
     *,
     commit: str | None,
     branch: str | None,
+    committed_at: str | None = None,
     internal_only: bool | None = None,
     now: dt.datetime | None = None,
 ) -> HistoryRow:
@@ -144,6 +151,7 @@ def row_from_score(
         timestamp=moment.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         commit=commit,
         branch=branch,
+        committed_at=committed_at,
         internal_only=internal_only,
         archy_version=__version__,
         overall=score.overall,
@@ -166,6 +174,13 @@ def has_mixed_scopes(rows: list[HistoryRow]) -> bool:
     return {True, False} <= {r.internal_only for r in rows}
 
 
+def seed_advice(history_path: Path, *, internal_only: bool) -> str:
+    """How a CLI caller seeds the baseline the gate found missing."""
+    project = shlex.quote(str(history_path.parent.parent))
+    flag = "--internal-only" if internal_only else "--all"
+    return f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+
+
 def score_gate(
     history_path: Path,
     current: float,
@@ -176,7 +191,9 @@ def score_gate(
 ) -> dict:
     """Prefer a known scope match, even when a legacy row is newer.
 
-    `record` says the caller is about to append this score, which seeds the scope.
+    `record` says the caller will append this score if the gate passes, which
+    seeds the scope. A failing score is not appended: it would be the next run's
+    baseline, and the same command on the same tree would pass (#1908).
 
     Legacy fallback preserves old histories, with the uncertainty on the wire.
     """
@@ -184,11 +201,12 @@ def score_gate(
     previous = _baseline_row(rows, internal_only)
 
     scope = "internal-only" if internal_only else "all modules"
-    project = shlex.quote(str(history_path.parent.parent))
-    flag = "--internal-only" if internal_only else "--all"
-    advice = f"Run `archy score {flag} --record -- {project}` to seed the baseline."
+    advice = seed_advice(history_path, internal_only=internal_only)
 
-    if record:
+    delta = current - previous.overall if previous is not None else None
+    passed = _passes(delta, tolerance, seeds=record or not rows)
+
+    if record and passed:
         advice = "This run records one."
 
     reason = f"Compared with the most recent {scope} score."
@@ -198,29 +216,62 @@ def score_gate(
     elif previous is None:
         reason = f"{_missing_note(scope, rows, skipped)}; nothing to compare. {advice}"
 
-    delta = current - previous.overall if previous is not None else None
-    passed = not is_regression(delta, tolerance) if delta is not None else record or not rows
-    if previous is not None and previous.internal_only is None and record and not passed:
-        advice = (
-            f"Run `archy score {flag} --record -- {project}` without `--strict` "
-            "to seed the baseline."
-        )
-        reason = f"Legacy baseline: scope unknown; comparison may include a scope switch. {advice}"
-
     return {
         **_previous_fields(previous),
         "current": current,
         "delta": delta,
         "tolerance": tolerance,
         "passed": passed,
-        "reason": reason,
+        "reason": reason + _unrecorded_note(record, passed),
     }
+
+
+def _passes(delta: float | None, tolerance: float, *, seeds: bool) -> bool:
+    """With nothing to compare against, a run passes only if it may seed the scope."""
+    return seeds if delta is None else not is_regression(delta, tolerance)
+
+
+def _unrecorded_note(record: bool, passed: bool) -> str:
+    return " Not recorded: the strict gate failed." if record and not passed else ""
+
+
+def ordered_rows(rows: list[HistoryRow]) -> list[HistoryRow]:
+    """Order timed rows by commit time; rows without it keep their file slots."""
+    slots = [i for i, row in enumerate(rows) if row.committed_at is not None]
+    if not slots:
+        return list(rows)
+    timed = sorted((rows[i] for i in slots), key=lambda row: _instant(row.committed_at or ""))
+    out = list(rows)
+    for slot, row in zip(slots, timed, strict=True):
+        out[slot] = row
+    return out
+
+
+def _instant(value: str) -> float:
+    try:
+        return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def commit_timestamp(path: Path, commit: str | None) -> str | None:
+    """The committed time of HEAD (or COMMIT) as UTC ISO-8601, when git knows it."""
+    if commit is None:
+        return None
+    raw = _git(path, "show", "-s", "--format=%ct", commit)
+    if raw is None:
+        return None
+    try:
+        moment = dt.datetime.fromtimestamp(int(raw), dt.timezone.utc)
+    except (ValueError, OverflowError):
+        return None
+    return moment.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _baseline_row(rows: list[HistoryRow], internal_only: bool) -> HistoryRow | None:
     """The newest row of this scope, else the newest legacy row of unknown scope."""
     for scope in (internal_only, None):
-        for row in reversed(rows):
+        for row in reversed(ordered_rows(rows)):
             if row.internal_only is scope:
                 return row
     return None
@@ -290,6 +341,7 @@ def row_to_dict(row: HistoryRow) -> dict:
         "timestamp": row.timestamp,
         "commit": row.commit,
         "branch": row.branch,
+        "committed_at": row.committed_at,
         "internal_only": row.internal_only,
         "archy_version": row.archy_version,
         "score": {
@@ -334,6 +386,7 @@ def _row_from_dict(data: object) -> HistoryRow | None:
             timestamp=timestamp,
             commit=_optional_str(top.get("commit")),
             branch=_optional_str(top.get("branch")),
+            committed_at=_optional_str(top.get("committed_at")),
             internal_only=internal_only,
             archy_version=_optional_str(top.get("archy_version")),
             overall=_as_axis(score["overall"]),

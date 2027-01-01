@@ -13,7 +13,7 @@ archy:mirrored-by baseline_at_ref -> archy.cli_history, archy.mcp_runs_check,
 from __future__ import annotations
 
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
@@ -44,7 +44,7 @@ def _never_in_a_ref(path: Path, scan: ScanOptions) -> frozenset[str]:
 
 
 @contextmanager
-def _ref_errors(ref: str, folder: Path) -> Iterator[None]:
+def _ref_errors(ref: str, folder: Path) -> Generator[None]:
     """Report a failure to scan the checkout in `folder` as one about `ref`."""
     try:
         yield

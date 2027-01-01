@@ -12,7 +12,8 @@ files, gitignored files and submodule contents, all of which the current scan re
 just the project folder, so a config or package above the project still resolves.
 
 archy:owns        RefScanError, checkout_at, without_checkout
-archy:mirrored-by RefScanError -> archy.diff_since, archy.score_compare
+archy:mirrored-by RefScanError -> archy.cli_history, archy.diff_since,
+                  archy.score_compare
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import stat
 import sys
 import tarfile
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
@@ -32,6 +33,8 @@ from archy.gitcheckout_overlay import overlay_unarchived, through_link
 from archy.gitcheckout_unfiltered import unpack_unfiltered
 from archy.gitcmd import run_git, run_git_text
 from archy.gitlog import require_commit
+from archy.layers_models import LayerConfigError
+from archy.scan_config import graph_kwargs
 
 if sys.platform != "win32":
     import fcntl
@@ -60,6 +63,15 @@ class RefScanError(ValueError):
         )
 
 
+def _excluded_by(folder: Path) -> frozenset[str]:
+    """The directory names the archy.yaml governing `folder` excludes. One that does
+    not load excludes nothing here; the scan itself reports it."""
+    try:
+        return frozenset(graph_kwargs(folder).get("ignored_dirs", frozenset()))
+    except (LayerConfigError, OSError, ValueError):
+        return frozenset()
+
+
 def without_checkout(message: str, folder: Path) -> str:
     """`message` with no path into the temporary checkout that holds `folder`."""
     top = next(
@@ -75,7 +87,7 @@ def without_checkout(message: str, folder: Path) -> str:
 
 
 @contextmanager
-def checkout_at(root: Path, ref: str) -> Iterator[Path]:
+def checkout_at(root: Path, ref: str) -> Generator[Path]:
     """The project folder `root` as it was at `ref`, inside a temporary directory.
 
     Raises ValueError when `root` is not in a git repository, `ref` is not a
@@ -90,7 +102,8 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
         top.mkdir(parents=True)
         try:
             _extract(repo, ref, top)
-            overlay_unarchived(repo, ref, top)
+            project = root.resolve().relative_to(repo.resolve())
+            overlay_unarchived(repo, ref, top, project, _excluded_by)
             _drop_absent_sparse_paths(repo, top)
         except OSError as exc:
             # A link loop in the ref's tree, for one.
@@ -99,7 +112,7 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
 
 
 @contextmanager
-def _scratch_dir() -> Iterator[Path]:
+def _scratch_dir() -> Generator[Path]:
     """A new temporary directory, removed on exit.
 
     If this run is killed, a later checkout using the same temp directory removes
@@ -153,7 +166,7 @@ def _skip_worktree_paths(repo: Path) -> Iterator[str]:
 
 
 @contextmanager
-def _held_lock(scratch: Path) -> Iterator[None]:
+def _held_lock(scratch: Path) -> Generator[None]:
     """Mark `scratch` as in use. Where locking is unavailable it is left unmarked,
     so no sweep ever removes it."""
     if sys.platform == "win32":

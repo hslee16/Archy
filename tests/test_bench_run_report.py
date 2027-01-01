@@ -11,8 +11,8 @@ import pytest
 # bench/ is not a package; append it, mirroring tests/test_agent_footprint.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import run  # ty: ignore[unresolved-import]  (added to sys.path above)
-import run_report  # ty: ignore[unresolved-import]  (added to sys.path above)
+import run  # ty: ignore[import-not-found]  (added to sys.path above)
+import run_report  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _row(name: str, overall: float = 0.5, loc: int = 1, **axes: float) -> dict:

@@ -44,9 +44,17 @@ Code plugin. Per client it writes up to three things:
    machine where an earlier version wrote that block removes it, leaving the text
    around it as it was (a rules file holding only that block is deleted).
 3. **A permission allowlist (Claude Code only)** so you are not prompted to
-   approve each of the 15 `mcp__archy__*` tools on first use. The rules it
+   approve each of the 14 read-only `mcp__archy__*` tools on first use.
+   `archy_snapshot` is left out, because running it again overwrites the
+   baseline a later `archy_diff` compares against, so Claude Code asks first:
+   expect one prompt when the agent takes its first baseline. The rules it
    added are listed in `archy-permissions.json` next to `settings.json`, so that
-   uninstall removes those and leaves any you had written yourself.
+   uninstall removes those and leaves any you had written yourself. Running
+   install again over an older one takes back the `archy_snapshot` rule that
+   one added; a rule you wrote yourself stays. With no
+   `archy-permissions.json`, archy goes by the rules present: where all of its
+   long-standing ones are allowed it takes them as its own, `archy_snapshot`
+   included, and otherwise leaves every rule as it is.
 
 It does **not** phone home, create an account, auto-update, or install the
 `archy` CLI. (If you want the `archy` command on your PATH for direct CLI use,
@@ -223,6 +231,18 @@ only archy's contribution and keeps the rest of your content (see below for what
 can change in layout). The `archy.mdc` and
 `archy.md` rule files are treated the same way. It deletes Continue's `archy.yaml`,
 which archy owns, and any instruction file that contained nothing but archy's block.
+
+A config file left holding nothing once archy's part is out (`{}`,
+`{"mcpServers": {}}`, `{"mcp": {}}`, a blank `config.toml`) is deleted. With
+`--location local` a directory below the project that this leaves empty is
+removed too, whoever made it, so install then uninstall leaves a clean project
+clean. A global uninstall removes no directory. An emptied JSON or TOML
+config that any client reaches through a link is not deleted: it is written,
+as install does, and the link stays. Uninstall cannot tell a shell that install made from one you had
+yourself, so an empty `{"mcpServers": {}}` of yours that gained archy's entry
+goes too, as does an empty `permissions.allow` in Claude's `settings.json`. A
+file holding anything else of yours, a comment in `config.toml` included, stays.
+
 Uninstall is idempotent: running it on a clean machine does nothing.
 
 It leaves a customised `archy` server entry, or an edited Continue `archy.yaml`,
@@ -241,7 +261,10 @@ A file that would not change is neither written nor listed, by install or
 uninstall, so it stays byte-for-byte. A file that does change can differ in
 layout beyond archy's part:
 
-- A JSON file is rewritten with two-space indentation.
+- A JSON file is written with the indent of its first indented line (spaces or
+  tabs) at every level, one item per line, and keeps whether it ends in a
+  newline. One with no indented line, such as a file written on a single line,
+  is laid out again with two spaces.
 - Line endings become the platform's own, so a CRLF file becomes LF on macOS and
   Linux.
 - Codex's `config.toml` is edited in place, so its comments survive install and

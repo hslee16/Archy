@@ -16,10 +16,10 @@ import pytest
 # shadow stdlib/installed imports, mirroring tests/test_diff_duplicates_score.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_score as sc  # ty: ignore[unresolved-import]  (added to sys.path above)
-import embedding_oracle_share as sh  # ty: ignore[unresolved-import]  (same)
-import embedding_oracle_stats as st  # ty: ignore[unresolved-import]  (same)
-from embedding_oracle_pairs import Pair  # ty: ignore[unresolved-import]  (same)
+import embedding_oracle_score as sc  # ty: ignore[import-not-found]  (added to sys.path above)
+import embedding_oracle_share as sh  # ty: ignore[import-not-found]  (same)
+import embedding_oracle_stats as st  # ty: ignore[import-not-found]  (same)
+from embedding_oracle_pairs import Pair  # ty: ignore[import-not-found]  (same)
 
 
 def pair(pr: str, new: str, old: str, gens: tuple[str, ...]) -> Pair:

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,7 +24,9 @@ from archy.graph import (
 )
 from archy.graph_discovery import _holds_no_package
 from archy.index import build_graph_cached
+from archy.layers_config import discover_config
 from archy.mcp_runs import run_affected, run_check, run_cycles, run_diff, run_impact, run_score
+from archy.source_files import require_enterable
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
 
@@ -154,7 +156,7 @@ def test_other_warnings_are_not_swallowed_by_the_cli_hook(project: Path, monkeyp
 
 
 @contextmanager
-def _quietly() -> Iterator[None]:
+def _quietly() -> Generator[None]:
     warnings.simplefilter("ignore")
     yield
 
@@ -220,7 +222,7 @@ def test_a_refusal_over_nothing_scanned_names_what_could_not_be_read(tmp_path: P
 
 
 @contextmanager
-def _locked(folder: Path) -> Iterator[None]:
+def _locked(folder: Path) -> Generator[None]:
     folder.mkdir()
     folder.chmod(0)
     try:
@@ -267,7 +269,9 @@ def test_a_looping_init_does_not_make_a_soft_ignored_directory_a_package(tmp_pat
     assert _holds_no_package(tmp_path) is True
 
 
-@pytest.mark.parametrize("command", ["check", "cycles", "score", "graph"])
+@pytest.mark.parametrize(
+    "command", ["check", "cycles", "score", "graph", "health", "dsm", "conventions", "duplicates"]
+)
 def test_a_root_that_cannot_be_entered_is_one_line_not_a_traceback(tmp_path: Path, command: str):
     root = tmp_path / "r"
     (root / "app").mkdir(parents=True)
@@ -285,3 +289,104 @@ def test_a_root_that_cannot_be_entered_is_one_line_not_a_traceback(tmp_path: Pat
     assert isinstance(result.exception, SystemExit), result.exception
     assert "Error: permission denied: " in result.stderr
     assert str(root.resolve()) in result.stderr or str(root) in result.stderr
+
+
+@contextmanager
+def _unenterable(directory: Path) -> Generator[Path]:
+    """`directory` with mode 0444: it can be listed, and no path under it can be reached."""
+    directory.chmod(0o444)
+    try:
+        if os.access(directory, os.X_OK):
+            pytest.skip("permissions are not enforced for this user")
+        yield directory
+    finally:
+        directory.chmod(0o755)
+
+
+def test_a_directory_that_cannot_be_entered_is_refused_by_name(tmp_path: Path):
+    """Stated by archy, not left to whichever pathlib call raises: since Python
+    3.14 `Path.exists()` answers False under such a directory (#2229)."""
+    root = tmp_path / "r"
+    (root / "app").mkdir(parents=True)
+
+    with _unenterable(root), pytest.raises(PermissionError) as refused:
+        require_enterable(root)
+
+    assert refused.value.filename == str(root)
+
+
+def test_only_a_directory_that_cannot_be_entered_is_refused(tmp_path: Path):
+    """A missing path and a file are for the caller to report in its own words."""
+    (tmp_path / "file.py").write_text("")
+
+    assert require_enterable(tmp_path) is None
+    assert require_enterable(tmp_path / "missing") is None
+    assert require_enterable(tmp_path / "file.py") is None
+
+
+def test_a_root_that_cannot_be_entered_is_refused_by_the_scan_and_the_config_search(
+    tmp_path: Path,
+):
+    root = tmp_path / "r"
+    (root / "app").mkdir(parents=True)
+    (root / "app" / "__init__.py").write_text("")
+    (root / "archy.yaml").write_text("layers:\n  app: {modules: ['app.**']}\n")
+
+    with _unenterable(root):
+        with pytest.raises(PermissionError) as scan:
+            build_graph(root)
+        with pytest.raises(PermissionError) as search:
+            discover_config(root)
+        with pytest.raises(PermissionError) as tool:
+            run_score(root, internal_only=True, record=False, strict=False, strict_tolerance=0.0)
+
+    for refused in (scan, search, tool):
+        assert Path(refused.value.filename) in {root, root.resolve()}
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["score", "{root}", "--strict"],
+        ["trend", "{root}"],
+        ["diff", "{root}"],
+        ["index", "status", "{root}"],
+        ["index", "clear", "{root}"],
+    ],
+    ids=["score-strict", "trend", "diff", "index-status", "index-clear"],
+)
+def test_a_state_directory_that_cannot_be_entered_is_refused(tmp_path: Path, args: list[str]):
+    """Since Python 3.14 a history under it read as no history, and the strict
+    gate passed with nothing to compare (#2229)."""
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "__init__.py").write_text("")
+    assert CliRunner().invoke(main, ["score", str(tmp_path), "--record"]).exit_code == 0
+    assert CliRunner().invoke(main, ["index", "sync", str(tmp_path)]).exit_code == 0
+
+    with _unenterable(tmp_path / ".archy"):
+        result = CliRunner().invoke(main, [a.format(root=tmp_path) for a in args])
+
+    assert result.exit_code == 2, result.output
+    assert "permission denied: " in result.stderr
+
+
+def test_contracts_names_the_root_it_cannot_enter(tmp_path: Path):
+    root = tmp_path / "r"
+    root.mkdir()
+
+    with _unenterable(root):
+        result = CliRunner().invoke(main, ["contracts", str(root)])
+
+    assert result.exit_code == 2, result.output
+    assert "permission denied: " in result.stderr
+
+
+def test_a_config_whose_target_cannot_be_read_is_not_no_config(tmp_path: Path):
+    """An `archy.yaml` link into a locked directory read as absent on 3.14+, so
+    `snapshot` recorded no violation with no layer rule applied (#2229)."""
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf" / "real.yaml").write_text("layers:\n  app: {modules: ['app.**']}\n")
+    (tmp_path / "archy.yaml").symlink_to("conf/real.yaml")
+
+    with _unenterable(tmp_path / "conf"), pytest.raises(PermissionError):
+        discover_config(tmp_path)

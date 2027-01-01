@@ -121,7 +121,7 @@ The study has not been done; running it is in scope for future work but out of s
 The call graph is genuinely useful data. It just is not useful as a score axis.
 
 1. **Weighted modularity.** Replace the unweighted Newman Q computation with one that weights edges by `call_count`. This refines the **existing** modularity axis rather than adding a new one. Module pairs that don't actually call each other contribute less to the community-structure signal. This is a candidate change to the modularity formula, not a new axis. Validation work: re-run the 27-project bench with call-weighted Q, check whether the orthogonality picture changes meaningfully, check whether the change shifts the project ordering in a way that tracks expert intuition.
-2. **LocAgent-style agent navigation.** Already shipped: `archy_graph_focus`, `archy_graph_summary`, `archy_graph` expose call edges so an MCP client can navigate the graph by what-calls-what. This is the LocAgent-validated use case (ACL 2025) and the original motivation for adding call extraction.
+2. **LocAgent-style agent navigation.** Already shipped: `archy_graph_focus`, `archy_graph_summary`, `archy_graph` expose call edges so an MCP client can navigate the graph by what-calls-what. This was the original motivation for adding call extraction (motivated at the time by a reading of LocAgent that #175 withdrew).
 3. **Targeted diagnostics.** `inputs.calls_per_edge` and `inputs.total_calls` are surfaced on `archy score`. A user inspecting their own project can read the number and form a judgment about whether their density is appropriate for their shape. **Diagnostic-as-context is the right home for shape-driven numbers.**
 
 None of these require adding a score axis.

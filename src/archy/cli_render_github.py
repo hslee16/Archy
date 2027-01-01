@@ -167,7 +167,8 @@ def _violation(v: Violation, level: str, tail: str, anchor: _Anchor) -> Annotati
         title="archy layer violation",
         message=(
             f"{v.source} imports {v.target}, which breaks "
-            f"{v.rule.from_layer} -> {v.rule.to_layer}{_because(v.rule.reason)}{tail}"
+            f"{v.rule.from_layer} -> {v.rule.to_layer}{_because(v.rule.reason)}"
+            f"{v.type_only_note()}{tail}"
         ),
         path=anchor.path_of(v.path),
         line=v.lines[0] if v.path and v.lines else None,
@@ -306,7 +307,7 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             _reach(v, level, "; the baseline did not have it")
             for v in result.required_violations.added
         ),
-        *(_diff_cycle(c, closing, level, anchor) for c in result.cycles.added),
+        *_diff_cycles(result, closing, level, anchor),
         *(
             _sdp(v, "warning", "; not an SDP violation in the baseline", anchor)
             for v in result.sdp_violations.added
@@ -322,6 +323,22 @@ def diff_annotations(result: DiffReport, *, strict: bool, root: Path) -> list[An
             for f in _unsuppressed_smells(result)
         ),
         *_unparsed(result.unparsed_files, anchor),
+    ]
+
+
+def _diff_cycles(
+    result: DiffReport,
+    closing: dict[frozenset[str], set[tuple[str, str]]] | None,
+    level: str,
+    anchor: _Anchor,
+) -> list[Annotation]:
+    """New cycles, then old ones that can now fail at import (#1919)."""
+    return [
+        *(_diff_cycle(c, closing, level, anchor) for c in result.cycles.added),
+        *(
+            _cycle(c, "warning", anchor, title="archy cycle now import-time")
+            for c in result.cycles.became_import_time
+        ),
     ]
 
 

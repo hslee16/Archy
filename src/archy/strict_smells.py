@@ -30,6 +30,7 @@ NO_SMELL_COMPARISON = "--strict-smells checked nothing: the smells were not comp
 
 def with_smell_findings(verdict: StrictVerdict, smells: SmellDiff | None) -> StrictVerdict:
     """`verdict` with one finding per gained smell, or the reason none could be counted."""
+    verdict = verdict.model_copy(update={"smells_gated": True})
     if verdict.refused is not None:
         return verdict
     if smells is None or not smells.compared:

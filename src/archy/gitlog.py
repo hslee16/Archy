@@ -24,21 +24,23 @@ archy:owns        ArgumentRefusal, ChangedPython, InvalidSinceError, NameStatusE
                   normalize_py_path, parse_name_status_z, refuse_files_outside,
                   require_commit, resolve_changed_paths, resolve_repo_root,
                   resolve_since_log_args, since_window_empty, tracked_links
-archy:mirrored-by NoCommitsError -> archy.cli_git, archy.health_churn,
+archy:mirrored-by ArgumentRefusal -> archy.health_churn, archy.mcp_runs_diff,
+                  NoCommitsError -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, argument_message -> archy.mcp,
                   archy.mcp_runs_diff, changed_files_since -> archy.affected_since,
                   archy.since_change, changed_python_since -> archy.health,
                   archy.since_change, git_churn -> archy.cli_git, archy.health_churn,
                   archy.refactor_lens, git_visible_python -> archy.diff_since,
                   archy.smell_diff, is_shallow_history -> archy.cli_git,
-                  archy.mcp_runs_git, no_history_phrase -> archy.cli_git,
-                  archy.health_churn, archy.hotspots, archy.refactor_lens,
-                  require_commit -> archy.gitcheckout, archy.score_compare,
-                  archy.since_change, resolve_changed_paths -> archy.cli_graph,
-                  archy.mcp_runs_graph, archy.run_all,
-                  resolve_since_log_args -> archy.cli_git, archy.coupling,
-                  archy.refactor_lens, since_window_empty -> archy.cli_git,
-                  archy.mcp_runs_git
+                  archy.health_churn, archy.mcp_runs_git,
+                  no_history_phrase -> archy.cli_git, archy.health_churn,
+                  archy.hotspots, archy.refactor_lens,
+                  require_commit -> archy.gitcheckout, archy.mcp_runs_diff,
+                  archy.score_compare, archy.since_change,
+                  resolve_changed_paths -> archy.cli_graph, archy.mcp_runs_graph,
+                  archy.run_all, resolve_since_log_args -> archy.cli_git,
+                  archy.coupling, archy.refactor_lens,
+                  since_window_empty -> archy.cli_git, archy.mcp_runs_git
 """
 
 from __future__ import annotations
@@ -56,6 +58,7 @@ from typing import NamedTuple
 
 from archy.disk_names import DiskNames, on_disk
 from archy.gitcmd import GitFailed, TextDone, git_env, run_git_text, scratch_index
+from archy.gitnested import nested_repos
 
 # Relative dates that git resolves to approximately "now". A garbage string also
 # resolves to now, so these words are the allowlist that keeps a deliberate
@@ -714,17 +717,55 @@ def git_churn(root: Path, *, since: str | None = None) -> dict[str, int] | None:
     file is undercounted and its old-path history becomes a phantom entry
     that matches no live graph node, systematically under-ranking exactly
     the files that have been reorganized.
+
+    A repository nested under ``root`` (a submodule, or an untracked clone) is
+    counted from its own log, which the enclosing one never names (#1953).
     """
     repo_root = resolve_repo_root(root)
     if repo_root is None:
         return None
-    log_stdout = _churn_log(root, repo_root, since)
+    window = resolve_since_log_args(repo_root, since) if since else ()
+    ref = since if since and _resolves_to_commit(repo_root, since) else None
+    return _churn_of(root, repo_root, window, ref)
+
+
+def _churn_of(
+    root: Path, repo_root: Path, window: tuple[str, ...], ref: str | None
+) -> dict[str, int] | None:
+    """`git_churn` with the `git log` arguments for its window, and the ref they came from."""
+    log_stdout = _churn_log(root, repo_root, window)
     if log_stdout is None:
         return None
-    return _count_churn(log_stdout, repo_root, DiskNames(root.resolve()))
+    counts = Counter(_count_churn(log_stdout, repo_root, DiskNames(root.resolve())))
+    # Added, not replaced: a directory that became a submodule has both histories.
+    for child in nested_repos(root, repo_root):
+        counts.update(_child_churn(repo_root, child, window, ref))
+    return dict(counts)
 
 
-def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
+def _child_churn(
+    repo_root: Path, child: Path, window: tuple[str, ...], ref: str | None
+) -> dict[str, int]:
+    """The churn of one nested repository; empty when it has no history to read.
+
+    A date means the same in the child. A ref names a commit of the parent: the
+    child is read from the commit recorded for it there, or, with none it holds
+    (new, moved, untracked), from that commit's date.
+    """
+    if ref is not None:
+        recorded = _gitlinks(repo_root, ref).get(child.relative_to(repo_root).as_posix())
+        if recorded is not None and _resolves_to_commit(child, recorded):
+            window, ref = (f"{recorded}..HEAD",), recorded
+        else:
+            at = _run_git(repo_root, "show", "-s", "--format=%ct", f"{ref}^{{commit}}")
+            window, ref = (f"--max-age={at.stdout.strip()}",), None
+    try:
+        return _churn_of(child, child, window, ref) or {}
+    except NoCommitsError:
+        return {}
+
+
+def _churn_log(root: Path, repo_root: Path, window: tuple[str, ...]) -> str | None:
     """The `git log --name-status` text, None when git cannot read it, or NoCommitsError."""
     # `-M` forces rename detection regardless of the user's `diff.renames`
     # config so the `R` records we rely on are always present. `-z` gives raw
@@ -739,8 +780,7 @@ def _churn_log(root: Path, repo_root: Path, since: str | None) -> str | None:
         "--name-status",
         "--format=%H",  # The commit of each entry, for `_link_commits`.
     ]
-    if since:
-        args.extend(resolve_since_log_args(repo_root, since))
+    args.extend(window)
     try:
         return run_git_text(repo_root, *args, check=True).stdout
     except GitFailed as exc:

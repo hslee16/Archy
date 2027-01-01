@@ -21,12 +21,13 @@ These are not situational. Follow them every time, whatever the task.
 
 All six are equally binding, and their order carries no priority. The first
 two come first because they go wrong quietly: a push to `main` skips review
-without any error, and a GraphQL call can exit 0 having changed nothing. The
-reasons for each are in the sections below.
+without any error, and a GraphQL call can exit 0 having changed nothing.
 
-Only the rules outside this list are judgment calls. They were learned by
-getting it wrong, and each names the failure it came from, so you can judge
-whether it applies to what you are doing rather than following it blindly.
+The hard rules above apply to every task. The rules below apply whenever the
+work is of the kind their section names. They were learned by getting it wrong,
+and where one cites the failure it came from, use that to judge edge cases.
+Where a rule below does not say which failure it came from, follow it as
+written.
 
 ## Keep the roadmap current
 
@@ -73,11 +74,25 @@ modules, two CLI renderers among them, sat outside every rule that way (#1874).
 
 **Some failures only appear in CI's environment.** The bench caches under
 `bench/cache/` are gitignored, so a test that depends on one passes locally and
-fails on the runner. Before pushing a test that touches one, run
-`mv bench/cache /tmp/bench-cache-aside`, re-run the test, then move it back.
+fails on the runner. Before pushing a test that touches one, move the cache to
+a fresh directory, re-run the test, and restore it even when the test fails:
+
+```bash
+aside=$(mktemp -d /tmp/bench-cache-aside.XXXXXX)
+mv bench/cache "$aside/cache"
+uv run pytest path/to/test.py
+mv "$aside/cache" bench/cache
+rmdir "$aside"
+```
+
+Create a fresh directory each time: if the aside path already exists, `mv`
+nests the cache inside it and moving it back restores the wrong layout. Replace
+the test path with the test that touches the cache.
 
 **Assert the invariant, not the message.** A test that checks *which*
-precondition failed is asserting a fact about your laptop.
+precondition failed is asserting a fact about your laptop. Where the message
+text is itself the contract, as with tool refusals, pin it; otherwise a test
+must not depend on which precondition failed first.
 
 **Open the failing check, never the tally.** A summary line saying "1 failed"
 tells you nothing; `main` has been broken by merging on a green-looking count.
@@ -89,7 +104,7 @@ Fetch the job's failing *step*, then its log.
 
 **Wire it to every surface in one change.** Three at the time of writing:
 
-- **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`
+- **CLI text:** the `_<cmd>_to_text` helper in `src/archy/cli_render_*.py`.
   The command wiring stays in the `src/archy/cli_*.py` command modules, which
   `src/archy/cli.py` imports to register on `main` (`mcp` alone is defined in
   `cli.py`).
@@ -126,18 +141,31 @@ to one of `archy.cli` and every `tests.*cli*` module would be a guess. Search fo
 an existing ticket by the symptom ("empty", "exits 0"), not only the mechanism:
 #556 already described the dsm case and a mechanism-worded search missed it.
 
-**mcp 2.x used to drop a tool's `ValueError` text** (#636, fixed). Expected
+**When you change a tool's error path, test mcp 2.x in its own environment.**
+mcp 2.x used to drop a tool's `ValueError` text (#636, fixed). Expected
 refusals (`ValueError` / `LookupError`, plus `LayerConfigError` and
 `ScanTooLargeError`, which subclass bare `Exception` and are named in the tuple,
 #793) are re-raised as `ToolError` at the tool boundary so the reason reaches
 agents on both majors. Pin the exact message on the direct `mcp_runs.run_*` call
-and through `_call_tool`. Reproduce the `mcp 2.x compatibility` job locally with
-its own install (`uv venv`, then
-`uv pip install -e ".[contracts]" "mcp>=2,<3" pytest pytest-snapshot`) before
-pushing a change to a tool's error path, and run `pytest -m mcp_sdk` there. The job
-runs that marker, which `tests/conftest.py` puts on every test file that touches the
-MCP surface (`tests/mcp_selection.py`), so nobody has to list a new file; the
+and through `_call_tool`. Use a separate environment so `uv run` cannot resync
+it to the locked versions:
+
+```bash
+uv venv .venv-mcp2
+uv pip install --python .venv-mcp2/bin/python -e ".[contracts]" "mcp>=2,<3" pytest pytest-snapshot
+.venv-mcp2/bin/python -c "import importlib.metadata as m; print(m.version('mcp'))"
+.venv-mcp2/bin/python -m pytest -m mcp_sdk -q
+```
+
+Confirm the installed `mcp` is 2.x before running the tests. The job runs that
+marker, which `tests/conftest.py` puts on every test file that touches the MCP
+surface (`tests/mcp_selection.py`), so nobody has to list a new file; the
 hand-written list it replaced let #843's MCP test fail on 2.x unseen.
+
+**The `import-linter range top` legs run `pytest -m import_linter`** (#1887), set
+the same way by `tests/import_linter_selection.py` on every test file that says
+"contracts". Keep code that imports import-linter or grimp in a `contracts*`
+module, or a test could reach it without being selected; a test pins that.
 
 **Bump `GRAPH_SEMANTICS` (`src/archy/scan_receipt.py`) when a change alters which
 edges or cycles an unchanged tree produces, or how those are scored.** Baselines
@@ -151,35 +179,6 @@ A green suite is not evidence a test works. Sixteen tests in this repository
 asserted something true regardless of whether the code was correct, and two of
 them were hiding a live bug: `edit_risk`'s exponent and the DSM back-edge
 predicate could both be changed with all 1,218 tests passing (#438).
-
-**Verify a test by mutating the code it covers and checking it goes red.**
-Nothing else settles it. Reading is not enough, and this is not a counsel of
-perfection: five consecutive review rounds each found a test the previous round
-had just declared sound, including tests written specifically to close this
-class of gap. `bench/mutate.py` does it in bulk, and `--since origin/main` limits it to the lines
-a branch changed; by hand is fine for one test.
-`bench/mutmut_run.py` does it with mutmut in a throwaway copy, in minutes where `mutate.py`
-takes hours, and it mutates kinds `mutate.py` has no operator for (a swapped method, a
-dropped or `None` argument, `or True`, `continue` to `break`); `--since origin/main` or
-`--files src/archy/x.py`. It needs Python 3.12+ (it makes its own environment) and a
-list of tests that fail only inside mutmut's copy, `bench/mutmut_deselect.txt`: when a run
-stops at "failed to collect stats", add the test there with the reason. On macOS some mutants
-end as a real `SIGSEGV` (exit code -11) in mutmut's forked worker, about a quarter of those in
-`cycles.py`, `coupling.py` and `score_compare.py` and most in the functions that run `git`
-(#1423); they are reported as not measured, the run exits 1, and they are not a clean result: use
-`mutate.py` for those functions. Neither `mutate.py` nor `mutmut_run.py` is a CI gate (#1388).
-
-**A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
-refactor that is meant to change no output: `uv run python bench/equivalence.py --base
-origin/main`. It runs a catalogue of commands and `run_*` calls
-(`bench/equivalence_scenarios.json`) on a clean `git worktree` of the base ref and on
-the working tree, with the hash seed pinned and only the checkout paths normalised,
-and diffs stdout (a call's `model_dump_json`), stderr and exit code. It refuses a run
-where every scenario errors, because two identical usage texts match vacuously, and it
-lists the scenarios that did not reach a result. A match proves identical output on
-those inputs and nothing about branches no scenario reaches, so add the scenario that
-reaches the branch you touched before trusting it. After changing the harness or the
-catalogue, run it with `--canary`: it must report one deliberate behaviour change.
 
 The three shapes, each of which shipped here:
 
@@ -199,6 +198,32 @@ The three shapes, each of which shipped here:
   structurally zero. **Assert the fixture exercises the thing before asserting
   the outcome**, or the test quietly stops testing when the fixture drifts.
 
+### Mutation tools
+
+**Verify a test by mutating the code it covers and checking it goes red.**
+Nothing else settles it. Reading is not enough, and this is not a counsel of
+perfection: five consecutive review rounds each found a test the previous round
+had just declared sound, including tests written specifically to close this
+class of gap. `bench/mutate.py` does it in bulk:
+`uv run python bench/mutate.py --since origin/main` limits it to the lines a
+branch changed, and `uv run python bench/mutate.py --files src/archy/x.py`
+covers named files; by hand is fine for one test. `bench/mutmut_run.py` does it
+with mutmut in a throwaway copy, in minutes where `mutate.py` takes hours, and
+it mutates kinds `mutate.py` has no operator for (a swapped method, a dropped or
+`None` argument, `or True`, `continue` to `break`): run
+`uv run python bench/mutmut_run.py --since origin/main` or
+`uv run python bench/mutmut_run.py --files src/archy/x.py`. It needs Python
+3.12+ (it makes its own environment) and a list of tests that fail only inside
+mutmut's copy, `bench/mutmut_deselect.txt`: when a run stops at "failed to
+collect stats", add the test there with the reason. On macOS some mutants end as
+a real `SIGSEGV` (exit code -11) in mutmut's forked worker, about a quarter of
+those in `cycles.py`, `coupling.py` and `score_compare.py` and most in the
+functions that run `git` (#1423); they are reported as not measured, the run
+exits 1, and they are not a clean result: use `mutate.py` for those functions.
+Neither `mutate.py` nor `mutmut_run.py` is a CI gate (#1388).
+
+### Traps when mutating
+
 Three traps worth knowing before you mutate anything:
 
 - **An inert mutation proves nothing in either direction.** Reversing a
@@ -217,6 +242,20 @@ Three traps worth knowing before you mutate anything:
 
 Remaining known cases are filed as #440, #441 and #442.
 
+### Refactor checks
+
+**A refactor's own check is `bench/equivalence.py`.** Run it before pushing any
+refactor that is meant to change no output: `uv run python bench/equivalence.py --base
+origin/main`. It runs a catalogue of commands and `run_*` calls
+(`bench/equivalence_scenarios.json`) on a clean `git worktree` of the base ref and on
+the working tree, with the hash seed pinned and only the checkout paths normalised,
+and diffs stdout (a call's `model_dump_json`), stderr and exit code. It refuses a run
+where every scenario errors, because two identical usage texts match vacuously, and it
+lists the scenarios that did not reach a result. A match proves identical output on
+those inputs and nothing about branches no scenario reaches, so add the scenario that
+reaches the branch you touched before trusting it. After changing the harness or the
+catalogue, run it with `--canary`: it must report one deliberate behaviour change.
+
 ## Review findings
 
 Reviews here regularly find real bugs, not just style. When a round finds
@@ -232,9 +271,6 @@ tickets: #317 (duplicated empty-package setup in the CLI tests), #318 (the
 repeated Click bound-check validations), #335 (two duplicated text-renderer
 blocks in `cli.py`). **Check for an existing ticket first** - it is easy to
 file a duplicate of something a contributor is already working on.
-
-**Leave `good first issue` tickets alone.** Outside contributors pick these up;
-several have landed. Filing new ones is welcome, taking them is not.
 
 ## Measurement and benches
 

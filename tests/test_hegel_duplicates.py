@@ -217,10 +217,13 @@ def _candidates(functions) -> dict[str, list[str]]:
 
 
 def _clusters(singles: list[str], bags: dict, floor: Fraction) -> dict[frozenset, float]:
-    """Each connected cluster over the floor, with its weakest linked similarity."""
+    """Each connected cluster over the floor, with the similarity of its two
+    least alike members, linked or not (#1913)."""
     edges = [(a, b) for a, b in combinations(singles, 2) if _similarity(bags[a], bags[b]) >= floor]
     return {
-        frozenset(group): float(min(_similarity(bags[a], bags[b]) for a, b in edges if a in group))
+        frozenset(group): float(
+            min(_similarity(bags[a], bags[b]) for a, b in combinations(group, 2))
+        )
         for group in _components(edges)
     }
 
@@ -285,8 +288,8 @@ def test_near_miss_clusters_match_a_brute_force_over_all_pairs() -> None:
 
 
 def test_a_pair_exactly_on_the_similarity_floor_is_reported(tmp_path: Path) -> None:
-    short = "def f(a):\n    return a, a\n"
-    long = "def g(a):\n    a, a, a, a\n    a, a, a, a, a\n    return a, a\n"
+    short = "def f(a):\n    return a + a\n"
+    long = "def g(a):\n" + "    a\n" * 9 + "    return a + a\n"
     _write_modules(tmp_path, [[short, long]])
     modules, results = _parsed(tmp_path)
     bags = extract_token_bags((tmp_path / "app" / "m0.py").read_bytes())

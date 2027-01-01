@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import greenfield_eval  # ty: ignore[unresolved-import]  (added to sys.path above)
+import greenfield_eval  # ty: ignore[import-not-found]  (added to sys.path above)
 
 FIXTURES = Path(__file__).resolve().parent.parent / "bench/fixtures/conduit_clean"
 

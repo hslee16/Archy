@@ -55,6 +55,7 @@ class DSM(BaseModel):
     weight: Weight
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DSMEdgeName(BaseModel):
@@ -107,6 +108,10 @@ class DSMDiff(BaseModel):
     base_unparsed_files: tuple[str, ...] = ()
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
+
+
+SHOWN_GROUPS = 50
 
 
 class DSMGroupSummary(BaseModel):
@@ -155,8 +160,26 @@ class DSMSummary(BaseModel):
     cell_count: int
     group_count: int
     groups: tuple[DSMGroupSummary, ...]
+    # Left out of `groups` over MCP (#1970): communities of one module, which
+    # a count says all of, and groups past the largest `SHOWN_GROUPS`.
+    singleton_groups: int = 0
+    groups_omitted: int = 0
     back_edge_count: int
     back_edges: tuple[tuple[str, str], ...]
     cross_group_edge_count: int
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
+
+    def shortened(self) -> DSMSummary:
+        """The MCP answer. A layer of one keeps its row: it has a name."""
+        folded = self.group_by == "community"
+        named = tuple(g for g in self.groups if not folded or g.size > 1)
+        largest = sorted(range(len(named)), key=lambda n: -named[n].size)[:SHOWN_GROUPS]
+        return self.model_copy(
+            update={
+                "groups": tuple(named[n] for n in sorted(largest)),
+                "singleton_groups": len(self.groups) - len(named),
+                "groups_omitted": len(named) - len(largest),
+            }
+        )

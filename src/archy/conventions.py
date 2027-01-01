@@ -92,7 +92,7 @@ from archy.conventions_models import (
     UnparsedModule,
     camel_suffix,
 )
-from archy.graph_discovery import discover_modules, discover_with_unreadable
+from archy.graph_discovery import discover_with_unreadable
 from archy.graph_hints import suggest_files, suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
 
@@ -114,7 +114,7 @@ def compute_conventions(
     surface set: at 2 a single pair counts, which is the right default for
     a small project and noisy on a large one.
     """
-    modules = discover_modules(
+    modules, unreadable = discover_with_unreadable(
         root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
     )
     # 🔴 Partition BEFORE parsing, and report what was set aside. A census run
@@ -147,6 +147,7 @@ def compute_conventions(
         modules_scanned=len(facts),
         modules_unparsed=len(skipped),
         unparsed_modules=tuple(skipped),
+        unreadable_dirs=unreadable,
         naming=_naming_families(facts, min_count=min_family),
         surfaces=_surface_families(facts, min_count=min_family),
         gates=gates,
@@ -228,6 +229,22 @@ class _Census(NamedTuple):
     unreadable: tuple[str, ...]
 
 
+def _imports_by_module(census: _Census) -> dict[str, set[str]]:
+    """The project modules each censused module imports."""
+    aliases = _aliases(census.modules)
+    known = frozenset(census.facts.keys() | aliases.keys())
+    reexports = _reexport_maps(census.modules, known)
+    internal = {m.qualname for m in census.modules} | aliases.keys()
+    return {
+        q: {
+            aliases.get(name, name)
+            for name in _resolved_imports(g, known, reexports, internal=internal)
+        }
+        - {q}
+        for q, g in census.facts.items()
+    }
+
+
 def _collected_module_view(
     module: str, census: _Census, *, include_tests: bool, tests_option: str
 ) -> ModuleView:
@@ -235,13 +252,7 @@ def _collected_module_view(
     facts = census.facts
     f = facts[module]
     shadows = _shadow_roots(m.qualname for m in census.modules)
-    aliases = _aliases(census.modules)
-    known = frozenset(facts) | aliases.keys()
-    reexports = _reexport_maps(census.modules, known)
-    resolved = {
-        q: {aliases.get(name, name) for name in _resolved_imports(g, known, reexports)} - {q}
-        for q, g in facts.items()
-    }
+    resolved = _imports_by_module(census)
     # Complete on both sides. A "does X import Y" question is answered by the
     # presence or ABSENCE of Y here, so a partial list is worse than none.
     # When any module was unparsed, that completeness claim is false (#666).

@@ -488,7 +488,11 @@ def test_dsm_diff_bad_snapshot_is_a_clean_error(tmp_path: Path, kind: str, reaso
 
     proc = run_archy("dsm", str(project), "--diff", str(bad))
     output = proc.stdout + proc.stderr
-    message = f"{bad} is not a DSM snapshot (write one with `archy dsm --format json`): {reason}"
+    how = (
+        "write one with `archy dsm --format json`, or save what `archy_dsm` returns "
+        'with response_format="full"'
+    )
+    message = f"{bad} is not a DSM snapshot ({how}): {reason}"
 
     assert proc.returncode == 2
     assert "Traceback" not in output

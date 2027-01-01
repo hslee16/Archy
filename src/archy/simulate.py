@@ -41,11 +41,13 @@ from archy.dsm_diff import diff_dsm
 from archy.graph_assemble import internal_subgraph
 from archy.graph_hints import hint_unresolved, resolve_modules
 from archy.graph_models import Module
+from archy.layers_config import load_config
 from archy.parse_models import ParseResult
 from archy.reach import compute_propagation_cost
+from archy.scan_caveats import scan_caveats
 from archy.score import Score
 from archy.simulate_models import AppliedDelta, EdgeRef, PropagationDelta, SimulateReport
-from archy.simulate_move import move_graph
+from archy.simulate_move import carry_layers, move_graph
 from archy.simulate_rewrite import AppliedMove, Rename
 from archy.simulate_why import Change, UnmovedAxis, explain_unmoved
 
@@ -57,7 +59,7 @@ class EdgeSpec(BaseModel):
     keyword, so the field is `from_` with the wire alias `from`.
     """
 
-    model_config = ConfigDict(frozen=True, populate_by_name=True)
+    model_config = ConfigDict(frozen=True, populate_by_name=True, extra="forbid")
 
     from_: str = Field(alias="from")
     to: str
@@ -205,6 +207,12 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     )
     applied = applied.model_copy(update={"moves": start.moves})
     config_path, before_score = inputs.config_path, inputs.before_score
+    after_config = None
+    if start.moves and config_path is not None:
+        after_config, moves = carry_layers(
+            load_config(config_path, scan_root=delta.project_root), start.moves
+        )
+        applied = applied.model_copy(update={"moves": moves})
     hypo = _apply_delta(start.graph, applied)
     hypo_reach = None if start.reach is None else _apply_delta(start.reach, applied)
 
@@ -226,6 +234,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
         scan_root=delta.project_root,
         reach_graph=hypo_reach,
         call_weighted=False,
+        config=after_config,
     )
     report = compute_diff(before, after, hypothetical=True, renamed=_renamed_by(start.moves))
     summary = _simulation_summary(report, hypo, applied)
@@ -234,7 +243,8 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
     prop_after = compute_propagation_cost(hypo)[0]
 
     return SimulateReport(
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         applied=applied,
         # Both sides are live captures, so both have a score; `report`'s own
         # delta is optional only because a findings-only baseline has none.
@@ -273,8 +283,10 @@ def _apply_delta(target: nx.DiGraph, applied: AppliedDelta) -> nx.DiGraph:
         if not out.has_edge(edge.source, edge.target):
             out.add_edge(edge.source, edge.target, kinds=("import",), lines=())
         else:
-            # The edge was only under `if TYPE_CHECKING:`; the added import runs (#1585).
+            # The edge was only under `if TYPE_CHECKING:` or inside a function; the
+            # added import runs at import time (#1585, #1919).
             out[edge.source][edge.target]["type_checking_only"] = False
+            out[edge.source][edge.target]["deferred"] = False
     # An edge the graph lacks is ignored.
     out.remove_edges_from((edge.source, edge.target) for edge in applied.removed_edges)
     return out
@@ -300,7 +312,8 @@ def _resolve_delta(
 
     An edge whose endpoint matches no internal module is `unresolved`; an
     `add` of an existing edge or a `remove` of a missing edge is a no-op. An
-    `add` over an edge made only under `if TYPE_CHECKING:` is not one.
+    `add` over an edge made only under `if TYPE_CHECKING:` or only inside a
+    function is not one.
     Only genuinely applicable specs land in `added_edges` / `removed_edges`.
 
     Resolved pairs and unresolved endpoint names are both de-duplicated
@@ -331,7 +344,11 @@ def _resolve_delta(
     remove_pairs = [p for p in remove_pairs if p not in conflicts]
 
     existing = set(graph.edges())
-    at_runtime = {(u, v) for u, v in existing if not graph[u][v].get("type_checking_only")}
+    at_runtime = {
+        (u, v)
+        for u, v in existing
+        if not (graph[u][v].get("type_checking_only") or graph[u][v].get("deferred"))
+    }
     no_op_adds, added = _split_by_presence(add_pairs, at_runtime)
     removed, no_op_removes = _split_by_presence(remove_pairs, existing)
 

@@ -18,8 +18,9 @@ and attaches a one-line rationale naming which lenses fired and why.
 This is pure aggregation over the two existing primitives - no new
 analysis. It deliberately does **not** invent a cross-project absolute
 "refactor score": the ``priority`` field is a within-project normalized
-blend (each lens scaled to its own project maximum, then summed), useful
-only for ordering this project's candidates. Each row also carries the
+blend, useful only for ordering this project's candidates: the hotspot score
+over the project's largest, plus the edit risk over the larger of the
+project's largest and ``RISK_SCALE_FLOOR``, summed. Each row also carries the
 raw component signals so the caller can see the absolute numbers.
 
 Because the two normalized lens scores are *summed*, a module flagged by
@@ -81,6 +82,8 @@ _RISK_SLACK = 1e-9
 #: from the distribution on archy and eight bench projects (#880): the median
 #: row sits under 3% of the maximum, and 5% labels 4-22 modules per project.
 HOTSPOT_LABEL_FLOOR = 0.05
+# The least an edit risk is divided by in the ordering blend (see `_gather_signals`).
+RISK_SCALE_FLOOR = 0.5
 
 
 class RefactorPriority(BaseModel):
@@ -90,8 +93,10 @@ class RefactorPriority(BaseModel):
     (behavioral CC x churn), ``"edit_risk"`` (structural central+fragile),
     both, or neither for a row below both floors. ``priority`` is the
     within-project ordering blend (sum of the two lens scores each
-    normalized to the project maximum, so it ranges
-    [0, 2] with 2 meaning "top of both lenses"); it is not comparable
+    scaled by the project maximum, edit risk by no less than
+    ``RISK_SCALE_FLOOR``, so it ranges
+    from 0 to 2, and a module that tops both lenses reaches 2 only when the
+    largest edit risk is at least the floor); it is not comparable
     across projects, and a module strong on a single lens can outscore one
     that is weak on both lenses. The component fields carry the raw absolute
     signals.
@@ -171,7 +176,7 @@ class _Signals(NamedTuple):
     risky: set[str]
     candidates: set[str]
     max_hotspot: int
-    max_risk: float
+    risk_scale: float
 
 
 def _gather_signals(
@@ -195,10 +200,9 @@ def _gather_signals(
     risky = {m for m, r in edit_risk.items() if r >= min_risk - _RISK_SLACK}
     candidates = set(hotspot_by_module) | risky
 
-    # Per-lens project maxima for the normalized ordering blend. The structural
-    # maximum comes only from rows at the floor: with none, the lens contributes
-    # nothing rather than normalizing a sub-floor risk up to 1. Guarded so a
-    # single-candidate or single-lens project never divides by zero.
+    # What each lens is divided by in the ordering blend. Edit risk is already
+    # absolute, so a project whose largest is small is not stretched up to 1:
+    # that made one module reaching `min_risk` jump every priority (#1912).
     return _Signals(
         hotspots=hotspot_by_module,
         edit_risk=edit_risk,
@@ -209,7 +213,7 @@ def _gather_signals(
         risky=risky,
         candidates=candidates,
         max_hotspot=max((h.score for h in hotspots), default=0),
-        max_risk=max((edit_risk.get(m, 0.0) for m in risky), default=0.0),
+        risk_scale=max(RISK_SCALE_FLOOR, *edit_risk.values()) if edit_risk else RISK_SCALE_FLOOR,
     )
 
 
@@ -225,7 +229,7 @@ def _priority_row(module: str, signals: _Signals, *, churn_measured: bool) -> Re
         lenses.append("edit_risk")
 
     norm_h = (hs.score / signals.max_hotspot) if (hs and signals.max_hotspot) else 0.0
-    norm_r = (risk / signals.max_risk) if signals.max_risk else 0.0
+    norm_r = risk / signals.risk_scale
 
     # Path: prefer the hotspot row's path, else the graph node attribute.
     path = hs.path if hs is not None else signals.graph.nodes.get(module, {}).get("path")

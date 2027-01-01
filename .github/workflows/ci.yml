@@ -8,9 +8,17 @@ on:
 permissions:
   contents: read
 
+# A second push to a pull request cancels the first push's run (#1887). Every
+# other run (a push to main, the schedule) is alone in its group, so none is
+# cancelled and none waits: GitHub keeps only one pending run per group.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -82,14 +90,15 @@ jobs:
         run: uv run archy conventions . --emit-headers --check
 
   # The lockfile holds import-linter at the bottom of its declared range, while a
-  # fresh `pip install "archy[contracts]"` resolves the top. This runs the suite
-  # on the top, so a range widened to a minor that moves the wrapped entry points
+  # fresh `pip install "archy[contracts]"` resolves the top. This runs the tests
+  # that reach import-linter on the top, so a range widened to a minor that moves the wrapped entry points
   # fails here (#765). The range is split at Python 3.11 (#1194), so each side
   # has its own top.
   import-linter-top:
     # The 3.12 leg keeps the name `main` requires as a status check.
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -132,11 +141,16 @@ jobs:
           assert got == '${top}' or got.startswith('${top}.'), f'expected ${top}.x, got {got}'
           "
 
-      - name: Run the suite
-        run: uv run --no-sync pytest -q
+      # Only the tests that reach import-linter: `tests/conftest.py` marks every
+      # file that mentions contracts, so nobody lists one here. The rest of the
+      # suite does not depend on the import-linter version, and running it twice
+      # more cost ten runner-minutes a push (#1887).
+      - name: Run the tests that reach import-linter
+        run: uv run --no-sync pytest -m import_linter -q
 
-  # uv.lock pins the NEWEST of every dependency, so a declared floor that is too
-  # low is invisible to every other job: pyproject said tree-sitter>=0.23 while
+  # uv.lock holds one version of every dependency, at or near the newest when it
+  # was last refreshed, so a declared floor that is too low is invisible to
+  # every job on `uv sync`: pyproject said tree-sitter>=0.23 while
   # the parser imports QueryCursor, which arrived in 0.25 (#764). This installs
   # each direct dependency at its declared floor, outside the lock, asserts the
   # floor is what landed, and runs one real analysis command. Python 3.11, not
@@ -144,6 +158,7 @@ jobs:
   lowest-direct:
     name: lowest direct dependencies
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -188,6 +203,7 @@ jobs:
   mcp-2x:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:

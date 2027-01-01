@@ -47,8 +47,9 @@ def test_install_and_uninstall_use_the_variables_dirs(relocated):
     result = CliRunner().invoke(main, ["uninstall", "--target", "codex,opencode", "-y"])
 
     assert result.exit_code == 0, result.output
-    assert "archy" not in (codex_home / "config.toml").read_text(encoding="utf-8")
-    assert "archy" not in (xdg / "opencode" / "opencode.json").read_text(encoding="utf-8")
+    # Each held nothing but archy's entry, so the file goes with it (#1885).
+    assert not (codex_home / "config.toml").exists()
+    assert not (xdg / "opencode" / "opencode.json").exists()
 
 
 def test_print_config_names_the_variables_dirs(relocated):
@@ -149,7 +150,7 @@ def test_client_roots_apply_to_the_whole_install_cycle(
     removed = runner.invoke(main, ["uninstall", *targets])
     assert removed.exit_code == 0, removed.output
     for path in files.values():
-        assert "archy" not in path.read_text(encoding="utf-8")
+        assert not path.exists()  # each held archy's entry and nothing else (#1885)
     assert _files(fake.home) == []
 
 

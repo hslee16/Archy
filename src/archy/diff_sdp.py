@@ -9,10 +9,21 @@ archy:mirrored-by sdp_not_compared -> archy.cli_render_history, archy.score_comp
 
 from __future__ import annotations
 
-from archy.diff import DiffReport
+from typing import Protocol
 
 
-def sdp_not_compared(report: DiffReport) -> str | None:
+class _SdpReport(Protocol):
+    """The fields of `diff.DiffReport` read here."""
+
+    @property
+    def baseline_findings_only(self) -> bool: ...
+    @property
+    def sdp_enabled(self) -> bool | None: ...
+    @property
+    def baseline_sdp_enabled(self) -> bool | None: ...
+
+
+def sdp_not_compared(report: _SdpReport) -> str | None:
     """Why `report.sdp_violations` is empty without meaning "nothing changed", if so.
 
     Only when the baseline is known to have checked SDP: with it unknown or off there

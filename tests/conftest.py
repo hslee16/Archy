@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from archy.layers import ForbidRule, LayerConfig, LayerSpec
+from tests.import_linter_selection import uses_import_linter
 from tests.mcp_selection import uses_mcp_sdk
 
 # Paths the sdist omits (pyproject `[tool.hatch.build.targets.sdist]`, #771). A
@@ -26,12 +27,21 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
 
 @pytest.hookimpl(tryfirst=True)  # before `-m` deselects
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    selected: dict[Path, bool] = {}
+    markers: dict[Path, list[pytest.MarkDecorator]] = {}
     for item in items:
-        if item.path not in selected:
-            selected[item.path] = uses_mcp_sdk(item.path)
-        if selected[item.path]:
-            item.add_marker(pytest.mark.mcp_sdk)
+        if item.path not in markers:
+            markers[item.path] = _ci_markers(item.path)
+        for marker in markers[item.path]:
+            item.add_marker(marker)
+
+
+def _ci_markers(path: Path) -> list[pytest.MarkDecorator]:
+    """The markers a narrowed CI job selects by (#847, #1887)."""
+    picks = [
+        (uses_mcp_sdk, pytest.mark.mcp_sdk),
+        (uses_import_linter, pytest.mark.import_linter),
+    ]
+    return [marker for picked, marker in picks if picked(path)]
 
 
 @pytest.fixture

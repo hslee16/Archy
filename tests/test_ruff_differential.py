@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import ruff_differential as rd  # ty: ignore[unresolved-import]  (added to sys.path above)
+import ruff_differential as rd  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def test_compare_splits_three_ways():

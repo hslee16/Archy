@@ -921,7 +921,7 @@ def test_a_chain_that_ends_in_nothing_is_not_walked_twice(tmp_path: Path):
         walked.append(full)
         return follow(full, seen, depth)
 
-    index._follow = counting  # ty: ignore[invalid-assignment]
+    index._follow = counting
     cls = index.nodes["pkg.m", "C"]
     assert index.base_of("pkg.m", cls, cls.bases[0]) is None
     assert 10 <= len(walked) < 60

@@ -14,6 +14,7 @@ from archy.cli import (
     main,
 )
 from archy.cli_render_history import _call_weighted_modularity_prose
+from archy.mcp_runs import run_score
 from archy.score import compute_score
 from tests.cli_helpers import (
     _DELETED_NOTE,
@@ -286,124 +287,85 @@ def test_score_strict_compares_before_recording(tmp_path: Path):
     # `--strict --record` together must compare against the existing last row,
     # not against the row about to be appended (which would always tie at 0).
     project = _make_acyclic_project(tmp_path)
-    _seed_history(project, overall=0.95)
-    history_path = project / ".archy" / "history.jsonl"
-    rows_before = len(history_path.read_text().splitlines())
+    _seed_history(project, overall=0.10)
+
     result = CliRunner().invoke(
-        main,
-        [
-            "score",
-            str(project),
-            "--strict",
-            "--strict-tolerance",
-            "0.0",
-            "--record",
-        ],
+        main, ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
     )
-    assert result.exit_code == 1
-    assert result.output.count("not recorded: the strict gate failed") == 1
-    rows_after = len(history_path.read_text().splitlines())
-    assert rows_after == rows_before
+
+    assert result.exit_code == 0, result.output
+    assert "improved" in result.output
+    assert "Not recorded" not in result.output
+    assert len((project / ".archy" / "history.jsonl").read_text().splitlines()) == 2
 
 
-def test_failed_strict_record_fails_again_on_the_same_tree(tmp_path: Path):
-    """#1908: a failed gate must not become the baseline its retry compares with."""
+def test_a_failing_strict_run_records_nothing_so_it_fails_again(tmp_path: Path):
+    """Recording the failing score made it the baseline, and the same command on
+    the same tree then passed (#1908)."""
     project = _make_acyclic_project(tmp_path)
     _seed_history(project, overall=0.95)
-    args = [
-        "score",
-        str(project),
-        "--strict",
-        "--strict-tolerance",
-        "0.0",
-        "--record",
+    history = project / ".archy" / "history.jsonl"
+    before = history.read_text()
+    args = ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
+
+    first = CliRunner().invoke(main, args)
+    second = CliRunner().invoke(main, [*args, "--format", "json"])
+
+    assert (first.exit_code, second.exit_code) == (1, 1), first.output + second.output
+    assert "Not recorded: the strict gate failed." in first.output
+    assert "Not recorded" in json.loads(second.stdout)["gate"]["reason"]
+    assert history.read_text() == before
+
+
+def test_a_failing_mcp_score_records_nothing_so_it_fails_again(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    history = project / ".archy" / "history.jsonl"
+    before = history.read_text()
+
+    runs = [
+        run_score(project, internal_only=True, record=True, strict=True, strict_tolerance=0.0)
+        for _ in range(2)
     ]
-    runner = CliRunner()
 
-    first = runner.invoke(main, args)
-    second = runner.invoke(main, args)
+    for payload in runs:
+        gate = payload.model_dump()["gate"]
+        assert gate["passed"] is False
+        assert "Not recorded: the strict gate failed." in gate["reason"]
+    assert history.read_text() == before
 
-    assert (first.exit_code, second.exit_code) == (1, 1)
-    assert "not recorded: the strict gate failed" in second.output
-    history_path = project / ".archy" / "history.jsonl"
-    assert len(history_path.read_text().splitlines()) == 1
+
+def test_a_passing_mcp_score_is_recorded(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.10)
+
+    run_score(project, internal_only=True, record=True, strict=True, strict_tolerance=0.0)
+
+    assert len((project / ".archy" / "history.jsonl").read_text().splitlines()) == 2
+
+
+def test_the_same_tree_twice_reads_as_no_change(tmp_path: Path):
+    project = _make_acyclic_project(tmp_path)
+    CliRunner().invoke(main, ["score", str(project), "--record"])
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict"])
+
+    assert result.exit_code == 0, result.output
+    assert "(no change, tolerance 0.020)" in result.output
+    assert "improved" not in result.output
 
 
 def test_failed_strict_record_json_says_why_nothing_was_written(tmp_path: Path):
     project = _make_acyclic_project(tmp_path)
     _seed_history(project, overall=0.95)
+    args = ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"]
 
-    result = CliRunner().invoke(
-        main,
-        [
-            "score",
-            str(project),
-            "--strict",
-            "--strict-tolerance",
-            "0.0",
-            "--record",
-            "--format",
-            "json",
-        ],
-    )
+    failed = CliRunner().invoke(main, [*args, "--format", "json"])
+    recorded = CliRunner().invoke(main, ["score", str(project), "--record", "--format", "json"])
 
-    assert result.exit_code == 1
-    payload = json.loads(result.output)
-    assert payload["gate"]["passed"] is False
-    assert payload["record_skipped"] == "the strict gate failed"
-
-
-def test_score_strict_zero_delta_is_no_change(tmp_path: Path):
-    project = _make_acyclic_project(tmp_path)
-    runner = CliRunner()
-    assert runner.invoke(main, ["score", str(project), "--record"]).exit_code == 0
-
-    result = runner.invoke(main, ["score", str(project), "--strict"])
-
-    assert result.exit_code == 0
-    assert "no change, tolerance" in result.output
-    assert "improved +0.000" not in result.output
-
-
-def test_score_strict_delta_that_rounds_to_zero_is_no_change(tmp_path: Path):
-    project = _make_acyclic_project(tmp_path)
-    runner = CliRunner()
-    assert runner.invoke(main, ["score", str(project), "--record"]).exit_code == 0
-    history_path = project / ".archy" / "history.jsonl"
-    row = json.loads(history_path.read_text().splitlines()[0])
-    row["score"]["overall"] += 0.0004
-    history_path.write_text(json.dumps(row) + "\n")
-
-    result = runner.invoke(main, ["score", str(project), "--strict"])
-
-    assert result.exit_code == 0
-    assert "no change, tolerance" in result.output
-    assert "dropped -0.000" not in result.output
-
-
-def test_failed_strict_record_against_legacy_history_says_how_to_seed(tmp_path: Path):
-    project = _make_acyclic_project(tmp_path)
-    _seed_history(project, overall=0.95)
-
-    result = CliRunner().invoke(
-        main,
-        ["score", str(project), "--strict", "--strict-tolerance", "0.0", "--record"],
-    )
-
-    assert result.exit_code == 1
-    assert "This run records one." not in result.output
-    assert "not recorded: the strict gate failed" in result.output
-    assert (
-        f"Run `archy score --internal-only --record -- {project}` without `--strict` "
-        "to seed the baseline."
-    ) in result.output
-
-
-def test_score_record_help_names_the_strict_exception():
-    result = CliRunner().invoke(main, ["score", "--help"])
-
-    assert result.exit_code == 0
-    assert "unless the strict gate fails" in " ".join(result.output.split())
+    assert failed.exit_code == 1
+    assert json.loads(failed.output)["record_skipped"] == "the strict gate failed"
+    assert json.loads(recorded.output)["record_skipped"] is None
 
 
 def test_score_strict_json_includes_gate_block(tmp_path: Path):
@@ -613,6 +575,7 @@ def test_cycles_exclude_type_checking_json_is_an_object_with_the_count(tmp_path:
     assert payload == {
         "cycles": [],
         "excluded_type_checking_edges": 1,
+        "modules_scanned": 3,
         "namespace_gaps": [],
         "unreadable_dirs": [],
         "unparsed_files": [],
@@ -626,3 +589,34 @@ def test_cycles_archy_yaml_key_turns_exclusion_on_and_the_flag_overrides_it(tmp_
     assert on.exit_code == 0
     off = CliRunner().invoke(main, ["cycles", str(project), "--strict", "--include-type-checking"])
     assert off.exit_code == 1
+
+
+@pytest.mark.parametrize(("off", "said"), [(1e-9, "dropped by less"), (-1e-9, "improved by less")])
+def test_a_change_too_small_to_print_is_not_shown_as_a_signed_zero(
+    tmp_path: Path, off: float, said: str
+):
+    project = _make_acyclic_project(tmp_path)
+    first = CliRunner().invoke(main, ["score", str(project), "--format", "json"])
+    _seed_history(project, overall=json.loads(first.stdout)["overall"] + off)
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict"])
+
+    assert f"({said} than 0.001, tolerance" in result.output
+    assert "0.000," not in result.output
+
+
+def test_a_failing_legacy_baseline_does_not_claim_the_run_records_one(tmp_path: Path):
+    """A row with no scope is compared, the run fails, and so nothing is seeded."""
+    project = _make_acyclic_project(tmp_path)
+    _seed_history(project, overall=0.95)
+    history = project / ".archy" / "history.jsonl"
+    row = json.loads(history.read_text())
+    row.pop("internal_only", None)
+    history.write_text(json.dumps(row) + "\n")
+
+    result = CliRunner().invoke(main, ["score", str(project), "--strict", "--record"])
+
+    assert result.exit_code == 1, result.output
+    assert "scope unknown" in result.output
+    assert "This run records one." not in result.output
+    assert "archy score --internal-only --record" in result.output

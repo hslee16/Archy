@@ -56,7 +56,13 @@ from archy.diff_sets import (
     sdp_violation_set_diff,
     violation_set_diff,
 )
-from archy.diff_wire import canonical, expect_dict, expect_float, expect_int, expect_list
+from archy.diff_wire import (
+    canonical,
+    expect_dict,
+    expect_float,
+    expect_int,
+    expect_list,
+)
 from archy.layers_check import find_reach_violations, find_sdp_violations, find_violations
 from archy.layers_config import load_config
 from archy.layers_match import match_layer
@@ -68,6 +74,7 @@ from archy.layers_models import (
     SdpViolation,
     Violation,
 )
+from archy.layers_open import newly_allowed
 from archy.ratchet import (
     RulesFingerprint,
     StrictFinding,
@@ -77,6 +84,7 @@ from archy.ratchet import (
     module_paths_for,
     refuse_empty_ref,
 )
+from archy.scan_caveats import scan_caveats
 from archy.scan_receipt import (
     ScanReceipt,
     current_receipt,
@@ -88,7 +96,8 @@ from archy.score import Score, compute_score
 from archy.score_compare_models import rose
 from archy.since_change import SinceChange
 from archy.smell_compare import SmellDiff, SmellInventory, compare_smells, smells_from_raw
-from archy.state_paths import guard_state_output, read_saved, reject_forging_strings
+from archy.source_files import exists_or_refuse
+from archy.state_paths import guard_state_output, loads_finite, read_saved, reject_forging_strings
 from archy.strict_coverage import scope_fields
 
 
@@ -128,6 +137,7 @@ class Snapshot(BaseModel):
     # Files of the scanned tree that did not parse cleanly (#1329). Never written:
     # it is known for a `--since` baseline, which is scanned, and not for a file.
     unparsed_files: tuple[str, ...] = Field(default=(), exclude=True)
+    unreadable_dirs: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CapturedSnapshot(Snapshot):
@@ -156,7 +166,7 @@ class DiffReport(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     # None when the baseline has no score (a findings-only file) or scanned nothing.
-    score_delta: ScoreDelta | None
+    score_delta: ScoreDelta | None = Field(description="Current minus baseline: above 0 is better.")
     # Rendered in the summary and comparison notes. Gates only see the numbers.
     added_imports_note: str | None = Field(default=None, exclude=True)
     # True when a scored baseline scanned no module (#1240); False for findings-only files.
@@ -208,6 +218,7 @@ def take_snapshot(
     reach_graph=None,
     call_weighted: bool = True,
     score: Score | None = None,
+    config: LayerConfig | None = None,
 ) -> CapturedSnapshot:
     """Capture score, cycles, layer, SDP, and required-reach violations from a graph.
 
@@ -232,6 +243,8 @@ def take_snapshot(
     `score` is that graph's score when the caller already has it (the MCP server
     keeps one per index generation, #814); it is used as given, so it must have
     been computed from `graph` with call-weighting on.
+
+    `config` is used in place of the one read from `config_path`.
     """
     if score is None:
         score = compute_score(graph, call_weighted=call_weighted)
@@ -239,7 +252,8 @@ def take_snapshot(
     violations: tuple[Violation, ...] = ()
     sdp_violations: tuple[SdpViolation, ...] = ()
     reach_violations: tuple[ReachViolation, ...] = ()
-    config = _load_config_if_present(config_path, scan_root)
+    if config is None:
+        config = _load_config_if_present(config_path, scan_root)
     rules = None
     if config is not None:
         # The graph with externals, as `check` judges it: a `forbid` into an external
@@ -262,7 +276,8 @@ def take_snapshot(
         internal_edges=SnapshotEdges.of(graph, modules),
         rules=rules,
         receipt=current_receipt(),
-        unparsed_files=tuple(graph.graph.get("unparsed_files", ())),
+        unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
     )
 
 
@@ -357,7 +372,7 @@ def read_snapshot(path: Path) -> Snapshot | None:
     JSON that is not a snapshot raises ValueError. The message names `path`
     and the reason, and tells the caller to re-run `archy snapshot`.
     """
-    if not path.exists():
+    if not exists_or_refuse(path):
         return None
     parsed = _read_payload(path)
     try:
@@ -382,7 +397,7 @@ def _read_text(path: Path) -> str:
 
 def _json_object(path: Path, text: str) -> dict[str, object]:
     try:
-        payload = json.loads(text)
+        payload = loads_finite(text)
     except (ValueError, RecursionError) as exc:
         # An integer past the str-digit limit is a bare ValueError; nesting too
         # deep to parse is a RecursionError (#1751).
@@ -616,12 +631,33 @@ def strict_verdict(
     # A ref whose rules are unknown (`baseline_at_ref`) has no file to regenerate.
     if target is None and baseline.rules is None:
         return verdict
-    return apply_rules_fingerprint(
+    verdict = apply_rules_fingerprint(
         verdict,
         baseline.rules,
         None if config is None else RulesFingerprint.of(config),
         regenerate=regenerate,
     )
+    return _with_newly_allowed(verdict, baseline.rules, config, graph)
+
+
+def _with_newly_allowed(
+    verdict: StrictVerdict,
+    recorded: RulesFingerprint | None,
+    config: LayerConfig | None,
+    graph,
+) -> StrictVerdict:
+    """The weakening only the scanned tree shows: a package let past an open layer."""
+    if recorded is None or config is None:
+        return verdict
+    extra = tuple(
+        StrictFinding(
+            kind="rule", modules=(), edges=(), detail=f"{detail} since {verdict.baseline}"
+        )
+        for detail in newly_allowed(recorded.layers, recorded.forbid, config, graph)
+    )
+    if not extra:
+        return verdict
+    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tuple[Violation, ...]:
@@ -659,13 +695,16 @@ def _load_config_if_present(config_path: Path | None, scan_root: Path | None) ->
 
 
 def _cycle_to_dict(cycle: Cycle) -> dict[str, object]:
-    return {
+    row: dict[str, object] = {
         "modules": list(cycle.modules),
         "edges": [
             {"source": e.source, "target": e.target, "lines": list(e.lines), "path": e.path}
             for e in cycle.edges
         ],
     }
+    if cycle.import_time_known:
+        row["import_time"] = cycle.import_time
+    return row
 
 
 def _violation_to_dict(v: Violation) -> dict[str, object]:
@@ -675,6 +714,7 @@ def _violation_to_dict(v: Violation) -> dict[str, object]:
         "target": v.target,
         "lines": list(v.lines),
         "path": v.path,
+        "type_checking_only": v.type_checking_only,
     }
 
 
@@ -759,6 +799,7 @@ def _findings_cycles(raw: object) -> list[object]:
             {
                 "modules": sorted(str(m) for m in expect_list(c["modules"])),
                 "edges": sorted(expect_list(c["edges"]), key=canonical),
+                **({"import_time": c["import_time"]} if "import_time" in c else {}),
             }
             for c in (expect_dict(_strip_locations(c)) for c in expect_list(raw))
         ),
@@ -793,7 +834,10 @@ def _required_rows_without_detail(rows: object) -> list[dict[str, object]]:
 
 
 def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
+    # Written only when on, so an unchanged config keeps writing the same bytes.
+    left_out = {"type_only_left_out": True} if rules.type_only_left_out else {}
     return {
+        **left_out,
         "exclude": list(rules.exclude),
         "forbid": [[src, dst] for src, dst in rules.forbid],
         "layers": [[name, list(patterns)] for name, patterns in rules.layers],
@@ -806,13 +850,14 @@ def _rules_to_dict(rules: RulesFingerprint) -> dict[str, object]:
 
 
 def _rules_from_dict(raw: dict[str, object]) -> RulesFingerprint:
-    return RulesFingerprint.canonical(
+    rules = RulesFingerprint.canonical(
         forbid=_forbid_from_raw(raw.get("forbid", [])),
         layers=_layers_from_raw(raw.get("layers", [])),
         required=_required_from_raw(raw.get("required", [])),
         exclude=_string_tuple(raw.get("exclude", []), "exclude"),
         roots=_string_tuple(raw.get("roots", []), "roots"),
     )
+    return rules.model_copy(update={"type_only_left_out": bool(raw.get("type_only_left_out"))})
 
 
 def _forbid_from_raw(raw: object) -> list[tuple[str, str]]:
@@ -871,7 +916,12 @@ def _cycle_from_dict(d: dict[str, object]) -> Cycle:
         )
         for e in expect_list(d["edges"])
     )
-    return Cycle(modules=tuple(str(m) for m in expect_list(d["modules"])), edges=edges)
+    return Cycle(
+        modules=tuple(str(m) for m in expect_list(d["modules"])),
+        edges=edges,
+        import_time=bool(d.get("import_time", True)),
+        import_time_known="import_time" in d,
+    )
 
 
 def _violation_from_dict(d: dict[str, object]) -> Violation:
@@ -881,6 +931,7 @@ def _violation_from_dict(d: dict[str, object]) -> Violation:
         target=str(d["target"]),
         lines=tuple(expect_int(x) for x in expect_list(d.get("lines", []))),
         path=str(d.get("path", "")),
+        type_checking_only=bool(d.get("type_checking_only", False)),
     )
 
 

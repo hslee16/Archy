@@ -92,10 +92,11 @@ median 3, max 8**; only 1 of 5 was an easy 2-module cycle. The five events:
 | mkdocs | 4 | 0 → 1 | 2 |
 
 This is the bridge from the human base rate to the agent concern. Cycle introduction concentrates in
-large changes (median 7 vs 1 files), and the AI-PR literature documents agent PRs as **154% larger**
-than human PRs ([synthesis §7](AGENT_CAUSAL_REASONING_SYNTHESIS.md)). Agents push toward exactly the
-change regime where the per-change cycle rate is elevated. **This is directional, not a quantitative
-match:** 154% larger applied to the corpus median (1 `.py` file) lands around 2-3 files, still well
+large changes (median 7 vs 1 files), and one vendor's telemetry associates AI adoption with a
+**154% increase in average PR size** ([synthesis §7](AGENT_CAUSAL_REASONING_SYNTHESIS.md); vendor
+data, not a paper, and not a comparison of agent PRs with human PRs). If that holds, agents push
+toward the change regime where the per-change cycle rate is elevated. **This is directional, not a
+quantitative match:** 154% larger applied to the corpus median (1 `.py` file) lands around 2-3 files, still well
 below the 7-file median of the cycle-introducing commits here. The mechanism is "agents shift the
 distribution toward the risky tail," not "agents routinely reach the 7-file regime"; the size
 relationship is consistent across two sample sizes but, on n=5 events, the precise multiplier is not

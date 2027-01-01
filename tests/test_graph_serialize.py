@@ -98,6 +98,7 @@ def test_cc_attrs_appear_in_graph_to_dict(tmp_path: Path, pkg: Path):
 _PINNED_SHAPE = {
     "root": "/p",
     "parse_errors": [],
+    "unparsed_files": [],
     "nodes": [
         {
             "id": "pkg.a",

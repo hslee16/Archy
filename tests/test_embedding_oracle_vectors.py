@@ -17,9 +17,9 @@ np = pytest.importorskip("numpy")  # bench-only dependency: skip where it is abs
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_vectors as vec  # ty: ignore[unresolved-import]  (added to sys.path above)
-from embedding_oracle_registered import keys_sha256  # ty: ignore[unresolved-import]
-from embedding_oracle_vectors import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+import embedding_oracle_vectors as vec  # ty: ignore[import-not-found]  (added to sys.path above)
+from embedding_oracle_registered import keys_sha256  # ty: ignore[import-not-found]
+from embedding_oracle_vectors import (  # ty: ignore[import-not-found]  (added to sys.path above)
     PINS,
     POOLING,
     SHARDS,

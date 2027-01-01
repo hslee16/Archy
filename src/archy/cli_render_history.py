@@ -25,13 +25,14 @@ from archy.diff import (
     CapturedSnapshot,
     DiffReport,
 )
-from archy.diff_models import removed_of
+from archy.diff_models import CycleSetDiff, removed_of
 from archy.diff_sdp import sdp_not_compared
-from archy.graph_namespace import NamespaceGap, namespace_gap_reason
 from archy.layers_models import SdpViolation
 from archy.parse_models import format_names
+from archy.scan_caveats import NamespaceGap, namespace_gap_reason
 from archy.score import VACUOUS_SCORE_NOTE, Score
 from archy.simulate_models import SimulateReport
+from archy.smell_compare import SmellDiff
 
 
 def _call_weighted_modularity_prose(s: Score) -> str:
@@ -159,6 +160,11 @@ def _cycles_to_json(cycles: list[Cycle]) -> list[dict]:
             "type_checking_edges": c.type_checking_edges,
             "deferred_edges": c.deferred_edges,
             "import_time": c.import_time,
+            # The CLI lists every cycle whole, so nothing is ever omitted here (#1969).
+            "size": c.size,
+            "edge_count": c.edge_count,
+            "modules_omitted": c.modules_omitted,
+            "edges_omitted": c.edges_omitted,
         }
         for c in cycles
     ]
@@ -174,6 +180,7 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
     return {
         "cycles": _cycles_to_json(list(scan.cycles)),
         "excluded_type_checking_edges": scan.excluded_type_checking_edges,
+        "modules_scanned": scan.modules_scanned,
         "namespace_gaps": _namespace_gaps_to_json(scan.namespace_gaps),
         "unreadable_dirs": list(scan.unreadable_dirs),
         "unparsed_files": list(scan.unparsed_files),
@@ -250,7 +257,33 @@ def _diff_cycle_lines(result: DiffReport) -> list[str]:
         lines.append(f"  - cycle (resolved): {', '.join(c.modules)}{gone}")
     for c in cycles.grown:
         lines.append(f"  ~ cycle (now part of a larger one): {', '.join(c.modules)}")
+    for note, _, changed in _import_time_changes(cycles):
+        lines.extend(f"  ! cycle {note}: {', '.join(c.modules)}" for c in changed)
     return lines
+
+
+def _simulate_import_time_lines(cycles: CycleSetDiff) -> list[str]:
+    return [
+        line
+        for _, heading, changed in _import_time_changes(cycles)
+        for line in _added_block(heading, [f"  ! {', '.join(c.modules)}" for c in changed])
+    ]
+
+
+def _import_time_changes(cycles: CycleSetDiff) -> tuple[tuple[str, str, tuple[Cycle, ...]], ...]:
+    """What `diff` says of a changed cycle, what `simulate` heads them with, and them."""
+    return (
+        (
+            "can now fail at import time",
+            "# cycles that could then fail at import time:",
+            cycles.became_import_time,
+        ),
+        (
+            "no longer has an import-time path",
+            "# cycles that would have no import-time path:",
+            cycles.became_deferred,
+        ),
+    )
 
 
 def _diff_violation_lines(result: DiffReport) -> list[str]:
@@ -262,6 +295,7 @@ def _diff_violation_lines(result: DiffReport) -> list[str]:
     for v in violations.added:
         lines.append(
             f"  + {_location(v.path, v.lines)}{_edge_under_rule(v)}{format_names(v.names)}"
+            f"{v.type_only_note()}"
         )
     for v in violations.resolved:
         gone = _removed_suffix(removed_of((v.source, v.target), violations.removed_modules))
@@ -312,22 +346,28 @@ def _diff_sdp_lines(result: DiffReport) -> list[str]:
     return lines
 
 
+def _smell_summary(result: DiffReport, smells: SmellDiff) -> str:
+    """The `# smells:` line. It calls itself advisory only when no flag fails on it."""
+    gated = result.strict is not None and result.strict.smells_gated
+    counts = (
+        (len(smells.newly_suppressed), "newly suppressed"),
+        (len(smells.newly_unsuppressed), "no longer suppressed"),
+        (len(smells.worsened), "worsened (never fails)" if gated else "worsened"),
+    )
+    changed = "".join(f", {n} {what}" for n, what in counts if n)
+    advisory = "" if gated else " (report only, never fails the diff)"
+    return (
+        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed}{advisory}"
+    )
+
+
 def _diff_smell_lines(result: DiffReport) -> list[str]:
     smells = result.smells
     if smells is None:
         return []
     if not smells.compared:
         return ["", f"# smells: not compared, {smells.not_compared}"]
-    hidden = len(smells.newly_suppressed)
-    exposed = len(smells.newly_unsuppressed)
-    changed = (f", {hidden} newly suppressed" if hidden else "") + (
-        f", {exposed} no longer suppressed" if exposed else ""
-    )
-    lines = [
-        "",
-        f"# smells: +{len(smells.gained)} gained, -{len(smells.cleared)} cleared{changed} "
-        "(report only, never fails the diff)",
-    ]
+    lines = ["", _smell_summary(result, smells)]
     moved_in = {(m.gained_path, m.function, m.smell) for m in smells.possibly_moved}
     moved_out = {(m.cleared_path, m.function, m.smell) for m in smells.possibly_moved}
     for mark, note, findings, moved in (
@@ -341,8 +381,16 @@ def _diff_smell_lines(result: DiffReport) -> list[str]:
             + ("  (possibly moved)" if (f.path, f.function, f.smell) in moved else "")
             for f in findings
         )
+    lines.extend(_worsened_lines(smells))
     lines.extend(f"  ! not compared: {s.path}: {s.reason}" for s in smells.skipped)
     return lines
+
+
+def _worsened_lines(smells: SmellDiff) -> list[str]:
+    return [
+        f"  * {w.path}:{w.line} {w.function}: {w.smell} {w.before} -> {w.after} {w.unit}  worsened"
+        for w in smells.worsened
+    ]
 
 
 def _simulate_partial_line(a) -> str:
@@ -439,6 +487,7 @@ def _simulate_added_lines(result: SimulateReport) -> list[str]:
             "# now part of a larger cycle:",
             [f"  ~ {', '.join(c.modules)}" for c in result.cycles.grown],
         ),
+        *_simulate_import_time_lines(result.cycles),
         *_added_block(
             f"# cycle-closing edges (+{len(back)}):",
             [f"  + {e.source} -> {e.target}" for e in back],
@@ -467,7 +516,9 @@ def _edge_lines(e: CycleEdge) -> str:
 
 def _cycle_text_lines(c: Cycle, excluded: int | None) -> list[str]:
     """One cycle's block of `archy cycles` text: modules, edges, and the notes on them."""
-    kind = "" if c.import_time else " (deferred: no import-time path)"
+    kind = ""
+    if not c.import_time:
+        kind = f" ({'deferred: ' if c.deferred_edges else ''}no import-time path)"
     lines = [f"\nCycle of {len(c.modules)} module(s){kind}:"]
     lines.extend(f"  - {m}" for m in c.modules)
     lines.append("Edges:")
@@ -493,6 +544,7 @@ def _cycles_to_text(
     excluded: int | None = None,
     no_modules: str | None = None,
     namespace_gaps: tuple[NamespaceGap, ...] = (),
+    modules_scanned: int | None = None,
 ) -> str:
     """`excluded` is None when TYPE_CHECKING exclusion was off, else the edge count left out.
 
@@ -508,7 +560,8 @@ def _cycles_to_text(
     )
     warnings = _namespace_gap_lines(namespace_gaps)
     if not cycles:
-        return "\n".join([f"# No cycles found (min_size={min_size}){note}.", *warnings])
+        seen = "" if modules_scanned is None else f" in {modules_scanned} module(s)"
+        return "\n".join([f"# No cycles found{seen} (min_size={min_size}){note}.", *warnings])
     lines = [f"# {len(cycles)} cycle(s) found{note}"]
     for c in cycles:
         lines.extend(_cycle_text_lines(c, excluded))

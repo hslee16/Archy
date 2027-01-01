@@ -113,10 +113,10 @@ def test_the_graph_defaults_and_boundary_values_are_still_accepted(project: Path
     for arguments, shape in (
         ({}, {"module_count": 2, "internal_edge_count": 0}),
         ({"response_format": "full"}, {"nodes": 2, "edges": 0}),
-        (
-            {"depth": 0, "max_nodes": 1, "top_n": 1, "direction": "in"},
-            {"module_count": 2, "internal_edge_count": 0},
-        ),
+        # Each boundary value in a mode that reads it (#1964).
+        ({"top_n": 1}, {"module_count": 2, "internal_edge_count": 0}),
+        ({"focus": ["pkg"], "depth": 0, "direction": "in"}, {"nodes": 1, "edges": 0}),
+        ({"response_format": "full", "max_nodes": 2}, {"nodes": 2, "edges": 0}),
     ):
         _content, payload = _call_tool(
             create_server(), "archy_graph", {"path": str(project), **arguments}

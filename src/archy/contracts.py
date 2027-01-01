@@ -46,7 +46,7 @@ import contextlib
 import os
 import re
 import warnings
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator
 from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -55,21 +55,31 @@ import networkx as nx
 import tomli
 from pydantic import BaseModel, ConfigDict, InstanceOf, computed_field
 
-from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_copies import foreign_location, import_locations, other_copy_message
 from archy.contracts_coverage import expression_coverage
 from archy.contracts_imports import ProjectImports
+from archy.contracts_literal import (
+    Hops,
+    ScannedTree,
+    absent_edges,
+    scanned_tree,
+    type_only_imports,
+    with_literal_imports,
+)
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_sources import reject_submodule_root, unread_source
-from archy.contracts_spellings import annotated, forbidden_contracts
+from archy.contracts_spellings import annotated, forbidden_contracts, holds_by_absence
+from archy.contracts_unscanned import unscanned_dirs
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
 from archy.graph_models import LayerConfigError
 from archy.layer_spec import is_floating_pattern
 from archy.layers_check import check_external_patterns
 from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
-from archy.layers_models import ForbidRule, LayerConfig
-from archy.source_files import refusal
+from archy.layers_models import LayerConfig
+from archy.layers_open import with_open_layers
+from archy.source_files import refusal, require_enterable
 
 if TYPE_CHECKING:
     from importlinter.application.ports.reporting import Report
@@ -125,6 +135,8 @@ class ContractsResult(BaseModel):
         contracts is the same fact one step further: nothing was evaluated, so
         nothing was verified (#775).
         """
+        if any(c.unchecked for c in self.contracts):
+            return False
         return bool(self.contracts) and self.broken == 0 and self.unverifiable == 0
 
     @computed_field  # type: ignore[prop-decorator]
@@ -137,7 +149,7 @@ class ContractsResult(BaseModel):
         otherwise reads exactly like a clean codebase.
         """
         if self.contracts:
-            return None
+            return next((c.unchecked for c in self.contracts if c.unchecked), None)
         where = f" in {self.source}" if self.source else ""
         remedy = (
             "add `forbid:` rules to it"
@@ -160,7 +172,7 @@ class ContractsSourceError(ContractsConfigError):
 
 
 @contextlib.contextmanager
-def _scanning_sources() -> Iterator[None]:
+def _scanning_sources() -> Generator[None]:
     """Both module discovery and the report call grimp's native scanner."""
     try:
         yield
@@ -201,12 +213,13 @@ def run_contracts(
     """
     _require_import_linter()
     project_dir = project_dir.resolve()
+    require_enterable(project_dir)
 
     if config_filename is not None:
-        return _run_config_file(project_dir, _checked_config_path(config_filename))
+        return _run_config_file(project_dir, _checked_config_path(config_filename), graph)
     discovered = _discovered_config(project_dir)
     if discovered is not None:
-        return _run_config_file(project_dir, discovered)
+        return _run_config_file(project_dir, discovered, graph)
 
     archy_yaml_path = (
         archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
@@ -237,21 +250,24 @@ def run_contracts(
         stacklevel=2,
     )
     result = _drive_import_linter(
-        vet_dir=project_dir,
+        tree=scanned_tree(project_dir, archy_yaml_path, graph, build_graph),
         user_options=user_options,
         derived_from=str(archy_yaml_path),
     )
-    rules = _rules_of(archy_yaml_path, project_dir)
-    return result.model_copy(update={"contracts": annotated(result.contracts, notes, rules)})
+    config = _config_after_run(archy_yaml_path, project_dir)
+    rules = () if config is None else config.forbid
+    checks = annotated(result.contracts, notes, rules)
+    checks = holds_by_absence(checks, config, user_options.contracts_options)
+    return result.model_copy(update={"contracts": checks})
 
 
-def _rules_of(archy_yaml_path: Path, project_dir: Path) -> tuple[ForbidRule, ...]:
-    """The `forbid` rules, read again for their reasons once the run is over. A
-    file that changed under the run costs the reasons and not the verdict."""
+def _config_after_run(archy_yaml_path: Path, project_dir: Path) -> LayerConfig | None:
+    """`archy.yaml`, read again for reasons and layers once the run is over. A
+    file that changed under the run costs those and not the verdict."""
     try:
-        return tuple(load_config(archy_yaml_path, scan_root=project_dir).forbid)
+        return load_config(archy_yaml_path, scan_root=project_dir)
     except (LayerConfigError, OSError):
-        return ()
+        return None
 
 
 def _discovered_config(project_dir: Path) -> Path | None:
@@ -381,8 +397,11 @@ def _checked_config_path(config_filename: str | Path) -> Path:
     return config_path
 
 
-def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
-    return _drive_import_linter(vet_dir=project_dir, config_path=config_path)
+def _run_config_file(
+    project_dir: Path, config_path: Path, graph: nx.DiGraph | None
+) -> ContractsResult:
+    tree = scanned_tree(project_dir, project_dir / "archy.yaml", graph, build_graph)
+    return _drive_import_linter(tree=tree, config_path=config_path)
 
 
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
@@ -423,7 +442,7 @@ def _derive_user_options(
 
 
 @contextlib.contextmanager
-def _silenced_consoles() -> Iterator[None]:
+def _silenced_consoles() -> Generator[None]:
     """Mute import-linter's spinner and progress bar for the length of a run.
 
     Both draw on rich consoles that write to stdout when `FORCE_COLOR` is set, which
@@ -446,7 +465,7 @@ def _silenced_consoles() -> Iterator[None]:
 
 def _drive_import_linter(
     *,
-    vet_dir: Path,
+    tree: ScannedTree,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
@@ -466,6 +485,7 @@ def _drive_import_linter(
     from importlinter.domain.helpers import MissingImport
 
     # The imports above stay outside: inside, the project could shadow what they load.
+    vet_dir, hops = tree
     with ProjectImports(vet_dir) as imports:
         configuration.configure()
         prior_cwd = Path.cwd()
@@ -502,15 +522,16 @@ def _drive_import_linter(
 
         source = str(config_path) if config_path is not None else derived_from
         _reject_unreadable_contracts(report, source)
+        contracts = _contract_checks(report, hops, _root_packages(user_options))
         return ContractsResult(
             source=str(config_path) if config_path is not None else derived_from,
             derived_from_archy_yaml=config_path is None and derived_from is not None,
-            unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-            kept=int(report.kept_count),
-            broken=int(report.broken_count),
+            unscanned_dirs=unscanned_dirs(_root_packages(user_options)),
+            kept=sum(c.kept for c in contracts),
+            broken=sum(not c.kept for c in contracts),
             module_count=int(report.module_count),
             import_count=int(report.import_count),
-            contracts=_contract_checks(report),
+            contracts=contracts,
         )
 
 
@@ -530,10 +551,18 @@ def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
     raise ContractsConfigError(f"{source}: {reasons}")
 
 
-def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
+def _contract_checks(
+    report: Report, hops: Callable[[], Hops], roots: tuple[str, ...]
+) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
-    for contract, check in report.get_contracts_and_checks():
+    checks = tuple(report.get_contracts_and_checks())
+    # Read only when a contract is kept: nothing else can change.
+    found = hops() if any(check.kept for _, check in checks) else Hops()
+    missing = absent_edges(report.graph, found.pairs, roots)
+    for contract, check in checks:
         unmatched, matched_nothing = expression_coverage(contract, report.graph)
+        check = with_literal_imports(contract, check, report.graph, missing)
+        unchecked = found.unread if check.kept else ""
         contracts.append(
             ContractCheck(
                 name=str(contract.name),
@@ -545,7 +574,8 @@ def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
                     k: sorted(v, key=str) if isinstance(v, (set, frozenset)) else v
                     for k, v in check.metadata.items()
                 },
-                warnings=tuple(check.warnings),
+                warnings=(*check.warnings, *filter(None, [unchecked])),
+                unchecked=unchecked,
                 unmatched_expressions=unmatched,
                 matched_nothing=matched_nothing,
             )
@@ -566,7 +596,7 @@ def _register_contract_types(user_options: UserOptions) -> None:
     if register is not None:
         register(user_options)
     else:
-        use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
+        use_cases._register_built_in_contract_types()  # ty: ignore[missing-attribute]
 
 
 def _withhold_outside_source(exc: Exception, project_dir: Path) -> None:
@@ -639,52 +669,6 @@ def _root_packages(user_options: UserOptions) -> tuple[str, ...]:
     return (names,) if isinstance(names, str) else tuple(str(n) for n in names)
 
 
-def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
-    """Dotted names of directories grimp skips inside each regular root package.
-
-    Mirrors grimp's own rule (`adaptors/modulefinder.py`: "we won't include
-    'orphans'"): once inside a regular package, a directory with no
-    `__init__.py` is pruned together with everything below it. Reimplemented as
-    a filesystem walk because comparing against archy's graph would flag
-    tests, examples and `roots:` layouts that import-linter was never asked to
-    cover, and standalone `archy contracts` never builds that graph.
-
-    Only a directory whose subtree holds a `.py` file is reported, so a data or
-    docs directory stays quiet. A root with no `__init__.py` is a namespace
-    package and is left to import-linter. Must run inside `ProjectImports`,
-    with the roots served, so the root is located as import-linter locates it.
-    """
-    found: list[str] = []
-    for root in root_packages:
-        top = _regular_package_dir(root)
-        if top is not None:
-            found.extend(_orphan_dirs(top, root))
-    return tuple(found)
-
-
-def _regular_package_dir(root: str) -> Path | None:
-    """The directory of `root`'s `__init__.py`; None for anything but a regular package."""
-    spec = find_spec(root)
-    if spec is None or spec.origin is None:
-        return None
-    if not spec.submodule_search_locations:
-        return None
-    return Path(spec.origin).parent
-
-
-def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
-    found: list[str] = []
-    for child in sorted(p for p in directory.iterdir() if p.is_dir()):
-        if child.name.startswith(".") or child.name == "__pycache__":
-            continue
-        name = f"{dotted}.{child.name}"
-        if (child / "__init__.py").exists():
-            found.extend(_orphan_dirs(child, name))
-        elif any(child.rglob("*.py")):
-            found.append(name)
-    return found
-
-
 def _archy_yaml_to_user_options(
     archy_yaml_path: Path,
     project_dir: Path,
@@ -710,8 +694,9 @@ def _archy_yaml_to_user_options(
 
     config: LayerConfig = load_config(archy_yaml_path, scan_root=project_dir)
     _reject_floating_forbidden_layers(config)
-    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     internal_roots, external_graph = _scanned_roots(project_dir, config, graph)
+    config = with_open_layers(config, external_graph)
+    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
     # cannot take a package it cannot import as a root, which is what turned
@@ -737,14 +722,25 @@ def _archy_yaml_to_user_options(
         # "must have include_external_packages=True".
         session_options["include_external_packages"] = "True"
 
-    return UserOptions(
-        session_options=session_options,
-        contracts_options=forbidden_contracts(
-            config,
-            _engine_modules(roots, project_dir),
-            {} if notes is None else notes,
-        ),
+    contracts = forbidden_contracts(
+        config, _engine_modules(roots, project_dir), {} if notes is None else notes
     )
+    if config.forbid_exclude_type_checking_imports:
+        _ignore_type_only(contracts, external_graph, roots, project_dir)
+    return UserOptions(session_options=session_options, contracts_options=contracts)
+
+
+def _ignore_type_only(
+    contracts: list[dict[str, object]], graph: nx.DiGraph, roots: list[str], project_dir: Path
+) -> None:
+    """Have each derived contract skip the type-only imports `forbid` skips."""
+    with ProjectImports(project_dir) as imports:
+        imports.serve(roots)
+        ignored = type_only_imports(graph, roots)
+    for contract in contracts:
+        contract["ignore_imports"] = ignored
+        # The engine may not have an edge archy has, which is nothing to report.
+        contract["unmatched_ignore_imports_alerting"] = "none"
 
 
 def _pattern_roots(patterns: Iterable[str]) -> Iterator[str]:

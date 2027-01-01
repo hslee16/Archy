@@ -60,8 +60,9 @@ Before it reads an existing parse cache, archy also runs
 
 Running the command matrix records every subprocess call: each is
 `git -C <project> rev-parse ...`, `log -M [-z] --name-status --format=...`, `blame -w -p -- <file>`,
-`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others --exclude-standard -z`,
-`ls-files -v -z`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
+`diff --name-status -z -M <ref> --`, `ls-files [--cached] --others [--ignored --directory] --exclude-standard -z`,
+`ls-files -v -z`, `ls-files --stage -z`,
+`rev-parse --git-common-dir`, `ls-tree`, `show`, `config` (names of filters and hooks only) or `archive --format=tar <ref>`,
 with the arguments the test allows for each, after the global settings that stop git running a
 program the repository names (`-c core.fsmonitor=false` among them). All nine
 subcommands are actually exercised. `ls-files -v` only adds the skip-worktree tag, so
@@ -168,6 +169,9 @@ install follows your own links, as a dotfile manager needs.
 An `archy` server entry that differs from the one archy writes is yours: install
 leaves it as it is and says so (`--force` replaces it), and uninstall leaves it
 in place; the same holds for an edited Continue `archy.yaml`.
+`archy install` does not pre-approve `archy_snapshot`, the one tool that is not
+annotated read-only, and a reinstall takes back the rule an older install added
+(`test_a_reinstall_takes_back_a_snapshot_rule_archy_added`).
 `.claude/archy-permissions.json` records the allow rules install added, so
 uninstall removes only those and then deletes the record. A record that is a
 link, or not a record, is never written or deleted.
@@ -188,7 +192,8 @@ without a cache. (`test_read_only_tool_keeps_the_cache_out_of_git`,
 A comparison with a git ref also writes a temporary checkout in
 the system temp directory and deletes abandoned ones, as described above.
 `archy_score` is annotated read-only although `record=true`, which is off unless a
-call asks for it, appends one row to `.archy/history.jsonl`. A client that
+call asks for it, appends one row to `.archy/history.jsonl` (none when
+`strict=true` and the gate fails). A client that
 auto-approves read-only tools will not ask before that append.
 `archy_snapshot` additionally writes `.archy/baseline.json` and is the only tool
 not annotated read-only. A comparison with a ref runs `git diff` against a
@@ -253,6 +258,10 @@ following, and says why:
 - **`archy.yaml`** found by discovery must be a regular file of at most 1 MiB inside
   its repository. A `--config` you name yourself may live anywhere. Layer and file
   globs are limited to 512 characters.
+- **The container image** marks every directory safe for git
+  (`safe.directory '*'`), because it runs as root and a mounted checkout is the
+  host user's. git therefore reads a mounted repository's configuration there,
+  under the same switches as everywhere else (next item).
 - **git** runs with fsmonitor, hooks, external diff, textconv, signature checks and
   git-lfs, configured hooks and the repository's own filters switched off, and never fetches. A partial clone that
   is missing an object gets an error, and files that rely on a repository filter

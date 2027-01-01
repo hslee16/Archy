@@ -55,7 +55,7 @@ def test_index_sync_errors_on_oversized_scan(tmp_path: Path):
     project = _make_many_module_project(tmp_path, 5)
     (project / "archy.yaml").write_text("layers: {}\nforbid: []\nmax_modules: 2\n")
     result = CliRunner().invoke(main, ["index", "sync", str(project)])
-    assert result.exit_code != 0
+    assert result.exit_code == 2
     assert "max_modules" in result.output
 
 

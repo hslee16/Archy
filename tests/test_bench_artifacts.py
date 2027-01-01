@@ -9,17 +9,17 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import _artifacts  # ty: ignore[unresolved-import]  (added to sys.path above)
-import coupling_sweep  # ty: ignore[unresolved-import]
-import diff_duplicates_run  # ty: ignore[unresolved-import]
-import duplicates_cochange_sweep  # ty: ignore[unresolved-import]
-import duplicates_sweep  # ty: ignore[unresolved-import]
-import hotspots_sweep  # ty: ignore[unresolved-import]
-import mirror_precision  # ty: ignore[unresolved-import]
-import near_duplicates_sweep  # ty: ignore[unresolved-import]
-import orphan_modules_precision  # ty: ignore[unresolved-import]
-import reach_asymmetry_precision  # ty: ignore[unresolved-import]
-from _artifacts import refuse_artifacts  # ty: ignore[unresolved-import]
+import _artifacts  # ty: ignore[import-not-found]  (added to sys.path above)
+import coupling_sweep  # ty: ignore[import-not-found]
+import diff_duplicates_run  # ty: ignore[import-not-found]
+import duplicates_cochange_sweep  # ty: ignore[import-not-found]
+import duplicates_sweep  # ty: ignore[import-not-found]
+import hotspots_sweep  # ty: ignore[import-not-found]
+import mirror_precision  # ty: ignore[import-not-found]
+import near_duplicates_sweep  # ty: ignore[import-not-found]
+import orphan_modules_precision  # ty: ignore[import-not-found]
+import reach_asymmetry_precision  # ty: ignore[import-not-found]
+from _artifacts import refuse_artifacts  # ty: ignore[import-not-found]
 
 PROJECTS = [{"name": f"p{i}", "sha": f"s{i}"} for i in range(4)]
 

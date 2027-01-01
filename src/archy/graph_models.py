@@ -1,20 +1,26 @@
 """What a scan shares: Module, the scan-size and collision errors, and the ignored directories.
 
 archy:owns        IfPresent, LayerConfigError, Module, QualnameCollisionError,
-                  ScanTooLargeError, UnresolvedHint, effective_max_modules
+                  ScanTooLargeError, UnresolvedHint, effective_max_modules,
+                  internal_module_count
 archy:mirrored-by IfPresent -> archy.graph_discovery, archy.layers_models,
                   archy.mcp_runs_core, QualnameCollisionError -> archy.cli_app,
                   archy.graph, archy.graph_discovery, bench.edge_names_budget,
-                  effective_max_modules -> archy.graph, archy.scan_config
+                  effective_max_modules -> archy.graph, archy.scan_config,
+                  internal_module_count -> archy.cli_history, archy.cycles,
+                  archy.graph, archy.mcp_runs_check
 """
 
 from __future__ import annotations
 
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
+
+if TYPE_CHECKING:
+    import networkx as nx
 
 
 class LayerConfigError(Exception):
@@ -22,9 +28,8 @@ class LayerConfigError(Exception):
 
 
 # Longest first so `.cpython-312-….so` wins over bare `.so`.
-_EXTENSION_SUFFIXES_BY_LENGTH = cast(
-    tuple[str, ...],
-    tuple(sorted((str(suffix) for suffix in EXTENSION_SUFFIXES), key=len, reverse=True)),
+_EXTENSION_SUFFIXES_BY_LENGTH = tuple(
+    sorted((str(suffix) for suffix in EXTENSION_SUFFIXES), key=len, reverse=True)
 )
 
 
@@ -148,6 +153,14 @@ class Module(BaseModel):
     aliases: tuple[str, ...] = ()
     # Why its source is never read (not a regular file, outside the scan, too large), else None.
     skipped: str | None = None
+    # Set when a workspace had `tests` names to tell apart (#1932): the prefixes of the
+    # members this file sits in, nearest first. `tests.x` in it means the first that has it.
+    tests_homes: tuple[str, ...] = ()
+
+
+def internal_module_count(graph: nx.DiGraph) -> int:
+    """How many nodes of `graph` are internal modules, by the same rule as `internal_subgraph`."""
+    return sum(1 for _, d in graph.nodes(data=True) if not d.get("external"))
 
 
 def effective_max_modules(configured: int | None) -> int | None:

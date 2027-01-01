@@ -9,7 +9,7 @@ archy:mirrored-by is_scanning_ref -> archy.graph, archy.mcp_runs_core,
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 
@@ -17,7 +17,7 @@ _scanned_ref: ContextVar[str | None] = ContextVar("archy_scanned_ref", default=N
 
 
 @contextmanager
-def scanning_ref(ref: str) -> Iterator[None]:
+def scanning_ref(ref: str) -> Generator[None]:
     """Say `at REF` in scan warnings: a file broken there may be fine on disk now."""
     token = _scanned_ref.set(ref)
     try:

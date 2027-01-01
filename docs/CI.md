@@ -22,7 +22,7 @@ run on untrusted pull requests. Details: [SAFETY.md](SAFETY.md#repositories-you-
 archy ships a composite action you can drop into any workflow:
 
 ```yaml
-- uses: hslee16/archy@v0.73.0
+- uses: hslee16/archy@v0.74.0
   with:
     command: score      # score | check | cycles | diff | history
     path: .
@@ -44,10 +44,10 @@ Inputs (all optional unless noted):
 | `strict-tolerance` | `0.02` | `score --strict` tolerance |
 | `strict-smells` | `false` | `diff` with `strict`: also fail on a gained function smell (needs a `--with-smells` baseline) |
 | `compare-to` | _(empty)_ | `score`: a git ref; writes what was added and resolved since it, then the score change, to the job summary (needs `fetch-depth: 0`). A report: it never fails the step, replaces `strict`, and cannot be combined with `record` |
-| `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
+| `comment` | `false` | `score` with `compare-to`: also keep the report as one sticky comment on the pull request, updated in place (marker `<!-- archy-score-compare -->`). The comment it updates starts with the marker and was written by `token`'s own account: with the default token, `github-actions[bot]`; with a personal token, that account; with a GitHub App's token, which cannot name its own account, any bot. Another person's comment is never edited, and neither is one that only quotes the marker. Needs `pull-requests: write` on `token`; on a fork PR the read-only token cannot write, so it warns and the job summary still has the report |
 | `record` | `false` | `score`: append result to `.archy/history.jsonl` unless the strict gate fails. `history`: record this commit's score on the history branch (merges only; a pull request never records) |
 | `config` | (auto) | `check`: path to `archy.yaml` |
-| `python-version` | `3.10` | Python to install |
+| `python-version` | `3.12` | The Python archy is installed on and runs with. It must be one archy supports (3.10 or newer). What counts as a standard-library import follows this interpreter, so pin it if your score must not move when the default does |
 
 ## Pre-commit hook
 
@@ -56,7 +56,7 @@ Add to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/hslee16/archy
-    rev: v0.73.0
+    rev: v0.74.0
     hooks:
       - id: archy-check          # layer rules from archy.yaml
       - id: archy-score-strict   # regression gate against last same-scope score
@@ -88,4 +88,4 @@ With `diff --since REF`, the report opens with how many Python files differ from
 
 Then use the `archy-no-new-cycles` hook, or `archy diff . --strict --baseline archy-baseline.json` in CI (the Action's `command: diff`). It exits 1 on a cycle, `archy.yaml` layer violation or `required:` reach violation the baseline does not carry, names the closing import edges as `path:line`, and never fails on score. The file is sorted and has no score, line numbers or SDP violations (their instability ratios move with unrelated edits), so regenerating it after paying down debt gives a reviewable diff.
 
-What counts as new: a cycle among modules outside every baseline cycle, an existing module pulled into a cycle, or two baseline cycles merged. Shrinking or splitting a cycle passes, and so do renames, a new file joining an existing cycle, and a new import between two modules already in the same cycle. `--strict` needs `--baseline` or `--since`, and refuses `.archy/baseline.json` even when named, because `archy snapshot` and the MCP `archy_snapshot` tool overwrite it; a git ref cannot be overwritten, which is why `--since` is allowed. New findings are rare on a mature codebase (0.66% of commits in archy's own measurement), so treat this as cheap insurance that keeps the gate installed, not as a regression detector.
+What counts as new: a cycle among modules outside every baseline cycle, an existing module pulled into a cycle, or two baseline cycles merged. Shrinking or splitting a cycle passes, and so do renames, a new file joining an existing cycle, and a new import between two modules already in the same cycle. A carried cycle that now holds modules the baseline never saw still passes, but the PASS line names them (`a carried cycle holds 2 module(s) not in the baseline: ... (4 modules; the baseline's had 2)`), and `--format json` and the MCP payload list them under `strict.grown_cycles`. `--strict` needs `--baseline` or `--since`, and refuses `.archy/baseline.json` even when named, because `archy snapshot` and the MCP `archy_snapshot` tool overwrite it; a git ref cannot be overwritten, which is why `--since` is allowed. New findings are rare on a mature codebase (0.66% of commits in archy's own measurement), so treat this as cheap insurance that keeps the gate installed, not as a regression detector.

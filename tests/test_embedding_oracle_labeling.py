@@ -15,10 +15,10 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import embedding_oracle_packets as pk  # ty: ignore[unresolved-import]  (path set above)
-import embedding_oracle_pool as pool  # ty: ignore[unresolved-import]  (path set above)
-import embedding_oracle_report as rep  # ty: ignore[unresolved-import]  (path set above)
-from embedding_oracle_pairs import Pair  # ty: ignore[unresolved-import]  (path set above)
+import embedding_oracle_packets as pk  # ty: ignore[import-not-found]  (path set above)
+import embedding_oracle_pool as pool  # ty: ignore[import-not-found]  (path set above)
+import embedding_oracle_report as rep  # ty: ignore[import-not-found]  (path set above)
+from embedding_oracle_pairs import Pair  # ty: ignore[import-not-found]  (path set above)
 
 
 def _pair(i: int, gens=("B",), shape=("n", "e")) -> Pair:

@@ -1,17 +1,20 @@
 """Strongly-connected-component cycle detection over an import graph.
 
-archy:owns        Cycle, CycleEdge, CycleScan, find_cycles, scan_cycles
+archy:owns        Cycle, CycleEdge, CycleScan, find_cycles, scan_cycles, shortened
 archy:mirrored-by CycleEdge -> archy.cli_render_history, archy.diff,
                   CycleScan -> archy.cli_render_history, archy.mcp_runs_check,
-                  scan_cycles -> archy.cli_history, archy.mcp_runs_check
+                  scan_cycles -> archy.cli_history, archy.mcp_runs_check,
+                  shortened -> archy.diff_models, archy.mcp_runs_check,
+                  archy.mcp_runs_diff
 """
 
 from __future__ import annotations
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.graph_namespace import NamespaceGap
+from archy.graph_models import internal_module_count
+from archy.scan_caveats import NamespaceGap, scan_caveats
 
 
 class CycleEdge(BaseModel):
@@ -44,10 +47,56 @@ class Cycle(BaseModel):
     # is what `exclude_type_checking` does (#520).
     type_checking_edges: int = 0
     # How many of `edges` are deferred, and whether the cycle can fail at import
-    # time: False only when dropping the deferred edges leaves no cycle (#1191).
+    # time: False only when dropping the deferred and TYPE_CHECKING-only edges
+    # leaves no cycle (#1191, #1919).
     # A label and an ordering; the cycle still counts.
     deferred_edges: int = 0
     import_time: bool = True
+    # False for a cycle read from a baseline that did not record `import_time`.
+    import_time_known: bool = Field(default=True, exclude=True)
+    # `(modules, edges)` before `shortened` cut the row; None on a whole one.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def size(self) -> int:
+        """Modules in the cycle, listed or not."""
+        return self.uncut[0] if self.uncut else len(self.modules)
+
+    @computed_field
+    @property
+    def edge_count(self) -> int:
+        """Edges inside the cycle, listed or not."""
+        return self.uncut[1] if self.uncut else len(self.edges)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return self.size - len(self.modules)
+
+    @computed_field
+    @property
+    def edges_omitted(self) -> int:
+        return self.edge_count - len(self.edges)
+
+
+# What a row keeps by default where an agent reads it: a 157-module cycle is
+# 143 kB of edges, past a client's output limit (#1969).
+SHOWN_MODULES = 25
+SHOWN_EDGES = 20
+
+
+def shortened(cycle: Cycle) -> Cycle:
+    """`cycle` cut to its first modules and edges, saying how many it left out."""
+    if len(cycle.modules) <= SHOWN_MODULES and len(cycle.edges) <= SHOWN_EDGES:
+        return cycle
+    return cycle.model_copy(
+        update={
+            "uncut": (cycle.size, cycle.edge_count),
+            "modules": cycle.modules[:SHOWN_MODULES],
+            "edges": cycle.edges[:SHOWN_EDGES],
+        }
+    )
 
 
 class CycleScan(BaseModel):
@@ -63,6 +112,8 @@ class CycleScan(BaseModel):
 
     cycles: tuple[Cycle, ...]
     excluded_type_checking_edges: int = 0
+    # Internal modules looked at (#1959), so a clean result says the scan saw something.
+    modules_scanned: int = 0
     # Namespace directories the scan's imports point at but `roots:` did not name
     # (#586). A clean result next to a non-empty tuple is a graph that was never
     # joined, so it is carried on the scan rather than printed by one caller.
@@ -89,12 +140,14 @@ def scan_cycles(
     An edge any runtime import or call also supports is never excluded.
     """
     full = find_cycles(graph, min_size=min_size)
-    gaps = tuple(graph.graph.get("namespace_gaps", ()))
-    unreadable = tuple(graph.graph.get("unreadable_dirs", ()))
-    unparsed = tuple(graph.graph.get("unparsed_files", ()))
+    gaps = scan_caveats(graph).namespace_gaps
+    unreadable = scan_caveats(graph).unreadable_dirs
+    unparsed = scan_caveats(graph).unparsed_files
+    scanned = internal_module_count(graph)
     if not exclude_type_checking:
         return CycleScan(
             cycles=tuple(full),
+            modules_scanned=scanned,
             namespace_gaps=gaps,
             unreadable_dirs=unreadable,
             unparsed_files=unparsed,
@@ -106,17 +159,25 @@ def scan_cycles(
     return CycleScan(
         cycles=tuple(find_cycles(kept, min_size=min_size)),
         excluded_type_checking_edges=sum(c.type_checking_edges for c in full),
+        modules_scanned=scanned,
         namespace_gaps=gaps,
         unreadable_dirs=unreadable,
         unparsed_files=unparsed,
     )
 
 
-def _has_eager_cycle(modules: set[str], edges: list[CycleEdge]) -> bool:
-    """Is there a cycle among `modules` made only of edges that run at import time?"""
+def _has_eager_cycle(graph: nx.DiGraph, modules: set[str], edges: list[CycleEdge]) -> bool:
+    """Is there a cycle among `modules` made only of edges that run at import time?
+
+    Neither a function-level import nor one under `if TYPE_CHECKING:` does.
+    """
     eager = nx.DiGraph()
     eager.add_nodes_from(modules)
-    eager.add_edges_from((e.source, e.target) for e in edges if not e.deferred)
+    eager.add_edges_from(
+        (e.source, e.target)
+        for e in edges
+        if not (e.deferred or graph[e.source][e.target].get("type_checking_only"))
+    )
     return not nx.is_directed_acyclic_graph(eager)
 
 
@@ -157,7 +218,7 @@ def _cycle(graph: nx.DiGraph, component: set[str]) -> Cycle:
         edges=tuple(edges),
         type_checking_edges=guarded,
         deferred_edges=sum(1 for e in edges if e.deferred),
-        import_time=_has_eager_cycle(component_set, edges),
+        import_time=_has_eager_cycle(graph, component_set, edges),
     )
 
 

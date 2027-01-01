@@ -114,6 +114,13 @@ When cutting a new version (Nx.y.z):
       green job is not the same fact as a changed listing.
 - [ ] Bump `ARG ARCHY_VERSION` in the `Dockerfile` to the new version;
       `tests/test_docker_action_pins.py` fails CI if you forget.
+- [ ] Publish the release from a commit on `main` whose checks ran. The `build`
+      job in `publish.yml` waits up to 20 minutes for the checks `main` requires
+      and refuses a commit where one failed or never ran, and it refuses a
+      `workflow_dispatch` that is not on a tag (#1888).
+- [ ] Compare the three pins Dependabot does not see with upstream:
+      `MCP_PUBLISHER_VERSION` (and its sha256) in `publish.yml`, and the Claude
+      Code and Cursor CLI versions in `install-e2e.yml`.
 - [ ] Update `Current version` columns in the table above.
 - [ ] Glama: log in, navigate to https://glama.ai/mcp/servers/hslee16/archy, edit metadata to match the new tagline / short description if anything changed.
 - [ ] mcp.so / PulseMCP / official registry / awesome-mcp-servers / awesome-claude-code-toolkit: only refresh when there is a substantive change (new MCP tool, new core feature). Patch releases skip these.

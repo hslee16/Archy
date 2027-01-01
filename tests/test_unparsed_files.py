@@ -157,7 +157,7 @@ def test_a_clean_project_says_nothing_and_cycles_stays_a_list(project: Path):
 
     assert json.loads(result.stdout) == []
     assert "parse" not in result.stderr
-    assert run_cycles(project, min_size=2, internal_only=True) == []
+    assert run_cycles(project, min_size=2, internal_only=True).unparsed_files == ()
     check = CliRunner().invoke(main, ["check", str(project), "--format", "json"])
     assert json.loads(check.stdout)["unparsed_files"] == []
 

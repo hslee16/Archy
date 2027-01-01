@@ -16,7 +16,7 @@ from pathlib import Path
 # names cannot shadow stdlib/installed imports, mirroring tests/test_agent_footprint.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from q1b_score import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+from q1b_score import (  # ty: ignore[import-not-found]  (added to sys.path above)
     measure,
     score_working_tree,
 )

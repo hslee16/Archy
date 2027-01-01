@@ -24,7 +24,7 @@ from archy.cli_app import (
     main,
     path_argument,
 )
-from archy.cli_render_common import _gate_to_dict, _gate_to_text
+from archy.cli_render_common import _gate_to_dict, _gate_to_text, _unreadable_note
 from archy.cli_render_compare import _compare_to_markdown, _compare_to_text
 from archy.cli_render_depth import _depth_chain_json
 from archy.cli_render_github import diff_annotations, github_lines, inert_text
@@ -56,16 +56,18 @@ from archy.diff import (
 from archy.diff_models import depth_moved
 from archy.diff_since import baseline_at_ref
 from archy.diff_summary import summarize_diff
+from archy.gitcheckout import RefScanError
 from archy.graph import _parse_project
 from archy.graph_assemble import (
     assemble_graph,
-    internal_module_count,
     internal_subgraph,
     zero_modules_reason,
 )
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import ScanTooLargeError, internal_module_count
 from archy.history import (
     _strict_record_skipped,
+    commit_timestamp,
     git_metadata,
     read_with_skipped,
     record_warning,
@@ -75,6 +77,7 @@ from archy.history import (
 )
 from archy.history import append as append_history
 from archy.layers_config import discover_config
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import (
     graph_kwargs,
     resolve_exclude_type_checking,
@@ -120,7 +123,8 @@ from archy.trend import render_text as render_trend
     "--record",
     is_flag=True,
     help=(
-        "Append this score to .archy/history.jsonl for archy trend unless the strict gate fails."
+        "Append this score to .archy/history.jsonl for archy trend; "
+        "with --strict, only if it passes."
     ),
 )
 @click.option(
@@ -186,10 +190,10 @@ def score(
 
     gate_view = None if gate is None else _GateView(gate=gate, strict_tolerance=strict_tolerance)
     record_skipped = _strict_record_skipped(record, _gate_failed(gate))
-    recording = record and record_skipped is None
-    context = _git_for_record(path, g.graph, recording)
+    record = record and record_skipped is None
+    context = _git_for_record(path, g.graph, record)
     _echo_score(s, gate_view, fmt=fmt, graph=g, record_skipped=record_skipped)
-    if recording:
+    if record:
         _record_score(s, history_path, context, internal_only=internal_only)
     if _gate_failed(gate):
         sys.exit(1)
@@ -237,7 +241,7 @@ def _echo_comparison(path: Path, ref: str, *, fmt: str) -> None:
     if fmt == "json":
         payload = _score_to_dict(
             current.score,
-            tuple(graph.graph.get("namespace_gaps", ())),
+            scan_caveats(graph).namespace_gaps,
             unreadable_dirs=comparison.unreadable_dirs,
             unparsed_files=comparison.unparsed_files,
         )
@@ -284,14 +288,14 @@ class _GateView(BaseModel):
 def _echo_score(s, gate: _GateView | None, *, fmt: str, graph, record_skipped: str | None) -> None:
     """`graph` is the scanned one `s` was computed from."""
     scan = graph.graph
+    caveats = scan_caveats(graph)
     depth_chain = find_depth_chain(graph)
-    namespace_gaps = tuple(scan.get("namespace_gaps", ()))
     if fmt == "json":
         payload = _score_to_dict(
             s,
-            namespace_gaps,
-            unreadable_dirs=tuple(scan.get("unreadable_dirs", ())),
-            unparsed_files=tuple(scan.get("unparsed_files", ())),
+            caveats.namespace_gaps,
+            unreadable_dirs=caveats.unreadable_dirs,
+            unparsed_files=caveats.unparsed_files,
         )
         root = Path(scan["root"])
         payload["unmatched_excludes"] = list(unmatched_excludes(root, **graph_kwargs(root)))
@@ -302,12 +306,10 @@ def _echo_score(s, gate: _GateView | None, *, fmt: str, graph, record_skipped: s
             payload["gate"] = gate.as_dict()
         click.echo(json.dumps(payload, indent=2, sort_keys=True))
         return
-    click.echo(_score_to_text(s, namespace_gaps, depth_chain))
+    click.echo(_score_to_text(s, caveats.namespace_gaps, depth_chain))
     if gate is not None:
         click.echo("")
         click.echo(gate.as_text())
-    if record_skipped is not None:
-        click.echo(f"# not recorded: {record_skipped}")
 
 
 def _git_for_record(path: Path, scan: dict, record: bool) -> tuple[str | None, str | None]:
@@ -326,7 +328,14 @@ def _record_score(
 ) -> None:
     commit, branch = context
     append_history(
-        history_path, row_from_score(s, commit=commit, branch=branch, internal_only=internal_only)
+        history_path,
+        row_from_score(
+            s,
+            commit=commit,
+            branch=branch,
+            committed_at=commit_timestamp(history_path.parent.parent, commit),
+            internal_only=internal_only,
+        ),
     )
 
 
@@ -426,7 +435,7 @@ def snapshot(path: Path, out_path: Path | None, findings_only: bool, with_smells
     target = out_path or default_baseline_path(path)
     write_snapshot(snap, target, findings_only=findings_only, with_smells=with_smells)
     click.echo(f"# baseline written to {target}")
-    click.echo(_snapshot_to_text(snap))
+    click.echo(_snapshot_to_text(snap) + _unreadable_note(snap.unreadable_dirs))
 
 
 def _read_snapshot_or_exit(target: Path) -> Snapshot | None:
@@ -505,6 +514,12 @@ def _baseline_at_ref_or_exit(path: Path, ref: str, baseline_path: Path | None):
         )
     try:
         return baseline_at_ref(path, ref, _load_graph_pair, graph_kwargs)
+    except RefScanError as exc:
+        if isinstance(exc.__cause__, ScanTooLargeError):
+            # Only blame the ref for exceeding the scan limit if the working
+            # tree can be scanned. Its own refusal goes to the group handler.
+            _load_graph_pair(path)
+        raise Refusal(str(exc)) from exc
     except ValueError as exc:
         raise Refusal(str(exc)) from exc
 
@@ -662,8 +677,8 @@ def diff(
     result = compute_diff(baseline, current)
     update: dict[str, object] = {
         "summary": summarize_diff(result, g, top_n=top_n),
-        "unreadable_dirs": tuple(g.graph.get("unreadable_dirs", ())),
-        "unparsed_files": tuple(g.graph.get("unparsed_files", ())),
+        "unreadable_dirs": scan_caveats(g).unreadable_dirs,
+        "unparsed_files": scan_caveats(g).unparsed_files,
     }
     update["since_change"] = since_change(path, since)
     update["depth_chain"] = find_depth_chain(g) if depth_moved(result.score_delta) else None
@@ -776,6 +791,7 @@ def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> 
         excluded=scan.excluded_type_checking_edges if exclude else None,
         no_modules=no_modules,
         namespace_gaps=scan.namespace_gaps,
+        modules_scanned=scan.modules_scanned,
     )
 
 
@@ -824,7 +840,7 @@ def simulate(path: Path, fmt: str, **specs: tuple[str, ...]) -> None:
     if fmt == "json":
         click.echo(result.model_dump_json(indent=2))
     else:
-        click.echo(_simulate_to_text(result))
+        click.echo(_simulate_to_text(result) + _unreadable_note(result.unreadable_dirs))
 
 
 def _simulate(path: Path, specs: dict[str, tuple[str, ...]]) -> SimulateReport:

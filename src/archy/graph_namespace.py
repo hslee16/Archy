@@ -12,54 +12,20 @@ It detects and never infers: the suggested `roots:` are the namespace directorie
 themselves, which is what `roots:` expects (a root names the package directory,
 not the directory that contains it).
 
-archy:owns        NamespaceGap, find_namespace_gaps, namespace_gap_reason,
-                  read_package_dirs
-archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
-                  archy.cycles, archy.mcp_payloads,
-                  namespace_gap_reason -> archy.cli_render_history, archy.score_compare
+archy:owns        find_namespace_gaps, read_package_dirs
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+import sys
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path, PurePosixPath
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict, computed_field
 
-
-class NamespaceGap(BaseModel):
-    """An external import target that is really a namespace directory inside the scan."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    """The imported top-level name, for example `acme`."""
-    directories: tuple[str, ...]
-    """Every directory named `name` with no `__init__.py` holding scanned modules, root-relative."""
-    packages: tuple[str, ...]
-    """The names directly under those directories that hold scanned modules."""
-    importers: int
-    """How many internal modules import `name`."""
-
-    @computed_field  # type: ignore[prop-decorator]
-    @property
-    def reason(self) -> str:
-        return namespace_gap_reason(self)
-
-
-def namespace_gap_reason(gap: NamespaceGap) -> str:
-    """One line that says what is wrong and what to set, for every surface to print."""
-    n = gap.importers
-    imports = "1 import targets" if n == 1 else f"{n} modules import"
-    roots = ", ".join(gap.directories)
-    return (
-        f"{imports} `{gap.name}`, a directory with no __init__.py that contains scanned "
-        f"packages ({', '.join(gap.packages)}); it is a PEP 420 namespace, so those imports "
-        f"resolve to nothing and cycles through it are invisible. Set `roots:` in archy.yaml "
-        f"to the namespace directories themselves, not their parents: `roots: [{roots}]`"
-    )
+from archy.parse_models import ImportRef, ParseResult
+from archy.scan_caveats import NamespaceGap
 
 
 def read_package_dirs(paths: Iterable[Path]) -> frozenset[str]:
@@ -77,37 +43,69 @@ def read_package_dirs(paths: Iterable[Path]) -> frozenset[str]:
 
 
 def find_namespace_gaps(
-    graph: nx.DiGraph, disk: tuple[Path, frozenset[str]] | None = None
+    graph: nx.DiGraph,
+    parse_results: Mapping[str, ParseResult],
+    disk: tuple[Path, frozenset[str]] | None = None,
 ) -> tuple[NamespaceGap, ...]:
     """Namespace directories the scan's own imports point at, sorted by name.
 
-    A gap needs three facts at once: an internal module imports an external name,
-    a directory of that name sits above scanned modules, and it has no
-    `__init__.py`. A third-party import that no scanned directory shares a name
-    with never qualifies, however it is spelled.
+    A gap needs three facts at once: an internal module imports something below
+    an external name, a directory of that name holding it sits above scanned
+    modules, and it has no `__init__.py`. A shared name alone is not enough:
+    `tests/typing/` is not what `import typing` means (#1938), and a standard
+    library name never qualifies.
 
     `disk` is `(resolved root, read_package_dirs(...))`; given it, this reads
     nothing from disk.
     """
-    # An external node exists only because something imports it, and it has no
-    # outgoing edges, so its in-degree is its number of importers.
-    importers = {n: graph.in_degree(n) for n, d in graph.nodes(data=True) if d.get("external")}
-    if not importers:
+    external = _candidate_names(graph)
+    if not external:
         return ()
     root, package_dirs = disk or _read_disk(graph)
     by_name: dict[str, dict[str, set[str]]] = {}
-    for directory, below in _directories_holding_modules(graph, root, set(importers)).items():
+    for directory, below in _directories_holding_modules(graph, root, external).items():
         if str(root / directory) not in package_dirs:
             by_name.setdefault(PurePosixPath(directory).name, {})[directory] = below
-    return tuple(
-        NamespaceGap(
-            name=name,
-            directories=tuple(sorted(dirs)),
-            packages=tuple(sorted(set().union(*dirs.values()))),
-            importers=importers[name],
-        )
-        for name, dirs in sorted(by_name.items())
+    gaps = (_gap(graph, parse_results, name, dirs) for name, dirs in sorted(by_name.items()))
+    return tuple(gap for gap in gaps if gap.importers)
+
+
+def _candidate_names(graph: nx.DiGraph) -> set[str]:
+    """The imported names that could be a namespace directory of this project."""
+    external = (name for name, data in graph.nodes(data=True) if data.get("external"))
+    return set(external) - sys.stdlib_module_names
+
+
+def _gap(
+    graph: nx.DiGraph,
+    parse_results: Mapping[str, ParseResult],
+    name: str,
+    dirs: dict[str, set[str]],
+) -> NamespaceGap:
+    held = set().union(*dirs.values())
+    return NamespaceGap(
+        name=name,
+        directories=tuple(sorted(dirs)),
+        packages=tuple(sorted(held)),
+        importers=sum(
+            _reaches_into(parse_results.get(module), name, held)
+            for module in graph.predecessors(name)
+        ),
     )
+
+
+def _reaches_into(result: ParseResult | None, name: str, held: set[str]) -> bool:
+    """Whether one of the imports names something the directories hold below `name`."""
+    imports = result.imports if result else ()
+    return any(held.intersection(_named_below(ref, name)) for ref in imports)
+
+
+def _named_below(ref: ImportRef, name: str) -> Sequence[str]:
+    """What `ref` asks for one step below `name`: nothing for `import name`."""
+    top, *below = ref.module.split(".")
+    if top != name:  # a relative module starts with dots, so never matches
+        return ()
+    return below[:1] or ref.imported_names
 
 
 def _read_disk(graph: nx.DiGraph) -> tuple[Path, frozenset[str]]:

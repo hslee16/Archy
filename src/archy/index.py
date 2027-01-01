@@ -38,7 +38,7 @@ from archy import __version__
 from archy.graph_assemble import assemble_graph
 from archy.graph_discovery import discover_with_unreadable
 from archy.graph_models import DEFAULT_IGNORED_DIRS, Module
-from archy.graph_parse import leaf_parse, unread_parse, unreadable_parse
+from archy.graph_parse import gc_paused, leaf_parse, unread_parse, unreadable_parse
 from archy.parse_models import ParseResult
 from archy.parser import parse_file_bytes
 from archy.source_files import read_source
@@ -66,7 +66,12 @@ from archy.state_paths import guard_cache_file
 # `type_checking` and more guards set `ImportRef.type_checking` (#1827, #1828); a v11 row would
 # make an edge only a type checker follows a runtime one.
 # v13: an import's module and names are stored in NFKC (#1840).
-SCHEMA_VERSION = 13
+# v14: `shape_hash` / `size` leave layout and literal kind out (#1916).
+# v15: `ParseResult.certain_bindings` (#1935): a v14 row would validate with none.
+# v16: `ParseResult.is_plain` and `has_literal_all` (#1936): a v15 row has neither.
+# v17: a star in a subscript no longer hides the imports after it (#1937): a v16 row can lack them.
+# v18: an import under the `__main__` guard is `deferred` (#1941): a v17 row says it is not.
+SCHEMA_VERSION = 18
 
 # A vacuum rewrites the live rows, so save it for a large cache whose pages are
 # mostly free. Below this floor the freelist is cheaper to reuse on later edits.
@@ -412,29 +417,30 @@ def sync(
     results: dict[str, ParseResult] = {}
     reparsed = unchanged = 0
 
-    for module in modules:
-        unread = _skipped_source_parse(module)
-        if unread is not None:
-            # Never opened, and no cache row: its stale one is pruned below.
-            results[module.qualname] = unread
-            continue
-        probe = _probe(module.path)
-        if probe is None:
-            # The file vanished between discovery and sync (a branch switch, a
-            # concurrent edit, or the `archy mcp` watcher rebuilding mid-flight).
-            # Skip it; any stale cache row is pruned below since its path never
-            # enters current_paths.
-            continue
-        path = str(module.path)
-        current_paths.add(path)
-        synced = _sync_file(conn, existing.get(path), probe)
-        if synced is None:
-            continue
-        results[module.qualname] = synced.result
-        if synced.reused:
-            unchanged += 1
-        else:
-            reparsed += 1
+    with gc_paused():
+        for module in modules:
+            unread = _skipped_source_parse(module)
+            if unread is not None:
+                # Never opened, and no cache row: its stale one is pruned below.
+                results[module.qualname] = unread
+                continue
+            probe = _probe(module.path)
+            if probe is None:
+                # The file vanished between discovery and sync (a branch switch, a
+                # concurrent edit, or the `archy mcp` watcher rebuilding mid-flight).
+                # Skip it; any stale cache row is pruned below since its path never
+                # enters current_paths.
+                continue
+            path = str(module.path)
+            current_paths.add(path)
+            synced = _sync_file(conn, existing.get(path), probe)
+            if synced is None:
+                continue
+            results[module.qualname] = synced.result
+            if synced.reused:
+                unchanged += 1
+            else:
+                reparsed += 1
 
     stale = [p for p in existing if p not in current_paths]
     _prune(conn, stale)

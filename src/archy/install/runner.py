@@ -31,7 +31,7 @@ from archy.install.base import (
     render_plan,
     write_rendered,
 )
-from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command
+from archy.install.merge import denied_archy_permission_patterns, mcp_entry_command, nothing_left
 from archy.install.registry import all_adapters, get_adapter
 from archy.install.writer import (
     DryRunWriteSystem,
@@ -355,6 +355,7 @@ def _run_for_adapters(
     prepare: _Prepare = _prepare_uninstall if for_uninstall else _prepare_install
     prepared: list[tuple[str, tuple[str, ...], list[tuple[Path, str | None]], str | None]] = []
     errors: list[str] = []
+    plans: list[list[FileAction]] = []
     for adapter in adapters:
         plan = plan_for(
             adapter,
@@ -363,6 +364,7 @@ def _run_for_adapters(
             seed_permissions=seed_permissions,
             for_uninstall=for_uninstall,
         )
+        plans.append(plan)
         outside = _outside_project(plan, scope, project_root)
         if outside:
             # Not even read. The adapter contributes nothing, as for any refusal.
@@ -381,18 +383,53 @@ def _run_for_adapters(
     if errors and not skip_refused:
         raise InstallError("; ".join(errors))
 
+    linked = _linked_files(plans, pending) if for_uninstall else None
     return InstallResult(
         skipped=tuple(errors),
         results=tuple(
             AdapterResult(
                 adapter_id=adapter_id,
-                written=tuple(write_rendered(pairs, ws)),
+                written=tuple(write_rendered(_emptied_deleted(pairs, pending, linked), ws)),
                 notes=notes,
                 entry_command=command,
             )
             for adapter_id, notes, pairs, command in prepared
         ),
     )
+
+
+_Pairs = list[tuple[Path, str | None]]
+
+
+def _linked_files(plans: list[list[FileAction]], pending: PendingWrites) -> set[str]:
+    """The real files that some client, refused or not, reaches through a link."""
+    return {
+        pending.key(action.path) for plan in plans for action in plan if action.path.is_symlink()
+    }
+
+
+def _emptied_deleted(pairs: _Pairs, pending: PendingWrites, linked: set[str] | None) -> _Pairs:
+    """``pairs`` with the write of a file that ends up holding nothing made a delete.
+
+    Decided once per real file, from what it holds when every client has
+    stripped its part (#1885): two clients can reach one file, and a decision
+    made as each one renders either deletes a file a later client still writes
+    or writes back what an earlier one saw. A file some client reaches through
+    a link is never deleted, since that would leave the link dangling, or
+    remove the link and leave the file; it is written through, as install does.
+    """
+    if linked is None:
+        return pairs
+    return [(path, _unless_emptied(path, content, pending, linked)) for path, content in pairs]
+
+
+def _unless_emptied(
+    path: Path, content: str | None, pending: PendingWrites, linked: set[str]
+) -> str | None:
+    if content is None or pending.key(path) in linked:
+        return content
+    # Writes land in order, so the last client to strip the file decides.
+    return None if nothing_left(content, path.suffix) else content
 
 
 def run_install(
@@ -430,15 +467,40 @@ def run_uninstall(
     install seeded are the ones uninstall removes (pass it through unchanged).
     Reports the paths touched (stripped or deleted) in the same result shape.
     """
-    return _run_for_adapters(
+    ws = write_system if write_system is not None else RealWriteSystem()
+    result = _run_for_adapters(
         adapters,
         scope,
         project_root=project_root,
         seed_permissions=seed_permissions,
-        write_system=write_system,
+        write_system=ws,
         skip_refused=skip_refused,
         for_uninstall=True,
     )
+    if scope is Scope.LOCAL:
+        root = Path(os.path.abspath(local_root(project_root)))
+        _remove_emptied_dirs(result.all_paths(), root, ws)
+    return result
+
+
+def _remove_emptied_dirs(touched: list[Path], root: Path, write_system: WriteSystem) -> None:
+    """Remove the directories uninstall emptied, up to but never including ``root``.
+
+    Install makes `.cursor/rules` or `.continue/mcpServers` to hold a file, and
+    in a project an empty one left behind is clutter (#1885). Only a directory
+    below the project is tried, and only an empty one goes. A global uninstall
+    removes none: a client's own directory under home, or one a variable such
+    as `CODEX_HOME` names, is not archy's to take away.
+    """
+    for path in touched:
+        # A file that is still there keeps its directory: only an empty one goes.
+        _remove_empty_parents(path, root, write_system)
+
+
+def _remove_empty_parents(path: Path, root: Path, write_system: WriteSystem) -> None:
+    for parent in Path(os.path.abspath(path)).parents:
+        if root not in parent.parents or not write_system.remove_empty_dir(parent):
+            break
 
 
 def print_config(

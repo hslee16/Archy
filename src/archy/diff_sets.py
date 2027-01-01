@@ -61,16 +61,44 @@ def cycle_set_diff(
         return frozenset(renamed(m) for m in cycle.modules)
 
     added, gone = _added_resolved(baseline, current, lambda c: frozenset(c.modules), now)
-    larger = [frozenset(c.modules) for c in added]
-    grown = tuple(c for c in gone if any(now(c) < members for members in larger))
-    resolved = tuple(c for c in gone if c not in grown)
+    grown, resolved = _grown_resolved(added, gone, now)
     members = {m for c in resolved for m in c.modules}
+    gained, lost = _import_time_changed({now(c): c for c in baseline}, current)
     return CycleSetDiff(
+        became_import_time=gained,
+        became_deferred=lost,
         added=added,
         resolved=resolved,
         grown=grown,
         removed_modules=tuple(sorted(members & removed)),
     )
+
+
+def _import_time_changed(
+    before: dict[frozenset[str], Cycle], current: tuple[Cycle, ...]
+) -> tuple[tuple[Cycle, ...], tuple[Cycle, ...]]:
+    """The cycles on both sides that gained an import-time path, and that lost it."""
+    changed = [c for c in current if _import_time_moved(before.get(frozenset(c.modules)), c)]
+    return (
+        tuple(c for c in changed if c.import_time),
+        tuple(c for c in changed if not c.import_time),
+    )
+
+
+def _import_time_moved(was: Cycle | None, cycle: Cycle) -> bool:
+    if was is None or not was.import_time_known:
+        return False
+    return was.import_time is not cycle.import_time
+
+
+def _grown_resolved(
+    added: tuple[Cycle, ...], gone: tuple[Cycle, ...], now: Callable[[Cycle], frozenset[str]]
+) -> tuple[tuple[Cycle, ...], tuple[Cycle, ...]]:
+    """Split the baseline cycles that are gone into those inside a larger new one, and
+    those resolved."""
+    larger = [frozenset(c.modules) for c in added]
+    grown = tuple(c for c in gone if any(now(c) < members for members in larger))
+    return grown, tuple(c for c in gone if c not in grown)
 
 
 def violation_set_diff(

@@ -316,7 +316,8 @@ def _violation_added(v: Violation, hypothetical: bool) -> _Finding:
     return _Finding(
         kind="violation_added",
         modules=(v.source, v.target),
-        description=f"new layer violation: {v.source} -> {v.target} ({boundary})",
+        description=f"new layer violation: {v.source} -> {v.target} ({boundary})"
+        + v.type_only_note(),
         prompt=_violation_added_prompt(v.source, v.target, boundary, hypothetical)
         + (f" The rule's reason: {v.rule.reason}" if v.rule.reason else ""),
     )
@@ -535,6 +536,8 @@ def _smell_parts(smells: SmellDiff | None) -> list[str]:
         parts.append(f"smells newly suppressed {len(smells.newly_suppressed)}")
     if smells.newly_unsuppressed:
         parts.append(f"smells no longer suppressed {len(smells.newly_unsuppressed)}")
+    if smells.worsened:
+        parts.append(f"smells worsened {len(smells.worsened)}")
     return parts
 
 

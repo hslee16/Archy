@@ -10,16 +10,30 @@ from __future__ import annotations
 
 import asyncio
 
-from archy.install.base import TOOL_NAMES, permission_patterns
+from archy.install.base import ASKS_FIRST, TOOL_NAMES, permission_patterns
 from archy.mcp import create_server
 
 
+def _server_tools() -> list:
+    return asyncio.run(create_server().list_tools())
+
+
 def _server_tool_names() -> set[str]:
-    return {tool.name for tool in asyncio.run(create_server().list_tools())}
+    return {tool.name for tool in _server_tools()}
 
 
 def test_tool_names_match_server():
     assert set(TOOL_NAMES) == _server_tool_names()
+
+
+def test_only_the_tools_that_are_not_read_only_are_held_back():
+    """Derived from the served annotations, so the two cannot drift (#1961)."""
+    not_read_only = {
+        tool["name"]
+        for tool in (t.model_dump(by_alias=True) for t in _server_tools())
+        if not tool["annotations"]["readOnlyHint"]
+    }
+    assert not_read_only == ASKS_FIRST
 
 
 def test_tool_names_has_no_duplicates():

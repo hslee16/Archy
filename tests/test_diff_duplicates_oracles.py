@@ -16,8 +16,8 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_q1b_run.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import diff_duplicates_oracles as orc  # ty: ignore[unresolved-import]  (added to sys.path above)
-import diff_duplicates_precision as ddp  # ty: ignore[unresolved-import]  (added to sys.path above)
+import diff_duplicates_oracles as orc  # ty: ignore[import-not-found]  (added to sys.path above)
+import diff_duplicates_precision as ddp  # ty: ignore[import-not-found]  (added to sys.path above)
 
 ORIGINAL = ddp._ORIGINAL
 COPY = ORIGINAL.replace("summarize", "summarise_again")

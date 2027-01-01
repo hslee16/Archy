@@ -10,7 +10,7 @@ exception: reserializing drops every comment, so archy's table is edited as text
 and the result parsed to confirm it (#1251).
 
 archy:owns        denied_archy_permission_patterns, hold_continue_yaml, hold_json_mcp,
-                  hold_opencode_mcp, hold_toml_mcp, mcp_entry_command,
+                  hold_opencode_mcp, hold_toml_mcp, mcp_entry_command, nothing_left,
                   render_claude_permissions, render_continue_yaml, render_copilot_mcp,
                   render_json_mcp, render_opencode_mcp, render_toml_mcp,
                   strip_claude_permissions, strip_json_mcp, strip_opencode_mcp,
@@ -41,6 +41,7 @@ from archy.install.base import (
     MCP_COMMAND,
     SERVER_KEY,
     permission_patterns,
+    seeded_patterns,
 )
 from archy.install.writer import InstallError
 
@@ -181,12 +182,27 @@ def mcp_entry_command(text: str | None, suffix: str) -> str | None:
     return command if isinstance(command, str) else None
 
 
-def _dump_json(obj: JsonObj) -> str:
-    # No sort_keys: a round-trip must preserve the user's existing key order
-    # rather than reshuffle their config. Trailing newline keeps git/POSIX happy.
-    # ensure_ascii=False: the default rewrites every non-ASCII character as a
-    # \uXXXX escape, so archy install would churn lines it does not own (#538).
-    return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
+_FIRST_INDENT = re.compile(r"\n([ \t]+)\S")
+
+
+def _dump_json(obj: JsonObj, like: str | None = None) -> str:
+    """``obj`` as JSON, laid out as ``like`` is when that is a file to edit.
+
+    No sort_keys: a round-trip must preserve the user's existing key order
+    rather than reshuffle their config. ensure_ascii=False: the default rewrites
+    every non-ASCII character as a \\uXXXX escape, so archy install would churn
+    lines it does not own (#538).
+
+    A new file gets two spaces and a trailing newline. An existing one keeps its
+    indent and whether it ends in a newline, so a checked-in config is not a
+    whole-file diff after an install or an uninstall (#1885). A file with no
+    indented line (one line, say) has no indent to copy and gets two spaces.
+    """
+    if like is None or not like.strip():
+        return json.dumps(obj, indent=2, ensure_ascii=False) + "\n"
+    end = "\n" if like.endswith("\n") else ""
+    indent = _FIRST_INDENT.search(like)
+    return json.dumps(obj, indent=indent[1] if indent else 2, ensure_ascii=False) + end
 
 
 # Consume strings whole so a URL or an escaped quote cannot start a comment.
@@ -290,7 +306,7 @@ def render_json_mcp(
     """
     obj = _load_json_obj(existing, jsonc_key=servers_key if jsonc else None)
     _ensure_dict(obj, servers_key)[SERVER_KEY] = _mcp_entry()
-    return _dump_json(obj)
+    return _dump_json(obj, existing)
 
 
 def render_copilot_mcp(existing: str | None) -> str:
@@ -300,7 +316,7 @@ def render_copilot_mcp(existing: str | None) -> str:
     """
     obj = _load_json_obj(existing)
     _ensure_dict(obj, "mcpServers")[SERVER_KEY] = _copilot_entry()
-    return _dump_json(obj)
+    return _dump_json(obj, existing)
 
 
 def render_opencode_mcp(existing: str | None) -> str:
@@ -311,7 +327,7 @@ def render_opencode_mcp(existing: str | None) -> str:
     """
     obj = _load_json_obj(existing, jsonc_key="mcp")
     _ensure_dict(obj, "mcp")[SERVER_KEY] = _opencode_entry()
-    return _dump_json(obj)
+    return _dump_json(obj, existing)
 
 
 def render_continue_yaml(existing: str | None) -> str:
@@ -366,16 +382,8 @@ def denied_archy_permission_patterns(existing: str | None) -> list[str]:
     return [p for p in patterns if p in deny_set]
 
 
-def render_claude_permissions(existing: str | None) -> str:
-    """Merge archy's tool patterns into Claude's `permissions.allow` array.
-
-    Order-preserving and de-duplicating: existing entries keep their position,
-    and only archy patterns not already present are appended. Patterns the user
-    already listed in ``permissions.deny`` are left out of ``allow`` so install
-    does not override an explicit deny (#542). The plugin manifest cannot seed
-    this (Claude Code plugin constraint), which is the gap this closes.
-    """
-    obj = _load_json_obj(existing)
+def _ensure_allow_list(obj: JsonObj) -> list[object]:
+    """``permissions.allow`` in `obj`, added when missing."""
     perms = _ensure_dict(obj, "permissions")
     allow = perms.get("allow")
     if allow is None:
@@ -390,16 +398,31 @@ def render_claude_permissions(existing: str | None) -> str:
             f"invalid config: permissions.allow must be a list, "
             f"found {type(allow).__name__}; fix or remove it before installing."
         )
-    allow_list = cast(list[object], allow)
+    return cast(list[object], allow)
+
+
+def render_claude_permissions(existing: str | None, retired: frozenset[str] = frozenset()) -> str:
+    """Merge archy's tool patterns into Claude's `permissions.allow` array.
+
+    Order-preserving and de-duplicating: existing entries keep their position,
+    and only archy patterns not already present are appended. Patterns the user
+    already listed in ``permissions.deny`` are left out of ``allow`` so install
+    does not override an explicit deny (#542). The plugin manifest cannot seed
+    this (Claude Code plugin constraint), which is the gap this closes.
+    """
+    obj = _load_json_obj(existing)
+    allow_list = _ensure_allow_list(obj)
+    if retired:
+        allow_list[:] = [p for p in allow_list if not isinstance(p, str) or p not in retired]
     have = {p for p in allow_list if isinstance(p, str)}
     denied = set(denied_archy_permission_patterns(existing))
-    for pattern in permission_patterns():
+    for pattern in seeded_patterns():
         if pattern in denied:
             continue
         if pattern not in have:
             allow_list.append(pattern)
             have.add(pattern)
-    return _dump_json(obj)
+    return _dump_json(obj, existing)
 
 
 def _cut_toml_tables(lines: list[str]) -> tuple[list[str], int | None]:
@@ -547,7 +570,7 @@ def strip_json_mcp(existing: str | None, *, servers_key: str = "mcpServers") -> 
     obj = _load_json_obj(existing)
     if not _drop_server(obj, servers_key):
         return existing or ""
-    return _dump_json(obj)
+    return _dump_json(obj, existing)
 
 
 def strip_opencode_mcp(existing: str | None) -> str:
@@ -578,5 +601,35 @@ def strip_claude_permissions(existing: str | None, owned: frozenset[str] | None 
             kept = [p for p in cast(list[object], allow) if not isinstance(p, str) or p not in drop]
             if len(kept) < len(cast(list[object], allow)):
                 cast(JsonObj, permissions)["allow"] = kept
-                return _dump_json(obj)
+                return _dump_json(_without_empty_allow(obj), existing)
     return existing or ""
+
+
+def _without_empty_allow(obj: JsonObj) -> JsonObj:
+    """``obj`` less a ``permissions.allow`` that holds nothing, and the table with it.
+
+    Install adds both when they are missing, so leaving them behind is leaving
+    something of archy's (#1885).
+    """
+    permissions = cast(JsonObj, obj["permissions"])
+    if not permissions["allow"]:
+        del permissions["allow"]
+    if not permissions:
+        del obj["permissions"]
+    return obj
+
+
+# What is left of a config file install made from nothing, once archy's part is out.
+_EMPTY_SHELLS: tuple[JsonObj, ...] = ({}, {"mcpServers": {}}, {"mcp": {}})
+
+
+def nothing_left(text: str, suffix: str) -> bool:
+    """Whether a config file uninstall has stripped holds nothing of anyone's.
+
+    Then it is the shell install wrote to hold archy's entry, and uninstall
+    deletes it instead of leaving `{"mcpServers": {}}` in a project (#1885). A
+    TOML file must be blank, not merely empty of tables: a comment is the user's.
+    """
+    if suffix == ".toml":
+        return not text.strip()
+    return _parsed(text, suffix) in _EMPTY_SHELLS

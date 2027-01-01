@@ -41,8 +41,7 @@ def test_cycle_json_and_mcp_carry_the_call_line_and_kind(tmp_path: Path):
     )
     call = next(e for e in cycle["edges"] if e["target"] == "pkg.sub" and e["source"] == "pkg.x")
     assert (call["kinds"], call["call_lines"], call["lines"]) == (["call"], [5], [])
-    cycles = run_cycles(root, min_size=2, internal_only=True)
-    assert isinstance(cycles, list)
+    cycles = run_cycles(root, min_size=2, internal_only=True).cycles
     dumped = next(
         e
         for e in cycles[0].model_dump()["edges"]
@@ -55,7 +54,7 @@ def test_cycle_json_and_mcp_carry_the_call_line_and_kind(tmp_path: Path):
 def test_mcp_graph_edges_say_what_made_them(tmp_path: Path):
     root = _project(tmp_path)
     payload = run_graph(
-        root, response_format="full", top_n=10, internal_only=True, max_nodes=100
+        root, response_format="full", top_n=20, internal_only=True, max_nodes=500
     ).model_dump()
     edges = {(e["source"], e["target"]): e for e in payload["edges"]}
     call = edges[("pkg.x", "pkg.sub")]

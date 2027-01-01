@@ -18,8 +18,8 @@ before/after variants and parses its transcript.
 
 The framing is deliberately narrow: **footprint (cost), not correctness.** The
 motivating study ([arxiv:2605.20049](https://arxiv.org/html/2605.20049v1),
-SonarSource) found cleanliness moves footprint but leaves pass rate flat
-(+0.1 pp). archy must not claim a capability effect. See
+SonarSource) found cleanliness moves footprint and reports no pass-rate gain
+(-0.9 pp across the dataset; +0.1 pp on the hotspot track, -2.6 pp on the multi-module track). archy must not claim a capability effect. See
 [`docs/research/RESEARCH_METRICS.md` §14c.6](research/RESEARCH_METRICS.md) for
 the anti-theater lineage (this bench is the "how we'd test it instead of
 asserting it" answer to the #260 non-result).

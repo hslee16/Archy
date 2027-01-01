@@ -14,8 +14,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import distribution  # ty: ignore[unresolved-import]  (added to sys.path above)
-import distribution_search as ds  # ty: ignore[unresolved-import]  (added to sys.path above)
+import distribution  # ty: ignore[import-not-found]  (added to sys.path above)
+import distribution_search as ds  # ty: ignore[import-not-found]  (added to sys.path above)
 
 LOCAL_HOOK = """
 repos:

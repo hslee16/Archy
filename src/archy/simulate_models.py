@@ -129,3 +129,4 @@ class SimulateReport(BaseModel):
     summary: DiffSummary
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
