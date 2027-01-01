@@ -9,9 +9,11 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.mcp import create_server
 from archy.mcp_payloads import DiffErrorPayload
-from archy.mcp_runs_diff import run_diff
+from archy.mcp_runs_diff import run_diff, run_snapshot
 from archy.state_paths import loads_finite
+from tests.mcp_helpers import call_tool
 
 
 @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
@@ -53,3 +55,30 @@ def test_the_mcp_run_answers_with_the_refusal(tmp_path: Path):
 
     assert isinstance(report, DiffErrorPayload)
     assert "`NaN` is not a finite number" in report.error
+
+
+def test_diff_refuses_an_integer_score_too_large_for_a_float(acyclic_project: Path):
+    base = Path(run_snapshot(acyclic_project).baseline_path)
+    payload = json.loads(base.read_text())
+    payload["score"]["overall"] = 10**400
+    base.write_text(json.dumps(payload))
+
+    result = CliRunner().invoke(main, ["diff", str(acyclic_project)])
+
+    assert result.exit_code == 2, result.output
+    assert "not a readable archy snapshot" in result.output
+    assert "integer too large for a float" in result.output
+
+
+def test_mcp_refuses_an_integer_component_too_large_for_a_float(acyclic_project: Path):
+    base = Path(run_snapshot(acyclic_project).baseline_path)
+    payload = json.loads(base.read_text())
+    payload["score"]["components"]["depth"] = -(10**400)
+    base.write_text(json.dumps(payload))
+
+    report = run_diff(acyclic_project)
+    assert isinstance(report, DiffErrorPayload)
+    assert "integer too large for a float" in report.error
+    _, wire = call_tool(create_server(), "archy_diff", {"path": str(acyclic_project)})
+    assert wire is not None
+    assert wire.get("result", wire)["error"] == report.error
