@@ -16,6 +16,7 @@ archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import networkx as nx
 from pydantic import BaseModel, ConfigDict
@@ -29,7 +30,6 @@ from archy.graph_resolve import (
     Reexports,
     _absolute_import,
     _build_alias_table,
-    _merge_names,
     _resolve_call_target,
     _resolve_target_names,
 )
@@ -233,6 +233,7 @@ def _add_import_edges(
         if result.has_errors:
             parse_errors.append(m.qualname)
         _add_module_import_edges(graph, m, result, resolver)
+    _seal_edges(graph)
     return parse_errors
 
 
@@ -405,6 +406,34 @@ def _add_kind(data: dict, kind: str) -> None:
         data["kinds"] = (*kinds, kind)
 
 
+def _seal_edges(graph: nx.DiGraph) -> None:
+    """Turn what repeated imports accumulated into the tuples an edge carries.
+
+    Appending in place and converting once is linear; a tuple rebuilt on every
+    repeat of an import was not (#1949).
+    """
+    for _, _, data in graph.edges(data=True):
+        if isinstance(data.get("lines"), list):
+            data["lines"] = tuple(data["lines"])
+        if isinstance(data.get("names"), set):
+            data["names"] = tuple(sorted(data["names"]))
+
+
+def _record_repeat(data: dict[str, object], line: int, names: tuple[str, ...] | None) -> None:
+    """Add a further statement's line and names to an edge `_seal_edges` has yet to close."""
+    lines = data["lines"]
+    if not isinstance(lines, list):
+        lines = data["lines"] = [*cast("tuple[int, ...]", lines)]
+    lines.append(line)
+    known = data["names"]
+    if known is None or names is None:
+        data["names"] = None  # unknown if any statement's names are
+        return
+    if not isinstance(known, set):
+        known = data["names"] = {*cast("tuple[str, ...]", known)}
+    known.update(names)
+
+
 def _add_or_extend_edge(
     graph: nx.DiGraph,
     pair: tuple[str, str],
@@ -415,8 +444,7 @@ def _add_or_extend_edge(
     src, dst = pair
     if graph.has_edge(src, dst):
         data = graph[src][dst]
-        data["names"] = _merge_names(data["names"], names)
-        data["lines"] = (*data.get("lines", ()), ref.line)
+        _record_repeat(data, ref.line, names)
         # `any`, not first-seen: a pair written `from pkg.b import x` then
         # `from .b import y` really does contain a relative import, and which
         # of the two came first is not something a caller can predict. This

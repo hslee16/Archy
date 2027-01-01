@@ -135,15 +135,6 @@ def _known_names(entries: set[str | None]) -> tuple[str, ...] | None:
     return tuple(sorted(named)) if named and len(named) == len(entries) else None
 
 
-def _merge_names(
-    first: tuple[str, ...] | None, second: tuple[str, ...] | None
-) -> tuple[str, ...] | None:
-    """The names of an edge two statements make; unknown if either is."""
-    if first is None or second is None:
-        return None
-    return tuple(sorted({*first, *second}))
-
-
 def _read_as_sibling(ref: ImportRef, source: str, internal_qualnames: set[str]) -> ImportRef:
     """`ref`, or a copy naming the sibling module when `_initless_sibling` finds one."""
     sibling = _initless_sibling(ref.module, source, internal_qualnames, names=ref.imported_names)
