@@ -52,7 +52,7 @@ in), and the stdlib grammar already models those exactly. Module
 discovery is shared with the graph builder so the file set matches what
 every other archy command sees.
 
-archy:owns        compute_conventions, compute_module_view
+archy:owns        compute_conventions, compute_module_view, conventions_of
 archy:mirrored-by compute_conventions -> archy.cli_conventions, archy.mcp_runs_brief,
                   bench.conventions_bench,
                   compute_module_view -> archy.cli_conventions, archy.mcp_runs_brief
@@ -114,9 +114,28 @@ def compute_conventions(
     surface set: at 2 a single pair counts, which is the right default for
     a small project and noisy on a large one.
     """
-    modules, unreadable = discover_with_unreadable(
+    found = discover_with_unreadable(
         root, ignored_dirs=ignored_dirs, extra_roots=extra_roots, max_modules=max_modules
     )
+    return conventions_of(
+        root,
+        found,
+        ignored_dirs=ignored_dirs,
+        min_family=min_family,
+        include_tests=include_tests,
+    )
+
+
+def conventions_of(
+    root: Path,
+    found: tuple[list[Module], tuple[str, ...]],
+    *,
+    ignored_dirs: Iterable[str] = DEFAULT_IGNORED_DIRS,
+    min_family: int = 2,
+    include_tests: bool = False,
+) -> ConventionsReport:
+    """`compute_conventions` over a tree the caller has already discovered."""
+    modules, unreadable = found
     # 🔴 Partition BEFORE parsing, and report what was set aside. A census run
     # over tests and vendored copies answers a different question from the one
     # asked; see ModulePartition for the measured failure that motivated this.
