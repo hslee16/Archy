@@ -18,6 +18,7 @@ import pytest
 
 from archy import watcher as watcher_mod
 from archy.graph import build_graph, graph_to_dict
+from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.watcher import IndexManager
 
 
@@ -34,6 +35,10 @@ def project(tmp_path: Path) -> Path:
     _write(pkg, "a.py", "from pkg import b\n")
     _write(pkg, "b.py", "VALUE = 1\n")
     return tmp_path
+
+
+def _cached_rows(manager: IndexManager) -> int:
+    return manager._conn.execute("SELECT COUNT(*) FROM files").fetchone()[0]
 
 
 def _manager(project: Path, tmp_path: Path) -> IndexManager:
@@ -74,22 +79,12 @@ def test_second_build_reads_the_cache(project: Path, tmp_path: Path):
         m.stop()
 
 
-def test_build_sets_last_synced_at(project: Path, tmp_path: Path):
-    m = _manager(project, tmp_path)
-    try:
-        assert m.last_synced_at is None
-        m.build_graph()
-        assert m.last_synced_at is not None
-    finally:
-        m.stop()
-
-
 def test_sync_now_returns_stats_and_count(project: Path, tmp_path: Path):
     m = _manager(project, tmp_path)
     try:
         stats = m.sync_now()
         assert stats.reparsed == 3  # __init__, a, b
-        assert m.cached_file_count() == 3
+        assert _cached_rows(m) == 3
         assert m.sync_now().reparsed == 0  # warm
     finally:
         m.stop()
@@ -187,8 +182,7 @@ def test_debounced_fire_runs_sync(project: Path, tmp_path: Path):
     m = _manager(project, tmp_path)
     try:
         m._debounced_fire()
-        assert m.last_synced_at is not None
-        assert m.cached_file_count() == 3
+        assert _cached_rows(m) == 3
     finally:
         m.stop()
 
@@ -199,6 +193,7 @@ class _RecordedTimer:
     made: list[_RecordedTimer]
 
     def __init__(self, interval: float, function) -> None:
+        self.interval = interval
         self.function = function
         self.cancelled = False
         self.daemon = False
@@ -211,27 +206,81 @@ class _RecordedTimer:
         self.cancelled = True
 
 
-def test_reset_timer_coalesces(project: Path, tmp_path: Path, monkeypatch):
-    """Five rapid events leave ONE pending timer, and firing it runs exactly one sync.
-
-    Timers are recorded, not run, so nothing depends on how fast the runner is. Without
-    the `cancel()` in `_reset_timer` all five stay pending and five syncs would follow.
-    """
+def _recorded(project: Path, tmp_path: Path, monkeypatch):
+    """A manager on recorded timers and a clock the test moves, with its syncs counted."""
     _RecordedTimer.made = []
+    now = [100.0]
     monkeypatch.setattr(watcher_mod.threading, "Timer", _RecordedTimer)
+    monkeypatch.setattr(watcher_mod.time, "monotonic", lambda: now[0])
     m = _manager(project, tmp_path)
     syncs: list[int] = []
     monkeypatch.setattr(m, "sync_now", lambda: syncs.append(1))
+    return m, now, syncs
+
+
+def test_a_burst_of_events_starts_one_timer(project: Path, tmp_path: Path, monkeypatch):
+    m, now, syncs = _recorded(project, tmp_path, monkeypatch)
     try:
-        for _ in range(5):
-            m._reset_timer()
-        # The fixture reached the thing: five events made five timers.
-        assert len(_RecordedTimer.made) == 5
-        pending = [t for t in _RecordedTimer.made if not t.cancelled]
-        assert pending == [_RecordedTimer.made[-1]]
-        for timer in pending:
-            timer.function()
+        for _ in range(100):
+            m._note_event()
+        assert len(_RecordedTimer.made) == 1
+        now[0] += watcher_mod.DEBOUNCE_SECONDS
+        _RecordedTimer.made[0].function()
         assert syncs == [1]
+        # The burst is over, so the next event starts a timer of its own.
+        m._note_event()
+        assert len(_RecordedTimer.made) == 2
+    finally:
+        m.stop()
+
+
+def test_a_later_event_pushes_the_sync_back(project: Path, tmp_path: Path, monkeypatch):
+    """An event 1.5 s in leaves 1.5 s of the 2 s debounce still to run when the timer fires."""
+    monkeypatch.setattr(watcher_mod, "DEBOUNCE_SECONDS", 2.0)
+    m, now, syncs = _recorded(project, tmp_path, monkeypatch)
+    try:
+        m._note_event()
+        now[0] += 1.5
+        m._note_event()
+        now[0] += 0.5
+        _RecordedTimer.made[0].function()
+        assert syncs == []
+        assert [t.interval for t in _RecordedTimer.made] == [2.0, 1.5]
+        now[0] += 1.5
+        _RecordedTimer.made[1].function()
+        assert syncs == [1]
+    finally:
+        m.stop()
+
+
+def test_stop_cancels_the_timer_and_arms_no_other(project: Path, tmp_path: Path, monkeypatch):
+    m, _, syncs = _recorded(project, tmp_path, monkeypatch)
+    m._note_event()
+    m.stop()
+    assert _RecordedTimer.made[0].cancelled
+    m._note_event()
+    _RecordedTimer.made[0].function()
+    assert len(_RecordedTimer.made) == 1
+    assert syncs == []
+
+
+@pytest.mark.parametrize("skipped", [".venv", "node_modules", "generated"])
+def test_a_skipped_name_is_refused_without_reading_the_disk(
+    project: Path, tmp_path: Path, monkeypatch, skipped: str
+):
+    m = IndexManager(
+        project,
+        ignored_dirs=DEFAULT_IGNORED_DIRS | {"generated"},
+        db_path=tmp_path / "index.db",
+    )
+    asked: list[Path] = []
+    monkeypatch.setattr(watcher_mod, "is_ignored_path", lambda path, *a, **k: asked.append(path))
+    try:
+        assert m._is_watched_py(project / skipped / "x.py") is False
+        assert asked == []
+        # A file of that NAME is not under it, so the scan's own predicate decides.
+        m._is_watched_py(project / "pkg" / "a.py")
+        assert asked == [project / "pkg" / "a.py"]
     finally:
         m.stop()
 
@@ -326,19 +375,18 @@ def test_real_watcher_syncs_on_change(project: Path, tmp_path: Path, monkeypatch
         if not _machine_delivers_events(tmp_path / "probe"):
             pytest.skip("this machine delivers no file events within 5 s (#1110)")
         m.sync_now()
-        before = m.cached_file_count()
+        before = _cached_rows(m)
         # The sync runs on the watcher's background thread, so poll for it. The
         # file is rewritten while waiting because a loaded macOS delivers some
         # events seconds late and never delivers others (#1071); only the
         # watcher can raise the count, so a deaf one still fails.
         deadline = time.time() + 60
         next_write = 0.0
-        while time.time() < deadline and m.cached_file_count() <= before:
+        while time.time() < deadline and _cached_rows(m) <= before:
             if time.time() >= next_write:
                 _write(project / "pkg", "c.py", "from pkg import b\n")
                 next_write = time.time() + 3
             time.sleep(0.1)
-        assert m.cached_file_count() == before + 1
-        assert m.last_synced_at is not None
+        assert _cached_rows(m) == before + 1
     finally:
         m.stop()
