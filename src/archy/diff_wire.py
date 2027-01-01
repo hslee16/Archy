@@ -30,7 +30,11 @@ def expect_list(value: object) -> list[object]:
 def expect_float(value: object) -> float:
     if not isinstance(value, (int, float)):
         raise ValueError(f"expected number, got {type(value).__name__}")
-    return float(value)
+    try:
+        return float(value)
+    except OverflowError as exc:
+        # JSON integers can be finite but too large for a score (#2252).
+        raise ValueError("integer too large for a float") from exc
 
 
 def expect_int(value: object) -> int:
