@@ -192,7 +192,9 @@ def _star_sources(
     """The modules of the project that `from x import *` statements take from."""
     found = ((ref, _internal_source(ref, package, internal_qualnames)) for ref in starred)
     return [
-        (ref, source, parse_results[source]) for ref, source in found if source in parse_results
+        (ref, source, parse_results[source])
+        for ref, source in found
+        if source is not None and source in parse_results
     ]
 
 
