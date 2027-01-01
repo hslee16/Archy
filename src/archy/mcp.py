@@ -122,6 +122,7 @@ from archy.mcp_payloads import (
     GraphSummaryPayload,
     GraphTooLargePayload,
 )
+from archy.mcp_printable import printable, serializable
 from archy.mcp_prompts import _register_prompts
 from archy.mcp_runs_brief import archy_brief, archy_conventions, archy_module_view
 from archy.mcp_runs_check import archy_check, archy_cycles, archy_score
@@ -259,14 +260,14 @@ def _with_expected_refusal_as_tool_error(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
         try:
-            return fn(*args, **kwargs)
+            return serializable(fn(*args, **kwargs))
         except (ValueError, LookupError, LayerConfigError, ScanTooLargeError) as exc:
             # A shared validator names a CLI flag; this caller passed an argument (#1565).
-            raise ToolError(argument_message(exc)) from exc
+            raise ToolError(printable(argument_message(exc))) from exc
         except OSError as exc:
             if not is_unusable_path(exc):
                 raise
-            raise ToolError(unusable_path_message(exc)) from exc
+            raise ToolError(printable(unusable_path_message(exc))) from exc
 
     return wrapped
 
