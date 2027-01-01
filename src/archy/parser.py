@@ -178,7 +178,7 @@ def parse_source(source: bytes) -> ParseResult:
         functions=functions,
         has_main_guard=_has_main_guard(tree.root_node, source),
         bindings=tuple(_module_bindings(tree.root_node, source, guards)),
-        certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, skip=_CONDITIONAL)),
+        certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, certain=True)),
         star_names=_star_names(tree.root_node, source),
     )
 
@@ -210,19 +210,37 @@ _CONDITIONAL = (
 
 
 def _module_bindings(
-    root: Node, source: bytes, guards: Guards, *, skip: tuple[str, ...] = ()
+    root: Node, source: bytes, guards: Guards, *, certain: bool = False
 ) -> Iterator[tuple[str, int]]:
     """`ParseResult.bindings`: what the module body binds, `except` handlers apart.
 
-    Nothing inside a statement of a `skip` type is read.
+    With `certain`, only what always runs and takes the name: nothing in a
+    conditional statement, and no `x = wrap(x)`, which derives from what `x` was.
     """
+    skip = _CONDITIONAL if certain else ()
     pending = [root]
     while pending:
         node = pending.pop()
         for name in _bound_here(node, source):
-            yield name, node.start_point[0] + 1
+            if not (certain and _is_derived(node, name, source)):
+                yield name, node.start_point[0] + 1
         if node.type not in _NOT_THIS_NAMESPACE + skip:
             pending += reversed([child for child in node.named_children if not guards.cover(child)])
+
+
+def _is_derived(node: Node, name: str, source: bytes) -> bool:
+    """Whether the assignment `node` reads `name` to make its new value."""
+    if node.type != "assignment":
+        return False
+    pending = [node.child_by_field_name("right")]
+    while pending:
+        current = pending.pop()
+        if current is None:
+            continue
+        if current.type == "identifier" and _node_text(current, source) == name:
+            return True
+        pending += current.named_children
+    return False
 
 
 def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:

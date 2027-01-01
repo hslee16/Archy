@@ -34,6 +34,11 @@ _IMPORT = "from .impl import thing\n"
             "TYPE_CHECKING = False\nthing = 1\nif TYPE_CHECKING:\n    " + _IMPORT,
             "pkg",
         ),
+        (_IMPORT + "thing = thing\n", "pkg.impl"),
+        (_IMPORT + "thing = thing or None\n", "pkg.impl"),
+        (_IMPORT + "thing, other = thing, 1\n", "pkg.impl"),
+        (_IMPORT + "for _ in ():\n    thing = None\n", "pkg.impl"),
+        ("def __getattr__(name):\n    " + _IMPORT + "    return thing\nthing = None\n", "pkg.impl"),
     ],
     ids=[
         "def",
@@ -44,6 +49,11 @@ _IMPORT = "from .impl import thing\n"
         "in-a-branch",
         "in-a-handler",
         "type-checking-import",
+        "itself",
+        "itself-or-a-default",
+        "itself-in-a-tuple",
+        "in-a-loop",
+        "a-lazy-getattr",
     ],
 )
 def test_the_last_binding_that_runs_has_the_name(tmp_path: Path, init: str, expected: str):
