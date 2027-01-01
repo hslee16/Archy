@@ -5,8 +5,9 @@ built on them skipped the very package it was meant to compare. Directories do n
 
 archy:owns        find_spec, foreign_location, held_dirs, import_locations,
                   is_project_copy, other_copy_message, same_package
-archy:mirrored-by find_spec -> archy.contracts_sources, archy.contracts_unscanned,
-                  import_locations -> archy.contracts, archy.contracts_sources
+archy:mirrored-by find_spec -> archy.contracts_literal, archy.contracts_sources,
+                  archy.contracts_unscanned, import_locations -> archy.contracts,
+                  archy.contracts_sources
 """
 
 from __future__ import annotations

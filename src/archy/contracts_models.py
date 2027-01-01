@@ -34,3 +34,6 @@ class ContractCheck(BaseModel):
     # contract could not have failed whatever the code does. Reporting that
     # as `kept` is #435: "OK" and "not actually checked" are different facts.
     matched_nothing: bool = False
+    # Why part of what the contract is about was not looked at (#1939), so a
+    # `kept` is not a verification. Also listed in `warnings`.
+    unchecked: str = ""

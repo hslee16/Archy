@@ -95,10 +95,14 @@ def test_a_contract_broken_by_a_plain_import_is_not_blamed_on_the_literal_one(
 ) -> None:
     hop = 'import lit_app.plugins\n__import__("lit_app.core")\n'
 
-    (contract,) = run_contracts(_project(tmp_path, hop, "archy.yaml")).contracts
+    project = _project(tmp_path, hop, "archy.yaml")
+    # A second, kept contract, so the literal imports are read at all.
+    (project / "archy.yaml").write_text(RULES + "  - {from: plugins, to: core}\n")
 
-    assert not contract.kept
-    assert contract.warnings == ()
+    broken, kept = run_contracts(project).contracts
+
+    assert (broken.kept, kept.kept) == (False, True)
+    assert broken.warnings == ()
 
 
 def test_an_ignored_literal_import_is_kept_without_an_unmatched_warning(tmp_path: Path) -> None:
@@ -142,7 +146,10 @@ def test_a_refused_scan_is_said_in_the_result(
     monkeypatch.setattr("archy.contracts_literal.build_graph", refuse)
     project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
 
-    (contract,) = run_contracts(project).model_dump()["contracts"]
+    result = run_contracts(project).model_dump()
+    (contract,) = result["contracts"]
+    assert result["verified"] is False
+    assert "were not checked" in result["unverified_reason"]
 
     assert contract["kept"]
     assert "were not checked: two modules share a name" in contract["warnings"][-1]
@@ -156,3 +163,13 @@ def test_a_src_directory_that_is_a_package_does_not_hide_the_path(tmp_path: Path
     (contract,) = run_contracts(tmp_path).contracts
 
     assert not contract.kept
+
+
+def test_a_copy_the_engine_does_not_read_cannot_break_a_contract(tmp_path: Path) -> None:
+    project = _project(tmp_path, "", ".importlinter")
+    _project(tmp_path / "src", '__import__("lit_app.plugins")\n', ".importlinter")
+    (tmp_path / "src" / "__init__.py").write_text("")
+
+    (contract,) = run_contracts(project).contracts
+
+    assert contract.kept

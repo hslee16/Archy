@@ -58,7 +58,13 @@ from pydantic import BaseModel, ConfigDict, InstanceOf, computed_field
 from archy.contracts_copies import foreign_location, import_locations, other_copy_message
 from archy.contracts_coverage import expression_coverage
 from archy.contracts_imports import ProjectImports
-from archy.contracts_literal import Hops, ScannedTree, scanned_tree, with_literal_imports
+from archy.contracts_literal import (
+    Hops,
+    ScannedTree,
+    absent_edges,
+    scanned_tree,
+    with_literal_imports,
+)
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_sources import reject_submodule_root, unread_source
@@ -127,6 +133,8 @@ class ContractsResult(BaseModel):
         contracts is the same fact one step further: nothing was evaluated, so
         nothing was verified (#775).
         """
+        if any(c.unchecked for c in self.contracts):
+            return False
         return bool(self.contracts) and self.broken == 0 and self.unverifiable == 0
 
     @computed_field  # type: ignore[prop-decorator]
@@ -139,7 +147,7 @@ class ContractsResult(BaseModel):
         otherwise reads exactly like a clean codebase.
         """
         if self.contracts:
-            return None
+            return next((c.unchecked for c in self.contracts if c.unchecked), None)
         where = f" in {self.source}" if self.source else ""
         remedy = (
             "add `forbid:` rules to it"
@@ -509,7 +517,7 @@ def _drive_import_linter(
 
         source = str(config_path) if config_path is not None else derived_from
         _reject_unreadable_contracts(report, source)
-        contracts = _contract_checks(report, hops)
+        contracts = _contract_checks(report, hops, _root_packages(user_options))
         return ContractsResult(
             source=str(config_path) if config_path is not None else derived_from,
             derived_from_archy_yaml=config_path is None and derived_from is not None,
@@ -538,11 +546,18 @@ def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
     raise ContractsConfigError(f"{source}: {reasons}")
 
 
-def _contract_checks(report: Report, hops: Callable[[], Hops]) -> tuple[ContractCheck, ...]:
+def _contract_checks(
+    report: Report, hops: Callable[[], Hops], roots: tuple[str, ...]
+) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
-    for contract, check in report.get_contracts_and_checks():
+    checks = tuple(report.get_contracts_and_checks())
+    # Read only when a contract is kept: nothing else can change.
+    found = hops() if any(check.kept for _, check in checks) else Hops()
+    missing = absent_edges(report.graph, found.pairs, roots)
+    for contract, check in checks:
         unmatched, matched_nothing = expression_coverage(contract, report.graph)
-        check = with_literal_imports(contract, check, report.graph, hops)
+        check = with_literal_imports(contract, check, report.graph, missing)
+        unchecked = found.unread if check.kept else ""
         contracts.append(
             ContractCheck(
                 name=str(contract.name),
@@ -554,7 +569,8 @@ def _contract_checks(report: Report, hops: Callable[[], Hops]) -> tuple[Contract
                     k: sorted(v, key=str) if isinstance(v, (set, frozenset)) else v
                     for k, v in check.metadata.items()
                 },
-                warnings=tuple(check.warnings),
+                warnings=(*check.warnings, *filter(None, [unchecked])),
+                unchecked=unchecked,
                 unmatched_expressions=unmatched,
                 matched_nothing=matched_nothing,
             )

@@ -4,7 +4,8 @@ grimp does not record `importlib.import_module("a.b")` or `__import__("a.b")`
 (python-grimp/grimp#343 was declined), while archy's graph does. A contract
 that holds on grimp's graph alone can be broken by a path the program takes.
 
-archy:owns        Hops, ScannedTree, literal_imports, scanned_tree, with_literal_imports
+archy:owns        Hops, ScannedTree, absent_edges, literal_imports, scanned_tree,
+                  with_literal_imports
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import networkx as nx
 
+from archy.contracts_copies import find_spec
 from archy.graph import build_graph
 from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.layers_config import load_config
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
 
 
 class Hops(NamedTuple):
-    """The literal imports found, or why they could not be read."""
+    """The (importer file, imported file) of each literal import, or why none were read."""
 
     pairs: tuple[tuple[str, str], ...] = ()
     unread: str = ""
@@ -52,7 +54,7 @@ def scanned_tree(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) 
 
 
 def literal_imports(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) -> Hops:
-    """The (importer, imported) pairs archy read from literal dynamic imports."""
+    """The literal dynamic imports archy read, by file: the engine names modules itself."""
     try:
         if graph is None:
             config = _scan_config(project_dir, archy_yaml)
@@ -64,7 +66,9 @@ def literal_imports(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | Non
     except (ValueError, LookupError, OSError, LayerConfigError, ScanTooLargeError) as exc:
         # import-linter reads the tree itself, so its verdict stands without ours.
         return Hops(unread=f"literal import_module/__import__ calls were not checked: {exc}")
-    return Hops(graph.graph.get("literal_imports", ()))
+    paths = graph.nodes(data="path")
+    found = graph.graph.get("literal_imports", ())
+    return Hops(tuple((str(paths[a]), str(paths[b])) for a, b in found if paths[a] and paths[b]))
 
 
 def _scan_config(project_dir: Path, archy_yaml: Path) -> LayerConfig | None:
@@ -78,16 +82,13 @@ def _scan_config(project_dir: Path, archy_yaml: Path) -> LayerConfig | None:
 
 
 def with_literal_imports(
-    contract: Contract, check: ContractCheck, graph: ImportGraph, hops: Callable[[], Hops]
+    contract: Contract,
+    check: ContractCheck,
+    graph: ImportGraph,
+    missing: list[tuple[str, str]],
 ) -> ContractCheck:
-    """`check`, or the result the same contract gives once `hops` are added."""
-    if not check.kept:
-        return check
-    found = hops()
-    if found.unread:
-        check.warnings = [*check.warnings, found.unread]
-    missing = _absent_from(graph, found.pairs)
-    if not missing:
+    """`check`, or the result the same contract gives once `missing` edges are added."""
+    if not check.kept or not missing:
         return check
     wider = deepcopy(graph)
     for importer, imported in missing:
@@ -99,18 +100,33 @@ def with_literal_imports(
     return again
 
 
-def _absent_from(graph: ImportGraph, pairs: tuple[tuple[str, str], ...]) -> list[tuple[str, str]]:
-    """The pairs between two modules of `graph` that it has no import for."""
-    modules = graph.modules
-    named = ((_as_named(a, modules), _as_named(b, modules)) for a, b in pairs)
+def absent_edges(
+    graph: ImportGraph, pairs: tuple[tuple[str, str], ...], roots: tuple[str, ...]
+) -> list[tuple[str, str]]:
+    """The imports between two files the engine read that it has no edge for."""
+    dirs = [(root, directory) for root in roots for directory in _directories_of(root)]
+    named = ((_engine_name(a, dirs), _engine_name(b, dirs)) for a, b in pairs)
     return [
         (importer, imported)
         for importer, imported in named
-        if {importer, imported} <= modules
+        if {importer, imported} <= graph.modules
         and not graph.direct_import_exists(importer=importer, imported=imported)
     ]
 
 
-def _as_named(module: str, modules: set[str]) -> str:
-    """The engine's name: under `src/__init__.py` archy says `src.pkg`, grimp `pkg`."""
-    return module if module in modules else module.removeprefix("src.")
+def _directories_of(root: str) -> list[Path]:
+    spec = find_spec(root)
+    if spec is None:
+        return []
+    return [Path(found).resolve() for found in spec.submodule_search_locations or ()]
+
+
+def _engine_name(file: str, dirs: list[tuple[str, Path]]) -> str:
+    """The engine's module name for `file`; "" when it is not one the engine reads."""
+    path = Path(file).resolve()
+    for root, directory in dirs:
+        if path.is_relative_to(directory):
+            *above, leaf = path.relative_to(directory).parts
+            stem = leaf.split(".")[0]
+            return ".".join([root, *above, *([] if stem == "__init__" else [stem])])
+    return ""
