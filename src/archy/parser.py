@@ -24,7 +24,7 @@ from archy.complexity import (
     _parse,
     walk_functions,
 )
-from archy.parse_guards import Guards, guards_of
+from archy.parse_guards import _DEEPEST, Guards, _nests_past, guards_of
 from archy.parse_models import (
     STAR_BINDING,
     CallRef,
@@ -546,7 +546,12 @@ def _tests_for_main(node, source: bytes) -> bool:
     both written to run only as a script, so both make the file an entrypoint.
     `or` is not followed: its body also runs on import, so it says nothing
     about the file being meant to run directly.
+
+    A test nested past `_DEEPEST` answers "no main guard found", so one
+    unusual file cannot end the scan with a `RecursionError`.
     """
+    if _nests_past(node, _DEEPEST):
+        return False
     if node.type == "parenthesized_expression" and len(node.children) == 3:
         return _tests_for_main(node.children[1], source)
     if node.type == "boolean_operator":
