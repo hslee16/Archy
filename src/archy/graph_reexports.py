@@ -125,14 +125,26 @@ def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
 ) -> dict[str, tuple[str, str]]:
     functions = _module_functions(result)
+    redefined = dict(result.certain_bindings)
     return {
         local: (source, name)
         for ref, source in _import_sources(package, result, internal_qualnames)
         for name, local in _local_bindings(ref)
         # `def x(): from .impl import x` binds a local, and `x` stays the function
         # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
-        if not (ref.deferred and local in functions)
+        if not (ref.deferred and local in functions) and not _is_replaced(ref, redefined.get(local))
     }
+
+
+def _is_replaced(ref: ImportRef, line: int | None) -> bool:
+    """Whether a statement that always runs, at `line`, takes the name from `ref` (#1935).
+
+    A `def`, `class` or assignment written later does; and any does over an import
+    under `TYPE_CHECKING`, which never runs.
+    """
+    if line is None or ref.deferred:
+        return False
+    return ref.type_checking or line > ref.line
 
 
 def _module_functions(result: ParseResult) -> set[str]:
