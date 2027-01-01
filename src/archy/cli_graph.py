@@ -205,7 +205,8 @@ def affected(
     _refuse_files_outside_or_exit(path, list(files), resolve_run_all(path))
 
     g = _load_graph(path, internal_only=True)
-    resolved = resolve_changed_paths(path, file_list)
+    # `--since` names come from git already joined to PATH; only typed ones are resolved.
+    resolved = file_list if since is not None else resolve_changed_paths(path, file_list)
     scope = _AffectedScope(depth=depth, test_filter=test_filter)
     result = trust_git_deletions(_find_affected_or_exit(g, resolved, path, scope), removed)
     result = with_workspace_members(result, g, path)
