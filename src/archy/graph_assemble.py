@@ -1,16 +1,14 @@
 """Assembling the import graph from parsed modules, and reading it back out.
 
 archy:owns        AssemblyInputs, assemble_from_inputs, assemble_graph,
-                  assembly_inputs, graph_to_dict, internal_module_count,
-                  internal_subgraph, unparsed_files, zero_modules_reason
+                  assembly_inputs, graph_to_dict, internal_subgraph, unparsed_files,
+                  zero_modules_reason
 archy:mirrored-by assemble_from_inputs -> archy.graph, archy.simulate_move,
                   archy.watcher, assemble_graph -> archy.cli_history, archy.graph,
                   archy.index, bench.pattern_detection, assembly_inputs -> archy.graph,
                   archy.simulate_move, archy.watcher, graph_to_dict -> archy.cli_graph,
                   archy.graph, archy.mcp_runs_graph, bench.index_replay,
-                  internal_module_count -> archy.cli_history, archy.cycles,
-                  archy.graph, archy.mcp_runs_check, unparsed_files -> archy.cli_git,
-                  archy.graph, archy.mcp_runs_git,
+                  unparsed_files -> archy.cli_git, archy.graph, archy.mcp_runs_git,
                   zero_modules_reason -> archy.cli_history, archy.graph,
                   archy.mcp_runs_check, archy.score_compare
 """
@@ -394,11 +392,6 @@ def internal_subgraph(graph: nx.DiGraph) -> nx.DiGraph:
     internal = graph.copy()
     internal.remove_nodes_from([n for n, d in graph.nodes(data=True) if d.get("external")])
     return internal
-
-
-def internal_module_count(graph: nx.DiGraph) -> int:
-    """How many nodes of `graph` are internal modules, by the same rule as `internal_subgraph`."""
-    return sum(1 for _, d in graph.nodes(data=True) if not d.get("external"))
 
 
 def zero_modules_reason(path: Path, verdict: str, unreadable: tuple[str, ...] = ()) -> str:

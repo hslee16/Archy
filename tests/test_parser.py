@@ -479,7 +479,7 @@ def test_type_checking_flag_marks_every_name_of_a_guarded_from_import():
 def _error_nodes(source: bytes) -> list[bytes]:
     from tree_sitter import Parser
 
-    from archy.complexity import PY_LANGUAGE
+    from archy.parse_strings import PY_LANGUAGE
 
     found: list[bytes] = []
     stack = [Parser(PY_LANGUAGE).parse(source).root_node]

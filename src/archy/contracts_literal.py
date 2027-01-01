@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, NamedTuple
 import networkx as nx
 
 from archy.contracts_copies import find_spec
-from archy.graph import build_graph
 from archy.graph_models import LayerConfigError, ScanTooLargeError
 from archy.layers_config import load_config
 from archy.layers_models import LayerConfig
@@ -49,16 +48,25 @@ class ScannedTree(NamedTuple):
     hops: Callable[[], Hops]
 
 
-def scanned_tree(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) -> ScannedTree:
-    return ScannedTree(project_dir, cache(partial(literal_imports, project_dir, archy_yaml, graph)))
+def scanned_tree(
+    project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None, scan: Callable[..., nx.DiGraph]
+) -> ScannedTree:
+    """`scan` is `graph.build_graph`, handed in to keep this module off its import chain."""
+    read = partial(literal_imports, project_dir, archy_yaml, graph, scan)
+    return ScannedTree(project_dir, cache(read))
 
 
-def literal_imports(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) -> Hops:
+def literal_imports(
+    project_dir: Path,
+    archy_yaml: Path,
+    graph: nx.DiGraph | None,
+    scan: Callable[..., nx.DiGraph],
+) -> Hops:
     """The literal dynamic imports archy read, by file: the engine names modules itself."""
     try:
         if graph is None:
             config = _scan_config(project_dir, archy_yaml)
-            graph = build_graph(
+            graph = scan(
                 project_dir,
                 ignored_dirs=config.ignored_dirs() if config else (),
                 extra_roots=config.roots if config else (),

@@ -21,14 +21,13 @@ from __future__ import annotations
 
 import contextlib
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
 from archy.gitcmd import run_git
 from archy.graph_models import DEFAULT_IGNORED_DIRS
-from archy.layers_models import LayerConfigError
-from archy.scan_config import graph_kwargs
 from archy.source_files import RefusedFileError, read_source
 
 _SUBMODULE_MODE = "160000"
@@ -62,15 +61,6 @@ def _wanted(rel: str, skips: _Skips) -> bool:
     return name.endswith((".py", ".pyi")) or name == "archy.yaml"
 
 
-def _excluded_by(folder: Path) -> frozenset[str]:
-    """The directory names the archy.yaml governing `folder` excludes. One that does
-    not load excludes nothing here; the scan itself reports it."""
-    try:
-        return frozenset(graph_kwargs(folder).get("ignored_dirs", frozenset()))
-    except (LayerConfigError, OSError, ValueError):
-        return frozenset()
-
-
 def _git(repo: Path, *args: str) -> bytes:
     proc = run_git(repo, *args)
     return proc.stdout if proc.returncode == 0 else b""
@@ -80,14 +70,16 @@ def _names(raw: bytes) -> list[str]:
     return [n.decode("utf-8", "surrogateescape") for n in raw.split(b"\0") if n]
 
 
-def overlay_unarchived(repo: Path, ref: str, into: Path, project: Path) -> None:
+def overlay_unarchived(
+    repo: Path, ref: str, into: Path, project: Path, excluded_by: Callable[[Path], frozenset[str]]
+) -> None:
     """Add to `into` (the extracted `ref`) the files its archive left out."""
     tracked, submodules = _tree_entries(repo, ref)
     for name in tracked:
         if _wanted(name, _NO_SKIPS) and _is_free(into, name):
             _write(into / name, _git(repo, "show", f"{ref}:{name}"))
     # Read after the tracked files, so that an export-ignored archy.yaml counts.
-    excluded = _excluded_by(repo / project) & _excluded_by(into / project)
+    excluded = excluded_by(repo / project) & excluded_by(into / project)
     skips = _Skips(project=project.parts, excluded=excluded)
     # `--directory` lists a wholly ignored directory once, so a skipped one is never
     # listed file by file.

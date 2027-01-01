@@ -19,8 +19,9 @@ from archy.cycles import (
 from archy.depth_chain import find_depth_chain
 from archy.diff_since import baseline_at_ref
 from archy.forbid_handoff import Handoff, no_verdict, still_unverified
-from archy.graph_assemble import internal_module_count, zero_modules_reason
+from archy.graph_assemble import zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
+from archy.graph_models import internal_module_count
 from archy.history import append as append_history
 from archy.history import (
     commit_timestamp,

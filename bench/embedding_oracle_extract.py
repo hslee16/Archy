@@ -71,8 +71,9 @@ from diff_duplicates_precision import (  # ty: ignore[unresolved-import]  (bench
 from pydantic import BaseModel, ConfigDict
 from tree_sitter import Parser
 
-from archy.complexity import PY_LANGUAGE, _walk_function_defs
+from archy.complexity import _walk_function_defs
 from archy.graph import ScanTooLargeError, parse_project
+from archy.parse_strings import PY_LANGUAGE
 from archy.scan_config import resolve_max_modules
 
 SEED = 587
