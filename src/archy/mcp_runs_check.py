@@ -22,8 +22,8 @@ from archy.forbid_handoff import Handoff, no_verdict, still_unverified
 from archy.graph_assemble import zero_modules_reason
 from archy.graph_discovery import unmatched_excludes
 from archy.graph_models import internal_module_count
-from archy.history import append as append_history
 from archy.history import (
+    _strict_record_skipped,
     commit_timestamp,
     git_metadata,
     record_warning,
@@ -31,6 +31,7 @@ from archy.history import (
     score_gate,
     seed_advice,
 )
+from archy.history import append as append_history
 from archy.layers_check import (
     compute_coverage,
     count_excluded_type_checking,
@@ -226,9 +227,9 @@ def run_score(
         else None
     )
 
+    record_skipped = _strict_record_skipped(record, _gate_failed(gate))
     unrecorded = None
-    failed = gate is not None and not gate.passed
-    if record and not failed:
+    if record and record_skipped is None:
         commit, branch = git_metadata(path)
         unrecorded = record_warning(path, commit)
         append_history(
@@ -248,12 +249,18 @@ def run_score(
         inputs=score.inputs,
         gate=gate,
         record_warning=unrecorded,
+        record_skipped=record_skipped,
         depth_chain=find_depth_chain(graph),
         namespace_gaps=scan_caveats(graph).namespace_gaps,
         unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         unparsed_files=scan_caveats(graph).unparsed_files,
         unmatched_excludes=unmatched_excludes(path, **graph_kwargs(path)),
     )
+
+
+def _gate_failed(gate: ScoreGate | None) -> bool:
+    """A strict gate ran (it is `None` otherwise) and did not pass."""
+    return gate is not None and not gate.passed
 
 
 def run_score_comparison(
