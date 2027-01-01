@@ -61,7 +61,7 @@ from archy.graph_hints import suggest_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS
 from archy.health_bumps import bumpy_road_bumps
 from archy.health_cc import cs_cyclomatic, is_elif, mean_complexity
-from archy.health_churn import commits_per_file
+from archy.health_churn import commits_per_file, shallow_churn_notes
 from archy.health_directives import (
     DirectiveError,
     directives_above,
@@ -123,6 +123,8 @@ class HealthReport(BaseModel):
     findings: tuple[Finding, ...]
     skipped: tuple[SkippedFile, ...] = ()
     notes: tuple[str, ...] = ()
+    # `--churn` on a shallow clone: commit counts are truncated (#1951).
+    shallow_history: bool = False
     # Findings a `# archy: disable=<smell>` comment turned off (#873): listed in
     # full, never dropped, and left out of every total above.
     suppressed: tuple[Finding, ...] = ()
@@ -681,7 +683,10 @@ def compute_health(
         root,
     )
     notes.extend(file_notes)
+    shallow = shallow_churn_notes(root, churn)
+    notes.extend(shallow)
     return HealthReport(
+        shallow_history=bool(shallow),
         files=tuple(scanned),
         findings=tuple(findings),
         skipped=tuple(skipped),
