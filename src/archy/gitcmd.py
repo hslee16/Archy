@@ -7,8 +7,7 @@ those settings are switched off in one place.
 archy:owns        TextRun, git_command, git_env, run_git, run_git_text, scratch_index
 archy:mirrored-by git_env -> archy.gitlog, archy.hotspots,
                   run_git -> archy.gitcheckout, archy.gitcheckout_overlay,
-                  archy.state_paths, run_git_text -> archy.coupling, archy.gitcheckout,
-                  archy.gitlog, archy.history, archy.hotspots
+                  archy.state_paths
 """
 
 from __future__ import annotations

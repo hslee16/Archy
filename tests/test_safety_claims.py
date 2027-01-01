@@ -73,6 +73,7 @@ GIT_REV_PARSE_ARGS = frozenset(
         "--abbrev-ref",
         "--show-toplevel",
         "--is-shallow-repository",
+        "--git-common-dir",
         "--verify",
         "--quiet",
         # Prints where the index is, so a ref comparison can run on a copy of it (#1803).
@@ -116,6 +117,7 @@ GIT_LS_FILES_ARGS = frozenset(
     {
         "--cached",
         "--others",
+        "--stage",
         "--ignored",
         "--exclude-standard",
         "--directory",
