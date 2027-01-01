@@ -94,7 +94,7 @@ from archy.path_kinds import is_test_path, project_relative_path
 from archy.reach import compute_propagation_cost
 from archy.risk import compute_edit_risk
 from archy.run_all import refuse_outside_unless_run_all
-from archy.scan_caveats import record_scan_caveats, scan_caveats
+from archy.scan_caveats import scan_caveats
 from archy.scan_config import resolve_run_all
 
 
@@ -197,16 +197,15 @@ def run_graph_focus(
     resolved, unresolved = resolve_modules(graph, modules, project_root=path)
     if not resolved:
         return _graph_payload_from(
-            _empty_subgraph(graph),
+            graph.subgraph(()),
             unresolved=tuple(unresolved),
             unresolved_hints=hint_unresolved(graph, unresolved, base=path),
         )
 
     reachable = _reachable_from(graph, resolved, depth, direction)
-    sub = graph.subgraph(reachable).copy()
-    _carry_graph_meta(graph, sub)
     return _graph_payload_from(
-        sub,
+        graph,
+        visible_nodes=reachable,
         unresolved=tuple(unresolved),
         unresolved_hints=hint_unresolved(graph, unresolved, base=path),
         with_names=include_names,
@@ -576,29 +575,15 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
     return current
 
 
-def _empty_subgraph(graph):
-    import networkx as nx
-
-    empty: nx.DiGraph = nx.DiGraph()
-    _carry_graph_meta(graph, empty)
-    return empty
-
-
-def _carry_graph_meta(source, target) -> None:
-    """Copy the two graph attributes a payload reads onto a subgraph built from `source`."""
-    target.graph["root"] = source.graph.get("root")
-    target.graph["parse_errors"] = source.graph.get("parse_errors", ())
-    record_scan_caveats(target, scan_caveats(source))
-
-
 def _graph_payload_from(
     graph,
     *,
+    visible_nodes: set[str] | None = None,
     unresolved: tuple[str, ...] = (),
     unresolved_hints: tuple[UnresolvedHint, ...] = (),
     with_names: bool = False,
 ) -> GraphPayload:
-    data = graph_to_dict(graph)
+    data = graph_to_dict(graph, visible_nodes=visible_nodes)
     nodes = tuple(
         GraphNode(
             id=n["id"],

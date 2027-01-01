@@ -19,9 +19,7 @@ archy:owns        NamespaceGap, ScanCaveats, namespace_gap_reason, record_scan_c
 archy:mirrored-by NamespaceGap -> archy.cli_check, archy.cli_render_history,
                   archy.cycles, archy.graph_namespace, archy.mcp_payloads,
                   ScanCaveats -> archy.graph_assemble, archy.score_compare,
-                  namespace_gap_reason -> archy.cli_render_history,
-                  archy.score_compare, record_scan_caveats -> archy.graph_assemble,
-                  archy.mcp_runs_graph
+                  namespace_gap_reason -> archy.cli_render_history, archy.score_compare
 """
 
 from __future__ import annotations
