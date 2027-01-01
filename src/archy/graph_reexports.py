@@ -143,18 +143,36 @@ def _package_reexports(
 
     pkg_map: dict[str, tuple[str, str | None]] = {}
     for ref in imports:
+        _end_aliases(pkg_map, ref)
         pkg_map.update(
             (local, target)
             for local, target in _import_bindings(ref, package, internal_qualnames)
             if keeps(ref, local)
         )
+    # A star only places a name that nothing else in the `__init__` could bind.
+    taken = {name for name, _ in result.bindings}.union(*map(_bound_names, imports))
     sources = _star_sources(starred, package, internal_qualnames, parse_results)
     pkg_map.update(
         (name, (source, name))
-        for name, (ref, source) in _sole_givers(sources).items()
-        if name not in pkg_map and keeps(ref, name)
+        for name, source in _sole_givers(sources, len(starred)).items()
+        if name not in taken
     )
     return pkg_map
+
+
+def _end_aliases(pkg_map: dict[str, tuple[str, str | None]], ref: ImportRef) -> None:
+    """A later import of a name, from anywhere, ends `import pkg.mod as name`."""
+    for name in _bound_names(ref) & pkg_map.keys():
+        if pkg_map[name][1] is None:
+            del pkg_map[name]
+
+
+def _bound_names(ref: ImportRef) -> set[str]:
+    """The names a non-star import binds, whether or not they are re-exported."""
+    if ref.imported_names:
+        return {local for _, local in _local_bindings(ref)}
+    alias = ref.imported_aliases[0] if ref.imported_aliases else None
+    return {alias or ref.module.split(".")[0]}
 
 
 def _import_bindings(
@@ -178,25 +196,20 @@ def _star_sources(
     ]
 
 
-def _sole_givers(
-    sources: list[tuple[ImportRef, str, ParseResult]],
-) -> dict[str, tuple[ImportRef, str]]:
+def _sole_givers(sources: list[tuple[ImportRef, str, ParseResult]], stars: int) -> dict[str, str]:
     """Each name one star visibly gives and no other star could (#1936).
 
-    Which of two stars runs last, or at all, is not known, and a target with a
-    star of its own could give any name, so either leaves the name on the package.
+    Which of two stars runs last, or at all, is not known, and a star that cannot
+    be read through (outside the project, or into a module with a star of its own)
+    could bind any name, so either leaves the name on the package.
     """
-    givers: dict[str, dict[str, ImportRef]] = {}
-    for ref, source, result in sources:
+    if len(sources) < stars or any(_has_star(result) for _, _, result in sources):
+        return {}
+    givers: dict[str, set[str]] = {}
+    for _, source, result in sources:
         for name in _star_gives(result):
-            givers.setdefault(name, {})[source] = ref
-    opaque = {source for _, source, result in sources if _has_star(result)}
-    return {
-        name: (ref, source)
-        for name, found in givers.items()
-        if len(found) == 1 and not opaque - found.keys()
-        for source, ref in found.items()
-    }
+            givers.setdefault(name, set()).add(source)
+    return {name: source for name, found in givers.items() if len(found) == 1 for source in found}
 
 
 def _has_star(result: ParseResult) -> bool:
