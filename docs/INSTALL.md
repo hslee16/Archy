@@ -51,7 +51,10 @@ Code plugin. Per client it writes up to three things:
    added are listed in `archy-permissions.json` next to `settings.json`, so that
    uninstall removes those and leaves any you had written yourself. Running
    install again over an older one takes back the `archy_snapshot` rule that
-   one added; a rule you wrote yourself stays.
+   one added; a rule you wrote yourself stays. With no
+   `archy-permissions.json`, archy goes by the rules present: where all of its
+   long-standing ones are allowed it takes them as its own, `archy_snapshot`
+   included, and otherwise leaves every rule as it is.
 
 It does **not** phone home, create an account, auto-update, or install the
 `archy` CLI. (If you want the `archy` command on your PATH for direct CLI use,

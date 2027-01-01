@@ -31,11 +31,12 @@ from archy.install.writer import DryRunWriteSystem
 
 RECORD_NAME = "archy-permissions.json"
 
-# In every version's tool list, so an install from before the record wrote all of
-# them (less any the user denied).
+# What every version has seeded, so an install with no record wrote all of them
+# (less any the user denied). `snapshot` is not one: install no longer adds it
+# (#1961), and a newer install that lost its record must still be recognised.
 _ALWAYS_SEEDED = frozenset(
     f"mcp__{SERVER_KEY}__{SERVER_KEY}_{tool}"
-    for tool in ("score", "cycles", "check", "impact", "snapshot", "diff", "graph", "dsm")
+    for tool in ("score", "cycles", "check", "impact", "diff", "graph", "dsm")
 )
 
 

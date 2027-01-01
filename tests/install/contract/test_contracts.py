@@ -14,15 +14,9 @@ import pytest
 import tomli
 import yaml
 
-from archy.install.base import (
-    Scope,
-    apply_plan,
-    apply_uninstall,
-    permission_patterns,
-    seeded_patterns,
-)
+from archy.install.base import Scope, apply_plan, permission_patterns, seeded_patterns
 from archy.install.registry import get_adapter
-from archy.install.writer import DryRunWriteSystem, RealWriteSystem
+from archy.install.writer import DryRunWriteSystem
 
 
 def _emit(adapter_id: str, simulate_os, scope: Scope = Scope.GLOBAL) -> dict[str, str]:
@@ -133,22 +127,7 @@ def _strip_each(adapter_id: str, simulate_os, scope: Scope = Scope.GLOBAL) -> di
 def test_stripped_claude_configs_parse_without_archy(simulate_os):
     files = _strip_each("claude", simulate_os)
     assert "archy" not in json.loads(files[".claude.json"]).get("mcpServers", {})
-    # The settings file is covered below: which rules go is read from the record.
-
-
-def test_an_uninstalled_claude_settings_file_keeps_no_archy_rule(simulate_os):
-    fake = simulate_os("linux")
-    plan = get_adapter("claude").plan(
-        Scope.GLOBAL, project_root=fake.home / "proj", seed_permissions=True
-    )
-    apply_plan(plan, RealWriteSystem())
-    settings = next(a.path for a in plan if a.kind == "permissions")
-    assert set(seeded_patterns()) <= set(json.loads(settings.read_text())["permissions"]["allow"])
-
-    apply_uninstall(plan, RealWriteSystem())
-
-    left = json.loads(settings.read_text()) if settings.exists() else {}
-    allow = left.get("permissions", {}).get("allow", [])
+    allow = json.loads(files["settings.json"]).get("permissions", {}).get("allow", [])
     assert not any(p in allow for p in permission_patterns())
 
 

@@ -209,6 +209,18 @@ def test_uninstall_removes_an_older_installs_snapshot_rule(home, record):
     assert not (home / ".claude" / "settings.json").exists()
 
 
+@pytest.mark.parametrize("reinstalls", [0, 1], ids=["uninstall", "reinstall-first"])
+def test_an_install_that_lost_its_record_is_still_removed(home, reinstalls):
+    _run("install", "--target", "claude", "--yes")
+    _record(home).unlink()
+
+    for _ in range(reinstalls):
+        _run("install", "--target", "claude", "--yes")
+    _run("uninstall", "--target", "claude", "--yes")
+
+    assert not (home / ".claude" / "settings.json").exists()
+
+
 @pytest.mark.parametrize(
     "steps",
     [
