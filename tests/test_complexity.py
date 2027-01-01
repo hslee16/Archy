@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from archy.complexity import compute_function_complexity
 
 
@@ -235,3 +237,18 @@ def test_fstring_interpolation_branches_count_toward_cyclomatic_while_shape_stay
     assert rows["infstr"].size == rows["plain"].size
     bags = extract_token_bags(src)
     assert bags[rows["infstr"].line] == bags[rows["plain"].line]
+
+
+@pytest.mark.parametrize(
+    ("source", "names"),
+    [
+        (b"class K:\n def p(:\n from x o\n  c", []),
+        (b"def i()2:\n    def g():\n    else:", ["i"]),
+        (b"def f(:\n  def i():\n  else\n   2", ["f"]),
+    ],
+)
+def test_a_definition_outside_the_body_of_the_one_around_it_is_not_counted(
+    source: bytes, names: list[str]
+) -> None:
+    """Error recovery can hang a `def` off a definition, beside its `body` (#1977)."""
+    assert [f.qualified_name for f in compute_function_complexity(source)] == names
