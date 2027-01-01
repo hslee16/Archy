@@ -21,7 +21,11 @@ def match_layer(qualname: str, layers: tuple[LayerSpec, ...]) -> str | None:
     not at load_config, which validates pattern *syntax* but not cross-layer
     overlap. Disjointness can only be decided against a concrete module set.
     """
-    matches = [layer.name for layer in layers if _qualname_matches_any(qualname, layer.patterns)]
+    matches = [
+        layer.name
+        for layer in layers
+        if qualname not in layer.not_names and _qualname_matches_any(qualname, layer.patterns)
+    ]
     if len(matches) > 1:
         raise LayerConfigError(
             f"module {qualname!r} matches multiple layers ({', '.join(matches)}); "

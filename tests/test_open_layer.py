@@ -152,17 +152,32 @@ def test_letting_a_package_through_another_layer_is_a_weakened_rule(tmp_path: Pa
     assert "layer allowed pattern requests now allows requests" in output
 
 
-def test_a_floating_pattern_is_judged_by_what_it_takes_today(tmp_path: Path):
+def test_a_floating_pattern_claims_no_package(tmp_path: Path):
+    """`**.redis` is about the project's own `infra.redis`, not the `redis` package."""
+    config = _CONFIG.replace("['typing_extensions']", "['typing_extensions', '**.redis']")
+    project = _project(tmp_path, _ALLOWED, config)
+    (project / "app" / "redis.py").write_text("")
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    (project / "app" / "domain" / "order.py").write_text(_ALLOWED + "import redis\n")
+
+    code, output = _invoke("check", str(project), "--format", "json")
+
+    assert code == 1, output
+    assert [v["target"] for v in json.loads(output)["violations"]] == ["redis"]
+    assert _invoke("diff", str(project), "--strict", "--baseline", baseline)[0] == 1
+
+
+def test_a_floating_pattern_added_later_is_not_an_allowance(tmp_path: Path):
     project = _project(tmp_path, _ALLOWED)
     baseline = str(project / "archy-baseline.json")
     assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
-    widened = _CONFIG.replace("['typing_extensions']", "['typing_extensions', '**.requests']")
-    _project(tmp_path, _ALLOWED + "import requests\n", widened)
+    widened = _CONFIG.replace("['typing_extensions']", "['typing_extensions', '**.redis']")
+    (project / "archy.yaml").write_text(widened)
 
     code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
 
-    assert code == 1, output
-    assert "now allows requests" in output
+    assert code == 0, output
 
 
 def test_a_package_allowed_before_it_is_imported_is_a_weakened_rule(tmp_path: Path):

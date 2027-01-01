@@ -17,6 +17,9 @@ class LayerSpec(BaseModel):
     patterns: tuple[str, ...]
     # `external: true`: `patterns` is filled from the scanned graph (`layers_open`).
     external: bool = False
+    # Names its patterns do not take: third-party packages only a `**.` pattern
+    # matched, which the open layer keeps (`layers_open`).
+    not_names: frozenset[str] = frozenset()
 
 
 _FLOATING_PREFIX = "**."

@@ -87,11 +87,12 @@ def _allowed_by(
     One that names no package of the project can only be about a name from
     outside it, so it counts before anything imports that name.
     """
+    if is_floating_pattern(pattern):
+        return []
     if found := _matched(layer, pattern, third_party):
         return found
     root = pattern.split(".")[0]
-    outside = root not in own and root not in sys.stdlib_module_names
-    return [root] if outside and not is_floating_pattern(pattern) else []
+    return [] if root in own or root in sys.stdlib_module_names else [root]
 
 
 def _open_names(layers: Iterable[LayerSpec]) -> set[str]:
@@ -128,17 +129,25 @@ def with_open_layers(config: LayerConfig, graph: nx.DiGraph) -> LayerConfig:
     """`config` with each `external` layer's patterns filled in from `graph`.
 
     The standard library is left out, and so is a name another layer claims, so
-    a package can be allowed by naming it in a layer of its own.
+    a package can be allowed by naming it in a layer of its own. A `**.`
+    pattern is about the project's modules and claims no package.
     """
     if not any(layer.external for layer in config.layers):
         return config
-    named = _closed(config.layers)
+    named = tuple(_without_floating(layer) for layer in _closed(config.layers))
     found = tuple(n for n in _third_party(graph) if match_layer(n, named) is None)
     layers = tuple(
-        layer.model_copy(update={"patterns": found}) if layer.external else layer
+        layer.model_copy(update={"patterns": found})
+        if layer.external
+        else layer.model_copy(update={"not_names": frozenset(found)})
         for layer in config.layers
     )
     return config.model_copy(update={"layers": layers})
+
+
+def _without_floating(layer: LayerSpec) -> LayerSpec:
+    kept = tuple(p for p in layer.patterns if not is_floating_pattern(p))
+    return layer.model_copy(update={"patterns": kept})
 
 
 def parse_open_layer(name: str, body: dict[str, object], path: Path) -> LayerSpec:
