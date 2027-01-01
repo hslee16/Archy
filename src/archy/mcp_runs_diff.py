@@ -341,7 +341,7 @@ def _for_mcp(text: str | None, *, committed: bool) -> str | None:
     A committed baseline is a person's to rewrite; the default snapshot is the
     one `archy_snapshot` writes.
     """
-    if text is None or "archy snapshot" not in text:
+    if text is None or "`archy snapshot" not in text:
         return text
     if committed:
         # On its own line, so a copied command does not pick up the words after it.
@@ -353,7 +353,7 @@ def _saying_who_runs_it(report: DiffReport, *, committed: bool) -> DiffReport:
     """`report`, with every baseline command it quotes put in the caller's terms."""
     changed: dict[str, object] = {}
     if stale := report.stale_baseline:
-        note = _for_mcp(stale.note, committed=True)
+        note = f"{stale.note}\n{_FOR_A_PERSON}"
         changed["stale_baseline"] = stale.model_copy(update={"note": note})
     if smells := report.smells:
         why = _for_mcp(smells.not_compared, committed=committed)
