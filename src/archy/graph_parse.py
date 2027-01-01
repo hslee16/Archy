@@ -2,14 +2,17 @@
 
 Shared by the cold build and the cached index, below both.
 
-archy:owns        leaf_parse, unread_parse, unreadable_parse
-archy:mirrored-by leaf_parse -> archy.graph, archy.index,
-                  unread_parse -> archy.conventions_collect, archy.graph, archy.index,
-                  unreadable_parse -> archy.graph, archy.index
+archy:owns        gc_paused, leaf_parse, unread_parse, unreadable_parse
+archy:mirrored-by gc_paused -> archy.graph, archy.index, leaf_parse -> archy.graph,
+                  archy.index, unread_parse -> archy.conventions_collect, archy.graph,
+                  archy.index, unreadable_parse -> archy.graph, archy.index
 """
 
 from __future__ import annotations
 
+import gc
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from archy.graph_discovery import _is_extension_or_stub_leaf
@@ -17,6 +20,24 @@ from archy.graph_models import Module
 from archy.parse_models import ParseResult
 
 _EMPTY_PARSE = ParseResult(imports=(), has_errors=False)
+
+
+@contextmanager
+def gc_paused() -> Generator[None]:
+    """Keep the cyclic collector off while a tree is parsed (#1976).
+
+    A parse keeps hundreds of thousands of small objects and leaves no cyclic
+    garbage, so each collection walks the survivors to free nothing. The state is
+    restored, not forced on: a host that runs without the collector keeps it off,
+    and the MCP server collects again for everything after the parse.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if was_enabled:
+            gc.enable()
 
 
 def leaf_parse(path: Path) -> ParseResult | None:
