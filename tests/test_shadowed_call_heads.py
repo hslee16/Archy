@@ -39,6 +39,7 @@ def _heads(body: str) -> list[str]:
         "def f():\n    if (app := make()):\n        app.run()\n",
         "def f():\n    [x for x in y if (app := x)]\n    app.run()\n",
         "def f():\n    def app():\n        pass\n    app()\n",
+        "def f():\n    class app:\n        pass\n    app.run()\n",
         "def f(app):\n    def g():\n        app.run()\n",
         "def f():\n    app.run()\n    del app\n",
         "def f():\n    del x, app\n    app.run()\n",

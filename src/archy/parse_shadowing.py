@@ -61,6 +61,22 @@ _WRAPPERS = (
 )
 
 
+# Every node type `_Bindings._read` reads a name from.
+_BINDERS = frozenset(
+    {
+        "function_definition",
+        "class_definition",
+        "import_statement",
+        "import_from_statement",
+        "global_statement",
+        "nonlocal_statement",
+        "delete_statement",
+        *_TARGET_FIELDS,
+        *_CAPTURES,
+    }
+)
+
+
 class Shadowing:
     """Answers for the calls of one file, walking down to them once.
 
@@ -183,7 +199,8 @@ class _Bindings:
         self.declared_nonlocal: set[str] = set()
         self.local: set[str] = set(_parameter_names(function))
         for node in _own_nodes(function.child_by_field_name("body")):
-            self._read(node)
+            if node.type in _BINDERS:  # most nodes bind nothing
+                self._read(node)
 
     def _read(self, node: Node) -> None:
         if node.type in ("function_definition", "class_definition"):
