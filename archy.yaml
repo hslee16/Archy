@@ -49,6 +49,7 @@ layers:
   parser:
     modules:
       - "archy.parse_models"
+      - "archy.parse_plain"
       - "archy.parse_guards"
       - "archy.parse_shadowing"
       - "archy.parse_strings"

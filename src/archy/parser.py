@@ -32,6 +32,7 @@ from archy.parse_models import (
     OpaqueImport,
     ParseResult,
 )
+from archy.parse_plain import has_literal_all, is_plain
 from archy.parse_shadowing import Shadowing
 from archy.parse_strings import opaque_prefix, str_value
 from archy.source_files import read_source
@@ -180,6 +181,8 @@ def parse_source(source: bytes) -> ParseResult:
         bindings=tuple(_module_bindings(tree.root_node, source, guards)),
         certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, certain=True)),
         star_names=_star_names(tree.root_node, source),
+        is_plain=is_plain(tree.root_node, source),
+        has_literal_all=has_literal_all(tree.root_node, source),
     )
 
 

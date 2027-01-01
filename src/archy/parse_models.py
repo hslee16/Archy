@@ -166,3 +166,7 @@ class ParseResult(BaseModel):
     # The names `__all__` spells out, which are all `import *` takes; None if
     # the module never writes it. A computed part is not read.
     star_names: tuple[str, ...] | None = None
+    # What a star re-export is followed through (#1936): every top-level
+    # statement records its bindings, and every write of `__all__` is literal.
+    is_plain: bool = False
+    has_literal_all: bool = False

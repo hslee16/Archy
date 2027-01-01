@@ -20,7 +20,7 @@ module scope doesn't have a CC analogue.
 archy:owns        FunctionFeatures, compute_function_complexity,
                   extract_function_features, extract_token_bags, walk_functions
 archy:mirrored-by FunctionFeatures -> archy.duplicates, archy.smell_diff,
-                  _node_text -> archy.parse_strings, archy.parser,
+                  _node_text -> archy.parse_plain, archy.parse_strings, archy.parser,
                   extract_function_features -> archy.duplicates, archy.smell_diff,
                   extract_token_bags -> archy.duplicates,
                   bench.duplicates_recall_experiment, bench.embedding_oracle_a_target
