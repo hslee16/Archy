@@ -382,16 +382,8 @@ def denied_archy_permission_patterns(existing: str | None) -> list[str]:
     return [p for p in patterns if p in deny_set]
 
 
-def render_claude_permissions(existing: str | None, retired: frozenset[str] = frozenset()) -> str:
-    """Merge archy's tool patterns into Claude's `permissions.allow` array.
-
-    Order-preserving and de-duplicating: existing entries keep their position,
-    and only archy patterns not already present are appended. Patterns the user
-    already listed in ``permissions.deny`` are left out of ``allow`` so install
-    does not override an explicit deny (#542). The plugin manifest cannot seed
-    this (Claude Code plugin constraint), which is the gap this closes.
-    """
-    obj = _load_json_obj(existing)
+def _ensure_allow_list(obj: JsonObj) -> list[object]:
+    """``permissions.allow`` in `obj`, added when missing."""
     perms = _ensure_dict(obj, "permissions")
     allow = perms.get("allow")
     if allow is None:
@@ -406,11 +398,23 @@ def render_claude_permissions(existing: str | None, retired: frozenset[str] = fr
             f"invalid config: permissions.allow must be a list, "
             f"found {type(allow).__name__}; fix or remove it before installing."
         )
-    allow_list = cast(list[object], allow)
-    have = {p for p in allow_list if isinstance(p, str)}
-    if retired & have:
+    return cast(list[object], allow)
+
+
+def render_claude_permissions(existing: str | None, retired: frozenset[str] = frozenset()) -> str:
+    """Merge archy's tool patterns into Claude's `permissions.allow` array.
+
+    Order-preserving and de-duplicating: existing entries keep their position,
+    and only archy patterns not already present are appended. Patterns the user
+    already listed in ``permissions.deny`` are left out of ``allow`` so install
+    does not override an explicit deny (#542). The plugin manifest cannot seed
+    this (Claude Code plugin constraint), which is the gap this closes.
+    """
+    obj = _load_json_obj(existing)
+    allow_list = _ensure_allow_list(obj)
+    if retired:
         allow_list[:] = [p for p in allow_list if not isinstance(p, str) or p not in retired]
-        have -= retired
+    have = {p for p in allow_list if isinstance(p, str)}
     denied = set(denied_archy_permission_patterns(existing))
     for pattern in seeded_patterns():
         if pattern in denied:
