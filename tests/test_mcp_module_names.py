@@ -120,3 +120,28 @@ def test_an_over_long_ref_is_refused_plainly(tmp_path: Path):
 
     with pytest.raises(Exception, match=r"No scanned Python file matches"):
         _call("archy_health", {"path": str(root), "files": ["x" * 5000]})
+
+
+def test_the_name_of_the_package_at_the_root_means_every_file(tmp_path: Path):
+    root = tmp_path / "rootpkg"
+    root.mkdir()
+    (root / "__init__.py").write_text("")
+    (root / "a.py").write_text("")
+
+    result = _call("archy_health", {"path": str(root), "files": ["rootpkg"]})
+
+    assert [f["path"] for f in result["files"]] == ["__init__.py", "a.py"]
+
+
+def test_a_linked_init_still_names_its_own_package(tmp_path: Path):
+    """Asked for by dotted name, which is no path on disk, so the graph answers."""
+    pkg = tmp_path / "outer" / "pkg"
+    pkg.mkdir(parents=True)
+    (tmp_path / "outer" / "__init__.py").write_text("")
+    (pkg / "_impl.py").write_text("")
+    (pkg / "__init__.py").symlink_to("_impl.py")
+    (pkg / "a.py").write_text("")
+
+    result = _call("archy_health", {"path": str(tmp_path), "files": ["outer.pkg"]})
+
+    assert "outer/pkg/a.py" in [f["path"] for f in result["files"]]

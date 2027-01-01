@@ -572,7 +572,8 @@ def _select(known: dict[str, Path], files: tuple[str, ...]) -> dict[str, Path]:
     chosen: dict[str, Path] = {}
     for ref in files:
         wanted = ref.strip().removeprefix("./").rstrip("/")
-        hits = [p for p in known if p == wanted or p.startswith(wanted + "/")]
+        # "." is the scanned root itself, so every file is under it.
+        hits = [p for p in known if wanted in (".", p) or p.startswith(wanted + "/")]
         if not hits:
             near = suggest_modules(known, wanted)
             hint = f" Did you mean: {', '.join(near)}?" if near else ""

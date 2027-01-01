@@ -342,7 +342,11 @@ def _is_spelled_as_a_path(ref: str) -> bool:
 
 def _file_of(graph: nx.DiGraph, name: str) -> str:
     found = graph.nodes[name].get("path") if name in graph else None
-    return str(Path(found).resolve()) if found else name
+    if not found:
+        return name
+    # The folder resolved and the file not: a linked `__init__.py` still names the
+    # package it sits in, not the directory the link leads to.
+    return str(Path(found).parent.resolve() / Path(found).name)
 
 
 def _load_graph(path: Path, *, internal_only: bool):
