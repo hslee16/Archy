@@ -33,16 +33,18 @@ class ContractCheck(BaseModel):
         handler: SerializerFunctionWrapHandler,
         info: FieldSerializationInfo,
     ) -> dict[str, object]:
-        if (
-            info.mode == "python"
-            and self.contract_type == "AcyclicSiblingsContract"
-            and "summaries" in value
-        ):
-            value = {
+        if info.mode != "python":
+            return handler(value)
+        if self.contract_type != "AcyclicSiblingsContract":
+            return handler(value)
+        if "summaries" not in value:
+            return handler(value)
+        return handler(
+            {
                 **value,
                 "summaries": _SUMMARY_ADAPTER.dump_python(value["summaries"], mode="json"),
             }
-        return handler(value)
+        )
 
     name: str
     contract_type: str
