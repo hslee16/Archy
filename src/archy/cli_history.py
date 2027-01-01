@@ -780,6 +780,7 @@ def _cycles_text(scan, min_size: int, exclude: bool, no_modules: str | None) -> 
         excluded=scan.excluded_type_checking_edges if exclude else None,
         no_modules=no_modules,
         namespace_gaps=scan.namespace_gaps,
+        modules_scanned=scan.modules_scanned,
     )
 
 

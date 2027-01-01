@@ -11,7 +11,7 @@ archy:owns        BriefLayer, BriefPayload, CheckErrorPayload, CheckPayload,
                   GraphSummaryPayload, GraphTooLargePayload, HealthPayload,
                   InvariantBrief, LoadBearingModule, RefactorPriorityEntry,
                   RequiredReach, ScoreComponents, ScoreGate, ScorePayload,
-                  SnapshotPayload, TrendRow, TrendRowInputs, TrendRowScore,
+                  SnapshotPayload, TrendPage, TrendRow, TrendRowInputs, TrendRowScore,
                   WhatToRefactorPayload
 archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   CheckPayload -> archy.mcp, archy.mcp_runs_check,
@@ -22,7 +22,7 @@ archy:mirrored-by CheckErrorPayload -> archy.mcp, archy.mcp_runs_check,
                   archy.mcp_runs_diff, GraphPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphSummaryPayload -> archy.mcp, archy.mcp_runs_graph,
                   GraphTooLargePayload -> archy.mcp, archy.mcp_runs_graph,
-                  TrendRow -> archy.mcp_runs_check, archy.mcp_runs_history
+                  TrendPage -> archy.mcp_runs_check, archy.mcp_runs_history
 """
 
 from __future__ import annotations
@@ -370,6 +370,15 @@ class TrendRow(BaseModel):
     archy_version: str | None = None
     score: TrendRowScore
     inputs: TrendRowInputs
+
+
+class TrendPage(BaseModel):
+    """`archy_score(view="history")`: the newest rows, and how many are recorded."""
+
+    model_config = ConfigDict(frozen=True)
+
+    rows: tuple[TrendRow, ...]
+    total: int
 
 
 class GraphNode(BaseModel):

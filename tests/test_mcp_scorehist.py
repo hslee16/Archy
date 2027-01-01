@@ -214,7 +214,7 @@ def test_run_trend_payload_shape(acyclic_project: Path):
         strict=False,
         strict_tolerance=0.02,
     )
-    [row] = run_trend(acyclic_project, last_n=10)
+    [row] = run_trend(acyclic_project, last_n=10).rows
     assert row.timestamp
     assert row.score is not None
     assert row.score.overall > 0
@@ -223,7 +223,7 @@ def test_run_trend_payload_shape(acyclic_project: Path):
 def test_score_view_history_routes_to_trend(acyclic_project: Path):
     # #266: archy_score(view="history") is the fold that replaced archy_trend.
     # Record a baseline, then the history view must return that row through the
-    # tool (wrapped under {"result": [...]} like any bare-sequence return).
+    # tool (wrapped under `result`, as a union return is).
     server = create_server()
     path = str(acyclic_project)
     _call_tool(server, "archy_score", {"path": path, "record": True})
@@ -231,7 +231,7 @@ def test_score_view_history_routes_to_trend(acyclic_project: Path):
         server, "archy_score", {"path": path, "view": "history", "last_n": 5}
     )
     assert isinstance(structured, dict)
-    [row] = structured["result"]
+    [row] = structured["result"]["rows"]
     assert row["timestamp"]
     assert row["score"]["overall"] > 0
 

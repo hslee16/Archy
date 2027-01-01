@@ -311,8 +311,7 @@ def test_cycle_edges_carry_names(violating: Path) -> None:
     payload = json.loads(_cli("cycles", str(violating), "--format", "json"))
     edges = payload[0]["edges"]
     assert [e["names"] for e in edges] == [["L"], ["H"]]
-    found = run_cycles(violating, min_size=2, internal_only=True)
-    assert isinstance(found, list)
+    found = run_cycles(violating, min_size=2, internal_only=True).cycles
     (cycle,) = found
     assert [e["names"] for e in cycle.model_dump(mode="json")["edges"]] == [["L"], ["H"]]
 

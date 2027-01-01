@@ -41,8 +41,7 @@ def test_cycle_json_and_mcp_carry_the_call_line_and_kind(tmp_path: Path):
     )
     call = next(e for e in cycle["edges"] if e["target"] == "pkg.sub" and e["source"] == "pkg.x")
     assert (call["kinds"], call["call_lines"], call["lines"]) == (["call"], [5], [])
-    cycles = run_cycles(root, min_size=2, internal_only=True)
-    assert isinstance(cycles, list)
+    cycles = run_cycles(root, min_size=2, internal_only=True).cycles
     dumped = next(
         e
         for e in cycles[0].model_dump()["edges"]

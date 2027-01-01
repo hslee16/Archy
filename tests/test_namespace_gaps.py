@@ -147,7 +147,7 @@ def test_a_third_party_import_sharing_no_scanned_directory_is_not_a_gap(tmp_path
     assert graph.nodes["requests"]["external"] is True  # the import reaches the branch
     assert scan_caveats(graph).namespace_gaps == ()
     out = CliRunner().invoke(main, ["cycles", str(tmp_path)]).output
-    assert out.strip() == "# No cycles found (min_size=2)."
+    assert out.strip() == "# No cycles found in 2 module(s) (min_size=2)."
     as_json = CliRunner().invoke(main, ["cycles", str(tmp_path), "--format", "json"])
     assert json.loads(as_json.stdout) == []
 

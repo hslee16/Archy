@@ -36,15 +36,15 @@ from tests.mcp_helpers import call_tool as _call_tool
         (
             "archy_score",
             {"view": "history"},
-            None,
-        ),  # union bare-list branch, empty -> {"result": []}
+            True,
+        ),  # union, history branch (TrendPage)
         ("archy_graph", {}, True),  # union, default summary branch (GraphSummaryPayload)
         ("archy_graph", {"response_format": "full"}, True),  # union, full branch (GraphPayload)
         ("archy_dsm", {}, True),  # union, default summary branch (DSMSummary)
         ("archy_dsm", {"response_format": "full"}, True),  # union, full branch (DSM)
         ("archy_diff", {}, True),  # union, in-band error branch (no baseline -> DiffErrorPayload)
         ("archy_check", {}, True),  # union, tier-3 no-config branch (CheckErrorPayload)
-        ("archy_cycles", {}, None),  # bare list, empty on an acyclic project -> {"result": []}
+        ("archy_cycles", {}, True),  # BaseModel return (CycleScan)
         ("archy_impact", {"files": ["pkg/a.py"]}, True),  # union, blast branch (Impact)
         ("archy_impact", {"files": ["pkg/a.py"], "mode": "affected"}, True),  # affected branch
         ("archy_conventions", {}, True),  # BaseModel return (ConventionsReport)
@@ -70,11 +70,7 @@ def test_tool_result_conforms_to_output_schema(
     )
     assert not errors, f"{name} structuredContent violates outputSchema: {errors[:1]}"
     texts = [getattr(block, "text", None) for block in content if getattr(block, "text", None)]
-    if expect_text is None:
-        assert structured == {"result": []}
-        assert texts in ([], ["[]"]), texts
-    else:
-        assert bool(texts) is expect_text
+    assert bool(texts) is expect_text
 
 
 @pytest.mark.parametrize("runner", [run_graph, run_dsm])

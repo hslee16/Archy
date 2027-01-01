@@ -37,10 +37,11 @@ def test_archy_cycles_rejects_min_size_below_one(acyclic_project: Path):
         with pytest.raises(ToolError):
             _call_tool(server, "archy_cycles", {"path": path, "min_size": bad})
 
-    # Boundary that must still succeed (acyclic project -> empty list).
-    assert run_cycles(acyclic_project, min_size=1, internal_only=True) == []
+    # Boundary that must still succeed (acyclic project -> no cycles).
+    assert run_cycles(acyclic_project, min_size=1, internal_only=True).cycles == ()
     _content, structured = _call_tool(server, "archy_cycles", {"path": path, "min_size": 1})
-    assert structured == {"result": []}
+    assert structured is not None
+    assert structured["cycles"] == []
 
 
 def test_run_cycles_payload_shape(tmp_path: Path):
@@ -50,8 +51,7 @@ def test_run_cycles_payload_shape(tmp_path: Path):
     (pkg / "a.py").write_text("from pkg.b import thing\n")
     (pkg / "b.py").write_text("from pkg.a import other\n")
     result = run_cycles(tmp_path, min_size=2, internal_only=True)
-    assert isinstance(result, list)  # exclusion is off, so the bare-list shape
-    [cycle] = result
+    [cycle] = result.cycles
     assert sorted(cycle.modules) == ["pkg.a", "pkg.b"]
     edge = cycle.edges[0]
     assert edge.source and edge.target
@@ -100,23 +100,23 @@ def test_simulate_tool_reports_that_nothing_was_simulated(acyclic_project: Path)
 
 
 def test_archy_cycles_exclude_type_checking_reports_the_excluded_edge(tmp_path: Path):
-    """Asserted on the wire form: the object shape appears only with the flag on (#520)."""
+    """Asserted on the wire form: the count says what the flag left out (#520)."""
     project = _guarded_cycle_project(tmp_path)
     server = create_server()
 
     _content, plain = _call_tool(server, "archy_cycles", {"path": str(project)})
     assert plain is not None
-    [cycle] = plain["result"]  # the bare list, as before the flag existed
+    [cycle] = plain["cycles"]
     assert cycle["type_checking_edges"] == 1
 
     _content, excluded = _call_tool(
         server, "archy_cycles", {"path": str(project), "exclude_type_checking": True}
     )
     assert excluded is not None
-    payload = excluded.get("result", excluded)
-    assert payload == {
+    assert excluded == {
         "cycles": [],
         "excluded_type_checking_edges": 1,
+        "modules_scanned": 3,
         "namespace_gaps": [],
         "unreadable_dirs": [],
         "unparsed_files": [],
@@ -130,10 +130,10 @@ def test_archy_cycles_follows_the_archy_yaml_key_and_the_argument_overrides_it(t
 
     _content, by_config = _call_tool(server, "archy_cycles", {"path": str(project)})
     assert by_config is not None
-    assert by_config.get("result", by_config)["excluded_type_checking_edges"] == 1
+    assert by_config["excluded_type_checking_edges"] == 1
 
     _content, overridden = _call_tool(
         server, "archy_cycles", {"path": str(project), "exclude_type_checking": False}
     )
     assert overridden is not None
-    assert len(overridden["result"]) == 1
+    assert len(overridden["cycles"]) == 1

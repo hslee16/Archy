@@ -175,6 +175,7 @@ def _cycle_scan_to_dict(scan: CycleScan) -> dict:
     return {
         "cycles": _cycles_to_json(list(scan.cycles)),
         "excluded_type_checking_edges": scan.excluded_type_checking_edges,
+        "modules_scanned": scan.modules_scanned,
         "namespace_gaps": _namespace_gaps_to_json(scan.namespace_gaps),
         "unreadable_dirs": list(scan.unreadable_dirs),
         "unparsed_files": list(scan.unparsed_files),
@@ -538,6 +539,7 @@ def _cycles_to_text(
     excluded: int | None = None,
     no_modules: str | None = None,
     namespace_gaps: tuple[NamespaceGap, ...] = (),
+    modules_scanned: int | None = None,
 ) -> str:
     """`excluded` is None when TYPE_CHECKING exclusion was off, else the edge count left out.
 
@@ -553,7 +555,8 @@ def _cycles_to_text(
     )
     warnings = _namespace_gap_lines(namespace_gaps)
     if not cycles:
-        return "\n".join([f"# No cycles found (min_size={min_size}){note}.", *warnings])
+        seen = "" if modules_scanned is None else f" in {modules_scanned} module(s)"
+        return "\n".join([f"# No cycles found{seen} (min_size={min_size}){note}.", *warnings])
     lines = [f"# {len(cycles)} cycle(s) found{note}"]
     for c in cycles:
         lines.extend(_cycle_text_lines(c, excluded))

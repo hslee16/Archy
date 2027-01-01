@@ -12,7 +12,6 @@ from pathlib import Path
 import networkx as nx
 
 from archy.cycles import (
-    Cycle,
     CycleScan,
     scan_cycles,
 )
@@ -44,7 +43,7 @@ from archy.mcp_payloads import (
     ContractsPayload,
     ScoreGate,
     ScorePayload,
-    TrendRow,
+    TrendPage,
 )
 from archy.mcp_runs_contracts import contracts_verdict, run_contracts, with_forbid_not_run
 from archy.mcp_runs_core import (
@@ -72,12 +71,11 @@ def run_cycles(
     min_size: int,
     internal_only: bool,
     exclude_type_checking: bool | None = None,
-) -> list[Cycle] | CycleScan:
-    """Cycles in `path`: a bare list, or a `CycleScan` when TYPE_CHECKING exclusion is on.
+) -> CycleScan:
+    """Cycles in `path`, always as one object (#1959).
 
-    The list shape is what every caller saw before #520, so it stays the default.
-    Exclusion returns the object because an exclusion that empties the list
-    would otherwise leave no trace of itself.
+    A bare list reached mcp 1.x clients as no content at all when it was empty,
+    and changed shape whenever the scan had something to add.
     """
     if min_size < 1:
         raise ValueError(f"min_size must be >= 1; got {min_size}")
@@ -87,8 +85,7 @@ def run_cycles(
         # a clean project, so refuse with the reason (#523).
         raise ValueError(zero_modules_reason(path, "checked", scan_caveats(graph).unreadable_dirs))
     exclude = resolve_exclude_type_checking(path, exclude_type_checking)
-    scan = scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
-    return scan if exclude or scan.has_scan_notes else list(scan.cycles)
+    return scan_cycles(graph, min_size=min_size, exclude_type_checking=exclude)
 
 
 def run_check(
@@ -304,7 +301,7 @@ def archy_score(
     strict_tolerance: float = TOLERANCE,
     last_n: int = 10,
     compare_to: str | None = None,
-) -> ScorePayload | list[TrendRow]:
+) -> ScorePayload | TrendPage:
     root = _project_dir(path)
     if view == "history" and compare_to is not None:
         raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
@@ -335,7 +332,7 @@ def archy_cycles(
     min_size: int = 2,
     internal_only: bool = True,
     exclude_type_checking: bool | None = None,
-) -> list[Cycle] | CycleScan:
+) -> CycleScan:
     return run_cycles(
         _project_dir(path),
         min_size=min_size,
