@@ -533,6 +533,10 @@ def _graph_payload_from(
             instability=n.get("instability"),
             propagation_cost=n.get("propagation_cost"),
             edit_risk=n.get("edit_risk"),
+            function_count=n.get("function_count"),
+            cc_sum=n.get("cc_sum"),
+            cc_max=n.get("cc_max"),
+            cc_mean=n.get("cc_mean"),
         )
         for n in data["nodes"]
     )
@@ -545,6 +549,8 @@ def _graph_payload_from(
             kinds=tuple(e.get("kinds", ())),
             call_lines=tuple(e.get("call_lines", ())),
             type_checking_only=bool(e.get("type_checking_only", False)),
+            deferred=bool(e.get("deferred", False)),
+            call_count=e.get("call_count", 0),
             **({"names": e.get("names")} if with_names else {}),
         )
         for e in data["edges"]

@@ -44,7 +44,6 @@ _DATA_KEYED = frozenset({"coverage.layer_sizes"})
 # Reasons more than one entry gives.
 _LAYER_NAMES = "kept beside `from_layer`/`to_layer` for readers of the old names (SKILL.md)"
 _TYPE_NAME = "the CLI names `contract_type` `type`"
-_NO_COMPLEXITY = "complexity is not on MCP `GraphNode`"
 _FOCUS_ONLY = "for MCP `focus`; `archy graph` takes no focus"
 
 # Differences that several commands share.
@@ -330,12 +329,6 @@ CASES: list[Case] = [
         tool="archy_graph",
         args={"internal_only": False, "response_format": "full", "include_names": True},
         only={
-            "cli:edges[].call_count": "MCP edges carry `call_lines`, whose length is the count",
-            "cli:edges[].deferred": "not on MCP `GraphEdge`",
-            "cli:nodes[].cc_max": _NO_COMPLEXITY,
-            "cli:nodes[].cc_mean": _NO_COMPLEXITY,
-            "cli:nodes[].cc_sum": _NO_COMPLEXITY,
-            "cli:nodes[].function_count": _NO_COMPLEXITY,
             "mcp:unresolved": _FOCUS_ONLY,
             "mcp:unresolved_hints": _FOCUS_ONLY,
         },
