@@ -160,11 +160,17 @@ class Impact(BaseModel):
         return 0 if self.uncut is None else self.uncut - len(self.impacted)
 
     def shortened(self, keep: int) -> Impact:
-        """The first `keep` impacted modules; a negative `keep` is all of them."""
+        """`keep` impacted modules, those with a chain first, since `chains` is
+        ranked closest-first; a negative `keep` is all of them."""
         if keep < 0:
             return self
+        chained = [chain.impacted for chain in self.chains]
+        kept = set([*chained, *(m for m in self.impacted if m not in set(chained))][:keep])
         return self.model_copy(
-            update={"impacted": self.impacted[:keep], "uncut": len(self.impacted)}
+            update={
+                "impacted": tuple(m for m in self.impacted if m in kept),
+                "uncut": len(self.impacted),
+            }
         )
 
 

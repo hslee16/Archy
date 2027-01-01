@@ -9,9 +9,9 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.depth_chain import ChainHop, ChainLink, ChainStep, DepthChain
 from archy.dsm_models import DSMGroupSummary, DSMSummary, GroupBy
 from archy.mcp import create_server
+from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 
 
@@ -119,17 +119,40 @@ def test_a_long_chain_lists_its_start_and_counts_the_rest(tmp_path: Path):
     assert (len(chain["hops"]), chain["hops_omitted"]) == (29, 10)
 
 
-def test_a_collapsed_cycle_lists_some_members_and_counts_the_rest():
-    names = tuple(f"m{i:02}" for i in range(25))
-    chain = DepthChain(
-        depth=1,
-        ties=1,
-        test_rooted=False,
-        test_rooted_ties=0,
-        steps=(ChainStep(modules=names, size=25), ChainStep(modules=("z",))),
-        hops=(ChainHop(link=ChainLink(source="m00", target="z")),),
-    )
+def test_the_dsm_tool_counts_communities_of_one(tmp_path: Path):
+    root = _fan(tmp_path, 3)
+    (root / "pkg" / "alone.py").write_text("")
 
-    first = chain.shortened().model_dump()["steps"][0]
+    report = _call(root, "archy_dsm")
 
-    assert (len(first["modules"]), first["modules_omitted"], first["size"]) == (10, 15, 25)
+    assert report["singleton_groups"] >= 1
+    assert all(group["size"] > 1 for group in report["groups"])
+
+
+def test_a_comparison_and_a_diff_cut_the_chain_too(tmp_path: Path):
+    root = _line(tmp_path, 40)
+    init_git_repo(root)
+    for args in (("add", "-A"), ("commit", "-qm", "base")):
+        git(root, *args)
+    _call(root, "archy_snapshot")
+    _call(root, "archy_score", record=True)
+
+    compared = _call(root, "archy_score", compare_to="HEAD")["depth_chain"]
+    (root / "pkg" / "m39.py").write_text("from pkg import extra\n")
+    (root / "pkg" / "extra.py").write_text("")
+    diffed = _call(root, "archy_diff")["depth_chain"]
+
+    assert (len(compared["steps"]), compared["steps_omitted"]) == (30, 10)
+    assert (len(diffed["steps"]), diffed["steps_omitted"]) == (30, 11)
+
+
+def test_the_closest_dependent_is_kept_when_the_names_are_cut(tmp_path: Path):
+    root = _fan(tmp_path, 0)
+    (root / "pkg" / "zdirect.py").write_text("from pkg import core\n")
+    for i in range(30):
+        (root / "pkg" / f"m{i:03}.py").write_text("from pkg import zdirect\n")
+
+    report = _call(root, "archy_impact", files=["pkg/core.py"], max_impacted=5, max_chains=1)
+
+    assert "pkg.zdirect" in report["impacted"]
+    assert (len(report["impacted"]), report["impacted_omitted"]) == (5, 26)

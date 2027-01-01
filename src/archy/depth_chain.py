@@ -30,7 +30,6 @@ MAX_STEP_MODULES = 5
 
 
 SHOWN_STEPS = 30
-SHOWN_STEP_MODULES = 10
 
 
 class ChainLink(BaseModel):
@@ -92,10 +91,7 @@ class DepthChain(BaseModel):
 
     def shortened(self) -> DepthChain:
         """The MCP answer (#1970): the chain's start, and how much is left."""
-        steps = tuple(
-            step.model_copy(update={"modules": step.modules[:SHOWN_STEP_MODULES]})
-            for step in self.steps[:SHOWN_STEPS]
-        )
+        steps = self.steps[:SHOWN_STEPS]
         return self.model_copy(
             update={
                 "steps": steps,
