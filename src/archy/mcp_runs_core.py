@@ -40,8 +40,9 @@ from archy.argument_bounds import (
 )
 from archy.disk_names import on_disk
 from archy.entrypoints import repo_root
+from archy.graph import _parse_project as _scan_project
 from archy.graph import build_graph, parse_project
-from archy.graph_assemble import internal_subgraph
+from archy.graph_assemble import assemble_graph, internal_subgraph
 from archy.graph_discovery import discover_modules
 from archy.graph_models import DEFAULT_IGNORED_DIRS, IfPresent
 from archy.graph_ref_scan import is_scanning_ref
@@ -373,6 +374,22 @@ def _load_with_derived(path: Path) -> tuple[nx.DiGraph, dict[object, object]]:
 
     kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
     return _warm_or_cold(path, kwargs, IndexManager.build_with_derived, cold)
+
+
+def _load_for_move(
+    path: Path,
+) -> tuple[nx.DiGraph, nx.DiGraph, Score | None, tuple[tuple, dict]]:
+    """`_load_graph_pair_and_known_score`, plus the parses a move rewrites."""
+
+    def cold(root: Path, **kwargs) -> tuple[nx.DiGraph, dict[object, object], tuple[tuple, dict]]:
+        modules, results, unreadable = _scan_project(root, **kwargs)
+        full = assemble_graph(root, modules, results, unreadable_dirs=unreadable)
+        return full, {}, (tuple(modules), results)
+
+    kwargs = {**graph_kwargs(path), "max_modules": resolve_max_modules(path)}
+    full, derived, parsed = _warm_or_cold(path, kwargs, IndexManager.build_with_parses, cold)
+    known = derived.get(("score", True))
+    return internal_subgraph(full), full, known if isinstance(known, Score) else None, parsed
 
 
 def _derived_score(derived: dict[object, object], key: object, graph: nx.DiGraph) -> Score:

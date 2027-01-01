@@ -150,18 +150,28 @@ class IndexManager:
         The store lives as long as the graph does: a later call over an unchanged
         tree gets the same one, and a change to any input starts an empty one.
         """
+        graph, derived, _ = self.build_with_parses(max_modules=max_modules)
+        return graph, derived
+
+    def build_with_parses(
+        self, max_modules: int | None = None
+    ) -> tuple[nx.DiGraph, dict[object, object], tuple[tuple, dict]]:
+        """`build_with_derived`, plus the `(modules, parse_results)` the graph was
+        assembled from, so a caller that needs both reads the tree once (#1987).
+        """
         with self._lock:
             modules, results, _, unreadable = self._sync_locked(max_modules)
             parsed = [m for m in modules if m.qualname in results]
             inputs = assembly_inputs(self.root, parsed, unreadable_dirs=unreadable)
             key = (_parsed_digest(modules, results), inputs)
+            scan = (tuple(modules), results)
             held = self._assembled
             if held is not None and held.key == key:
-                return pickle.loads(held.pickled), held.derived
+                return pickle.loads(held.pickled), held.derived, scan
             self._assembled = None
             graph = assemble_from_inputs(parsed, results, inputs)
             self._assembled = _Assembled(key, graph)
-            return graph, self._assembled.derived
+            return graph, self._assembled.derived, scan
 
     def parse_map(self, max_modules: int | None = None) -> tuple[list, dict]:
         """Sync the cache and return `(modules, parse_results)` without assembling.

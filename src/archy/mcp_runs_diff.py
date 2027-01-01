@@ -60,6 +60,7 @@ from archy.mcp_payloads import (
     SnapshotPayload,
 )
 from archy.mcp_runs_core import (
+    _load_for_move,
     _load_graph_pair,
     _load_graph_pair_and_known_score,
     _load_scored_pair,
@@ -442,7 +443,12 @@ def run_simulate(
     remove: list[EdgeSpec],
     move: list[EdgeSpec] | None = None,
 ) -> SimulateReport:
-    graph, full, known = _load_graph_pair_and_known_score(path)
+    parsed = None
+    if move:
+        # A move rewrites imports in the parse results, which the graph alone loses.
+        graph, full, known, parsed = _load_for_move(path)
+    else:
+        graph, full, known = _load_graph_pair_and_known_score(path)
     options = SimulateOptions(
         add=tuple(e.as_pair() for e in add),
         remove=tuple(e.as_pair() for e in remove),
@@ -450,6 +456,7 @@ def run_simulate(
         project_root=path,
         reach_graph=full,
         before_score=known,
+        parsed=parsed,
     )
     return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
