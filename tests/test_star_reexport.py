@@ -17,6 +17,11 @@ def _successors(root: Path, init: str, name: str = "helper") -> list[str]:
     (root / "pkg" / "a.py").write_text(_A)
     (root / "pkg" / "b.py").write_text("def helper(): pass\n")
     (root / "pkg" / "nested.py").write_text("from .b import *\n")
+    (root / "pkg" / "computed.py").write_text("NAMES = ['helper']\n__all__ = NAMES\n")
+    (root / "pkg" / "handled.py").write_text(
+        "try:\n    import nope\nexcept ImportError:\n    helper = 1\n"
+    )
+    (root / "pkg" / "aliased.py").write_text("import json as helper\ndef other(): pass\n")
     (root / "consumer.py").write_text(f"from pkg import {name}\n")
     return list(build_graph(root).successors("consumer"))
 
@@ -35,6 +40,14 @@ def _successors(root: Path, init: str, name: str = "helper") -> list[str]:
         ("from .a import *\nfrom os.path import *\n", "pkg"),
         ("from .a import *\nif 1:\n    helper = 5\n", "pkg"),
         ("import pkg.a as helper\nimport json as helper\n", "pkg"),
+        ("from .a import *\nfor helper in [1]:\n    pass\n", "pkg"),
+        ("from .a import *\nglobals()['helper'] = 5\n", "pkg"),
+        ("from .a import *\nif (helper := 5):\n    pass\n", "pkg"),
+        ("from .a import *\nx = (helper := 5)\n", "pkg"),
+        ("from .a import *\nfrom .computed import *\n", "pkg"),
+        ("from .a import *\nfrom .handled import *\n", "pkg"),
+        ("from .a import *\nfrom .aliased import *\n", "pkg"),
+        ("from . import a\nfrom .a import *\n__all__ = a.__all__\n", "pkg.a"),
         ("from .a import *\ndef helper(): pass\n", "pkg"),
         ("import pkg.a as helper\n", "pkg.a"),
     ],
@@ -50,6 +63,14 @@ def _successors(root: Path, init: str, name: str = "helper") -> list[str]:
         "an-external-star",
         "a-conditional-rebind",
         "an-alias-then-an-external-one",
+        "a-loop-rebind",
+        "a-globals-write",
+        "a-walrus-in-a-test",
+        "a-walrus-in-a-value",
+        "a-computed-all",
+        "an-except-handler",
+        "a-star-that-gives-an-import",
+        "an-all-built-from-the-target",
         "defined-later",
         "alias",
     ],

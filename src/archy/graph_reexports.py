@@ -154,7 +154,7 @@ def _package_reexports(
     sources = _star_sources(starred, package, internal_qualnames, parse_results)
     pkg_map.update(
         (name, (source, name))
-        for name, source in _sole_givers(sources, len(starred)).items()
+        for name, source in _sole_givers(result, sources, len(starred)).items()
         if name not in taken
     )
     return pkg_map
@@ -196,24 +196,45 @@ def _star_sources(
     ]
 
 
-def _sole_givers(sources: list[tuple[ImportRef, str, ParseResult]], stars: int) -> dict[str, str]:
+def _sole_givers(
+    package: ParseResult, sources: list[tuple[ImportRef, str, ParseResult]], stars: int
+) -> dict[str, str]:
     """Each name one star visibly gives and no other star could (#1936).
 
     Which of two stars runs last, or at all, is not known, and a star that cannot
     be read through (outside the project, or into a module with a star of its own)
     could bind any name, so either leaves the name on the package.
     """
-    if len(sources) < stars or any(_has_star(result) for _, _, result in sources):
+    if not _all_readable(package, sources, stars):
         return {}
     givers: dict[str, set[str]] = {}
     for _, source, result in sources:
-        for name in _star_gives(result):
+        for name in _all_gives(result):
             givers.setdefault(name, set()).add(source)
     return {name: source for name, found in givers.items() if len(found) == 1 for source in found}
 
 
-def _has_star(result: ParseResult) -> bool:
-    return any(bound == STAR_BINDING for bound, _ in result.bindings)
+def _all_readable(
+    package: ParseResult, sources: list[tuple[ImportRef, str, ParseResult]], stars: int
+) -> bool:
+    """Whether the `__init__` and every one of its `stars` can be read through."""
+    inside = package.is_plain and len(sources) == stars
+    return inside and all(_is_readable(result) for _, _, result in sources)
+
+
+def _is_readable(result: ParseResult) -> bool:
+    """Whether everything `import *` takes from this module can be listed."""
+    has_star = any(bound == STAR_BINDING for bound, _ in result.bindings)
+    return result.is_plain and result.has_literal_all and not has_star
+
+
+def _all_gives(result: ParseResult) -> set[str]:
+    """`_star_gives`, plus the public names a plain `import x as name` binds."""
+    gives = _star_gives(result)
+    if result.star_names is None:
+        imported = set().union(*(_bound_names(ref) for ref in result.imports if not ref.deferred))
+        gives |= {name for name in imported if not name.startswith("_")}
+    return gives
 
 
 def _reexports(ref: ImportRef, local: str, functions: set[str], redefined: int | None) -> bool:
