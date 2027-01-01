@@ -192,4 +192,8 @@ def _shown(total: int, top_n: int) -> str:
 def _unreadable_note(dirs: Iterable[str]) -> str:
     """The text line for directories the scan could not list; "" when it read all."""
     named = ", ".join(dirs)
-    return f"\n# could not list: {named}; nothing under them is in this result" if named else ""
+    return (
+        f"\n# could not list: {named}; modules under them are missing from this scan"
+        if named
+        else ""
+    )
