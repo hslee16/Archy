@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import functools
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TypedDict, TypeVar
@@ -599,7 +599,7 @@ def _behavioral_history_refusal(missing_git: str) -> Refusal:
 
 
 @contextmanager
-def _since_errors(*, config_path: Path | None = None) -> Iterator[None]:
+def _since_errors(*, config_path: Path | None = None) -> Generator[None]:
     """Keep invalid git-history windows behind the CLI error boundary.
 
     Preflight callers preserve malformed-config precedence without doing a graph scan.

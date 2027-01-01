@@ -603,7 +603,7 @@ def test_a_header_is_an_immutable_value():
     header = ModuleHeader(module="m", path="m.py", owns=("a",))
 
     with pytest.raises(ValidationError):
-        header.owns = ("z",)
+        header.owns = ("z",)  # ty: ignore[invalid-assignment]
 
 
 def test_a_first_value_longer_than_the_width_is_kept_whole_with_the_rest_on_its_line():

@@ -46,7 +46,7 @@ import contextlib
 import os
 import re
 import warnings
-from collections.abc import Callable, Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator
 from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -170,7 +170,7 @@ class ContractsSourceError(ContractsConfigError):
 
 
 @contextlib.contextmanager
-def _scanning_sources() -> Iterator[None]:
+def _scanning_sources() -> Generator[None]:
     """Both module discovery and the report call grimp's native scanner."""
     try:
         yield
@@ -437,7 +437,7 @@ def _derive_user_options(
 
 
 @contextlib.contextmanager
-def _silenced_consoles() -> Iterator[None]:
+def _silenced_consoles() -> Generator[None]:
     """Mute import-linter's spinner and progress bar for the length of a run.
 
     Both draw on rich consoles that write to stdout when `FORCE_COLOR` is set, which
@@ -591,7 +591,7 @@ def _register_contract_types(user_options: UserOptions) -> None:
     if register is not None:
         register(user_options)
     else:
-        use_cases._register_built_in_contract_types()  # ty: ignore[unresolved-attribute]
+        use_cases._register_built_in_contract_types()  # ty: ignore[missing-attribute]
 
 
 def _withhold_outside_source(exc: Exception, project_dir: Path) -> None:

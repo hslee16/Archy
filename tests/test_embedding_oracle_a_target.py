@@ -15,7 +15,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from embedding_oracle_a_target import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+from embedding_oracle_a_target import (  # ty: ignore[import-not-found]  (added to sys.path above)
     FileInfo,
     _firing_pairs,
     _parse,
@@ -26,7 +26,7 @@ from embedding_oracle_a_target import (  # ty: ignore[unresolved-import]  (added
     new_members,
     recount_pr,
 )
-from embedding_oracle_pairs import PrRef  # ty: ignore[unresolved-import]
+from embedding_oracle_pairs import PrRef  # ty: ignore[import-not-found]
 
 
 def member(path: str, qual: str, new: bool, line: int = 1) -> dict[str, object]:
@@ -237,7 +237,7 @@ def test_an_unresolved_pr_makes_the_recount_non_final_and_a_clean_one_final() ->
 def test_main_exits_non_zero_when_the_recount_is_not_final(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import embedding_oracle_a_target as mod  # ty: ignore[unresolved-import]
+    import embedding_oracle_a_target as mod  # ty: ignore[import-not-found]
 
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     monkeypatch.setattr(mod, "ledger_rows", lambda data: {"1": row("1", [big_firing(12)])})

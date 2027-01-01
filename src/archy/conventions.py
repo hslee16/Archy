@@ -231,7 +231,7 @@ class _Census(NamedTuple):
 def _imports_by_module(census: _Census) -> dict[str, set[str]]:
     """The project modules each censused module imports."""
     aliases = _aliases(census.modules)
-    known = frozenset(census.facts) | aliases.keys()
+    known = frozenset(census.facts.keys() | aliases.keys())
     reexports = _reexport_maps(census.modules, known)
     internal = {m.qualname for m in census.modules} | aliases.keys()
     return {

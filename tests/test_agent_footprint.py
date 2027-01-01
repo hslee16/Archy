@@ -24,7 +24,7 @@ import pytest
 # names cannot shadow stdlib/installed imports, mirroring tests/test_delta_direction.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import agent_footprint as af  # ty: ignore[unresolved-import]  (added to sys.path above)
+import agent_footprint as af  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _assistant(

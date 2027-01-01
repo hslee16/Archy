@@ -20,8 +20,8 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_bench_mutate.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import _common  # ty: ignore[unresolved-import]  (added to sys.path above)
-from _common import CloneFailure, checkout_pin, clone_or_update  # ty: ignore[unresolved-import]
+import _common  # ty: ignore[import-not-found]  (added to sys.path above)
+from _common import CloneFailure, checkout_pin, clone_or_update  # ty: ignore[import-not-found]
 
 
 def git(*args: str, cwd: Path | None = None) -> str:

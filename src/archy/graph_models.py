@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
-from typing import cast
 
 from pydantic import BaseModel, ConfigDict
 
@@ -22,9 +21,8 @@ class LayerConfigError(Exception):
 
 
 # Longest first so `.cpython-312-….so` wins over bare `.so`.
-_EXTENSION_SUFFIXES_BY_LENGTH = cast(
-    tuple[str, ...],
-    tuple(sorted((str(suffix) for suffix in EXTENSION_SUFFIXES), key=len, reverse=True)),
+_EXTENSION_SUFFIXES_BY_LENGTH = tuple(
+    sorted((str(suffix) for suffix in EXTENSION_SUFFIXES), key=len, reverse=True)
 )
 
 

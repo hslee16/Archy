@@ -26,7 +26,7 @@ from tests.git_helpers import git, init_git_repo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import code_health as ch  # ty: ignore[unresolved-import]  (added to sys.path above)
+import code_health as ch  # ty: ignore[import-not-found]  (added to sys.path above)
 
 posix_only = pytest.mark.skipif(os.name == "nt", reason="the stub cs is a script")
 

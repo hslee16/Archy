@@ -47,7 +47,7 @@ from __future__ import annotations
 # lines instead and call these suppressions unused. Flip them, do not delete
 # them, and do not "fix" it by dropping a branch.
 try:  # mcp >= 2
-    from mcp.server import MCPServer as Server  # ty: ignore[unresolved-import]
+    from mcp.server import MCPServer as Server  # ty: ignore[missing-module-member]
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as Server
 
@@ -113,7 +113,7 @@ def sdk_major() -> int:
 # scope also surfaces an import error here, next to the explanation, rather
 # than inside whichever test first reaches for it.
 try:  # mcp >= 2
-    from mcp.server.mcpserver.exceptions import (  # ty: ignore[unresolved-import]
+    from mcp.server.mcpserver.exceptions import (  # ty: ignore[import-not-found]
         ToolError as ToolError,
     )
 except ImportError:  # mcp 1.x

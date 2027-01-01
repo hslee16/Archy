@@ -22,8 +22,8 @@ import pytest
 # cannot shadow stdlib/installed imports, mirroring tests/test_supervise.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import q1b_run  # ty: ignore[unresolved-import]  (added to sys.path above)
-from _supervise import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+import q1b_run  # ty: ignore[import-not-found]  (added to sys.path above)
+from _supervise import (  # ty: ignore[import-not-found]  (added to sys.path above)
     Ledger,
     StallTimeout,
 )

@@ -16,7 +16,7 @@ import pytest
 # shadow stdlib/installed imports, mirroring tests/test_diff_duplicates_score.py.
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-from embedding_oracle_pairs import (  # ty: ignore[unresolved-import]  (added to sys.path above)
+from embedding_oracle_pairs import (  # ty: ignore[import-not-found]  (added to sys.path above)
     K,
     Member,
     Pair,

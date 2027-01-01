@@ -15,7 +15,7 @@ import pytest
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import orphan_modules_precision as om  # ty: ignore[unresolved-import]  (added to sys.path above)
+import orphan_modules_precision as om  # ty: ignore[import-not-found]  (added to sys.path above)
 
 
 def _graph() -> nx.DiGraph:

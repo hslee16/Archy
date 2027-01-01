@@ -18,7 +18,7 @@ from tests.git_helpers import git, init_git_repo
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "bench"))
 
-import mutmut_run  # ty: ignore[unresolved-import]  (added to sys.path above)
+import mutmut_run  # ty: ignore[import-not-found]  (added to sys.path above)
 
 ROOT = Path(__file__).resolve().parent.parent
 

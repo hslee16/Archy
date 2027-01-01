@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import warnings
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -156,7 +156,7 @@ def test_other_warnings_are_not_swallowed_by_the_cli_hook(project: Path, monkeyp
 
 
 @contextmanager
-def _quietly() -> Iterator[None]:
+def _quietly() -> Generator[None]:
     warnings.simplefilter("ignore")
     yield
 
@@ -222,7 +222,7 @@ def test_a_refusal_over_nothing_scanned_names_what_could_not_be_read(tmp_path: P
 
 
 @contextmanager
-def _locked(folder: Path) -> Iterator[None]:
+def _locked(folder: Path) -> Generator[None]:
     folder.mkdir()
     folder.chmod(0)
     try:
@@ -292,7 +292,7 @@ def test_a_root_that_cannot_be_entered_is_one_line_not_a_traceback(tmp_path: Pat
 
 
 @contextmanager
-def _unenterable(directory: Path) -> Iterator[Path]:
+def _unenterable(directory: Path) -> Generator[Path]:
     """`directory` with mode 0444: it can be listed, and no path under it can be reached."""
     directory.chmod(0o444)
     try:

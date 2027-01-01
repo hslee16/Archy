@@ -23,7 +23,7 @@ import stat
 import sys
 import tarfile
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
@@ -75,7 +75,7 @@ def without_checkout(message: str, folder: Path) -> str:
 
 
 @contextmanager
-def checkout_at(root: Path, ref: str) -> Iterator[Path]:
+def checkout_at(root: Path, ref: str) -> Generator[Path]:
     """The project folder `root` as it was at `ref`, inside a temporary directory.
 
     Raises ValueError when `root` is not in a git repository, `ref` is not a
@@ -99,7 +99,7 @@ def checkout_at(root: Path, ref: str) -> Iterator[Path]:
 
 
 @contextmanager
-def _scratch_dir() -> Iterator[Path]:
+def _scratch_dir() -> Generator[Path]:
     """A new temporary directory, removed on exit.
 
     If this run is killed, a later checkout using the same temp directory removes
@@ -153,7 +153,7 @@ def _skip_worktree_paths(repo: Path) -> Iterator[str]:
 
 
 @contextmanager
-def _held_lock(scratch: Path) -> Iterator[None]:
+def _held_lock(scratch: Path) -> Generator[None]:
     """Mark `scratch` as in use. Where locking is unavailable it is left unmarked,
     so no sweep ever removes it."""
     if sys.platform == "win32":
