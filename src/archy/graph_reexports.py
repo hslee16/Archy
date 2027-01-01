@@ -124,16 +124,34 @@ def _base_of(ref: ImportRef, module: Module, internal_qualnames: set[str]) -> st
 def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
 ) -> dict[str, tuple[str, str]]:
-    pkg_map: dict[str, tuple[str, str]] = {}
+    functions = _module_functions(result)
+    return {
+        local: (source, name)
+        for ref, source in _import_sources(package, result, internal_qualnames)
+        for name, local in _local_bindings(ref)
+        # `def x(): from .impl import x` binds a local, and `x` stays the function
+        # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
+        if not (ref.deferred and local in functions)
+    }
+
+
+def _module_functions(result: ParseResult) -> set[str]:
+    """Names a top-level `def` binds when the module runs, not a type stub's."""
+    bound = {name for name, _ in result.bindings}
+    return {function.qualified_name for function in result.functions} & bound
+
+
+def _import_sources(
+    package: Module, result: ParseResult, internal_qualnames: set[str]
+) -> Iterator[tuple[ImportRef, str]]:
+    """Each import that can re-export, with its source, the one that wins last."""
     # A name bound both ways is the runtime import's, whichever is written last:
-    # the one under `if TYPE_CHECKING:` never runs (#1829).
-    for ref in sorted(result.imports, key=lambda ref: not ref.type_checking):
+    # the one under `if TYPE_CHECKING:` never runs (#1829), and the one inside a
+    # function has not run yet.
+    for ref in sorted(result.imports, key=lambda ref: (not ref.type_checking, not ref.deferred)):
         source = _reexport_source(ref, package, internal_qualnames)
-        if source is None:
-            continue
-        for name, local in _local_bindings(ref):
-            pkg_map[local] = (source, name)
-    return pkg_map
+        if source is not None:
+            yield ref, source
 
 
 class _Chains(NamedTuple):
