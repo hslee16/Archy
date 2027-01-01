@@ -10,15 +10,16 @@ from pathlib import Path
 
 import click
 
-from archy.cli_app import Refusal, format_option, main, path_argument
+from archy.argument_bounds import TOP_N
+from archy.cli_app import Refusal, _require, format_option, main, path_argument
 from archy.cli_render_health import _health_to_dict, _health_to_text
 from archy.health import compute_health, worst
 from archy.scan_config import health_kwargs
 
 
 def _require_top(top_n: int | None) -> None:
-    if top_n is not None and top_n < 1:
-        raise Refusal(f"--top must be >= 1; got {top_n}")
+    if top_n is not None:
+        _require(TOP_N, "top", top_n)
 
 
 @main.command()

@@ -10,6 +10,7 @@ from pathlib import (
     Path,
 )
 
+from archy.argument_bounds import MIN_FAMILY, TOP_N
 from archy.conventions import (
     compute_conventions,
     compute_module_view,
@@ -44,10 +45,8 @@ from archy.scan_config import (
 def run_conventions(
     path: Path, *, min_family: int, include_tests: bool, top_n: int = 12
 ) -> RankedConventions:
-    if min_family < 2:
-        raise ValueError(f"min_family must be >= 2; got {min_family}")
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    MIN_FAMILY.require("min_family", min_family)
+    TOP_N.require("top_n", top_n)
     report = compute_conventions(
         path,
         **graph_kwargs(path),
@@ -80,8 +79,7 @@ def run_module_view(path: Path, module: str, *, include_tests: bool) -> ModuleVi
 
 def run_brief(path: Path, *, top_n: int, with_contracts: bool, include_tests: bool) -> BriefPayload:
     """Compose conventions, coverage and (optionally) contracts, as `archy brief` does."""
-    if top_n < 1:
-        raise ValueError(f"top_n must be >= 1; got {top_n}")
+    TOP_N.require("top_n", top_n)
     try:
         kwargs = graph_kwargs(path)
         max_modules = resolve_max_modules(path)

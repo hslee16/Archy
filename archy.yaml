@@ -26,6 +26,7 @@
 layers:
   metrics:
     modules:
+      - "archy.argument_bounds"
       - "archy.communities"
       - "archy.dsm"
       - "archy.dsm_diff"
