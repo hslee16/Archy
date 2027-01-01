@@ -240,6 +240,8 @@ class BriefLayer(BaseModel):
 
     name: str
     patterns: tuple[str, ...]
+    # Every third-party package: `patterns` is empty for it.
+    external: bool = False
 
 
 class ForbiddenEdge(BaseModel):

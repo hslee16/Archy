@@ -109,6 +109,19 @@ forbid:
 
 **Layers that name a third-party package.** `orm: {modules: ["sqlalchemy.**"]}` is a real layer: `forbid: [{from: domain, to: orm}]` fires on a direct import, the layer counts toward `layers present` and `min_layers_present`, and `archy contracts` evaluates it. Edges into such a layer are reported as a separate "internal-to-external" count (`external_edges_governed` in the JSON and MCP coverage), apart from the internal edge ratio. Only the top-level name exists in the graph, because every external import collapses to its package, so write `sqlalchemy.**` or `sqlalchemy`; a deeper pattern such as `sqlalchemy.orm.**` (in a layer or a `required:` rule) can never match and is refused with that suggestion. An external layer can be the target of a forbid rule but not its source: `archy check` refuses a source layer that matches only external packages, and `archy contracts` refuses one that names an external package.
 
+**Every third-party package (`external: true`).** A list of packages is complete only on the day it is written. To say "the domain imports nothing outside this project and the standard library", declare the open set:
+
+```yaml
+layers:
+  domain: {modules: ["app.domain.**"]}
+  allowed: {modules: ["typing_extensions"]}   # named elsewhere, so not in third_party
+  third_party: {external: true}
+forbid:
+  - {from: domain, to: third_party, reason: domain code is framework-free}
+```
+
+The layer holds every imported top-level name that is neither the project's own, in the standard library of the Python running archy, nor claimed by another layer. Only one layer may be open, and it cannot be the `from` side of a rule. `archy contracts` checks the rule transitively.\n\nWhat archy cannot resolve to the project counts as third-party: an `exclude`d directory, a script imported through `sys.path`, an unresolved namespace package. Claim such a name in another layer to allow it. Only a pattern that starts with a package name claims one; a `**.` pattern is about your own modules. `diff --strict` reports a pattern that newly takes a package out of the open layer. Replacing an explicit list with `external: true` reads as narrowing the old patterns, so regenerate the baseline when you switch.
+
 **Required reach (`required:`).** The inverse of `forbid:`. A forbid rule catches an edge that should not exist; a required rule catches one that should exist and does not, which forbidding cannot express:
 
 ```yaml

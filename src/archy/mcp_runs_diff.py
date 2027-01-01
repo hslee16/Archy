@@ -99,7 +99,8 @@ def _build_invariant_brief(
     if config_path is not None:
         config = load_config(config_path, scan_root=scan_root)
         layers = tuple(
-            BriefLayer(name=layer.name, patterns=layer.patterns) for layer in config.layers
+            BriefLayer(name=layer.name, patterns=layer.patterns, external=layer.external)
+            for layer in config.layers
         )
         forbidden = tuple(
             ForbiddenEdge(from_layer=rule.from_layer, to_layer=rule.to_layer, reason=rule.reason)

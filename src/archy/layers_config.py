@@ -20,6 +20,7 @@ from archy.graph_discovery import validate_extra_roots
 from archy.graph_models import LayerConfigError
 from archy.layer_spec import LayerSpec
 from archy.layers_models import ENTRYPOINTS_SOURCE, ForbidRule, LayerConfig, RequiredRule, SdpConfig
+from archy.layers_open import check_open_layers, parse_open_layer
 from archy.layers_patterns import file_glob_problem, validate_layer_pattern, validate_pattern
 from archy.smell_thresholds import SMELL_FIELD, SMELLS, HealthRules, PathLimits, Thresholds
 from archy.source_files import exists_or_refuse, read_capped, refusal, require_enterable
@@ -46,7 +47,7 @@ _TOP_LEVEL_KEYS = (
 )
 
 
-_LAYER_KEYS = ("modules",)
+_LAYER_KEYS = ("modules", "external")
 
 
 _FORBID_KEYS = ("from", "to", "reason")
@@ -151,6 +152,7 @@ def load_config(path: Path, *, scan_root: Path | None = None) -> LayerConfig:
     raw = _read_config_mapping(path)
     layers = _parse_layers(raw.get("layers", {}), path)
     forbid = _parse_forbid(raw.get("forbid", []), {layer.name for layer in layers}, path)
+    check_open_layers(layers, forbid, path)
     required = _parse_required(raw.get("required", []), path)
     exclude = _parse_exclude(raw.get("exclude", []), "exclude", path)
     exclude_if_present = _parse_exclude(
@@ -478,6 +480,8 @@ def _parse_layer(name: str, body_raw: object, path: Path) -> LayerSpec:
         raise LayerConfigError(f"layer names must be non-empty strings in {path}")
     body = _as_str_dict(body_raw, f"layer {name!r} body", path)
     _reject_unknown_keys(body, _LAYER_KEYS, f"layer {name!r}", path)
+    if "external" in body:
+        return parse_open_layer(name, body, path)
     modules_raw = body.get("modules", [])
     if not _is_non_empty_str_list(modules_raw):
         raise LayerConfigError(

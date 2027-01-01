@@ -65,6 +65,7 @@ from pydantic import BaseModel, ConfigDict, computed_field
 
 from archy.cycles import Cycle
 from archy.layers_models import ENTRYPOINTS_SOURCE, LayerConfig, LayerCoverage, Violation
+from archy.layers_open import RECORDED_OPEN
 from archy.parse_models import format_names
 from archy.strict_scope import checked_findings, coverage_line, layers_not_checked
 
@@ -515,7 +516,11 @@ class RulesFingerprint(BaseModel):
         """The canonical rules of a loaded archy.yaml."""
         rules = cls.canonical(
             forbid=((rule.from_layer, rule.to_layer) for rule in config.forbid),
-            layers=((layer.name, layer.patterns) for layer in config.layers),
+            # An open layer has no patterns to record; this keeps dropping it a weakening.
+            layers=(
+                (layer.name, RECORDED_OPEN if layer.external else layer.patterns)
+                for layer in config.layers
+            ),
             required=((rule.source, rule.must_reach, rule.within) for rule in config.required),
             exclude=config.excluded(),
             roots=config.roots,

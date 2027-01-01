@@ -34,6 +34,7 @@ from archy.layers_models import (
     SdpViolation,
     Violation,
 )
+from archy.layers_open import with_open_layers
 
 
 def governed_roots(config: LayerConfig) -> frozenset[str]:
@@ -71,6 +72,7 @@ def compute_coverage(graph: nx.DiGraph, config: LayerConfig) -> LayerCoverage:
     matches count toward `layer_sizes` (so presence is true), and the edges into
     them are reported apart as `external_edges_governed` (#527).
     """
+    config = with_open_layers(config, graph)
     layer_of, external_layer_of, outside = _classify_nodes(graph, config)
     sizes = _layer_sizes(config, layer_of, external_layer_of)
 
@@ -320,6 +322,7 @@ def count_excluded_type_checking(graph: nx.DiGraph, config: LayerConfig) -> int:
 
 
 def _forbidden_edges(graph: nx.DiGraph, config: LayerConfig) -> list[Violation]:
+    config = with_open_layers(config, graph)
     check_external_patterns(graph, config)
     _check_external_forbid_sources(graph, config)
     forbid_index = {(rule.from_layer, rule.to_layer): rule for rule in config.forbid}

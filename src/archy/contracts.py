@@ -69,7 +69,7 @@ from archy.contracts_literal import (
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_sources import reject_submodule_root, unread_source
-from archy.contracts_spellings import annotated, forbidden_contracts
+from archy.contracts_spellings import annotated, forbidden_contracts, holds_by_absence
 from archy.contracts_unscanned import unscanned_dirs
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
@@ -77,7 +77,8 @@ from archy.graph_models import LayerConfigError
 from archy.layer_spec import is_floating_pattern
 from archy.layers_check import check_external_patterns
 from archy.layers_config import MAX_CONFIG_BYTES, load_config, refuse_unsafe_config
-from archy.layers_models import ForbidRule, LayerConfig
+from archy.layers_models import LayerConfig
+from archy.layers_open import with_open_layers
 from archy.source_files import refusal, require_enterable
 
 if TYPE_CHECKING:
@@ -253,17 +254,20 @@ def run_contracts(
         user_options=user_options,
         derived_from=str(archy_yaml_path),
     )
-    rules = _rules_of(archy_yaml_path, project_dir)
-    return result.model_copy(update={"contracts": annotated(result.contracts, notes, rules)})
+    config = _config_after_run(archy_yaml_path, project_dir)
+    rules = () if config is None else config.forbid
+    checks = annotated(result.contracts, notes, rules)
+    checks = holds_by_absence(checks, config, user_options.contracts_options)
+    return result.model_copy(update={"contracts": checks})
 
 
-def _rules_of(archy_yaml_path: Path, project_dir: Path) -> tuple[ForbidRule, ...]:
-    """The `forbid` rules, read again for their reasons once the run is over. A
-    file that changed under the run costs the reasons and not the verdict."""
+def _config_after_run(archy_yaml_path: Path, project_dir: Path) -> LayerConfig | None:
+    """`archy.yaml`, read again for reasons and layers once the run is over. A
+    file that changed under the run costs those and not the verdict."""
     try:
-        return tuple(load_config(archy_yaml_path, scan_root=project_dir).forbid)
+        return load_config(archy_yaml_path, scan_root=project_dir)
     except (LayerConfigError, OSError):
-        return ()
+        return None
 
 
 def _discovered_config(project_dir: Path) -> Path | None:
@@ -690,8 +694,9 @@ def _archy_yaml_to_user_options(
 
     config: LayerConfig = load_config(archy_yaml_path, scan_root=project_dir)
     _reject_floating_forbidden_layers(config)
-    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     internal_roots, external_graph = _scanned_roots(project_dir, config, graph)
+    config = with_open_layers(config, external_graph)
+    pattern_roots = {root for layer in config.layers for root in _pattern_roots(layer.patterns)}
     # An external root is one the SCANNED TREE does not contain, decided against
     # the tree and not guessed from the pattern's spelling (#527). import-linter
     # cannot take a package it cannot import as a root, which is what turned
