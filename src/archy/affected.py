@@ -22,6 +22,7 @@ archy:mirrored-by Affected -> archy.affected_since, archy.affected_workspace,
 
 from __future__ import annotations
 
+import os
 import re
 from functools import partial
 from pathlib import Path
@@ -287,7 +288,7 @@ def _resolve_files(
     unresolved: list[str] = []
     deleted: list[str] = []
     for f in files:
-        resolved = f.resolve()
+        resolved = Path(os.path.realpath(f))
         qualnames = modules_at.get(resolved)
         if qualnames:
             changed.update(qualnames)
@@ -488,8 +489,11 @@ def _is_deleted_or_renamed(path: Path, project_root: Path) -> bool:
     """
     if path.suffix != ".py":
         return False
-    resolved = path.resolve()
-    if on_disk(resolved):
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    resolved = Path(os.path.realpath(path))
+    # `realpath` leaves a link in place only when it loops. Such a path is there,
+    # though it does not "exist".
+    if on_disk(resolved) or any(os.path.islink(p) for p in (resolved, *resolved.parents)):
         return False
     return _rel_to_root(resolved, project_root.resolve()) is not None
 

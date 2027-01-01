@@ -12,6 +12,7 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 from __future__ import annotations
 
 import keyword
+import os
 from itertools import takewhile
 from pathlib import Path
 
@@ -148,7 +149,8 @@ def _is_namespace(project: _Project, source: str, root: Path) -> bool:
     """Whether `source` names, or is the path of, a directory holding modules."""
     if any(n.startswith(f"{source}.") for n in project.names()):
         return True
-    folder = (root / source).resolve()
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    folder = Path(os.path.realpath(root / source))
     return folder.is_dir() and any(m.path.resolve().is_relative_to(folder) for m in project.modules)
 
 
@@ -218,7 +220,7 @@ def _excluded(file: Path, scan: _Scan, *, regular: bool) -> bool:
     if not regular:
         return is_ignored_path(file, scan.ignored, scan.root, extra_roots=scan.extra_roots)
     # A `build` or `dist` directory that is a package is scanned (#518).
-    folders = file.resolve().relative_to(scan.root.resolve()).parts[:-1]
+    folders = Path(os.path.realpath(file)).relative_to(scan.root.resolve()).parts[:-1]
     return bool(set(folders) & (scan.ignored - SOFT_IGNORED_DIRS))
 
 
@@ -228,7 +230,8 @@ def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
     top = _top_dir(source)
     home = top.joinpath(*rename.target.split("."))
     file = home / "__init__.py" if source.is_package else home.with_suffix(".py")
-    if not file.resolve().is_relative_to(scan.root.resolve()):
+    # Not `resolve()`, as in `_is_namespace`: the destination can be a link loop.
+    if not Path(os.path.realpath(file)).is_relative_to(scan.root.resolve()):
         raise MoveRefused(f"{rename.target} would land outside the scanned directory {scan.root}")
     if _excluded(file, scan, regular=_in_package(project, source)):
         raise MoveRefused(f"{rename.target} would land in a directory the scan excludes")
@@ -242,13 +245,27 @@ def _refuse_destination(project: _Project, rename: Rename, scan: _Scan) -> None:
 def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path | None:
     """What on disk is in the way of creating `chain`, outermost directory first."""
     for path in chain:
-        leaf = path == chain[-1]
-        for entry in _entries(path.parent, path.name):
-            if entry.resolve() in freed:
-                continue
-            if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
-                return entry
+        found = _in_the_way(path, freed, package, leaf=path == chain[-1])
+        if found is not None:
+            return found
     return None
+
+
+def _in_the_way(path: Path, freed: frozenset[Path], package: bool, *, leaf: bool) -> Path | None:
+    """What on disk stops `path` being created."""
+    # A file or a looping link where a directory has to go: no mover can make it.
+    if not leaf and _not_a_directory(path):
+        return path
+    for entry in _entries(path.parent, path.name):
+        if Path(os.path.realpath(entry)) in freed:
+            continue
+        if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
+            return entry
+    return None
+
+
+def _not_a_directory(path: Path) -> bool:
+    return os.path.lexists(path) and not path.is_dir()
 
 
 def _entries(folder: Path, part: str) -> list[Path]:

@@ -21,6 +21,7 @@ archy:mirrored-by Impact -> archy.cli_render_graph, archy.mcp_runs_graph,
 
 from __future__ import annotations
 
+import os
 from itertools import pairwise
 from pathlib import Path
 
@@ -207,7 +208,7 @@ def find_impact(
 def _resolve_files(graph: nx.DiGraph, files: list[Path]) -> tuple[set[str], list[str]]:
     """The modules `files` name, and the ones that name none."""
     modules_at = _index_by_path(graph)
-    found = [(f, modules_at.get(f.resolve(), ())) for f in files]
+    found = [(f, modules_at.get(Path(os.path.realpath(f)), ())) for f in files]
     changed = {qualname for _, qualnames in found for qualname in qualnames}
     return changed, [str(f) for f, qualnames in found if not qualnames]
 
