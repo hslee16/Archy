@@ -138,4 +138,5 @@ def _check_root_segment(segment: str, where: str) -> None:
 
 
 def _is_package_segment(segment: str) -> bool:
-    return segment.isidentifier() and not keyword.iskeyword(segment)
+    # `%` is how a dot in a file name is read (`settings%local`, #1940).
+    return segment.replace("%", "_").isidentifier() and not keyword.iskeyword(segment)

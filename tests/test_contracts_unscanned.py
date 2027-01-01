@@ -16,7 +16,8 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
-from archy.contracts import _unscanned_dirs, run_contracts
+from archy.contracts import run_contracts
+from archy.contracts_unscanned import unscanned_dirs
 from archy.mcp_runs import run_contracts as mcp_run_contracts
 
 PKG = "orphanpkg"
@@ -142,4 +143,4 @@ def test_a_root_that_is_no_regular_package_has_nothing_to_report(
     assert spec is not None and spec.origin is None
     assert importlib.util.find_spec("absent_root_528") is None
 
-    assert _unscanned_dirs(["absent_root_528", "nsroot_528", "plainmod_528"]) == ()
+    assert unscanned_dirs(["absent_root_528", "nsroot_528", "plainmod_528"]) == ()

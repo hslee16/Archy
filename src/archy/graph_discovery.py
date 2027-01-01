@@ -663,7 +663,11 @@ def _qualname_under_roots(
         return None
     # leaf_parts already carries the module stem (or is empty for
     # __init__.py → package), so a bare `".".join` is enough.
-    parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaf_parts]
+    # `settings.local.py` is no submodule of `settings`, and a name with that dot
+    # would take `from app.settings import local` (#1940). No import can spell `%`.
+    # A leading dot stays, as readers tell a hidden file by it.
+    leaves = [leaf[:1] + leaf[1:].replace(".", "%") for leaf in leaf_parts]
+    parts = [*abs_path.parent.relative_to(pkg_root.parent).parts, *leaves]
     return ".".join(parts) if parts else pkg_root.name
 
 

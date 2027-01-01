@@ -275,7 +275,7 @@ def _namespace_project(project: Path) -> Path:
     the link, which is left for the test to create.
     """
     _write(project, "acme/web/__init__.py", "")
-    _write(project, "acme/web/views.py", "import acme\n")
+    _write(project, "acme/web/views.py", "import acme.web\n")
     _write(project, "node_modules/marker.py", "")
     return project / "acme/__init__.py"
 

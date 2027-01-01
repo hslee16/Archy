@@ -24,7 +24,9 @@ from archy.complexity import (
     _parse,
     walk_functions,
 )
+from archy.parse_gaps import has_real_errors, readable
 from archy.parse_guards import Guards, guards_of
+from archy.parse_main_guard import has_main_guard
 from archy.parse_models import (
     STAR_BINDING,
     CallRef,
@@ -32,6 +34,7 @@ from archy.parse_models import (
     OpaqueImport,
     ParseResult,
 )
+from archy.parse_plain import has_literal_all, is_plain
 from archy.parse_shadowing import Shadowing
 from archy.parse_strings import opaque_prefix, str_value
 from archy.source_files import read_source
@@ -149,7 +152,7 @@ def parse_source(source: bytes) -> ParseResult:
     # Use the same bytes for parsing and for slicing at the tree's byte offsets.
     if b"\r" in source:
         source = source.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    tree = _parse(source)
+    source, tree = readable(source, _parse)
     cursor = QueryCursor(_IMPORT_QUERY)
     captures = cursor.captures(tree.root_node)
 
@@ -173,12 +176,15 @@ def parse_source(source: bytes) -> ParseResult:
         imports=tuple(imports),
         dynamic_imports=dynamic,
         opaque_imports=opaque,
-        has_errors=_has_real_errors(tree.root_node),
+        has_errors=has_real_errors(tree.root_node),
         calls=tuple(calls),
         functions=functions,
-        has_main_guard=_has_main_guard(tree.root_node, source),
+        has_main_guard=has_main_guard(tree.root_node, source),
         bindings=tuple(_module_bindings(tree.root_node, source, guards)),
+        certain_bindings=tuple(_module_bindings(tree.root_node, source, guards, certain=True)),
         star_names=_star_names(tree.root_node, source),
+        is_plain=is_plain(tree.root_node, source),
+        has_literal_all=has_literal_all(tree.root_node, source),
     )
 
 
@@ -198,15 +204,55 @@ def _marked_imports(
 _NOT_THIS_NAMESPACE = ("function_definition", "class_definition", "lambda", "except_clause")
 
 
-def _module_bindings(root: Node, source: bytes, guards: Guards) -> Iterator[tuple[str, int]]:
-    """`ParseResult.bindings`: what the module body binds, `except` handlers apart."""
+_CONDITIONAL = (
+    "if_statement",
+    "try_statement",
+    "for_statement",
+    "while_statement",
+    "with_statement",
+    "match_statement",
+)
+
+
+def _module_bindings(
+    root: Node, source: bytes, guards: Guards, *, certain: bool = False
+) -> Iterator[tuple[str, int]]:
+    """`ParseResult.bindings`: what the module body binds, `except` handlers apart.
+
+    With `certain`, only what always runs and takes the name: nothing in a
+    conditional statement, and no `x = wrap(x)`, which derives from what `x` was.
+    """
+    skip = _CONDITIONAL if certain else ()
     pending = [root]
     while pending:
         node = pending.pop()
         for name in _bound_here(node, source):
-            yield name, node.start_point[0] + 1
-        if node.type not in _NOT_THIS_NAMESPACE:
+            if not (certain and _is_derived(node, name, source)):
+                yield name, node.start_point[0] + 1
+        if node.type not in _NOT_THIS_NAMESPACE + skip:
             pending += reversed([child for child in node.named_children if not guards.cover(child)])
+
+
+def _is_derived(node: Node, name: str, source: bytes) -> bool:
+    """Whether the assignment `node` reads `name` to make its new value."""
+    if node.type != "assignment":
+        return False
+    pending = [node.child_by_field_name("right")]
+    while pending:
+        current = pending.pop()
+        if current is None:
+            continue
+        if current.type == "identifier" and _node_text(current, source) == name:
+            return True
+        pending += _read_children(current)
+    return False
+
+
+def _read_children(node: Node) -> list[Node]:
+    """The children of `node` that can read a variable: not `a.x`'s or `f(x=1)`'s `x`."""
+    label = {"attribute": "attribute", "keyword_argument": "name"}.get(node.type)
+    skipped = None if label is None else node.child_by_field_name(label)
+    return [child for child in node.named_children if child != skipped]
 
 
 def _star_names(root: Node, source: bytes) -> tuple[str, ...] | None:
@@ -281,170 +327,6 @@ def _target_names(node: Node | None, source: bytes) -> list[str]:
     return []
 
 
-# Newer syntax the pinned tree-sitter-python (0.25.0) cannot parse yet. It leaves an ERROR
-# node in front of the construct and recovers the rest, so the edges are right but the
-# file would be flagged as a parse failure. Delete the matching branch once a grammar bump
-# parses it (tree-sitter-python #335, #336).
-_LAZY_IMPORTS = ("import_statement", "import_from_statement")
-
-
-def _is_pep810_lazy(node) -> bool:
-    """`lazy import x` / `lazy from x import y`: an ERROR holding only the word `lazy`."""
-    if node.text != b"lazy":  # one child that is the word `lazy`, so no `len` check needed
-        return False
-    follower = node.next_named_sibling
-    if follower is None:
-        return False
-    if follower.type == "block":  # `if x:` then `lazy import y`: the import is in the block
-        follower = follower.named_children[0] if follower.named_children else follower
-    return follower.type in _LAZY_IMPORTS
-
-
-def _is_pep696_default(node) -> bool:
-    """A type parameter default, `class C[T = int]`: a gap the pinned grammar still reports."""
-    param = node.parent
-    while param is not None and param.type != "type_parameter":
-        param = param.parent
-    if param is None or param.text is None:
-        return False
-    return _has_only_complete_type_parameter_defaults(param.text.decode("utf-8", "replace"))
-
-
-def _has_only_complete_type_parameter_defaults(text: str) -> bool:
-    """Check the whole `[...]` list, not just the ERROR node the grammar left behind."""
-    inner = text.strip()
-    if not (inner.startswith("[") and inner.endswith("]")):
-        return False
-    parts = _split_top_level(inner[1:-1], ",")
-    return all(map(_is_complete_type_parameter, parts)) and any(
-        _split_top_level_default(part) is not None for part in parts
-    )
-
-
-def _is_complete_type_parameter(part: str) -> bool:
-    """A bare name, or a name with a complete default."""
-    split = _split_top_level_default(part)
-    if split is None:
-        return _is_type_parameter_name(part)
-    name, default = split
-    return _is_type_parameter_name(name) and _is_complete_expression(default)
-
-
-def _split_top_level(text: str, separator: str) -> list[str]:
-    """Split on `separator` outside brackets and string literals."""
-    parts: list[str] = []
-    start = 0
-    for index, char, depth in _unquoted_chars(text):
-        if char == separator and depth == 0:
-            parts.append(text[start:index])
-            start = index + 1
-    parts.append(text[start:])
-    return parts
-
-
-def _split_top_level_default(text: str) -> tuple[str, str] | None:
-    """Split `name = default` on the top-level `=`, ignoring comparisons."""
-    equals = (i for i, char, depth in _unquoted_chars(text) if char == "=" and depth == 0)
-    index = next((i for i in equals if _is_default_equals(text, i)), None)
-    return None if index is None else (text[:index], text[index + 1 :])
-
-
-def _unquoted_chars(text: str) -> Iterator[tuple[int, str, int]]:
-    """`(index, character, bracket depth after it)` for each character outside a string."""
-    depth = 0
-    index = 0
-    while index < len(text):
-        char = text[index]
-        if char in "\"'":
-            index = _skip_quoted(text, index)
-            continue
-        depth += _depth_delta(char)
-        yield index, char, depth
-        index += 1
-
-
-def _skip_quoted(text: str, index: int) -> int:
-    """Return the index just after the string literal opening at `index`."""
-    quote = text[index]
-    index += 1
-    while index < len(text):
-        if text[index] == "\\":
-            index += 2
-            continue
-        if text[index] == quote:
-            return index + 1
-        index += 1
-    return index
-
-
-def _depth_delta(char: str) -> int:
-    """One for an opening bracket, minus one for a closing one, else zero."""
-    if char in "([{":
-        return 1
-    if char in ")]}":
-        return -1
-    return 0
-
-
-def _is_default_equals(text: str, index: int) -> bool:
-    """True for `=` but not for `==`, `!=`, `<=`, `>=` or `:=`."""
-    before = text[index - 1] if index else ""
-    after = text[index + 1] if index + 1 < len(text) else ""
-    return before not in "=!<>:" and after != "="
-
-
-def _is_type_parameter_name(text: str) -> bool:
-    """`T`, `*Ts`, `**P`, with an optional non-empty bound after `:`."""
-    body = text.strip()
-    if body.startswith("**"):
-        body = body[2:]
-    elif body.startswith("*"):
-        body = body[1:]
-    name, colon, bound = body.partition(":")
-    if not name.strip().isidentifier():
-        return False
-    return not colon or bool(bound.strip())
-
-
-def _is_complete_expression(text: str) -> bool:
-    """Non-empty, balanced, and not ending on a binary operator."""
-    body = text.strip()
-    if not body:
-        return False
-    depth = 0
-    index = 0
-    while index < len(body):
-        char = body[index]
-        if char in "\"'":
-            index = _skip_quoted(body, index)
-            continue
-        depth += _depth_delta(char)
-        if depth < 0:
-            return False
-        index += 1
-    return depth == 0 and body[-1] not in "+-*/%&|^<>=,.@:"
-
-
-def _is_known_gap(node) -> bool:
-    return _is_pep810_lazy(node) or _is_pep696_default(node)
-
-
-def _error_sites(root):
-    """Every ERROR or MISSING node under `root`, not descending into one."""
-    stack = [root]
-    while stack:
-        node = stack.pop()
-        if node.type == "ERROR" or node.is_missing:
-            yield node
-        elif node.has_error:
-            stack.extend(node.children)
-
-
-def _has_real_errors(root) -> bool:
-    """Does the tree hold a syntax error other than the known grammar gaps above?"""
-    return any(not _is_known_gap(node) for node in _error_sites(root))
-
-
 def _mark_import(refs: list[ImportRef], node, guards: Guards) -> list[ImportRef]:
     """Flag the refs `type_checking` when `node` never runs, `deferred` when on call or lazily."""
     marks = {"type_checking": guards.cover(node), "deferred": _is_deferred(node)}
@@ -479,80 +361,6 @@ def _is_first_in_block(node) -> bool:
     return (
         node.parent is not None and node.parent.type == "block" and node.prev_named_sibling is None
     )
-
-
-def _has_main_guard(root, source: bytes) -> bool:
-    """True if a TOP-LEVEL statement is `if __name__ == "__main__":`.
-
-    Only direct children of the module are checked: a guard nested in a
-    function or class never runs as a script entry, so it does not make the
-    file an entrypoint.
-    """
-    for stmt in root.children:
-        if stmt.type != "if_statement":
-            continue
-        cond = stmt.child_by_field_name("condition")
-        if cond is not None and _tests_for_main(cond, source):
-            return True
-    return False
-
-
-def _tests_for_main(node, source: bytes) -> bool:
-    """True if `node` is `__name__ == "__main__"`, possibly parenthesized or
-    one operand of an `and`.
-
-    `(__name__ == "__main__")` and `__name__ == "__main__" and not DEBUG` are
-    both written to run only as a script, so both make the file an entrypoint.
-    `or` is not followed: its body also runs on import, so it says nothing
-    about the file being meant to run directly.
-    """
-    if node.type == "parenthesized_expression" and len(node.children) == 3:
-        return _tests_for_main(node.children[1], source)
-    if node.type == "boolean_operator":
-        return _and_operand_tests_for_main(node, source)
-    if node.type == "comparison_operator":
-        return _comparison_tests_for_main(node, source)
-    return False
-
-
-def _and_operand_tests_for_main(node, source: bytes) -> bool:
-    """True if `node` is an `and` with an operand that tests for `__main__`."""
-    operator = node.child_by_field_name("operator")
-    if operator is None or operator.type != "and":
-        return False
-    sides = (node.child_by_field_name("left"), node.child_by_field_name("right"))
-    return any(_tests_for_main(side, source) for side in sides if side is not None)
-
-
-def _comparison_tests_for_main(node, source: bytes) -> bool:
-    """True if `node` is `__name__ == "__main__"` in either operand order."""
-    if len(node.children) != 3:
-        return False
-    left, op, right = node.children
-    sides = (left, right)
-    return (
-        op.type == "=="
-        and {left.type, right.type} == {"identifier", "string"}
-        and any(_is_name_dunder(side, source) for side in sides)
-        and any(_is_main_literal(side, source) for side in sides)
-    )
-
-
-def _is_name_dunder(node, source: bytes) -> bool:
-    """True for the bare identifier `__name__`."""
-    return node.type == "identifier" and _node_text(node, source) == "__name__"
-
-
-def _is_main_literal(node, source: bytes) -> bool:
-    """True for a plain string literal whose VALUE is `__main__`.
-
-    Compared on the parsed content, not the source text, so `"'__main__'"`
-    (a different value) does not match. Bytes and f-strings never equal a
-    module name at runtime, so only no prefix, `r` or `u` qualifies.
-    """
-    if node.type != "string":
-        return False
-    return str_value(node, source) == "__main__"
 
 
 def _handle_import(node, source: bytes) -> list[ImportRef]:

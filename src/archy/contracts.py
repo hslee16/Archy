@@ -46,7 +46,7 @@ import contextlib
 import os
 import re
 import warnings
-from collections.abc import Collection, Generator, Iterable, Iterator
+from collections.abc import Callable, Collection, Generator, Iterable, Iterator
 from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -55,13 +55,21 @@ import networkx as nx
 import tomli
 from pydantic import BaseModel, ConfigDict, InstanceOf, computed_field
 
-from archy.contracts_copies import find_spec, foreign_location, import_locations, other_copy_message
+from archy.contracts_copies import foreign_location, import_locations, other_copy_message
 from archy.contracts_coverage import expression_coverage
 from archy.contracts_imports import ProjectImports
+from archy.contracts_literal import (
+    Hops,
+    ScannedTree,
+    absent_edges,
+    scanned_tree,
+    with_literal_imports,
+)
 from archy.contracts_models import ContractCheck
 from archy.contracts_options import read_checked_options
 from archy.contracts_sources import reject_submodule_root, unread_source
 from archy.contracts_spellings import annotated, forbidden_contracts
+from archy.contracts_unscanned import unscanned_dirs
 from archy.entrypoints import repo_root
 from archy.graph import build_graph
 from archy.graph_models import LayerConfigError
@@ -125,6 +133,8 @@ class ContractsResult(BaseModel):
         contracts is the same fact one step further: nothing was evaluated, so
         nothing was verified (#775).
         """
+        if any(c.unchecked for c in self.contracts):
+            return False
         return bool(self.contracts) and self.broken == 0 and self.unverifiable == 0
 
     @computed_field  # type: ignore[prop-decorator]
@@ -137,7 +147,7 @@ class ContractsResult(BaseModel):
         otherwise reads exactly like a clean codebase.
         """
         if self.contracts:
-            return None
+            return next((c.unchecked for c in self.contracts if c.unchecked), None)
         where = f" in {self.source}" if self.source else ""
         remedy = (
             "add `forbid:` rules to it"
@@ -204,10 +214,10 @@ def run_contracts(
     require_enterable(project_dir)
 
     if config_filename is not None:
-        return _run_config_file(project_dir, _checked_config_path(config_filename))
+        return _run_config_file(project_dir, _checked_config_path(config_filename), graph)
     discovered = _discovered_config(project_dir)
     if discovered is not None:
-        return _run_config_file(project_dir, discovered)
+        return _run_config_file(project_dir, discovered, graph)
 
     archy_yaml_path = (
         archy_config.resolve() if archy_config is not None else project_dir / "archy.yaml"
@@ -238,7 +248,7 @@ def run_contracts(
         stacklevel=2,
     )
     result = _drive_import_linter(
-        vet_dir=project_dir,
+        tree=scanned_tree(project_dir, archy_yaml_path, graph),
         user_options=user_options,
         derived_from=str(archy_yaml_path),
     )
@@ -382,8 +392,11 @@ def _checked_config_path(config_filename: str | Path) -> Path:
     return config_path
 
 
-def _run_config_file(project_dir: Path, config_path: Path) -> ContractsResult:
-    return _drive_import_linter(vet_dir=project_dir, config_path=config_path)
+def _run_config_file(
+    project_dir: Path, config_path: Path, graph: nx.DiGraph | None
+) -> ContractsResult:
+    tree = scanned_tree(project_dir, project_dir / "archy.yaml", graph)
+    return _drive_import_linter(tree=tree, config_path=config_path)
 
 
 def _reject_other_copies(project_dir: Path, user_options: UserOptions) -> None:
@@ -447,7 +460,7 @@ def _silenced_consoles() -> Generator[None]:
 
 def _drive_import_linter(
     *,
-    vet_dir: Path,
+    tree: ScannedTree,
     config_path: Path | None = None,
     user_options: UserOptions | None = None,
     derived_from: str | None = None,
@@ -467,6 +480,7 @@ def _drive_import_linter(
     from importlinter.domain.helpers import MissingImport
 
     # The imports above stay outside: inside, the project could shadow what they load.
+    vet_dir, hops = tree
     with ProjectImports(vet_dir) as imports:
         configuration.configure()
         prior_cwd = Path.cwd()
@@ -503,15 +517,16 @@ def _drive_import_linter(
 
         source = str(config_path) if config_path is not None else derived_from
         _reject_unreadable_contracts(report, source)
+        contracts = _contract_checks(report, hops, _root_packages(user_options))
         return ContractsResult(
             source=str(config_path) if config_path is not None else derived_from,
             derived_from_archy_yaml=config_path is None and derived_from is not None,
-            unscanned_dirs=_unscanned_dirs(_root_packages(user_options)),
-            kept=int(report.kept_count),
-            broken=int(report.broken_count),
+            unscanned_dirs=unscanned_dirs(_root_packages(user_options)),
+            kept=sum(c.kept for c in contracts),
+            broken=sum(not c.kept for c in contracts),
             module_count=int(report.module_count),
             import_count=int(report.import_count),
-            contracts=_contract_checks(report),
+            contracts=contracts,
         )
 
 
@@ -531,10 +546,18 @@ def _reject_unreadable_contracts(report: Report, source: str | None) -> None:
     raise ContractsConfigError(f"{source}: {reasons}")
 
 
-def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
+def _contract_checks(
+    report: Report, hops: Callable[[], Hops], roots: tuple[str, ...]
+) -> tuple[ContractCheck, ...]:
     contracts: list[ContractCheck] = []
-    for contract, check in report.get_contracts_and_checks():
+    checks = tuple(report.get_contracts_and_checks())
+    # Read only when a contract is kept: nothing else can change.
+    found = hops() if any(check.kept for _, check in checks) else Hops()
+    missing = absent_edges(report.graph, found.pairs, roots)
+    for contract, check in checks:
         unmatched, matched_nothing = expression_coverage(contract, report.graph)
+        check = with_literal_imports(contract, check, report.graph, missing)
+        unchecked = found.unread if check.kept else ""
         contracts.append(
             ContractCheck(
                 name=str(contract.name),
@@ -546,7 +569,8 @@ def _contract_checks(report: Report) -> tuple[ContractCheck, ...]:
                     k: sorted(v, key=str) if isinstance(v, (set, frozenset)) else v
                     for k, v in check.metadata.items()
                 },
-                warnings=tuple(check.warnings),
+                warnings=(*check.warnings, *filter(None, [unchecked])),
+                unchecked=unchecked,
                 unmatched_expressions=unmatched,
                 matched_nothing=matched_nothing,
             )
@@ -638,52 +662,6 @@ def _root_packages(user_options: UserOptions) -> tuple[str, ...]:
     options = user_options.session_options
     names = options.get("root_packages") or options.get("root_package") or ()
     return (names,) if isinstance(names, str) else tuple(str(n) for n in names)
-
-
-def _unscanned_dirs(root_packages: Iterable[str]) -> tuple[str, ...]:
-    """Dotted names of directories grimp skips inside each regular root package.
-
-    Mirrors grimp's own rule (`adaptors/modulefinder.py`: "we won't include
-    'orphans'"): once inside a regular package, a directory with no
-    `__init__.py` is pruned together with everything below it. Reimplemented as
-    a filesystem walk because comparing against archy's graph would flag
-    tests, examples and `roots:` layouts that import-linter was never asked to
-    cover, and standalone `archy contracts` never builds that graph.
-
-    Only a directory whose subtree holds a `.py` file is reported, so a data or
-    docs directory stays quiet. A root with no `__init__.py` is a namespace
-    package and is left to import-linter. Must run inside `ProjectImports`,
-    with the roots served, so the root is located as import-linter locates it.
-    """
-    found: list[str] = []
-    for root in root_packages:
-        top = _regular_package_dir(root)
-        if top is not None:
-            found.extend(_orphan_dirs(top, root))
-    return tuple(found)
-
-
-def _regular_package_dir(root: str) -> Path | None:
-    """The directory of `root`'s `__init__.py`; None for anything but a regular package."""
-    spec = find_spec(root)
-    if spec is None or spec.origin is None:
-        return None
-    if not spec.submodule_search_locations:
-        return None
-    return Path(spec.origin).parent
-
-
-def _orphan_dirs(directory: Path, dotted: str) -> list[str]:
-    found: list[str] = []
-    for child in sorted(p for p in directory.iterdir() if p.is_dir()):
-        if child.name.startswith(".") or child.name == "__pycache__":
-            continue
-        name = f"{dotted}.{child.name}"
-        if (child / "__init__.py").exists():
-            found.extend(_orphan_dirs(child, name))
-        elif any(child.rglob("*.py")):
-            found.append(name)
-    return found
 
 
 def _archy_yaml_to_user_options(

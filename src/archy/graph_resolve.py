@@ -176,6 +176,9 @@ def _initless_sibling(
         return module
     if not _is_bare_foreign_head(head, module, internal_qualnames):
         return module
+    nested = _under_nested_root(module, source, names, internal_qualnames)
+    if nested is not None:
+        return nested
     folder = source.rpartition(".")[0]
     if not folder or folder in internal_qualnames:
         return module
@@ -183,6 +186,51 @@ def _initless_sibling(
     if sibling == source or not _holds_sibling(sibling, target, names, internal_qualnames):
         return module
     return target
+
+
+def _under_nested_root(
+    module: str, source: str, names: Iterable[str], internal_qualnames: set[str]
+) -> str | None:
+    """`lib.b` read from inside `tests/corpus/lib/`, a package under an init-less
+    directory, is `tests.corpus.lib.b` (#1931).
+
+    Only when the statement names a module that package holds, so a wrapper package
+    named after a dependency leaves `import redis` alone.
+    """
+    head, _, rest = module.partition(".")
+    root = _enclosing_nested_root(head, source, internal_qualnames)
+    if root is None:
+        return None
+    target = f"{root}.{rest}" if rest else root
+    wanted = [f"{target}.{name}" for name in names]
+    named = bool(rest) and target in internal_qualnames
+    reaches_a_module = named or _are_all_modules(wanted, internal_qualnames)
+    return target if reaches_a_module and target != source else None
+
+
+def _enclosing_nested_root(head: str, source: str, internal_qualnames: set[str]) -> str | None:
+    """The outermost nested root called `head` that holds `source`."""
+    parts = source.split(".")
+    for end in range(2, len(parts) + 1):
+        package = ".".join(parts[:end])
+        if parts[end - 1] == head and _is_nested_root(package, internal_qualnames):
+            return package
+    return None
+
+
+def _is_nested_root(package: str, internal_qualnames: set[str]) -> bool:
+    """Whether `package` is a package in a test tree's directory that is not one.
+
+    Only test trees, where vendored copies are kept: elsewhere such a package is as
+    likely a wrapper named after the dependency it imports.
+    """
+    above = package.rpartition(".")[0]
+    in_tests = not {"test", "tests"}.isdisjoint(above.split("."))
+    return in_tests and package in internal_qualnames and above not in internal_qualnames
+
+
+def _are_all_modules(wanted: list[str], internal_qualnames: set[str]) -> bool:
+    return bool(wanted) and internal_qualnames.issuperset(wanted)
 
 
 def _holds_sibling(
@@ -199,7 +247,7 @@ def _holds_sibling(
     if any(known.startswith(f"{head}.") for known in internal_qualnames):
         return False
     wanted = [f"{target}.{name}" for name in names]
-    return target in internal_qualnames or (bool(wanted) and internal_qualnames.issuperset(wanted))
+    return target in internal_qualnames or _are_all_modules(wanted, internal_qualnames)
 
 
 def resolve_from_import(

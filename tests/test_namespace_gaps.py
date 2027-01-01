@@ -18,9 +18,9 @@ from click.testing import CliRunner
 from archy.cli import main
 from archy.cycles import CycleScan
 from archy.graph import build_graph
-from archy.graph_namespace import find_namespace_gaps
 from archy.mcp import create_server
 from archy.mcp_runs import run_check, run_cycles, run_score
+from archy.scan_caveats import scan_caveats
 from tests.mcp_helpers import call_tool
 
 NAMESPACE_DIRS = ["packages/core/src/acme", "packages/web/src/acme"]
@@ -65,7 +65,7 @@ def _cycles_text(project: Path) -> str:
 
 
 def test_detector_names_the_directories_and_the_packages_in_them(workspace: Path):
-    (gap,) = find_namespace_gaps(build_graph(workspace))
+    (gap,) = scan_caveats(build_graph(workspace)).namespace_gaps
     assert gap.name == "acme"
     assert list(gap.directories) == NAMESPACE_DIRS
     assert gap.packages == ("core", "web")
@@ -137,7 +137,7 @@ def test_the_advised_roots_make_the_cycle_visible(workspace: Path):
 def test_a_regular_package_is_not_a_gap(tmp_path: Path):
     _write(tmp_path, "pkg/__init__.py")
     _write(tmp_path, "pkg/a.py", "import pkg\n")
-    assert find_namespace_gaps(build_graph(tmp_path)) == ()
+    assert scan_caveats(build_graph(tmp_path)).namespace_gaps == ()
 
 
 def test_a_third_party_import_sharing_no_scanned_directory_is_not_a_gap(tmp_path: Path):
@@ -145,7 +145,7 @@ def test_a_third_party_import_sharing_no_scanned_directory_is_not_a_gap(tmp_path
     _write(tmp_path, "pkg/a.py", "import requests\nimport yaml\n")
     graph = build_graph(tmp_path)
     assert graph.nodes["requests"]["external"] is True  # the import reaches the branch
-    assert find_namespace_gaps(graph) == ()
+    assert scan_caveats(graph).namespace_gaps == ()
     out = CliRunner().invoke(main, ["cycles", str(tmp_path)]).output
     assert out.strip() == "# No cycles found (min_size=2)."
     as_json = CliRunner().invoke(main, ["cycles", str(tmp_path), "--format", "json"])
@@ -155,7 +155,7 @@ def test_a_third_party_import_sharing_no_scanned_directory_is_not_a_gap(tmp_path
 def test_a_namespace_directory_nothing_imports_is_not_a_gap(tmp_path: Path):
     _write(tmp_path, "src/acme/core/__init__.py")
     _write(tmp_path, "src/acme/core/a.py", "X = 1\n")
-    assert find_namespace_gaps(build_graph(tmp_path)) == ()
+    assert scan_caveats(build_graph(tmp_path)).namespace_gaps == ()
 
 
 def test_a_nested_regular_package_sharing_a_name_with_a_third_party_import_is_not_a_gap(
@@ -170,7 +170,7 @@ def test_a_nested_regular_package_sharing_a_name_with_a_third_party_import_is_no
     graph = build_graph(tmp_path)
     assert graph.nodes["yaml"]["external"] is True  # the import reaches the branch
     assert "tests.yaml" in graph.nodes  # a nested package of that name exists
-    assert find_namespace_gaps(graph) == ()
+    assert scan_caveats(graph).namespace_gaps == ()
 
 
 NO_ROOTS_CONFIG = (
@@ -220,3 +220,44 @@ def test_check_over_a_joined_graph_has_no_gap(tmp_path: Path):
     out = CliRunner().invoke(main, ["check", str(tmp_path)]).output
     assert "# warning:" not in out
     assert run_check(tmp_path, config_path=None).model_dump()["namespace_gaps"] == ()
+
+
+@pytest.mark.parametrize(
+    ("directory", "name"),
+    [("tests/typing/cases", "typing"), ("tests/requests", "requests")],
+    ids=["standard-library", "third-party"],
+)
+def test_a_directory_named_after_what_it_tests_is_not_a_gap(
+    tmp_path: Path, directory: str, name: str
+):
+    """#1938: `import typing` is a leaf import, not a reach into `tests/typing/`."""
+    _write(tmp_path, "app/__init__.py")
+    _write(tmp_path, "app/a.py", f"import {name}\nfrom {name} import Any\n")
+    _write(tmp_path, f"{directory}/test_it.py", f"import {name}\n")
+    graph = build_graph(tmp_path)
+
+    assert graph.nodes[name]["external"] is True
+    assert scan_caveats(graph).namespace_gaps == ()
+
+
+def test_a_standard_library_name_is_not_a_gap_even_when_the_submodule_matches(tmp_path: Path):
+    _write(tmp_path, "app/__init__.py")
+    _write(tmp_path, "app/a.py", "import logging.config\n")
+    _write(tmp_path, "tests/logging/config.py", "X = 1\n")
+
+    assert scan_caveats(build_graph(tmp_path)).namespace_gaps == ()
+
+
+@pytest.mark.parametrize(
+    "line", ["import acme.core", "from acme import core", "from acme.core.util import f"]
+)
+def test_each_way_of_reaching_below_the_name_counts(tmp_path: Path, line: str):
+    _write(tmp_path, "src/acme/core/__init__.py")
+    _write(tmp_path, "src/acme/core/util.py", "def f():\n    return 1\n")
+    _write(tmp_path, "app/__init__.py")
+    _write(tmp_path, "app/a.py", f"{line}\n")
+    _write(tmp_path, "app/b.py", "import acme\nfrom .acme import core\n")  # relative: not a reach
+
+    (gap,) = scan_caveats(build_graph(tmp_path)).namespace_gaps
+
+    assert gap.importers == 1
