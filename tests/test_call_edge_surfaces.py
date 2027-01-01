@@ -54,7 +54,7 @@ def test_cycle_json_and_mcp_carry_the_call_line_and_kind(tmp_path: Path):
 def test_mcp_graph_edges_say_what_made_them(tmp_path: Path):
     root = _project(tmp_path)
     payload = run_graph(
-        root, response_format="full", top_n=10, internal_only=True, max_nodes=100
+        root, response_format="full", top_n=20, internal_only=True, max_nodes=500
     ).model_dump()
     edges = {(e["source"], e["target"]): e for e in payload["edges"]}
     call = edges[("pkg.x", "pkg.sub")]

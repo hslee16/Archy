@@ -54,6 +54,7 @@ from archy.mcp_runs_core import (
     _validate_group_by,
     _validate_response_format,
     _validate_weight,
+    refuse_unused,
     resolve_against,
     validate_impact_mode,
 )
@@ -383,6 +384,36 @@ NAMES_NEED_EDGES = (
 )
 
 
+def _refuse_unread_graph_arguments(
+    *,
+    response_format: str,
+    focused: bool,
+    depth: int,
+    direction: str,
+    internal_only: bool,
+    max_nodes: int,
+    top_n: int,
+) -> None:
+    """Refuse what the focused view, the summary or the dump would not read (#1964)."""
+    summary = not focused and response_format == "summary"
+    dump = not focused and response_format == "full"
+    refuse_unused(
+        {"depth": not focused and depth != 2, "direction": not focused and direction != "both"},
+        needs="focus=[...]",
+    )
+    refuse_unused(
+        {"internal_only": summary and not internal_only},
+        needs="focus=[...] or response_format='full'",
+    )
+    refuse_unused(
+        {"max_nodes": not dump and max_nodes != 500},
+        needs="response_format='full' and no focus",
+    )
+    refuse_unused(
+        {"top_n": not summary and top_n != 20}, needs="response_format='summary' and no focus"
+    )
+
+
 def run_graph(
     path: Path,
     *,
@@ -412,6 +443,15 @@ def run_graph(
     _validate_direction_depth(direction, depth)
     _require_at_least_one("max_nodes", max_nodes)
     _require_at_least_one("top_n", top_n)
+    _refuse_unread_graph_arguments(
+        response_format=response_format,
+        focused=bool(focus),
+        depth=depth,
+        direction=direction,
+        internal_only=internal_only,
+        max_nodes=max_nodes,
+        top_n=top_n,
+    )
     if focus:
         return run_graph_focus(
             path,
@@ -452,6 +492,7 @@ def run_dsm(
     _validate_response_format(response_format)
     if focus_depth < 0:
         raise ValueError(f"focus_depth must be >= 0; got {focus_depth}")
+    refuse_unused({"focus_depth": focus is None and focus_depth != 1}, needs="focus=<module>")
     _validate_group_by(group_by)
     _validate_weight(weight)
     graph = _load_graph(path, internal_only=False)

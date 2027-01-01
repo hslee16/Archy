@@ -240,7 +240,8 @@ def _graph_over_mcp(project: Path, focus: list[str] | None, *, include_names: bo
         project,
         response_format="full",
         focus=focus,
-        depth=1,
+        # The dump does not read `depth`, so it has to be left at its default (#1964).
+        depth=1 if focus else 2,
         direction="both",
         internal_only=True,
         max_nodes=500,

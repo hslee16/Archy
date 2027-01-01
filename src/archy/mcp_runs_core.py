@@ -1,6 +1,6 @@
 """The warm-index plumbing every MCP tool shares: managers, graph loading, argument checks.
 
-archy:owns        resolve_against, score_components, validate_impact_mode
+archy:owns        refuse_unused, resolve_against, score_components, validate_impact_mode
 archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
@@ -9,10 +9,11 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   archy.mcp_runs_health, _rank_desc -> archy.mcp_runs_diff,
                   archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
-                  archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
-                  archy.mcp_runs_graph, score_components -> archy.mcp_runs_check,
-                  archy.mcp_runs_diff, validate_impact_mode -> archy.mcp_runs,
-                  archy.mcp_runs_graph
+                  archy.mcp_runs_graph, refuse_unused -> archy.mcp_runs_check,
+                  archy.mcp_runs_git, archy.mcp_runs_graph,
+                  resolve_against -> archy.mcp_runs, archy.mcp_runs_graph,
+                  score_components -> archy.mcp_runs_check, archy.mcp_runs_diff,
+                  validate_impact_mode -> archy.mcp_runs, archy.mcp_runs_graph
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from __future__ import annotations
 import os
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
@@ -434,3 +435,14 @@ def score_components(score: Score) -> ScoreComponents:
         equality=score.equality,
         complexity=score.complexity,
     )
+
+
+def refuse_unused(changed: Mapping[str, bool], *, needs: str) -> None:
+    """Refuse an argument set away from its default that this call would not read (#1964).
+
+    `changed` names each such argument with whether the caller moved it; `needs`
+    is the setting that makes the call read it.
+    """
+    for name, is_set in changed.items():
+        if is_set:
+            raise ValueError(f"{name} needs {needs}; without it the argument is not read")

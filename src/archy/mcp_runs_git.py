@@ -36,6 +36,7 @@ from archy.mcp_runs_core import (
     _parse_project,
     _validate_refactor_lens,
     _validate_response_format,
+    refuse_unused,
 )
 from archy.mcp_tools_common import _project_dir
 from archy.refactor import DEFAULT_MIN_RISK, compute_refactor_priorities
@@ -293,6 +294,8 @@ def archy_what_to_refactor_next(
     function_file: str | None = None,
 ) -> WhatToRefactorPayload:
     if function_file is not None:
+        moved = {"lens": lens != "fused", "min_risk": min_risk != DEFAULT_MIN_RISK}
+        refuse_unused(moved, needs="the module ranking, so leave function_file out")
         root = _project_dir(path)
         return run_function_hotspots(
             root,

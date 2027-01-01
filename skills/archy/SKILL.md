@@ -232,6 +232,8 @@ Returns a `DSMDiff` whose `new_back_edges` lists the added edges that close a cy
 
 ## Tool reference
 
+An argument set away from its default that the selected mode does not read is refused, and the error names the setting that reads it. `archy_health` refuses `files=[]`; leave `files` out to read every file.
+
 | Tool | Signature (defaults shown) | Use when |
 |---|---|---|
 | `archy_snapshot` | `(path)` | Once at session start. Writes `.archy/baseline.json`. |
