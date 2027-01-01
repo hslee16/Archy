@@ -48,10 +48,13 @@ layers:
       - "archy.glob_match"
   parser:
     modules:
+      - "archy.parse_main_guard"
       - "archy.parse_models"
       - "archy.parse_plain"
+      - "archy.parse_gaps"
       - "archy.parse_guards"
       - "archy.parse_shadowing"
+      - "archy.parse_stars"
       - "archy.parse_strings"
       - "archy.parser"
       - "archy.complexity"

@@ -37,7 +37,8 @@ from pydantic import BaseModel, ConfigDict
 # checker follows leaves an edge TYPE_CHECKING-only (#1828); a re-export bound at runtime
 # and again under the guard is the runtime one (#1829).
 # 10: an import's name is read in NFKC, as Python reads an identifier (#1840).
-GRAPH_SEMANTICS = 17
+# 18: the imports after a star in a subscript are read (#1937).
+GRAPH_SEMANTICS = 18
 
 
 class ScanReceipt(BaseModel):
