@@ -121,6 +121,35 @@ def test_contracts_and_check_agree_on_what_is_type_only(
     assert result.exit_code == expected, result.output
 
 
+@pytest.mark.import_linter
+@pytest.mark.parametrize("module", ["typed.py", "sub/gen.py"])
+def test_a_dotted_file_does_not_stand_in_for_a_module_of_that_name(tmp_path: Path, module: str):
+    """`typed.gen.py` is not `domain.typed`, nor `sub.gen.py` the module `domain.sub.gen`."""
+    project = _project(tmp_path, key=True)
+    (project / "domain" / "typed.py").unlink()
+    real = project / "domain" / module
+    real.parent.mkdir(exist_ok=True)
+    (real.parent / "__init__.py").write_text("")
+    real.write_text("import infra.db\n")
+    dotted = module.split("/")[0].removesuffix(".py") + ".gen.py"
+    (project / "domain" / dotted).write_text(_TYPE_ONLY)
+
+    result = CliRunner().invoke(main, ["contracts", str(project)])
+    assert result.exit_code == 1, result.output
+
+
+@pytest.mark.import_linter
+@pytest.mark.parametrize("name", ["build-docs.py", "a b.py", "my-pkg/a.py"])
+def test_an_unimportable_name_does_not_end_the_contracts_run(tmp_path: Path, name: str):
+    project = _project(tmp_path, key=True)
+    odd = project / "domain" / name
+    odd.parent.mkdir(exist_ok=True)
+    (odd.parent / "__init__.py").write_text("")
+    odd.write_text("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import os\n")
+    result = CliRunner().invoke(main, ["contracts", str(project)])
+    assert result.exit_code == 0, result.output
+
+
 def test_the_diff_summary_labels_a_type_only_violation(tmp_path: Path):
     project = _project(tmp_path, key=False)
     (project / "domain" / "typed.py").write_text("")

@@ -126,7 +126,22 @@ def type_only_imports(graph: nx.DiGraph, roots: list[str]) -> list[str]:
         for source, target, type_only in graph.edges(data="type_checking_only")
         if type_only
     )
-    return sorted({f"{a} -> {b}" for a, b in named if a and b})
+    return sorted({f"{a} -> {b}" for a, b in named if _is_expression(a) and _is_expression(b)})
+
+
+def _is_expression(name: str) -> bool:
+    """Whether `ignore_imports` takes `name` as one module; one it refuses ends the run."""
+    from grimp import ImportGraph
+    from grimp.exceptions import InvalidImportExpression
+
+    # `*` is taken, as a wildcard, which would leave out more than one module.
+    if not name or "*" in name:
+        return False
+    try:
+        ImportGraph().find_matching_direct_imports(import_expression=f"{name} -> {name}")
+    except InvalidImportExpression:
+        return False
+    return True
 
 
 def _module_of(graph: nx.DiGraph, node: str, dirs: list[tuple[str, Path]]) -> str:
@@ -148,6 +163,9 @@ def _engine_name(file: str, dirs: list[tuple[str, Path]]) -> str:
     for root, directory in dirs:
         if path.is_relative_to(directory):
             *above, leaf = path.relative_to(directory).parts
-            stem = leaf.split(".")[0]
+            stem = leaf.rsplit(".", 1)[0]
+            # The engine skips `a.gen.py`; naming it `a` would stand it in for `a.py`.
+            if "." in stem:
+                return ""
             return ".".join([root, *above, *([] if stem == "__init__" else [stem])])
     return ""
