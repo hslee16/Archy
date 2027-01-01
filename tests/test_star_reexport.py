@@ -16,6 +16,7 @@ def _successors(root: Path, init: str, name: str = "helper") -> list[str]:
     (root / "pkg" / "__init__.py").write_text(init)
     (root / "pkg" / "a.py").write_text(_A)
     (root / "pkg" / "b.py").write_text("def helper(): pass\n")
+    (root / "pkg" / "nested.py").write_text("from .b import *\n")
     (root / "consumer.py").write_text(f"from pkg import {name}\n")
     return list(build_graph(root).successors("consumer"))
 
@@ -26,11 +27,22 @@ def _successors(root: Path, init: str, name: str = "helper") -> list[str]:
         ("from .a import *\n", "pkg.a"),
         ("from pkg.a import *\n", "pkg.a"),
         ("from .a import *\nfrom .b import helper\n", "pkg.b"),
-        ("from .b import helper\nfrom .a import *\n", "pkg.a"),
+        ("from .b import helper\nfrom .a import *\n", "pkg.b"),
+        ("from .a import *\nfrom .b import *\n", "pkg"),
+        ("from .a import *\nfrom .nested import *\n", "pkg"),
         ("from .a import *\ndef helper(): pass\n", "pkg"),
         ("import pkg.a as helper\n", "pkg.a"),
     ],
-    ids=["star", "absolute-star", "named-later", "star-later", "defined-later", "alias"],
+    ids=[
+        "star",
+        "absolute-star",
+        "named-later",
+        "a-named-import-is-not-overridden",
+        "two-stars",
+        "a-star-that-cannot-be-seen-through",
+        "defined-later",
+        "alias",
+    ],
 )
 def test_the_consumer_reaches_the_definer(tmp_path: Path, init: str, expected: str):
     assert _successors(tmp_path, init) == [expected]

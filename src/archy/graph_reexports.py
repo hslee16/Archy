@@ -132,20 +132,75 @@ def _package_reexports(
     functions = _module_functions(result)
     redefined = dict(result.certain_bindings)
     stars = {line for bound, line in result.bindings if bound == STAR_BINDING}
-    pkg_map: dict[str, tuple[str, str | None]] = {}
+    starred: list[ImportRef] = []
+    imports: list[ImportRef] = []
     for ref in _in_winning_order(result):
-        if ref.imported_names:
-            found = _named_bindings(ref, package, internal_qualnames)
-        elif ref.line in stars:
-            found = _star_bindings(ref, package, internal_qualnames, parse_results)
-        else:
-            found = _alias_bindings(ref, package, internal_qualnames)
+        is_star = not ref.imported_names and ref.line in stars
+        (starred if is_star else imports).append(ref)
+
+    def keeps(ref: ImportRef, local: str) -> bool:
+        return _reexports(ref, local, functions, redefined.get(local))
+
+    pkg_map: dict[str, tuple[str, str | None]] = {}
+    for ref in imports:
         pkg_map.update(
             (local, target)
-            for local, target in found
-            if _reexports(ref, local, functions, redefined.get(local))
+            for local, target in _import_bindings(ref, package, internal_qualnames)
+            if keeps(ref, local)
         )
+    sources = _star_sources(starred, package, internal_qualnames, parse_results)
+    pkg_map.update(
+        (name, (source, name))
+        for name, (ref, source) in _sole_givers(sources).items()
+        if name not in pkg_map and keeps(ref, name)
+    )
     return pkg_map
+
+
+def _import_bindings(
+    ref: ImportRef, package: Module, internal_qualnames: set[str]
+) -> Iterator[tuple[str, tuple[str, str | None]]]:
+    """The names one non-star import of an `__init__` re-exports."""
+    find = _named_bindings if ref.imported_names else _alias_bindings
+    yield from find(ref, package, internal_qualnames)
+
+
+def _star_sources(
+    starred: list[ImportRef],
+    package: Module,
+    internal_qualnames: set[str],
+    parse_results: Mapping[str, ParseResult],
+) -> list[tuple[ImportRef, str, ParseResult]]:
+    """The modules of the project that `from x import *` statements take from."""
+    found = ((ref, _internal_source(ref, package, internal_qualnames)) for ref in starred)
+    return [
+        (ref, source, parse_results[source]) for ref, source in found if source in parse_results
+    ]
+
+
+def _sole_givers(
+    sources: list[tuple[ImportRef, str, ParseResult]],
+) -> dict[str, tuple[ImportRef, str]]:
+    """Each name one star visibly gives and no other star could (#1936).
+
+    Which of two stars runs last, or at all, is not known, and a target with a
+    star of its own could give any name, so either leaves the name on the package.
+    """
+    givers: dict[str, dict[str, ImportRef]] = {}
+    for ref, source, result in sources:
+        for name in _star_gives(result):
+            givers.setdefault(name, {})[source] = ref
+    opaque = {source for _, source, result in sources if _has_star(result)}
+    return {
+        name: (ref, source)
+        for name, found in givers.items()
+        if len(found) == 1 and not opaque - found.keys()
+        for source, ref in found.items()
+    }
+
+
+def _has_star(result: ParseResult) -> bool:
+    return any(bound == STAR_BINDING for bound, _ in result.bindings)
 
 
 def _reexports(ref: ImportRef, local: str, functions: set[str], redefined: int | None) -> bool:
@@ -171,21 +226,6 @@ def _named_bindings(
     source = _reexport_source(ref, package, internal_qualnames)
     if source is not None:
         yield from ((local, (source, name)) for name, local in _local_bindings(ref))
-
-
-def _star_bindings(
-    ref: ImportRef,
-    package: Module,
-    internal_qualnames: set[str],
-    parse_results: Mapping[str, ParseResult],
-) -> Iterator[tuple[str, tuple[str, str]]]:
-    """`from x import *`: every name `x` visibly gives out is `x`'s (#1936)."""
-    source = _internal_source(ref, package, internal_qualnames)
-    if source is None or source == package.qualname:
-        return
-    result = parse_results.get(source)
-    if result is not None:
-        yield from ((name, (source, name)) for name in _star_gives(result))
 
 
 def _alias_bindings(
