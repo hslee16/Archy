@@ -37,6 +37,8 @@ archy:owns        make_server, sdk_major
 
 from __future__ import annotations
 
+import json
+
 # `ty` resolves imports against the INSTALLED environment, which pins one major
 # at a time, so the branch that is not installed is always unresolvable here.
 # That is the nature of a version shim, not a mistake; the runtime `ImportError`
@@ -46,6 +48,8 @@ from __future__ import annotations
 # CI. Working against an mcp 2.x environment inverts this: ty will flag the 1.x
 # lines instead and call these suppressions unused. Flip them, do not delete
 # them, and do not "fix" it by dropping a branch.
+from mcp.types import CallToolResult, ContentBlock, TextContent
+
 try:  # mcp >= 2
     from mcp.server import MCPServer as Server  # ty: ignore[missing-module-member]
 except ImportError:  # mcp 1.x
@@ -68,7 +72,28 @@ class _ArchyServer(Server):
                 label = "Unknown argument" if len(unknown) == 1 else "Unknown arguments:"
                 keys = ", ".join(repr(key) for key in unknown)
                 raise ToolError(f"Error executing tool {name}: {label} {keys}")
-        return await super().call_tool(name, arguments, *args, **kwargs)
+        result = await super().call_tool(name, arguments, *args, **kwargs)
+        # mcp 1.x and 2.0 indent the content, at half as much again as the data
+        # (#1967). 1.x returns `(content, structured)`, 2.x a `CallToolResult`.
+        if isinstance(result, tuple):
+            content, structured = result
+            return [_compact(block) for block in content], structured
+        if isinstance(result, CallToolResult):
+            content = [_compact(block) for block in result.content]
+            return result.model_copy(update={"content": content})
+        return result
+
+
+def _compact(block: ContentBlock) -> ContentBlock:
+    """`block`, its JSON rewritten without indentation."""
+    if not isinstance(block, TextContent):
+        return block
+    try:
+        data = json.loads(block.text)
+    except json.JSONDecodeError:
+        return block
+    text = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    return block.model_copy(update={"text": text})
 
 
 def make_server(name: str, version: str) -> Server:
