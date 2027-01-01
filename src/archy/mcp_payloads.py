@@ -392,6 +392,11 @@ class GraphNode(BaseModel):
     instability: float | None = None
     propagation_cost: float | None = None
     edit_risk: float | None = None
+    # Cyclomatic complexity of the module's functions; None on an external node.
+    function_count: int | None = None
+    cc_sum: int | None = None
+    cc_max: int | None = None
+    cc_mean: float | None = None
 
 
 class GraphEdge(BaseModel):
@@ -407,6 +412,10 @@ class GraphEdge(BaseModel):
     kinds: tuple[str, ...] = ()
     call_lines: tuple[int, ...] = ()
     type_checking_only: bool = False
+    # Every import behind the edge is inside a function or a PEP 810 `lazy
+    # import`, so it does not run while modules load; how many calls it carries.
+    deferred: bool = False
+    call_count: int = 0
     # The names the link takes from `target`, None when unknown (#1720). Sent only
     # with `include_names`: by default both views were over the size budget with
     # them. Without it the key is left out, since a null would claim they are
