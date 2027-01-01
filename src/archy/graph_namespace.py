@@ -103,7 +103,7 @@ def _reaches_into(result: ParseResult | None, name: str, held: set[str]) -> bool
 def _named_below(ref: ImportRef, name: str) -> Sequence[str]:
     """What `ref` asks for one step below `name`: nothing for `import name`."""
     top, *below = ref.module.split(".")
-    if ref.is_relative or top != name:
+    if top != name:  # a relative module starts with dots, so never matches
         return ()
     return below[:1] or ref.imported_names
 
