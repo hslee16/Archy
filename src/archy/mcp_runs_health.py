@@ -9,16 +9,25 @@ from pathlib import Path
 
 from archy.health import compute_health
 from archy.mcp_payloads import HealthPayload
-from archy.mcp_runs_core import _module_file
+from archy.mcp_runs_core import _module_files
 from archy.mcp_tools_common import _project_dir
 from archy.scan_config import health_kwargs
 
 
-def _scanned_name(path: Path, ref: str) -> str:
-    """`ref` as `archy health` matches files: relative to `path` (#1958)."""
-    named = Path(_module_file(path, ref))
-    if named.is_absolute() and named.resolve().is_relative_to(path.resolve()):
-        return named.resolve().relative_to(path.resolve()).as_posix()
+def _scanned_names(path: Path, refs: tuple[str, ...]) -> tuple[str, ...]:
+    """`refs` as `archy health` matches files: relative to `path` (#1958)."""
+    named = _module_files(path, refs)
+    return tuple(
+        _relative_to_root(path, ref, found) for ref, found in zip(refs, named, strict=True)
+    )
+
+
+def _relative_to_root(path: Path, ref: str, found: str) -> str:
+    file = Path(found)
+    if found != ref and file.name == "__init__.py":
+        file = file.parent  # a package's name means the package, not its one file
+    if file.is_absolute() and file.resolve().is_relative_to(path.resolve()):
+        return file.resolve().relative_to(path.resolve()).as_posix()
     return ref
 
 
@@ -38,7 +47,7 @@ def run_health(
     """
     report = compute_health(
         path,
-        files=tuple(_scanned_name(path, ref) for ref in files),
+        files=_scanned_names(path, files),
         include_tests=include_tests,
         since=since,
         churn=churn,

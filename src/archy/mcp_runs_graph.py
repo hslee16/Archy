@@ -49,7 +49,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph,
-    _module_file,
+    _module_files,
     _rank_desc,
     _validate_group_by,
     _validate_response_format,
@@ -77,7 +77,7 @@ def run_impact(
     if max_chains == 0:
         raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
-    named = [Path(_module_file(path, str(f))) for f in files]
+    named = [Path(f) for f in _module_files(path, [str(f) for f in files], graph)]
     result = find_impact(graph, resolve_changed_paths(path, named), max_chains=max_chains)
     if not co_change or not result.changed:
         return result
@@ -117,7 +117,7 @@ def run_affected(
 ) -> Affected:
     _require_files(files)
     refuse_outside_unless_run_all(path, files, resolve_run_all(path))
-    named = [Path(_module_file(path, str(f))) for f in files]
+    named = [Path(f) for f in _module_files(path, [str(f) for f in files])]
     return _affected(path, resolve_changed_paths(path, named), depth, test_filter)
 
 

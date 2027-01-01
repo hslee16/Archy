@@ -32,7 +32,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph,
-    _module_file,
+    _module_files,
     _parse_project,
     _validate_refactor_lens,
     _validate_response_format,
@@ -295,7 +295,11 @@ def archy_what_to_refactor_next(
     if function_file is not None:
         root = _project_dir(path)
         return run_function_hotspots(
-            root, _module_file(root, function_file), top_n=top_n, since=since, min_risk=min_risk
+            root,
+            _module_files(root, [function_file])[0],
+            top_n=top_n,
+            since=since,
+            min_risk=min_risk,
         )
     return run_what_to_refactor_next(
         _project_dir(path), lens=lens, top_n=top_n, since=since, min_risk=min_risk

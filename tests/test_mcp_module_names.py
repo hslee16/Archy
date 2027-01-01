@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from archy import mcp_runs_core
 from archy.mcp import create_server
 from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
@@ -74,3 +75,48 @@ def test_a_name_that_matches_nothing_is_still_refused(tmp_path: Path):
 
     with pytest.raises(Exception, match=r"No scanned Python file matches"):
         _call("archy_health", {"path": str(root), "files": ["app.core.servce"]})
+
+
+def test_a_deleted_file_is_not_read_as_a_submodule(tmp_path: Path):
+    (tmp_path / "util").mkdir()
+    (tmp_path / "util" / "__init__.py").write_text("")
+    (tmp_path / "util" / "py.py").write_text("")
+
+    result = _call("archy_impact", {"path": str(tmp_path), "files": ["util.py"]})
+
+    assert list(result["changed"]) == [], result
+
+
+def test_a_package_name_in_a_src_layout_means_the_package(tmp_path: Path):
+    (tmp_path / "src" / "pkg").mkdir(parents=True)
+    (tmp_path / "src" / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "src" / "pkg" / "a.py").write_text("")
+
+    result = _call("archy_health", {"path": str(tmp_path), "files": ["pkg"]})
+
+    assert [f["path"] for f in result["files"]] == ["src/pkg/__init__.py", "src/pkg/a.py"]
+
+
+def test_many_names_load_the_graph_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    root = _project(tmp_path)
+    loads: list[Path] = []
+    load = mcp_runs_core._load_graph
+
+    def counted(path: Path, *, internal_only: bool):
+        loads.append(path)
+        return load(path, internal_only=internal_only)
+
+    monkeypatch.setattr(mcp_runs_core, "_load_graph", counted)
+    names = ["app.core.service", "app.routes", "app.core", "app.nothing"]
+
+    assert len(mcp_runs_core._module_files(root, names)) == 4
+    assert len(loads) == 1
+    assert mcp_runs_core._module_files(root, ["app/gone.py", "app/routes.py"])
+    assert len(loads) == 1
+
+
+def test_an_over_long_ref_is_refused_plainly(tmp_path: Path):
+    root = _project(tmp_path)
+
+    with pytest.raises(Exception, match=r"No scanned Python file matches"):
+        _call("archy_health", {"path": str(root), "files": ["x" * 5000]})
