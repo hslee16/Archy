@@ -127,7 +127,7 @@ def run_affected_since(
 ) -> Affected:
     """`run_affected` with the changed files read from git, as `affected --since`."""
     files, removed = changed_since(path, since)
-    result = _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+    result = _affected(path, files, depth, test_filter)
     return trust_git_deletions(result, removed)
 
 
