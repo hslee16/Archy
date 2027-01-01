@@ -252,8 +252,6 @@ def _baseline_file(
 
     Raises ValueError when the arguments themselves are wrong (#1960).
     """
-    if baseline == "":
-        raise ValueError("`baseline` is empty; name a baseline file, or leave it out.")
     if strict and baseline is None:
         # Same rule as the CLI: `.archy/baseline.json` is what archy_snapshot
         # overwrites, so a strict gate reading it could be grandfathered by the
@@ -288,6 +286,8 @@ def _baseline_file(
 def run_diff(
     path: Path, *, baseline: str | None = None, strict: bool = False, since: str | None = None
 ) -> DiffReport | DiffErrorPayload:
+    if baseline == "":
+        raise ValueError("`baseline` is empty; name a baseline file, or leave it out.")
     if since is not None:
         return _diff_at_ref(path, since, baseline=baseline, strict=strict)
     stored = _baseline_file(path, baseline, strict)
