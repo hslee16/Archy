@@ -13,6 +13,7 @@ archy:mirrored-by with_workspace_members -> archy.cli_graph, archy.mcp_runs_grap
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import networkx as nx
@@ -31,11 +32,15 @@ def uv_workspace_members(root: Path) -> dict[str, Path]:
     workspace = _workspace_table(root)
     if workspace is None:
         return {}
-    excluded = {d.resolve() for pattern in workspace.get("exclude", []) for d in root.glob(pattern)}
+    excluded = {
+        Path(os.path.realpath(d))
+        for pattern in workspace.get("exclude", [])
+        for d in root.glob(pattern)
+    }
     found: dict[str, Path] = {}
     for pattern in workspace.get("members", []):
         for directory in sorted(root.glob(pattern)):
-            resolved = directory.resolve()
+            resolved = Path(os.path.realpath(directory))
             if resolved in excluded or not (directory / "pyproject.toml").is_file():
                 continue
             found[_project_name(directory)] = resolved
@@ -65,7 +70,8 @@ def _project_name(directory: Path) -> str:
 
 def _owner(path: Path, members: dict[str, Path]) -> str | None:
     """The member whose directory is the deepest ancestor of `path`."""
-    resolved = path.resolve()
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    resolved = Path(os.path.realpath(path))
     containing = [(len(d.parts), name) for name, d in members.items() if resolved.is_relative_to(d)]
     return max(containing)[1] if containing else None
 

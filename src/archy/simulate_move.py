@@ -12,6 +12,7 @@ archy:mirrored-by MoveRefused -> archy.cli_history, bench.simulate_moves,
 from __future__ import annotations
 
 import keyword
+import os
 from itertools import takewhile
 from pathlib import Path
 
@@ -148,7 +149,8 @@ def _is_namespace(project: _Project, source: str, root: Path) -> bool:
     """Whether `source` names, or is the path of, a directory holding modules."""
     if any(n.startswith(f"{source}.") for n in project.names()):
         return True
-    folder = (root / source).resolve()
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    folder = Path(os.path.realpath(root / source))
     return folder.is_dir() and any(m.path.resolve().is_relative_to(folder) for m in project.modules)
 
 
@@ -244,7 +246,7 @@ def _occupant(chain: list[Path], freed: frozenset[Path], package: bool) -> Path 
     for path in chain:
         leaf = path == chain[-1]
         for entry in _entries(path.parent, path.name):
-            if entry.resolve() in freed:
+            if Path(os.path.realpath(entry)) in freed:
                 continue
             if _blocks_leaf(entry, package) if leaf else _blocks_parent(entry, path.name):
                 return entry

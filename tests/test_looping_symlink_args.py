@@ -65,3 +65,31 @@ def test_simulate_refuses_a_looping_endpoint(
 
     assert isinstance(result.exception, SystemExit | None), result.exception
     assert name in result.output
+
+
+@pytest.mark.parametrize("name", ["m/pkg/m.py", "m/pkg/loop/x.py"])
+def test_a_workspace_owner_lookup_survives_a_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    (tmp_path / "pyproject.toml").write_text('[tool.uv.workspace]\nmembers = ["m"]\n')
+    (tmp_path / "m").mkdir()
+    _project(tmp_path / "m")
+    (tmp_path / "m" / "pyproject.toml").write_text('[project]\nname = "m"\n')
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["affected", str(tmp_path), name])
+
+    assert isinstance(result.exception, SystemExit | None), result.exception
+
+
+@pytest.mark.parametrize("source", ["pkg/m.py", "pkg/loop", "pkg/loop/x.py"])
+def test_simulate_move_refuses_a_looping_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+):
+    project = str(_project(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["simulate", project, "--move", f"{source}:pkg.c"])
+
+    assert isinstance(result.exception, SystemExit | None), result.exception
+    assert result.exit_code != 0, result.output
