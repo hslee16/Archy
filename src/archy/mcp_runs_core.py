@@ -5,7 +5,9 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
                   _load_graph_pair -> archy.mcp_runs_check, archy.mcp_runs_diff,
-                  _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
+                  _module_files -> archy.mcp_runs_git, archy.mcp_runs_graph,
+                  archy.mcp_runs_health, _rank_desc -> archy.mcp_runs_diff,
+                  archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, score_components -> archy.mcp_runs_check,
@@ -15,14 +17,16 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import TypeVar
 
 import networkx as nx
 
+from archy.disk_names import on_disk
 from archy.entrypoints import repo_root
 from archy.graph import build_graph, parse_project
 from archy.graph_assemble import internal_subgraph
@@ -312,6 +316,37 @@ def _warm_or_cold(
         if manager is not None:
             _retire_manager(manager)
     return cold(path, **kwargs)
+
+
+def _module_files(path: Path, refs: Sequence[str], graph: nx.DiGraph | None = None) -> list[str]:
+    """Each of `refs` that names a module as that module's file, the rest unchanged.
+
+    Tools report modules by dotted name and by path, so a tool that takes files
+    takes both (#1958). Nothing is guessed: only an exact internal name is a module,
+    and a ref spelled as a path never is. The graph is read once, if at all.
+    """
+    names = {ref for ref in refs if _may_be_a_module(path, ref)}
+    if not names:
+        return list(refs)
+    graph = graph if graph is not None else _load_graph(path, internal_only=True)
+    return [_file_of(graph, ref) if ref in names else ref for ref in refs]
+
+
+def _may_be_a_module(path: Path, ref: str) -> bool:
+    return bool(ref.strip()) and not _is_spelled_as_a_path(ref) and not on_disk(path / ref)
+
+
+def _is_spelled_as_a_path(ref: str) -> bool:
+    return ref.endswith((".py", ".pyi")) or "/" in ref or os.sep in ref
+
+
+def _file_of(graph: nx.DiGraph, name: str) -> str:
+    found = graph.nodes[name].get("path") if name in graph else None
+    if not found:
+        return name
+    # The folder resolved and the file not: a linked `__init__.py` still names the
+    # package it sits in, not the directory the link leads to.
+    return str(Path(found).parent.resolve() / Path(found).name)
 
 
 def _load_graph(path: Path, *, internal_only: bool):
