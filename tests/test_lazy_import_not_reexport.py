@@ -28,12 +28,18 @@ def _successors(root: Path, init: str) -> list[str]:
             "thing = None\ndef _load():\n    global thing\n    from .impl import thing\n_load()\n",
             "pkg.impl",
         ),
+        (
+            "TYPE_CHECKING = False\nif TYPE_CHECKING:\n    def thing(): ...\n"
+            "def __getattr__(name):\n    from .impl import thing\n    return thing\n",
+            "pkg.impl",
+        ),
     ],
     ids=[
         "a-def-that-imports-its-body",
         "a-runtime-import-wins",
         "a-lazy-getattr",
         "a-global-loader",
+        "a-type-checking-stub",
     ],
 )
 def test_the_name_is_read_where_it_is_bound(tmp_path: Path, init: str, expected: str):

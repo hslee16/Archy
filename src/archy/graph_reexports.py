@@ -124,7 +124,7 @@ def _base_of(ref: ImportRef, module: Module, internal_qualnames: set[str]) -> st
 def _package_reexports(
     package: Module, result: ParseResult, internal_qualnames: set[str]
 ) -> dict[str, tuple[str, str]]:
-    functions = {function.qualified_name for function in result.functions}
+    functions = _module_functions(result)
     return {
         local: (source, name)
         for ref, source in _import_sources(package, result, internal_qualnames)
@@ -133,6 +133,12 @@ def _package_reexports(
         # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
         if not (ref.deferred and local in functions)
     }
+
+
+def _module_functions(result: ParseResult) -> set[str]:
+    """Names a top-level `def` binds when the module runs, not a type stub's."""
+    bound = {name for name, _ in result.bindings}
+    return {function.qualified_name for function in result.functions} & bound
 
 
 def _import_sources(
