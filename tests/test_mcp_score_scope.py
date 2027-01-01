@@ -68,7 +68,7 @@ def test_other_scope_refuses_on_all_surfaces(scoped_project: Path, scope: bool):
     )
     assert wire is not None
     assert wire["result"]["gate"]["passed"] is False
-    assert "--record" in wire["result"]["gate"]["reason"]
+    assert "record=true" in wire["result"]["gate"]["reason"]
 
 
 @pytest.mark.parametrize("legacy", ["absent", "older", "newer"])
@@ -192,4 +192,4 @@ def test_strict_record_seeds_a_new_scope_instead_of_failing_once(scoped_project:
 
 def test_legacy_fallback_names_the_command_that_ends_it(scoped_project: Path):
     _seed(scoped_project, [(None, 0.1)])
-    assert "archy score --internal-only --record" in _run(scoped_project, True)["gate"]["reason"]
+    assert "`record=true` (internal_only=true)" in _run(scoped_project, True)["gate"]["reason"]

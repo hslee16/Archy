@@ -222,7 +222,7 @@ With `since`, `since_change.files` is how many Python files differ from the ref;
 
 Loop back to step 4 after each correction.
 
-When `score_delta.acyclicity` drops or `cycles.added` is non-empty, follow with a DSM diff to localize the offending edge. Save the full DSM JSON before editing (`archy_dsm(path=".", group_by="topological", response_format="full")` and redirect to a file -- a diff baseline needs the full matrix, not the summary), then diff against it after:
+When `score_delta.acyclicity` drops or `cycles.added` is non-empty, follow with a DSM diff to localize the offending edge. Save the full DSM JSON before editing (`archy_dsm(path=".", group_by="topological", response_format="full")` and write the result to a file yourself, either the text block or `structuredContent` -- a diff baseline needs the full matrix, not the summary), then diff against it after:
 
 ```
 archy_dsm(path=".", group_by="topological", baseline_path=".archy/dsm-before.json")

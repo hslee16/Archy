@@ -311,12 +311,13 @@ def test_run_diff_directory_baseline_returns_error_on_the_wire(acyclic_project: 
     result = run_diff(acyclic_project, baseline="subdir")
 
     assert isinstance(result, DiffErrorPayload)
-    assert result.model_dump() == {
-        "error": (
-            f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
-            "it is a directory, not a file"
-        )
-    }
+    said, note = result.error.split("\n")
+    assert said == (
+        f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
+        "it is a directory, not a file"
+    )
+    # A named baseline is a person's to remake (#1963).
+    assert "a CLI step for a person" in note
 
 
 def test_run_diff_corrupt_baseline_returns_error_on_the_wire(acyclic_project: Path):
@@ -328,7 +329,7 @@ def test_run_diff_corrupt_baseline_returns_error_on_the_wire(acyclic_project: Pa
 
     assert dumped == {
         "error": (
-            f"{target} is not a readable archy snapshot; re-run `archy snapshot`: "
+            f"{target} is not a readable archy snapshot; re-run `archy_snapshot`: "
             "invalid JSON (Expecting value: line 1 column 1 (char 0))"
         )
     }

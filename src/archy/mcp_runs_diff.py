@@ -25,6 +25,7 @@ from archy.diff import (
     default_baseline_path,
     missing_baseline_hint,
     read_snapshot,
+    ref_remedy,
     strict_baseline_problem,
     strict_verdict,
     take_snapshot,
@@ -258,7 +259,34 @@ def _diff_at_ref(
     compared = compared.model_copy(update={"report": report})
     if not strict:
         return compared.report
-    return _with_strict(compared, target=None, label=since)
+    refused = _with_strict(compared, target=None, label=since)
+    return _saying_how_to_pick_another_ref(refused, path)
+
+
+def _saying_how_to_pick_another_ref(report: DiffReport, root: Path) -> DiffReport:
+    """`report`, with a refusal's `archy diff --since` recipe as the MCP call."""
+    if report.strict is None or report.strict.refused is None:
+        return report
+    refused = report.strict.refused.replace(
+        ref_remedy(root), "archy_diff(strict=true, since=<another ref>)"
+    )
+    return report.model_copy(
+        update={"strict": report.strict.model_copy(update={"refused": refused})}
+    )
+
+
+def _is_committed(root: Path, target: Path) -> bool:
+    """Whether `target` is a file other than the one `archy_snapshot` writes."""
+    return strict_baseline_problem(root, target, suggested=target) is None
+
+
+# Creating a committed baseline stays a CLI step for a person (#1963): an agent
+# that could rewrite it could grandfather its own finding.
+_FOR_A_PERSON = (
+    "That command is a CLI step for a person, who commits the file; in a git "
+    "repository with a commit, `since` (a ref, `HEAD` for the uncommitted work) "
+    "needs no file."
+)
 
 
 def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> None:
@@ -271,10 +299,11 @@ def _require_strict_baseline(path: Path, baseline: str | None, target: Path) -> 
         raise ValueError(
             "strict=True needs `baseline`: a committed file such as "
             f"archy-baseline.json, created with `{create_baseline_command(path, suggested)}`. "
-            "It never reads .archy/baseline.json, which archy_snapshot overwrites."
+            "It never reads .archy/baseline.json, which archy_snapshot overwrites. "
+            f"{_FOR_A_PERSON}"
         )
     if problem := strict_baseline_problem(path, target, suggested=suggested):
-        raise ValueError(problem)
+        raise ValueError(f"{problem} {_FOR_A_PERSON}")
 
 
 def _baseline_file(
@@ -290,17 +319,73 @@ def _baseline_file(
     try:
         snapshot = read_snapshot(target)
     except ValueError as exc:
-        return DiffErrorPayload(error=str(exc))
+        said = _for_mcp(str(exc), committed=_is_committed(path, target))
+        return DiffErrorPayload(error=said or str(exc))
     if snapshot is not None:
         return snapshot, target
     if baseline is not None:
         # A relative `baseline` resolves against `path` here, unlike the
         # CLI's cwd; say so, or the hint creates a second, drifting file.
         hint = missing_baseline_hint(path, target, committed=True)
-        return DiffErrorPayload(error=f"{hint} (`baseline` is resolved relative to `path`.)")
+        return DiffErrorPayload(
+            error=f"{hint} (`baseline` is resolved relative to `path`.) {_FOR_A_PERSON}"
+        )
     return DiffErrorPayload(
         error=f"no baseline at {target}; call archy_snapshot first to capture one."
     )
+
+
+def _for_mcp(text: str | None, *, committed: bool) -> str | None:
+    """`text`, with any `archy snapshot` it quotes made something the caller can act on.
+
+    A committed baseline is a person's to rewrite; the default snapshot is the
+    one `archy_snapshot` writes.
+    """
+    if text is None or "`archy snapshot" not in text:
+        return text
+    if committed:
+        # On its own line, so a copied command does not pick up the words after it.
+        return f"{text}\n{_FOR_A_PERSON}"
+    return text.replace("`archy snapshot`", "`archy_snapshot`")
+
+
+def _noted_once(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
+    """`report`, without the second person's note `strict.reason` would otherwise repeat.
+
+    `smells_unchecked` is copied from `smells.not_compared`, note and all, and
+    `reason` joins it to a `rules_hint` that already carries one.
+    """
+    strict = report.strict if isinstance(report, DiffReport) else None
+    if strict is None:
+        return report
+    unchecked = strict.smells_unchecked or ""
+    if _FOR_A_PERSON not in unchecked:
+        return report
+    if _FOR_A_PERSON not in (strict.rules_hint or ""):
+        return report
+    trimmed = unchecked.replace(f"\n{_FOR_A_PERSON}", "")
+    return report.model_copy(
+        update={"strict": strict.model_copy(update={"smells_unchecked": trimmed})}
+    )
+
+
+def _saying_who_runs_it(report: DiffReport, *, committed: bool) -> DiffReport:
+    """`report`, with every baseline command it quotes put in the caller's terms."""
+    changed: dict[str, object] = {}
+    if stale := report.stale_baseline:
+        who = _FOR_A_PERSON if committed else "Calling `archy_snapshot` rewrites that file."
+        note = f"{stale.note}\n{who}"
+        changed["stale_baseline"] = stale.model_copy(update={"note": note})
+    if smells := report.smells:
+        why = _for_mcp(smells.not_compared, committed=committed)
+        changed["smells"] = smells.model_copy(update={"not_compared": why})
+    if strict := report.strict:
+        marked = {
+            name: _for_mcp(getattr(strict, name), committed=committed)
+            for name in ("refused", "rules_hint")
+        }
+        changed["strict"] = strict.model_copy(update=marked)
+    return report.model_copy(update=changed)
 
 
 def run_diff(
@@ -315,9 +400,12 @@ def run_diff(
         return stored
     snapshot, target = stored
     compared = _compare(path, snapshot, target=target)
-    if not strict:
-        return compared.report
-    return _with_strict(compared, target=target, label=baseline or str(target))
+    report = (
+        _with_strict(compared, target=target, label=baseline or str(target))
+        if strict
+        else compared.report
+    )
+    return _saying_who_runs_it(report, committed=_is_committed(path, target))
 
 
 def apply_strict_smells(
@@ -365,7 +453,9 @@ def archy_diff(
     if baseline is not None:
         _inside_project(root, baseline, "baseline")
     report = run_diff(root, baseline=baseline, strict=strict, since=since)
-    return apply_strict_smells(report, strict=strict) if strict_smells else report
+    if not strict_smells:
+        return report
+    return _noted_once(apply_strict_smells(report, strict=strict))
 
 
 def archy_snapshot(path: str) -> SnapshotPayload:
