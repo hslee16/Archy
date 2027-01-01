@@ -290,3 +290,5 @@ exclude:
   # CI gate found it immediately, which is the gate working correctly on a tree
   # that is supposed to be broken.
   - fixtures
+  # Gitignored local working space; archy does not read .gitignore.
+  - scratch
