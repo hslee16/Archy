@@ -1,7 +1,8 @@
 """Read plain strings and conservative prefix hints from Python syntax trees.
 
 archy:owns        opaque_prefix, str_value
-archy:mirrored-by str_value -> archy.parse_main_guard, archy.parser
+archy:mirrored-by str_value -> archy.parse_bindings, archy.parse_main_guard,
+                  archy.parser
 """
 
 from __future__ import annotations

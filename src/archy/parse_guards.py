@@ -11,6 +11,7 @@ always true: the `else:` of `if not TYPE_CHECKING:`.
 Unsure answers "it runs", so a doubtful import still counts.
 
 archy:owns        Guards, guards_of
+archy:mirrored-by Guards -> archy.parse_bindings, archy.parser
 """
 
 from __future__ import annotations

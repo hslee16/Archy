@@ -51,6 +51,8 @@ layers:
       - "archy.parse_main_guard"
       - "archy.parse_models"
       - "archy.parse_plain"
+      - "archy.parse_bindings"
+      - "archy.parse_deferred"
       - "archy.parse_gaps"
       - "archy.parse_guards"
       - "archy.parse_shadowing"
