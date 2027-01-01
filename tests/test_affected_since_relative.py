@@ -27,7 +27,7 @@ def _renamed(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("cwd", "path", "named"),
+    "spelled",  # where it is run, PATH as typed, and the removed file's name
     [
         (".", "ren", "ren/pkg/foo.py"),
         ("ren", ".", "pkg/foo.py"),
@@ -35,8 +35,9 @@ def _renamed(tmp_path: Path) -> Path:
     ],
 )
 def test_a_removed_file_is_joined_to_the_path_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cwd: str, path: str, named: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, spelled: tuple[str, str, str]
 ):
+    cwd, path, named = spelled
     _renamed(tmp_path)
     monkeypatch.chdir(tmp_path / cwd)
 
