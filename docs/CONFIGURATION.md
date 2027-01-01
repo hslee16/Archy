@@ -313,6 +313,8 @@ A contract whose options import-linter rejects (a missing `source_modules`, a ma
 
 **Directories the engine does not read.** import-linter's engine (grimp) skips a directory with no `__init__.py` once it is inside a regular package, so a path through it is invisible and the contract is reported as kept. `archy contracts` and `check --contracts` list those directories (`unscanned_dirs` in JSON and the MCP payload; one `# N directory not visible to the contracts engine` line in text). It is a note on the verdict and does not change `verified` or the exit code, since a stray scripts or fixtures directory would otherwise fail every existing gate. Add the `__init__.py` to bring the modules under the contract.
 
+**Literal dynamic imports.** grimp does not record `importlib.import_module("a.b")` or `__import__("a.b")`, while archy's graph does. Each contract that is kept is therefore checked a second time with those edges added, and is reported broken when a forbidden path runs through one, with a warning saying so. To allow one, name it in `ignore_imports` and set `unmatched_ignore_imports_alerting = warn`: on its default import-linter rejects an entry it cannot match on its own graph.
+
 **Config resolution.** `archy contracts` reads, in order:
 
 1. The `--config` argument if passed.

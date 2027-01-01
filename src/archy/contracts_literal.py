@@ -1,0 +1,90 @@
+"""Re-check a kept contract with the literal dynamic imports added (#1939).
+
+grimp does not record `importlib.import_module("a.b")` or `__import__("a.b")`
+(python-grimp/grimp#343 was declined), while archy's graph does. A contract
+that holds on grimp's graph alone can be broken by a path the program takes.
+
+archy:owns        ScannedTree, literal_imports, scanned_tree, with_literal_imports
+"""
+
+from __future__ import annotations
+
+import warnings
+from collections.abc import Callable
+from copy import deepcopy
+from functools import cache, partial
+from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+import networkx as nx
+
+from archy.graph import build_graph
+from archy.graph_models import LayerConfigError, ScanTooLargeError
+from archy.layers_config import load_config
+
+if TYPE_CHECKING:
+    from grimp import ImportGraph
+    from importlinter.domain.contract import Contract, ContractCheck
+
+Hops = tuple[tuple[str, str], ...]
+
+LITERAL_NOTE = (
+    "broken only through a literal import_module/__import__ call, "
+    "which import-linter does not read itself"
+)
+
+
+class ScannedTree(NamedTuple):
+    """The tree a run is about, and its literal imports, read only if asked for."""
+
+    root: Path
+    hops: Callable[[], Hops]
+
+
+def scanned_tree(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) -> ScannedTree:
+    return ScannedTree(project_dir, cache(partial(literal_imports, project_dir, archy_yaml, graph)))
+
+
+def literal_imports(project_dir: Path, archy_yaml: Path, graph: nx.DiGraph | None) -> Hops:
+    """The (importer, imported) pairs archy read from literal dynamic imports."""
+    try:
+        if graph is None:
+            config = (
+                load_config(archy_yaml, scan_root=project_dir) if archy_yaml.is_file() else None
+            )
+            graph = build_graph(
+                project_dir,
+                ignored_dirs=config.ignored_dirs() if config else (),
+                extra_roots=config.roots if config else (),
+            )
+    except (ValueError, LookupError, OSError, LayerConfigError, ScanTooLargeError) as exc:
+        # import-linter reads the tree itself, so its verdict stands without ours.
+        warnings.warn(
+            f"literal import_module calls were not checked: {exc}", UserWarning, stacklevel=2
+        )
+        return ()
+    return tuple(graph.graph.get("literal_imports", ()))
+
+
+def with_literal_imports(
+    contract: Contract, check: ContractCheck, graph: ImportGraph, hops: Callable[[], Hops]
+) -> ContractCheck:
+    """`check`, or the broken result the same contract gives once `hops` are added."""
+    if not check.kept:
+        return check
+    missing = [
+        (importer, imported)
+        for importer, imported in hops()
+        if {importer, imported} <= graph.modules
+        and not graph.direct_import_exists(importer=importer, imported=imported)
+    ]
+    if not missing:
+        return check
+    wider = deepcopy(graph)
+    for importer, imported in missing:
+        wider.add_import(importer=importer, imported=imported)
+    again = contract.check(wider, verbose=False)
+    # Returned either way: an `ignore_imports` entry may have matched only now.
+    if not again.kept:
+        again.warnings = [*again.warnings, LITERAL_NOTE]
+    return again

@@ -1,0 +1,116 @@
+"""A forbidden path through a literal `import_module` breaks the contract (#1939)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("importlinter")
+
+from click.testing import CliRunner
+
+from archy.cli import main
+from archy.contracts import run_contracts
+from archy.contracts_literal import LITERAL_NOTE
+
+RULES = """\
+layers:
+  core: {modules: ["lit_app.core.**"]}
+  plugins: {modules: ["lit_app.plugins.**"]}
+forbid:
+  - {from: core, to: plugins}
+"""
+
+INI = """\
+[importlinter]
+root_package = lit_app
+
+[importlinter:contract:1]
+name = core must not reach plugins
+type = forbidden
+source_modules = lit_app.core
+forbidden_modules = lit_app.plugins
+"""
+
+
+def _project(root: Path, hop: str, config: str) -> Path:
+    files = {
+        "lit_app/__init__.py": "",
+        "lit_app/core/__init__.py": "",
+        "lit_app/core/m.py": "from lit_app.mid import hop\n",
+        "lit_app/mid/__init__.py": "",
+        "lit_app/mid/hop.py": hop,
+        "lit_app/plugins/__init__.py": "",
+        config: RULES if config == "archy.yaml" else INI,
+    }
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    return root
+
+
+@pytest.mark.filterwarnings("ignore:deriving transitive contracts")
+@pytest.mark.parametrize("config", ["archy.yaml", ".importlinter"])
+@pytest.mark.parametrize(
+    "hop",
+    [
+        'import importlib\nimportlib.import_module("lit_app.plugins")\n',
+        '__import__("lit_app.plugins")\n',
+    ],
+)
+def test_the_path_breaks_the_contract(tmp_path: Path, config: str, hop: str) -> None:
+    result = run_contracts(_project(tmp_path, hop, config))
+
+    (contract,) = result.contracts
+    assert (result.kept, result.broken, result.verified) == (0, 1, False)
+    assert LITERAL_NOTE in result.model_dump()["contracts"][0]["warnings"]
+    assert not contract.kept
+
+
+@pytest.mark.filterwarnings("ignore:deriving transitive contracts")
+def test_a_literal_import_off_the_path_changes_nothing(tmp_path: Path) -> None:
+    project = _project(tmp_path, '__import__("lit_app.core")\n', "archy.yaml")
+
+    result = run_contracts(project)
+
+    assert (result.kept, result.broken, result.verified) == (1, 0, True)
+    assert result.contracts[0].warnings == ()
+
+
+def test_the_command_fails_and_says_why(tmp_path: Path) -> None:
+    project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
+
+    result = CliRunner().invoke(main, ["contracts", str(project)])
+
+    assert result.exit_code == 1, result.output
+    assert "lit_app.mid.hop" in result.output
+    assert LITERAL_NOTE in result.output
+
+
+@pytest.mark.filterwarnings("ignore:deriving transitive contracts")
+def test_a_contract_broken_by_a_plain_import_is_not_blamed_on_the_literal_one(
+    tmp_path: Path,
+) -> None:
+    hop = 'import lit_app.plugins\n__import__("lit_app.core")\n'
+
+    (contract,) = run_contracts(_project(tmp_path, hop, "archy.yaml")).contracts
+
+    assert not contract.kept
+    assert contract.warnings == ()
+
+
+def test_an_ignored_literal_import_is_kept_without_an_unmatched_warning(tmp_path: Path) -> None:
+    project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
+    config = project / ".importlinter"
+    config.write_text(
+        INI
+        + "ignore_imports =\n    lit_app.mid.hop -> lit_app.plugins\n"
+        + "unmatched_ignore_imports_alerting = warn\n"
+    )
+
+    (contract,) = run_contracts(project).contracts
+
+    assert contract.kept
+    assert contract.warnings == ()

@@ -18,6 +18,7 @@ from click.testing import CliRunner
 
 from archy.cli import main
 from archy.contracts import ContractsConfigError, run_contracts
+from archy.contracts_literal import ScannedTree
 from tests.test_contracts import _purge_top, _write_fixture
 
 _VERSION = tuple(int(p) for p in version("import-linter").split(".")[:2])
@@ -406,5 +407,5 @@ def test_derived_contracts_empty_grimp_error_names_its_type(
         ContractsConfigError, match=r"contracts derived from archy\.yaml: GrimpException"
     ) as caught:
         options = UserOptions(session_options={}, contracts_options=[])
-        _drive_import_linter(vet_dir=Path.cwd(), user_options=options)
+        _drive_import_linter(tree=ScannedTree(Path.cwd(), tuple), user_options=options)
     assert isinstance(caught.value.__cause__, GrimpException)

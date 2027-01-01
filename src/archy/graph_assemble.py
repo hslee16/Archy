@@ -115,6 +115,7 @@ def assemble_from_inputs(
         reexports=_build_reexports(modules, parse_results, qualname_set),
         aliases=aliases,
     )
+    graph.graph["literal_imports"] = ()
     parse_errors = _add_import_edges(graph, modules, parse_results, resolver)
     _add_call_edges(graph, modules, parse_results, resolver)
 
@@ -269,6 +270,8 @@ def _add_literal_import_edges(
         module = resolver.module_of(target, m.qualname)
         if module is not None:
             _add_or_extend_edge(graph, (m.qualname, module), ref, None)
+            # What `archy contracts` has to add to grimp's graph (#1939).
+            graph.graph["literal_imports"] += ((m.qualname, module),)
 
 
 def _add_call_edges(
