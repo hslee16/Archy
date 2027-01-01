@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from archy.graph import build_graph
+from archy.layers_config import load_config
 
 
 def test_a_dotted_file_name_takes_no_import(tmp_path: Path) -> None:
@@ -24,3 +25,21 @@ def test_a_dotted_file_name_takes_no_import(tmp_path: Path) -> None:
     assert list(graph.successors("app.main")) == ["app.settings"]
     # Still a node, and its own import is still read.
     assert list(graph.successors("app.settings%local")) == ["app.settings"]
+
+
+def test_directory_names_and_a_leading_dot_are_left(tmp_path: Path) -> None:
+    for name in ("app/__init__.py", "app/v1.2/__init__.py", "app/v1.2/.hidden.old.py"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("")
+
+    assert "app.v1.2..hidden%old" in build_graph(tmp_path).nodes
+
+
+def test_a_layer_pattern_can_name_the_file(tmp_path: Path) -> None:
+    config = tmp_path / "archy.yaml"
+    config.write_text('layers:\n  local: {modules: ["app.settings%local"]}\n')
+
+    (layer,) = load_config(config).layers
+
+    assert layer.patterns == ("app.settings%local",)

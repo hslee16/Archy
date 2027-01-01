@@ -117,7 +117,8 @@ def _check_floating_anchor(segments: list[str], where: str) -> None:
 
 
 def _check_later_segment(segment: str, where: str) -> None:
-    if segment in ("*", "**") or _is_package_segment(segment):
+    # `%` is how a dot in a file name is read (`settings%local`, #1940).
+    if segment in ("*", "**") or _is_package_segment(segment.replace("%", "_")):
         return
     raise LayerConfigError(
         f"{where}segment {segment!r} must be a package name, '*' (one segment), "

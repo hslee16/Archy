@@ -38,7 +38,7 @@ from pydantic import BaseModel, ConfigDict
 # and again under the guard is the runtime one (#1829).
 # 10: an import's name is read in NFKC, as Python reads an identifier (#1840).
 # 18: the imports after a star in a subscript are read (#1937).
-# 19: a dot in a file or directory name is read as `%`, so no import reaches it (#1940).
+# 19: a dot inside a file's name is read as `%`, so no import reaches it (#1940).
 GRAPH_SEMANTICS = 19
 
 
