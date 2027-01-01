@@ -90,6 +90,7 @@ NearMiss = Annotated[bool, _told("Also find copies with statements added or remo
 Files = Annotated[list[str] | None, _told("Changed modules: dotted names or file paths.")]
 Mode = Annotated[str, _one_of(IMPACT_MODES, "Everything affected, or the tests to run.")]
 MaxChains = Annotated[int, Field(description="Most import chains to show; negative for all.")]
+MaxImpacted = Annotated[int, Field(description="Most impacted modules to list; negative for all.")]
 AffectedDepth = Annotated[int | None, _at_least(1, "Most import hops to follow.")]
 TestFilter = Annotated[str | None, _told("A recursive glob naming the test files.")]
 ImpactCoChange = Annotated[bool, _told("Also list modules that change together in git.")]

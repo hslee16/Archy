@@ -365,15 +365,22 @@ def archy_score(
         raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
     refuse_unused({"last_n": last_n != 10}, needs="view='history'")
     if compare_to is not None:
-        return run_score_comparison(root, compare_to, gating=gating)
+        return _short_chain(run_score_comparison(root, compare_to, gating=gating))
     _refuse_unread_tolerance(strict, strict_tolerance)
-    return run_score(
-        root,
-        internal_only=internal_only,
-        record=record,
-        strict=strict,
-        strict_tolerance=strict_tolerance,
+    return _short_chain(
+        run_score(
+            root,
+            internal_only=internal_only,
+            record=record,
+            strict=strict,
+            strict_tolerance=strict_tolerance,
+        )
     )
+
+
+def _short_chain(score: ScorePayload) -> ScorePayload:
+    chain = score.depth_chain
+    return score if chain is None else score.model_copy(update={"depth_chain": chain.shortened()})
 
 
 def archy_cycles(

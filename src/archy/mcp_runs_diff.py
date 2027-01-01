@@ -453,7 +453,7 @@ def run_simulate(
     return find_simulate_with_moves(graph, [e.as_pair() for e in move or []], options)
 
 
-def _with_short_cycles(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
+def _with_short_lists(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
     if isinstance(report, DiffErrorPayload):
         return report
     return report.model_copy(
@@ -461,6 +461,7 @@ def _with_short_cycles(report: DiffReport | DiffErrorPayload) -> DiffReport | Di
             "cycles": report.cycles.shortened(),
             "strict": None if report.strict is None else report.strict.shortened(),
             "summary": None if report.summary is None else report.summary.shortened(),
+            "depth_chain": None if report.depth_chain is None else report.depth_chain.shortened(),
         }
     )
 
@@ -482,7 +483,7 @@ def archy_diff(
     report = run_diff(root, baseline=baseline, strict=strict, since=since)
     if strict_smells:
         report = _noted_once(apply_strict_smells(report, strict=strict))
-    return _with_short_cycles(report)
+    return _with_short_lists(report)
 
 
 def archy_snapshot(path: ProjectPath) -> SnapshotPayload:

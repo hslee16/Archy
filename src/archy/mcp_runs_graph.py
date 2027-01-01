@@ -35,7 +35,7 @@ from archy.gitlog import (
 from archy.graph_assemble import graph_to_dict
 from archy.graph_hints import hint_unresolved, resolve_modules, suggest_modules
 from archy.graph_models import UnresolvedHint
-from archy.impact import DEFAULT_MAX_CHAINS, Impact, find_impact
+from archy.impact import DEFAULT_MAX_CHAINS, DEFAULT_MAX_IMPACTED, Impact, find_impact
 from archy.instability import compute_instability, without_self_imports
 from archy.mcp_params import (
     DIRECTIONS,
@@ -58,6 +58,7 @@ from archy.mcp_params import (
     ImpactSince,
     IncludeNames,
     MaxChains,
+    MaxImpacted,
     MaxNodes,
     Mode,
     Package,
@@ -224,6 +225,7 @@ def require_since_alone(mode: str, files: list[str] | None) -> None:
 # The mode each single-mode argument of `archy_impact` belongs to.
 _ARGUMENT_MODE = {
     "max_chains": "blast",
+    "max_impacted": "blast",
     "co_change": "blast",
     "depth": "affected",
     "test_filter": "affected",
@@ -652,6 +654,7 @@ def archy_impact(
     co_change: ImpactCoChange = False,
     since: ImpactSince = None,
     focus_depth: AffectedDepthAlias = None,
+    max_impacted: MaxImpacted = DEFAULT_MAX_IMPACTED,
 ) -> Impact | Affected:
     root = _project_dir(path)
     validate_impact_mode(mode)
@@ -663,6 +666,7 @@ def archy_impact(
         mode,
         {
             "max_chains": max_chains != DEFAULT_MAX_CHAINS,
+            "max_impacted": max_impacted != DEFAULT_MAX_IMPACTED,
             "co_change": co_change,
             "depth": depth is not None,
             "test_filter": test_filter is not None,
@@ -671,6 +675,8 @@ def archy_impact(
     if since is not None:
         require_since_alone(mode, files)
         return run_affected_since(root, since=since, depth=depth, test_filter=test_filter)
+    if max_impacted == 0:
+        raise ValueError("max_impacted must be negative (for all) or positive (for a limit); got 0")
     resolved = [Path(f) for f in files or []]
     if mode == "affected":
         return run_affected(
@@ -679,7 +685,8 @@ def archy_impact(
             depth=depth,
             test_filter=test_filter,
         )
-    return run_impact(root, files=resolved, max_chains=max_chains, co_change=co_change)
+    result = run_impact(root, files=resolved, max_chains=max_chains, co_change=co_change)
+    return result.shortened(max_impacted)
 
 
 def archy_graph(
@@ -741,7 +748,7 @@ def archy_dsm(
     focus_depth = take_alias(("focus_depth", "depth"), focus_depth, depth, 1)
     if baseline_path is not None:
         _inside_project(root, baseline_path, "baseline_path")
-    return run_dsm(
+    report = run_dsm(
         root,
         response_format=response_format,
         group_by=group_by,
@@ -751,3 +758,4 @@ def archy_dsm(
         package=package,
         baseline_path=baseline_path,
     )
+    return report.shortened() if isinstance(report, DSMSummary) else report

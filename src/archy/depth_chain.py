@@ -21,12 +21,15 @@ from collections.abc import Mapping
 from itertools import pairwise
 
 import networkx as nx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from archy.path_kinds import is_test_path
 
 MAX_STEP_MODULES = 5
 """How many members of a cycle step are named; `size` gives the true count."""
+
+
+SHOWN_STEPS = 30
 
 
 class ChainLink(BaseModel):
@@ -49,6 +52,11 @@ class ChainStep(BaseModel):
     modules: tuple[str, ...]
     size: int = 1
 
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return max(0, self.size - len(self.modules))
+
 
 class ChainHop(BaseModel):
     """What joins one step of the chain to the next: one of the `imports` edges."""
@@ -68,6 +76,29 @@ class DepthChain(BaseModel):
     test_rooted_ties: int
     steps: tuple[ChainStep, ...]
     hops: tuple[ChainHop, ...]
+    # (steps, hops) before `shortened` cut them.
+    uncut: tuple[int, int] | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def steps_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[0] - len(self.steps)
+
+    @computed_field
+    @property
+    def hops_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut[1] - len(self.hops)
+
+    def shortened(self) -> DepthChain:
+        """The MCP answer (#1970): the chain's start, and how much is left."""
+        steps = self.steps[:SHOWN_STEPS]
+        return self.model_copy(
+            update={
+                "steps": steps,
+                "hops": self.hops[: max(0, len(steps) - 1)],
+                "uncut": (len(self.steps), len(self.hops)),
+            }
+        )
 
 
 def _distances(order: list[int], succ: Mapping[int, list[int]]) -> tuple[dict, dict]:
