@@ -249,7 +249,11 @@ class IndexManager:
         )
 
     def _under_skipped_name(self, path: Path) -> bool:
-        """Answers for a `.venv` full of events without reading the disk."""
+        """Answers for a `.venv` full of events without reading the disk.
+
+        Goes by the path as written, so a link there to a scanned file is refused
+        here though not by the scan; the target's own event still arrives.
+        """
         if not path.is_relative_to(self.root):
             return False
         return not self._skipped_names.isdisjoint(path.relative_to(self.root).parts[:-1])

@@ -285,6 +285,29 @@ def test_a_skipped_name_is_refused_without_reading_the_disk(
         m.stop()
 
 
+def test_a_root_under_a_skipped_name_is_still_watched(tmp_path: Path):
+    """Only the names below the root count, not the ones leading to it."""
+    root = tmp_path / "node_modules" / "proj"
+    _write(root / "pkg", "__init__.py", "")
+    m = _manager(root, tmp_path)
+    try:
+        assert m._is_watched_py(root / "pkg" / "__init__.py") is True
+    finally:
+        m.stop()
+
+
+def test_an_event_does_not_wait_for_a_running_sync(project: Path, tmp_path: Path, monkeypatch):
+    m, _, _ = _recorded(project, tmp_path, monkeypatch)
+    noted = threading.Thread(target=m._note_event, daemon=True)
+    try:
+        with m._lock:  # as a tool call holds it
+            noted.start()
+            noted.join(timeout=10)
+            assert not noted.is_alive()
+    finally:
+        m.stop()
+
+
 def test_start_watching_idempotent(project: Path, tmp_path: Path):
     m = _manager(project, tmp_path)
     try:
