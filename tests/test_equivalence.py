@@ -33,6 +33,14 @@ if args[:1] == ["boom"]:
 if args[:1] == ["hash"]:
     print(hash("archy"))
     sys.exit(0)
+if args[:1] == ["path"]:
+    from pathlib import Path
+    print(Path(args[1]) / args[2])
+    sys.exit(0)
+if args[:1] == ["warn"]:
+    sys.stderr.write(f"{__file__}: warning {VALUE}\\n")
+    print(f"result {args[1]}")
+    sys.exit(0)
 if args[:1] == ["cat"]:
     print(open(args[1] + "/a.txt").read(), end="")
     sys.exit(0)
@@ -52,6 +60,8 @@ def repo(tmp_path: Path) -> Path:
     (root / "src" / "fakecli" / "__init__.py").write_text("")
     (root / "src" / "fakecli" / "__main__.py").write_text(MAIN)
     (root / "corpus" / "a.txt").write_text("x\n")
+    (root / "src-other").mkdir()
+    (root / "src-other" / "a.txt").write_text("x\n")
     init_git_repo(root)
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "base")
@@ -93,6 +103,54 @@ def test_an_unchanged_tree_matches_and_both_checkouts_are_normalised(repo: Path,
     assert outcome.new.replaced == 2
     assert outcome.equal
     assert outcome.exercised
+
+
+@pytest.mark.parametrize("corpus", [".", "src", "src/fakecli", "corpus", "src-other"])
+def test_source_warning_is_normalised_even_when_the_corpus_overlaps_source(repo: Path, corpus: str):
+    scenario = eq.Scenario(name="warn", corpus=corpus, args=("warn", "{corpus}"))
+
+    (outcome,) = eq.compare(_target(repo), [scenario])
+
+    expected = f"<SRC>{os.sep}src{os.sep}fakecli{os.sep}__main__.py: warning one\n"
+    assert outcome.base.stdout == outcome.new.stdout == "result <CORPUS>\n"
+    assert outcome.base.stderr == expected
+    assert outcome.new.stderr == expected
+    assert outcome.equal
+    assert outcome.exercised
+
+
+@pytest.mark.parametrize(
+    ("corpus", "relative"),
+    [
+        (".", "src/fakecli/__main__.py"),
+        ("src", "fakecli/__main__.py"),
+        ("src/fakecli", "__main__.py"),
+    ],
+)
+def test_a_switch_from_input_path_to_source_path_is_a_difference(
+    repo: Path, corpus: str, relative: str
+):
+    main = repo / "src" / "fakecli" / "__main__.py"
+    main.write_text(main.read_text().replace("print(Path(args[1]) / args[2])", "print(__file__)"))
+    scenario = eq.Scenario(name="path", corpus=corpus, args=("path", "{corpus}", relative))
+
+    (outcome,) = eq.compare(_target(repo), [scenario])
+
+    assert outcome.base.stdout == f"<CORPUS>{os.sep}{Path(relative)}\n"
+    assert outcome.new.stdout == f"<SRC>{os.sep}src{os.sep}fakecli{os.sep}__main__.py\n"
+    assert not outcome.equal
+
+
+def test_a_changed_warning_is_still_reported_with_the_checkout_as_corpus(repo: Path):
+    _edit(repo)
+    scenario = eq.Scenario(name="warn", corpus=".", args=("warn", "{corpus}"))
+
+    (outcome,) = eq.compare(_target(repo), [scenario])
+
+    assert outcome.base.stdout == outcome.new.stdout == "result <CORPUS>\n"
+    assert outcome.base.stderr.endswith(": warning one\n")
+    assert outcome.new.stderr.endswith(": warning two\n")
+    assert not outcome.equal
 
 
 def test_the_canary_edit_is_reported_as_a_difference(repo: Path, tmp_path: Path, capsys):
