@@ -137,6 +137,7 @@ class Snapshot(BaseModel):
     # Files of the scanned tree that did not parse cleanly (#1329). Never written:
     # it is known for a `--since` baseline, which is scanned, and not for a file.
     unparsed_files: tuple[str, ...] = Field(default=(), exclude=True)
+    unreadable_dirs: tuple[str, ...] = Field(default=(), exclude=True)
 
 
 class CapturedSnapshot(Snapshot):
@@ -276,6 +277,7 @@ def take_snapshot(
         rules=rules,
         receipt=current_receipt(),
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
     )
 
 

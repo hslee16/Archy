@@ -244,6 +244,7 @@ def _report(base: _Start, start: _Start, delta: _Delta, inputs: _Inputs) -> Simu
 
     return SimulateReport(
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         applied=applied,
         # Both sides are live captures, so both have a score; `report`'s own
         # delta is optional only because a findings-only baseline has none.

@@ -33,6 +33,7 @@ from archy.cli_render_check import (
     _coverage_to_json,
     _forbid_not_run,
 )
+from archy.cli_render_common import _unreadable_note
 from archy.cli_render_conventions import (
     _conventions_to_dict,
     _conventions_to_text,
@@ -170,7 +171,9 @@ def conventions(
     if fmt == "json":
         click.echo(json.dumps(_conventions_to_dict(report, top_n=top_n), indent=2, sort_keys=True))
     else:
-        click.echo(_conventions_to_text(report, top_n=top_n))
+        click.echo(
+            _conventions_to_text(report, top_n=top_n) + _unreadable_note(report.unreadable_dirs)
+        )
 
 
 def _echo_module_view(path: Path, module: str, *, include_tests: bool, fmt: str) -> None:
@@ -255,6 +258,7 @@ def brief(path: Path, top_n: int, with_contracts: bool, include_tests: bool, fmt
             top_n=top_n,
             coverage_error=briefing.coverage_error,
         )
+        + _unreadable_note(briefing.report.unreadable_dirs)
     )
 
 
@@ -325,6 +329,7 @@ def _brief_payload(briefing: _Briefing, *, top_n: int) -> dict:
     return {
         "conventions": _conventions_to_dict(briefing.report, top_n=top_n),
         "unparsed_files": [miss.path for miss in briefing.report.unparsed_modules],
+        "unreadable_dirs": list(briefing.report.unreadable_dirs),
         "coverage": _coverage_to_json(coverage) if coverage is not None else None,
         "coverage_error": briefing.coverage_error,
         "contracts": (_contracts_outcome_to_dict(contracts) if contracts is not None else None),

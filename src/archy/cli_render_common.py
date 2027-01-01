@@ -13,7 +13,8 @@ archy:mirrored-by _added_block -> archy.cli_render_conventions,
                   _location -> archy.cli_render_check, archy.cli_render_history,
                   _name_is_the_rule -> archy.cli_render_check,
                   archy.cli_render_conventions, _rule_of -> archy.cli_render_check,
-                  archy.cli_render_history
+                  archy.cli_render_history, _unreadable_note -> archy.cli_conventions,
+                  archy.cli_git, archy.cli_graph, archy.cli_history
 """
 
 from __future__ import annotations
@@ -186,3 +187,9 @@ def _shown(total: int, top_n: int) -> str:
     if total <= top_n:
         return f"({total})"
     return f"({total}; showing {top_n}, --top {total} for the rest)"
+
+
+def _unreadable_note(dirs: Iterable[str]) -> str:
+    """The text line for directories the scan could not list; "" when it read all."""
+    named = ", ".join(dirs)
+    return f"\n# could not list: {named}; nothing under them is in this result" if named else ""
