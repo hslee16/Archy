@@ -9,7 +9,10 @@ import pytest
 from click.testing import CliRunner
 
 from archy.cli import main
+from archy.cycles import Cycle
+from archy.diff_models import CycleSetDiff
 from archy.mcp import create_server
+from archy.ratchet import GrownCycle
 from tests.mcp_helpers import call_tool
 
 
@@ -86,3 +89,57 @@ def test_the_cli_lists_the_whole_cycle_and_counts_it(tmp_path: Path):
 
     (row,) = json.loads(out)
     assert _counts(row) == (30, 30, 30, 30, 0, 0)
+
+
+def test_strict_and_summary_lists_are_cut_too(tmp_path: Path):
+    root = _ring(tmp_path, 30)
+    closing = root / "pkg" / "m29.py"
+    closing.write_text("")
+    _call(root, "archy_snapshot")
+    closing.write_text("from pkg import m00\n")
+
+    (root / "base.json").write_bytes((root / ".archy" / "baseline.json").read_bytes())
+
+    report = _call(root, "archy_diff", strict=True, baseline="base.json")
+
+    (finding,) = report["strict"]["findings"]
+    assert (len(finding["modules"]), finding["modules_omitted"]) == (25, 5)
+    # Every edge of this cycle is new: no baseline cycle holds any of them.
+    assert (len(finding["edges"]), finding["edges_omitted"]) == (20, 10)
+    assert report["strict"]["passed"] is False
+    (item,) = [i for i in report["summary"]["top_regressions"] if i["kind"] == "cycle_added"]
+    assert (len(item["modules"]), item["modules_omitted"]) == (25, 5)
+
+
+def test_a_simulated_summary_is_cut_too(tmp_path: Path):
+    root = _ring(tmp_path, 30)
+    (root / "pkg" / "m29.py").write_text("")
+
+    report = _call(root, "archy_simulate", add=[{"from": "pkg.m29", "to": "pkg.m00"}])
+
+    (item,) = [i for i in report["summary"]["top_regressions"] if i["kind"] == "cycle_added"]
+    assert (len(item["modules"]), item["modules_omitted"]) == (25, 5)
+
+
+@pytest.mark.parametrize(
+    "field", ["added", "resolved", "grown", "became_import_time", "became_deferred"]
+)
+def test_every_list_of_changed_cycles_is_cut(field: str):
+    cycle = Cycle(modules=tuple(f"m{i:02}" for i in range(30)), edges=())
+    names = ("added", "resolved", "grown", "became_import_time", "became_deferred")
+    empty = CycleSetDiff(**dict.fromkeys(names, ()))
+
+    changed = empty.model_copy(update={field: (cycle,)})
+    (row,) = getattr(changed.shortened(), field)
+
+    assert (len(row.modules), row.modules_omitted) == (25, 5)
+
+
+def test_a_grown_cycle_is_cut_and_counts_both_lists():
+    names = tuple(f"m{i:02}" for i in range(60))
+    grown = GrownCycle(modules=names, new_modules=names[:28], baseline_size=32)
+
+    row = grown.shortened().model_dump()
+
+    assert (len(row["modules"]), row["modules_omitted"]) == (25, 35)
+    assert (len(row["new_modules"]), row["new_modules_omitted"]) == (25, 3)

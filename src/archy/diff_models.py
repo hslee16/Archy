@@ -26,9 +26,9 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
-from archy.cycles import Cycle, shortened
+from archy.cycles import SHOWN_MODULES, Cycle, shortened
 from archy.layers_models import ReachViolation, SdpViolation, Violation
 
 # `(project folder) -> (internal-only graph, full graph)`, the CLI's and MCP's own scan.
@@ -132,6 +132,18 @@ class DiffSummaryItem(BaseModel):
     # should an edge be inverted?"). Numbers don't tell a reviewer what to
     # decide; the question does.
     prompt: str
+    # `len(modules)` before `shortened` cut it.
+    uncut: int | None = Field(default=None, exclude=True)
+
+    @computed_field
+    @property
+    def modules_omitted(self) -> int:
+        return 0 if self.uncut is None else self.uncut - len(self.modules)
+
+    def shortened(self) -> DiffSummaryItem:
+        return self.model_copy(
+            update={"modules": self.modules[:SHOWN_MODULES], "uncut": len(self.modules)}
+        )
 
 
 class DiffSummary(BaseModel):
@@ -140,3 +152,11 @@ class DiffSummary(BaseModel):
     headline: str
     top_regressions: tuple[DiffSummaryItem, ...]
     top_improvements: tuple[DiffSummaryItem, ...]
+
+    def shortened(self) -> DiffSummary:
+        return self.model_copy(
+            update={
+                "top_regressions": tuple(i.shortened() for i in self.top_regressions),
+                "top_improvements": tuple(i.shortened() for i in self.top_improvements),
+            }
+        )

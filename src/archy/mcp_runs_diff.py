@@ -456,7 +456,13 @@ def run_simulate(
 def _with_short_cycles(report: DiffReport | DiffErrorPayload) -> DiffReport | DiffErrorPayload:
     if isinstance(report, DiffErrorPayload):
         return report
-    return report.model_copy(update={"cycles": report.cycles.shortened()})
+    return report.model_copy(
+        update={
+            "cycles": report.cycles.shortened(),
+            "strict": None if report.strict is None else report.strict.shortened(),
+            "summary": None if report.summary is None else report.summary.shortened(),
+        }
+    )
 
 
 def archy_diff(
@@ -494,4 +500,6 @@ def archy_simulate(
     ] = None,
 ) -> SimulateReport:
     report = run_simulate(_project_dir(path), add=add or [], remove=remove or [], move=move)
-    return report.model_copy(update={"cycles": report.cycles.shortened()})
+    return report.model_copy(
+        update={"cycles": report.cycles.shortened(), "summary": report.summary.shortened()}
+    )
