@@ -7,8 +7,10 @@ archy:mirrored-by health_rules -> archy.diff_since, archy.health, archy.smell_di
 
 from __future__ import annotations
 
+import copy
 import difflib
 from collections.abc import Iterable
+from functools import lru_cache
 from pathlib import Path
 from typing import TypeGuard, cast
 
@@ -216,6 +218,14 @@ def _read_config_mapping(path: Path) -> dict:
     return raw
 
 
+# One command asks for the same archy.yaml up to six times, and parsing is the
+# costly part (#1988). Keyed on the text, which is read every time, so an edit is
+# always seen. A text that does not parse raises, and so is not kept.
+@lru_cache(maxsize=8)
+def _parse_yaml(text: str) -> object:
+    return yaml.load(text, Loader=_StrictSafeLoader)
+
+
 def _load_yaml(path: Path) -> object:
     if not path.exists():
         raise LayerConfigError(f"config file not found: {path}")
@@ -223,7 +233,8 @@ def _load_yaml(path: Path) -> object:
         # Only the size is bounded here: a path the user names may be a pipe
         # (`--config <(...)`). One the scan finds is checked by `discover_config`.
         text = read_capped(path, MAX_CONFIG_BYTES).decode("utf-8")
-        return yaml.load(text, Loader=_StrictSafeLoader)
+        # The copy is the caller's to change; the cached one is not.
+        return copy.deepcopy(_parse_yaml(text))
     except (OSError, UnicodeError) as exc:
         raise LayerConfigError(f"could not read config at {path}: {exc}") from exc
     # PyYAML's constructors leak these for a value they cannot build, such as
