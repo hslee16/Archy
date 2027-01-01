@@ -150,7 +150,7 @@ class GrownCycle(BaseModel):
         return 0 if self.uncut is None else self.uncut[1] - len(self.new_modules)
 
     def shortened(self) -> GrownCycle:
-        """For an answer only: `detail` counts the lists, so read it before this."""
+        """For an answer only."""
         return self.model_copy(
             update={
                 "modules": self.modules[:SHOWN_MODULES],
@@ -161,11 +161,14 @@ class GrownCycle(BaseModel):
 
     @property
     def detail(self) -> str:
+        # Counted with what `shortened` left out: `reason` is built at serialization.
+        new = len(self.new_modules) + self.new_modules_omitted
+        size = len(self.modules) + self.modules_omitted
         # The new modules first: after a rename the two sizes are the same.
         return (
-            f"a carried cycle holds {len(self.new_modules)} module(s) not in the baseline: "
-            f"{_shown_or_count(list(self.new_modules), 'modules')} "
-            f"({len(self.modules)} modules; the baseline's had {self.baseline_size})"
+            f"a carried cycle holds {new} module(s) not in the baseline: "
+            f"{_shown_or_count(list(self.new_modules), 'modules', total=new)} "
+            f"({size} modules; the baseline's had {self.baseline_size})"
         )
 
 
@@ -509,11 +512,13 @@ def _cycle_detail(
     return f"new import cycle ({why}): {members}. Closing edge(s): {shown}{more}"
 
 
-def _shown_or_count(names: list[str], noun: str) -> str:
-    """The names joined, or a count when there are too many to read."""
-    if len(names) <= _MAX_EDGES_SHOWN:
+def _shown_or_count(names: list[str], noun: str, total: int | None = None) -> str:
+    """The names joined, or a count when there are too many to read. `total` is
+    how many there are when `names` is only part of them."""
+    count = len(names) if total is None else total
+    if count <= _MAX_EDGES_SHOWN:
         return ", ".join(names)
-    return f"{len(names)} {noun}"
+    return f"{count} {noun}"
 
 
 def _cycle_why(seen: set[str], old_cycles: tuple[frozenset[str], ...]) -> str:

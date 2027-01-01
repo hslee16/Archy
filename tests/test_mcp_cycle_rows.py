@@ -141,5 +141,8 @@ def test_a_grown_cycle_is_cut_and_counts_both_lists():
 
     row = grown.shortened().model_dump()
 
+    assert grown.shortened().detail == grown.detail
+    assert "28 module(s)" in grown.detail and "(60 modules;" in grown.detail
+
     assert (len(row["modules"]), row["modules_omitted"]) == (25, 35)
     assert (len(row["new_modules"]), row["new_modules_omitted"]) == (25, 3)
