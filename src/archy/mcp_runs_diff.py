@@ -219,6 +219,26 @@ def _with_strict(compared: _Comparison, *, target: Path | None, label: str) -> D
     return compared.report.model_copy(update={"strict": verdict})
 
 
+def _no_history_to_compare(path: Path, since: str) -> str | None:
+    """Why the project has no commit to compare against, or None if `since` names one.
+
+    Outside git, or before the first commit, is a fact about the project and is
+    answered in-band. A ref that is not a commit is the caller's argument, and
+    raises ValueError (#1960).
+    """
+    try:
+        require_commit(path, since)
+    except ArgumentRefusal as exc:
+        return argument_message(exc)
+    except ValueError:
+        try:
+            require_commit(path, "HEAD")
+        except ValueError:
+            return "the repository has no commit yet, so there is nothing to compare against."
+        raise
+    return None
+
+
 def _diff_at_ref(
     path: Path, since: str, *, baseline: str | None, strict: bool
 ) -> DiffReport | DiffErrorPayload:
@@ -226,12 +246,8 @@ def _diff_at_ref(
         raise ValueError(
             "`since` reads the baseline from git, so it cannot be combined with `baseline`."
         )
-    try:
-        # Outside git is a fact about the project, answered in-band; a ref that
-        # is not a commit is the caller's argument, and raises (#1960).
-        require_commit(path, since)
-    except ArgumentRefusal as exc:
-        return DiffErrorPayload(error=argument_message(exc))
+    if unanswerable := _no_history_to_compare(path, since):
+        return DiffErrorPayload(error=unanswerable)
     try:
         snapshot = baseline_at_ref(path, since, _load_graph_pair, graph_kwargs)
         # Inside, so a refused `health:` section in today's config is a payload too.

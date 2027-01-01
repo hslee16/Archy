@@ -311,6 +311,18 @@ def test_mcp_raises_for_a_wrong_argument(repo: Path, args: dict, said: str):
         call_tool(create_server(), "archy_diff", {"path": str(repo), **args})
 
 
+def test_mcp_answers_in_band_before_the_first_commit(tmp_path: Path):
+    """`HEAD` is the documented way to ask, so the call is not what is wrong (#1960)."""
+    (tmp_path / "a.py").write_text("")
+    git(tmp_path, "init", "-q")
+
+    _content, wire = call_tool(
+        create_server(), "archy_diff", {"path": str(tmp_path), "since": "HEAD"}
+    )
+
+    assert "has no commit yet" in _union_payload(wire)["error"]
+
+
 def test_mcp_answers_in_band_outside_a_git_repository(tmp_path: Path):
     """Nothing is wrong with the call there, so it stays a result (#1960)."""
     (tmp_path / "a.py").write_text("")
