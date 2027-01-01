@@ -52,6 +52,7 @@ from archy.mcp_runs_core import (
     _load_graph,
     _load_graph_pair,
     _load_scored,
+    refuse_unused,
     score_components,
 )
 from archy.mcp_runs_history import run_trend
@@ -298,6 +299,19 @@ def _resolve_optional(root: Path, value: str | None, name: str) -> Path | None:
     return _inside_project(root, value, name) if value else None
 
 
+def _gating_arguments(
+    internal_only: bool, record: bool, strict: bool, strict_tolerance: float
+) -> dict[str, bool]:
+    """Which arguments of a gating or recording score call the caller moved."""
+    return {
+        "strict": strict,
+        # A passed default cannot be told from an omitted one over MCP.
+        "strict_tolerance": strict_tolerance != TOLERANCE,
+        "record": record,
+        "internal_only=False": not internal_only,
+    }
+
+
 def archy_score(
     path: str,
     view: str = "current",
@@ -312,18 +326,18 @@ def archy_score(
     if view == "history" and compare_to is not None:
         raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
     if view == "history":
+        gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
+        refuse_unused(gating, needs="view='current'")
         return run_trend(root, last_n=last_n)
     if view != "current":
         raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
+    refuse_unused({"last_n": last_n != 10}, needs="view='history'")
     if compare_to is not None:
-        gating = {
-            "strict": strict,
-            # A passed default cannot be told from an omitted one over MCP.
-            "strict_tolerance": strict_tolerance != TOLERANCE,
-            "record": record,
-            "internal_only=False": not internal_only,
-        }
+        gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
         return run_score_comparison(root, compare_to, gating=gating)
+    if not strict and 0.0 <= strict_tolerance <= 1.0:
+        # An out-of-range tolerance is left to `run_score`, which refuses it as such.
+        refuse_unused({"strict_tolerance": strict_tolerance != TOLERANCE}, needs="strict=true")
     return run_score(
         root,
         internal_only=internal_only,
@@ -430,6 +444,8 @@ def archy_check(
     contracts_config_path: str | None = None,
 ) -> CheckPayload | CheckErrorPayload:
     root = _project_dir(path)
+    unread = None if contracts else contracts_config_path
+    refuse_unused({"contracts_config_path": unread is not None}, needs="contracts=true")
     config_file = _resolve_optional(root, config_path, "config_path")
     return run_check(
         root,

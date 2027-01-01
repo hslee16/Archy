@@ -74,6 +74,8 @@ def archy_health(
     since: str | None = None,
     churn: bool = False,
 ) -> HealthPayload:
+    if files == []:
+        raise ValueError("pass at least one file (got files=[]), or omit files to read them all")
     return run_health(
         _project_dir(path),
         files=tuple(files or ()),
