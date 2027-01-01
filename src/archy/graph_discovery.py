@@ -490,8 +490,23 @@ def _rename_colliding_outsiders(modules: list[Module], resolved_root: Path) -> l
             renamed.append(m)
             continue
         name = ".".join(m.path.relative_to(resolved_root).with_suffix("").parts)
-        renamed.append(m.model_copy(update={"qualname": name, "tests_home": ".".join(tree[:-1])}))
-    return renamed
+        renamed.append(m.model_copy(update={"qualname": name}))
+    members = {tree[:-1] for tree in clashing if len(tree) > 1}
+    return [_with_tests_home(m, members, resolved_root) for m in renamed]
+
+
+def _with_tests_home(m: Module, members: set[tuple[str, ...]], resolved_root: Path) -> Module:
+    """`m` marked with the nearest renamed member it sits under, wherever in it.
+
+    A `conftest.py` or `test_*.py` at the member's top writes `tests.x` too.
+    """
+    if not m.path.is_relative_to(resolved_root):
+        return m
+    folders = m.path.relative_to(resolved_root).parts[:-1]
+    for end in range(len(folders), 0, -1):
+        if folders[:end] in members:
+            return m.model_copy(update={"tests_home": ".".join(folders[:end])})
+    return m
 
 
 def _tests_tree(path: Path, resolved_root: Path) -> tuple[str, ...]:

@@ -78,6 +78,21 @@ def test_each_member_imports_its_own_tests(tmp_path: Path):
         assert set(graph.successors(f"{home}.test_other")) == {f"{home}.helpers"}
 
 
+def test_files_outside_the_tests_tree_mean_the_members_own_too(tmp_path: Path):
+    files = _importing_member("alpha") | _importing_member("beta")
+    for rel in ("conftest.py", "test_root.py", "checks/test_h.py"):
+        files[f"packages/alpha/{rel}"] = "from tests.helpers import make\n"
+    _write(tmp_path, files)
+
+    graph = build_graph(tmp_path)
+
+    helpers = "packages.alpha.tests.helpers"
+    importers = set(graph.predecessors(helpers))
+    top = {name for name in graph if name.endswith(("conftest", "test_root", "test_h"))}
+    assert len(top) == 3
+    assert top <= importers
+
+
 def test_a_nested_folder_is_part_of_the_members_tree(tmp_path: Path):
     files = _importing_member("alpha") | _importing_member("beta")
     files["packages/alpha/tests/unit/test_deep.py"] = "from tests.helpers import make\n"

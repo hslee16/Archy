@@ -159,7 +159,7 @@ def assemble_from_inputs(
 def _with_own_tests(
     modules: list[Module], parse_results: dict[str, ParseResult], names: set[str]
 ) -> dict[str, ParseResult]:
-    """Read `tests.x` in a renamed member tree as that member's own `tests.x` (#1932)."""
+    """Read `tests.x` in a renamed member as that member's own `tests.x` (#1932)."""
     members = [m for m in modules if m.tests_home]
     if not members:
         return parse_results
