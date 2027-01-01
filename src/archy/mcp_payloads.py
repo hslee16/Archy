@@ -244,6 +244,7 @@ class BriefPayload(BaseModel):
     transitive_checked: bool = False
     transitive_unverified_reason: str | None = None
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class BriefLayer(BaseModel):
@@ -329,6 +330,7 @@ class SnapshotPayload(BaseModel):
     invariant_brief: InvariantBrief
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -447,6 +449,7 @@ class GraphPayload(BaseModel):
     root: str | None
     parse_errors: tuple[str, ...]
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     nodes: tuple[GraphNode, ...]
     edges: tuple[GraphEdge, ...]
     unresolved: tuple[str, ...] = ()
@@ -460,6 +463,7 @@ class GraphTooLargePayload(BaseModel):
     node_count: int
     max_nodes: int
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class GraphSummaryEntry(BaseModel):
@@ -480,6 +484,7 @@ class GraphSummaryPayload(BaseModel):
     external_edge_count: int
     parse_errors: tuple[str, ...]
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
     top_fan_in: tuple[GraphSummaryEntry, ...]
     top_fan_out: tuple[GraphSummaryEntry, ...]
     top_pagerank: tuple[GraphSummaryEntry, ...]
@@ -541,6 +546,7 @@ class WhatToRefactorPayload(BaseModel):
     function_file: str | None = None
     functions: tuple[FunctionHotspot, ...] = ()
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DSMErrorPayload(BaseModel):
@@ -556,6 +562,7 @@ class DSMTooLargePayload(BaseModel):
     cell_count: int
     max_cells: int
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DuplicateGroupSummary(BaseModel):
@@ -613,6 +620,7 @@ class DuplicatesPayload(BaseModel):
     near_truncated: bool = False
     note: str | None
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class HealthPayload(HealthReport):

@@ -55,6 +55,7 @@ class DSM(BaseModel):
     weight: Weight
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 class DSMEdgeName(BaseModel):
@@ -107,6 +108,7 @@ class DSMDiff(BaseModel):
     base_unparsed_files: tuple[str, ...] = ()
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
 
 SHOWN_GROUPS = 50
@@ -167,6 +169,7 @@ class DSMSummary(BaseModel):
     cross_group_edge_count: int
     # Files that did not parse cleanly, so their edges may be missing (#1329).
     unparsed_files: tuple[str, ...] = ()
+    unreadable_dirs: tuple[str, ...] = ()
 
     def shortened(self) -> DSMSummary:
         """The MCP answer. A layer of one keeps its row: it has a name."""

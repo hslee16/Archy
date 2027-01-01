@@ -25,6 +25,7 @@ from archy.cli_app import (
     path_argument,
     since_option,
 )
+from archy.cli_render_common import _unreadable_note
 from archy.cli_render_git import (
     _coupling_to_dict,
     _coupling_to_text,
@@ -66,6 +67,7 @@ from archy.gitlog import (
 )
 from archy.graph import parse_project
 from archy.graph_assemble import unparsed_files
+from archy.graph_discovery import discover_with_unreadable
 from archy.hotspots import compute_function_hotspots, compute_hotspots
 from archy.path_kinds import is_test_path, project_relative_path
 from archy.refactor import (
@@ -474,6 +476,7 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
         found = compute_near_duplicates(modules, parse_results, min_size=opts.min_nodes)
         rows = rows + list(found.groups)
         near_truncated = found.truncated
+    unreadable = discover_with_unreadable(path, **scan_args(path))[1]
     _emit(
         opts.fmt,
         lambda: _truncation_marked(
@@ -483,17 +486,21 @@ def duplicates(path: Path, opts: _DuplicatesOptions) -> None:
                 min_nodes=opts.min_nodes,
                 modules_scanned=len(modules),
                 unparsed=unparsed_files(modules, parse_results, path.resolve()),
+                unreadable=unreadable,
             ),
             near_truncated,
         ),
-        lambda: _text_with_truncation(
-            _duplicates_to_text(
-                rows,
-                top_n=opts.top_n,
-                min_nodes=opts.min_nodes,
-                modules_scanned=len(modules),
-            ),
-            near_truncated,
+        lambda: (
+            _text_with_truncation(
+                _duplicates_to_text(
+                    rows,
+                    top_n=opts.top_n,
+                    min_nodes=opts.min_nodes,
+                    modules_scanned=len(modules),
+                ),
+                near_truncated,
+            )
+            + _unreadable_note(unreadable)
         ),
     )
 
@@ -571,6 +578,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     rows = rows_for_lens(priorities, opts.lens)
     view = _RefactorView(
         unparsed_files=scan_caveats(g).unparsed_files,
+        unreadable_dirs=scan_caveats(g).unreadable_dirs,
         top_n=opts.top_n,
         since=opts.since,
         min_risk=opts.min_risk,
@@ -588,7 +596,7 @@ def what_to_refactor_next(path: Path, opts: _RefactorOptions) -> None:
     _emit(
         opts.fmt,
         lambda: _refactor_to_dict(rows, view),
-        lambda: _refactor_to_text(rows, view),
+        lambda: _refactor_to_text(rows, view) + _unreadable_note(view.unreadable_dirs),
     )
 
 

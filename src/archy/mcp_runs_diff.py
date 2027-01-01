@@ -163,6 +163,7 @@ def run_snapshot(path: Path) -> SnapshotPayload:
         required_violations=snap.required_violations,
         baseline_path=str(target),
         unparsed_files=snap.unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         invariant_brief=_build_invariant_brief(graph, config_path, path, snap.score, snap.cycles),
     )
 

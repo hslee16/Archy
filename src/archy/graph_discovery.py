@@ -9,12 +9,12 @@ archy:mirrored-by ScanWarning -> archy.cli_app, archy.graph,
                   UnmatchedExcludeWarning -> archy.graph, archy.health,
                   UnreadableDirectoryWarning -> archy.graph, archy.health,
                   _relative_paths -> archy.graph, archy.graph_assemble,
-                  discover_with_unreadable -> archy.conventions, archy.graph,
-                  archy.index, archy.watcher, is_ignored_path -> archy.graph,
-                  archy.health, archy.simulate_move, archy.watcher,
-                  is_unprintable_name -> archy.contracts_sources, archy.health,
-                  unmatched_excludes -> archy.cli_check, archy.cli_history,
-                  archy.graph, archy.health, archy.mcp_runs_check,
+                  discover_modules -> archy.cli_conventions, archy.cli_install,
+                  archy.graph, archy.mcp_runs_core, bench.index_replay,
+                  is_ignored_path -> archy.graph, archy.health, archy.simulate_move,
+                  archy.watcher, is_unprintable_name -> archy.contracts_sources,
+                  archy.health, unmatched_excludes -> archy.cli_check,
+                  archy.cli_history, archy.graph, archy.health, archy.mcp_runs_check,
                   unreadable_directories -> archy.graph, archy.health
 """
 

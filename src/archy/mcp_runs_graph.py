@@ -380,6 +380,7 @@ def run_graph_summary(path: Path, *, top_n: int) -> GraphSummaryPayload:
         external_edge_count=_external_edge_count(graph, internal_set),
         parse_errors=tuple(graph.graph.get("parse_errors", ())),
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         top_fan_in=_summary_entries(list(fan_in), top_n, metrics),
         top_fan_out=_summary_entries(list(fan_out), top_n, metrics),
         top_pagerank=_summary_entries(list(pr_sorted), top_n, metrics),
@@ -410,6 +411,7 @@ def run_graph_dump(
             node_count=node_count,
             max_nodes=max_nodes,
             unparsed_files=scan_caveats(graph).unparsed_files,
+            unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         )
     return _graph_payload_from(graph, with_names=include_names)
 
@@ -574,6 +576,7 @@ def _dsm_capped(current: DSM) -> DSM | DSMTooLargePayload:
             cell_count=len(current.cells),
             max_cells=DEFAULT_MAX_DSM_CELLS,
             unparsed_files=current.unparsed_files,
+            unreadable_dirs=current.unreadable_dirs,
         )
     return current
 
@@ -637,6 +640,7 @@ def _graph_payload_from(
         root=data["root"],
         parse_errors=tuple(data["parse_errors"]),
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         nodes=nodes,
         edges=edges,
         unresolved=unresolved,

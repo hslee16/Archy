@@ -24,6 +24,7 @@ from archy.gitlog import (
     since_window_empty,
 )
 from archy.graph_assemble import unparsed_files
+from archy.graph_discovery import discover_with_unreadable
 from archy.hotspots import compute_function_hotspots
 from archy.mcp_params import (
     CloneCoChange,
@@ -133,6 +134,7 @@ def run_duplicates(
         min_nodes=min_nodes,
         modules_scanned=len(modules),
         unparsed_files=unparsed_files(modules, results, path.resolve()),
+        unreadable_dirs=discover_with_unreadable(path, **graph_kwargs(path))[1],
         total=len(dups),
         exact_total=sum(1 for g in dups if g.exact),
         variant_total=len(variants),
@@ -294,6 +296,7 @@ def run_what_to_refactor_next(
         git_available=git_available,
         modules_scanned=graph.number_of_nodes(),
         unparsed_files=scan_caveats(graph).unparsed_files,
+        unreadable_dirs=scan_caveats(graph).unreadable_dirs,
         total=len(rows),
         shown=len(entries),
         priorities=entries,
