@@ -74,6 +74,7 @@ from archy.layers_models import (
     SdpViolation,
     Violation,
 )
+from archy.layers_open import newly_allowed
 from archy.ratchet import (
     RulesFingerprint,
     StrictFinding,
@@ -628,12 +629,33 @@ def strict_verdict(
     # A ref whose rules are unknown (`baseline_at_ref`) has no file to regenerate.
     if target is None and baseline.rules is None:
         return verdict
-    return apply_rules_fingerprint(
+    verdict = apply_rules_fingerprint(
         verdict,
         baseline.rules,
         None if config is None else RulesFingerprint.of(config),
         regenerate=regenerate,
     )
+    return _with_newly_allowed(verdict, baseline.rules, config, graph)
+
+
+def _with_newly_allowed(
+    verdict: StrictVerdict,
+    recorded: RulesFingerprint | None,
+    config: LayerConfig | None,
+    graph,
+) -> StrictVerdict:
+    """The weakening only the scanned tree shows: a package let past an open layer."""
+    if recorded is None or config is None:
+        return verdict
+    extra = tuple(
+        StrictFinding(
+            kind="rule", modules=(), edges=(), detail=f"{detail} since {verdict.baseline}"
+        )
+        for detail in newly_allowed(recorded.layers, config, graph)
+    )
+    if not extra:
+        return verdict
+    return verdict.model_copy(update={"findings": (*verdict.findings, *extra)})
 
 
 def _ungoverned_violations(baseline: Snapshot, graph, config: LayerConfig) -> tuple[Violation, ...]:

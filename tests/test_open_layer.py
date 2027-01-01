@@ -67,11 +67,10 @@ def test_derived_contracts_follow_an_open_layer_transitively(tmp_path: Path):
 
 @pytest.mark.import_linter
 def test_contracts_with_nothing_third_party_to_forbid(tmp_path: Path):
-    """As for any layer that matches nothing: said, not passed as verified."""
-    project = _project(tmp_path, _ALLOWED)
+    """Nothing third-party is imported, so no path can reach one."""
+    project = _project(tmp_path, "import json\n")
     code, output = _invoke("contracts", str(project))
-    assert code == 1, output
-    assert "no module matched" in output
+    assert code == 0, output
 
 
 @pytest.mark.parametrize(
@@ -118,6 +117,52 @@ def test_a_baselined_violation_is_still_governed(tmp_path: Path):
     baseline = str(project / "archy-baseline.json")
     assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
     code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+    assert code == 0, output
+
+
+@pytest.mark.import_linter
+def test_an_empty_source_layer_is_still_said(tmp_path: Path):
+    config = _CONFIG.replace("app.domain.**", "app.*.nothing")
+    project = _project(tmp_path, "import json\n", config)
+    code, output = _invoke("contracts", str(project))
+    assert code == 1, output
+
+
+def test_running_as_a_script_and_typeshed_are_not_packages(tmp_path: Path):
+    source = (
+        "import __main__\nfrom typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n    from _typeshed import StrPath\n"
+    )
+    project = _project(tmp_path, source)
+    code, output = _invoke("check", str(project))
+    assert code == 0, output
+
+
+def test_letting_a_package_through_another_layer_is_a_weakened_rule(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED)
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    strict = ("diff", str(project), "--strict", "--baseline", baseline)
+    widened = _CONFIG.replace("['typing_extensions']", "['typing_extensions', 'requests']")
+    _project(tmp_path, _ALLOWED + "import requests\n", widened)
+
+    code, output = _invoke(*strict)
+
+    assert code == 1, output
+    assert "layer allowed pattern requests now allows requests" in output
+
+
+def test_a_new_internal_pattern_is_not_an_allowance(tmp_path: Path):
+    project = _project(tmp_path, _ALLOWED)
+    (project / "app" / "other.py").write_text("import yaml\n")
+    baseline = str(project / "archy-baseline.json")
+    assert _invoke("snapshot", str(project), "--findings-only", "--out", baseline)[0] == 0
+    wider = _CONFIG.replace("['app.domain.**']", "['app.domain.**', 'app.other.**']")
+    (project / "app" / "other.py").write_text("import json\n")
+    (project / "archy.yaml").write_text(wider)
+
+    code, output = _invoke("diff", str(project), "--strict", "--baseline", baseline)
+
     assert code == 0, output
 
 
