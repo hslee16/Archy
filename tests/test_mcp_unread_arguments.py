@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import importlib
 from pathlib import Path
 
 import pytest
 
 from archy.mcp import create_server
 from archy.mcp_compat import ToolError
+from tests.git_helpers import git, init_git_repo
 from tests.mcp_helpers import call_tool
 
 
@@ -58,6 +60,16 @@ def _refusal(tool: str, args: dict) -> str:
         ("archy_dsm", {"focus_depth": 3}, "focus_depth needs focus"),
         ("archy_health", {"files": []}, "pass at least one file"),
         (
+            "archy_what_to_refactor_next",
+            {"function_file": "pkg/a.py", "lens": "structural"},
+            "lens needs the module ranking",
+        ),
+        (
+            "archy_what_to_refactor_next",
+            {"function_file": "pkg/a.py", "min_risk": 7},
+            "min_risk needs the module ranking",
+        ),
+        (
             "archy_simulate",
             {"add": [{"from": "pkg.b", "to": "pkg.a", "extra": 1}]},
             "extra",
@@ -82,12 +94,29 @@ def test_an_argument_the_call_would_not_read_is_refused(
         ("archy_graph", {"response_format": "full", "max_nodes": 100, "internal_only": False}),
         ("archy_graph", {"top_n": 3}),
         ("archy_dsm", {"focus": "pkg.a", "focus_depth": 3}),
+        ("archy_check", {"contracts_config_path": ""}),
+        ("archy_what_to_refactor_next", {"function_file": "pkg/a.py"}),
+        ("archy_what_to_refactor_next", {"lens": "structural", "min_risk": 0.5}),
         ("archy_simulate", {"add": [{"from": "pkg.b", "to": "pkg.a"}]}),
     ],
 )
 def test_the_mode_that_reads_the_argument_accepts_it(tmp_path: Path, tool: str, args: dict):
     root = _project(tmp_path)
+    # Function hotspots read git history.
+    init_git_repo(root)
+    git(root, "add", "-A")
+    git(root, "commit", "-qm", "first")
 
     _content, wire = call_tool(create_server(), tool, {"path": str(root)} | args)
 
     assert wire is not None
+
+
+def test_the_size_budget_bench_still_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    root = _project(tmp_path)
+    # The bench scripts import their neighbours as top-level modules.
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "bench"))
+
+    measured = importlib.import_module("edge_names_budget").sizes(root)
+
+    assert measured

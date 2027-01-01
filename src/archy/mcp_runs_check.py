@@ -312,6 +312,22 @@ def _gating_arguments(
     }
 
 
+def _history_view(
+    root: Path, *, last_n: int, compare_to: str | None, gating: Mapping[str, bool]
+) -> TrendPage:
+    """`archy_score(view='history')`, which reads past runs and scores nothing."""
+    if compare_to is not None:
+        raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
+    refuse_unused(gating, needs="view='current'")
+    return run_trend(root, last_n=last_n)
+
+
+def _refuse_unread_tolerance(strict: bool, tolerance: float) -> None:
+    # An out-of-range tolerance is left to `run_score`, which refuses it as such.
+    if not strict and 0.0 <= tolerance <= 1.0:
+        refuse_unused({"strict_tolerance": tolerance != TOLERANCE}, needs="strict=true")
+
+
 def archy_score(
     path: str,
     view: str = "current",
@@ -323,21 +339,15 @@ def archy_score(
     compare_to: str | None = None,
 ) -> ScorePayload | TrendPage:
     root = _project_dir(path)
-    if view == "history" and compare_to is not None:
-        raise ValueError("compare_to needs view='current'; view='history' reads past runs.")
+    gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
     if view == "history":
-        gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
-        refuse_unused(gating, needs="view='current'")
-        return run_trend(root, last_n=last_n)
+        return _history_view(root, last_n=last_n, compare_to=compare_to, gating=gating)
     if view != "current":
         raise ValueError(f"view must be 'current' or 'history'; got {view!r}")
     refuse_unused({"last_n": last_n != 10}, needs="view='history'")
     if compare_to is not None:
-        gating = _gating_arguments(internal_only, record, strict, strict_tolerance)
         return run_score_comparison(root, compare_to, gating=gating)
-    if not strict and 0.0 <= strict_tolerance <= 1.0:
-        # An out-of-range tolerance is left to `run_score`, which refuses it as such.
-        refuse_unused({"strict_tolerance": strict_tolerance != TOLERANCE}, needs="strict=true")
+    _refuse_unread_tolerance(strict, strict_tolerance)
     return run_score(
         root,
         internal_only=internal_only,
@@ -444,7 +454,8 @@ def archy_check(
     contracts_config_path: str | None = None,
 ) -> CheckPayload | CheckErrorPayload:
     root = _project_dir(path)
-    unread = None if contracts else contracts_config_path
+    # An empty string was always read as no path.
+    unread = None if contracts else contracts_config_path or None
     refuse_unused({"contracts_config_path": unread is not None}, needs="contracts=true")
     config_file = _resolve_optional(root, config_path, "config_path")
     return run_check(
