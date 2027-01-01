@@ -129,3 +129,28 @@ def test_forbid_and_required_report_the_same_shape_of_key_error(tmp_path: Path):
     bad_type.write_text(base + "forbid:\n  - {from: store, to: 3}\n")
     with pytest.raises(LayerConfigError, match=r"forbid `from`/`to` values must be strings"):
         load_config(bad_type)
+
+
+def test_forbidden_edges_matches_each_module_once(core_cli_config: LayerConfig, monkeypatch):
+    """One module with many edges must not be matched against the config once per edge (#2335)."""
+    from archy import layers_check
+
+    g = _g(
+        ("myapp.core.hub", "myapp.cli.a", (1,)),
+        ("myapp.core.hub", "myapp.cli.b", (2,)),
+        ("myapp.core.hub", "myapp.cli.c", (3,)),
+        ("myapp.core.hub", "myapp.cli.d", (4,)),
+        ("myapp.core.hub", "myapp.cli.e", (5,)),
+        ("myapp.core.hub", "myapp.cli.f", (6,)),
+    )
+    calls: list[str] = []
+    real = layers_check.match_layer
+
+    def counting(name, layers):
+        calls.append(name)
+        return real(name, layers)
+
+    monkeypatch.setattr(layers_check, "match_layer", counting)
+    violations = layers_check._forbidden_edges(g, core_cli_config)
+    assert len(violations) == 6
+    assert len(calls) == len(set(calls)) == len(g.nodes)
