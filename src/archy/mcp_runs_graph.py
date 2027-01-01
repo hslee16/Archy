@@ -49,6 +49,7 @@ from archy.mcp_payloads import (
 )
 from archy.mcp_runs_core import (
     _load_graph,
+    _module_file,
     _rank_desc,
     _validate_group_by,
     _validate_response_format,
@@ -76,7 +77,8 @@ def run_impact(
     if max_chains == 0:
         raise ValueError("max_chains must be negative (for all) or positive (for a limit); got 0")
     graph = _load_graph(path, internal_only=True)
-    result = find_impact(graph, resolve_changed_paths(path, files), max_chains=max_chains)
+    named = [Path(_module_file(path, str(f))) for f in files]
+    result = find_impact(graph, resolve_changed_paths(path, named), max_chains=max_chains)
     if not co_change or not result.changed:
         return result
     return _with_co_changed(path, graph, result)
@@ -115,7 +117,8 @@ def run_affected(
 ) -> Affected:
     _require_files(files)
     refuse_outside_unless_run_all(path, files, resolve_run_all(path))
-    return _affected(path, resolve_changed_paths(path, files), depth, test_filter)
+    named = [Path(_module_file(path, str(f))) for f in files]
+    return _affected(path, resolve_changed_paths(path, named), depth, test_filter)
 
 
 def run_affected_since(
@@ -452,6 +455,10 @@ def run_dsm(
     _validate_group_by(group_by)
     _validate_weight(weight)
     graph = _load_graph(path, internal_only=False)
+    if focus is not None and focus not in graph:
+        # A path to the module's file, as `archy_check` and others report it (#1958).
+        named, _ = resolve_modules(graph, [focus], project_root=path)
+        focus = named[0] if named else focus
     current = build_dsm(
         graph,
         group_by=cast(GroupBy, group_by),

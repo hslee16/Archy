@@ -5,7 +5,9 @@ archy:mirrored-by _build_graph -> archy.mcp_runs_brief, archy.mcp_runs_check,
                   _load_graph -> archy.mcp_runs, archy.mcp_runs_check,
                   archy.mcp_runs_git, archy.mcp_runs_graph,
                   _load_graph_pair -> archy.mcp_runs_check, archy.mcp_runs_diff,
-                  _rank_desc -> archy.mcp_runs_diff, archy.mcp_runs_graph,
+                  _module_file -> archy.mcp_runs_git, archy.mcp_runs_graph,
+                  archy.mcp_runs_health, _rank_desc -> archy.mcp_runs_diff,
+                  archy.mcp_runs_graph,
                   _validate_response_format -> archy.mcp_runs_git,
                   archy.mcp_runs_graph, resolve_against -> archy.mcp_runs,
                   archy.mcp_runs_graph, score_components -> archy.mcp_runs_check,
@@ -312,6 +314,19 @@ def _warm_or_cold(
         if manager is not None:
             _retire_manager(manager)
     return cold(path, **kwargs)
+
+
+def _module_file(path: Path, ref: str) -> str:
+    """The file of the module `ref` names, or `ref` when it is a path or names none.
+
+    Tools report modules by dotted name and by path, so a tool that takes files
+    takes both (#1958). Nothing is guessed: only an exact internal name is a module.
+    """
+    if not ref.strip() or (path / ref).exists():
+        return ref
+    graph = _load_graph(path, internal_only=True)
+    found = graph.nodes[ref].get("path") if ref in graph else None
+    return str(Path(found).resolve()) if found else ref
 
 
 def _load_graph(path: Path, *, internal_only: bool):

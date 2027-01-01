@@ -9,8 +9,17 @@ from pathlib import Path
 
 from archy.health import compute_health
 from archy.mcp_payloads import HealthPayload
+from archy.mcp_runs_core import _module_file
 from archy.mcp_tools_common import _project_dir
 from archy.scan_config import health_kwargs
+
+
+def _scanned_name(path: Path, ref: str) -> str:
+    """`ref` as `archy health` matches files: relative to `path` (#1958)."""
+    named = Path(_module_file(path, ref))
+    if named.is_absolute() and named.resolve().is_relative_to(path.resolve()):
+        return named.resolve().relative_to(path.resolve()).as_posix()
+    return ref
 
 
 def run_health(
@@ -29,7 +38,7 @@ def run_health(
     """
     report = compute_health(
         path,
-        files=files,
+        files=tuple(_scanned_name(path, ref) for ref in files),
         include_tests=include_tests,
         since=since,
         churn=churn,
