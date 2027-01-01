@@ -37,3 +37,31 @@ def test_a_looping_link_is_reported_unresolved(
     assert isinstance(result.exception, SystemExit | None), result.exception
     assert name in result.output
     assert "deleted" not in result.output.lower(), result.output
+
+
+@pytest.mark.parametrize("name", ["pkg/m.py", "pkg/loop/x.py"])
+def test_run_all_globs_do_not_follow_a_loop_into_a_traceback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    project = _project(tmp_path)
+    (project / "archy.yaml").write_text(
+        "layers:\n  pkg: {modules: ['pkg.**']}\naffected:\n  run_all_when_changed: ['*.toml']\n"
+    )
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["affected", str(project), name])
+
+    assert isinstance(result.exception, SystemExit | None), result.exception
+
+
+@pytest.mark.parametrize("name", ["pkg/m.py", "pkg/loop/x.py"])
+def test_simulate_refuses_a_looping_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+):
+    project = str(_project(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+    result = CliRunner().invoke(main, ["simulate", project, "--add", f"{name}:pkg.ok"])
+
+    assert isinstance(result.exception, SystemExit | None), result.exception
+    assert name in result.output

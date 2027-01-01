@@ -237,6 +237,7 @@ def _resolve_one(
     candidate = Path(ref)
     if not candidate.is_absolute():
         candidate = base / candidate
-    sharing = path_index.get(candidate.resolve(), {})
-    here = candidate.parent.resolve() / candidate.name
+    # Not `resolve()`: before 3.13 it raises RuntimeError on a link loop.
+    sharing = path_index.get(Path(os.path.realpath(candidate)), {})
+    here = Path(os.path.realpath(candidate.parent)) / candidate.name
     return sorted(sharing, key=lambda name: sharing[name] != here)
