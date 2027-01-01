@@ -39,6 +39,7 @@ layers:
       - "archy.entrypoints"
       - "archy.gitcmd"
       - "archy.gitlog"
+      - "archy.gitnested"
       - "archy.instability"
       - "archy.reach"
       - "archy.risk"
