@@ -10,7 +10,7 @@ from collections.abc import Iterator, Mapping
 from types import MappingProxyType
 from typing import NamedTuple
 
-from archy.graph_bindings import Namespaces, _runs_on_import
+from archy.graph_bindings import Namespaces, _runs_on_import, _star_gives
 from archy.graph_models import Module
 from archy.graph_resolve import (
     Reexports,
@@ -53,10 +53,12 @@ def _package_maps(
     modules: list[Module],
     parse_results: Mapping[str, ParseResult],
     internal_qualnames: set[str],
-) -> dict[str, dict[str, tuple[str, str]]]:
+) -> dict[str, dict[str, tuple[str, str | None]]]:
     """Each package's re-export bindings as written, chains not yet followed."""
     maps = {
-        m.qualname: _package_reexports(m, parse_results[m.qualname], internal_qualnames)
+        m.qualname: _package_reexports(
+            m, parse_results[m.qualname], internal_qualnames, parse_results
+        )
         for m in modules
         if m.is_package and m.qualname in parse_results
     }
@@ -81,7 +83,7 @@ def _self_copies(
 
 
 def _reexported_names(
-    maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
+    maps: dict[str, dict[str, tuple[str, str | None]]], spaces: Namespaces
 ) -> Iterator[tuple[str, str]]:
     """Every (package, name) re-exported, and every submodule name `__init__` may bind."""
     yield from ((package, name) for package, name_map in maps.items() for name in name_map)
@@ -89,7 +91,7 @@ def _reexported_names(
 
 
 def _bound_submodules(
-    maps: dict[str, dict[str, tuple[str, str]]], spaces: Namespaces
+    maps: dict[str, dict[str, tuple[str, str | None]]], spaces: Namespaces
 ) -> Iterator[tuple[str, str]]:
     """The submodule names `__init__` may bind that no `from` import re-exports."""
     for qualname in spaces.modules:
@@ -122,18 +124,77 @@ def _base_of(ref: ImportRef, module: Module, internal_qualnames: set[str]) -> st
 
 
 def _package_reexports(
-    package: Module, result: ParseResult, internal_qualnames: set[str]
-) -> dict[str, tuple[str, str]]:
+    package: Module,
+    result: ParseResult,
+    internal_qualnames: set[str],
+    parse_results: Mapping[str, ParseResult],
+) -> dict[str, tuple[str, str | None]]:
     functions = _module_functions(result)
     redefined = dict(result.certain_bindings)
-    return {
-        local: (source, name)
-        for ref, source in _import_sources(package, result, internal_qualnames)
-        for name, local in _local_bindings(ref)
-        # `def x(): from .impl import x` binds a local, and `x` stays the function
-        # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
-        if not (ref.deferred and local in functions) and not _is_replaced(ref, redefined.get(local))
-    }
+    stars = {line for bound, line in result.bindings if bound == STAR_BINDING}
+    pkg_map: dict[str, tuple[str, str | None]] = {}
+    for ref in _in_winning_order(result):
+        if ref.imported_names:
+            found = _named_bindings(ref, package, internal_qualnames)
+        elif ref.line in stars:
+            found = _star_bindings(ref, package, internal_qualnames, parse_results)
+        else:
+            found = _alias_bindings(ref, package, internal_qualnames)
+        pkg_map.update(
+            (local, target)
+            for local, target in found
+            if _reexports(ref, local, functions, redefined.get(local))
+        )
+    return pkg_map
+
+
+def _reexports(ref: ImportRef, local: str, functions: set[str], redefined: int | None) -> bool:
+    """Whether `ref` still gives the package its name `local`."""
+    # `def x(): from .impl import x` binds a local, and `x` stays the function
+    # (#1934). Without one, as under a lazy `__getattr__`, it re-exports.
+    hidden = ref.deferred and local in functions
+    return not hidden and not _is_replaced(ref, redefined)
+
+
+def _in_winning_order(result: ParseResult) -> list[ImportRef]:
+    """The imports, the one that wins a name bound twice last."""
+    # It is the runtime import's, whichever is written last: the one under
+    # `if TYPE_CHECKING:` never runs (#1829), and the one inside a function has
+    # not run yet.
+    return sorted(result.imports, key=lambda ref: (not ref.type_checking, not ref.deferred))
+
+
+def _named_bindings(
+    ref: ImportRef, package: Module, internal_qualnames: set[str]
+) -> Iterator[tuple[str, tuple[str, str]]]:
+    """`from x import a as b`: `b` is `a` of `x`."""
+    source = _reexport_source(ref, package, internal_qualnames)
+    if source is not None:
+        yield from ((local, (source, name)) for name, local in _local_bindings(ref))
+
+
+def _star_bindings(
+    ref: ImportRef,
+    package: Module,
+    internal_qualnames: set[str],
+    parse_results: Mapping[str, ParseResult],
+) -> Iterator[tuple[str, tuple[str, str]]]:
+    """`from x import *`: every name `x` visibly gives out is `x`'s (#1936)."""
+    source = _internal_source(ref, package, internal_qualnames)
+    if source is None or source == package.qualname:
+        return
+    result = parse_results.get(source)
+    if result is not None:
+        yield from ((name, (source, name)) for name in _star_gives(result))
+
+
+def _alias_bindings(
+    ref: ImportRef, package: Module, internal_qualnames: set[str]
+) -> Iterator[tuple[str, tuple[str, None]]]:
+    """`import pkg.mod as name`: `name` is the module (#1936)."""
+    source = _internal_source(ref, package, internal_qualnames)
+    if source is not None:
+        yield from ((alias, (source, None)) for alias in ref.imported_aliases if alias)
 
 
 def _is_replaced(ref: ImportRef, line: int | None) -> bool:
@@ -153,23 +214,10 @@ def _module_functions(result: ParseResult) -> set[str]:
     return {function.qualified_name for function in result.functions} & bound
 
 
-def _import_sources(
-    package: Module, result: ParseResult, internal_qualnames: set[str]
-) -> Iterator[tuple[ImportRef, str]]:
-    """Each import that can re-export, with its source, the one that wins last."""
-    # A name bound both ways is the runtime import's, whichever is written last:
-    # the one under `if TYPE_CHECKING:` never runs (#1829), and the one inside a
-    # function has not run yet.
-    for ref in sorted(result.imports, key=lambda ref: (not ref.type_checking, not ref.deferred)):
-        source = _reexport_source(ref, package, internal_qualnames)
-        if source is not None:
-            yield ref, source
-
-
 class _Chains(NamedTuple):
     """Follows one re-exported name to the module that has it."""
 
-    maps: dict[str, dict[str, tuple[str, str]]]
+    maps: Mapping[str, Mapping[str, tuple[str, str | None]]]
     modules: set[str] | frozenset[str]
     spaces: Namespaces | None
     max_depth: int = 8
@@ -224,7 +272,7 @@ class _Chains(NamedTuple):
 
 
 def _follow_reexport_chains(
-    maps: dict[str, dict[str, tuple[str, str]]], *, max_depth: int = 8
+    maps: Mapping[str, Mapping[str, tuple[str, str | None]]], *, max_depth: int = 8
 ) -> dict[str, dict[str, str]]:
     """Each (package, name) -> module map, with chains followed; no module knowledge."""
     chains = _Chains(maps, frozenset(), None, max_depth)
@@ -239,8 +287,15 @@ def _reexport_source(
     package: Module,
     internal_qualnames: set[str],
 ) -> str | None:
-    if not ref.imported_names:
-        return None
+    return _internal_source(ref, package, internal_qualnames) if ref.imported_names else None
+
+
+def _internal_source(
+    ref: ImportRef,
+    package: Module,
+    internal_qualnames: set[str],
+) -> str | None:
+    """The module of this package or project that `ref` re-exports from."""
     if ref.is_relative:
         base = _resolve_relative_base(ref.module, package)
     else:
