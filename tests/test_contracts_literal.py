@@ -114,3 +114,45 @@ def test_an_ignored_literal_import_is_kept_without_an_unmatched_warning(tmp_path
 
     assert contract.kept
     assert contract.warnings == ()
+
+
+def test_a_literal_import_under_type_checking_is_not_run(tmp_path: Path) -> None:
+    hop = 'from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    __import__("lit_app.plugins")\n'
+
+    (contract,) = run_contracts(_project(tmp_path, hop, ".importlinter")).contracts
+
+    assert contract.kept
+
+
+def test_a_broken_archy_yaml_beside_the_config_does_not_skip_the_check(tmp_path: Path) -> None:
+    project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
+    (project / "archy.yaml").write_text("layers: [\n")
+
+    (contract,) = run_contracts(project).contracts
+
+    assert not contract.kept
+
+
+def test_a_refused_scan_is_said_in_the_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise ValueError("two modules share a name")
+
+    monkeypatch.setattr("archy.contracts_literal.build_graph", refuse)
+    project = _project(tmp_path, '__import__("lit_app.plugins")\n', ".importlinter")
+
+    (contract,) = run_contracts(project).model_dump()["contracts"]
+
+    assert contract["kept"]
+    assert "were not checked: two modules share a name" in contract["warnings"][-1]
+
+
+def test_a_src_directory_that_is_a_package_does_not_hide_the_path(tmp_path: Path) -> None:
+    project = _project(tmp_path / "src", '__import__("lit_app.plugins")\n', ".importlinter")
+    (project / "__init__.py").write_text("")
+    (project / ".importlinter").rename(tmp_path / ".importlinter")
+
+    (contract,) = run_contracts(tmp_path).contracts
+
+    assert not contract.kept

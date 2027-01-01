@@ -271,7 +271,8 @@ def _add_literal_import_edges(
         if module is not None:
             _add_or_extend_edge(graph, (m.qualname, module), ref, None)
             # What `archy contracts` has to add to grimp's graph (#1939).
-            graph.graph["literal_imports"] += ((m.qualname, module),)
+            if not ref.type_checking:  # never run, whatever the contracts exclude
+                graph.graph["literal_imports"] += ((m.qualname, module),)
 
 
 def _add_call_edges(
